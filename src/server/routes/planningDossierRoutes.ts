@@ -114,8 +114,13 @@ import { screenLiquorSensitiveSites } from '../../services/permitwise/LiquorSens
 import {
   FeasibilityDossierService,
   type DossierProfile,
+  type FeasibilityDossierPayload,
   type StrDossierAppendixOptions,
 } from '../../services/permitwise/FeasibilityDossierService.ts';
+import {
+  doesProfileCover,
+  type TokenVerificationResult,
+} from '../../services/commercial/PaymentGatewayService.ts';
 import {
   isNullIsland,
   isWithinWgs84Bounds,
@@ -1361,6 +1366,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
 export interface PermitwiseDossierCompileDependencies {
   planningError: (res: Response, err: PlanningDossierError) => void;
+  verifyAuthToken?: (idToken: string) => Promise<{ uid: string; email?: string | null }>;
+  verifyEntitlementToken?: (token: string) => TokenVerificationResult;
 }
 
 const VALID_DOSSIER_PROFILES = new Set<DossierProfile>(['TIER_1_FACTUAL', 'TIER_2_FEASIBILITY']);
@@ -1374,13 +1381,55 @@ function sanitizeOptionalString(value: unknown, maxLen: number): string | undefi
   return trimmed.slice(0, maxLen);
 }
 
+function extractBearerTokenHeader(rawAuthHeader: unknown): string {
+  if (typeof rawAuthHeader !== 'string') return '';
+  const trimmed = rawAuthHeader.trim();
+  if (trimmed.length <= 6 || trimmed.slice(0, 6).toLowerCase() !== 'bearer') {
+    return '';
+  }
+  const separator = trimmed.charCodeAt(6);
+  if (separator !== 0x20 && separator !== 0x09) {
+    return '';
+  }
+  return trimmed.slice(7).trim();
+}
+
 export function createPermitwiseDossierCompileHandler(
   deps: PermitwiseDossierCompileDependencies
 ): RequestHandler {
-  const { planningError } = deps;
+  const { planningError, verifyAuthToken, verifyEntitlementToken } = deps;
 
   return async (req, res) => {
     try {
+      // Unconditionally evaluate dual-mode credentials before payload checks so
+      // no user-controlled branch guards authentication or entitlement verification.
+      const bearerToken = extractBearerTokenHeader(req.headers.authorization);
+      const raw = req.body;
+      const rawEntitlementHeader = req.headers['x-capewise-entitlement-token'];
+      const headerEntitlementToken =
+        typeof rawEntitlementHeader === 'string' ? rawEntitlementHeader.trim() : '';
+      const bodyEntitlementToken =
+        raw && typeof raw === 'object' && !Array.isArray(raw) && typeof raw.entitlementToken === 'string'
+          ? raw.entitlementToken.trim()
+          : '';
+      const entitlementToken = headerEntitlementToken || bodyEntitlementToken;
+
+      let authSessionUid: string | null = null;
+      if (verifyAuthToken) {
+        try {
+          const decoded = await verifyAuthToken(bearerToken);
+          if (decoded && typeof decoded.uid === 'string' && decoded.uid.trim()) {
+            authSessionUid = decoded.uid.trim();
+          }
+        } catch {
+          // Non-empty invalid/expired bearer tokens fail closed with 401 below.
+        }
+      }
+
+      const entitlementVerification: TokenVerificationResult | null = verifyEntitlementToken
+        ? verifyEntitlementToken(entitlementToken)
+        : null;
+
       const sg26 = String(req.params.sg26 || '').trim();
       if (!sg26 || !VALID_SG26_PATTERN.test(sg26)) {
         return res.status(400).json({
@@ -1389,7 +1438,6 @@ export function createPermitwiseDossierCompileHandler(
         });
       }
 
-      const raw = req.body;
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         return res.status(400).json({
           error: 'A JSON request body with parcel feature data is required.',
@@ -1583,6 +1631,108 @@ export function createPermitwiseDossierCompileHandler(
             parkingArea: parkingAreaCandidate,
           };
         }
+      }
+
+      // Dual-mode authorization decision using credentials verified above:
+      // full TIER_1_FACTUAL / TIER_2_FEASIBILITY payloads require either a verified
+      // Firebase Bearer session or a verified commercial entitlement token bound
+      // to this parcel & profile.
+      let isFullAuthorized = Boolean(authSessionUid);
+      const authAttemptFailed = !isFullAuthorized && Boolean(bearerToken);
+
+      if (!isFullAuthorized && entitlementToken) {
+        if (!verifyEntitlementToken) {
+          return res.status(403).json({
+            error: 'Entitlement token verification is unavailable.',
+            code: 'ENTITLEMENT_VERIFICATION_UNAVAILABLE',
+          });
+        }
+        if (!entitlementVerification || !entitlementVerification.valid) {
+          return res.status(403).json({
+            error: 'Commercial entitlement token is invalid or expired.',
+            code: entitlementVerification?.reason || 'ENTITLEMENT_INVALID',
+          });
+        }
+        const tokenSg26 =
+          typeof entitlementVerification.sg26 === 'string'
+            ? entitlementVerification.sg26.trim()
+            : '';
+        if (!tokenSg26 || tokenSg26.toUpperCase() !== sg26.toUpperCase()) {
+          return res.status(403).json({
+            error: 'Entitlement token does not match the requested parcel.',
+            code: 'ENTITLEMENT_PARCEL_MISMATCH',
+          });
+        }
+        if (!doesProfileCover(entitlementVerification.profile, profile)) {
+          return res.status(403).json({
+            error: 'Entitlement token does not cover the requested dossier profile.',
+            code: 'ENTITLEMENT_PROFILE_MISMATCH',
+          });
+        }
+        const tokenUid =
+          typeof entitlementVerification.uid === 'string'
+            ? entitlementVerification.uid.trim()
+            : '';
+        if (tokenUid && authSessionUid && tokenUid !== authSessionUid) {
+          return res.status(403).json({
+            error: 'Entitlement token is bound to a different user.',
+            code: 'ENTITLEMENT_USER_MISMATCH',
+          });
+        }
+        isFullAuthorized = true;
+      }
+
+      if (!isFullAuthorized && authAttemptFailed) {
+        return res.status(401).json({
+          error: 'Invalid or expired authentication token.',
+          code: 'INVALID_AUTH_TOKEN',
+        });
+      }
+
+      if (!isFullAuthorized) {
+        const basePayload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {
+          profile: 'TIER_1_FACTUAL',
+        });
+        const previewPayload: FeasibilityDossierPayload = {
+          dossierId: `PREVIEW-${basePayload.property.erfNumber || sg26}`,
+          dossierProfile: 'TIER_1_FACTUAL',
+          previewOnly: true,
+          generatedAt: basePayload.generatedAt,
+          property: {
+            erfNumber: basePayload.property.erfNumber,
+            sg26Code: basePayload.property.sg26Code,
+            suburb: basePayload.property.suburb,
+            municipality: basePayload.property.municipality,
+            extentM2: basePayload.property.extentM2,
+            ...(basePayload.property.address ? { address: basePayload.property.address } : {}),
+            registeredOwner: 'Redacted (Preview Only)',
+          },
+          municipalRates: {
+            valuationStatus: basePayload.municipalRates.valuationStatus,
+            valuationZar: basePayload.municipalRates.valuationZar,
+            promulgatedModel: basePayload.municipalRates.promulgatedModel,
+            interimUniformModel: basePayload.municipalRates.interimUniformModel,
+            judicialNotice: basePayload.municipalRates.judicialNotice,
+          },
+          zoning: {
+            code: basePayload.zoning.code,
+            schemeName: basePayload.zoning.schemeName,
+            category: basePayload.zoning.category,
+            primaryRights: [
+              'Upgrade to R199 Snapshot or R450 Feasibility Dossier for full DMS 2015 rights schedule',
+            ],
+            consentUses: [],
+            prohibitedUses: [],
+          },
+          legalAndProvenance: {
+            cryptographicSealSha256: '',
+            shortCode: 'PREVIEW-ONLY',
+            statutoryDisclaimer: basePayload.legalAndProvenance.statutoryDisclaimer,
+            dataLicenseAttribution: basePayload.legalAndProvenance.dataLicenseAttribution,
+            cadastralSource: basePayload.legalAndProvenance.cadastralSource,
+          },
+        };
+        return res.json(previewPayload);
       }
 
       const payload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {
