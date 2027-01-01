@@ -104,7 +104,7 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
   }
 
   if (!user) {
-    // If not authenticated, redirect to sign-in page, storing original target
+    // If not authenticated, redirect to sign-in page, storing original target in URL and router state
     return (
       <Navigate
         to={buildAuthRouteUrl('/sign-in', { returnTo: location })}
