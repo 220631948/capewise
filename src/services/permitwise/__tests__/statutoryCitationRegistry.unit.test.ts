@@ -96,6 +96,18 @@ describe('statutoryCitationRegistry', () => {
     const secondaryDwelling = getStatutoryCitation('DMS_ITEM_21B_53_SECONDARY_DWELLING');
     assert.strictEqual(secondaryDwelling.sectionRef, 'DMS Item 21(b) and Item 53');
     assert.ok(secondaryDwelling.fullCitation.includes('Item 21(b) and Item 53'));
+
+    const sans1544 = getStatutoryCitation('DMRE_EPC_SANS_1544');
+    assert.ok(sans1544.fullCitation.includes('National Energy Act 34 of 2008'));
+    assert.ok(sans1544.fullCitation.includes('SANS 1544'));
+    assert.ok(!sans1544.fullCitation.includes('§'));
+
+    const sans10400Xa = getStatutoryCitation('SANS_10400_XA_ENERGY_USAGE');
+    assert.ok(
+      sans10400Xa.fullCitation.includes('National Building Regulations and Building Standards Act 103 of 1977')
+    );
+    assert.ok(sans10400Xa.fullCitation.includes('SANS 10400-XA'));
+    assert.ok(!sans10400Xa.fullCitation.includes('§'));
   });
 
   test('contains verified primary-source entries for Cape Town seller transfer compliance', () => {
