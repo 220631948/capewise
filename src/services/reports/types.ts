@@ -11,6 +11,9 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added optional solar dossier fields to CanonicalSealPayload
+ *     so sealed solar dossiers hash manifest, simulation, PV, capex, savings,
+ *     radiation, and breaker metrics without affecting non-solar seals.
  *   - 2026-12-29: Added optional strAppendixIncluded and strApplicableUseCategory
  *     fields to CanonicalSealPayload for sealed Tier 2 STR hospitality appendices.
  *   - 2026-10-24 (PBI-032): Added 'feasibility_dossier' to reportType union.
@@ -78,6 +81,14 @@ export interface CanonicalSealPayload {
   epcIndicativeBand?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
   epcMandatoryTriggered?: boolean;
   epcEnergyIntensityKwhM2Yr?: number;
+  /** Optional Solar Screening Dossier canonical fields (omitted for non-solar seals). */
+  solarManifestSha256?: string;
+  solarSimulationHash?: string;
+  solarPvCapacityKwp?: number;
+  solarSystemCapexZar?: number;
+  solarYear1SavingsZar?: number;
+  solarRadiationKwhM2Year?: number;
+  solarMainCircuitBreakerRatingKva?: number;
   /** Optional EO provenance marker for provincial farm dossiers (omitted on urban dossiers). */
   eoSource?: 'client_submitted';
   /** Optional validated Sentinel-2 NDVI snapshot summary for provincial farm dossiers. */
