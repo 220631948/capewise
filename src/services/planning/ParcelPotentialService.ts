@@ -56,6 +56,7 @@ import { createEvidence, EvidenceOrigin, EvidenceResultType } from '@/types/evid
 
 export interface ParcelPotentialOptions {
   scorecardService?: AccessibilityScorecardRunner;
+  disableLiveClimateQueries?: boolean;
 }
 
 export class ParcelPotentialService {
@@ -87,7 +88,9 @@ export class ParcelPotentialService {
     // Concurrently fetch network-backed accessibility scorecard and climate risk
     const [scorecard, climateProfile] = await Promise.all([
       scorecardService.computeScorecard(parcelSg26, [lng, lat]),
-      ClimateResilienceService.assessParcelResilience(parcel)
+      ClimateResilienceService.assessParcelResilience(parcel, {
+        disableLiveExternalQueries: options.disableLiveClimateQueries
+      })
     ]);
 
     const walkScore = scorecard.status === 'available' ? (scorecard.walkScore15Min ?? 0) : 0;

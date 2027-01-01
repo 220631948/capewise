@@ -101,6 +101,8 @@ export interface ClimateResilienceAssessOptions {
   timeoutMs?: number;
   /** Optional AbortSignal to cancel upstream queries. */
   signal?: AbortSignal;
+  /** Disable live external ArcGIS / EO fetches (fail-closed offline/Tier-0 mode). */
+  disableLiveExternalQueries?: boolean;
 }
 
 export interface MusipEvaluationParams {
@@ -744,41 +746,69 @@ export class ClimateResilienceService {
       error: 'Parcel coordinates unavailable',
     };
 
+    const disableLiveExternalQueries = Boolean(options.disableLiveExternalQueries);
+    const disabledArcGis: ArcGisCountOutcome = {
+      ok: false,
+      count: null,
+      error: 'Live external ArcGIS queries disabled for offline/Tier-0 evaluation.',
+    };
+    const disabledBilling: SuburbBillingOutcome = {
+      ok: false,
+      trendDeltaPct: null,
+      latestPeriod: null,
+      error: 'Live external suburb water billing queries disabled for offline/Tier-0 evaluation.',
+    };
+    const disabledSentinel: SentinelNdwiOutcome = {
+      ok: false,
+      ndwi: null,
+      clearSkyPixels: null,
+      sceneDate: null,
+      error: 'Live Sentinel-2 NDWI queries disabled for offline/Tier-0 evaluation.',
+    };
+
     // Execute statutory EnvironmentalHazardService + live geospatial, billing, and Sentinel-2 NDWI queries concurrently (fail-closed)
     const [hazardAssessment, floodLineOutcome, wetlandOutcome, billingOutcome, sentinelNdwiOutcome] =
       await Promise.all([
         EnvironmentalHazardService.evaluateCoordinateAsync(coords),
-        coords
-          ? queryArcGisSpatialCount(
-              COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url,
-              coords,
-              25,
-              fetchImpl,
-              timeoutMs,
-              options.signal,
-            )
-          : Promise.resolve(missingCoordsArcGis),
-        coords
-          ? queryArcGisSpatialCount(
-              COCT_AGOL_LAYERS.wetlands.url,
-              coords,
-              100,
-              fetchImpl,
-              timeoutMs,
-              options.signal,
-            )
-          : Promise.resolve(missingCoordsArcGis),
-        querySuburbWaterBilling(suburb, fetchImpl, timeoutMs, options.signal),
-        coords
-          ? querySentinelNdwiViaApi(
-              coords,
-              options.earthObservationBaseUrl,
-              fetchImpl,
-              hasCustomFetch,
-              timeoutMs,
-              options.signal,
-            )
-          : Promise.resolve(missingCoordsSentinel),
+        disableLiveExternalQueries
+          ? Promise.resolve(disabledArcGis)
+          : coords
+            ? queryArcGisSpatialCount(
+                COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url,
+                coords,
+                25,
+                fetchImpl,
+                timeoutMs,
+                options.signal,
+              )
+            : Promise.resolve(missingCoordsArcGis),
+        disableLiveExternalQueries
+          ? Promise.resolve(disabledArcGis)
+          : coords
+            ? queryArcGisSpatialCount(
+                COCT_AGOL_LAYERS.wetlands.url,
+                coords,
+                100,
+                fetchImpl,
+                timeoutMs,
+                options.signal,
+              )
+            : Promise.resolve(missingCoordsArcGis),
+        disableLiveExternalQueries
+          ? Promise.resolve(disabledBilling)
+          : querySuburbWaterBilling(suburb, fetchImpl, timeoutMs, options.signal),
+        disableLiveExternalQueries
+          ? Promise.resolve(disabledSentinel)
+          : coords
+            ? querySentinelNdwiViaApi(
+                coords,
+                options.earthObservationBaseUrl,
+                fetchImpl,
+                hasCustomFetch,
+                timeoutMs,
+                options.signal,
+              )
+            : Promise.resolve(missingCoordsSentinel),
       ]);
 
     const boreholeChecklist = buildBoreholeRegistrationChecklist(

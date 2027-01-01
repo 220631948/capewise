@@ -337,7 +337,7 @@ describe('CachedAccessibilityScorecardService', () => {
             center: { lng: ORIGIN_A[0], lat: ORIGIN_A[1] }
           } as Parameters<typeof ParcelPotentialService.evaluateParcelPotential>[0],
           'tenant-1',
-          { scorecardService: facade }
+          { scorecardService: facade, disableLiveClimateQueries: true }
         ),
         fetch(`${baseUrl}/api/property/context/enrich`, {
           method: 'POST',

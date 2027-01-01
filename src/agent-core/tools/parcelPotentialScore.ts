@@ -178,7 +178,8 @@ export const parcelPotentialScoreTool: CapeWiseTool<ParcelPotentialScoreInput> =
 
     const profile = await ParcelPotentialService.evaluateParcelPotential(
       parcel,
-      ctx.tenantId || 'capewise-default'
+      ctx.tenantId || 'capewise-default',
+      { disableLiveClimateQueries: true }
     );
 
     const payload: ParcelPotentialScorePayload = {
