@@ -40,6 +40,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  COCT_AGOL_LAYERS,
   COCT_AGOL_ORG_BASE,
   COCT_AGOL_SERVICES,
   COCT_AGOL_SERVICES_CATALOG_URL,
@@ -57,6 +58,7 @@ import {
   type CoctCatalogDatasetKey,
   type CoctCatalogServiceEntry,
 } from '@/registry/gisEndpoints';
+import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 import {
   CURATED_OPEN_DATASETS,
   getOpenDatasetById,
@@ -223,6 +225,29 @@ describe('GIS endpoint centralization contract', () => {
     assert.equal(elec.url, COCT_ODP_LAYERS.electricitySubstations.url);
     assert.deepEqual(elec.aliases, ['electricity_generation', 'substations', 'power_lines']);
   });
+
+  it('registers Hub item IDs and static services6.arcgis.com billing endpoints for electricity and water', () => {
+    assert.match(COCT_HUB_ITEM_IDS.suburbElectricityBilling, /^[a-f0-9]{32}$/);
+    assert.match(COCT_HUB_ITEM_IDS.suburbWaterBilling, /^[a-f0-9]{32}$/);
+    assert.ok(
+      COCT_AGOL_SERVICES.suburbElectricityBilling.includes(
+        'Suburb_Level_Electricity_Billing_2021_to_March_2026/FeatureServer',
+      ),
+    );
+    assert.ok(
+      COCT_AGOL_SERVICES.suburbWaterBilling.includes(
+        'Suburb_Level_Water_Billing_2021_to_March_2026/FeatureServer',
+      ),
+    );
+    assert.equal(
+      CCT_OPEN_DATA_CONFIG.suburbElectricityBillingEndpoint,
+      COCT_AGOL_LAYERS.suburbElectricityBilling.url,
+    );
+    assert.equal(
+      CCT_OPEN_DATA_CONFIG.suburbWaterBillingEndpoint,
+      COCT_AGOL_LAYERS.suburbWaterBilling.url,
+    );
+  });
 });
 
 function buildMock54ServiceCatalog(): CoctCatalogServiceEntry[] {
@@ -291,7 +316,7 @@ function buildMock54ServiceCatalog(): CoctCatalogServiceEntry[] {
 }
 
 describe('CoCT AGOL live catalog discovery (resolveCoctHubServiceUrl)', () => {
-  it('resolves all 5 dataset keys from a mocked 54-service catalog with 1 fetch and 24-hour positive caching', async () => {
+  it('resolves all 6 dataset keys from a mocked 54-service catalog with 1 fetch and 24-hour positive caching', async () => {
     resetCoctCatalogCache();
     const catalogServices = buildMock54ServiceCatalog();
     assert.equal(catalogServices.length, 54);
@@ -310,6 +335,7 @@ describe('CoCT AGOL live catalog discovery (resolveCoctHubServiceUrl)', () => {
     const baseNow = 1_700_000_000_000;
     const keys: CoctCatalogDatasetKey[] = [
       'serviceRequests',
+      'suburbElectricityBilling',
       'suburbWaterBilling',
       'valuations2022_2025',
       'buildingPlans',
