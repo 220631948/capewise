@@ -408,6 +408,7 @@ import {
 } from './src/server/firebaseAdmin.ts';
 import {
   createAccountExportHandler,
+  createAccountDeletionPreflightHandler,
   createAccountDeleteHandler,
   type AccountBlobItem,
   type FirestoreDbLike,
@@ -6513,6 +6514,12 @@ async function startServer() {
   };
 
   app.get('/api/account/export', accountLimiter, requireAuth(), createAccountExportHandler(accountRouteDeps));
+  app.get(
+    '/api/account/deletion-preflight',
+    accountLimiter,
+    requireAuth(),
+    createAccountDeletionPreflightHandler(accountRouteDeps),
+  );
   app.delete('/api/account', accountLimiter, requireAuth(), createAccountDeleteHandler(accountRouteDeps));
 
   // =========================================================================
