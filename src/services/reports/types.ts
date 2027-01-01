@@ -26,7 +26,10 @@ export type ReportType =
   | 'site_assembly_memo'
   | 'feasibility_dossier'
   | 'solar_insights_report'
+  | 'epc_energy_compliance_pack'
   | 'liquor_siting_dossier';
+
+export type ReportSealType = ReportType;
 
 export interface CanonicalEoNdviSummary {
   sceneId: string | null;
@@ -71,6 +74,13 @@ export interface CanonicalSealPayload {
   /** Optional Tier 2 STR hospitality appendix attestation metadata (omitted when not included). */
   strAppendixIncluded?: boolean;
   strApplicableUseCategory?: string;
+  /** Optional advisory EPC & SANS 10400-XA screening metadata (indicative only, not a SANAS EPC). */
+  epcAdvisoryIncluded?: boolean;
+  epcOccupancyClass?: 'A1' | 'A2' | 'A3' | 'G1';
+  epcOwnershipType?: 'public' | 'private';
+  epcIndicativeBand?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+  epcMandatoryTriggered?: boolean;
+  epcEnergyIntensityKwhM2Yr?: number;
   /** Optional Solar Screening Dossier canonical fields (omitted for non-solar seals). */
   solarManifestSha256?: string;
   solarSimulationHash?: string;
