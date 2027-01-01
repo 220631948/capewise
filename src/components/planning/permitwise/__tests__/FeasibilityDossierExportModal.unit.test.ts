@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Verify FeasibilityDossierExportModal exports a valid React component
- *   - Verify Profile A (TIER_1_FACTUAL) omits departures/envelope/scoring to preserve §41 safe harbor
+ *   - Verify Profile A (TIER_1_FACTUAL) omits departures/envelope/scoring to preserve non-reserved factual record boundary
  *   - Verify Profile B (TIER_2_FEASIBILITY) includes complete 3D bulk parameters & departures
  *   - Verify buildDossierPdfFromPayload outputs valid vector PDF binary for both profiles
  *   - Verify POPIA separable identity and SAPOA judicial rates notice contracts
@@ -76,7 +76,7 @@ test('1. FeasibilityDossierExportModal exports valid React component', async () 
   });
 });
 
-test('2. Profile A (TIER_1_FACTUAL) generates pure factual payload without departures or scoring (Section 41 safe harbor)', async () => {
+test('2. Profile A (TIER_1_FACTUAL) generates pure factual payload without departures or scoring (non-reserved factual record)', async () => {
   const dossier = await FeasibilityDossierService.generateDossier(mockFeature, {
     profile: 'TIER_1_FACTUAL',
     opportunityScore: 82,
@@ -840,5 +840,82 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
   } finally {
     globalThis.fetch = origFetch;
     (auth as any).currentUser = savedUser;
+  }
+});
+
+test('15. Profile A (TIER_1_FACTUAL) renders canonical statutory notice without nonexistent Planning Profession Act Section 41', async () => {
+  const { PROFILE_A_FACTUAL_SAFE_HARBOR_NOTICE } = await import('@/services/dossierStatutoryConstants');
+  const { DOSSIER_TIERS } = await import('@/components/commercial/DossierTierComparisonTable');
+  const tier1Dossier = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_1_FACTUAL',
+  });
+
+  assert.ok(
+    DOSSIER_TIERS.TIER_1_FACTUAL.statutoryBasis.includes('Planning Profession Act 36 of 2002 Section 16'),
+    'Tier 1 statutory basis must cite Planning Profession Act 36 of 2002 Section 16'
+  );
+  assert.ok(
+    DOSSIER_TIERS.TIER_1_FACTUAL.statutoryBasis.includes('CPA 68 of 2008 Section 41'),
+    'Tier 1 statutory basis must cite CPA 68 of 2008 Section 41'
+  );
+  assert.ok(
+    !DOSSIER_TIERS.TIER_1_FACTUAL.statutoryBasis.includes('Section 41 Factual Record Safe Harbor (Act 36 of 2002)'),
+    'Tier 1 statutory basis must not attribute Section 41 to Act 36 of 2002'
+  );
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      return Promise.resolve(
+        new Response(JSON.stringify(tier1Dossier), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+    }
+    return Promise.resolve(
+      new Response(JSON.stringify({ isEntitled: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeature,
+              initialProfile: 'TIER_1_FACTUAL',
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        const bodyText = document.body.textContent || '';
+        assert.ok(
+          bodyText.includes(PROFILE_A_FACTUAL_SAFE_HARBOR_NOTICE),
+          'Profile A modal view must render canonical PROFILE_A_FACTUAL_SAFE_HARBOR_NOTICE'
+        );
+        assert.ok(
+          !bodyText.includes('Planning Profession Act Section 41') &&
+            !bodyText.includes('Section 41 of the Planning Profession Act'),
+          'Profile A modal view must not cite nonexistent Planning Profession Act Section 41'
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
   }
 });

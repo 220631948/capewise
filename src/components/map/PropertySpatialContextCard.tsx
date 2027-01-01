@@ -86,17 +86,20 @@ import {
 } from '@/services/PropertySpatialContextService';
 import type { NearestFireStationSummary } from '@/services/infrastructure/nearestFireStationService';
 import { ErfRecord } from '@/types/spatial';
+import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
 import { classifyNdviPresentation, formatSignedNdvi } from '@/utils/ndviThresholds';
 
 interface PropertySpatialContextCardProps {
   feature?: ErfRecord | null;
+  hazardAssessment?: EnvironmentalHazardResult | null;
   className?: string;
 }
 
 export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProps> = ({
   feature,
+  hazardAssessment,
   className
 }) => {
   const [dossier, setDossier] = useState<PropertySpatialDossier | null>(null);
@@ -287,7 +290,17 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       : null;
   const nearestFireStation = dossier?.environmentalContext?.nearestFireStation ?? null;
   const seasonalSpectralDelta = dossier?.environmentalContext?.seasonalSpectralDelta ?? null;
-  const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex || 'LOW';
+  const derivedFloodIndex = hazardAssessment
+    ? hazardAssessment.verdict === 'HAZARD_INTERSECTS'
+      ? 'HIGH'
+      : hazardAssessment.verdict === 'BUFFER_PROXIMITY'
+        ? 'ELEVATED'
+        : hazardAssessment.verdict === 'NO_MAPPED_INTERSECTION'
+          ? 'MODERATE'
+          : 'UNVERIFIED'
+    : null;
+  const floodIndex =
+    dossier?.environmentalContext?.floodVulnerabilityIndex || derivedFloodIndex || 'UNVERIFIED';
   const compositeScore = dossier?.compositeIntelligence?.compositeScore || 70;
 
   const formatDistance = (meters: number | null): string => {
@@ -384,7 +397,8 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               floodIndex === 'HIGH' ? 'bg-state-error/15 text-state-error' :
               floodIndex === 'ELEVATED' ? 'bg-state-warning/15 text-state-warning' :
               floodIndex === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
-              'bg-state-success/15 text-state-success'
+              floodIndex === 'UNVERIFIED' ? 'bg-surface-500/15 text-fg-secondary' :
+              'bg-muted text-fg-primary'
             )}>
               {floodIndex}
             </span>

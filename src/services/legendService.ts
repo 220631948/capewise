@@ -31,6 +31,8 @@
  * ============================================================
  */
 
+import { OFFICIAL_ZONING_CERTIFICATE_LOWER } from './statutoryCitationConstants';
+
 export enum LegendType {
   GRADUATED_COLOURS = 'graduated_colours',
   UNIQUE_VALUES = 'unique_values',
@@ -188,7 +190,7 @@ export class LegendService {
       totalCount: options.counts?.reduce((a, b) => a + b, 0),
       missingCount,
       showNoData: true,
-      footer: 'All values are statutory estimates per DMS 2015. Formal rights require Section 13 zoning certificate.',
+      footer: `All values are statutory estimates per DMS 2015. Formal rights require a ${OFFICIAL_ZONING_CERTIFICATE_LOWER}.`,
     };
   }
 
