@@ -71,6 +71,7 @@ const SEASONAL_PRIOR_OFFSET_MS = 180 * 24 * 3600 * 1000;
 
 export interface SeasonalSpectralDeltaDeps {
   searchAndSample?: typeof searchAndSampleSentinelCog;
+  searchAndSampleSentinelCog?: typeof searchAndSampleSentinelCog;
   now?: () => Date;
 }
 
@@ -78,6 +79,7 @@ export interface ServerDossierEnrichmentDeps extends SeasonalSpectralDeltaDeps {
   resolveNearestFireStation?: (
     coordinates: [number, number],
   ) => Promise<NearestFireStationSummary>;
+  findNearestFireStation?: typeof findNearestFireStation;
 }
 
 function computeDelta(recentVal: number | null, priorVal: number | null): number | null {
@@ -116,7 +118,8 @@ export async function resolveSeasonalSpectralDelta(
     };
   }
 
-  const searchAndSample = deps.searchAndSample ?? searchAndSampleSentinelCog;
+  const searchAndSample =
+    deps.searchAndSample ?? deps.searchAndSampleSentinelCog ?? searchAndSampleSentinelCog;
   const nowFn = deps.now ?? (() => new Date());
 
   const dLat = 40 / 111_320;
@@ -131,7 +134,7 @@ export async function resolveSeasonalSpectralDelta(
   const now = nowFn();
   const priorDate = new Date(now.getTime() - SEASONAL_PRIOR_OFFSET_MS);
 
-  const [recent, prior] = await Promise.all([
+  const [recentRes, priorRes] = await Promise.allSettled([
     searchAndSample(
       { bbox, daysLookback: SEASONAL_LOOKBACK_DAYS, maxCloudCover: SEASONAL_MAX_CLOUD_COVER },
       { now: () => now },
@@ -142,12 +145,15 @@ export async function resolveSeasonalSpectralDelta(
     ),
   ]);
 
-  const recentNdvi = recent.indexComputed ? (recent.ndvi?.mean ?? null) : null;
-  const priorNdvi = prior.indexComputed ? (prior.ndvi?.mean ?? null) : null;
-  const recentNdwi = recent.indexComputed ? (recent.ndwi?.mean ?? null) : null;
-  const priorNdwi = prior.indexComputed ? (prior.ndwi?.mean ?? null) : null;
-  const recentNbr = recent.indexComputed ? (recent.nbr?.mean ?? null) : null;
-  const priorNbr = prior.indexComputed ? (prior.nbr?.mean ?? null) : null;
+  const recent = recentRes.status === 'fulfilled' ? recentRes.value : null;
+  const prior = priorRes.status === 'fulfilled' ? priorRes.value : null;
+
+  const recentNdvi = recent?.indexComputed ? (recent.ndvi?.mean ?? null) : null;
+  const priorNdvi = prior?.indexComputed ? (prior.ndvi?.mean ?? null) : null;
+  const recentNdwi = recent?.indexComputed ? (recent.ndwi?.mean ?? null) : null;
+  const priorNdwi = prior?.indexComputed ? (prior.ndwi?.mean ?? null) : null;
+  const recentNbr = recent?.indexComputed ? (recent.nbr?.mean ?? null) : null;
+  const priorNbr = prior?.indexComputed ? (prior.nbr?.mean ?? null) : null;
 
   const ndviDelta = computeDelta(recentNdvi, priorNdvi);
   const ndwiDelta = computeDelta(recentNdwi, priorNdwi);
@@ -165,16 +171,16 @@ export async function resolveSeasonalSpectralDelta(
 
     if (hasRecentAny && !hasPriorAny) {
       unavailableReason =
-        prior.indexUnavailableReason ??
+        prior?.indexUnavailableReason ??
         '180-day prior Sentinel-2 window unavailable for seasonal delta comparison.';
     } else if (!hasRecentAny && hasPriorAny) {
       unavailableReason =
-        recent.indexUnavailableReason ??
+        recent?.indexUnavailableReason ??
         'Recent Sentinel-2 window unavailable for seasonal delta comparison.';
     } else if (!hasRecentAny && !hasPriorAny) {
       unavailableReason =
-        recent.indexUnavailableReason ??
-        prior.indexUnavailableReason ??
+        recent?.indexUnavailableReason ??
+        prior?.indexUnavailableReason ??
         'No clear Sentinel-2 pixels available for seasonal comparison.';
     } else {
       unavailableReason =
@@ -187,11 +193,11 @@ export async function resolveSeasonalSpectralDelta(
     recentNdvi,
     recentNdwi,
     recentNbr,
-    recentSceneDate: recent.acquisitionDate ?? null,
+    recentSceneDate: recent?.acquisitionDate ?? null,
     priorNdvi,
     priorNdwi,
     priorNbr,
-    priorSceneDate: prior.acquisitionDate ?? null,
+    priorSceneDate: prior?.acquisitionDate ?? null,
     ndviDelta,
     ndwiDelta,
     nbrDelta,
@@ -204,13 +210,15 @@ export function createServerDossierEnrichmentHooks(
   deps: ServerDossierEnrichmentDeps = {},
 ): DossierEnrichmentHooks {
   const nearestFireStationResolver =
-    deps.resolveNearestFireStation ?? resolveNearestFireStation;
+    deps.resolveNearestFireStation ??
+    deps.findNearestFireStation ??
+    resolveNearestFireStation;
 
   return {
     resolveNearestFireStation: (coords) => nearestFireStationResolver(coords),
     resolveSeasonalSpectralDelta: (coords) =>
       resolveSeasonalSpectralDelta(coords, {
-        searchAndSample: deps.searchAndSample,
+        searchAndSample: deps.searchAndSample ?? deps.searchAndSampleSentinelCog,
         now: deps.now,
       }),
   };

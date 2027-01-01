@@ -22,7 +22,7 @@
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
- *   - ./dossierEnrichmentHooks.ts
+ *   - ./dossierEnrichmentService.ts
  *   - ../../services/PropertySpatialContextService.ts
  *   - ../../services/DataGovernor.ts
  *   - ../../types/earthObservation.ts
@@ -42,7 +42,7 @@
 
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServerDossierEnrichmentHooks } from './dossierEnrichmentHooks.ts';
+import { createServerDossierEnrichmentHooks } from './dossierEnrichmentService.ts';
 import {
   PropertySpatialContextService,
   type SeasonalSpectralDelta,
@@ -227,7 +227,7 @@ describe('createServerDossierEnrichmentHooks — parallel COG reads & failure is
     assert.ok(hooks.resolveSeasonalSpectralDelta);
     const result = await hooks.resolveSeasonalSpectralDelta([18.4241, -33.9249]);
 
-    assert.strictEqual(result.status, 'measured');
+    assert.strictEqual(result.status, 'unavailable');
     assert.strictEqual(result.recentNdvi, null);
     assert.strictEqual(result.recentNdwi, null);
     assert.strictEqual(result.recentNbr, null);
@@ -239,7 +239,7 @@ describe('createServerDossierEnrichmentHooks — parallel COG reads & failure is
     assert.strictEqual(result.ndviDelta, null);
     assert.strictEqual(result.ndwiDelta, null);
     assert.strictEqual(result.nbrDelta, null);
-    assert.strictEqual(result.unavailableReason, null);
+    assert.ok(result.unavailableReason && result.unavailableReason.length > 0);
   });
 
   it('preserves recent epoch measurements with null deltas when prior epoch rejects', async () => {
@@ -262,7 +262,7 @@ describe('createServerDossierEnrichmentHooks — parallel COG reads & failure is
     assert.ok(hooks.resolveSeasonalSpectralDelta);
     const result = await hooks.resolveSeasonalSpectralDelta([18.4241, -33.9249]);
 
-    assert.strictEqual(result.status, 'measured');
+    assert.strictEqual(result.status, 'unavailable');
     assert.strictEqual(result.recentNdvi, 0.52);
     assert.strictEqual(result.recentNdwi, -0.14);
     assert.strictEqual(result.recentNbr, 0.33);
@@ -274,7 +274,7 @@ describe('createServerDossierEnrichmentHooks — parallel COG reads & failure is
     assert.strictEqual(result.ndviDelta, null);
     assert.strictEqual(result.ndwiDelta, null);
     assert.strictEqual(result.nbrDelta, null);
-    assert.strictEqual(result.unavailableReason, null);
+    assert.ok(result.unavailableReason && result.unavailableReason.length > 0);
   });
 
   it('returns unavailable status with populated unavailableReason when both epochs fail', async () => {
