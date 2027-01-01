@@ -154,6 +154,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               id="create-user-display-name"
               name="createUserDisplayName"
               type="text" 
+              autoComplete="off"
               value={displayName}
               onChange={e => setDisplayName(e.target.value)}
               placeholder="e.g. Jane Doe"
@@ -168,6 +169,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
               id="create-user-email"
               name="createUserEmail"
               type="email" 
+              autoComplete="off"
               value={email}
               onChange={e => setEmail(e.target.value)}
               placeholder="e.g. user@domain.gov.za"
@@ -183,6 +185,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ onClose, onSuc
                 id="create-user-password"
                 name="createUserPassword"
                 type="password" 
+                autoComplete="off"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 placeholder="Required for local login"
