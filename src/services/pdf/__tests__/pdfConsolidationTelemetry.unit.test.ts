@@ -61,6 +61,9 @@ import {
 } from '../pdfLayoutPrimitives.ts';
 import { buildPropertyReportPdfBytes } from '../propertyReportPdfBuilder.ts';
 import { buildDealMemoPdfBytes } from '../dealMemoPdfBuilder.ts';
+import { buildLiquorSitingDossierPdf } from '../../reports/liquorSitingDossierPdf.ts';
+import { evaluateLiquorCompliance } from '../../permitwise/LiquorComplianceService.ts';
+import type { LiquorSensitiveScreeningResult } from '../../permitwise/LiquorSensitiveSiteScreener.ts';
 import type { SolarScreeningDossier } from '../../../types/solarReport.ts';
 import {
   assembleComparisonDossier,
@@ -266,6 +269,7 @@ describe('PDF Builder Consolidation — Static Hygiene & Lazy-Chunk Guard', () =
       'src/services/solar/solarDossierPdfService.ts',
       'src/server/routes/valuationAppealPacket.ts',
       'src/services/pdf/pdfLayoutPrimitives.ts',
+      'src/services/reports/liquorSitingDossierPdf.ts',
     ];
 
     for (const relPath of guardedFiles) {
@@ -283,6 +287,7 @@ describe('PDF Builder Consolidation — Static Hygiene & Lazy-Chunk Guard', () =
       'src/services/pdf/pdfDocumentEngine.ts',
       'src/services/pdf/pdfTextLayout.ts',
       'src/services/pdf/pdfLayoutPrimitives.ts',
+      'src/services/reports/liquorSitingDossierPdf.ts',
     ];
 
     for (const relPath of typeOnlyFiles) {
@@ -715,5 +720,247 @@ describe('PDF Builder Consolidation — End-to-End Telemetry Across All 5 Module
       branding: lightWhiteLabelSlate,
     });
     assert.ok(dealMemoBytes.length > 1000);
+  });
+
+  it('Module 6 (liquorSitingDossierPdf.ts): passes all 5 sensitive-site categories, 9-site pagination, WinAnsi fuzzing, WCAG light hex, and telemetry invariants', async () => {
+    const compliance = evaluateLiquorCompliance({
+      zoningCode: 'GB1',
+      licenceType: 'on_consumption',
+      venueSubtype: 'restaurant_bar',
+      proposedTradingWindow: {
+        closingHour24: 26,
+        sundayTradingRequested: true,
+      },
+    });
+
+    const sensitiveScreening: LiquorSensitiveScreeningResult = {
+      coordinates: [18.4241, -33.9249],
+      radiusMeters: 500,
+      completenessStatus: 'PARTIAL_UNVERIFIED',
+      clearApprovalBlocked: true,
+      blockedReason: `One or more statutory layers could not be attested (${WINANSI_FUZZ_SAMPLE}). Manual DLO verification is required before issuing a clear siting recommendation.`,
+      wardBoundary: {
+        wardNumber: '115',
+        wardName: 'Ward 115 — City Bowl',
+        subcouncil: 'Subcouncil 16',
+        suburbName: `Cape Town City Centre ${WINANSI_FUZZ_SAMPLE}`,
+        sourceAttribution: 'CoCT ODP Suburb Wards',
+      },
+      layers: {
+        schools: {
+          layer: 'schools',
+          status: 'ATTESTED',
+          attested: true,
+          provenance: 'SERVER_VERIFIED_SPATIAL',
+        },
+        health: {
+          layer: 'health',
+          status: 'ATTESTED',
+          attested: true,
+          provenance: 'SERVER_VERIFIED_SPATIAL',
+        },
+        suburbWards: {
+          layer: 'suburbWards',
+          status: 'ATTESTED',
+          attested: true,
+          provenance: 'SERVER_VERIFIED_SPATIAL',
+        },
+        overpassSensitiveSites: {
+          layer: 'overpassSensitiveSites',
+          status: 'TIMED_OUT',
+          attested: false,
+          provenance: 'USER_SUPPLIED_UNVERIFIED',
+          reason: 'Secondary mirror exceeded 6000ms budget',
+        },
+      },
+      summaryCounts: {
+        total: 9,
+        schools: 2,
+        healthFacilities: 2,
+        placesOfWorship: 2,
+        agedCare: 1,
+        rehabilitationCentres: 2,
+      },
+      sites: [
+        {
+          id: 's1',
+          name: `Good Hope Seminary High School ${WINANSI_FUZZ_SAMPLE}`,
+          category: 'school',
+          categoryLabel: 'Educational Institution (School)',
+          distanceMeters: 85,
+          coordinates: [18.4245, -33.9252],
+          sourceLayer: 'schools',
+          sourceAttribution: 'CoCT ODP',
+          wclaClause: 'WCLA s34(1)(e)(iii)',
+        },
+        {
+          id: 's2',
+          name: 'St Georges Cathedral & Parish Hall',
+          category: 'place_of_worship',
+          categoryLabel: 'Religious Institution (Place of Worship)',
+          distanceMeters: 112,
+          coordinates: [18.4231, -33.9255],
+          sourceLayer: 'overpassSensitiveSites',
+          sourceAttribution: 'OSM Overpass',
+          wclaClause: 'WCLA s34(1)(e)(v)',
+        },
+        {
+          id: 's3',
+          name: 'Cape Town Central Recovery & Dependency Clinic',
+          category: 'rehabilitation_centre',
+          categoryLabel: 'Drug / Alcohol Dependency Rehabilitation Centre',
+          distanceMeters: 148,
+          coordinates: [18.4252, -33.9241],
+          sourceLayer: 'overpassSensitiveSites',
+          sourceAttribution: 'OSM Overpass',
+          wclaClause: 'WCLA s34(1)(e)(iv)',
+        },
+        {
+          id: 's4',
+          name: 'City Bowl Community Health Clinic',
+          category: 'health_facility',
+          categoryLabel: 'Health / Clinic Facility',
+          distanceMeters: 190,
+          coordinates: [18.4228, -33.9238],
+          sourceLayer: 'health',
+          sourceAttribution: 'CoCT ODP',
+          wclaClause: 'WCLA s34(1)(e)(iv)',
+        },
+        {
+          id: 's5',
+          name: 'Gardens Frail & Senior Care Residence',
+          category: 'aged_care',
+          categoryLabel: 'Aged / Frail Care Facility',
+          distanceMeters: 235,
+          coordinates: [18.4215, -33.9261],
+          sourceLayer: 'overpassSensitiveSites',
+          sourceAttribution: 'OSM Overpass',
+          wclaClause: 'WCLA s34(1)(e)(ii)',
+        },
+        {
+          id: 's6',
+          name: 'Jan van Riebeeck Primary School',
+          category: 'school',
+          categoryLabel: 'Educational Institution (School)',
+          distanceMeters: 280,
+          coordinates: [18.4201, -33.9269],
+          sourceLayer: 'schools',
+          sourceAttribution: 'CoCT ODP',
+          wclaClause: 'WCLA s34(1)(e)(iii)',
+        },
+        {
+          id: 's7',
+          name: 'Bo-Kaap Auwal Mosque',
+          category: 'place_of_worship',
+          categoryLabel: 'Religious Institution (Place of Worship)',
+          distanceMeters: 340,
+          coordinates: [18.4188, -33.9222],
+          sourceLayer: 'overpassSensitiveSites',
+          sourceAttribution: 'OSM Overpass',
+          wclaClause: 'WCLA s34(1)(e)(v)',
+        },
+        {
+          id: 's8',
+          name: 'Table View Sobriety & Rehabilitation Centre',
+          category: 'rehabilitation_centre',
+          categoryLabel: 'Drug / Alcohol Dependency Rehabilitation Centre',
+          distanceMeters: 410,
+          coordinates: [18.4271, -33.9278],
+          sourceLayer: 'overpassSensitiveSites',
+          sourceAttribution: 'OSM Overpass',
+          wclaClause: 'WCLA s34(1)(e)(iv)',
+        },
+        {
+          id: 's9',
+          name: 'District Six Day Hospital',
+          category: 'health_facility',
+          categoryLabel: 'Health / Clinic Facility',
+          distanceMeters: 465,
+          coordinates: [18.4285, -33.9285],
+          sourceLayer: 'health',
+          sourceAttribution: 'CoCT ODP',
+          wclaClause: 'WCLA s34(1)(e)(iv)',
+        },
+      ],
+      screenedAt: '2026-12-31T10:00:00.000Z',
+    };
+
+    let liquorRecords: readonly PdfDrawRecord[] = [];
+    const liquorBytes = await buildLiquorSitingDossierPdf({
+      parcelId: 'cct-1042',
+      erfNumber: '1042',
+      allotmentArea: `Cape Town City Centre ${WINANSI_FUZZ_SAMPLE}`,
+      zoningCode: 'GB1',
+      coordinates: [18.4241, -33.9249],
+      compliance,
+      sensitiveScreening,
+      generatedAt: '2026-12-31T10:00:00.000Z',
+      sealShortCode: 'CW-ABCD1234',
+      sealDigestHex: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
+      branding: lightWhiteLabelYellow,
+      onDrawRecords: (recs) => {
+        liquorRecords = recs;
+      },
+    });
+
+    assert.ok(liquorBytes.length > 1000);
+    assertDrawRecordInvariants(liquorRecords, {
+      pageWidth: A4_PAGE_WIDTH,
+      marginX: 44,
+      label: 'liquorSitingDossierPdf.buildLiquorSitingDossierPdf',
+    });
+
+    // Assert zero horizontal overlaps across all zones (including body key-value columns and footer band)
+    const byPage = new Map<number, PdfDrawRecord[]>();
+    for (const rec of liquorRecords) {
+      const list = byPage.get(rec.pageIndex) ?? [];
+      list.push(rec);
+      byPage.set(rec.pageIndex, list);
+    }
+    const totalPages = byPage.size;
+    assert.ok(totalPages >= 2, `Expected multi-page pagination for 9-site fixture (got ${totalPages})`);
+
+    for (const [pageIndex, pageRecords] of byPage.entries()) {
+      for (let i = 0; i < pageRecords.length; i += 1) {
+        for (let j = i + 1; j < pageRecords.length; j += 1) {
+          const a = pageRecords[i];
+          const b = pageRecords[j];
+          const sameLine = Math.abs(a.y - b.y) < Math.min(a.size, b.size) * 0.75;
+          if (sameLine) {
+            const aRight = a.x + a.width;
+            const bRight = b.x + b.width;
+            const overlap = a.x < bRight + 0.5 && b.x < aRight + 0.5;
+            assert.equal(
+              overlap,
+              false,
+              `liquorSitingDossierPdf (page ${pageIndex}): horizontal collision between "${a.text}" [${a.x.toFixed(1)}, ${aRight.toFixed(1)}] and "${b.text}" [${b.x.toFixed(1)}, ${bRight.toFixed(1)}]`
+            );
+          }
+        }
+      }
+
+      // Every page must display accurate `Page X of Y` numbering
+      const expectedPageLabel = `Page ${pageIndex + 1} of ${totalPages}`;
+      assert.ok(
+        pageRecords.some((r) => r.zone === 'footer' && r.text === expectedPageLabel),
+        `Expected footer "${expectedPageLabel}" on page ${pageIndex}`
+      );
+    }
+
+    // Zero orphan section headings: every numbered heading must be followed by body text on the same page
+    const sectionHeadings = liquorRecords.filter(
+      (r) => r.zone === 'body' && /^[1-5]\.\s/.test(r.text)
+    );
+    assert.equal(sectionHeadings.length, 5, 'Expected all 5 numbered section headings');
+    for (const heading of sectionHeadings) {
+      const hasBodyBelow = liquorRecords.some(
+        (r) => r.pageIndex === heading.pageIndex && r.zone === 'body' && r.y < heading.y - 2
+      );
+      assert.equal(
+        hasBodyBelow,
+        true,
+        `Section heading "${heading.text}" was orphaned at bottom of page ${heading.pageIndex} (y=${heading.y.toFixed(1)})`
+      );
+    }
   });
 });

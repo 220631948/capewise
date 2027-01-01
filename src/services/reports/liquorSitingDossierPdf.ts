@@ -3,7 +3,8 @@
  * FILE: src/services/reports/liquorSitingDossierPdf.ts
  * PURPOSE:
  *   Browser- and Node-safe vector A4 PDF builder for Western Cape Liquor Act
- *   (WCLA) Public-Interest Siting Dossiers using pdf-lib.
+ *   (WCLA) Public-Interest Siting Dossiers built on PdfDocumentEngine and
+ *   resolvePdfBranding.
  *
  * RESPONSIBILITIES:
  *   - Render deterministic parcel identity, DMS 2015 zoning verdict, WCLA
@@ -11,9 +12,13 @@
  *     500m sensitive-site proximity table, per-layer attestation status,
  *     CoCT 2013 Liquor Trading By-law category and Section 6 flags,
  *     cryptographic seal short-code / SHA-256 digest, and statutory disclaimer
- *   - Sanitize and wrap all text via pdfTextLayout helpers to prevent
- *     WinAnsi encoding failures or page-overflow clipping
- *   - Remain strictly free of node:crypto so it can be lazy-loaded in browser UI
+ *   - Delegate all layout, WinAnsi sanitization, wrapped key-value rows,
+ *     orphan-guarded section headings, alert banners, and Page X of Y footers
+ *     exclusively to PdfDocumentEngine
+ *   - Resolve Enterprise white-label branding and WCAG AA contrast-safe banner
+ *     tokens via resolvePdfBranding (defaulting to canonical CapeWise branding)
+ *   - Dynamically import pdf-lib and remain strictly free of node:crypto so it
+ *     can be lazy-loaded in browser bundles without violating qa:lazy-chunks
  *
  * ARCHITECTURE ROLE:
  *   Shared PDF renderer consumed by liquorSitingDossierSeal.ts (server/Node)
@@ -24,8 +29,9 @@
  *   - buildLiquorSitingDossierPdf()
  *
  * DEPENDENCIES:
- *   - pdf-lib (PDFDocument, StandardFonts, rgb)
- *   - ../pdf/pdfTextLayout (sanitizePdfText, wrapTextLines)
+ *   - pdf-lib (dynamically imported inside buildLiquorSitingDossierPdf)
+ *   - ../pdf/pdfDocumentEngine (PdfDocumentEngine, A4_PAGE_WIDTH, A4_PAGE_HEIGHT, sanitizePdfText)
+ *   - ../branding/pdfBrandingAdapter (resolvePdfBranding, embedBrandingLogoInPdf)
  *   - ../permitwise/LiquorComplianceService (LiquorComplianceResult, LIQUOR_STATUTORY_DISCLAIMER)
  *   - ../permitwise/LiquorSensitiveSiteScreener (LiquorSensitiveScreeningResult)
  *
@@ -35,11 +41,28 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-31: Initial creation for Western Cape liquor licensing siting workbench.
+ *   - 2027-01-01: Migrated onto PdfDocumentEngine and resolvePdfBranding for
+ *     wrapped key-value labels, orphan-guarded headings, Page X of Y footers,
+ *     Enterprise white-labeling, and draw-record layout telemetry.
  * ============================================================
  */
 
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import { sanitizePdfText, wrapTextLines } from '../pdf/pdfTextLayout';
+import {
+  A4_PAGE_HEIGHT,
+  A4_PAGE_WIDTH,
+  PdfDocumentEngine,
+  sanitizePdfText,
+  type KeyValueRowItem,
+  type PdfDrawRecord,
+} from '../pdf/pdfDocumentEngine';
+import {
+  embedBrandingLogoInPdf,
+  resolvePdfBranding,
+} from '../branding/pdfBrandingAdapter';
+import type {
+  BrandingResolutionInput,
+  ResolvedPdfBranding,
+} from '../branding/types';
 import {
   LIQUOR_STATUTORY_DISCLAIMER,
   type LiquorComplianceResult,
@@ -57,303 +80,314 @@ export interface LiquorSitingDossierPdfInput {
   generatedAt?: string;
   sealShortCode?: string;
   sealDigestHex?: string;
+  /** Optional tenant white-label branding configuration (defaults to canonical CapeWise). */
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  /** Optional layout telemetry callback receiving all PdfDocumentEngine draw records. */
+  onDrawRecords?: (records: readonly PdfDrawRecord[]) => void;
 }
 
-const PAGE_WIDTH = 595.28; // A4 pt
-const PAGE_HEIGHT = 841.89; // A4 pt
 const MARGIN_X = 44;
-const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_X * 2;
-const BOTTOM_GUARD_Y = 58;
+const RESERVED_FOOTER_HEIGHT = 60;
+const CONTINUATION_TOP_MARGIN = 44;
+const LABEL_COLUMN_WIDTH = 168;
+const SECTION_KEEP_WITH_NEXT_HEIGHT = 48;
 
-const COLOR_HEADER_BG = rgb(0.055, 0.24, 0.38);
-const COLOR_ACCENT = rgb(0.055, 0.596, 0.851);
-const COLOR_TEXT_DARK = rgb(0.11, 0.14, 0.18);
-const COLOR_TEXT_MUTED = rgb(0.35, 0.4, 0.46);
-const COLOR_BORDER = rgb(0.84, 0.87, 0.9);
-const COLOR_CARD_BG = rgb(0.96, 0.97, 0.98);
-const COLOR_WARN_BG = rgb(0.99, 0.95, 0.88);
-const COLOR_WARN_TEXT = rgb(0.55, 0.31, 0.04);
-const COLOR_WHITE = rgb(1, 1, 1);
-
-interface CursorState {
-  doc: PDFDocument;
-  page: PDFPage;
-  y: number;
-  fontRegular: PDFFont;
-  fontBold: PDFFont;
-  pageNumber: number;
-}
-
-function drawFooter(
-  page: PDFPage,
-  fontRegular: PDFFont,
-  pageNumber: number,
-  sealShortCode?: string,
-): void {
-  const footerText = sanitizePdfText(
-    `CapeWise WCLA Public-Interest Siting Dossier | Seal: ${sealShortCode || 'PENDING'} | Page ${pageNumber}`,
-  );
-  page.drawLine({
-    start: { x: MARGIN_X, y: 42 },
-    end: { x: PAGE_WIDTH - MARGIN_X, y: 42 },
-    thickness: 0.6,
-    color: COLOR_BORDER,
-  });
-  page.drawText(footerText, {
-    x: MARGIN_X,
-    y: 28,
-    size: 8,
-    font: fontRegular,
-    color: COLOR_TEXT_MUTED,
-  });
-}
-
-function ensureSpace(cursor: CursorState, neededHeight: number, sealShortCode?: string): void {
-  if (cursor.y - neededHeight < BOTTOM_GUARD_Y) {
-    drawFooter(cursor.page, cursor.fontRegular, cursor.pageNumber, sealShortCode);
-    cursor.page = cursor.doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    cursor.pageNumber += 1;
-    cursor.y = PAGE_HEIGHT - 50;
-  }
-}
-
-function drawSectionHeading(cursor: CursorState, title: string, sealShortCode?: string): void {
-  ensureSpace(cursor, 28, sealShortCode);
-  cursor.y -= 8;
-  cursor.page.drawText(sanitizePdfText(title), {
-    x: MARGIN_X,
-    y: cursor.y,
-    size: 11.5,
-    font: cursor.fontBold,
-    color: COLOR_HEADER_BG,
-  });
-  cursor.y -= 5;
-  cursor.page.drawLine({
-    start: { x: MARGIN_X, y: cursor.y },
-    end: { x: PAGE_WIDTH - MARGIN_X, y: cursor.y },
-    thickness: 1,
-    color: COLOR_ACCENT,
-  });
-  cursor.y -= 14;
-}
-
-function drawKeyValueRow(
-  cursor: CursorState,
-  label: string,
-  value: string,
-  sealShortCode?: string,
-): void {
-  const safeLabel = sanitizePdfText(label);
-  const lines = wrapTextLines(sanitizePdfText(value), cursor.fontRegular, 9.2, CONTENT_WIDTH - 155);
-  const rowHeight = Math.max(14, lines.length * 12 + 4);
-  ensureSpace(cursor, rowHeight, sealShortCode);
-
-  cursor.page.drawText(safeLabel, {
-    x: MARGIN_X,
-    y: cursor.y,
-    size: 9.2,
-    font: cursor.fontBold,
-    color: COLOR_TEXT_MUTED,
-  });
-
-  for (let i = 0; i < lines.length; i += 1) {
-    cursor.page.drawText(lines[i], {
-      x: MARGIN_X + 155,
-      y: cursor.y - i * 12,
-      size: 9.2,
-      font: cursor.fontRegular,
-      color: COLOR_TEXT_DARK,
-    });
-  }
-  cursor.y -= rowHeight;
+function resolveDeterministicDate(isoString: string): Date {
+  const parsed = Date.parse(isoString);
+  return Number.isNaN(parsed) ? new Date(0) : new Date(parsed);
 }
 
 /**
  * Generates an A4 vector PDF for a Western Cape Liquor Act (WCLA) public-interest
- * siting dossier.
+ * siting dossier via PdfDocumentEngine and resolvePdfBranding.
  */
 export async function buildLiquorSitingDossierPdf(
   input: LiquorSitingDossierPdfInput,
 ): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+
   const doc = await PDFDocument.create();
   const generatedAt = input.generatedAt ?? new Date().toISOString();
+  const fixedDate = resolveDeterministicDate(generatedAt);
+  doc.setCreationDate(fixedDate);
+  doc.setModificationDate(fixedDate);
 
-  doc.setTitle(sanitizePdfText(`WCLA Liquor Siting Dossier - Erf ${input.erfNumber}`));
-  doc.setAuthor('CapeWise Regulatory Intelligence');
-  doc.setSubject('Western Cape Liquor Act 4 of 2008 & CoCT 2013 Liquor By-law Siting Screening');
-  doc.setCreator('CapeWise ReportSealEngine');
+  const resolvedBranding = resolvePdfBranding(input.branding);
+
+  doc.setTitle(
+    sanitizePdfText(
+      `${resolvedBranding.displayName} WCLA Liquor Siting Dossier - Erf ${input.erfNumber}`,
+    ),
+  );
+  doc.setAuthor(
+    sanitizePdfText(
+      resolvedBranding.isWhiteLabeled
+        ? resolvedBranding.displayName
+        : 'CapeWise Regulatory Intelligence',
+    ),
+  );
+  doc.setSubject(
+    'Western Cape Liquor Act 4 of 2008 & CoCT 2013 Liquor By-law Siting Screening',
+  );
+  doc.setCreator(
+    sanitizePdfText(
+      resolvedBranding.isWhiteLabeled
+        ? `${resolvedBranding.displayName} Report Engine`
+        : 'CapeWise ReportSealEngine',
+    ),
+  );
 
   const fontRegular = await doc.embedFont(StandardFonts.Helvetica);
   const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
 
-  const firstPage = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-  const cursor: CursorState = {
-    doc,
-    page: firstPage,
-    y: PAGE_HEIGHT - 40,
+  const primaryColor = rgb(
+    resolvedBranding.primaryRgb.r,
+    resolvedBranding.primaryRgb.g,
+    resolvedBranding.primaryRgb.b,
+  );
+  const primaryDark = rgb(
+    resolvedBranding.primaryDarkRgb.r,
+    resolvedBranding.primaryDarkRgb.g,
+    resolvedBranding.primaryDarkRgb.b,
+  );
+  const primaryDarkOnColor = rgb(
+    resolvedBranding.primaryDarkOnColorRgb.r,
+    resolvedBranding.primaryDarkOnColorRgb.g,
+    resolvedBranding.primaryDarkOnColorRgb.b,
+  );
+  const primaryDarkOnColorMuted = rgb(
+    resolvedBranding.primaryDarkOnColorMutedRgb.r,
+    resolvedBranding.primaryDarkOnColorMutedRgb.g,
+    resolvedBranding.primaryDarkOnColorMutedRgb.b,
+  );
+
+  const colorTextDark = rgb(0.11, 0.14, 0.18);
+  const colorTextMuted = rgb(0.35, 0.4, 0.46);
+  const colorBorder = rgb(0.84, 0.87, 0.9);
+  const colorCardBg = rgb(0.96, 0.97, 0.98);
+  const colorWarnBg = rgb(0.99, 0.95, 0.88);
+  const colorWarnText = rgb(0.55, 0.31, 0.04);
+
+  const engine = new PdfDocumentEngine({
+    pdfDoc: doc,
     fontRegular,
     fontBold,
-    pageNumber: 1,
-  };
-
-  // Top Header Banner
-  const bannerHeight = 76;
-  cursor.page.drawRectangle({
-    x: 0,
-    y: PAGE_HEIGHT - bannerHeight,
-    width: PAGE_WIDTH,
-    height: bannerHeight,
-    color: COLOR_HEADER_BG,
+    rgb,
+    pageWidth: A4_PAGE_WIDTH,
+    pageHeight: A4_PAGE_HEIGHT,
+    marginX: MARGIN_X,
+    reservedFooterHeight: RESERVED_FOOTER_HEIGHT,
+    continuationTopMargin: CONTINUATION_TOP_MARGIN,
   });
 
-  cursor.page.drawText(
-    sanitizePdfText('WESTERN CAPE LIQUOR LICENSING SITING DOSSIER'),
-    {
-      x: MARGIN_X,
-      y: PAGE_HEIGHT - 30,
-      size: 14,
-      font: fontBold,
-      color: COLOR_WHITE,
-    },
-  );
-  cursor.page.drawText(
-    sanitizePdfText(
-      `WCLA Act 4 of 2008 (Sections 34(1), 36(1)(b) & 59(1)) | CoCT DMS 2015 | CoCT 2013 Liquor By-law`,
-    ),
-    {
-      x: MARGIN_X,
-      y: PAGE_HEIGHT - 48,
-      size: 9,
-      font: fontRegular,
-      color: rgb(0.84, 0.92, 0.98),
-    },
-  );
-  cursor.page.drawText(
-    sanitizePdfText(
-      `Generated: ${generatedAt}  |  Seal Code: ${input.sealShortCode || 'UNSEALED'}`,
-    ),
-    {
-      x: MARGIN_X,
-      y: PAGE_HEIGHT - 64,
-      size: 8.5,
-      font: fontRegular,
-      color: rgb(0.75, 0.87, 0.95),
-    },
-  );
+  const embeddedLogo = await embedBrandingLogoInPdf(doc, resolvedBranding, {
+    maxWidth: 36,
+    maxHeight: 36,
+  });
 
-  cursor.y = PAGE_HEIGHT - bannerHeight - 20;
+  const headerTitle = resolvedBranding.isWhiteLabeled
+    ? `${resolvedBranding.displayNameUpper} — WCLA LIQUOR SITING DOSSIER`
+    : 'WESTERN CAPE LIQUOR LICENSING SITING DOSSIER';
+
+  // Top Header Banner (WCAG AA contrast-resolved tokens from resolvePdfBranding)
+  engine.drawHeaderBar({
+    backgroundColor: primaryDark,
+    titleColor: primaryDarkOnColor,
+    subtitleColor: primaryDarkOnColorMuted,
+    title: headerTitle,
+    subtitle:
+      'WCLA Act 4 of 2008 (Sections 34(1), 36(1)(b) & 59(1)) | CoCT DMS 2015 | CoCT 2013 Liquor By-law',
+    titleSize: 13,
+    subtitleSize: 8.2,
+    minHeight: 72,
+    bottomGap: 16,
+    logo: embeddedLogo,
+    accentStripColor: primaryColor,
+    accentStripHeight: 3,
+    metaLines: [
+      {
+        text: `Seal: ${input.sealShortCode || 'UNSEALED'}`,
+        bold: true,
+        size: 8.5,
+      },
+      {
+        text: `Erf ${input.erfNumber}`,
+        size: 7.5,
+      },
+      {
+        text: generatedAt.slice(0, 19).replace('T', ' ') + ' UTC',
+        size: 7.2,
+      },
+    ],
+  });
+
+  const drawSection = (title: string): void => {
+    engine.drawSectionHeading({
+      text: title,
+      color: colorTextDark,
+      dividerColor: primaryColor,
+      size: 10.5,
+      keepWithNextHeight: SECTION_KEEP_WITH_NEXT_HEIGHT,
+      bottomGap: 8,
+    });
+  };
+
+  const drawRows = (rows: KeyValueRowItem[], bottomGap = 8): void => {
+    if (rows.length === 0) return;
+    engine.drawKeyValueRows({
+      rows,
+      labelColor: colorTextMuted,
+      valueColor: colorTextDark,
+      labelColumnWidth: LABEL_COLUMN_WIDTH,
+      size: 8.5,
+      lineHeight: 11.5,
+      bottomGap,
+    });
+  };
 
   // Section 1: Parcel & Application Summary
-  drawSectionHeading(cursor, '1. Parcel Identity & Proposed Liquor Licence', input.sealShortCode);
-  drawKeyValueRow(cursor, 'Parcel / Erf Number', `Erf ${input.erfNumber} (${input.parcelId})`, input.sealShortCode);
-  drawKeyValueRow(cursor, 'Allotment / Suburb', input.allotmentArea, input.sealShortCode);
-  drawKeyValueRow(
-    cursor,
-    'Coordinates (EPSG:4326)',
-    `${input.coordinates[0].toFixed(6)}, ${input.coordinates[1].toFixed(6)} [lng, lat]`,
-    input.sealShortCode,
-  );
-  drawKeyValueRow(
-    cursor,
-    'Base Zoning',
-    input.compliance.normalizedZoneCode
-      ? `${input.compliance.normalizedZoneCode} — ${input.compliance.zoneName}`
-      : `${input.zoningCode || 'Unavailable'} (Unverified / Fail-Closed)`,
-    input.sealShortCode,
-  );
-  drawKeyValueRow(
-    cursor,
-    'Licence Category',
-    `${input.compliance.licenceType === 'off_consumption' ? 'Off-Consumption' : 'On-Consumption'} (${input.compliance.mappedStatutoryUseName})`,
-    input.sealShortCode,
-  );
+  drawSection('1. Parcel Identity & Proposed Liquor Licence');
+  drawRows([
+    {
+      label: 'Parcel / Erf Number',
+      value: `Erf ${input.erfNumber} (${input.parcelId})`,
+    },
+    {
+      label: 'Allotment / Suburb',
+      value: input.allotmentArea,
+    },
+    {
+      label: 'Coordinates (EPSG:4326)',
+      value: `${input.coordinates[0].toFixed(6)}, ${input.coordinates[1].toFixed(6)} [lng, lat]`,
+    },
+    {
+      label: 'Base Zoning',
+      value: input.compliance.normalizedZoneCode
+        ? `${input.compliance.normalizedZoneCode} — ${input.compliance.zoneName}`
+        : `${input.zoningCode || 'Unavailable'} (Unverified / Fail-Closed)`,
+    },
+    {
+      label: 'Licence Category',
+      value: `${input.compliance.licenceType === 'off_consumption' ? 'Off-Consumption' : 'On-Consumption'} (${input.compliance.mappedStatutoryUseName})`,
+    },
+  ]);
 
   // Section 2: DMS 2015 Zoning Rights & WCLA Section 36(1)(b) Prerequisites
-  drawSectionHeading(cursor, '2. CoCT DMS 2015 Zoning & WCLA Section 36(1)(b) Prerequisites', input.sealShortCode);
-  drawKeyValueRow(cursor, 'DMS 2015 Verdict', input.compliance.status.replace(/_/g, ' '), input.sealShortCode);
-  drawKeyValueRow(cursor, 'DMS Item Citation', input.compliance.dmsItemReference, input.sealShortCode);
-  drawKeyValueRow(cursor, 'WCLA Section 36(1)(b) Citation', input.compliance.wclaSection36.statutoryCitation, input.sealShortCode);
-  drawKeyValueRow(cursor, 'WCLA Section 36(1)(b) Requirement', input.compliance.wclaSection36.requiredDocument, input.sealShortCode);
-  drawKeyValueRow(cursor, 'Planning Application', input.compliance.wclaSection36.municipalApplicationType || 'None required (Primary Right)', input.sealShortCode);
-  drawKeyValueRow(cursor, 'Assessment Summary', input.compliance.wclaSection36.summary, input.sealShortCode);
+  drawSection('2. CoCT DMS 2015 Zoning & WCLA Section 36(1)(b) Prerequisites');
+  drawRows([
+    {
+      label: 'DMS 2015 Verdict',
+      value: input.compliance.status.replace(/_/g, ' '),
+    },
+    {
+      label: 'DMS Item Citation',
+      value: input.compliance.dmsItemReference,
+    },
+    {
+      label: 'WCLA Section 36(1)(b) Citation',
+      value: input.compliance.wclaSection36.statutoryCitation,
+    },
+    {
+      label: 'WCLA Section 36(1)(b) Requirement',
+      value: input.compliance.wclaSection36.requiredDocument,
+    },
+    {
+      label: 'Planning Application',
+      value:
+        input.compliance.wclaSection36.municipalApplicationType ||
+        'None required (Primary Right)',
+    },
+    {
+      label: 'Assessment Summary',
+      value: input.compliance.wclaSection36.summary,
+    },
+  ]);
 
   // Section 3: CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59(1))
-  drawSectionHeading(cursor, '3. CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59(1))', input.sealShortCode);
+  drawSection('3. CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59(1))');
   const th = input.compliance.tradingHours;
-  drawKeyValueRow(cursor, 'Municipal By-law Category', th.categoryLabel, input.sealShortCode);
-  drawKeyValueRow(cursor, 'Standard Trading Days', th.standardTradingDays, input.sealShortCode);
-  drawKeyValueRow(cursor, 'Standard Trading Hours', `${th.standardOpeningTime} - ${th.standardClosingTime}`, input.sealShortCode);
-  drawKeyValueRow(
-    cursor,
-    'Section 6 Extended Hours',
-    th.extendedHoursEligible
-      ? `Eligible up to ${th.maxExtendedClosingTime}${th.section6ExtendedHoursRequired ? ' (APPLICATION REQUIRED FOR PROPOSED WINDOW)' : ''}`
-      : 'Not eligible beyond standard ceiling',
-    input.sealShortCode,
-  );
-  drawKeyValueRow(
-    cursor,
-    'Sunday Trading',
-    th.sundayHoursWindow || 'Not permitted by default',
-    input.sealShortCode,
-  );
-  for (const flag of th.flags) {
-    drawKeyValueRow(cursor, 'Trading-Hours Flag', flag, input.sealShortCode);
-  }
+  const tradingRows: KeyValueRowItem[] = [
+    {
+      label: 'Municipal By-law Category',
+      value: th.categoryLabel,
+    },
+    {
+      label: 'Standard Trading Days',
+      value: th.standardTradingDays,
+    },
+    {
+      label: 'Standard Trading Hours',
+      value: `${th.standardOpeningTime} - ${th.standardClosingTime}`,
+    },
+    {
+      label: 'Section 6 Extended Hours',
+      value: th.extendedHoursEligible
+        ? `Eligible up to ${th.maxExtendedClosingTime}${th.section6ExtendedHoursRequired ? ' (APPLICATION REQUIRED FOR PROPOSED WINDOW)' : ''}`
+        : 'Not eligible beyond standard ceiling',
+    },
+    {
+      label: 'Sunday Trading',
+      value: th.sundayHoursWindow || 'Not permitted by default',
+    },
+    ...th.flags.map((flag) => ({
+      label: 'Trading-Hours Flag',
+      value: flag,
+    })),
+  ];
+  drawRows(tradingRows);
 
   // Section 4: 500m Sensitive-Site Spatial Screening (WCLA Section 34(1)(e) & 2011 Regulations)
-  drawSectionHeading(cursor, '4. 500m Sensitive-Site Spatial Screening (WCLA Section 34(1)(e))', input.sealShortCode);
+  drawSection('4. 500m Sensitive-Site Spatial Screening (WCLA Section 34(1)(e))');
 
   if (!input.sensitiveScreening) {
-    drawKeyValueRow(
-      cursor,
-      'Screening Status',
-      'UNVERIFIED — Spatial buffer screening was not executed prior to export. Manual DLO confirmation required.',
-      input.sealShortCode,
-    );
+    drawRows([
+      {
+        label: 'Screening Status',
+        value:
+          'UNVERIFIED — Spatial buffer screening was not executed prior to export. Manual DLO confirmation required.',
+      },
+    ]);
   } else {
     const ss = input.sensitiveScreening;
-    drawKeyValueRow(cursor, 'Buffer Completeness', ss.completenessStatus, input.sealShortCode);
+    drawRows(
+      [
+        {
+          label: 'Buffer Completeness',
+          value: ss.completenessStatus,
+        },
+      ],
+      ss.clearApprovalBlocked && ss.blockedReason ? 4 : 4,
+    );
 
     if (ss.clearApprovalBlocked && ss.blockedReason) {
-      const warnLines = wrapTextLines(sanitizePdfText(ss.blockedReason), fontBold, 8.8, CONTENT_WIDTH - 20);
-      const boxHeight = warnLines.length * 12 + 14;
-      ensureSpace(cursor, boxHeight + 6, input.sealShortCode);
-      cursor.page.drawRectangle({
-        x: MARGIN_X,
-        y: cursor.y - boxHeight + 10,
-        width: CONTENT_WIDTH,
-        height: boxHeight,
-        color: COLOR_WARN_BG,
-        borderColor: COLOR_WARN_TEXT,
-        borderWidth: 0.7,
+      engine.drawAlertBanner({
+        title: 'CLEAR APPROVAL BLOCKED — INCOMPLETE SPATIAL ATTESTATION',
+        body: ss.blockedReason,
+        backgroundColor: colorWarnBg,
+        borderColor: colorWarnText,
+        titleColor: colorWarnText,
+        bodyColor: colorWarnText,
+        titleSize: 8.2,
+        bodySize: 8.2,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 8,
       });
-      for (let i = 0; i < warnLines.length; i += 1) {
-        cursor.page.drawText(warnLines[i], {
-          x: MARGIN_X + 10,
-          y: cursor.y - 4 - i * 12,
-          size: 8.8,
-          font: fontBold,
-          color: COLOR_WARN_TEXT,
-        });
-      }
-      cursor.y -= boxHeight + 6;
     }
 
+    const screeningRows: KeyValueRowItem[] = [];
+
     if (ss.wardBoundary) {
-      drawKeyValueRow(
-        cursor,
-        'Ward & Subcouncil Notice',
-        `Ward ${ss.wardBoundary.wardNumber || 'Unresolved'} | Subcouncil: ${ss.wardBoundary.subcouncil || 'Unresolved'} | Suburb: ${ss.wardBoundary.suburbName || input.allotmentArea}`,
-        input.sealShortCode,
-      );
+      screeningRows.push({
+        label: 'Ward & Subcouncil Notice',
+        value: `Ward ${ss.wardBoundary.wardNumber || 'Unresolved'} | Subcouncil: ${ss.wardBoundary.subcouncil || 'Unresolved'} | Suburb: ${ss.wardBoundary.suburbName || input.allotmentArea}`,
+      });
     } else {
-      drawKeyValueRow(
-        cursor,
-        'Ward & Subcouncil Notice',
-        'Unverified — Confirm municipal ward boundary manually before serving WCLA notices.',
-        input.sealShortCode,
-      );
+      screeningRows.push({
+        label: 'Ward & Subcouncil Notice',
+        value:
+          'Unverified — Confirm municipal ward boundary manually before serving WCLA notices.',
+      });
     }
 
     // Per-layer Attestations
@@ -364,66 +398,73 @@ export async function buildLiquorSitingDossierPdf(
       ss.layers.overpassSensitiveSites,
     ];
     for (const layer of layerEntries) {
-      drawKeyValueRow(
-        cursor,
-        `Layer: ${layer.layer}`,
-        `${layer.status} (${layer.provenance})${layer.reason ? ` — ${layer.reason}` : ''}`,
-        input.sealShortCode,
-      );
+      screeningRows.push({
+        label: `Layer: ${layer.layer}`,
+        value: `${layer.status} (${layer.provenance})${layer.reason ? ` — ${layer.reason}` : ''}`,
+      });
     }
 
-    // Proximity list (top 15 within 500m)
-    drawKeyValueRow(
-      cursor,
-      `Sites Within ${ss.radiusMeters}m`,
-      `Total: ${ss.summaryCounts.total} (Schools: ${ss.summaryCounts.schools}, Health: ${ss.summaryCounts.healthFacilities}, Worship: ${ss.summaryCounts.placesOfWorship}, Aged Care: ${ss.summaryCounts.agedCare}, Rehab: ${ss.summaryCounts.rehabilitationCentres})`,
-      input.sealShortCode,
-    );
+    // Proximity summary & list (top 15 within radius)
+    screeningRows.push({
+      label: `Sites Within ${ss.radiusMeters}m`,
+      value: `Total: ${ss.summaryCounts.total} (Schools: ${ss.summaryCounts.schools}, Health: ${ss.summaryCounts.healthFacilities}, Worship: ${ss.summaryCounts.placesOfWorship}, Aged Care: ${ss.summaryCounts.agedCare}, Rehab: ${ss.summaryCounts.rehabilitationCentres})`,
+    });
 
     const topSites = ss.sites.slice(0, 15);
     for (const site of topSites) {
-      drawKeyValueRow(
-        cursor,
-        `${site.distanceMeters}m — ${site.categoryLabel}`,
-        `${site.name} (${site.wclaClause}) [${site.sourceLayer}]`,
-        input.sealShortCode,
-      );
+      screeningRows.push({
+        label: `${site.distanceMeters}m — ${site.categoryLabel}`,
+        value: `${site.name} (${site.wclaClause}) [${site.sourceLayer}]`,
+      });
     }
+
+    drawRows(screeningRows);
   }
 
   // Section 5: Cryptographic Seal & Statutory Disclaimer
-  drawSectionHeading(cursor, '5. Cryptographic Seal & Statutory Disclaimer', input.sealShortCode);
-  drawKeyValueRow(cursor, 'Seal Short-Code', input.sealShortCode || 'UNSEALED', input.sealShortCode);
-  drawKeyValueRow(cursor, 'Payload SHA-256 Digest', input.sealDigestHex || 'PENDING', input.sealShortCode);
-
-  const disclaimerLines = wrapTextLines(
-    sanitizePdfText(input.compliance.statutoryDisclaimer || LIQUOR_STATUTORY_DISCLAIMER),
-    fontRegular,
-    8.5,
-    CONTENT_WIDTH - 20,
+  drawSection('5. Cryptographic Seal & Statutory Disclaimer');
+  drawRows(
+    [
+      {
+        label: 'Seal Short-Code',
+        value: input.sealShortCode || 'UNSEALED',
+      },
+      {
+        label: 'Payload SHA-256 Digest',
+        value: input.sealDigestHex || 'PENDING',
+      },
+    ],
+    6,
   );
-  const discBoxHeight = disclaimerLines.length * 11.5 + 16;
-  ensureSpace(cursor, discBoxHeight + 8, input.sealShortCode);
-  cursor.page.drawRectangle({
-    x: MARGIN_X,
-    y: cursor.y - discBoxHeight + 10,
-    width: CONTENT_WIDTH,
-    height: discBoxHeight,
-    color: COLOR_CARD_BG,
-    borderColor: COLOR_BORDER,
-    borderWidth: 0.7,
-  });
-  for (let i = 0; i < disclaimerLines.length; i += 1) {
-    cursor.page.drawText(disclaimerLines[i], {
-      x: MARGIN_X + 10,
-      y: cursor.y - 4 - i * 11.5,
-      size: 8.5,
-      font: fontRegular,
-      color: COLOR_TEXT_MUTED,
-    });
-  }
-  cursor.y -= discBoxHeight + 8;
 
-  drawFooter(cursor.page, cursor.fontRegular, cursor.pageNumber, input.sealShortCode);
+  engine.drawAlertBanner({
+    title: 'STATUTORY DISCLAIMER',
+    body: input.compliance.statutoryDisclaimer || LIQUOR_STATUTORY_DISCLAIMER,
+    backgroundColor: colorCardBg,
+    borderColor: colorBorder,
+    titleColor: colorTextDark,
+    bodyColor: colorTextMuted,
+    titleSize: 7.8,
+    bodySize: 7.8,
+    paddingX: 10,
+    paddingY: 7,
+    bottomGap: 8,
+  });
+
+  // Standardized footers across all pages with Page X of Y numbering
+  engine.finalizeFooters({
+    dividerColor: colorBorder,
+    noticeText: `${resolvedBranding.displayName} WCLA Public-Interest Siting Dossier — Indicative Statutory Intelligence`,
+    noticeColor: colorTextMuted,
+    verificationText: `Seal: ${input.sealShortCode || 'PENDING'}${input.sealDigestHex ? ` | SHA-256: ${input.sealDigestHex.slice(0, 16).toUpperCase()}` : ''}`,
+    verificationColor: colorTextDark,
+    pageNumberColor: colorTextMuted,
+    customDisclaimer: resolvedBranding.customDisclaimer,
+    disclaimerColor: colorTextMuted,
+    disclaimerSize: 6.5,
+    disclaimerMaxLines: 3,
+  });
+
+  input.onDrawRecords?.(engine.getDrawRecords());
   return doc.save();
 }

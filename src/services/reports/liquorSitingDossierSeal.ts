@@ -53,6 +53,10 @@ import {
 } from './DossierSealService';
 import type { ReportSealStoreDeps } from './ReportSealStore';
 import type { CanonicalSealPayload, ReportSealRecord } from './types';
+import type {
+  BrandingResolutionInput,
+  ResolvedPdfBranding,
+} from '../branding/types';
 
 export interface SealLiquorSitingDossierOptions {
   tenantId: string;
@@ -62,6 +66,7 @@ export interface SealLiquorSitingDossierOptions {
   expiresAt?: string | null;
   sealStoreDb?: ReportSealStoreDeps['db'] | null;
   quota?: DossierSealQuotaOptions | null;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
 }
 
 export interface SealedLiquorSitingDossierResult {
@@ -107,6 +112,7 @@ export async function buildAndSealLiquorSitingDossier(
         generatedAt,
         sealShortCode: shortCode,
         sealDigestHex: sealId,
+        branding: options.branding ?? input.branding,
       }),
   });
 

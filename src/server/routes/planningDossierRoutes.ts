@@ -963,6 +963,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       if (raw.reportType === 'liquor_siting_dossier') {
         const timestamp = new Date().toISOString();
+        const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
         const licenceType: LiquorLicenceType =
           raw.licenceType === 'off_consumption' ? 'off_consumption' : 'on_consumption';
         const allowedSubtypes = new Set<LiquorVenueSubtype>([
@@ -1013,13 +1014,20 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
               generatedByUserId: authReq.auth?.identity?.uid,
               sealStoreDb: writableSealDb,
               quota,
+              branding: resolvedBranding,
             },
           ),
         );
 
         const dossierId = `CW-WCLA-${sealed.sealRecord.shortCode}`;
         const safeErfSlug = (erfNumber || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '_');
-        const filename = `CapeWise_WCLA_Liquor_Siting_Dossier_Erf_${safeErfSlug}.pdf`;
+        const filename = buildBrandedFilename(
+          resolvedBranding,
+          `WCLA_Liquor_Siting_Dossier_Erf_${safeErfSlug}.pdf`,
+          {
+            defaultFilename: `CapeWise_WCLA_Liquor_Siting_Dossier_Erf_${safeErfSlug}.pdf`,
+          },
+        );
         const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
 
         verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
