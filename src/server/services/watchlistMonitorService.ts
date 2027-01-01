@@ -44,6 +44,10 @@
  *           `match_logs` documents, and structured WatchlistMonitorRunSummary
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Hardened monitoring with deterministic `match_logs` document IDs,
+ *     per-register stale hash pruning and state bounds, non-merge state writes,
+ *     FieldPath.documentId() cursor pagination, concurrent register queries, and
+ *     bounded-concurrency wall-clock-budgeted batch execution.
  *   - 2026-12-29: Initial implementation for Express bbox watchlist monitoring.
  *   - 2026-12-30: Added bulk Firestore prefetching (db.getAll), bounded concurrency
  *     waves with parallel register polling, and chunked WriteBatch commits.
@@ -56,7 +60,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import { validateWgs84Bbox, type Wgs84Bbox } from '../../utils/coordinateGuards.ts';
 import {
   queryBuildingPlanApprovalsInBbox,
@@ -70,9 +74,15 @@ import {
 export type WatchlistRegisterName = 'building_plans' | 'zoning';
 
 export const WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS = 8_000;
+export const WATCHLIST_MONITOR_MIN_UPSTREAM_TIMEOUT_MS = 8_000;
+export const WATCHLIST_MONITOR_MAX_UPSTREAM_TIMEOUT_MS = 12_000;
 export const WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT = 20;
 export const WATCHLIST_MONITOR_MAX_BATCH_LIMIT = 50;
 export const WATCHLIST_MONITOR_DEFAULT_CONCURRENCY = 5;
+export const WATCHLIST_MONITOR_BATCH_CONCURRENCY = 5;
+export const WATCHLIST_MONITOR_DEFAULT_BUDGET_MS = 120_000;
+export const WATCHLIST_MONITOR_MAX_STATE_KEYS = 500;
+export const WATCHLIST_MONITOR_MAX_STATE_BYTES = 256 * 1024;
 export const FIRESTORE_BATCH_WRITE_LIMIT = 500;
 const FIRESTORE_GET_ALL_CHUNK_SIZE = 500;
 
@@ -168,6 +178,8 @@ export interface WatchlistMonitorDeps {
   now?: () => Date;
   timeoutMs?: number;
   concurrency?: number;
+  batchConcurrency?: number;
+  batchBudgetMs?: number;
 }
 
 export interface WatchlistCheckResult {
@@ -206,8 +218,97 @@ export interface BatchMonitorRunSummary {
   errors: Array<{ watchlistId: string; error: string }>;
 }
 
-function sha256Hex(payload: unknown): string {
-  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+export function normalizeMatchLogRegisterKey(sourceRegister: string | undefined): string {
+  const normalized = (sourceRegister ?? '').trim().toLowerCase();
+  if (normalized === 'coct_property_zoning' || normalized === 'zoning') {
+    return 'zoning';
+  }
+  return normalized || 'unknown';
+}
+
+function normalizeFingerprintValue(value: unknown): string | number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed.toUpperCase() : null;
+  }
+  return null;
+}
+
+export function computeCanonicalChangeFingerprint(payload: Record<string, unknown>): string {
+  const sortedEntries = Object.keys(payload)
+    .sort()
+    .map((key) => [key, payload[key] ?? null]);
+  return createHash('sha256').update(JSON.stringify(sortedEntries)).digest('hex').slice(0, 24);
+}
+
+export function buildDeterministicMatchLogId(input: {
+  watchlistId: string;
+  sourceRegister?: string;
+  erfNumber: string;
+  changeFingerprint: string;
+}): string {
+  const watchlistId = input.watchlistId.trim();
+  const registerKey = normalizeMatchLogRegisterKey(input.sourceRegister);
+  const erfNumber = input.erfNumber.trim().toUpperCase();
+  const fingerprint = input.changeFingerprint.trim().toLowerCase().slice(0, 24);
+  const digest = createHash('sha256')
+    .update(JSON.stringify([watchlistId, registerKey, erfNumber, fingerprint]))
+    .digest('hex')
+    .slice(0, 32);
+  return `ml_${digest}`;
+}
+
+export function boundMonitorStateHashes(
+  hashes: Record<string, string>,
+  options: { maxKeys?: number; maxBytes?: number } = {},
+): Record<string, string> {
+  const maxKeys = Math.max(1, options.maxKeys ?? WATCHLIST_MONITOR_MAX_STATE_KEYS);
+  const maxBytes = Math.max(1024, options.maxBytes ?? WATCHLIST_MONITOR_MAX_STATE_BYTES);
+  const bounded: Record<string, string> = {};
+  const sortedKeys = Object.keys(hashes).sort();
+  let runningBytes = 2; // '{}'
+  let count = 0;
+
+  for (const key of sortedKeys) {
+    if (count >= maxKeys) {
+      break;
+    }
+    const value = hashes[key];
+    if (typeof value !== 'string' || value.length === 0) {
+      continue;
+    }
+    const entryBytes =
+      Buffer.byteLength(JSON.stringify(key), 'utf8') +
+      1 +
+      Buffer.byteLength(JSON.stringify(value), 'utf8') +
+      (count > 0 ? 1 : 0);
+
+    if (runningBytes + entryBytes > maxBytes) {
+      break;
+    }
+
+    bounded[key] = value;
+    runningBytes += entryBytes;
+    count += 1;
+  }
+
+  return bounded;
+}
+
+function clampUpstreamTimeoutMs(timeoutMs?: number): number {
+  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs)) {
+    return WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS;
+  }
+  return Math.max(
+    WATCHLIST_MONITOR_MIN_UPSTREAM_TIMEOUT_MS,
+    Math.min(WATCHLIST_MONITOR_MAX_UPSTREAM_TIMEOUT_MS, timeoutMs),
+  );
 }
 
 function parseExternalRegisters(raw: unknown): WatchlistRegisterName[] {
@@ -316,17 +417,15 @@ async function detectBuildingPlanChanges(
       continue;
     }
     const key = `building_plans:${record.caseId}`;
-    const hash = sha256Hex({
-      caseId: record.caseId,
-      erfNumber: record.erfNumber,
-      suburb: record.suburb,
-      stage: record.stage,
-      submissionDate: record.submissionDate,
-      approvalDate: record.approvalDate,
-      commencementDate: record.commencementDate,
-      completionDate: record.completionDate,
-      workDescription: record.workDescription,
-      areaNewWorkSqm: record.areaNewWorkSqm,
+    const hash = computeCanonicalChangeFingerprint({
+      caseId: normalizeFingerprintValue(record.caseId),
+      erfNumber: normalizeFingerprintValue(record.erfNumber),
+      suburb: normalizeFingerprintValue(record.suburb),
+      workDescription: normalizeFingerprintValue(record.workDescription),
+      submissionDate: normalizeFingerprintValue(record.submissionDate),
+      approvalDate: normalizeFingerprintValue(record.approvalDate),
+      commencementDate: normalizeFingerprintValue(record.commencementDate),
+      completionDate: normalizeFingerprintValue(record.completionDate),
     });
     nextHashes[key] = hash;
 
@@ -431,12 +530,10 @@ async function detectZoningChanges(
 
       const recordId = joinKey || erfNumber || String(objectId ?? 'unknown');
       const key = `zoning:${recordId}`;
-      const hash = sha256Hex({
-        recordId,
-        erfNumber,
-        zoneCode,
-        zoneDesc,
-        suburb,
+      const hash = computeCanonicalChangeFingerprint({
+        erfNumber: normalizeFingerprintValue(erfNumber),
+        suburb: normalizeFingerprintValue(suburb),
+        zoning: normalizeFingerprintValue(zoneCode || zoneDesc),
       });
       nextHashes[key] = hash;
 
@@ -583,7 +680,7 @@ async function prepareWatchlistEvaluation(
 ): Promise<PreparedWatchlistEvaluation> {
   const now = deps.now ?? (() => new Date());
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const timeoutMs = deps.timeoutMs ?? WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS;
+  const timeoutMs = clampUpstreamTimeoutMs(deps.timeoutMs);
 
   const rawBbox = bboxOverride !== undefined ? bboxOverride : watchlist.filters?.bbox;
   if (rawBbox === undefined || rawBbox === null) {
@@ -630,7 +727,7 @@ async function prepareWatchlistEvaluation(
     : await deps.store.getMonitorState(watchlist.id);
 
   const previousHashes: Record<string, string> = { ...(prevState?.recordHashes ?? {}) };
-  const mergedHashes: Record<string, string> = { ...previousHashes };
+  const nextHashes: Record<string, string> = { ...previousHashes };
   const allChanges: DetectedRegisterChange[] = [];
   const upstreamErrors: string[] = [];
 
@@ -652,7 +749,12 @@ async function prepareWatchlistEvaluation(
     if (bpRes.upstreamError) {
       upstreamErrors.push(bpRes.upstreamError);
     } else {
-      Object.assign(mergedHashes, bpRes.nextHashes);
+      for (const existingKey of Object.keys(nextHashes)) {
+        if (existingKey.startsWith('building_plans:')) {
+          delete nextHashes[existingKey];
+        }
+      }
+      Object.assign(nextHashes, bpRes.nextHashes);
       allChanges.push(...bpRes.changes);
     }
   }
@@ -661,10 +763,17 @@ async function prepareWatchlistEvaluation(
     if (zRes.upstreamError) {
       upstreamErrors.push(zRes.upstreamError);
     } else {
-      Object.assign(mergedHashes, zRes.nextHashes);
+      for (const existingKey of Object.keys(nextHashes)) {
+        if (existingKey.startsWith('zoning:')) {
+          delete nextHashes[existingKey];
+        }
+      }
+      Object.assign(nextHashes, zRes.nextHashes);
       allChanges.push(...zRes.changes);
     }
   }
+
+  const boundedHashes = boundMonitorStateHashes(nextHashes);
 
   const matchedAt = now().toISOString();
   const entries: MonitorMatchLogEntry[] = allChanges.map((change) => {
@@ -701,7 +810,7 @@ async function prepareWatchlistEvaluation(
         watchlistId: watchlist.id,
         ownerUid: watchlist.ownerUid,
         lastCheckedAt: matchedAt,
-        recordHashes: mergedHashes,
+        recordHashes: boundedHashes,
       },
     },
   };
@@ -734,19 +843,43 @@ async function executeWatchlistWaves(options: {
   prefetched: PrefetchedWatchlistContext;
   deps: WatchlistMonitorDeps;
   isolateErrors: boolean;
+  concurrency?: number;
+  budgetMs?: number;
+  startedAtMs?: number;
 }): Promise<{
   results: WatchlistCheckResult[];
   errors: Array<{ watchlistId: string; error: string }>;
   createdMatchLogs: number;
+  completedCount: number;
 }> {
-  const { watchlists, bboxOverride, registersOverride, prefetched, deps, isolateErrors } = options;
-  const concurrency = normalizeConcurrency(deps.concurrency);
+  const {
+    watchlists,
+    bboxOverride,
+    registersOverride,
+    prefetched,
+    deps,
+    isolateErrors,
+    budgetMs,
+    startedAtMs,
+  } = options;
+  const now = deps.now ?? (() => new Date());
+  const waveStartMs = startedAtMs ?? now().getTime();
+  const concurrency = normalizeConcurrency(options.concurrency ?? deps.concurrency);
 
   const results: WatchlistCheckResult[] = [];
   const errors: Array<{ watchlistId: string; error: string }> = [];
   let createdMatchLogs = 0;
+  let completedCount = 0;
 
   for (let offset = 0; offset < watchlists.length; offset += concurrency) {
+    if (
+      budgetMs !== undefined &&
+      completedCount > 0 &&
+      now().getTime() - waveStartMs >= budgetMs
+    ) {
+      break;
+    }
+
     const wave = watchlists.slice(offset, offset + concurrency);
 
     type WaveOutcome =
@@ -844,6 +977,7 @@ async function executeWatchlistWaves(options: {
     // Record wave results and errors in deterministic input order
     for (let i = 0; i < outcomes.length; i += 1) {
       const outcome = outcomes[i];
+      completedCount += 1;
       if (outcome.ok === false) {
         errors.push({ watchlistId: outcome.watchlistId, error: outcome.error });
         continue;
@@ -858,7 +992,7 @@ async function executeWatchlistWaves(options: {
     }
   }
 
-  return { results, errors, createdMatchLogs };
+  return { results, errors, createdMatchLogs, completedCount };
 }
 
 export async function runUserWatchlistMonitor(
@@ -930,12 +1064,22 @@ export async function runBatchWatchlistMonitor(
   request: BatchMonitorRunRequest,
   deps: WatchlistMonitorDeps,
 ): Promise<BatchMonitorRunSummary> {
+  const now = deps.now ?? (() => new Date());
+  const startedAtMs = now().getTime();
+  const concurrency = normalizeConcurrency(
+    deps.batchConcurrency ?? deps.concurrency ?? WATCHLIST_MONITOR_BATCH_CONCURRENCY,
+  );
+  const budgetMs = Math.max(
+    1,
+    Math.floor(deps.batchBudgetMs ?? WATCHLIST_MONITOR_DEFAULT_BUDGET_MS),
+  );
+
   const rawLimit = typeof request.limit === 'number' && Number.isFinite(request.limit)
     ? Math.floor(request.limit)
     : WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT;
   const limit = Math.min(Math.max(1, rawLimit), WATCHLIST_MONITOR_MAX_BATCH_LIMIT);
 
-  const { watchlists, nextCursor } = await deps.store.listAlertEnabledWatchlistsBatch(
+  const { watchlists, nextCursor: storeNextCursor } = await deps.store.listAlertEnabledWatchlistsBatch(
     limit,
     request.cursor,
   );
@@ -943,17 +1087,27 @@ export async function runBatchWatchlistMonitor(
   const { ownerUids, watchlistIds } = collectPrefetchTargets(watchlists, undefined);
   const prefetched = await prefetchWatchlistContext(deps.store, ownerUids, watchlistIds);
 
-  const { results, errors, createdMatchLogs } = await executeWatchlistWaves({
+  const { results, errors, createdMatchLogs, completedCount } = await executeWatchlistWaves({
     watchlists,
     prefetched,
     deps,
     isolateErrors: true,
+    concurrency,
+    budgetMs,
+    startedAtMs,
   });
 
+  const effectiveNextCursor =
+    completedCount < watchlists.length
+      ? completedCount > 0
+        ? watchlists[completedCount - 1].id
+        : (request.cursor?.trim() || null)
+      : storeNextCursor;
+
   return {
-    processed: watchlists.length,
+    processed: completedCount,
     createdMatchLogs,
-    nextCursor,
+    nextCursor: effectiveNextCursor,
     results,
     errors,
   };
@@ -1011,14 +1165,11 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
       let queryRef = db
         .collection('watchlists')
         .where('alertsEnabled', '==', true)
-        .orderBy('__name__')
+        .orderBy(FieldPath.documentId())
         .limit(limit + 1);
 
       if (cursor && cursor.trim()) {
-        const cursorSnap = await db.collection('watchlists').doc(cursor.trim()).get();
-        if (cursorSnap.exists) {
-          queryRef = queryRef.startAfter(cursorSnap);
-        }
+        queryRef = queryRef.startAfter(cursor.trim());
       }
 
       const snap = await queryRef.get();
@@ -1122,7 +1273,7 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
     },
 
     saveMonitorState: async (state: WatchlistMonitorStateDoc) => {
-      await db.collection('watchlist_monitor_state').doc(state.watchlistId).set(state, { merge: true });
+      await db.collection('watchlist_monitor_state').doc(state.watchlistId).set(state);
     },
 
     commitMatchLogs: async (entries: MonitorMatchLogEntry[]) => {
@@ -1130,7 +1281,13 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
         const chunk = entries.slice(i, i + FIRESTORE_BATCH_WRITE_LIMIT);
         const batch = db.batch();
         for (const entry of chunk) {
-          const ref = db.collection('match_logs').doc();
+          const docId = buildDeterministicMatchLogId({
+            watchlistId: entry.watchlistId,
+            sourceRegister: entry.sourceRegister,
+            erfNumber: entry.erfNumber,
+            changeFingerprint: entry.changeHash || entry.changeSummary,
+          });
+          const ref = db.collection('match_logs').doc(docId);
           batch.set(ref, entry);
         }
         await batch.commit();
@@ -1150,6 +1307,16 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
         currentOpCount = 0;
       };
 
+      const matchLogRef = (entry: MonitorMatchLogEntry) => {
+        const docId = buildDeterministicMatchLogId({
+          watchlistId: entry.watchlistId,
+          sourceRegister: entry.sourceRegister,
+          erfNumber: entry.erfNumber,
+          changeFingerprint: entry.changeHash || entry.changeSummary,
+        });
+        return db.collection('match_logs').doc(docId);
+      };
+
       for (const payload of payloads) {
         const totalOpsForWatchlist = payload.entries.length + 1;
         const stateRef = db.collection('watchlist_monitor_state').doc(payload.state.watchlistId);
@@ -1160,9 +1327,9 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
             await flushCurrentBatch();
           }
           for (const entry of payload.entries) {
-            batch.set(db.collection('match_logs').doc(), entry);
+            batch.set(matchLogRef(entry), entry);
           }
-          batch.set(stateRef, payload.state, { merge: true });
+          batch.set(stateRef, payload.state);
           currentOpCount += totalOpsForWatchlist;
         } else {
           // Single watchlist exceeds 500 writes: commit log chunks strictly before state
@@ -1175,7 +1342,7 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
               entryOffset + FIRESTORE_BATCH_WRITE_LIMIT,
             );
             for (const entry of chunk) {
-              logBatch.set(db.collection('match_logs').doc(), entry);
+              logBatch.set(matchLogRef(entry), entry);
             }
             await logBatch.commit();
             entryOffset += chunk.length;
@@ -1183,10 +1350,10 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
 
           // Remaining entries (< 500) + state (1) <= 500, so they fit in one batch
           for (let i = entryOffset; i < payload.entries.length; i += 1) {
-            batch.set(db.collection('match_logs').doc(), payload.entries[i]);
+            batch.set(matchLogRef(payload.entries[i]), payload.entries[i]);
             currentOpCount += 1;
           }
-          batch.set(stateRef, payload.state, { merge: true });
+          batch.set(stateRef, payload.state);
           currentOpCount += 1;
         }
       }

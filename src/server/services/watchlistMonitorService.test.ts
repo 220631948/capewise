@@ -489,8 +489,17 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
     assert.equal(harnessA.committedBatches.length, 2);
     assert.equal(harnessA.committedBatches[0].length, 301);
     assert.equal(harnessA.committedBatches[1].length, 301);
+    assert.ok(
+      harnessA.committedBatches[0][0].id.startsWith('ml_'),
+      'commitWatchlistResults must write deterministic ml_* match_logs document IDs',
+    );
     assert.equal(harnessA.committedBatches[0][300].collection, 'watchlist_monitor_state');
     assert.equal(harnessA.committedBatches[0][300].id, 'wl-a');
+    assert.equal(
+      harnessA.committedBatches[0][300].options,
+      undefined,
+      'commitWatchlistResults must overwrite monitor state without { merge: true }',
+    );
     assert.equal(harnessA.committedBatches[1][300].collection, 'watchlist_monitor_state');
     assert.equal(harnessA.committedBatches[1][300].id, 'wl-b');
 
