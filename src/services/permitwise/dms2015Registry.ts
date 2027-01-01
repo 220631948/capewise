@@ -565,12 +565,13 @@ const INTENT_MAPPINGS: Array<{
   {
     keywords: [
       'liquor shop',
-      'bottle store',
       'liquor store',
+      'bottle store',
       'liquor outlet',
       'off-consumption',
       'off consumption',
       'wine shop',
+      'alcohol retail',
       'off-sales',
       'off sales',
     ],
@@ -579,12 +580,12 @@ const INTENT_MAPPINGS: Array<{
   {
     keywords: [
       'place of entertainment',
-      'nightclub',
-      'night club',
       'bar',
       'pub',
-      'lounge',
+      'nightclub',
+      'night club',
       'cocktail bar',
+      'lounge',
       'live music venue',
       'entertainment venue',
     ],
@@ -594,6 +595,8 @@ const INTENT_MAPPINGS: Array<{
     keywords: [
       'tavern',
       'shebeen',
+      'neighbourhood tavern',
+      'neighborhood tavern',
       'house tavern',
       'sports bar',
     ],
@@ -609,8 +612,13 @@ const INTENT_MAPPINGS: Array<{
       'liquor license',
       'on-consumption',
       'on consumption',
+      'restaurant alcohol',
+      'restaurant alcohol service',
+      'alcohol service',
+      'wine bar',
       'wine tasting',
       'taproom',
+      'tasting room',
       'microbrewery',
       'micro-brewery',
     ],
@@ -649,18 +657,29 @@ export function resolveStatutoryUseName(query: string): string | null {
   }
 
   // 2b. Partial / word-boundary keyword alias match from INTENT_MAPPINGS
-  const matchedMapping = INTENT_MAPPINGS.find((m) =>
-    m.keywords.some((kw) => {
+  // Prefer the longest matching keyword (preserving declaration order on ties)
+  // so specific multi-word intents (e.g. "restaurant alcohol service") outrank
+  // shorter single-word prefixes (e.g. "restaurant").
+  let bestMapping: (typeof INTENT_MAPPINGS)[number] | null = null;
+  let bestKeywordLength = -1;
+  for (const m of INTENT_MAPPINGS) {
+    for (const kw of m.keywords) {
+      let matched = false;
       if (kw.length <= 3) {
         const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const boundaryRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`);
-        return boundaryRe.test(queryLower);
+        matched = boundaryRe.test(queryLower);
+      } else {
+        matched = queryLower.includes(kw) || (queryLower.length >= 4 && kw.includes(queryLower));
       }
-      return queryLower.includes(kw) || (queryLower.length >= 4 && kw.includes(queryLower));
-    }),
-  );
+      if (matched && kw.length > bestKeywordLength) {
+        bestKeywordLength = kw.length;
+        bestMapping = m;
+      }
+    }
+  }
 
-  return matchedMapping ? matchedMapping.statutoryUseName : null;
+  return bestMapping ? bestMapping.statutoryUseName : null;
 }
 
 /**
@@ -757,6 +776,13 @@ export const HOSPITALITY_STATUTORY_USES: readonly string[] = [
   'Hotel',
 ];
 
+export const LIQUOR_STATUTORY_USES: readonly string[] = [
+  'Sale of alcoholic beverages',
+  'Liquor shop',
+  'Place of entertainment',
+  'Tavern',
+];
+
 /**
  * Checks whether a natural-language query targets short-term rental or transient
  * hospitality uses and resolves all matching DMS 2015 hospitality categories for the zone.
@@ -821,13 +847,6 @@ export const LIQUOR_LAND_USE_KEYWORDS: readonly string[] = [
   'taproom',
   'microbrewery',
   'micro-brewery',
-];
-
-export const LIQUOR_STATUTORY_USES: readonly string[] = [
-  'Liquor shop',
-  'Place of entertainment',
-  'Tavern',
-  'Sale of alcoholic beverages',
 ];
 
 /**
