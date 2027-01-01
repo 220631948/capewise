@@ -52,9 +52,15 @@
  * ============================================================
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { LngLatTuple } from '@/types/domain';
-import { BufferUnit, createParametricBuffer, isValidBufferRadiusMeters, queryIntersectingFeatures, toMeters, validateLngLat } from '@/services/spatialAnalysisBus';
+import {
+  type BufferUnit,
+  isValidBufferRadiusMeters,
+  toMeters,
+  validateLngLat,
+} from '@/services/spatialBufferUnits';
+import { loadSpatialAnalysisBus } from '@/services/spatialAnalysisBusLoader';
 
 export interface ParametricBufferState {
   center: LngLatTuple | null;
@@ -75,6 +81,8 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
   const [bufferFeature, setBufferFeature] = useState<GeoJSON.Feature<GeoJSON.Polygon> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [intersecting, setIntersecting] = useState<{ flat: unknown[]; grouped: Array<{ category: string; count: number; features: unknown[] }> } | null>(null);
+  const bufferOpSeqRef = useRef(0);
+  const reconcileSeqRef = useRef(0);
 
   const radiusMeters = useMemo(() => {
     if (!Number.isFinite(distance)) return 0;
@@ -91,7 +99,7 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
   const isValid = canGenerate && !error && !!bufferFeature;
 
   const generate = useCallback(
-    (opts?: { center?: LngLatTuple; distance?: number; unit?: BufferUnit; allFeatures?: unknown[] }) => {
+    async (opts?: { center?: LngLatTuple; distance?: number; unit?: BufferUnit; allFeatures?: unknown[] }) => {
       const c = opts?.center ?? center;
       const d = opts?.distance ?? distance;
       const u = opts?.unit ?? unit;
@@ -111,7 +119,21 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
         setError(rCheck.reason ?? 'Invalid radius.');
         return null;
       }
-      const result = createParametricBuffer(c, d, u);
+      const reqId = ++bufferOpSeqRef.current;
+      reconcileSeqRef.current += 1;
+      let bus: Awaited<ReturnType<typeof loadSpatialAnalysisBus>>;
+      try {
+        bus = await loadSpatialAnalysisBus();
+      } catch (err) {
+        if (reqId === bufferOpSeqRef.current) {
+          setError(err instanceof Error ? err.message : 'Failed to load buffer analysis module.');
+        }
+        return null;
+      }
+      if (reqId !== bufferOpSeqRef.current) {
+        return null;
+      }
+      const result = bus.createParametricBuffer(c, d, u);
       if (!result.isValid || !result.feature) {
         setError(result.error ?? 'Failed to generate buffer.');
         setBufferFeature(null);
@@ -127,7 +149,7 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
       // Optional intersection
       if (opts?.allFeatures) {
         try {
-          const res = queryIntersectingFeatures(result.feature, opts.allFeatures as unknown[]);
+          const res = bus.queryIntersectingFeatures(result.feature, opts.allFeatures as unknown[]);
           setIntersecting(res);
         } catch {
           setIntersecting(null);
@@ -141,23 +163,30 @@ export function useParametricBuffer(initialCenter?: LngLatTuple | null) {
   );
 
   const clear = useCallback(() => {
+    bufferOpSeqRef.current += 1;
+    reconcileSeqRef.current += 1;
     setBufferFeature(null);
     setError(null);
     setIntersecting(null);
   }, []);
 
   const reconcileIntersecting = useCallback(
-    (allFeatures: unknown[]) => {
+    async (allFeatures: unknown[]) => {
       if (!bufferFeature) {
         setIntersecting(null);
         return null;
       }
+      const reqId = ++reconcileSeqRef.current;
       try {
+        const { queryIntersectingFeatures } = await loadSpatialAnalysisBus();
+        if (reqId !== reconcileSeqRef.current) return null;
         const res = queryIntersectingFeatures(bufferFeature as unknown as GeoJSON.Feature, allFeatures as unknown[]);
         setIntersecting(res);
         return res;
       } catch {
-        setIntersecting(null);
+        if (reqId === reconcileSeqRef.current) {
+          setIntersecting(null);
+        }
         return null;
       }
     },

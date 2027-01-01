@@ -71,7 +71,7 @@ interface ParametricBufferPanelProps {
   onUseSelectedCenter?: () => void;
   onPickOnMap?: () => void;
   isPicking?: boolean;
-  onGenerateWithFeatures?: (allFeatures: unknown[]) => void;
+  onGenerateWithFeatures?: (allFeatures: unknown[]) => void | Promise<void>;
   className?: string;
   onClose?: () => void;
 }
@@ -116,12 +116,12 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
   const handleGenerate = useCallback(() => {
     if (onGenerateWithFeatures) {
       try {
-        onGenerateWithFeatures([]);
+        void onGenerateWithFeatures([]);
       } catch {
-        hook.generate({ center: center ?? undefined, distance, unit });
+        void hook.generate({ center: center ?? undefined, distance, unit });
       }
     } else {
-      hook.generate({ center: center ?? undefined, distance, unit });
+      void hook.generate({ center: center ?? undefined, distance, unit });
     }
   }, [hook, center, distance, unit, onGenerateWithFeatures]);
 
