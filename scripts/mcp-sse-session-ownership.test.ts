@@ -88,6 +88,16 @@ describe('mcpSessionOwnership unit checks', () => {
       ownerUid: null,
       tenantId: null,
     });
+
+    const tenantApiKey = extractMcpCallerPrincipal(
+      { uid: 'apikey:key-alpha-1', tenantId: 'tenant-alpha', role: 'api_key' },
+      'tenant-alpha'
+    );
+    assert.deepEqual(tenantApiKey, {
+      authMode: 'api_key',
+      ownerUid: 'apikey:key-alpha-1',
+      tenantId: 'tenant-alpha',
+    });
   });
 
   test('isMcpSessionOwner enforces strict principal, tenant, and auth-mode boundaries', () => {
@@ -174,6 +184,56 @@ describe('mcpSessionOwnership unit checks', () => {
       isMcpSessionOwner(apiKeySession, {
         authMode: 'bearer',
         ownerUid: 'user-a-admin',
+        tenantId: 'tenant-alpha',
+      }),
+      false
+    );
+
+    // Tenant API-key session -> strict same-key & same-tenant isolation
+    const tenantApiKeySession = {
+      authMode: 'api_key' as const,
+      ownerUid: 'apikey:key-alpha-1',
+      tenantId: 'tenant-alpha',
+    };
+    assert.equal(
+      isMcpSessionOwner(tenantApiKeySession, {
+        authMode: 'api_key',
+        ownerUid: 'apikey:key-alpha-1',
+        tenantId: 'tenant-alpha',
+      }),
+      true
+    );
+    // Different tenant key -> rejected
+    assert.equal(
+      isMcpSessionOwner(tenantApiKeySession, {
+        authMode: 'api_key',
+        ownerUid: 'apikey:key-beta-1',
+        tenantId: 'tenant-beta',
+      }),
+      false
+    );
+    // Different key in same tenant -> rejected
+    assert.equal(
+      isMcpSessionOwner(tenantApiKeySession, {
+        authMode: 'api_key',
+        ownerUid: 'apikey:key-alpha-2',
+        tenantId: 'tenant-alpha',
+      }),
+      false
+    );
+    // Legacy shared service key cannot hijack tenant API-key session (and vice versa)
+    assert.equal(
+      isMcpSessionOwner(tenantApiKeySession, {
+        authMode: 'api_key',
+        ownerUid: null,
+        tenantId: null,
+      }),
+      false
+    );
+    assert.equal(
+      isMcpSessionOwner(apiKeySession, {
+        authMode: 'api_key',
+        ownerUid: 'apikey:key-alpha-1',
         tenantId: 'tenant-alpha',
       }),
       false
@@ -797,5 +857,17 @@ test('server.ts binds MCP Streamable HTTP sessions to their opening caller and e
     serverContent,
     /isMcpSessionExpired\(session\)/,
     '/api/mcp handlers must enforce session TTL expiration'
+  );
+
+  assert.match(
+    serverContent,
+    /verifyTenantApiKey\(candidateTenantKey,\s*\{\s*getDb\s*\}\)/,
+    'authenticateMcp must verify tenant cw_live_* keys via verifyTenantApiKey'
+  );
+
+  assert.match(
+    serverContent,
+    /userId:\s*`apikey:\$\{result\.tenantApiKey\.keyId\}`[\s\S]*?tenantId:\s*result\.tenantApiKey\.tenantId[\s\S]*?role:\s*'api_key'[\s\S]*?isSuperAdmin:\s*false/,
+    'POST /api/mcp must bind tenant API key actorContext strictly to apikey:<keyId>, verified tenantId, role api_key, and isSuperAdmin false'
   );
 });
