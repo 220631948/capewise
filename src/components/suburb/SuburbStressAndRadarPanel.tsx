@@ -450,7 +450,7 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
             aria-selected={activeTab === 'stress'}
             onClick={() => handleSelectTab('stress')}
             className={cn(
-              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTab === 'stress'
                 ? 'bg-primary-fill text-fg-on-primary'
                 : 'text-fg-secondary hover:text-fg-primary',
@@ -465,7 +465,7 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
             aria-selected={activeTab === 'radar'}
             onClick={() => handleSelectTab('radar')}
             className={cn(
-              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               activeTab === 'radar'
                 ? 'bg-primary-fill text-fg-on-primary'
                 : 'text-fg-secondary hover:text-fg-primary',
@@ -508,7 +508,7 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
             Showing {pluralize(displayedStressRows.length, 'suburb', 'suburbs')}
             {stressSnapshot ? ` · ${stressSnapshot.quarantinedCount} industrial areas separated` : ''}
           </span>
-          <label className="inline-flex min-h-6 items-center gap-2 cursor-pointer text-fg-primary">
+          <label className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 py-1 cursor-pointer text-fg-primary">
             <input
               type="checkbox"
               checked={includeIndustrial}
