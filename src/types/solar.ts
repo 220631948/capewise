@@ -72,6 +72,8 @@ export interface SolarSite {
   centerCoordinate: Position2D; // [lng, lat]
   roofCaptures: RoofCapture[];
   totalRoofAreaM2: number;
+  solarRadiationKwhM2Year?: number;
+  mainCircuitBreakerRatingKva?: number;
   createdAt: string;
   updatedAt: string;
 }

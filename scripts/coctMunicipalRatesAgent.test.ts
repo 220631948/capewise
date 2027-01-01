@@ -25,6 +25,10 @@
  *   - @/services/municipalRatesService (classifyCoctZoningToCategory, coctFY2025, computeCoctRates)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced CO1 commercial assertion with fail-closed CoCT DMS
+ *     zoning classifier coverage across AG, RU, LB1, LB2, RI, CO1, CO2, OS1,
+ *     TR1, UT, unrecognized codes, computeValuationMatrix, and planner
+ *     agricultural/community keyword extraction.
  *   - 2026-12-29: Initial creation for parcel-to-rates workflow acceptance criteria.
  * ============================================================
  */
@@ -40,9 +44,12 @@ import {
 } from '@/agent-core/planner/deterministicPlanner';
 import { isCoctMunicipalRatesPayload } from '@/agent-core/tools/coctMunicipalRates';
 import {
+  classifyCoctZoning,
   classifyCoctZoningToCategory,
   coctFY2025,
   computeCoctRates,
+  computeValuationMatrix,
+  COCT_POST_SAPOA_2026_27_FACTORS,
 } from '@/services/municipalRatesService';
 import type { AgentEngineDeps, AgentToolContext } from '@/agent-core/types';
 
@@ -110,17 +117,92 @@ function makeArcGisZoningFetch(zoneCode: string): typeof fetch {
 }
 
 describe('zoning-to-category inference', () => {
-  it('maps CoCT DMS codes consistently with computeValuationMatrix rules', () => {
-    assert.strictEqual(classifyCoctZoningToCategory('GB1'), 'commercial');
-    assert.strictEqual(classifyCoctZoningToCategory('GB7'), 'commercial');
-    assert.strictEqual(classifyCoctZoningToCategory('MU2'), 'commercial');
-    assert.strictEqual(classifyCoctZoningToCategory('CO1'), 'commercial');
-    assert.strictEqual(classifyCoctZoningToCategory('GI1'), 'industrial');
-    assert.strictEqual(classifyCoctZoningToCategory('IN2'), 'industrial');
+  it('maps verified urban CoCT DMS codes accurately and fails closed on non-standard or unrecognized codes', () => {
+    // Verified residential zones
     assert.strictEqual(classifyCoctZoningToCategory('SR1'), 'residential');
     assert.strictEqual(classifyCoctZoningToCategory('Single Residential 1'), 'residential');
     assert.strictEqual(classifyCoctZoningToCategory('GR4'), 'residential');
-    assert.strictEqual(classifyCoctZoningToCategory(null), 'residential');
+
+    // Verified commercial zones (including Local Business LB1/LB2)
+    assert.strictEqual(classifyCoctZoningToCategory('GB1'), 'commercial');
+    assert.strictEqual(classifyCoctZoningToCategory('GB7'), 'commercial');
+    assert.strictEqual(classifyCoctZoningToCategory('MU2'), 'commercial');
+    assert.strictEqual(classifyCoctZoningToCategory('LB1'), 'commercial');
+    assert.strictEqual(classifyCoctZoningToCategory('LB2'), 'commercial');
+    assert.strictEqual(classifyCoctZoningToCategory('Commercial'), 'commercial');
+
+    // Verified industrial zones (including Risk Industry RI)
+    assert.strictEqual(classifyCoctZoningToCategory('GI1'), 'industrial');
+    assert.strictEqual(classifyCoctZoningToCategory('IN2'), 'industrial');
+    assert.strictEqual(classifyCoctZoningToCategory('RI'), 'industrial');
+    assert.strictEqual(classifyCoctZoningToCategory('RI1'), 'industrial');
+
+    // Gated agricultural & rural zones
+    for (const code of ['AG', 'AG1', 'RU', 'RU1', 'Agricultural', 'Rural']) {
+      assert.strictEqual(classifyCoctZoningToCategory(code), null);
+      const res = classifyCoctZoning(code);
+      assert.strictEqual(res.status, 'gated');
+      assert.strictEqual(res.classification, 'agricultural');
+      assert.match(res.gateReason ?? '', /1:0\.25/);
+    }
+
+    // Gated community zones (CO1/CO2 must NEVER map to commercial)
+    for (const code of ['CO1', 'CO2', 'Community 1', 'Place of Worship']) {
+      assert.strictEqual(classifyCoctZoningToCategory(code), null);
+      const res = classifyCoctZoning(code);
+      assert.strictEqual(res.status, 'gated');
+      assert.strictEqual(res.classification, 'community');
+      assert.match(res.gateReason ?? '', /MPRA s17\(1\)\(i\)/);
+      assert.match(res.gateReason ?? '', /MPRA s19\(1\)\(b\)/);
+    }
+
+    // Gated special zones (OS, TR, UT) and unrecognized/missing codes
+    assert.strictEqual(classifyCoctZoning('OS1').classification, 'open_space');
+    assert.strictEqual(classifyCoctZoning('OS1').status, 'gated');
+    assert.strictEqual(classifyCoctZoningToCategory('OS1'), null);
+
+    assert.strictEqual(classifyCoctZoning('TR1').classification, 'transport');
+    assert.strictEqual(classifyCoctZoning('TR1').status, 'gated');
+    assert.strictEqual(classifyCoctZoningToCategory('TR1'), null);
+
+    assert.strictEqual(classifyCoctZoning('UT').classification, 'utility');
+    assert.strictEqual(classifyCoctZoning('UT').status, 'gated');
+    assert.strictEqual(classifyCoctZoningToCategory('UT'), null);
+
+    for (const unknownCode of ['ZZ99', 'UNKNOWN', 'RIVER', '', null]) {
+      assert.strictEqual(classifyCoctZoningToCategory(unknownCode), null);
+      const res = classifyCoctZoning(unknownCode);
+      assert.strictEqual(res.status, 'gated');
+      assert.strictEqual(res.classification, 'unclassified');
+    }
+  });
+
+  it('surfaces structured classification status on computeValuationMatrix for LB1, LB2, RI, and gated zones without throwing', () => {
+    const valuation = 5_000_000;
+    const expectedCommercialFy2025 = computeValuationMatrix(valuation, 'GB1', '2025');
+
+    for (const code of ['LB1', 'LB2', 'RI']) {
+      const matrix = computeValuationMatrix(valuation, code, '2025');
+      assert.strictEqual(matrix.zoningClassificationStatus, 'resolved');
+      assert.strictEqual(matrix.isCommercial, true);
+      assert.strictEqual(matrix.exemptValueZar, 0);
+      assert.strictEqual(matrix.taxableValueZar, valuation);
+      assert.strictEqual(
+        matrix.monthlyPropertyRatesZar,
+        expectedCommercialFy2025.monthlyPropertyRatesZar
+      );
+    }
+    assert.strictEqual(computeValuationMatrix(valuation, 'LB1', '2025').zoningClassification, 'commercial');
+    assert.strictEqual(computeValuationMatrix(valuation, 'RI', '2025').zoningClassification, 'industrial');
+
+    for (const code of ['AG', 'RU', 'CO1', 'CO2', 'OS1', 'TR1', 'UT', 'ZZ99']) {
+      const matrix = computeValuationMatrix(valuation, code, '2025');
+      assert.strictEqual(matrix.zoningClassificationStatus, 'gated');
+      assert.strictEqual(matrix.isCommercial, false);
+      assert.strictEqual(matrix.monthlyPropertyRatesZar, 0);
+      assert.strictEqual(matrix.taxableValueZar, 0);
+      assert.ok(matrix.zoningGateReason && matrix.zoningGateReason.length > 0);
+    }
   });
 });
 
@@ -175,6 +257,29 @@ describe('deterministicPlanner municipal_rates_estimate routing', () => {
       ['cct_zoning', 'cct_valuations', 'coct_municipal_rates', 'evidence_compile']
     );
     assert.strictEqual(missingValPlan.steps[2].input.marketValueZar, undefined);
+  });
+
+  it('extracts agricultural and community/PBO categories from natural-language queries so non-spatial queries trigger the gate', () => {
+    assert.strictEqual(
+      extractRatesInputs('What are the municipal rates on a R10m farm in Cape Town?').category,
+      'agricultural'
+    );
+    assert.strictEqual(
+      extractRatesInputs('Estimate property rates for a R6m agricultural smallholding').category,
+      'agricultural'
+    );
+    assert.strictEqual(
+      extractRatesInputs('Calculate rates on a R5m rural property').category,
+      'agricultural'
+    );
+    assert.strictEqual(
+      extractRatesInputs('What are the property rates for a R8m PBO community facility?').category,
+      'community'
+    );
+    assert.strictEqual(
+      extractRatesInputs('Estimate municipal rates for a R4m church / place of worship').category,
+      'community'
+    );
   });
 });
 
@@ -375,5 +480,127 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
     assert.ok(lowJson && lowJson.type === 'json' && isCoctMunicipalRatesPayload(lowJson.data));
     assert.strictEqual(lowJson.data.sanityCheck?.suspicious, true);
     assert.strictEqual(lowJson.data.sanityCheck?.reason, 'UNUSUALLY_LOW_ZAR');
+  });
+
+  it('triggers the agricultural tariff gate for AG and RU zoning codes and non-spatial farm queries with zero residential bill', async () => {
+    for (const agZone of ['AG', 'RU']) {
+      const deps: AgentEngineDeps = {
+        fetch: makeArcGisZoningFetch(agZone),
+        now: () => new Date('2026-12-30T10:00:00Z'),
+        newId: () => `id-${agZone}`,
+      };
+      const registry = createDefaultRegistry(deps);
+      const engine = new AgentEngine(registry, deps);
+      const run = await engine.run(
+        {
+          query: 'Estimate monthly municipal rates at a R10m market value',
+          center: [18.4241, -33.9249],
+        },
+        makeAuthCtx()
+      );
+
+      const ratesStep = run.stepResults.find((s) => s.toolName === 'coct_municipal_rates');
+      assert.ok(ratesStep);
+      assert.strictEqual(ratesStep.ok, false);
+      assert.strictEqual(ratesStep.result, undefined);
+      assert.match(ratesStep.error ?? '', /Agricultural rating category is gated/i);
+      assert.match(ratesStep.error ?? '', /MPRA 1:0\.25/i);
+    }
+
+    // Non-spatial farm query via deterministicPlanner
+    const nonSpatialDeps: AgentEngineDeps = {
+      fetch: makeArcGisZoningFetch('SR1'),
+      now: () => new Date('2026-12-30T10:00:00Z'),
+      newId: () => 'id-farm-nl',
+    };
+    const nonSpatialEngine = new AgentEngine(createDefaultRegistry(nonSpatialDeps), nonSpatialDeps);
+    const farmRun = await nonSpatialEngine.run(
+      { query: 'Estimate municipal rates on a R10m farm' },
+      makeAuthCtx()
+    );
+    const farmStep = farmRun.stepResults.find((s) => s.toolName === 'coct_municipal_rates');
+    assert.ok(farmStep);
+    assert.strictEqual(farmStep.ok, false);
+    assert.strictEqual(farmStep.result, undefined);
+    assert.match(farmStep.error ?? '', /Agricultural rating category is gated/i);
+  });
+
+  it('applies commercial/industrial FY2026/27 rate factor (0.016910) with zero exemption for LB1, LB2, and RI', async () => {
+    const cases: Array<{ zone: string; expectedCategory: 'commercial' | 'industrial' }> = [
+      { zone: 'LB1', expectedCategory: 'commercial' },
+      { zone: 'LB2', expectedCategory: 'commercial' },
+      { zone: 'RI', expectedCategory: 'industrial' },
+    ];
+    for (const { zone, expectedCategory } of cases) {
+      const deps: AgentEngineDeps = {
+        fetch: makeArcGisZoningFetch(zone),
+        now: () => new Date('2026-12-30T10:00:00Z'),
+        newId: () => `id-${zone}`,
+      };
+      const engine = new AgentEngine(createDefaultRegistry(deps), deps);
+      const run = await engine.run(
+        {
+          query: 'Estimate monthly municipal rates at a R5m market value',
+          center: [18.4241, -33.9249],
+        },
+        makeAuthCtx()
+      );
+      assert.strictEqual(run.converged, true);
+      const ratesStep = run.stepResults.find((s) => s.toolName === 'coct_municipal_rates');
+      assert.ok(ratesStep?.ok);
+      const jsonBlock = ratesStep.result?.content.find((c) => c.type === 'json');
+      assert.ok(jsonBlock && jsonBlock.type === 'json' && isCoctMunicipalRatesPayload(jsonBlock.data));
+      assert.strictEqual(jsonBlock.data.category, expectedCategory);
+      assert.strictEqual(jsonBlock.data.categorySource, 'zoning_inferred');
+      assert.strictEqual(
+        jsonBlock.data.fy2026PostSapoa?.rateFactor,
+        COCT_POST_SAPOA_2026_27_FACTORS.commercial
+      );
+      assert.strictEqual(jsonBlock.data.fy2026PostSapoa?.exemptValueZar, 0);
+      assert.strictEqual(jsonBlock.data.fy2025?.exemptValueZar, 0);
+    }
+  });
+
+  it('fails closed on CO1, CO2, OS1, TR1, UT, and unrecognized zoning codes with statutory verification notices and zero fabricated ZAR totals', async () => {
+    const deps: AgentEngineDeps = {
+      fetch: makeArcGisZoningFetch('SR1'),
+      now: () => new Date('2026-12-30T10:00:00Z'),
+      newId: () => 'id-gated',
+    };
+    const tool = findTool(createDefaultRegistry(deps), 'coct_municipal_rates');
+
+    for (const coZone of ['CO1', 'CO2']) {
+      await assert.rejects(
+        async () => {
+          await tool.handler({ marketValueZar: 5_000_000, zoningCode: coZone }, makeAuthCtx());
+        },
+        (err: unknown) => {
+          assert.ok(err instanceof Error);
+          assert.match(err.message, /MPRA s17\(1\)\(i\)/);
+          assert.match(err.message, /MPRA s19\(1\)\(b\)/);
+          return true;
+        }
+      );
+    }
+
+    for (const specialZone of ['OS1', 'TR1', 'UT', 'ZZ99', 'UNKNOWN']) {
+      await assert.rejects(
+        async () => {
+          await tool.handler({ marketValueZar: 5_000_000, zoningCode: specialZone }, makeAuthCtx());
+        },
+        /confirm an explicit/i
+      );
+    }
+
+    // Explicit residential/commercial/industrial overrides still succeed
+    const explicitOverride = await tool.handler(
+      { marketValueZar: 5_000_000, zoningCode: 'CO1', category: 'commercial' },
+      makeAuthCtx()
+    );
+    const overrideJson = explicitOverride.content.find((c) => c.type === 'json');
+    assert.ok(overrideJson && overrideJson.type === 'json' && isCoctMunicipalRatesPayload(overrideJson.data));
+    assert.strictEqual(overrideJson.data.status, 'calculated');
+    assert.strictEqual(overrideJson.data.category, 'commercial');
+    assert.strictEqual(overrideJson.data.categorySource, 'explicit');
   });
 });

@@ -38,6 +38,10 @@
  *   Output: provider JSON, GeoJSON FeatureCollection, or a structured 400/500/503.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: createFiresHandler() now delegates to the shared server-side
+ *     firmsLoader and emits acq_date, acq_time, acq_datetime, and bright_ti4
+ *     alongside brightness, confidence, and satellite while preserving HTTP 503
+ *     fail-loud contracts.
  *   - 2026-12-28: createFiresHandler() now returns HTTP 503 with structured
  *     unavailable provenance when FIRMS_MAP_KEY is unset or NASA FIRMS fails,
  *     and both createFiresHandler() and createSeismicHandler() attach
@@ -72,13 +76,24 @@ import {
   fetchMeasuredOpenAqStation,
   type MeasuredAirQualityStation,
 } from '../connectors/openAqV3Connector.ts';
+import { FirmsLoaderError, loadFirmsRecords } from '../services/firmsLoader.ts';
 
 export interface StacObservationProvider {
   getParcelObservation(lon: number, lat: number): Promise<unknown>;
 }
 
+export interface NearestFireStationContextProvider {
+  getNearestFireStation(lon: number, lat: number): Promise<unknown>;
+}
+
+export interface SeasonalSpectralDeltaContextProvider {
+  getSeasonalSpectralDelta(lon: number, lat: number): Promise<unknown>;
+}
+
 export interface ContextRouteDependencies {
   stacProvider: StacObservationProvider;
+  fireStationProvider?: NearestFireStationContextProvider;
+  spectralDeltaProvider?: SeasonalSpectralDeltaContextProvider;
 }
 
 /** GET /api/context/weather — Open-Meteo current conditions for a coordinate. */
@@ -204,86 +219,66 @@ export function createAirQualityHandler(): RequestHandler {
 export function createFiresHandler(): RequestHandler {
   return async (_req, res) => {
     try {
-      const firmsKey = process.env.FIRMS_MAP_KEY;
-      if (!firmsKey) {
+      const records = await loadFirmsRecords({ timeoutMs: 10_000 });
+      const features = records.map((record) => ({
+        type: 'Feature',
+        geometry: {
+          type: 'Point',
+          coordinates: [record.longitude, record.latitude],
+        },
+        properties: {
+          acq_date: record.acq_date,
+          acq_time: record.acq_time,
+          acq_datetime: record.acq_datetime,
+          bright_ti4: record.bright_ti4,
+          brightness: record.brightness,
+          confidence: record.confidence,
+          satellite: record.satellite,
+        },
+      }));
+
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
+      return res.json({ type: 'FeatureCollection', features });
+    } catch (err: unknown) {
+      if (err instanceof FirmsLoaderError && err.reason === 'missing_api_key') {
         return res.status(503).json({
           status: 'unavailable',
           reason: 'missing_api_key',
           error: 'NASA FIRMS live fire feed unavailable: FIRMS_MAP_KEY is not configured',
-          type: "FeatureCollection",
+          type: 'FeatureCollection',
           features: [],
           provenance: {
-            source: "NASA EOSDIS FIRMS",
-            status: "unavailable",
-            reason: "missing_api_key",
-            note: "Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream."
-          }
+            source: 'NASA EOSDIS FIRMS',
+            status: 'unavailable',
+            reason: 'missing_api_key',
+            note: 'Provide FIRMS_MAP_KEY in server environment for live NRT satellite thermal stream.',
+          },
         });
       }
 
-      // Western Cape bounding box [17.5, -35.0, 24.5, -30.5]
-      const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${firmsKey}/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-      if (!response.ok) {
+      if (err instanceof FirmsLoaderError && err.upstreamStatus !== undefined) {
         return res.status(503).json({
           status: 'unavailable',
           reason: 'upstream_error',
-          upstreamStatus: response.status,
-          error: `NASA FIRMS upstream returned HTTP ${response.status}`,
-          type: "FeatureCollection",
+          upstreamStatus: err.upstreamStatus,
+          error: `NASA FIRMS upstream returned HTTP ${err.upstreamStatus}`,
+          type: 'FeatureCollection',
           features: [],
           provenance: {
-            source: "NASA EOSDIS FIRMS",
-            status: "unavailable",
-            reason: "upstream_error",
-            upstreamStatus: response.status
-          }
+            source: 'NASA EOSDIS FIRMS',
+            status: 'unavailable',
+            reason: 'upstream_error',
+            upstreamStatus: err.upstreamStatus,
+          },
         });
       }
 
-      const csvText = await response.text();
-      const lines = csvText.trim().split(/\r?\n/);
-      const features: any[] = [];
-
-      if (lines.length > 1) {
-        const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
-        const latIdx = headers.indexOf('latitude');
-        const lonIdx = headers.indexOf('longitude');
-        const brightIdx = headers.indexOf('bright_ti4') !== -1 ? headers.indexOf('bright_ti4') : headers.indexOf('brightness');
-        const confIdx = headers.indexOf('confidence');
-
-        if (latIdx >= 0 && lonIdx >= 0) {
-          for (let i = 1; i < lines.length; i++) {
-            const cols = lines[i].split(',').map(c => c.trim());
-            if (cols.length > Math.max(latIdx, lonIdx)) {
-              const fLat = parseFloat(cols[latIdx]);
-              const fLon = parseFloat(cols[lonIdx]);
-              if (!isNaN(fLat) && !isNaN(fLon) && Number.isFinite(fLat) && Number.isFinite(fLon)) {
-                features.push({
-                  type: "Feature",
-                  geometry: {
-                    type: "Point",
-                    coordinates: [fLon, fLat]
-                  },
-                  properties: {
-                    brightness: brightIdx >= 0 ? parseFloat(cols[brightIdx]) : 320,
-                    confidence: confIdx >= 0 ? cols[confIdx] : 'nominal',
-                    satellite: 'VIIRS_NOAA20'
-                  }
-                });
-              }
-            }
-          }
-        }
-      }
-
-      res.setHeader('content-type', 'application/json');
-      res.setHeader('cache-control', 'public, max-age=1800'); // 30 min
-      return res.json({ type: "FeatureCollection", features });
-    } catch (err: any) {
-      const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+      const isTimeout =
+        (err instanceof FirmsLoaderError && err.reason === 'timeout')
+        || (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'));
       const reason = isTimeout ? 'timeout' : 'upstream_error';
-      res.status(503).json({
+      return res.status(503).json({
         status: 'unavailable',
         reason,
         error: safeErrorMessage(err, { status: 503, message: 'NASA FIRMS upstream unavailable' }),
@@ -292,8 +287,8 @@ export function createFiresHandler(): RequestHandler {
         provenance: {
           source: 'NASA EOSDIS FIRMS',
           status: 'unavailable',
-          reason
-        }
+          reason,
+        },
       });
     }
   };
@@ -462,6 +457,102 @@ export function createEarthObservationPostHandler(deps: ContextRouteDependencies
       return res.status(status).json({
         error: safeErrorMessage(err, { status, message: "Failed to retrieve Sentinel-2 Earth Observation context" })
       });
+    }
+  };
+}
+
+/** GET /api/context/nearest-fire-station?lat=&lon= — CoCT nearest fire station proximity. */
+export function createNearestFireStationHandler(
+  deps: Pick<ContextRouteDependencies, 'fireStationProvider'>,
+): RequestHandler {
+  return async (req, res) => {
+    try {
+      const lat = parseFloat(req.query.lat as string);
+      const lon = parseFloat(req.query.lon as string);
+
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        return res.status(400).json({
+          error: "SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180]."
+        });
+      }
+
+      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+        return res.status(400).json({
+          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
+        });
+      }
+
+      if (!deps.fireStationProvider) {
+        return res.status(503).json({
+          status: 'unavailable',
+          name: null,
+          distanceMeters: null,
+          coordinates: null,
+          source: 'City of Cape Town Open Data Portal',
+          dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+          retrievedAt: new Date().toISOString(),
+          unavailableReason: 'provider_unconfigured',
+        });
+      }
+
+      const summary = await deps.fireStationProvider.getNearestFireStation(lon, lat);
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'public, max-age=300');
+      res.setHeader('x-capewise-provenance', 'coct-fire-stations');
+      return res.json(summary);
+    } catch (err: unknown) {
+      return sendSafeError(res, err, { message: "Failed to resolve nearest fire station" });
+    }
+  };
+}
+
+/** GET /api/context/seasonal-spectral-delta?lat=&lon= — Sentinel-2 180-day seasonal spectral delta. */
+export function createSeasonalSpectralDeltaHandler(
+  deps: Pick<ContextRouteDependencies, 'spectralDeltaProvider'>,
+): RequestHandler {
+  return async (req, res) => {
+    try {
+      const lat = parseFloat(req.query.lat as string);
+      const lon = parseFloat(req.query.lon as string);
+
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        return res.status(400).json({
+          error: "SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180]."
+        });
+      }
+
+      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+        return res.status(400).json({
+          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
+        });
+      }
+
+      if (!deps.spectralDeltaProvider) {
+        return res.status(503).json({
+          status: 'unavailable',
+          recentNdvi: null,
+          recentNdwi: null,
+          recentNbr: null,
+          recentSceneDate: null,
+          priorNdvi: null,
+          priorNdwi: null,
+          priorNbr: null,
+          priorSceneDate: null,
+          ndviDelta: null,
+          ndwiDelta: null,
+          nbrDelta: null,
+          attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
+          unavailableReason: 'provider_unconfigured',
+        });
+      }
+
+      const delta = await deps.spectralDeltaProvider.getSeasonalSpectralDelta(lon, lat);
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'public, max-age=900');
+      res.setHeader('x-capewise-provenance', 'copernicus-sentinel-stac-seasonal');
+      return res.json(delta);
+    } catch (err: unknown) {
+      return sendSafeError(res, err, { message: "Failed to compute seasonal spectral delta" });
     }
   };
 }
