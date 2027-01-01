@@ -48,6 +48,9 @@
  *     erfNumber, allotmentArea, matchedAt, read:false) committed in batches of up to 500.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced Object.is in hasWatchedFieldsChanged with structural
+ *     value equality for nested coordinate objects, arrays, and GeoPoint-style
+ *     values so unrelated erfs updates execute zero Firestore reads.
  *   - 2026-12-29: Extended `matchesPropertyFilters` with EPSG:4326 `filters.bbox`
  *     spatial matching against parcel centroids (with WGS84 bounds and Null-Island
  *     rejection) and added centroid/coordinate fields to `WATCHED_PROPERTY_FIELDS`.
@@ -306,6 +309,76 @@ export function createFirestoreAdapter(db: Firestore): WatchlistDbAdapter {
   };
 }
 
+function isGeoPointLike(value: object): value is { latitude: number; longitude: number } {
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.latitude === 'number' &&
+    typeof candidate.longitude === 'number' &&
+    Object.getPrototypeOf(value) !== Object.prototype
+  );
+}
+
+export function areWatchedValuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) {
+    return true;
+  }
+  if (typeof a === 'number' && typeof b === 'number') {
+    return a === b || (Number.isNaN(a) && Number.isNaN(b));
+  }
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    return false;
+  }
+
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
+  }
+
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i += 1) {
+      if (!areWatchedValuesEqual(a[i], b[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  const aWithIsEqual = a as { isEqual?: unknown };
+  if (typeof aWithIsEqual.isEqual === 'function' && a.constructor === b.constructor) {
+    try {
+      return Boolean((aWithIsEqual.isEqual as (other: unknown) => boolean)(b));
+    } catch {
+      // Fall through to structural comparison
+    }
+  }
+
+  if (isGeoPointLike(a) && isGeoPointLike(b)) {
+    return (
+      areWatchedValuesEqual(a.latitude, b.latitude) &&
+      areWatchedValuesEqual(a.longitude, b.longitude)
+    );
+  }
+
+  const recordA = a as Record<string, unknown>;
+  const recordB = b as Record<string, unknown>;
+  const keysA = Object.keys(recordA);
+  const keysB = Object.keys(recordB);
+  if (keysA.length !== keysB.length) {
+    return false;
+  }
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(recordB, key)) {
+      return false;
+    }
+    if (!areWatchedValuesEqual(recordA[key], recordB[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function hasWatchedFieldsChanged(
   before: Record<string, any> | undefined,
   after: Record<string, any> | undefined
@@ -317,7 +390,7 @@ export function hasWatchedFieldsChanged(
     return true;
   }
   for (const field of WATCHED_PROPERTY_FIELDS) {
-    if (!Object.is(before[field], after[field])) {
+    if (!areWatchedValuesEqual(before[field], after[field])) {
       return true;
     }
   }
