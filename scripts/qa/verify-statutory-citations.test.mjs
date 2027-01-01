@@ -71,6 +71,11 @@ describe('scripts/qa/verify-statutory-citations.mjs', () => {
       { label: 'MPBL §35 Secondary Dwelling', code: "const s = 'Municipal Planning By-Law (MPBL §35) Secondary Dwelling Rights';" },
       { label: 'out-of-range MPBL Section 143', code: "const s = 'MPBL Section 143';" },
       { label: 'unallowlisted MPBL Section 12', code: "const s = 'MPBL Section 12';" },
+      { label: 'WCLA Section 36(1)(b)-(c)', code: "const s = 'WCLA Section 36(1)(b)-(c) zoning prerequisite';" },
+      { label: 'WCLA Section 36(1)(c)', code: "const s = 'WCLA Section 36(1)(c) repealed clause';" },
+      { label: 'WCLA Section 59(1)-(2)', code: "const s = 'WCLA Section 59(1)-(2) trading hours';" },
+      { label: 'WCLA Section 59(2)', code: "const s = 'WCLA Section 59(2) deleted subsection';" },
+      { label: 'Pre-2010 WCLA Section 34(e)', code: "const s = 'WCLA Section 34(e) sensitive institutions';" },
     ];
 
     for (const { label, code } of negativeCases) {

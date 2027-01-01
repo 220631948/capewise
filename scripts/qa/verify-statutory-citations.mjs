@@ -54,6 +54,11 @@ export const REGISTRY_REL_PATH = 'src/services/permitwise/statutoryCitationRegis
 export const PERMITWISE_DIR_REL_PATH = 'src/services/permitwise';
 export const SRC_DIR_REL_PATH = 'src';
 export const PRODUCT_DOCS_DIR_REL_PATH = 'docs/product';
+export const EXTRA_STATUTORY_SCAN_FILES = [
+  'src/components/property/LiquorSitingWorkbench.tsx',
+  'src/components/property/LiquorComplianceCard.tsx',
+  'src/services/reports/liquorSitingDossierPdf.ts',
+];
 
 /**
  * Known invalid statutory citations and false legal claims that must never
@@ -112,6 +117,31 @@ export const BANNED_STATUTORY_PATTERNS = [
       'Secondary Dwelling paired with MPBL §35 (use DMS Item 21(b) and Item 53 for secondary dwelling rights)',
     regex:
       /\bsecondary\s+dwelling\b.{0,80}\bMPBL\s*(?:2015\s*)?(?:§|Section|s\.?)\s*35\b|\bMPBL\s*(?:2015\s*)?(?:§|Section|s\.?)\s*35\b.{0,80}\bsecondary\s+dwelling\b/i,
+  },
+  {
+    id: 'repealed-wcla-36-1-b-c',
+    label: 'WCLA Section 36(1)(b)-(c) (paragraph (c) was deleted by WCLA Amendment Act 10 of 2010; use Section 36(1)(b))',
+    regex: /\b(?:WCLA\s+)?(?:Section|§|s\.?)\s*36\s*\(\s*1\s*\)\s*\(\s*b\s*\)\s*[-–]\s*\(\s*c\s*\)/i,
+  },
+  {
+    id: 'repealed-wcla-36-1-c',
+    label: 'WCLA Section 36(1)(c) (deleted by WCLA Amendment Act 10 of 2010; use Section 36(1)(b))',
+    regex: /\b(?:WCLA\s+)?(?:Section|§|s\.?)\s*36\s*\(\s*1\s*\)\s*\(\s*c\s*\)/i,
+  },
+  {
+    id: 'repealed-wcla-59-1-2',
+    label: 'WCLA Section 59(1)-(2) (subsections (2)-(3) were deleted by WCLA Amendment Act 10 of 2010; use Section 59(1))',
+    regex: /\b(?:WCLA\s+)?(?:Section|§|s\.?)\s*59\s*\(\s*1\s*\)\s*[-–]\s*\(\s*2\s*\)/i,
+  },
+  {
+    id: 'repealed-wcla-59-2',
+    label: 'WCLA Section 59(2) (deleted by WCLA Amendment Act 10 of 2010; use Section 59(1))',
+    regex: /\b(?:WCLA\s+)?(?:Section|§|s\.?)\s*59\s*\(\s*2\s*\)/i,
+  },
+  {
+    id: 'pre-2010-wcla-34-unnumbered',
+    label: 'Pre-2010 WCLA Section 34(a)/(e) without subsection (1) (renumbered by WCLA Amendment Act 10 of 2010; use Section 34(1)(a) or Section 34(1)(e)(i)-(v))',
+    regex: /\b(?:WCLA\s+)?(?:Section|§|s\.?)\s*34\s*\(\s*[ae]\s*\)/i,
   },
 ];
 
@@ -351,6 +381,12 @@ function discoverCodeFilesUnder(repoRoot, relDir) {
   };
 
   walk(dir);
+  for (const extraRelPath of EXTRA_STATUTORY_SCAN_FILES) {
+    const absPath = resolve(repoRoot, extraRelPath);
+    if (existsSync(absPath) && !results.includes(extraRelPath)) {
+      results.push(extraRelPath);
+    }
+  }
   return results.sort();
 }
 
@@ -418,6 +454,11 @@ export function runSelfTest(allowedMpblSections) {
     { name: 'MPBL Section 13 zoning certificates', sample: "const s = 'confirmed via MPBL Section 13 zoning certificates';" },
     { name: 'Secondary Dwelling (MPBL §35)', sample: "const s = 'Secondary Dwelling (MPBL §35): Primary right';" },
     { name: 'MPBL §35 Secondary Dwelling', sample: "const s = 'Municipal Planning By-Law (MPBL §35) Secondary Dwelling Rights';" },
+    { name: 'WCLA Section 36(1)(b)-(c)', sample: "const s = 'WCLA Section 36(1)(b)-(c) zoning prerequisite';" },
+    { name: 'WCLA Section 36(1)(c)', sample: "const s = 'WCLA Section 36(1)(c) repealed clause';" },
+    { name: 'WCLA Section 59(1)-(2)', sample: "const s = 'WCLA Section 59(1)-(2) trading hours';" },
+    { name: 'WCLA Section 59(2)', sample: "const s = 'WCLA Section 59(2) deleted subsection';" },
+    { name: 'Pre-2010 WCLA Section 34(e)', sample: "const s = 'WCLA Section 34(e) sensitive institutions';" },
   ];
 
   const badResults = badSamples.map(({ name, sample }) => {
@@ -435,6 +476,7 @@ export function runSelfTest(allowedMpblSections) {
     "const g = 'Secondary Dwelling (DMS Item 21(b) and Item 53): Primary right';",
     "const h = 'MPBL §35 gives legal force to the Development Management Scheme (Schedule 3)';",
     "const i = 'SARS Section 13quat accelerated tax depreciation';",
+    "const j = 'WCLA Section 34(1)(a), WCLA Section 34(1)(e)(ii)-(v), WCLA Section 36(1)(b), and WCLA Section 59(1)';",
     "// Explanatory comment mentioning Section 13 zoning certificate and Secondary Dwelling (MPBL §35)",
   ].join('\n');
 
@@ -496,7 +538,9 @@ export function verifyStatutoryCitations(repoRoot = REPO_ROOT) {
 
   for (const relPath of scannedFiles) {
     const content = readFileSync(resolve(repoRoot, relPath), 'utf8');
-    const isPermitwise = relPath.startsWith(`${PERMITWISE_DIR_REL_PATH}/`);
+    const isPermitwise =
+      relPath.startsWith(`${PERMITWISE_DIR_REL_PATH}/`) ||
+      EXTRA_STATUTORY_SCAN_FILES.includes(relPath);
     violations.push(
       ...scanContentForStatutoryViolations(relPath, content, allowedMpblSections, {
         checkMpblAllowlist: isPermitwise,
