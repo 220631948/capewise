@@ -2,25 +2,20 @@
  * ============================================================
  * FILE: src/services/cad/dxfEnvelopeExporter.ts
  * PURPOSE:
- *   Pure-TypeScript 4-layer AutoCAD R12 (AC1009) ASCII DXF exporter for
- *   single-erf boundary, DMS 2015 setback envelope, optional 3D massing
- *   extrusion with floor/roof caps, and statutory Planning Profession Act
- *   Section 41 non-PLS advisory disclaimer.
+ *   Pure-TypeScript 4-layer AutoCAD R2000 ASCII DXF exporter for single-erf
+ *   boundary, DMS 2015 setback envelope, optional 3D massing extrusion, and
+ *   statutory PPA §41 non-PLS advisory disclaimer.
  *
  * RESPONSIBILITIES:
  *   - Validate EPSG:4326 [longitude, latitude] polygon rings and reject Null
  *     Island [0, 0] or non-finite/out-of-bounds vertices.
- *   - Validate codified DMS 2015 zoning codes strictly without silent SR1
- *     coercion.
- *   - Project vertices to local right-handed metric metres, true South-Oriented
- *     Hartebeesthoek94 Lo19 (EPSG:2048: +Y Westing, +X Southing), or WGS84
- *     UTM 34S (EPSG:32734), with $MEASUREMENT=1 and explicit 999 CRS comments.
+ *   - Project vertices to local metric metres ($INSUNITS=6), Hartebeesthoek94
+ *     Lo19 (EPSG:2048), or WGS84 UTM 34S (EPSG:32734).
  *   - Derive inward DMS 2015 setback footprint via modular @turf/buffer using
  *     CapeWise's DMS 2015 schedule parameters (never redistributing restricted
  *     CoCT zoning_dms geometry).
  *   - Emit 2D preview DXF (3 layers: boundary, setbacks, disclaimer) or full
- *     4-layer 3D massing DXF (adds 03_MASSING_ENVELOPE 3DFACE walls and
- *     triangulated floor/roof caps).
+ *     4-layer 3D massing DXF (adds 03_MASSING_ENVELOPE 3DFACE extrusion).
  *
  * ARCHITECTURE ROLE:
  *   Pure leaf spatial/CAD serializer shared by src/server/routes/cadDxfRoutes.ts
@@ -30,30 +25,31 @@
  *   - CadDxfInputError: typed 4xx input/geometry/zoning validation error
  *   - exportParcelDxfEnvelope(input): DxfExportResult
  *   - DxfCoordinateMode: 'local_metric' | 'georeferenced_lo19' | 'utm_34s'
+ *   - buildPreviewSvgPaths(): normalized 2D SVG schematic paths
  *
  * DEPENDENCIES:
  *   - @turf/area, @turf/buffer, @turf/helpers (modular, never barrel)
- *   - ../ZoningEnvelopeMassingService (resolveExactDmsZoningParams, calculateStatutoryBulk)
- *   - ../coordinateTransformService (wgs84ToLo19)
+ *   - ../ZoningEnvelopeMassingService (getDmsZoningParams, calculateStatutoryBulk)
  *   - ../earthObservation/utmProjection (wgs84ToUtm)
  *   - ../../utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
  *
  * DATA FLOW:
- *   Input: validated EPSG:4326 polygon ring + codified zoningCode + options
- *   Output: AutoCAD R12 ASCII DXF string + summary metrics + 2D SVG schematic paths
+ *   Input: validated EPSG:4326 polygon ring + zoningCode + options
+ *   Output: ASCII DXF string + summary metrics + 2D SVG schematic paths
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2A.
- *   - 2026-12-31: Target AutoCAD R12 (AC1009), strict South-Oriented EPSG:2048
- *     via wgs84ToLo19, triangulated 3D caps + $EXTMAX Z, and strict zoning check.
- *   - 2026-12-31: Enforce fail-closed DMS zoning lookup via resolveExactDmsZoningParams
- *     and throw typed CadDxfInputError for input/geometry/zoning validation errors.
+ *   - 2026-12-31: Upgraded to compliant AutoCAD R2000 (AC1015) with handles,
+ *     owner handles, STYLE/BLOCK_RECORD/BLOCKS/OBJECTS sections, Lo19 delegation
+ *     to coordinateTransformService with explicit axis orientation, closed 3D
+ *     massing floor/roof caps, and fail-closed DMS 2015 zoning validation
+ *     throwing typed CadDxfInputError.
  *
  * AI AGENT NOTES:
  *   - Interchange boundary is strictly EPSG:4326 [longitude, latitude].
  *   - Never redistribute CoCT ODP_SPLIT_5/0 zoning_dms polygons inside DXF.
- *   - Keep Planning Profession Act Section 41 non-Professional Land Surveyor
- *     disclaimer on layer 04_CONSTRAINTS_DISCLAIMER in every exported file.
+ *   - Keep PPA Section 41 / non-Professional Land Surveyor disclaimer on layer
+ *     04_CONSTRAINTS_DISCLAIMER in every exported file.
  * ============================================================
  */
 
@@ -63,6 +59,8 @@ import { lineString as turfLineString, polygon as turfPolygon } from '@turf/help
 import turfLength from '@turf/length';
 import {
   calculateStatutoryBulk,
+  DMS_ZONING_DATABASE,
+  getDmsZoningParams,
   resolveExactDmsZoningParams,
 } from '../ZoningEnvelopeMassingService.ts';
 import { wgs84ToLo19 } from '../coordinateTransformService.ts';
@@ -88,6 +86,8 @@ export type DxfCoordinateMode =
   | 'georeferenced_lo19'
   | 'utm_34s';
 
+export type Lo19AxisOrientation = 'south_oriented' | 'cad_right_handed';
+
 export type DxfLngLat = readonly [number, number];
 
 export interface DxfEnvelopeInput {
@@ -97,6 +97,7 @@ export interface DxfEnvelopeInput {
   sg26Code?: string | null;
   suburb?: string | null;
   coordinateMode?: DxfCoordinateMode;
+  lo19AxisOrientation?: Lo19AxisOrientation;
   includeMassing?: boolean;
   proposedHeightM?: number | null;
   retrievedAt?: string;
@@ -108,10 +109,11 @@ export interface DxfEnvelopeSummary {
   suburb: string | null;
   zoningCode: string;
   coordinateMode: DxfCoordinateMode;
+  lo19AxisOrientation: Lo19AxisOrientation | null;
+  crsConvention: string;
   epsg: number | null;
   units: 'meters';
-  dxfVersion: 'AC1009';
-  measurement: 1;
+  insunits: 6;
   parcelAreaM2: number;
   buildableAreaM2: number;
   maxHeightM: number;
@@ -158,8 +160,50 @@ function sanitizeDxfText(value: string): string {
 }
 
 function fmtCoord(value: number): string {
-  const cleaned = Object.is(value, -0) ? 0 : value;
+  const cleaned = Object.is(value, -0) || Math.abs(value) < 1e-12 ? 0 : value;
   return cleaned.toFixed(4);
+}
+
+/**
+ * Validates and resolves a DMS 2015 zoning code strictly against DMS_ZONING_DATABASE.
+ * Throws if missing or unrecognized (never silently falls back to SR1).
+ */
+export function resolveStrictDmsZoningCode(rawZoningCode: string | null | undefined): string {
+  if (typeof rawZoningCode !== 'string' || !rawZoningCode.trim()) {
+    throw new CadDxfInputError(
+      'Zoning code is required and cannot be empty.',
+      'UNSUPPORTED_ZONING_CODE',
+    );
+  }
+  const matched = resolveExactDmsZoningParams(rawZoningCode);
+  if (!matched || !DMS_ZONING_DATABASE[matched.code]) {
+    throw new CadDxfInputError(
+      `Unrecognized DMS 2015 zoning code "${rawZoningCode.trim()}". Provide a valid DMS 2015 zone (e.g. SR1, GR2, GB1, MU1, GI1).`,
+      'UNSUPPORTED_ZONING_CODE',
+    );
+  }
+  return matched.code;
+}
+
+/**
+ * Forward Transverse Mercator projection to Hartebeesthoek94 Lo19 (EPSG:2048) metric coordinates
+ * via coordinateTransformService.wgs84ToLo19.
+ * - 'south_oriented' (default): true South-Oriented EPSG:2048 [+Y Westing, +X Southing].
+ * - 'cad_right_handed': right-handed CAD North-Up [-Y Westing (Easting), -X Southing (Northing)].
+ */
+export function wgs84ToLo19Metric(
+  lng: number,
+  lat: number,
+  axisOrientation: Lo19AxisOrientation = 'south_oriented',
+): [number, number] {
+  if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+    throw new Error(`Invalid WGS84 coordinates [${lng}, ${lat}] for Lo19 projection.`);
+  }
+  const lo = wgs84ToLo19(lng, lat);
+  if (axisOrientation === 'cad_right_handed') {
+    return [-lo.y, -lo.x];
+  }
+  return [lo.y, lo.x];
 }
 
 function normalizeClosedRing(rawRing: readonly DxfLngLat[]): [number, number][] {
@@ -204,68 +248,204 @@ function projectRing(
   ring: readonly [number, number][],
   mode: DxfCoordinateMode,
   originWgs84: [number, number],
+  lo19AxisOrientation: Lo19AxisOrientation,
 ): [number, number][] {
   if (mode === 'utm_34s') {
     return ring.map(([lng, lat]) => wgs84ToUtm(lng, lat, 32734));
   }
   if (mode === 'georeferenced_lo19') {
-    return ring.map(([lng, lat]) => {
-      const lo = wgs84ToLo19(lng, lat);
-      return [lo.y, lo.x];
-    });
+    return ring.map(([lng, lat]) => wgs84ToLo19Metric(lng, lat, lo19AxisOrientation));
   }
-  const originLo = wgs84ToLo19(originWgs84[0], originWgs84[1]);
-  const originEasting = -originLo.y;
-  const originNorthing = -originLo.x;
+  const [originX, originY] = wgs84ToLo19Metric(
+    originWgs84[0],
+    originWgs84[1],
+    'cad_right_handed',
+  );
   return ring.map(([lng, lat]) => {
-    const lo = wgs84ToLo19(lng, lat);
-    return [-lo.y - originEasting, -lo.x - originNorthing];
+    const [x, y] = wgs84ToLo19Metric(lng, lat, 'cad_right_handed');
+    return [x - originX, y - originY];
   });
+}
+
+function cross2D(a: readonly [number, number], b: readonly [number, number], c: readonly [number, number]): number {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+function pointsClose(a: readonly [number, number], b: readonly [number, number]): boolean {
+  return Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
+}
+
+function pointInTriangle2D(
+  p: readonly [number, number],
+  a: readonly [number, number],
+  b: readonly [number, number],
+  c: readonly [number, number],
+  strictInterior = false,
+): boolean {
+  const c1 = cross2D(a, b, p);
+  const c2 = cross2D(b, c, p);
+  const c3 = cross2D(c, a, p);
+  if (strictInterior) {
+    return c1 > 1e-12 && c2 > 1e-12 && c3 > 1e-12;
+  }
+  return c1 >= -1e-12 && c2 >= -1e-12 && c3 >= -1e-12;
+}
+
+/**
+ * Pure-TypeScript ear-clipping triangulation for simple convex or concave 2D polygons.
+ * Returns triangle vertex index triples oriented counter-clockwise.
+ */
+export function triangulateSimplePolygon(
+  ring: readonly [number, number][],
+): { vertices: [number, number][]; triangles: Array<[number, number, number]> } {
+  const vertices: [number, number][] = [];
+  for (const pt of ring) {
+    if (vertices.length === 0 || !pointsClose(vertices[vertices.length - 1], pt)) {
+      vertices.push([pt[0], pt[1]]);
+    }
+  }
+  if (vertices.length > 1 && pointsClose(vertices[0], vertices[vertices.length - 1])) {
+    vertices.pop();
+  }
+  if (vertices.length < 3) {
+    return { vertices, triangles: [] };
+  }
+
+  let signedArea2 = 0;
+  for (let i = 0; i < vertices.length; i += 1) {
+    const a = vertices[i];
+    const b = vertices[(i + 1) % vertices.length];
+    signedArea2 += a[0] * b[1] - b[0] * a[1];
+  }
+  if (Math.abs(signedArea2) < 1e-12) {
+    return { vertices, triangles: [] };
+  }
+
+  const indices = vertices.map((_, idx) => idx);
+  if (signedArea2 < 0) {
+    indices.reverse();
+  }
+
+  if (indices.length === 3) {
+    return { vertices, triangles: [[indices[0], indices[1], indices[2]]] };
+  }
+
+  const triangles: Array<[number, number, number]> = [];
+  let guard = indices.length * indices.length + 10;
+
+  while (indices.length > 3 && guard > 0) {
+    guard -= 1;
+    let clipped = false;
+
+    for (let pass = 0; pass < 2 && !clipped; pass += 1) {
+      const relaxed = pass === 1;
+      for (let i = 0; i < indices.length; i += 1) {
+        const prevIdx = indices[(i - 1 + indices.length) % indices.length];
+        const currIdx = indices[i];
+        const nextIdx = indices[(i + 1) % indices.length];
+        const a = vertices[prevIdx];
+        const b = vertices[currIdx];
+        const c = vertices[nextIdx];
+
+        const area2 = cross2D(a, b, c);
+        if (!relaxed ? area2 <= 1e-12 : area2 < -1e-12) {
+          continue;
+        }
+
+        let containsOther = false;
+        for (let j = 0; j < indices.length; j += 1) {
+          const testIdx = indices[j];
+          if (testIdx === prevIdx || testIdx === currIdx || testIdx === nextIdx) {
+            continue;
+          }
+          const p = vertices[testIdx];
+          if (pointsClose(p, a) || pointsClose(p, b) || pointsClose(p, c)) {
+            continue;
+          }
+          if (pointInTriangle2D(p, a, b, c, relaxed)) {
+            containsOther = true;
+            break;
+          }
+        }
+
+        if (!containsOther) {
+          if (Math.abs(area2) > 1e-12) {
+            triangles.push([prevIdx, currIdx, nextIdx]);
+          }
+          indices.splice(i, 1);
+          clipped = true;
+          break;
+        }
+      }
+    }
+
+    if (!clipped) {
+      break;
+    }
+  }
+
+  if (indices.length === 3) {
+    const [ia, ib, ic] = indices;
+    if (Math.abs(cross2D(vertices[ia], vertices[ib], vertices[ic])) > 1e-12) {
+      triangles.push([ia, ib, ic]);
+    }
+  }
+
+  return { vertices, triangles };
+}
+
+interface DxfHandleAllocator {
+  next: () => string;
+  peekNext: () => string;
+}
+
+function createHandleAllocator(start = 1): DxfHandleAllocator {
+  let counter = start;
+  return {
+    next: () => (counter++).toString(16).toUpperCase(),
+    peekNext: () => counter.toString(16).toUpperCase(),
+  };
 }
 
 function buildDxfComments(
   mode: DxfCoordinateMode,
-  originWgs84: [number, number],
+  lo19AxisOrientation: Lo19AxisOrientation,
   retrievedAt: string,
 ): string[] {
-  const comments: string[] = [
-    '999', 'CapeWise Architect 4-Layer Parcel Envelope DXF (AutoCAD R12 / AC1009)',
-    '999', 'UNITS: Metric (metres); $MEASUREMENT=1 (AutoCAD R12 has no $INSUNITS - confirm metres on import)',
+  const crsComment =
+    mode === 'utm_34s'
+      ? 'CRS: EPSG:32734 WGS84 UTM Zone 34S (Metres) - Easting=+X, Northing=+Y'
+      : mode === 'georeferenced_lo19'
+        ? lo19AxisOrientation === 'cad_right_handed'
+          ? 'CRS: EPSG:2048 Hartebeesthoek94 Lo19 (Metres) - CAD Easting=-Y(Westing), Northing=-X(Southing)'
+          : 'CRS: EPSG:2048 Hartebeesthoek94 Lo19 South-Oriented (Metres) - Westing=+Y, Southing=+X'
+        : 'CRS: Local Metric Origin [0, 0] (Metres) - Right-handed Easting=+X, Northing=+Y';
+
+  return [
+    '999',
+    'CapeWise Urban Property Intelligence - AutoCAD R2000 DXF Parcel Envelope',
+    '999',
+    sanitizeDxfText(crsComment),
+    '999',
+    `ExportedAt: ${sanitizeDxfText(retrievedAt)}`,
   ];
-  if (mode === 'georeferenced_lo19') {
-    comments.push(
-      '999',
-      'CRS: EPSG:2048 Hartebeesthoek94 Lo19 South-Oriented (Metres) - X=+Y (Westing), Y=+X (Southing)',
-    );
-  } else if (mode === 'utm_34s') {
-    comments.push(
-      '999',
-      'CRS: EPSG:32734 WGS84 / UTM zone 34S (Metres, right-handed Easting, Northing)',
-    );
-  } else {
-    const originLo = wgs84ToLo19(originWgs84[0], originWgs84[1]);
-    const originEasting = -originLo.y;
-    const originNorthing = -originLo.x;
-    comments.push(
-      '999',
-      `CRS: Local Metric Origin [0, 0] (Metres, right-handed Easting=-Y, Northing=-X) shifted from EPSG:2048 Lo19 centroid (${originEasting.toFixed(2)}E, ${originNorthing.toFixed(2)}N)`,
-    );
-  }
-  comments.push('999', `GeneratedAt: ${sanitizeDxfText(retrievedAt)}`);
-  return comments;
 }
 
 function buildDxfHeader(
+  insunits: number,
   minX: number,
   minY: number,
   maxX: number,
   maxY: number,
   maxZ: number,
+  handseed: string,
 ): string[] {
   return [
     '0', 'SECTION',
     '2', 'HEADER',
-    '9', '$ACADVER', '1', 'AC1009',
+    '9', '$ACADVER', '1', 'AC1015',
+    '9', '$HANDSEED', '5', handseed,
+    '9', '$INSUNITS', '70', String(insunits),
     '9', '$MEASUREMENT', '70', '1',
     '9', '$EXTMIN', '10', fmtCoord(minX), '20', fmtCoord(minY), '30', '0.0000',
     '9', '$EXTMAX', '10', fmtCoord(maxX), '20', fmtCoord(maxY), '30', fmtCoord(maxZ),
@@ -273,72 +453,250 @@ function buildDxfHeader(
   ];
 }
 
-function buildDxfTables(layers: ReadonlyArray<{ name: string; color: number; lineType?: string }>): string[] {
-  const lines = [
-    '0', 'SECTION',
-    '2', 'TABLES',
-    '0', 'TABLE',
-    '2', 'LTYPE',
-    '70', '2',
-    '0', 'LTYPE',
-    '2', 'CONTINUOUS',
-    '70', '0',
-    '3', 'Solid line',
-    '72', '65',
-    '73', '0',
-    '40', '0.0',
-    '0', 'LTYPE',
-    '2', 'DASHED',
-    '70', '0',
-    '3', 'Dashed setback line',
-    '72', '65',
-    '73', '2',
-    '40', '1.5',
-    '49', '1.0',
-    '49', '-0.5',
-    '0', 'ENDTAB',
-    '0', 'TABLE',
-    '2', 'LAYER',
-    '70', String(layers.length),
+interface BuiltTablesResult {
+  lines: string[];
+  modelSpaceBlockRecordHandle: string;
+  paperSpaceBlockRecordHandle: string;
+}
+
+function buildDxfTables(
+  layers: ReadonlyArray<{ name: string; color: number; lineType?: string }>,
+  handles: DxfHandleAllocator,
+): BuiltTablesResult {
+  const ltypeTableHandle = handles.next();
+  const layerTableHandle = handles.next();
+  const styleTableHandle = handles.next();
+  const blockRecordTableHandle = handles.next();
+
+  const ltypes: ReadonlyArray<{
+    name: string;
+    desc: string;
+    elements: number[];
+    patternLen: string;
+  }> = [
+    { name: 'BYBLOCK', desc: '', elements: [], patternLen: '0.0' },
+    { name: 'BYLAYER', desc: '', elements: [], patternLen: '0.0' },
+    { name: 'CONTINUOUS', desc: 'Solid line', elements: [], patternLen: '0.0' },
+    { name: 'DASHED', desc: 'Dashed setback line', elements: [1.0, -0.5], patternLen: '1.5' },
   ];
 
-  for (const layer of layers) {
+  const allLayers = [
+    { name: '0', color: 7, lineType: 'CONTINUOUS' },
+    ...layers,
+  ];
+
+  const lines: string[] = [
+    '0', 'SECTION',
+    '2', 'TABLES',
+    // LTYPE table
+    '0', 'TABLE',
+    '2', 'LTYPE',
+    '5', ltypeTableHandle,
+    '330', '0',
+    '100', 'AcDbSymbolTable',
+    '70', String(ltypes.length),
+  ];
+
+  for (const lt of ltypes) {
+    lines.push(
+      '0', 'LTYPE',
+      '5', handles.next(),
+      '330', ltypeTableHandle,
+      '100', 'AcDbSymbolTableRecord',
+      '100', 'AcDbLinetypeTableRecord',
+      '2', lt.name,
+      '70', '0',
+      '3', lt.desc,
+      '72', '65',
+      '73', String(lt.elements.length),
+      '40', lt.patternLen,
+    );
+    for (const el of lt.elements) {
+      lines.push('49', String(el));
+    }
+  }
+  lines.push('0', 'ENDTAB');
+
+  // LAYER table
+  lines.push(
+    '0', 'TABLE',
+    '2', 'LAYER',
+    '5', layerTableHandle,
+    '330', '0',
+    '100', 'AcDbSymbolTable',
+    '70', String(allLayers.length),
+  );
+
+  for (const layer of allLayers) {
     lines.push(
       '0', 'LAYER',
+      '5', handles.next(),
+      '330', layerTableHandle,
+      '100', 'AcDbSymbolTableRecord',
+      '100', 'AcDbLayerTableRecord',
       '2', layer.name,
       '70', '0',
       '62', String(layer.color),
       '6', layer.lineType ?? 'CONTINUOUS',
     );
   }
-  lines.push('0', 'ENDTAB', '0', 'ENDSEC');
-  return lines;
+  lines.push('0', 'ENDTAB');
+
+  // STYLE table
+  lines.push(
+    '0', 'TABLE',
+    '2', 'STYLE',
+    '5', styleTableHandle,
+    '330', '0',
+    '100', 'AcDbSymbolTable',
+    '70', '1',
+    '0', 'STYLE',
+    '5', handles.next(),
+    '330', styleTableHandle,
+    '100', 'AcDbSymbolTableRecord',
+    '100', 'AcDbTextStyleTableRecord',
+    '2', 'STANDARD',
+    '70', '0',
+    '40', '0.0',
+    '41', '1.0',
+    '50', '0.0',
+    '71', '0',
+    '42', '1.5',
+    '3', 'txt',
+    '4', '',
+    '0', 'ENDTAB',
+  );
+
+  // BLOCK_RECORD table
+  const modelSpaceBlockRecordHandle = handles.next();
+  const paperSpaceBlockRecordHandle = handles.next();
+
+  lines.push(
+    '0', 'TABLE',
+    '2', 'BLOCK_RECORD',
+    '5', blockRecordTableHandle,
+    '330', '0',
+    '100', 'AcDbSymbolTable',
+    '70', '2',
+    '0', 'BLOCK_RECORD',
+    '5', modelSpaceBlockRecordHandle,
+    '330', blockRecordTableHandle,
+    '100', 'AcDbSymbolTableRecord',
+    '100', 'AcDbBlockTableRecord',
+    '2', '*Model_Space',
+    '0', 'BLOCK_RECORD',
+    '5', paperSpaceBlockRecordHandle,
+    '330', blockRecordTableHandle,
+    '100', 'AcDbSymbolTableRecord',
+    '100', 'AcDbBlockTableRecord',
+    '2', '*Paper_Space',
+    '0', 'ENDTAB',
+    '0', 'ENDSEC',
+  );
+
+  return {
+    lines,
+    modelSpaceBlockRecordHandle,
+    paperSpaceBlockRecordHandle,
+  };
 }
 
-function emitClosedPolyline(layer: string, pts: readonly [number, number][], elevation = 0): string[] {
+function buildDxfBlocks(
+  modelSpaceBlockRecordHandle: string,
+  paperSpaceBlockRecordHandle: string,
+  handles: DxfHandleAllocator,
+): string[] {
+  return [
+    '0', 'SECTION',
+    '2', 'BLOCKS',
+    '0', 'BLOCK',
+    '5', handles.next(),
+    '330', modelSpaceBlockRecordHandle,
+    '100', 'AcDbEntity',
+    '8', '0',
+    '100', 'AcDbBlockBegin',
+    '2', '*Model_Space',
+    '70', '0',
+    '10', '0.0000',
+    '20', '0.0000',
+    '30', '0.0000',
+    '3', '*Model_Space',
+    '1', '',
+    '0', 'ENDBLK',
+    '5', handles.next(),
+    '330', modelSpaceBlockRecordHandle,
+    '100', 'AcDbEntity',
+    '8', '0',
+    '100', 'AcDbBlockEnd',
+    '0', 'BLOCK',
+    '5', handles.next(),
+    '330', paperSpaceBlockRecordHandle,
+    '100', 'AcDbEntity',
+    '8', '0',
+    '100', 'AcDbBlockBegin',
+    '2', '*Paper_Space',
+    '70', '0',
+    '10', '0.0000',
+    '20', '0.0000',
+    '30', '0.0000',
+    '3', '*Paper_Space',
+    '1', '',
+    '0', 'ENDBLK',
+    '5', handles.next(),
+    '330', paperSpaceBlockRecordHandle,
+    '100', 'AcDbEntity',
+    '8', '0',
+    '100', 'AcDbBlockEnd',
+    '0', 'ENDSEC',
+  ];
+}
+
+function buildDxfObjects(handles: DxfHandleAllocator): string[] {
+  const rootDictHandle = handles.next();
+  const acadGroupDictHandle = handles.next();
+  return [
+    '0', 'SECTION',
+    '2', 'OBJECTS',
+    '0', 'DICTIONARY',
+    '5', rootDictHandle,
+    '330', '0',
+    '100', 'AcDbDictionary',
+    '281', '1',
+    '3', 'ACAD_GROUP',
+    '350', acadGroupDictHandle,
+    '0', 'DICTIONARY',
+    '5', acadGroupDictHandle,
+    '330', rootDictHandle,
+    '100', 'AcDbDictionary',
+    '281', '1',
+    '0', 'ENDSEC',
+  ];
+}
+
+function emitClosedLwPolyline(
+  layer: string,
+  pts: readonly [number, number][],
+  ownerHandle: string,
+  handles: DxfHandleAllocator,
+  elevation = 0,
+): string[] {
   const open = pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]
     ? pts.slice(0, -1)
     : pts;
-  const zStr = fmtCoord(elevation);
   const lines = [
-    '0', 'POLYLINE',
+    '0', 'LWPOLYLINE',
+    '5', handles.next(),
+    '330', ownerHandle,
+    '100', 'AcDbEntity',
     '8', layer,
-    '66', '1',
-    '10', '0.0000',
-    '20', '0.0000',
-    '30', zStr,
+    '100', 'AcDbPolyline',
+    '90', String(open.length),
     '70', '1',
+    '38', fmtCoord(elevation),
   ];
   for (const [x, y] of open) {
-    lines.push(
-      '0', 'VERTEX',
-      '8', layer,
-      '10', fmtCoord(x),
-      '20', fmtCoord(y),
-      '30', zStr,
-    );
+    lines.push('10', fmtCoord(x), '20', fmtCoord(y));
   }
-  lines.push('0', 'SEQEND', '8', layer);
   return lines;
 }
 
@@ -348,10 +706,16 @@ function emit3DFaceQuad(
   p2: [number, number, number],
   p3: [number, number, number],
   p4: [number, number, number],
+  ownerHandle: string,
+  handles: DxfHandleAllocator,
 ): string[] {
   return [
     '0', '3DFACE',
+    '5', handles.next(),
+    '330', ownerHandle,
+    '100', 'AcDbEntity',
     '8', layer,
+    '100', 'AcDbFace',
     '10', fmtCoord(p1[0]), '20', fmtCoord(p1[1]), '30', fmtCoord(p1[2]),
     '11', fmtCoord(p2[0]), '21', fmtCoord(p2[1]), '31', fmtCoord(p2[2]),
     '12', fmtCoord(p3[0]), '22', fmtCoord(p3[1]), '32', fmtCoord(p3[2]),
@@ -359,143 +723,28 @@ function emit3DFaceQuad(
   ];
 }
 
-function emit3DFaceTriangle(
+function emitText(
   layer: string,
-  p1: [number, number, number],
-  p2: [number, number, number],
-  p3: [number, number, number],
+  x: number,
+  y: number,
+  height: number,
+  text: string,
+  ownerHandle: string,
+  handles: DxfHandleAllocator,
 ): string[] {
-  return emit3DFaceQuad(layer, p1, p2, p3, p3);
-}
-
-function cross2D(
-  o: readonly [number, number],
-  a: readonly [number, number],
-  b: readonly [number, number],
-): number {
-  return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-}
-
-function pointInTriangle2D(
-  p: readonly [number, number],
-  a: readonly [number, number],
-  b: readonly [number, number],
-  c: readonly [number, number],
-): boolean {
-  const eps = 1e-10;
-  const c1 = cross2D(a, b, p);
-  const c2 = cross2D(b, c, p);
-  const c3 = cross2D(c, a, p);
-  return c1 >= -eps && c2 >= -eps && c3 >= -eps;
-}
-
-/**
- * Pure-TS ear-clipping triangulator for simple 2D polygons (convex or concave).
- * Returns triangle index triples into the input vertex array (CCW winding).
- */
-function triangulateSimplePolygon(pts: readonly [number, number][]): Array<[number, number, number]> {
-  const cleanIndices: number[] = [];
-  for (let i = 0; i < pts.length; i += 1) {
-    const prevIdx = cleanIndices.length > 0 ? cleanIndices[cleanIndices.length - 1] : -1;
-    if (
-      prevIdx === -1 ||
-      Math.hypot(pts[i][0] - pts[prevIdx][0], pts[i][1] - pts[prevIdx][1]) > 1e-9
-    ) {
-      cleanIndices.push(i);
-    }
-  }
-  if (
-    cleanIndices.length > 1 &&
-    Math.hypot(
-      pts[cleanIndices[0]][0] - pts[cleanIndices[cleanIndices.length - 1]][0],
-      pts[cleanIndices[0]][1] - pts[cleanIndices[cleanIndices.length - 1]][1],
-    ) <= 1e-9
-  ) {
-    cleanIndices.pop();
-  }
-  if (cleanIndices.length < 3) return [];
-
-  // Compute signed area to normalize winding to CCW
-  let signedArea2 = 0;
-  for (let i = 0; i < cleanIndices.length; i += 1) {
-    const a = pts[cleanIndices[i]];
-    const b = pts[cleanIndices[(i + 1) % cleanIndices.length]];
-    signedArea2 += a[0] * b[1] - b[0] * a[1];
-  }
-  const ring = signedArea2 < 0 ? [...cleanIndices].reverse() : [...cleanIndices];
-
-  const triangles: Array<[number, number, number]> = [];
-  let guard = ring.length * ring.length + 10;
-
-  while (ring.length > 3 && guard > 0) {
-    guard -= 1;
-    let earClipped = false;
-
-    for (let i = 0; i < ring.length; i += 1) {
-      const prevIdx = ring[(i - 1 + ring.length) % ring.length];
-      const currIdx = ring[i];
-      const nextIdx = ring[(i + 1) % ring.length];
-      const a = pts[prevIdx];
-      const b = pts[currIdx];
-      const c = pts[nextIdx];
-
-      if (cross2D(a, b, c) <= 1e-10) continue;
-
-      let containsOther = false;
-      for (let j = 0; j < ring.length; j += 1) {
-        const candidateIdx = ring[j];
-        if (candidateIdx === prevIdx || candidateIdx === currIdx || candidateIdx === nextIdx) {
-          continue;
-        }
-        if (pointInTriangle2D(pts[candidateIdx], a, b, c)) {
-          containsOther = true;
-          break;
-        }
-      }
-
-      if (!containsOther) {
-        triangles.push([prevIdx, currIdx, nextIdx]);
-        ring.splice(i, 1);
-        earClipped = true;
-        break;
-      }
-    }
-
-    if (!earClipped) {
-      // Degenerate/collinear fallback: clip first non-zero-area triple
-      let clippedFallback = false;
-      for (let i = 0; i < ring.length; i += 1) {
-        const prevIdx = ring[(i - 1 + ring.length) % ring.length];
-        const currIdx = ring[i];
-        const nextIdx = ring[(i + 1) % ring.length];
-        if (Math.abs(cross2D(pts[prevIdx], pts[currIdx], pts[nextIdx])) > 1e-10) {
-          triangles.push([prevIdx, currIdx, nextIdx]);
-          ring.splice(i, 1);
-          clippedFallback = true;
-          break;
-        }
-      }
-      if (!clippedFallback) {
-        ring.pop();
-      }
-    }
-  }
-
-  if (ring.length === 3) {
-    triangles.push([ring[0], ring[1], ring[2]]);
-  }
-  return triangles;
-}
-
-function emitText(layer: string, x: number, y: number, height: number, text: string): string[] {
   return [
     '0', 'TEXT',
+    '5', handles.next(),
+    '330', ownerHandle,
+    '100', 'AcDbEntity',
     '8', layer,
+    '100', 'AcDbText',
     '10', fmtCoord(x),
     '20', fmtCoord(y),
     '30', '0.0000',
     '40', fmtCoord(height),
     '1', sanitizeDxfText(text),
+    '7', 'STANDARD',
   ];
 }
 
@@ -521,6 +770,8 @@ function toSvgPath(
 export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResult {
   const closedRing = normalizeClosedRing(input.ring);
   const mode: DxfCoordinateMode = input.coordinateMode ?? 'local_metric';
+  const lo19AxisOrientation: Lo19AxisOrientation =
+    input.lo19AxisOrientation ?? 'south_oriented';
   const includeMassing = input.includeMassing === true;
   const retrievedAt = input.retrievedAt ?? new Date().toISOString();
 
@@ -533,21 +784,8 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
     );
   }
 
-  const rawZoning = typeof input.zoningCode === 'string' ? input.zoningCode.trim() : '';
-  if (!rawZoning) {
-    throw new CadDxfInputError(
-      'Zoning code is required and cannot be empty.',
-      'UNSUPPORTED_ZONING_CODE',
-    );
-  }
-  const dmsParams = resolveExactDmsZoningParams(rawZoning);
-  if (!dmsParams) {
-    throw new CadDxfInputError(
-      `Unrecognized DMS 2015 zoning code "${rawZoning}". Provide a codified CoCT zoning code (e.g. SR1, GR2, GB1, MU1, GI1).`,
-      'UNSUPPORTED_ZONING_CODE',
-    );
-  }
-  const zoningCode = dmsParams.code;
+  const zoningCode = resolveStrictDmsZoningCode(input.zoningCode);
+  const dmsParams = getDmsZoningParams(zoningCode);
   const bulk = calculateStatutoryBulk({ parcelAreaM2, zoningCode });
 
   const streetSetbackM = Math.max(0, dmsParams.setbacks.streetMeters);
@@ -588,8 +826,10 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
     open.reduce((acc, pt) => acc + pt[1], 0) / open.length,
   ];
 
-  const projectedBoundary = projectRing(closedRing, mode, originWgs84);
-  const projectedSetbacks = setbackRingsWgs84.map((r) => projectRing(r, mode, originWgs84));
+  const projectedBoundary = projectRing(closedRing, mode, originWgs84, lo19AxisOrientation);
+  const projectedSetbacks = setbackRingsWgs84.map((r) =>
+    projectRing(r, mode, originWgs84, lo19AxisOrientation),
+  );
 
   const xs = projectedBoundary.map((p) => p[0]);
   const ys = projectedBoundary.map((p) => p[1]);
@@ -618,13 +858,27 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
   }
   layerDefs.push({ name: DXF_LAYER_DISCLAIMER, color: 7 }); // White/black text
 
+  const handles = createHandleAllocator(1);
+  const tables = buildDxfTables(layerDefs, handles);
+  const blocks = buildDxfBlocks(
+    tables.modelSpaceBlockRecordHandle,
+    tables.paperSpaceBlockRecordHandle,
+    handles,
+  );
+  const ownerHandle = tables.modelSpaceBlockRecordHandle;
+
   const entities: string[] = [];
-  entities.push(...emitClosedPolyline(DXF_LAYER_BOUNDARY, projectedBoundary, 0));
+  entities.push(
+    ...emitClosedLwPolyline(DXF_LAYER_BOUNDARY, projectedBoundary, ownerHandle, handles, 0),
+  );
 
   for (const setbackRing of projectedSetbacks) {
-    entities.push(...emitClosedPolyline(DXF_LAYER_SETBACKS, setbackRing, 0));
+    entities.push(
+      ...emitClosedLwPolyline(DXF_LAYER_SETBACKS, setbackRing, ownerHandle, handles, 0),
+    );
     if (includeMassing && setbackRing.length >= 4) {
       const ringPts = setbackRing.slice(0, -1);
+      // Vertical perimeter walls
       for (let i = 0; i < ringPts.length; i += 1) {
         const a = ringPts[i];
         const b = ringPts[(i + 1) % ringPts.length];
@@ -635,34 +889,47 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
             [b[0], b[1], 0],
             [b[0], b[1], maxHeightM],
             [a[0], a[1], maxHeightM],
+            ownerHandle,
+            handles,
           ),
         );
       }
-      const capTriangles = triangulateSimplePolygon(ringPts);
-      for (const [ia, ib, ic] of capTriangles) {
-        const pa = ringPts[ia];
-        const pb = ringPts[ib];
-        const pc = ringPts[ic];
+
+      // Closed floor (z = 0) and roof (z = maxHeightM) cap triangles
+      const { vertices, triangles } = triangulateSimplePolygon(setbackRing);
+      for (const [ia, ib, ic] of triangles) {
+        const va = vertices[ia];
+        const vb = vertices[ib];
+        const vc = vertices[ic];
         // Floor cap (z = 0, downward normal)
         entities.push(
-          ...emit3DFaceTriangle(
+          ...emit3DFaceQuad(
             DXF_LAYER_MASSING,
-            [pa[0], pa[1], 0],
-            [pc[0], pc[1], 0],
-            [pb[0], pb[1], 0],
+            [va[0], va[1], 0],
+            [vc[0], vc[1], 0],
+            [vb[0], vb[1], 0],
+            [vb[0], vb[1], 0],
+            ownerHandle,
+            handles,
           ),
         );
         // Roof cap (z = maxHeightM, upward normal)
         entities.push(
-          ...emit3DFaceTriangle(
+          ...emit3DFaceQuad(
             DXF_LAYER_MASSING,
-            [pa[0], pa[1], maxHeightM],
-            [pb[0], pb[1], maxHeightM],
-            [pc[0], pc[1], maxHeightM],
+            [va[0], va[1], maxHeightM],
+            [vb[0], vb[1], maxHeightM],
+            [vc[0], vc[1], maxHeightM],
+            [vc[0], vc[1], maxHeightM],
+            ownerHandle,
+            handles,
           ),
         );
       }
-      entities.push(...emitClosedPolyline(DXF_LAYER_MASSING, setbackRing, maxHeightM));
+
+      entities.push(
+        ...emitClosedLwPolyline(DXF_LAYER_MASSING, setbackRing, ownerHandle, handles, maxHeightM),
+      );
     }
   }
 
@@ -675,8 +942,18 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
     mode === 'utm_34s'
       ? 'EPSG:32734 (UTM 34S, m)'
       : mode === 'georeferenced_lo19'
-        ? 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
-        : 'Local Metric (m, right-handed centroid origin)';
+        ? lo19AxisOrientation === 'cad_right_handed'
+          ? 'Lo19 CAD North-Up (EPSG:2048 negated -Y/-X, m)'
+          : 'EPSG:2048 (Lo19 South-Oriented +Y Westing/+X Southing, m)'
+        : 'Local Metric (m, centroid origin)';
+  const crsConvention =
+    mode === 'utm_34s'
+      ? 'EPSG:32734 (WGS84 UTM Zone 34S, Easting +X / Northing +Y, m)'
+      : mode === 'georeferenced_lo19'
+        ? lo19AxisOrientation === 'cad_right_handed'
+          ? 'Lo19 CAD North-Up (derived from EPSG:2048: Easting=-Y Westing, Northing=-X Southing, m)'
+          : 'EPSG:2048 (Hartebeesthoek94 Lo19 South-Oriented, +Y Westing / +X Southing, m)'
+        : 'Local Metric (m, right-handed Easting/Northing centroid origin)';
 
   entities.push(
     ...emitText(
@@ -685,13 +962,17 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
       labelY,
       textHeight,
       `${erfLabel}${sgLabel}${suburbLabel} | ${zoningCode} | Max H ${maxHeightM.toFixed(1)}m | Area ${parcelAreaM2.toFixed(1)}m2`,
+      ownerHandle,
+      handles,
     ),
     ...emitText(
       DXF_LAYER_DISCLAIMER,
       minX,
       labelY - textHeight * 1.6,
       textHeight * 0.85,
-      `Units: Metric (m) | CRS: ${crsLabel} | Generated: ${retrievedAt.slice(0, 10)}`,
+      `CRS: ${crsLabel} | Generated: ${retrievedAt.slice(0, 10)}`,
+      ownerHandle,
+      handles,
     ),
     ...emitText(
       DXF_LAYER_DISCLAIMER,
@@ -699,6 +980,8 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
       labelY - textHeight * 3.1,
       textHeight * 0.72,
       setbackLimitation,
+      ownerHandle,
+      handles,
     ),
     ...emitText(
       DXF_LAYER_DISCLAIMER,
@@ -706,18 +989,25 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
       labelY - textHeight * 4.5,
       textHeight * 0.78,
       DXF_STATUTORY_DISCLAIMER,
+      ownerHandle,
+      handles,
     ),
   );
 
+  const objects = buildDxfObjects(handles);
+  const handseed = handles.peekNext();
   const extMaxZ = includeMassing ? maxHeightM : 0;
+
   const dxfLines = [
-    ...buildDxfComments(mode, originWgs84, retrievedAt),
-    ...buildDxfHeader(minX, labelY - textHeight * 6.0, maxX, maxY, extMaxZ),
-    ...buildDxfTables(layerDefs),
+    ...buildDxfComments(mode, lo19AxisOrientation, retrievedAt),
+    ...buildDxfHeader(6, minX, labelY - textHeight * 6.0, maxX, maxY, extMaxZ, handseed),
+    ...tables.lines,
+    ...blocks,
     '0', 'SECTION',
     '2', 'ENTITIES',
     ...entities,
     '0', 'ENDSEC',
+    ...objects,
     '0', 'EOF',
   ];
 
@@ -756,10 +1046,11 @@ export function exportParcelDxfEnvelope(input: DxfEnvelopeInput): DxfExportResul
       suburb: input.suburb ?? null,
       zoningCode,
       coordinateMode: mode,
+      lo19AxisOrientation: mode === 'georeferenced_lo19' ? lo19AxisOrientation : null,
+      crsConvention,
       epsg: mode === 'utm_34s' ? 32734 : mode === 'georeferenced_lo19' ? 2048 : null,
       units: 'meters',
-      dxfVersion: 'AC1009',
-      measurement: 1,
+      insunits: 6,
       parcelAreaM2,
       buildableAreaM2,
       maxHeightM,
@@ -795,6 +1086,7 @@ export interface DxfCorridorInput {
   halfWidthMeters: number;
   corridorName?: string | null;
   coordinateMode?: DxfCoordinateMode;
+  lo19AxisOrientation?: Lo19AxisOrientation;
   homesPassedCount?: number | null;
   homesPassedPerKm?: number | null;
   conflicts?: readonly DxfCorridorConflictMarkerInput[];
@@ -806,7 +1098,7 @@ export interface DxfCorridorSummary {
   coordinateMode: DxfCoordinateMode;
   epsg: number | null;
   units: 'meters';
-  dxfVersion: 'AC1009';
+  dxfVersion: 'AC1015';
   measurement: 1;
   trenchLengthMeters: number;
   trenchLengthKm: number;
@@ -855,34 +1147,45 @@ function normalizeOpenLineString(rawCoords: readonly DxfLngLat[]): [number, numb
   });
 }
 
-function emitOpenPolyline(layer: string, pts: readonly [number, number][], elevation = 0): string[] {
-  const zStr = fmtCoord(elevation);
+function emitOpenLwPolyline(
+  layer: string,
+  pts: readonly [number, number][],
+  ownerHandle: string,
+  handles: DxfHandleAllocator,
+  elevation = 0,
+): string[] {
   const lines = [
-    '0', 'POLYLINE',
+    '0', 'LWPOLYLINE',
+    '5', handles.next(),
+    '330', ownerHandle,
+    '100', 'AcDbEntity',
     '8', layer,
-    '66', '1',
-    '10', '0.0000',
-    '20', '0.0000',
-    '30', zStr,
+    '100', 'AcDbPolyline',
+    '90', String(pts.length),
     '70', '0',
+    '38', fmtCoord(elevation),
   ];
   for (const [x, y] of pts) {
-    lines.push(
-      '0', 'VERTEX',
-      '8', layer,
-      '10', fmtCoord(x),
-      '20', fmtCoord(y),
-      '30', zStr,
-    );
+    lines.push('10', fmtCoord(x), '20', fmtCoord(y));
   }
-  lines.push('0', 'SEQEND', '8', layer);
   return lines;
 }
 
-function emitCircle(layer: string, x: number, y: number, radius: number): string[] {
+function emitCircle(
+  layer: string,
+  x: number,
+  y: number,
+  radius: number,
+  ownerHandle: string,
+  handles: DxfHandleAllocator,
+): string[] {
   return [
     '0', 'CIRCLE',
+    '5', handles.next(),
+    '330', ownerHandle,
+    '100', 'AcDbEntity',
     '8', layer,
+    '100', 'AcDbCircle',
     '10', fmtCoord(x),
     '20', fmtCoord(y),
     '30', '0.0000',
@@ -909,9 +1212,9 @@ function toOpenSvgPath(
 }
 
 /**
- * Exports a linear trench corridor alignment to AutoCAD R12 (AC1009) ASCII DXF with:
- * - 01_TRENCH_CENTERLINE: open POLYLINE (70=0)
- * - 02_CORRIDOR_RESERVE: closed dashed POLYLINE buffer boundary (70=1)
+ * Exports a linear trench corridor alignment to AutoCAD R2000 (AC1015) ASCII DXF with:
+ * - 01_TRENCH_CENTERLINE: open LWPOLYLINE (70=0)
+ * - 02_CORRIDOR_RESERVE: closed dashed LWPOLYLINE buffer boundary (70=1)
  * - 03_WAYLEAVE_CONFLICTS: conflict marker circles + TEXT callouts
  * - 04_CONSTRAINTS_DISCLAIMER: advisory wayleave disclaimer (never PLS or WMS permit)
  */
@@ -930,6 +1233,8 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
   }
 
   const mode: DxfCoordinateMode = input.coordinateMode ?? 'local_metric';
+  const lo19AxisOrientation: Lo19AxisOrientation =
+    input.lo19AxisOrientation ?? 'south_oriented';
   const retrievedAt = input.retrievedAt ?? new Date().toISOString();
   const corridorName = (input.corridorName ?? '').trim() || 'Proposed Trench Corridor';
 
@@ -999,10 +1304,12 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     lineCoords.reduce((acc, pt) => acc + pt[1], 0) / lineCoords.length,
   ];
 
-  const projectedLine = projectRing(lineCoords, mode, originWgs84);
-  const projectedReserves = reserveRingsWgs84.map((r) => projectRing(r, mode, originWgs84));
+  const projectedLine = projectRing(lineCoords, mode, originWgs84, lo19AxisOrientation);
+  const projectedReserves = reserveRingsWgs84.map((r) =>
+    projectRing(r, mode, originWgs84, lo19AxisOrientation),
+  );
   const projectedMarkers = validConflictMarkers.map((m) => {
-    const [projected] = projectRing([m.coordinates], mode, originWgs84);
+    const [projected] = projectRing([m.coordinates], mode, originWgs84, lo19AxisOrientation);
     return { ...m, projected };
   });
 
@@ -1026,10 +1333,23 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     { name: DXF_LAYER_DISCLAIMER, color: 7 }, // White/black advisory text
   ];
 
+  const handles = createHandleAllocator();
+  const tables = buildDxfTables(layerDefs, handles);
+  const blocks = buildDxfBlocks(
+    tables.modelSpaceBlockRecordHandle,
+    tables.paperSpaceBlockRecordHandle,
+    handles,
+  );
+  const ownerHandle = tables.modelSpaceBlockRecordHandle;
+
   const entities: string[] = [];
-  entities.push(...emitOpenPolyline(DXF_LAYER_TRENCH_CENTERLINE, projectedLine, 0));
+  entities.push(
+    ...emitOpenLwPolyline(DXF_LAYER_TRENCH_CENTERLINE, projectedLine, ownerHandle, handles, 0),
+  );
   for (const reserveRing of projectedReserves) {
-    entities.push(...emitClosedPolyline(DXF_LAYER_CORRIDOR_RESERVE, reserveRing, 0));
+    entities.push(
+      ...emitClosedLwPolyline(DXF_LAYER_CORRIDOR_RESERVE, reserveRing, ownerHandle, handles, 0),
+    );
   }
 
   const textHeight = Math.max(0.8, span * 0.025);
@@ -1039,13 +1359,15 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     const distTag =
       marker.distanceMeters !== null ? ` (${Math.round(marker.distanceMeters)}m)` : '';
     entities.push(
-      ...emitCircle(DXF_LAYER_CONFLICT_MARKERS, mx, my, markerRadius),
+      ...emitCircle(DXF_LAYER_CONFLICT_MARKERS, mx, my, markerRadius, ownerHandle, handles),
       ...emitText(
         DXF_LAYER_CONFLICT_MARKERS,
         mx + markerRadius * 1.4,
         my + markerRadius * 0.5,
         textHeight * 0.72,
         `CONFLICT [${marker.layer}]: ${marker.label}${distTag}`,
+        ownerHandle,
+        handles,
       ),
     );
   }
@@ -1055,7 +1377,9 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     mode === 'utm_34s'
       ? 'EPSG:32734 (UTM 34S, m)'
       : mode === 'georeferenced_lo19'
-        ? 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
+        ? lo19AxisOrientation === 'cad_right_handed'
+          ? 'EPSG:2048 (Lo19 CAD Right-Handed: -Y Easting, -X Northing, m)'
+          : 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
         : 'Local Metric (m, alignment origin)';
   const densityLabel =
     typeof input.homesPassedCount === 'number' && Number.isFinite(input.homesPassedCount)
@@ -1072,6 +1396,8 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
       labelY,
       textHeight,
       `CORRIDOR: ${corridorName} | Length ${trenchLengthMeters.toFixed(1)}m (${trenchLengthKm.toFixed(3)} km) | Half-Width ${input.halfWidthMeters.toFixed(1)}m${densityLabel}`,
+      ownerHandle,
+      handles,
     ),
     ...emitText(
       DXF_LAYER_DISCLAIMER,
@@ -1079,6 +1405,8 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
       labelY - textHeight * 1.6,
       textHeight * 0.82,
       `CRS: ${crsLabel} | Conflicts Flagged: ${projectedMarkers.length} | Generated: ${retrievedAt.slice(0, 10)}`,
+      ownerHandle,
+      handles,
     ),
     ...emitText(
       DXF_LAYER_DISCLAIMER,
@@ -1086,17 +1414,24 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
       labelY - textHeight * 3.2,
       textHeight * 0.75,
       DXF_WAYLEAVE_DISCLAIMER,
+      ownerHandle,
+      handles,
     ),
   );
 
+  const objects = buildDxfObjects(handles);
+  const handseed = handles.peekNext();
+
   const dxfLines = [
-    ...buildDxfComments(mode, originWgs84, retrievedAt),
-    ...buildDxfHeader(minX, labelY - textHeight * 5.0, maxX, maxY, 0),
-    ...buildDxfTables(layerDefs),
+    ...buildDxfComments(mode, lo19AxisOrientation, retrievedAt),
+    ...buildDxfHeader(6, minX, labelY - textHeight * 5.0, maxX, maxY, 0, handseed),
+    ...tables.lines,
+    ...blocks,
     '0', 'SECTION',
     '2', 'ENTITIES',
     ...entities,
     '0', 'ENDSEC',
+    ...objects,
     '0', 'EOF',
   ];
 
@@ -1128,7 +1463,7 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
       coordinateMode: mode,
       epsg: mode === 'utm_34s' ? 32734 : mode === 'georeferenced_lo19' ? 2048 : null,
       units: 'meters',
-      dxfVersion: 'AC1009',
+      dxfVersion: 'AC1015',
       measurement: 1,
       trenchLengthMeters,
       trenchLengthKm,
