@@ -15,16 +15,24 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { PLAN_CATALOG } from '../services/billing/planCatalog.ts';
 import { getActiveMcpTier } from '../mcp/capewiseMcpServer.ts';
-import { hashApiKey, verifyTenantApiKey } from './apiKeyAuth.ts';
+import {
+  clearApiKeyAuthCaches,
+  hashApiKey,
+  invalidateApiKeyCacheByHash,
+  verifyTenantApiKey,
+} from './apiKeyAuth.ts';
 import { extractMcpCallerPrincipal, isMcpSessionOwner } from './mcpSessionOwnership.ts';
 import { createRequireAuth, type RequesterIdentity } from './authGuard.ts';
 import {
   buildMcpQuotaExceededRpcError,
   checkAndIncrementTenantMcpQuota,
+  clearTenantMcpPlanCache,
   createGetMcpUsageHandler,
   getTenantMcpQuotaStatus,
   getUtcMonthKey,
+  invalidateTenantMcpPlanCache,
   isMcpToolCallPayload,
+  resolveTenantMcpPlan,
 } from './mcpQuotaService.ts';
 
 interface InMemoryStore {
@@ -373,5 +381,326 @@ describe('Monthly MCP quota metering & HTTP 429 JSON-RPC error', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('API-key auth cache, lastUsedAt throttling, and parallel quota reads', () => {
+  test('getTenantMcpQuotaStatus executes subscriptions and quotaUsage reads in parallel via Promise.all', async () => {
+    clearTenantMcpPlanCache();
+    const fixedNow = new Date('2026-12-30T12:00:00.000Z');
+    const month = getUtcMonthKey(fixedNow);
+    let inFlight = 0;
+    let maxConcurrent = 0;
+    let subReads = 0;
+    let quotaReads = 0;
+
+    const withDelay = async <T>(fn: () => T): Promise<T> => {
+      inFlight += 1;
+      maxConcurrent = Math.max(maxConcurrent, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      try {
+        return fn();
+      } finally {
+        inFlight -= 1;
+      }
+    };
+
+    const db = {
+      collection(name: string) {
+        if (name === 'subscriptions') {
+          return {
+            doc() {
+              return {
+                get: () =>
+                  withDelay(() => {
+                    subReads += 1;
+                    return {
+                      exists: true,
+                      data: () => ({
+                        tenantId: 'tenant-parallel',
+                        planId: 'pro',
+                        status: 'active',
+                        currentPeriodEnd: '2027-01-30T00:00:00.000Z',
+                      }),
+                    };
+                  }),
+              };
+            },
+          };
+        }
+        if (name === 'tenants') {
+          return {
+            doc() {
+              return {
+                collection() {
+                  return {
+                    doc() {
+                      return {
+                        get: () =>
+                          withDelay(() => {
+                            quotaReads += 1;
+                            return {
+                              exists: true,
+                              data: () => ({ mcpCalls: { [month]: 12 } }),
+                            };
+                          }),
+                      };
+                    },
+                  };
+                },
+              };
+            },
+          };
+        }
+        throw new Error(`Unexpected collection: ${name}`);
+      },
+    };
+
+    const coldStatus = await getTenantMcpQuotaStatus('tenant-parallel', {
+      getDb: () => db,
+      now: () => fixedNow,
+    });
+    assert.equal(coldStatus.planId, 'pro');
+    assert.equal(coldStatus.used, 12);
+    assert.equal(subReads, 1);
+    assert.equal(quotaReads, 1);
+    assert.ok(maxConcurrent >= 2, `expected parallel Firestore reads (maxConcurrent >= 2), got ${maxConcurrent}`);
+
+    // Warm call hits plan cache (0 extra subscription reads) but still reads fresh quotaUsage
+    const warmStatus = await getTenantMcpQuotaStatus('tenant-parallel', {
+      getDb: () => db,
+      now: () => fixedNow,
+    });
+    assert.equal(warmStatus.planId, 'pro');
+    assert.equal(warmStatus.used, 12);
+    assert.equal(subReads, 1, 'warm call must hit plan cache without re-reading subscriptions');
+    assert.equal(quotaReads, 2, 'warm call must still read fresh quotaUsage');
+    clearTenantMcpPlanCache();
+  });
+
+  test('resolveTenantMcpPlan caches with TTL expiration, bounded eviction, isSuperAdmin fast path, and does not cache errors', async () => {
+    clearTenantMcpPlanCache();
+    let nowMs = new Date('2026-12-30T12:00:00.000Z').getTime();
+    let subReads = 0;
+    let shouldThrow = false;
+    const plans = new Map<string, string>([
+      ['tenant-1', 'pro'],
+      ['tenant-2', 'team'],
+      ['tenant-3', 'enterprise'],
+    ]);
+
+    const db = {
+      collection(name: string) {
+        assert.equal(name, 'subscriptions');
+        return {
+          doc(tenantId: string) {
+            return {
+              async get() {
+                subReads += 1;
+                if (shouldThrow) {
+                  throw new Error('transient firestore error');
+                }
+                const planId = plans.get(tenantId);
+                if (!planId) return { exists: false, data: () => undefined };
+                return {
+                  exists: true,
+                  data: () => ({
+                    tenantId,
+                    planId,
+                    status: 'active',
+                    currentPeriodEnd: '2027-06-01T00:00:00.000Z',
+                  }),
+                };
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const deps = {
+      getDb: () => db,
+      now: () => new Date(nowMs),
+      planCacheTtlMs: 30_000,
+      planCacheMaxEntries: 2,
+    };
+
+    // Super admin fast path skips Firestore completely
+    const superPlan = await resolveTenantMcpPlan('tenant-1', deps, { isSuperAdmin: true });
+    assert.equal(superPlan.id, 'enterprise');
+    assert.equal(subReads, 0);
+
+    // Transient Firestore error falls back to free and is NOT cached
+    shouldThrow = true;
+    const errPlan = await resolveTenantMcpPlan('tenant-1', deps);
+    assert.equal(errPlan.id, 'free');
+    assert.equal(subReads, 1);
+
+    shouldThrow = false;
+    const recoveredPlan = await resolveTenantMcpPlan('tenant-1', deps);
+    assert.equal(recoveredPlan.id, 'pro');
+    assert.equal(subReads, 2);
+
+    // Warm hit within TTL
+    nowMs += 29_999;
+    const cachedPlan = await resolveTenantMcpPlan('tenant-1', deps);
+    assert.equal(cachedPlan.id, 'pro');
+    assert.equal(subReads, 2);
+
+    // Expired at TTL boundary (nowMs >= expiresAtMs) forces fresh read
+    nowMs += 1;
+    plans.set('tenant-1', 'team');
+    const refreshedPlan = await resolveTenantMcpPlan('tenant-1', deps);
+    assert.equal(refreshedPlan.id, 'team');
+    assert.equal(subReads, 3);
+
+    // Bounded eviction: maxEntries=2, inserting tenant-2 and tenant-3 evicts tenant-1
+    await resolveTenantMcpPlan('tenant-2', deps);
+    await resolveTenantMcpPlan('tenant-3', deps);
+    assert.equal(subReads, 5);
+    await resolveTenantMcpPlan('tenant-1', deps);
+    assert.equal(subReads, 6, 'oldest tenant entry must be evicted when plan cache exceeds maxEntries');
+
+    // Explicit invalidation evicts entry immediately
+    invalidateTenantMcpPlanCache('tenant-1');
+    await resolveTenantMcpPlan('tenant-1', deps);
+    assert.equal(subReads, 7);
+    clearTenantMcpPlanCache();
+  });
+
+  test('verifyTenantApiKey caches active keys with TTL + bounded eviction, never caches invalid/unavailable, and throttles fire-and-forget lastUsedAt writes', async () => {
+    clearApiKeyAuthCaches();
+    let nowMs = new Date('2026-12-30T10:00:00.000Z').getTime();
+    let hashReads = 0;
+    let lastUsedWrites = 0;
+    let lastUsedDelayMs = 0;
+    let rejectLastUsedWrite = false;
+
+    const key1 = `cw_live_${'1'.repeat(40)}`;
+    const key2 = `cw_live_${'2'.repeat(40)}`;
+    const key3 = `cw_live_${'3'.repeat(40)}`;
+    const missingKey = `cw_live_${'9'.repeat(40)}`;
+
+    const hashMap = new Map<string, Record<string, unknown>>([
+      [
+        hashApiKey(key1),
+        { keyId: 'k1', tenantId: 't1', keyPrefix: 'cw_live_1111', name: 'Key 1', status: 'active', revokedAt: null },
+      ],
+      [
+        hashApiKey(key2),
+        { keyId: 'k2', tenantId: 't1', keyPrefix: 'cw_live_2222', name: 'Key 2', status: 'active', revokedAt: null },
+      ],
+      [
+        hashApiKey(key3),
+        { keyId: 'k3', tenantId: 't1', keyPrefix: 'cw_live_3333', name: 'Key 3', status: 'active', revokedAt: null },
+      ],
+    ]);
+
+    const db = {
+      collection(name: string) {
+        if (name === 'api_key_hashes') {
+          return {
+            doc(digest: string) {
+              return {
+                async get() {
+                  hashReads += 1;
+                  const data = hashMap.get(digest);
+                  return { exists: Boolean(data), data: () => (data ? { ...data } : undefined) };
+                },
+              };
+            },
+          };
+        }
+        if (name === 'tenants') {
+          return {
+            doc() {
+              return {
+                collection(sub: string) {
+                  assert.equal(sub, 'api_keys');
+                  return {
+                    doc() {
+                      return {
+                        async set() {
+                          lastUsedWrites += 1;
+                          if (lastUsedDelayMs > 0) {
+                            await new Promise((resolve) => setTimeout(resolve, lastUsedDelayMs));
+                          }
+                          if (rejectLastUsedWrite) {
+                            throw new Error('simulated telemetry write failure');
+                          }
+                        },
+                      };
+                    },
+                  };
+                },
+              };
+            },
+          };
+        }
+        throw new Error(`Unexpected collection: ${name}`);
+      },
+    };
+
+    const deps = {
+      getDb: () => db,
+      now: () => new Date(nowMs),
+      cacheTtlMs: 30_000,
+      cacheMaxEntries: 2,
+      lastUsedAtThrottleMs: 60_000,
+    };
+
+    // 1. Fire-and-forget: slow + failing lastUsedAt write must not block or fail verification
+    lastUsedDelayMs = 40;
+    rejectLastUsedWrite = true;
+    const t0 = performance.now();
+    const first = await verifyTenantApiKey(key1, deps);
+    const elapsedMs = performance.now() - t0;
+    assert.equal(first.valid, true);
+    assert.equal(hashReads, 1);
+    assert.equal(lastUsedWrites, 1);
+    assert.ok(elapsedMs < 30, `expected non-blocking fire-and-forget lastUsedAt write, took ${elapsedMs.toFixed(1)}ms`);
+
+    // 2. Burst of 5 concurrent calls on the same key hits cache (0 extra hash reads) and throttles lastUsedAt (0 extra writes)
+    lastUsedDelayMs = 0;
+    rejectLastUsedWrite = false;
+    const burst = await Promise.all(Array.from({ length: 5 }, () => verifyTenantApiKey(key1, deps)));
+    assert.ok(burst.every((r) => r.valid));
+    assert.equal(hashReads, 1, 'warm burst must hit key-hash cache with 0 Firestore reads');
+    assert.equal(lastUsedWrites, 1, 'burst within throttle window must emit at most 1 lastUsedAt write');
+
+    // 3. Fail closed when DB is unavailable even if key is warm in cache
+    const unavailable = await verifyTenantApiKey(key1, { ...deps, getDb: () => null });
+    assert.deepEqual(unavailable, { valid: false, reason: 'unavailable' });
+
+    // 4. Missing keys are never cached
+    assert.deepEqual(await verifyTenantApiKey(missingKey, deps), { valid: false, reason: 'not_found' });
+    assert.deepEqual(await verifyTenantApiKey(missingKey, deps), { valid: false, reason: 'not_found' });
+    assert.equal(hashReads, 3, 'missing key lookups must not be cached');
+
+    // 5. TTL expiration forces fresh read; lastUsedAt still throttled at +30s (< 60s), then writes at +60s
+    nowMs += 30_000;
+    const afterTtl = await verifyTenantApiKey(key1, deps);
+    assert.equal(afterTtl.valid, true);
+    assert.equal(hashReads, 4, 'expired key-hash entry must re-read Firestore');
+    assert.equal(lastUsedWrites, 1, 'lastUsedAt must remain throttled before 60s interval elapses');
+
+    nowMs += 30_000; // total +60s since initial write
+    const afterThrottle = await verifyTenantApiKey(key1, deps);
+    assert.equal(afterThrottle.valid, true);
+    assert.equal(hashReads, 5);
+    assert.equal(lastUsedWrites, 2, 'lastUsedAt must write again once throttle interval elapses');
+
+    // 6. Bounded eviction: maxEntries=2, inserting key2 and key3 evicts key1
+    await verifyTenantApiKey(key2, deps);
+    await verifyTenantApiKey(key3, deps);
+    assert.equal(hashReads, 7);
+    await verifyTenantApiKey(key1, deps);
+    assert.equal(hashReads, 8, 'oldest key must be evicted when cache exceeds cacheMaxEntries');
+
+    // 7. Explicit hash invalidation evicts immediately
+    invalidateApiKeyCacheByHash(hashApiKey(key1));
+    await verifyTenantApiKey(key1, deps);
+    assert.equal(hashReads, 9);
+    clearApiKeyAuthCaches();
   });
 });
