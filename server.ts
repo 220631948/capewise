@@ -1257,7 +1257,6 @@ async function startServer() {
     'services6.arcgis.com',
     'esapqa.capetown.gov.za',
     'opendata.arcgis.com',
-    'nominatim.openstreetmap.org',
     'overpass-api.de',
     'overpass.kumi.systems',
     'api.opencagedata.com',
