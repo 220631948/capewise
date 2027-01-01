@@ -68,10 +68,10 @@ import { EnvironmentalHazardService } from './spatial/EnvironmentalHazardService
 import {
   CAPE_FLATS_LOW_LYING_SUBURBS,
   isCapeFlatsLowLyingCatchment,
-  evaluateFloodAndWaterTableRiskCore,
+  evaluateFloodAndWaterTableScreening,
   type FloodAndWaterTableRiskOptions,
   type FloodAndWaterTableRiskResult,
-} from './floodCatchmentRisk';
+} from './floodWaterTableScreening';
 
 export {
   CAPE_FLATS_LOW_LYING_SUBURBS,
@@ -213,7 +213,6 @@ function getRiskBand(score: number): RiskBand {
 // high-frequency map feature mousemove hover frames, and detail drawer re-renders.
 const CACHE_LIMIT = 500;
 const floodRiskEvalCache = new Map<string, FloodAndWaterTableRiskResult>();
-
 /**
  * Comprehensive evaluator for flood hazard line intersection, Cape Flats stormwater
  * catchment vulnerability, seasonal shallow water table depth, and provincial
@@ -250,17 +249,17 @@ export function evaluateFloodAndWaterTableRisk(
     }
   }
 
-  const hazardAssessment = isProvincial
+  const resolvedHazardAssessment = isProvincial
     ? precomputedHazard
     : (precomputedHazard ?? EnvironmentalHazardService.evaluateCoordinate(coordinates));
 
-  const result = evaluateFloodAndWaterTableRiskCore(
+  const result = evaluateFloodAndWaterTableScreening(
     suburbOrAddress,
     elevationM,
     floodHazardArea,
     {
       ...options,
-      hazardAssessment,
+      hazardAssessment: resolvedHazardAssessment,
     }
   );
 
@@ -271,6 +270,9 @@ export function evaluateFloodAndWaterTableRisk(
     floodRiskEvalCache.set(key, result);
   }
 
-  return result;
+  return {
+    ...result,
+    recommendations: [...result.recommendations],
+  };
 }
 

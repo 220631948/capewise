@@ -526,6 +526,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine, parseCorridorInput } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
+import { createAgentGeocoderAdapter } from './src/server/services/geocodingAdapter.ts';
 import { ReportSealStore, type ReportSealStoreDeps } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -751,7 +752,10 @@ import {
   buildInvitePreviewResponse,
   isEligiblePersonalWorkspaceUpgrade,
 } from './src/services/tenancy/inviteClaimHelpers.ts';
-import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewiseMcpServer.ts';
+import {
+  createCapewiseMcpServerWithDeps,
+  type McpActorContext,
+} from './src/mcp/capewiseMcpServer.ts';
 import {
   buildMcpQuotaExceededRpcError,
   checkAndIncrementTenantMcpQuota,
@@ -790,6 +794,7 @@ import {
 } from './src/server/routes/propertyDossierEnrichment.ts';
 import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
+import { screenLiquorSensitiveSites } from './src/services/permitwise/LiquorSensitiveSiteScreener.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { createCogReflectanceSampler } from './src/services/earthObservation/sentinelCogSampler.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
@@ -798,6 +803,7 @@ import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
+import type { AccessibilityHealthMonitor } from './src/server/accessibilityHealthMonitor.ts';
 import { createIndustrialScorecardHandler } from './src/server/routes/industrialScorecardRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
@@ -1476,9 +1482,13 @@ async function startServer() {
     createCctCadastreProxyHandler()
   );
 
-  // Health Check — registered unconditionally before the dev/prod branch so
-  // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp });
+  // Health Check & Readiness — registered unconditionally before the dev/prod branch so
+  // /api/health and /api/health/ready answer in production (dist) as well as dev (Vite middleware).
+  let accessibilityHealthMonitor: AccessibilityHealthMonitor | null = null;
+  registerHealthRoute(app, {
+    getAdminApp,
+    getAccessibilityHealthMonitor: () => accessibilityHealthMonitor,
+  });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -3226,8 +3236,10 @@ async function startServer() {
 
   const {
     service: accessibilityScorecardService,
+    healthMonitor: configuredAccessibilityHealthMonitor,
     routingProvider: valhallaRoutingProvider,
   } = createConfiguredAccessibilityScorecardService();
+  accessibilityHealthMonitor = configuredAccessibilityHealthMonitor;
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({
     getDb,
@@ -3517,7 +3529,11 @@ async function startServer() {
         verifiedEmail,
       };
       const resolvedProfile = (
-        profile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL'
+        profile === 'TIER_3_LIQUOR_SITING'
+          ? 'TIER_3_LIQUOR_SITING'
+          : profile === 'TIER_2_FEASIBILITY'
+            ? 'TIER_2_FEASIBILITY'
+            : 'TIER_1_FACTUAL'
       ) as DossierProfile;
       let priorPaidAmountZar = 0;
       let upgradeFromOrderId: string | undefined;
@@ -5641,6 +5657,7 @@ async function startServer() {
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        geocoder: createAgentGeocoderAdapter(),
         bylawRagSearch: async (ragInput, ragCtx) => {
           const ragResult = await retrieveBylawsAndNotes(
             ragInput,
@@ -5694,6 +5711,7 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    geocoder: createAgentGeocoderAdapter(),
     bylawRagSearch: async (ragInput, ragCtx) => {
       const ragResult = await retrieveBylawsAndNotes(
         ragInput,
@@ -6015,7 +6033,25 @@ async function startServer() {
         }
       };
 
-      const mcpServer = createCapewiseMcpServer(actorContext);
+      const mcpServer = createCapewiseMcpServerWithDeps(actorContext, {
+        bylawRagSearch: async (ragInput, ragCtx) => {
+          const ragResult = await retrieveBylawsAndNotes(
+            ragInput,
+            {
+              uid: ragCtx.userId,
+              tenantId: ragCtx.tenantId,
+              isSuperAdmin: Boolean(actorContext?.isSuperAdmin),
+            },
+            { firestoreDb: getDb() }
+          );
+          return {
+            clauses: ragResult.clauses,
+            workspaceRecords: ragResult.workspaceRecords,
+            backend: ragResult.backend,
+            latencyMs: ragResult.latencyMs,
+          };
+        },
+      });
       await mcpServer.connect(currentTransport);
       await currentTransport.handleRequest(req, res, req.body);
     } catch (err: unknown) {
@@ -7458,7 +7494,10 @@ async function startServer() {
     const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
     const token = typeof rawToken === 'string' ? rawToken.trim() : '';
     const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
-    const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
+    const requestedProfile: DossierProfile =
+      req.body?.reportType === 'liquor_siting_dossier'
+        ? 'TIER_3_LIQUOR_SITING'
+        : ((req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile);
 
     const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
@@ -7873,12 +7912,12 @@ async function startServer() {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
-  // Server-side feasibility dossier compilation (rate-limited, dual-mode auth:
-  // authenticated session or verified commercial entitlement token unlocks full
-  // dossiers; unauthenticated guests receive redacted previewOnly summaries).
+  // Server-side feasibility dossier compilation (authenticated, rate-limited,
+  // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
     planningLimiter,
+    requireAuth({ structuredErrors: true }),
     createPermitwiseDossierCompileHandler({
       planningError,
       verifyAuthToken: async (idToken) => {
@@ -8581,7 +8620,45 @@ async function startServer() {
     }
   });
 
-  // 4b. Commercial checkout session — creates payment session for Profile A or B.
+  // 4a-iv. Public WCLA 500m sensitive-site teaser screening (rate-limited via planningLimiter).
+  // Returns aggregate sensitive-site counts, ward boundary, and explicit per-layer attestations
+  // without exposing bulk spatial feature tables or raw site lists.
+  app.get('/api/commercial/liquor/sensitive-sites', planningLimiter, async (req, res) => {
+    try {
+      const rawLng = req.query.lng ?? req.query.lon;
+      const rawLat = req.query.lat;
+      const lng = typeof rawLng === 'string' && rawLng.trim() !== '' ? Number(rawLng) : Number.NaN;
+      const lat = typeof rawLat === 'string' && rawLat.trim() !== '' ? Number(rawLat) : Number.NaN;
+
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 longitude and latitude coordinates are required.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const result = await screenLiquorSensitiveSites([lng, lat], {
+        radiusMeters: 500,
+        timeoutMs: 5000,
+      });
+
+      return res.json({
+        coordinates: result.coordinates,
+        radiusMeters: result.radiusMeters,
+        completenessStatus: result.completenessStatus,
+        clearApprovalBlocked: result.clearApprovalBlocked,
+        blockedReason: result.blockedReason,
+        wardBoundary: result.wardBoundary,
+        layers: result.layers,
+        summaryCounts: result.summaryCounts,
+        screenedAt: result.screenedAt,
+      });
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
+  // 4b. Commercial checkout session — creates payment session for Tier 1, Tier 2, or Tier 3 WCLA Liquor.
   // Never trusts client-supplied priorPaidAmountZar; verifies prior paid TIER_1_FACTUAL
   // orders server-side using the authenticated Firebase ID token (uid or verified email).
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
@@ -8608,15 +8685,44 @@ async function startServer() {
         }
       }
 
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, privacyMode } = req.body || {};
+      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, privacyMode, metadata } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
         });
       }
+      const allowedProfiles: readonly DossierProfile[] = [
+        'TIER_1_FACTUAL',
+        'TIER_2_FEASIBILITY',
+        'TIER_3_LIQUOR_SITING',
+      ];
+      if (!allowedProfiles.includes(profile as DossierProfile)) {
+        return res.status(400).json({
+          error: 'Invalid dossier profile',
+          code: 'INVALID_DOSSIER_PROFILE',
+        });
+      }
       const normalizedPrivacyMode: 'no_pi' | 'standard' =
         privacyMode === 'standard' ? 'standard' : 'no_pi';
+
+      const sanitizedMetadata =
+        metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+          ? {
+              ...(metadata.licenceType === 'on_consumption' || metadata.licenceType === 'off_consumption'
+                ? { licenceType: metadata.licenceType }
+                : {}),
+              ...(typeof metadata.venueSubtype === 'string' && metadata.venueSubtype.trim().length > 0
+                ? { venueSubtype: metadata.venueSubtype.trim().slice(0, 64) }
+                : {}),
+              ...(typeof metadata.closingHour24 === 'number' && Number.isFinite(metadata.closingHour24)
+                ? { closingHour24: Math.max(0, Math.min(28, Math.round(metadata.closingHour24))) }
+                : {}),
+              ...(typeof metadata.sundayTradingRequested === 'boolean'
+                ? { sundayTradingRequested: metadata.sundayTradingRequested }
+                : {}),
+            }
+          : undefined;
 
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
       const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
@@ -8641,9 +8747,7 @@ async function startServer() {
 
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
-      const resolvedProfile = (
-        profile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL'
-      ) as DossierProfile;
+      const resolvedProfile = profile as DossierProfile;
 
       let priorPaidAmountZar = 0;
       let upgradeFromOrderId: string | undefined;
@@ -8681,6 +8785,9 @@ async function startServer() {
         priorPaidAmountZar: priorPaidAmountZar > 0 ? priorPaidAmountZar : undefined,
         upgradeFromOrderId,
         privacyMode: normalizedPrivacyMode,
+        ...(sanitizedMetadata && Object.keys(sanitizedMetadata).length > 0
+          ? { metadata: sanitizedMetadata }
+          : {}),
       });
 
       res.json(session);
@@ -8957,7 +9064,7 @@ async function startServer() {
         {
           erfNumber: matchedParcel?.erfNumber || String(erfNumber),
           suburb: matchedParcel?.suburb || String(suburb),
-          profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+          profile: profile as DossierProfile,
           sg26Code: matchedParcel?.sg26Code,
           extentM2: matchedParcel?.extentM2,
           zoningCode: matchedParcel?.zoning,
@@ -8974,7 +9081,7 @@ async function startServer() {
         buyerEmail: String(buyerEmail),
         erfNumber: fulfilled.sealRecord.erfNumber,
         suburb: fulfilled.sealRecord.allotmentArea,
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+        profile: profile as DossierProfile,
         reason: String(reason),
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,

@@ -609,7 +609,17 @@ import {
   resolveSavedMapParcel,
 } from "@/components/map/workspace/savedMapRestore";
 import { useMapFilters } from "@/hooks/useMapFilters";
-import { useViewportCadastreHydration } from "@/hooks/useViewportCadastreHydration";
+import {
+  MIN_VIEWPORT_HYDRATION_ZOOM,
+  useViewportCadastreHydration,
+} from "@/hooks/useViewportCadastreHydration";
+import { getOfflineRecordsInBBox } from "@/services/offlineCadastreService";
+import {
+  type CadastreParcelRecord,
+  normalizeGeoJsonFeatureToParcelRecord,
+  normalizeParcelRecordInput,
+  resolveCadastreTableDataset,
+} from "@/services/cadastreTableNormalizer";
 import {
   MapFilterEngineBridge,
   computeFilterFitBounds,
@@ -1373,7 +1383,7 @@ export const MapPage = () => {
   const [isSpreadsheetOpen, setIsSpreadsheetOpen] = useState(false);
   const [showGeoprocessing, setShowGeoprocessing] = useState(false);
   const [geoprocessingBuffer, setGeoprocessingBuffer] = useState<any>(null);
-  const [spreadsheetParcels, setSpreadsheetParcels] = useState<any[] | undefined>(undefined);
+  const [spreadsheetParcels, setSpreadsheetParcels] = useState<CadastreParcelRecord[] | undefined>(undefined);
   // Slice 1 Stage 1: open-data + server-health runtime state extracted to
   // src/pages/app/map/useOpenDataRuntime.ts (commit 5). Pollers, effects and
   // consumers stay in this host component.
@@ -1691,35 +1701,16 @@ export const MapPage = () => {
   // Handler for syncing Open Data features into CadastreDataTableModal spreadsheet
   const handleOpenDatasetInSpreadsheet = useCallback((dataset: any, payload: any) => {
     if (!payload?.featureCollection?.features?.length) return;
-    const mapped = payload.featureCollection.features.map((f: any, idx: number) => {
-      const props = f.properties || {};
-      let lng = 18.4241, lat = -33.9249;
-      try {
-        if (f.geometry?.type === 'Point') {
-          lng = f.geometry.coordinates[0];
-          lat = f.geometry.coordinates[1];
-        } else if (f.geometry) {
-          const c = turf.centroid(f);
-          lng = c.geometry.coordinates[0];
-          lat = c.geometry.coordinates[1];
-        }
-      } catch {
-        // center fallback
-      }
-      return {
-        id: String(f.id ?? props.OBJECTID ?? props.FID ?? `item-${idx}`),
-        erfNumber: String(props.ERF_NUMBER ?? props.ERF_NO ?? props.OFFICIAL_SUBURB ?? props.STATION_NAME ?? props.STOP_NAME ?? props.PARK_NAME ?? props.LIBRARY_NAME ?? `Feature #${idx + 1}`),
-        address: String(props.STR_NAME ?? props.ADRS_STRT_NAME ?? props.ADDRESS ?? props.SUBURB ?? dataset.title),
-        suburb: String(props.SUBURB ?? props.OFFICIAL_SUBURB ?? props.SUB_COUNCIL ?? 'Cape Town'),
-        municipality: 'City of Cape Town',
-        allotmentArea: String(props.ALLOTMENT_AREA ?? props.CATCHMENT ?? dataset.category?.toUpperCase() ?? 'Metro'),
-        zoningCode: String(props.ZONING ?? props.INT_ZONING ?? props.CATEGORY ?? dataset.category ?? 'N/A'),
-        zoningDescription: String(props.USE_DESC ?? dataset.title),
-        extentM2: Number(props.SHAPE_Area ?? props.MED_LAND_EXTENT_m2 ?? 0),
-        valuationZar: Number(props.GV2025_VAL ?? props.GV2022_VAL ?? 0),
-        center: { lng, lat }
-      };
-    });
+    const mapped: CadastreParcelRecord[] = (payload.featureCollection.features as unknown[])
+      .map((f, idx) =>
+        normalizeGeoJsonFeatureToParcelRecord(f, {
+          sourceScope: 'import',
+          fallbackIndex: idx,
+          datasetTitle: typeof dataset?.title === 'string' ? dataset.title : undefined,
+          datasetCategory: typeof dataset?.category === 'string' ? dataset.category : undefined,
+        })
+      )
+      .filter((r): r is CadastreParcelRecord => r !== null);
     setSpreadsheetParcels(mapped);
     setIsSpreadsheetOpen(true);
   }, []);
@@ -1764,12 +1755,14 @@ export const MapPage = () => {
       }
     };
     window.addEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
+    window.addEventListener('omni:open-spreadsheet', handleOpenSpreadsheet);
     window.addEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
     window.addEventListener('capewise:open-data-hub', handleOpenDataHub);
     window.addEventListener('capewise:open-gis-agent', handleOpenGisAgent);
     window.addEventListener('capewise:gis-agent:query', handleGisAgentQuery);
     return () => {
       window.removeEventListener('capewise:open-spreadsheet', handleOpenSpreadsheet);
+      window.removeEventListener('omni:open-spreadsheet', handleOpenSpreadsheet);
       window.removeEventListener('capewise:open-geoprocessing', handleOpenGeoprocessing);
       window.removeEventListener('capewise:open-data-hub', handleOpenDataHub);
       window.removeEventListener('capewise:open-gis-agent', handleOpenGisAgent);
@@ -1964,9 +1957,9 @@ export const MapPage = () => {
     setSelectedSectionalUnitId(null);
   }, [selectedErf?.id]);
   // Mirror SectionalUnitsTab's tier logic: non-standard roles (tenant_admin,
-  // super_admin) count as Pro; otherwise a purchased per-parcel entitlement
-  // unlocks the roster. Standard users without entitlement see the drawer
-  // teaser and no unit markers.
+  // super_admin) count as Pro; otherwise an active subscription, prepaid
+  // credit pack, or purchased per-parcel entitlement unlocks the roster.
+  // Standard users without entitlement see the drawer teaser and no unit markers.
   const sectionalRosterPro =
     (profile?.role && profile.role !== 'standard_user') || sectionalRosterPurchased;
 
@@ -6023,6 +6016,54 @@ export const MapPage = () => {
     setIsSpreadsheetOpen(true);
   }, [setIsSpreadsheetOpen]);
 
+  const resolvedSpreadsheetDataset = useMemo(() => {
+    if (!isSpreadsheetOpen) {
+      return resolveCadastreTableDataset({ zoom: viewState.zoom });
+    }
+
+    let renderedViewportFeatures: unknown[] = [];
+    let hydratedCacheRecords: ReturnType<typeof getOfflineRecordsInBBox> = [];
+
+    const hasHigherPrioritySource =
+      (spreadsheetParcels && spreadsheetParcels.length > 0) ||
+      parametricBuffer.intersectingFlat.length > 0 ||
+      spatialSelection.selectedFeatures.length > 0;
+
+    if (!hasHigherPrioritySource && viewState.zoom >= MIN_VIEWPORT_HYDRATION_ZOOM) {
+      const mapInstance = isMapReady ? mapRef.current?.getMap?.() : undefined;
+      if (mapInstance) {
+        try {
+          renderedViewportFeatures = queryScopedRenderedFeatures(mapInstance, {
+            mode: 'parcel-zoning',
+            bbox: viewportBBox,
+          });
+        } catch {
+          renderedViewportFeatures = [];
+        }
+      }
+      if (viewportBBox) {
+        hydratedCacheRecords = getOfflineRecordsInBBox(viewportBBox, { limit: 250 });
+      }
+    }
+
+    return resolveCadastreTableDataset({
+      importParcels: spreadsheetParcels,
+      bufferFeatures: parametricBuffer.intersectingFlat,
+      selectedFeatures: spatialSelection.selectedFeatures,
+      renderedViewportFeatures,
+      hydratedCacheRecords,
+      zoom: viewState.zoom,
+    });
+  }, [
+    isSpreadsheetOpen,
+    spreadsheetParcels,
+    parametricBuffer.intersectingFlat,
+    spatialSelection.selectedFeatures,
+    viewportBBox,
+    viewState.zoom,
+    isMapReady,
+  ]);
+
   const handleEditDrawingAnnotation = useCallback((anno: Annotation) => {
     setEditingNote(anno);
     setShowAnnotationEditor(true);
@@ -6731,7 +6772,14 @@ export const MapPage = () => {
                 activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
                 onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
                 onOpenSpreadsheet={(parcels) => {
-                  setSpreadsheetParcels(parcels);
+                  const normalized = Array.isArray(parcels)
+                    ? parcels
+                        .map((p, idx) =>
+                          normalizeParcelRecordInput(p, { sourceScope: 'import', fallbackIndex: idx })
+                        )
+                        .filter((p): p is CadastreParcelRecord => p !== null)
+                    : [];
+                  setSpreadsheetParcels(normalized.length > 0 ? normalized : undefined);
                   setIsSpreadsheetOpen(true);
                 }}
                 onCreateDeal={async (dealData) => {
@@ -8747,34 +8795,9 @@ export const MapPage = () => {
                     setOpenSpreadsheetExportOnMount(false);
                     setSpreadsheetParcels(undefined);
                   }}
-                  parcels={
-                    spreadsheetParcels ??
-                    (parametricBuffer.intersectingFlat.length > 0
-                      ? (parametricBuffer.intersectingFlat as unknown as GeoJSON.Feature[]).map((f: GeoJSON.Feature & { properties: Record<string, unknown> }) => {
-                          const props = (f.properties ?? {}) as Record<string, unknown>;
-                          let lng = 18.4241, lat = -33.9249;
-                          try {
-                            const cc = turf.centroid(f as unknown as GeoJSON.Feature);
-                            lng = (cc.geometry.coordinates as [number, number])[0];
-                            lat = (cc.geometry.coordinates as [number, number])[1];
-                          } catch { if (f.geometry?.type === 'Point') { const c = (f.geometry as GeoJSON.Point).coordinates as [number, number]; lng = c[0]; lat = c[1]; } }
-                          const erf = String(props.ERF_NO ?? props.erfNumber ?? props.TAG_VALUE ?? f.id ?? 'Unknown');
-                          return {
-                            id: String(f.id ?? erf),
-                            erfNumber: erf,
-                            address: String(props.ADRS_STRT_NAME ?? props.address ?? `${props.SUBURB ?? ''}, Cape Town`),
-                            suburb: String(props.SUBURB ?? props.suburb ?? props.Town_name ?? 'Cape Town'),
-                            municipality: String(props.MUNICIPALITY ?? props.municipality ?? 'City of Cape Town'),
-                            allotmentArea: String(props.ALLOTMENT_AREA ?? props.allotmentArea ?? props.SUBURB ?? 'Cape Town'),
-                            zoningCode: String(props.ZONING_CODE ?? props.ZONING ?? props.zoning ?? 'SR1'),
-                            zoningDescription: String(props.ZONING ?? props.zoning ?? 'Unknown'),
-                            valuationZar: Number(props.VALUATION ?? props.valuationZar ?? props.MARKET_VALUATION ?? 0) || 0,
-                            center: { lng, lat },
-                            coordinates: (f.geometry as GeoJSON.Polygon)?.coordinates as unknown as [number, number][][]
-                          };
-                        })
-                      : undefined)
-                  }
+                  parcels={resolvedSpreadsheetDataset.parcels}
+                  sourceScope={resolvedSpreadsheetDataset.scope}
+                  currentZoom={viewState.zoom}
                   selectedIds={spatialSelection.selectedIds}
                   onSelectionChange={(ids) => {
                     // P0-2 table-to-map sync: resolve table checkbox ids through
@@ -8784,7 +8807,7 @@ export const MapPage = () => {
                     void resolveTableIdsToFeatures(ids, {
                       importedLayers: importedLayers as unknown as Array<{ id: string; geojson?: GeoJSON.FeatureCollection; features?: GeoJSON.Feature[] }>,
                       drawings: drawings as unknown as Array<{ id: string; geometry?: GeoJSON.Geometry; title?: string }>,
-                      fallbackRows: (spreadsheetParcels ?? []) as unknown as Array<{ id: string; center?: { lng: number; lat: number } | null; coordinates?: unknown }>,
+                      fallbackRows: resolvedSpreadsheetDataset.parcels,
                     })
                       .then((features) => {
                         if (reqId !== tableSyncSeqRef.current) return;
@@ -8821,14 +8844,14 @@ export const MapPage = () => {
                           address: parcel.address,
                           allotmentArea: parcel.allotmentArea,
                           municipality: parcel.municipality,
-                          zoning: parcel.zoningCode,
-                          zoningCategory: parcel.zoningCode.split(' ')[0],
+                          zoning: parcel.zoningCode ?? undefined,
+                          zoningCategory: parcel.zoningCode ? parcel.zoningCode.split(' ')[0] : undefined,
                           center: parcel.center,
                           geometry: parcel.coordinates ? ({ type: 'Polygon', coordinates: parcel.coordinates } as unknown as GeoJSON.Geometry) : ({ type: 'Point', coordinates: [parcel.center.lng, parcel.center.lat] } as unknown as GeoJSON.Geometry),
-                          lastValuation: parcel.valuationZar,
-                          landValue: parcel.valuationZar,
-                          properties: { 'SHAPE.STArea()': parcel.extentM2 } as unknown as Record<string, unknown>,
-                          status: 'live' as const,
+                          lastValuation: parcel.valuationZar ?? undefined,
+                          landValue: parcel.valuationZar ?? undefined,
+                          properties: { 'SHAPE.STArea()': parcel.extentM2 ?? undefined } as unknown as Record<string, unknown>,
+                          status: parcel.isDemoFixture ? ('demo' as const) : ('live' as const),
                         } as unknown as typeof selectedErf;
                         setSelectedErf(erfLike);
                         setDrawerOpen(true);

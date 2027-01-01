@@ -32,10 +32,14 @@
  *   Input: UseBillingEntitlementCoreOptions (requestKey, hasRequiredKeys,
  *     statusQuery, buildCheckoutPayload, buildMockCompletePayload,
  *     popupName, unauthenticatedError, logTag)
- *   Output: BillingEntitlementState (isEntitled, entitlementToken, expiresAt,
- *     isLoading, isCheckingOut, checkoutError, checkStatus, startCheckout)
+ *   Output: BillingEntitlementState (isEntitled, entitlementSource,
+ *     entitlementToken, expiresAt, planId, exportsUsed, exportQuota,
+ *     quotaExhausted, creditBalance, isLoading, isCheckingOut,
+ *     checkoutError, checkStatus, startCheckout)
  *
  * CHANGE NOTES:
+ *   - Added credit_pack EntitlementSource and creditBalance propagation with
+ *     zero-credit rejection and PBI-039 fail-closed resets.
  *   - Extracted from useDossierEntitlement and useEntitlement to unify
  *     PBI-039 fail-closed state handling and checkout polling logic.
  *
@@ -72,7 +76,7 @@ export interface UseBillingEntitlementCoreOptions {
   logTag: string;
 }
 
-export type EntitlementSource = 'per_parcel_token' | 'subscription';
+export type EntitlementSource = 'per_parcel_token' | 'subscription' | 'credit_pack';
 
 export interface BillingEntitlementState {
   isEntitled: boolean;
@@ -83,6 +87,7 @@ export interface BillingEntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  creditBalance: number | null;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;
@@ -110,6 +115,7 @@ export function useBillingEntitlementCore({
   const [exportsUsed, setExportsUsed] = useState<number | null>(null);
   const [exportQuota, setExportQuota] = useState<number | null>(null);
   const [quotaExhausted, setQuotaExhausted] = useState(false);
+  const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -155,6 +161,7 @@ export function useBillingEntitlementCore({
       exportQuota?: number | null;
       quotaExhausted?: boolean;
       entitlementSource?: EntitlementSource | null;
+      creditBalance?: number | null;
     }): boolean => {
       if (!isCurrent()) return false;
       setIsEntitled(false);
@@ -165,6 +172,7 @@ export function useBillingEntitlementCore({
       setExportsUsed(subscriptionMeta?.exportsUsed ?? null);
       setExportQuota(subscriptionMeta?.exportQuota ?? null);
       setQuotaExhausted(Boolean(subscriptionMeta?.quotaExhausted));
+      setCreditBalance(subscriptionMeta?.creditBalance ?? null);
       return false;
     };
 
@@ -199,7 +207,9 @@ export function useBillingEntitlementCore({
       if (!auth.currentUser) return applyDenied();
       if (!isCurrent()) return false;
       const source: EntitlementSource | null =
-        data.entitlementSource === 'subscription' || data.entitlementSource === 'per_parcel_token'
+        data.entitlementSource === 'subscription' ||
+        data.entitlementSource === 'per_parcel_token' ||
+        data.entitlementSource === 'credit_pack'
           ? data.entitlementSource
           : data.token
             ? 'per_parcel_token'
@@ -207,12 +217,18 @@ export function useBillingEntitlementCore({
       const parsedPlanId = typeof data.planId === 'string' ? data.planId : null;
       const parsedExportsUsed = typeof data.exportsUsed === 'number' ? data.exportsUsed : null;
       const parsedExportQuota = typeof data.exportQuota === 'number' ? data.exportQuota : null;
+      const parsedCreditBalance =
+        typeof data.creditBalance === 'number' && Number.isFinite(data.creditBalance)
+          ? data.creditBalance
+          : null;
       const isQuotaExhausted =
         Boolean(data.quotaExhausted) ||
         data.reason === 'QUOTA_EXHAUSTED' ||
         (parsedExportsUsed !== null && parsedExportQuota !== null && parsedExportsUsed >= parsedExportQuota);
+      const isCreditPackGranted =
+        source === 'credit_pack' && parsedCreditBalance !== null && parsedCreditBalance > 0;
 
-      if (data.entitled && (source === 'subscription' || Boolean(data.token))) {
+      if (data.entitled && (source === 'subscription' || isCreditPackGranted || Boolean(data.token))) {
         setIsEntitled(true);
         setEntitlementSource(source);
         setEntitlementToken(typeof data.token === 'string' ? data.token : null);
@@ -221,6 +237,7 @@ export function useBillingEntitlementCore({
         setExportsUsed(parsedExportsUsed);
         setExportQuota(parsedExportQuota);
         setQuotaExhausted(false);
+        setCreditBalance(parsedCreditBalance);
         return true;
       }
       if (source === 'subscription' && isQuotaExhausted) {
@@ -230,6 +247,7 @@ export function useBillingEntitlementCore({
           exportsUsed: parsedExportsUsed,
           exportQuota: parsedExportQuota,
           quotaExhausted: true,
+          creditBalance: parsedCreditBalance,
         });
       }
       return applyDenied();
@@ -315,6 +333,7 @@ export function useBillingEntitlementCore({
         setEntitlementSource('per_parcel_token');
         setEntitlementToken(completeData.entitlementToken);
         setQuotaExhausted(false);
+        setCreditBalance(null);
         setIsCheckingOut(false);
         return true;
       }
@@ -380,6 +399,7 @@ export function useBillingEntitlementCore({
     exportsUsed,
     exportQuota,
     quotaExhausted,
+    creditBalance,
     isLoading,
     isCheckingOut,
     checkoutError,
