@@ -234,10 +234,14 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
       await db.collection("user_profiles").doc(authUser.uid).set(userProfile, { merge: true });
 
       // Create alias document mappings for legacy system IDs (e.g., usr-3).
-      // Keyed by uid (env-configurable via DEV_TEST_*_UID) rather than hardcoded email.
-      const superAdminUid = process.env.DEV_TEST_SUPERADMIN_UID || "o2U7PpFq2ofuPvVXNtxF9foxZdw1";
-      const tenantAdminUid = process.env.DEV_TEST_TENANT_ADMIN_UID || "eKcr8xABVOR2STqPaptsMP3nAUZ2";
-      const standardUserUid = process.env.DEV_TEST_USER_UID || "JknQAR4KwQat2hHELdVoMrUs6rk2";
+      // Keyed by uid (env-configurable via DEV_TEST_*_UID). Fail-closed if env unset.
+      const superAdminUid = process.env.DEV_TEST_SUPERADMIN_UID;
+      const tenantAdminUid = process.env.DEV_TEST_TENANT_ADMIN_UID;
+      const standardUserUid = process.env.DEV_TEST_USER_UID;
+      if (!superAdminUid || !tenantAdminUid || !standardUserUid) {
+        res.status(400).send("Seeder not configured: DEV_TEST_*_UID env vars are required.");
+        return;
+      }
       if (u.uid === superAdminUid) {
         const aliasProfile = { ...userProfile, aliasFor: authUser.uid, mappedUid: authUser.uid };
         await db.collection("users").doc("usr-1").set(aliasProfile, { merge: true });
@@ -286,7 +290,7 @@ export const seedDatabase = onRequest({ cors: true }, async (req, res) => {
     console.log("[SEED] Successfully seeded database collections, authenticated records, and claims.");
     console.log("[SEED] Exported credentials saved to: seeded_credentials.json and credentials_export.md");
     results.forEach((r) => {
-      console.log(`[SEED_CRED] Role: ${r.role} | Email: ${r.email} | Pass: ${r.password}`);
+      console.log(`[SEED_CRED] Role: ${r.role} | Email: ${r.email} | UID: ${r.uid}`);
     });
 
     res.json({

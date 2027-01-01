@@ -98,6 +98,7 @@ export const FORBIDDEN_STATIC_IMPORTS = [
       'DepartureDeltaSimulator',
       'OpportunityScoreCard',
       'Planning3DMassingView',
+      'InfrastructureSitingPanel',
     ],
   },
   {
@@ -119,6 +120,10 @@ export const FORBIDDEN_STATIC_IMPORTS = [
   {
     sourcePrefix: 'StrScreenerPage',
     forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService'],
+  },
+  {
+    sourcePrefix: 'WaterResilienceScreenerPage',
+    forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService', 'vendor-maplibre', 'vendor-gis'],
   },
 ];
 

@@ -65,13 +65,13 @@ A multi-tenant enterprise GIS platform focused on the City of Cape Town (CoCT), 
 
 ```mermaid
 flowchart LR
-    U[User browser] --> SPA[Firebase Hosting SPA<br/>Vite + React 19]
-    U --> API[Azure App Service API<br/>Express 5 dist/server.cjs]
+    U[User browser] --> SPA[Firebase Hosting SPA\nVite + React 19]
+    U --> API[Azure App Service API\nExpress 5 dist/server.cjs]
     SPA -->|/api/*| API
-    API --> BLOB[Azure Blob app-uploads<br/>PMTiles + uploads via SAS]
-    API --> FS[(Firestore dev<br/>PostgreSQL prod via Drizzle)]
-    API --> COCT[CoCT open data<br/>ArcGIS FeatureServers]
-    API --> OSM[Overpass + Nominatim<br/>Tier-1 ODbL evidence]
+    API --> BLOB[Azure Blob app-uploads\nPMTiles + uploads via SAS]
+    API --> FS[(Firestore dev\nPostgreSQL prod via Drizzle)]
+    API --> COCT[CoCT open data\nArcGIS FeatureServers]
+    API --> OSM[Overpass + Nominatim\nTier-1 ODbL evidence]
 ```
 
 ## Overview
@@ -137,9 +137,9 @@ Public routes share `PublicLayout` (one header, one footer, identical nav on `/`
 
 ```mermaid
 flowchart TD
-    classDef home fill:#0e98d9,stroke:#006699,stroke-width:2px,color:#fff
-    classDef page fill:#020617,stroke:#475569,stroke-width:1px,color:#f8fafc
-    classDef app fill:#0f172a,stroke:#64748b,stroke-width:1px,color:#f1f5f9
+    classDef home stroke-width:2px
+    classDef page stroke-width:1px
+    classDef app stroke-width:1px
 
     Home[/ Home]:::home
     Catalog[/sources Data Catalog]:::page
@@ -591,16 +591,16 @@ The frontend detects deployment environment via:
 
 ```mermaid
 flowchart TB
-    PR[Pull request] --> LINT[CI and Security Checks<br/>gitleaks + eslint + tsc + build]
-    PR --> TITLE[PR Title Lint<br/>Conventional Commits]
-    PR --> LABEL[PR Labeler<br/>area:* by path]
-    PR --> SEC[Security Scan<br/>dependency review]
+    PR[Pull request] --> LINT[CI and Security Checks\ngitleaks + eslint + tsc + build]
+    PR --> TITLE[PR Title Lint\nConventional Commits]
+    PR --> LABEL[PR Labeler\narea:* by path]
+    PR --> SEC[Security Scan\ndependency review]
     LINT --> GATE{gate: CI and Security Checks}
     GATE -->|success| MERGE[Merge to main]
-    MERGE --> DEPLOY[deploy-production.yml<br/>Azure API + Firebase SPA + smoke test]
+    MERGE --> DEPLOY[deploy-production.yml\nAzure API + Firebase SPA + smoke test]
     DB[Dependabot weekly] -->|patch/minor + green| AUTO[dependabot-automerge]
     CRON[Weekly schedule] --> AUDIT[npm audit high+]
-    JULES[Jules scheduled tasks] --> SYNC[scripts/sync-jules-prs.sh daily<br/>local rebase + gates, never pushes]
+    JULES[Jules scheduled tasks] --> SYNC[scripts/sync-jules-prs.sh daily\nlocal rebase + gates, never pushes]
 ```
 
 | Piece | Lives in | What it does |

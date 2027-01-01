@@ -100,10 +100,10 @@ import { isWithinCapeTownBounds, type Position2D, type SolarSite } from '../../t
 import {
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
-  MAX_CIRCUIT_BREAKER_RATING_KVA,
+  MAX_BREAKER_RATING_KVA,
   MAX_SOLAR_RADIATION_KWH_M2_YEAR,
   MAX_SYSTEM_CAPEX_ZAR,
-  MIN_CIRCUIT_BREAKER_RATING_KVA,
+  MIN_BREAKER_RATING_KVA,
   MIN_SOLAR_RADIATION_KWH_M2_YEAR,
   MIN_SYSTEM_CAPEX_ZAR,
   SOLAR_DEMO_FIXTURE,
@@ -250,8 +250,8 @@ function isValidBreakerRating(value: unknown): value is number {
   return (
     typeof value === 'number' &&
     Number.isFinite(value) &&
-    value >= MIN_CIRCUIT_BREAKER_RATING_KVA &&
-    value <= MAX_CIRCUIT_BREAKER_RATING_KVA
+    value >= MIN_BREAKER_RATING_KVA &&
+    value <= MAX_BREAKER_RATING_KVA
   );
 }
 
@@ -354,67 +354,61 @@ export function createSolarDossierHandler(
 
       // Resolve solarRadiationKwhM2Year: prefer persisted site, else caller-supplied.
       // SEALED requests fail closed if neither supplies a valid value; PLAIN falls back to demo fixture.
-      let resolvedSolarRadiationKwhM2Year: number;
-      let usedDemoRadiation = false;
+      let resolvedSolarRadiation: number;
+      let usedDemoSolarRadiation = false;
 
       if (persistedSite && isValidSolarRadiation(persistedSite.solarRadiationKwhM2Year)) {
-        resolvedSolarRadiationKwhM2Year = persistedSite.solarRadiationKwhM2Year;
-      } else if (
-        body.solarRadiationKwhM2Year !== undefined &&
-        body.solarRadiationKwhM2Year !== null
-      ) {
+        resolvedSolarRadiation = persistedSite.solarRadiationKwhM2Year;
+      } else if (body.solarRadiationKwhM2Year !== undefined && body.solarRadiationKwhM2Year !== null) {
         if (!isValidSolarRadiation(body.solarRadiationKwhM2Year)) {
           res.status(400).json({
-            error: `solarRadiationKwhM2Year must be a finite number between ${MIN_SOLAR_RADIATION_KWH_M2_YEAR} and ${MAX_SOLAR_RADIATION_KWH_M2_YEAR} kWh/m2/year.`,
+            error: `solarRadiationKwhM2Year must be a finite number between ${MIN_SOLAR_RADIATION_KWH_M2_YEAR} and ${MAX_SOLAR_RADIATION_KWH_M2_YEAR}.`,
             code: 'INVALID_SOLAR_RADIATION',
           });
           return;
         }
-        resolvedSolarRadiationKwhM2Year = body.solarRadiationKwhM2Year;
+        resolvedSolarRadiation = body.solarRadiationKwhM2Year;
       } else if (tier === 'SEALED') {
         res.status(400).json({
-          error: 'A valid solarRadiationKwhM2Year is required for sealed dossiers.',
+          error: 'A valid positive solarRadiationKwhM2Year is required for sealed dossiers.',
           code: 'MISSING_SOLAR_RADIATION',
         });
         return;
       } else {
-        resolvedSolarRadiationKwhM2Year = SOLAR_DEMO_FIXTURE.solarRadiationKwhM2Year;
-        usedDemoRadiation = true;
+        resolvedSolarRadiation = SOLAR_DEMO_FIXTURE.solarRadiationKwhM2Year;
+        usedDemoSolarRadiation = true;
       }
 
       // Resolve mainCircuitBreakerRatingKva: prefer persisted site, else caller-supplied.
       // SEALED requests fail closed if neither supplies a valid value; PLAIN falls back to demo fixture.
       let resolvedBreakerRatingKva: number;
-      let usedDemoBreaker = false;
+      let usedDemoBreakerRating = false;
 
       if (persistedSite && isValidBreakerRating(persistedSite.mainCircuitBreakerRatingKva)) {
         resolvedBreakerRatingKva = persistedSite.mainCircuitBreakerRatingKva;
-      } else if (
-        body.mainCircuitBreakerRatingKva !== undefined &&
-        body.mainCircuitBreakerRatingKva !== null
-      ) {
+      } else if (body.mainCircuitBreakerRatingKva !== undefined && body.mainCircuitBreakerRatingKva !== null) {
         if (!isValidBreakerRating(body.mainCircuitBreakerRatingKva)) {
           res.status(400).json({
-            error: `mainCircuitBreakerRatingKva must be a finite number between ${MIN_CIRCUIT_BREAKER_RATING_KVA} and ${MAX_CIRCUIT_BREAKER_RATING_KVA} kVA.`,
-            code: 'INVALID_CIRCUIT_BREAKER_RATING',
+            error: `mainCircuitBreakerRatingKva must be a finite number between ${MIN_BREAKER_RATING_KVA} and ${MAX_BREAKER_RATING_KVA}.`,
+            code: 'INVALID_BREAKER_RATING',
           });
           return;
         }
         resolvedBreakerRatingKva = body.mainCircuitBreakerRatingKva;
       } else if (tier === 'SEALED') {
         res.status(400).json({
-          error: 'A valid mainCircuitBreakerRatingKva is required for sealed dossiers.',
-          code: 'MISSING_CIRCUIT_BREAKER_RATING',
+          error: 'A valid positive mainCircuitBreakerRatingKva is required for sealed dossiers.',
+          code: 'MISSING_BREAKER_RATING',
         });
         return;
       } else {
         resolvedBreakerRatingKva = SOLAR_DEMO_FIXTURE.mainCircuitBreakerRatingKva;
-        usedDemoBreaker = true;
+        usedDemoBreakerRating = true;
       }
 
       const sealDb = deps.getSealStoreDb?.() ?? null;
 
-      // Require authenticated tenant context for all SEALED requests.
+      // Require authenticated non-empty tenantId for all SEALED requests.
       if (tier === 'SEALED' && !tenantId) {
         res.status(403).json({
           error: 'Missing tenant isolation context',
@@ -423,200 +417,208 @@ export function createSolarDossierHandler(
         return;
       }
 
-      // For non-super-admin SEALED requests, run a read-only entitlement check
-      // before simulation and rendering, and defer quota deduction until after
-      // PDF rendering and ReportSealStore.saveSeal succeed.
-      let consumeExportUsage:
-        | ((tId: string) => Promise<{ allowed: boolean; remaining: number }>)
-        | null = null;
+      // Reserve one export quota slot for non-super-admin SEALED requests BEFORE
+      // running simulation, PDF rendering, or persisting ReportSealRecord.
+      // Commit only after sealing succeeds; release automatically on any error.
+      let subscriptionStore: SubscriptionStore | null = null;
+      let reservationId: string | null = null;
+      let reservationCommitted = false;
 
       if (tier === 'SEALED' && !isSuperAdmin && tenantId) {
-        consumeExportUsage = deps.recordExportUsage
-          ? deps.recordExportUsage
-          : sealDb && typeof (sealDb as any).runTransaction === 'function'
-            ? (tId: string) => new SubscriptionStore({ db: sealDb as any }).recordExportUsage(tId)
-            : null;
-
-        if (!consumeExportUsage) {
-          res.status(503).json({
-            error: 'Entitlement service unavailable',
-            code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
-          });
-          return;
-        }
-
-        const preflightEntitlement = deps.checkExportEntitlement
-          ? deps.checkExportEntitlement
-          : sealDb
-            ? (tId: string) =>
-                new SubscriptionStore({ db: sealDb as any }).checkExportEntitlement(tId)
-            : null;
-
-        if (preflightEntitlement) {
-          const preflight = await preflightEntitlement(tenantId);
-          if (!preflight.allowed) {
+        if (sealDb && typeof (sealDb as any).runTransaction === 'function') {
+          subscriptionStore = new SubscriptionStore({ db: sealDb as any });
+          const reservation = await subscriptionStore.reserveExportQuota(tenantId);
+          if (!reservation.allowed || !reservation.reservationId) {
+            res.status(402).json({
+              error: 'Monthly export quota exhausted or subscription inactive.',
+              code: 'QUOTA_EXHAUSTED',
+              planId: reservation.planId,
+              exportsUsed: reservation.exportsUsed + reservation.reservedCount,
+              exportQuota: reservation.exportQuota,
+              currentPeriodEnd: reservation.currentPeriodEnd,
+            });
+            return;
+          }
+          reservationId = reservation.reservationId;
+        } else if (deps.recordExportUsage) {
+          const usage = await deps.recordExportUsage(tenantId);
+          if (!usage.allowed) {
             res.status(402).json({
               error: 'Monthly export quota exhausted or subscription inactive.',
               code: 'QUOTA_EXHAUSTED',
             });
             return;
           }
-        }
-      }
-
-      const inputIntervals = Array.isArray(intervals) && intervals.length > 0
-        ? intervals
-        : TwoBranchComparisonService.generateSyntheticAnnualSeries();
-
-      const comparison = TwoBranchComparisonService.compareBranches({
-        siteId,
-        intervals: inputIntervals,
-        pv,
-        battery,
-        tariffClass,
-        seed: typeof seed === 'number' ? seed : DEFAULT_SIMULATION_SEED,
-      });
-
-      const coctPlan = comparison.coctBranch.tariffPlan;
-      const eskomPlan = comparison.eskomBranch.tariffPlan;
-
-      // Build financing metrics from year-1 savings (CoCT causal summary)
-      const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
-      const financing = SolarFinancingEngine.calculateFinancingMetrics({
-        systemCapexZar: resolvedCapexZar,
-        year1SavingsZar: year1Savings,
-        systemLifespanYears: 20,
-      });
-
-      // Build evidence manifest (PII-free)
-      const simulationHash = crypto
-        .createHash('sha256')
-        .update(JSON.stringify(comparison))
-        .digest('hex')
-        .toLowerCase();
-
-      const manifest = generateManifest({
-        manifestId: `manifest-${siteId}`,
-        siteId,
-        ...(persistedSite?.erfNumber ? { erfNumber: persistedSite.erfNumber } : {}),
-        coordinates: resolvedCoordinates,
-        projectedCrs: 'EPSG:32734',
-        createdAt: new Date().toISOString(),
-        pvSystem: {
-          capacityKwp: pv.systemCapacityKwp,
-          azimuthDegrees: pv.azimuthDegrees ?? 180,
-          tiltDegrees: pv.tiltDegrees ?? 30,
-          moduleAreaM2: pv.moduleAreaM2 ?? 25.0,
-          provenance: pv.provenance ?? 'USER_AUTHORED',
-        },
-        weatherSource: {
-          datasetRange: '2005-2020',
-          solarRadiationKwhM2Year: resolvedSolarRadiationKwhM2Year,
-          sourceHash: 'sha256:pvgis-tmy-sarah2-2005-2020',
-        },
-        tariffsApplied: {
-          coctTariffPlanId: coctPlan.id,
-          eskomTariffPlanId: eskomPlan.id,
-          effectiveFiscalYear: coctPlan.effectiveFiscalYear,
-          discrepancyFlagged: coctPlan.vatDiscrepancyFlagged ?? false,
-        },
-        simulationHash,
-        datasetLicences: [
-          { dataset: 'PVGIS TMY SARAH2', licenceType: 'open-data', attributionRequired: true },
-        ],
-      });
-
-      // Assess permissions (PROPOSED references only)
-      const permissions = assessPermissions({
-        siteId,
-        suburb: 'unknown',
-        inverterCapacityKva: pv.systemCapacityKwp,
-        mainCircuitBreakerRatingKva: resolvedBreakerRatingKva,
-        exportIntended: coctPlan.exportTariffZarPerKwh > 0,
-        offGrid: false,
-        heritageProtectionZone: false,
-        distributor: coctPlan.distributor,
-      });
-
-      const dossier: any = {
-        dossierId: `dossier-${siteId}`,
-        manifest,
-        twoBranchComparison: comparison,
-        financingMetrics: financing,
-        permissionsChecklist: permissions,
-        isSealed: tier === 'SEALED',
-        generatedAt: new Date().toISOString(),
-        provenance: 'MODELLED',
-      };
-
-      const resolvedBranding =
-        sealDb && tenantId
-          ? await resolveServerTenantBranding(sealDb, tenantId)
-          : null;
-
-      const usedDemoDefaults =
-        usedDemoCoordinates || usedDemoCapex || usedDemoRadiation || usedDemoBreaker;
-
-      const runGeneratePdf = deps.generatePdf ?? generateDossierPdf;
-      const result = await runGeneratePdf(dossier, {
-        tier,
-        ...(tenantId ? { tenantId } : {}),
-        ...(sealDb ? { sealStoreDb: sealDb } : {}),
-        generatedByUserId,
-        systemCapexZar: resolvedCapexZar,
-        mainCircuitBreakerRatingKva: resolvedBreakerRatingKva,
-        ...(usedDemoDefaults ? { assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE } : {}),
-        ...(resolvedBranding ? { branding: resolvedBranding } : {}),
-      });
-
-      // Deduct export quota only after PDF rendering and ReportSealStore.saveSeal succeed.
-      if (tier === 'SEALED' && !isSuperAdmin && tenantId && consumeExportUsage) {
-        const usage = await consumeExportUsage(tenantId);
-        if (!usage.allowed) {
-          res.status(402).json({
-            error: 'Monthly export quota exhausted or subscription inactive.',
-            code: 'QUOTA_EXHAUSTED',
+        } else {
+          res.status(503).json({
+            error: 'Entitlement service unavailable',
+            code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
           });
           return;
         }
       }
 
-      res.json({
-        status: 'ok',
-        tier: result.tier,
-        dossierId: dossier.dossierId,
-        manifestId: manifest.manifestId,
-        sha256Digest:
-          result.tier === 'SEALED' && result.sealRecord?.id
-            ? result.sealRecord.id
-            : manifest.sha256Digest,
-        manifestSha256Digest: manifest.sha256Digest,
-        isSealed: result.tier === 'SEALED',
-        sealRecord: result.sealRecord ?? null,
-        pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),
-        generatedAt: dossier.generatedAt,
-        dataQuality: usedDemoDefaults
-          ? {
-              status: 'DEMO_FIXTURE',
-              notice: SOLAR_DEMO_FIXTURE_NOTICE,
-              siteInputs: {
-                coordinates: resolvedCoordinates,
-                systemCapexZar: resolvedCapexZar,
-                solarRadiationKwhM2Year: resolvedSolarRadiationKwhM2Year,
-                mainCircuitBreakerRatingKva: resolvedBreakerRatingKva,
+      try {
+        const inputIntervals = Array.isArray(intervals) && intervals.length > 0
+          ? intervals
+          : TwoBranchComparisonService.generateSyntheticAnnualSeries();
+
+        const comparison = TwoBranchComparisonService.compareBranches({
+          siteId,
+          intervals: inputIntervals,
+          pv,
+          battery,
+          tariffClass,
+          seed: typeof seed === 'number' ? seed : DEFAULT_SIMULATION_SEED,
+        });
+
+        const coctPlan = comparison.coctBranch.tariffPlan;
+        const eskomPlan = comparison.eskomBranch.tariffPlan;
+
+        // Build financing metrics from year-1 savings (CoCT causal summary)
+        const year1Savings = Math.max(0, comparison.coctBranch.causalSummary.totalSavingsZar);
+        const financing = SolarFinancingEngine.calculateFinancingMetrics({
+          systemCapexZar: resolvedCapexZar,
+          year1SavingsZar: year1Savings,
+          systemLifespanYears: 20,
+        });
+
+        // Build evidence manifest (PII-free)
+        const simulationHash = crypto
+          .createHash('sha256')
+          .update(JSON.stringify(comparison))
+          .digest('hex')
+          .toLowerCase();
+
+        const manifest = generateManifest({
+          manifestId: `manifest-${siteId}`,
+          siteId,
+          ...(persistedSite?.erfNumber ? { erfNumber: persistedSite.erfNumber } : {}),
+          coordinates: resolvedCoordinates,
+          projectedCrs: 'EPSG:32734',
+          createdAt: new Date().toISOString(),
+          pvSystem: {
+            capacityKwp: pv.systemCapacityKwp,
+            azimuthDegrees: pv.azimuthDegrees ?? 180,
+            tiltDegrees: pv.tiltDegrees ?? 30,
+            moduleAreaM2: pv.moduleAreaM2 ?? 25.0,
+            provenance: pv.provenance ?? 'USER_AUTHORED',
+          },
+          weatherSource: {
+            datasetRange: '2005-2020',
+            solarRadiationKwhM2Year: resolvedSolarRadiation,
+            sourceHash: 'sha256:pvgis-tmy-sarah2-2005-2020',
+          },
+          tariffsApplied: {
+            coctTariffPlanId: coctPlan.id,
+            eskomTariffPlanId: eskomPlan.id,
+            effectiveFiscalYear: coctPlan.effectiveFiscalYear,
+            discrepancyFlagged: coctPlan.vatDiscrepancyFlagged ?? false,
+          },
+          simulationHash,
+          datasetLicences: [
+            { dataset: 'PVGIS TMY SARAH2', licenceType: 'open-data', attributionRequired: true },
+          ],
+        });
+
+        // Assess permissions (PROPOSED references only)
+        const permissions = assessPermissions({
+          siteId,
+          suburb: 'unknown',
+          inverterCapacityKva: pv.systemCapacityKwp,
+          mainCircuitBreakerRatingKva: resolvedBreakerRatingKva,
+          exportIntended: coctPlan.exportTariffZarPerKwh > 0,
+          offGrid: false,
+          heritageProtectionZone: false,
+          distributor: coctPlan.distributor,
+        });
+
+        const dossier: any = {
+          dossierId: `dossier-${siteId}`,
+          manifest,
+          twoBranchComparison: comparison,
+          financingMetrics: financing,
+          permissionsChecklist: permissions,
+          isSealed: tier === 'SEALED',
+          generatedAt: new Date().toISOString(),
+          provenance: 'MODELLED',
+        };
+
+        const resolvedBranding =
+          sealDb && tenantId
+            ? await resolveServerTenantBranding(sealDb, tenantId)
+            : null;
+
+        const usedDemoDefaults =
+          usedDemoCoordinates ||
+          usedDemoCapex ||
+          usedDemoSolarRadiation ||
+          usedDemoBreakerRating;
+
+        const runGeneratePdf = deps.generatePdf ?? generateDossierPdf;
+        const result = await runGeneratePdf(dossier, {
+          tier,
+          ...(tenantId ? { tenantId } : {}),
+          ...(sealDb ? { sealStoreDb: sealDb } : {}),
+          generatedByUserId,
+          systemCapexZar: resolvedCapexZar,
+          year1SavingsZar: year1Savings,
+          mainCircuitBreakerRatingKva: resolvedBreakerRatingKva,
+          ...(usedDemoDefaults ? { assumptionsNotice: SOLAR_DEMO_FIXTURE_NOTICE } : {}),
+          ...(resolvedBranding ? { branding: resolvedBranding } : {}),
+        });
+
+        if (subscriptionStore && reservationId && tenantId) {
+          await subscriptionStore.commitExportReservation(tenantId, reservationId);
+          reservationCommitted = true;
+        }
+
+        res.json({
+          status: 'ok',
+          tier: result.tier,
+          dossierId: dossier.dossierId,
+          manifestId: manifest.manifestId,
+          sha256Digest:
+            result.tier === 'SEALED' && result.sealRecord
+              ? result.sealRecord.id
+              : manifest.sha256Digest,
+          manifestSha256Digest: manifest.sha256Digest,
+          isSealed: result.tier === 'SEALED',
+          sealRecord: result.sealRecord ?? null,
+          pdfBase64: Buffer.from(result.pdfBytes).toString('base64'),
+          generatedAt: dossier.generatedAt,
+          dataQuality: usedDemoDefaults
+            ? {
+                status: 'DEMO_FIXTURE',
+                notice: SOLAR_DEMO_FIXTURE_NOTICE,
+                siteInputs: {
+                  coordinates: resolvedCoordinates,
+                  systemCapexZar: resolvedCapexZar,
+                  solarRadiationKwhM2Year: resolvedSolarRadiation,
+                  mainCircuitBreakerRatingKva: resolvedBreakerRatingKva,
+                },
+              }
+            : {
+                status: persistedSite ? 'VERIFIED_SITE' : 'CALLER_SUPPLIED',
+                notice: null,
+                siteInputs: {
+                  coordinates: resolvedCoordinates,
+                  systemCapexZar: resolvedCapexZar,
+                  solarRadiationKwhM2Year: resolvedSolarRadiation,
+                  mainCircuitBreakerRatingKva: resolvedBreakerRatingKva,
+                },
               },
-            }
-          : {
-              status: persistedSite ? 'VERIFIED_SITE' : 'CALLER_SUPPLIED',
-              notice: null,
-              siteInputs: {
-                coordinates: resolvedCoordinates,
-                systemCapexZar: resolvedCapexZar,
-                solarRadiationKwhM2Year: resolvedSolarRadiationKwhM2Year,
-                mainCircuitBreakerRatingKva: resolvedBreakerRatingKva,
-              },
-            },
-      });
+        });
+      } catch (workErr) {
+        if (subscriptionStore && reservationId && tenantId && !reservationCommitted) {
+          try {
+            await subscriptionStore.releaseExportReservation(tenantId, reservationId);
+          } catch (releaseErr) {
+            console.warn('[SEAL] Failed to release solar export quota reservation:', releaseErr);
+          }
+        }
+        throw workErr;
+      }
     } catch (err: any) {
       deps.errorHandler(res, err);
     }
