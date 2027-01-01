@@ -2,25 +2,29 @@
  * ============================================================
  * FILE: src/server/routes/accountRoutes.test.ts
  * PURPOSE:
- *   Unit and contract tests for GET /api/account/export and DELETE /api/account
+ *   Unit and contract tests for GET /api/account/export,
+ *   GET /api/account/deletion-preflight, and DELETE /api/account
  *   handlers in src/server/routes/accountRoutes.ts, plus static middleware
  *   ordering verification in server.ts.
  *
  * RESPONSIBILITIES:
  *   - Verify GET /api/account/export compiles only uid-scoped records and sets
  *     downloadable JSON headers with zero PII in server logs
+ *   - Verify GET /api/account/deletion-preflight blocks solo paid plans and
+ *     sole workspace admins while allowing canceled paid, multi-admin, and free solo users
  *   - Verify DELETE /api/account enforces auth_time <= 5 minutes (403 REAUTH_REQUIRED)
- *   - Verify DELETE /api/account removes Firestore docs, collections, Azure blobs,
- *     Firebase avatars, revokes refresh tokens, and deletes Firebase Auth user
+ *     and pre-flight blockers (409 ACTIVE_PAID_SUBSCRIPTION / SOLE_WORKSPACE_ADMIN)
+ *   - Verify DELETE /api/account removes Firestore docs, decrements tenants/{tenantId}.currentUsers
+ *     atomically (clamped at 0), removes collections/blobs/avatars, revokes tokens, and deletes Auth user
  *   - Verify partial cleanup failure returns 500 without deleting Auth credentials
- *   - Verify retry idempotency (not-found docs and auth/user-not-found succeed)
- *   - Verify server.ts mounts accountLimiter ahead of requireAuth() on both routes
+ *     and retry idempotency does not decrement currentUsers twice
+ *   - Verify server.ts mounts accountLimiter ahead of requireAuth() on all account routes
  *
  * ARCHITECTURE ROLE:
  *   Automated server route regression suite discovered by npm run test:discover.
  *
  * KEY ELEMENTS:
- *   - In-memory Firestore, Azure Blob, Firebase Storage, and Admin Auth fakes
+ *   - In-memory Firestore (with runTransaction), Azure Blob, Firebase Storage, and Admin Auth fakes
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, node:fs, node:path
@@ -31,6 +35,8 @@
  *   Output: HTTP status, headers, JSON bodies, and side-effect assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added deletion pre-flight, HTTP 409 blocker enforcement, and
+ *     transactional tenant currentUsers decrement regression tests.
  *   - 2026-12-30: Created test suite for POPIA export and self-serve account deletion.
  * ============================================================
  */
@@ -42,10 +48,12 @@ import path from 'node:path';
 import type { Request, Response } from 'express';
 import {
   createAccountExportHandler,
+  createAccountDeletionPreflightHandler,
   createAccountDeleteHandler,
   RECENT_AUTH_WINDOW_SECONDS,
   type AccountRoutesDeps,
   type FirestoreDbLike,
+  type FirestoreDocRefLike,
 } from './accountRoutes';
 
 interface MockResponse {
@@ -87,22 +95,30 @@ function createMockRes(): MockResponse {
 function createFakeDb(seed: Record<string, Record<string, Record<string, unknown>>>) {
   const store: Record<string, Map<string, Record<string, unknown>>> = {};
   for (const [col, docs] of Object.entries(seed)) {
-    store[col] = new Map(Object.entries(docs));
+    const map = new Map<string, Record<string, unknown>>();
+    for (const [id, data] of Object.entries(docs)) {
+      map.set(id, { ...data });
+    }
+    store[col] = map;
   }
   const deletedPaths: string[] = [];
+
+  type TaggedDocRef = FirestoreDocRefLike & { _col: string; _id: string };
 
   const db: FirestoreDbLike = {
     collection(name: string) {
       const colMap = store[name] ?? (store[name] = new Map());
       return {
-        doc(id: string) {
+        doc(id: string): TaggedDocRef {
           return {
+            _col: name,
+            _id: id,
             async get() {
               const data = colMap.get(id);
               return {
                 id,
                 exists: data !== undefined,
-                data: () => data,
+                data: () => (data ? { ...data } : undefined),
               };
             },
             async delete() {
@@ -114,6 +130,15 @@ function createFakeDb(seed: Record<string, Record<string, Record<string, unknown
               colMap.delete(id);
               deletedPaths.push(`${name}/${id}`);
             },
+            async update(updates: Record<string, unknown>) {
+              const existing = colMap.get(id);
+              if (!existing) {
+                const err = new Error('NOT_FOUND') as Error & { code?: string };
+                err.code = 'not-found';
+                throw err;
+              }
+              colMap.set(id, { ...existing, ...updates });
+            },
           };
         },
         where(field: string, _op: '==', value: string) {
@@ -123,7 +148,7 @@ function createFakeDb(seed: Record<string, Record<string, Record<string, unknown
                 .filter(([, data]) => data[field] === value)
                 .map(([id, data]) => ({
                   id,
-                  data: () => data,
+                  data: () => ({ ...data }),
                   ref: {
                     async delete() {
                       colMap.delete(id);
@@ -139,6 +164,45 @@ function createFakeDb(seed: Record<string, Record<string, Record<string, unknown
           };
         },
       };
+    },
+    async runTransaction<T>(
+      updateFunction: (tx: {
+        get: (ref: FirestoreDocRefLike) => Promise<{ id: string; exists: boolean; data: () => Record<string, unknown> | undefined }>;
+        delete: (ref: FirestoreDocRefLike) => void;
+        update: (ref: FirestoreDocRefLike, data: Record<string, unknown>) => void;
+      }) => Promise<T>,
+    ): Promise<T> {
+      const pendingOps: Array<() => void> = [];
+      const tx = {
+        async get(ref: FirestoreDocRefLike) {
+          return ref.get();
+        },
+        delete(ref: FirestoreDocRefLike) {
+          const tagged = ref as TaggedDocRef;
+          pendingOps.push(() => {
+            const colMap = store[tagged._col];
+            if (colMap?.has(tagged._id)) {
+              colMap.delete(tagged._id);
+              deletedPaths.push(`${tagged._col}/${tagged._id}`);
+            }
+          });
+        },
+        update(ref: FirestoreDocRefLike, updates: Record<string, unknown>) {
+          const tagged = ref as TaggedDocRef;
+          pendingOps.push(() => {
+            const colMap = store[tagged._col];
+            const existing = colMap?.get(tagged._id);
+            if (colMap && existing) {
+              colMap.set(tagged._id, { ...existing, ...updates });
+            }
+          });
+        },
+      };
+      const result = await updateFunction(tx);
+      for (const op of pendingOps) {
+        op();
+      }
+      return result;
     },
   };
 
@@ -367,7 +431,316 @@ describe('Account POPIA Export & Self-Serve Deletion APIs', () => {
     assert.strictEqual(authDeleted, true);
   });
 
-  it('server.ts mounts accountLimiter ahead of requireAuth() on GET /api/account/export and DELETE /api/account', () => {
+  it('blocks solo user on an active paid plan in preflight and returns 409 ACTIVE_PAID_SUBSCRIPTION on DELETE', async () => {
+    const { db, store, deletedPaths } = createFakeDb({
+      users: {
+        'uid-solo': { email: 'solo@example.com', tenantId: 'tenant-paid', role: 'tenant_admin' },
+      },
+      tenants: {
+        'tenant-paid': { id: 'tenant-paid', currentUsers: 1, maxUsers: 50 },
+      },
+      subscriptions: {
+        'tenant-paid': {
+          tenantId: 'tenant-paid',
+          planId: 'enterprise',
+          status: 'active',
+          billingCycle: 'annual',
+          cancelAtPeriodEnd: false,
+          gatewaySubscriptionToken: 'pf-secret-token-123',
+        },
+      },
+    });
+
+    const logLines: string[] = [];
+    let authDeleted = false;
+    const deps: AccountRoutesDeps = {
+      getDb: () => db,
+      getAdminAuth: () => ({
+        revokeRefreshTokens: async () => {},
+        deleteUser: async () => {
+          authDeleted = true;
+        },
+      }),
+      listUserBlobs: async () => [],
+      purgeUserBlobs: async () => ({ deletedCount: 0, configured: true }),
+      purgeUserAvatars: async () => ({ deletedCount: 0, configured: true }),
+      nowSeconds: () => 2000,
+      logger: {
+        log: (...args: unknown[]) => logLines.push(args.map(String).join(' ')),
+        warn: (...args: unknown[]) => logLines.push(args.map(String).join(' ')),
+        error: (...args: unknown[]) => logLines.push(args.map(String).join(' ')),
+      },
+    };
+
+    const req = {
+      auth: { decodedToken: { uid: 'uid-solo', auth_time: 1990 } },
+    } as unknown as Request;
+
+    const preflightRes = createMockRes();
+    await createAccountDeletionPreflightHandler(deps)(req, preflightRes as unknown as Response);
+    assert.strictEqual(preflightRes.statusCode, 200);
+    assert.strictEqual(preflightRes.headers['cache-control'], 'no-store');
+    const preflightBody = preflightRes.body as {
+      canDelete: boolean;
+      blockers: Array<{ code: string; planId?: string; planName?: string; remediationPath: string }>;
+    };
+    assert.strictEqual(preflightBody.canDelete, false);
+    assert.strictEqual(preflightBody.blockers.length, 1);
+    assert.strictEqual(preflightBody.blockers[0].code, 'ACTIVE_PAID_SUBSCRIPTION');
+    assert.strictEqual(preflightBody.blockers[0].planId, 'enterprise');
+    assert.strictEqual(preflightBody.blockers[0].planName, 'Enterprise');
+    assert.strictEqual(preflightBody.blockers[0].remediationPath, '/app/services/billing');
+
+    const deleteRes = createMockRes();
+    await createAccountDeleteHandler(deps)(req, deleteRes as unknown as Response);
+    assert.strictEqual(deleteRes.statusCode, 409);
+    const deleteBody = deleteRes.body as {
+      code: string;
+      canDelete: boolean;
+      blockers: Array<{ code: string; remediationPath: string }>;
+    };
+    assert.strictEqual(deleteBody.code, 'ACTIVE_PAID_SUBSCRIPTION');
+    assert.strictEqual(deleteBody.canDelete, false);
+    assert.strictEqual(deleteBody.blockers[0].remediationPath, '/app/services/billing');
+
+    // Nothing was deleted or decremented
+    assert.deepStrictEqual(deletedPaths, []);
+    assert.strictEqual(authDeleted, false);
+    assert.ok(store.users.has('uid-solo'));
+    assert.strictEqual(store.tenants.get('tenant-paid')?.currentUsers, 1);
+
+    // PII & token discipline in logs
+    const combinedLogs = logLines.join('\n');
+    assert.ok(!combinedLogs.includes('solo@example.com'));
+    assert.ok(!combinedLogs.includes('pf-secret-token-123'));
+  });
+
+  it('unblocks solo paid user after cancelAtPeriodEnd=true or status=canceled and allows deletion', async () => {
+    for (const subState of [
+      { planId: 'pro', status: 'active', cancelAtPeriodEnd: true },
+      { planId: 'team', status: 'canceled', cancelAtPeriodEnd: false },
+    ]) {
+      const { db, store } = createFakeDb({
+        users: {
+          'uid-solo': { email: 'solo@example.com', tenantId: 'tenant-1', role: 'tenant_admin' },
+        },
+        tenants: {
+          'tenant-1': { id: 'tenant-1', currentUsers: 1, maxUsers: 5 },
+        },
+        subscriptions: {
+          'tenant-1': { tenantId: 'tenant-1', ...subState },
+        },
+      });
+
+      const deps: AccountRoutesDeps = {
+        getDb: () => db,
+        getAdminAuth: () => ({
+          revokeRefreshTokens: async () => {},
+          deleteUser: async () => {},
+        }),
+        listUserBlobs: async () => [],
+        purgeUserBlobs: async () => ({ deletedCount: 0, configured: false }),
+        purgeUserAvatars: async () => ({ deletedCount: 0, configured: false }),
+        nowSeconds: () => 2000,
+      };
+      const req = {
+        auth: { decodedToken: { uid: 'uid-solo', auth_time: 1990 } },
+      } as unknown as Request;
+
+      const preflightRes = createMockRes();
+      await createAccountDeletionPreflightHandler(deps)(req, preflightRes as unknown as Response);
+      assert.strictEqual(preflightRes.statusCode, 200);
+      assert.strictEqual((preflightRes.body as { canDelete: boolean }).canDelete, true);
+      assert.deepStrictEqual((preflightRes.body as { blockers: unknown[] }).blockers, []);
+
+      const deleteRes = createMockRes();
+      await createAccountDeleteHandler(deps)(req, deleteRes as unknown as Response);
+      assert.strictEqual(deleteRes.statusCode, 200);
+      assert.strictEqual((deleteRes.body as { deleted: boolean }).deleted, true);
+      assert.strictEqual(store.tenants.get('tenant-1')?.currentUsers, 0);
+    }
+  });
+
+  it('blocks sole tenant_admin or owner in a multi-member workspace with 409 SOLE_WORKSPACE_ADMIN', async () => {
+    for (const adminRole of ['tenant_admin', 'owner'] as const) {
+      const { db, store, deletedPaths } = createFakeDb({
+        users: {
+          'uid-admin': { email: 'admin@example.com', tenantId: 'tenant-team', role: adminRole },
+          'uid-member': { email: 'member@example.com', tenantId: 'tenant-team', role: 'standard_user' },
+        },
+        tenants: {
+          'tenant-team': { id: 'tenant-team', currentUsers: 2, maxUsers: 15 },
+        },
+        subscriptions: {
+          'tenant-team': { tenantId: 'tenant-team', planId: 'team', status: 'active', cancelAtPeriodEnd: false },
+        },
+      });
+
+      let authDeleted = false;
+      const deps: AccountRoutesDeps = {
+        getDb: () => db,
+        getAdminAuth: () => ({
+          revokeRefreshTokens: async () => {},
+          deleteUser: async () => {
+            authDeleted = true;
+          },
+        }),
+        listUserBlobs: async () => [],
+        purgeUserBlobs: async () => ({ deletedCount: 0, configured: false }),
+        purgeUserAvatars: async () => ({ deletedCount: 0, configured: false }),
+        nowSeconds: () => 2000,
+      };
+      const req = {
+        auth: { decodedToken: { uid: 'uid-admin', auth_time: 1990 } },
+      } as unknown as Request;
+
+      const preflightRes = createMockRes();
+      await createAccountDeletionPreflightHandler(deps)(req, preflightRes as unknown as Response);
+      assert.strictEqual(preflightRes.statusCode, 200);
+      const preflightBody = preflightRes.body as {
+        canDelete: boolean;
+        blockers: Array<{ code: string; remediationPath: string }>;
+      };
+      assert.strictEqual(preflightBody.canDelete, false);
+      assert.strictEqual(preflightBody.blockers.length, 1);
+      assert.strictEqual(preflightBody.blockers[0].code, 'SOLE_WORKSPACE_ADMIN');
+      assert.strictEqual(preflightBody.blockers[0].remediationPath, '/app/team');
+
+      const deleteRes = createMockRes();
+      await createAccountDeleteHandler(deps)(req, deleteRes as unknown as Response);
+      assert.strictEqual(deleteRes.statusCode, 409);
+      assert.strictEqual((deleteRes.body as { code: string }).code, 'SOLE_WORKSPACE_ADMIN');
+      assert.deepStrictEqual(deletedPaths, []);
+      assert.strictEqual(authDeleted, false);
+      assert.strictEqual(store.tenants.get('tenant-team')?.currentUsers, 2);
+    }
+  });
+
+  it('allows admin deletion in multi-admin workspace and decrements currentUsers atomically', async () => {
+    const { db, store } = createFakeDb({
+      users: {
+        'uid-admin-1': { email: 'admin1@example.com', tenantId: 'tenant-team', role: 'tenant_admin' },
+        'uid-admin-2': { email: 'admin2@example.com', tenantId: 'tenant-team', role: 'owner' },
+        'uid-member': { email: 'member@example.com', tenantId: 'tenant-team', role: 'standard_user' },
+      },
+      tenants: {
+        'tenant-team': { id: 'tenant-team', currentUsers: 3, maxUsers: 15 },
+      },
+      subscriptions: {
+        'tenant-team': { tenantId: 'tenant-team', planId: 'team', status: 'active', cancelAtPeriodEnd: false },
+      },
+    });
+
+    const deps: AccountRoutesDeps = {
+      getDb: () => db,
+      getAdminAuth: () => ({
+        revokeRefreshTokens: async () => {},
+        deleteUser: async () => {},
+      }),
+      listUserBlobs: async () => [],
+      purgeUserBlobs: async () => ({ deletedCount: 0, configured: false }),
+      purgeUserAvatars: async () => ({ deletedCount: 0, configured: false }),
+      nowSeconds: () => 2000,
+    };
+    const req = {
+      auth: { decodedToken: { uid: 'uid-admin-1', auth_time: 1990 } },
+    } as unknown as Request;
+
+    const preflightRes = createMockRes();
+    await createAccountDeletionPreflightHandler(deps)(req, preflightRes as unknown as Response);
+    assert.strictEqual(preflightRes.statusCode, 200);
+    assert.strictEqual((preflightRes.body as { canDelete: boolean }).canDelete, true);
+
+    const deleteRes = createMockRes();
+    await createAccountDeleteHandler(deps)(req, deleteRes as unknown as Response);
+    assert.strictEqual(deleteRes.statusCode, 200);
+    assert.strictEqual(store.tenants.get('tenant-team')?.currentUsers, 2);
+    assert.strictEqual(store.users.has('uid-admin-1'), false);
+    assert.strictEqual(store.users.has('uid-admin-2'), true);
+  });
+
+  it('allows free solo user deletion and clamps tenants.currentUsers at 0', async () => {
+    const { db, store } = createFakeDb({
+      users: {
+        'uid-free': { email: 'free@example.com', tenantId: 'tenant-free', role: 'tenant_admin' },
+      },
+      tenants: {
+        'tenant-free': { id: 'tenant-free', currentUsers: 0, maxUsers: 2 },
+      },
+      subscriptions: {
+        'tenant-free': { tenantId: 'tenant-free', planId: 'free', status: 'active' },
+      },
+    });
+
+    const deps: AccountRoutesDeps = {
+      getDb: () => db,
+      getAdminAuth: () => ({
+        revokeRefreshTokens: async () => {},
+        deleteUser: async () => {},
+      }),
+      listUserBlobs: async () => [],
+      purgeUserBlobs: async () => ({ deletedCount: 0, configured: false }),
+      purgeUserAvatars: async () => ({ deletedCount: 0, configured: false }),
+      nowSeconds: () => 2000,
+    };
+    const req = {
+      auth: { decodedToken: { uid: 'uid-free', auth_time: 1990 } },
+    } as unknown as Request;
+
+    const preflightRes = createMockRes();
+    await createAccountDeletionPreflightHandler(deps)(req, preflightRes as unknown as Response);
+    assert.strictEqual(preflightRes.statusCode, 200);
+    assert.strictEqual((preflightRes.body as { canDelete: boolean }).canDelete, true);
+
+    const deleteRes = createMockRes();
+    await createAccountDeleteHandler(deps)(req, deleteRes as unknown as Response);
+    assert.strictEqual(deleteRes.statusCode, 200);
+    assert.strictEqual(store.tenants.get('tenant-free')?.currentUsers, 0);
+  });
+
+  it('does not decrement tenants.currentUsers twice when retrying after partial storage failure', async () => {
+    const { db, store } = createFakeDb({
+      users: {
+        'uid-member': { email: 'member@example.com', tenantId: 'tenant-team', role: 'standard_user' },
+        'uid-admin': { email: 'admin@example.com', tenantId: 'tenant-team', role: 'tenant_admin' },
+      },
+      tenants: {
+        'tenant-team': { id: 'tenant-team', currentUsers: 3, maxUsers: 15 },
+      },
+    });
+
+    let failBlobs = true;
+    const deps: AccountRoutesDeps = {
+      getDb: () => db,
+      getAdminAuth: () => ({
+        revokeRefreshTokens: async () => {},
+        deleteUser: async () => {},
+      }),
+      listUserBlobs: async () => [],
+      purgeUserBlobs: async () => {
+        if (failBlobs) throw new Error('Transient blob error');
+        return { deletedCount: 1, configured: true };
+      },
+      purgeUserAvatars: async () => ({ deletedCount: 0, configured: false }),
+      nowSeconds: () => 2000,
+    };
+    const req = {
+      auth: { decodedToken: { uid: 'uid-member', auth_time: 1990 } },
+    } as unknown as Request;
+
+    const res1 = createMockRes();
+    await createAccountDeleteHandler(deps)(req, res1 as unknown as Response);
+    assert.strictEqual(res1.statusCode, 500);
+    assert.strictEqual(store.tenants.get('tenant-team')?.currentUsers, 2);
+
+    failBlobs = false;
+    const res2 = createMockRes();
+    await createAccountDeleteHandler(deps)(req, res2 as unknown as Response);
+    assert.strictEqual(res2.statusCode, 200);
+    assert.strictEqual(store.tenants.get('tenant-team')?.currentUsers, 2);
+  });
+
+  it('server.ts mounts accountLimiter ahead of requireAuth() on all /api/account routes', () => {
     const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
 
     const exportMatch = /app\.get\(\s*['"]\/api\/account\/export['"]([\s\S]*?)\);/.exec(serverSrc);
@@ -378,6 +751,16 @@ describe('Account POPIA Export & Self-Serve Deletion APIs', () => {
     assert.ok(
       exportChain.indexOf('accountLimiter') < exportChain.indexOf('requireAuth('),
       'accountLimiter must be mounted ahead of requireAuth() on GET /api/account/export',
+    );
+
+    const preflightMatch = /app\.get\(\s*['"]\/api\/account\/deletion-preflight['"]([\s\S]*?)\);/.exec(serverSrc);
+    assert.ok(preflightMatch, 'GET /api/account/deletion-preflight must be registered in server.ts');
+    const preflightChain = preflightMatch[1];
+    assert.ok(preflightChain.includes('accountLimiter'), 'GET /api/account/deletion-preflight must mount accountLimiter');
+    assert.ok(preflightChain.includes('requireAuth('), 'GET /api/account/deletion-preflight must mount requireAuth()');
+    assert.ok(
+      preflightChain.indexOf('accountLimiter') < preflightChain.indexOf('requireAuth('),
+      'accountLimiter must be mounted ahead of requireAuth() on GET /api/account/deletion-preflight',
     );
 
     const deleteMatch = /app\.delete\(\s*['"]\/api\/account['"]([\s\S]*?)\);/.exec(serverSrc);
