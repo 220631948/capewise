@@ -59,6 +59,7 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { cn } from '@/lib/utils';
+import { formatSignedZar, formatZar } from '@/utils/formatters';
 import type { CoctMunicipalRatesPayload } from '@/agent-core/tools/coctMunicipalRates';
 
 export interface MunicipalRatesCardProps {
@@ -66,18 +67,7 @@ export interface MunicipalRatesCardProps {
   className?: string;
 }
 
-function formatZarWhole(amount: number): string {
-  const abs = Math.abs(Math.round(amount)).toLocaleString('en-US');
-  return amount < 0 ? `-R ${abs}` : `R ${abs}`;
-}
-
-function formatSignedZar(delta: number): string {
-  const rounded = Math.round(delta);
-  const abs = Math.abs(rounded).toLocaleString('en-US');
-  if (rounded > 0) return `+R ${abs}`;
-  if (rounded < 0) return `-R ${abs}`;
-  return 'R 0';
-}
+const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 
 function formatCategoryLabel(category: CoctMunicipalRatesPayload['category']): string {
   if (category === 'industrial') return 'Industrial';
@@ -127,7 +117,7 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
             </h3>
             <p className="text-[11px] text-fg-secondary">
               {marketValueZar !== null
-                ? `Market Value: ${formatZarWhole(marketValueZar)}`
+                ? `Market Value: ${formatZar(marketValueZar, WHOLE_ZAR_OPTIONS)}`
                 : 'Market Value Required'}
             </p>
           </div>
@@ -178,7 +168,7 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
         >
           <p className="text-[11px] leading-relaxed">
             {sanityCheck.reason === 'MILLIONS_SHORTHAND' && sanityCheck.suggestedZar !== null
-              ? `The entered valuation (${marketValueZar !== null ? formatZarWhole(marketValueZar) : '—'}) looks like millions shorthand. Did you mean ${formatZarWhole(sanityCheck.suggestedZar)}?`
+              ? `The entered valuation (${marketValueZar !== null ? formatZar(marketValueZar, WHOLE_ZAR_OPTIONS) : '—'}) looks like millions shorthand. Did you mean ${formatZar(sanityCheck.suggestedZar, WHOLE_ZAR_OPTIONS)}?`
               : 'The entered ZAR valuation is unusually low for Cape Town property rates. Please double-check the market value.'}
           </p>
         </InlineAlert>
@@ -197,7 +187,7 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
                 data-testid="fy2026-monthly-rates"
                 className="text-sm font-bold text-fg-primary mt-0.5 font-mono"
               >
-                {formatZarWhole(fy2026PostSapoa.monthlyRatesZar)}
+                {formatZar(fy2026PostSapoa.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}
               </p>
               <p className="text-[11px] text-fg-secondary mt-0.5">
                 Post-SAPOA (0% VAT)
@@ -211,10 +201,10 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
                 data-testid="fy2026-annual-rates"
                 className="text-sm font-bold text-fg-primary mt-0.5 font-mono"
               >
-                {formatZarWhole(fy2026PostSapoa.annualRatesZar)}
+                {formatZar(fy2026PostSapoa.annualRatesZar, WHOLE_ZAR_OPTIONS)}
               </p>
               <p className="text-[11px] text-fg-secondary mt-0.5">
-                Exempt: {formatZarWhole(fy2026PostSapoa.exemptValueZar)}
+                Exempt: {formatZar(fy2026PostSapoa.exemptValueZar, WHOLE_ZAR_OPTIONS)}
               </p>
             </div>
           </div>
@@ -251,13 +241,13 @@ export const MunicipalRatesCard: React.FC<MunicipalRatesCardProps> = ({
                 <div className="rounded bg-canvas px-2 py-1.5 border border-border-default">
                   <dt className="text-fg-secondary">FY2025 Monthly</dt>
                   <dd className="font-mono font-semibold text-fg-primary">
-                    {formatZarWhole(fy2025.monthlyRatesZar)}
+                    {formatZar(fy2025.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}
                   </dd>
                 </div>
                 <div className="rounded bg-canvas px-2 py-1.5 border border-border-default">
                   <dt className="text-fg-secondary">FY2025 Annual</dt>
                   <dd className="font-mono font-semibold text-fg-primary">
-                    {formatZarWhole(fy2025.annualRatesZar)}
+                    {formatZar(fy2025.annualRatesZar, WHOLE_ZAR_OPTIONS)}
                   </dd>
                 </div>
                 <div className="rounded bg-canvas px-2 py-1.5 border border-border-default">
