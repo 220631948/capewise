@@ -93,7 +93,8 @@
  *   - 2026-12-30: Enabled `worker: { format: 'es' }` so module Web Workers
  *     compile as ES modules supporting dynamic `import()` chunk splitting
  *     (e.g., lazy `@turf/buffer`, `@turf/difference`, and `@turf/intersect`
- *     chunks inside `locationQueryWorker.ts`).
+ *     chunks inside `locationQueryWorker.ts`), superseding the shared-`vendor-turf`
+ *     worker plugin so `locationQueryWorker` avoids eagerly loading jsts/polyclip.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
