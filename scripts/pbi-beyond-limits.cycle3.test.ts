@@ -27,6 +27,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -462,6 +463,7 @@ import {
   calibrateReflectance,
   clearSentinelCogCache,
   sampleSentinelCogParcel,
+  searchAndSampleSentinelCog,
   type BandWindowReader,
 } from '@/services/earthObservation/sentinelCogSampler';
 import { validateSpectralSampleQuery } from '@/services/earthObservation/ndviService';
@@ -918,319 +920,593 @@ describe('Beyond Limits Cycle 3 — Review Hardening Regressions', () => {
   });
 });
 
-describe('Beyond Limits Cycle 3 — Degraded Caching, Pagination & Exact-Parcel Merge Regressions', () => {
-  const toolCtx = {
-    userId: 'u1',
-    tenantId: 't1',
-    sessionId: 's1',
-    traceId: 'trace-c3-hardening',
-    budgetRemainingCent: 500,
+describe('Beyond Limits Cycle 3 — Optional Band Isolation, Abort Propagation & Lookback Deduplication', () => {
+  const ALLOWED_BASE = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/34/H/BH/2026/12/S2B_ISO';
+  const BBOX: [number, number, number, number] = [18.4237, -33.9252, 18.4242, -33.9248];
+  const SCENE = {
+    id: 'S2B_34HBH_20261231_ISO_L2A',
+    acquisitionDate: '2026-12-31T08:49:55Z',
+    cloudCoverPercent: 0.05,
+    projEpsg: 32734,
+    processingBaseline: '05.11',
+    assets: {
+      red: `${ALLOWED_BASE}/B04.tif`,
+      nir: `${ALLOWED_BASE}/B08.tif`,
+      green: `${ALLOWED_BASE}/B03.tif`,
+      swir22: `${ALLOWED_BASE}/B12.tif`,
+      scl: `${ALLOWED_BASE}/SCL.tif`,
+    },
+    rasterBands: {
+      red: { scale: 0.0001, offset: -0.1, nodata: 0 },
+      nir: { scale: 0.0001, offset: -0.1, nodata: 0 },
+      green: { scale: 0.0001, offset: -0.1, nodata: 0 },
+      swir22: { scale: 0.0001, offset: -0.1, nodata: 0 },
+      scl: { nodata: 0 },
+    },
   };
 
-  it('bypasses shared TTL cache on single-layer grid capacity outage and downgrades agent confidence', async () => {
-    clearGridCapacityCache();
-    let txHealthy = false;
-    let fetchCalls = 0;
+  const healthyReader: BandWindowReader = async (url) => {
+    if (url.endsWith('B04.tif')) {
+      return { data: new Uint16Array(16).fill(1500), width: 4, height: 4, origin: [261800, 6243260], resolution: [10, -10], epsg: 32734, imageWidth: 10980, imageHeight: 10980 };
+    }
+    if (url.endsWith('B08.tif')) {
+      return { data: new Uint16Array(16).fill(5500), width: 4, height: 4, origin: [261800, 6243260], resolution: [10, -10], epsg: 32734, imageWidth: 10980, imageHeight: 10980 };
+    }
+    if (url.endsWith('B03.tif')) {
+      return { data: new Uint16Array(16).fill(1800), width: 4, height: 4, origin: [261800, 6243260], resolution: [10, -10], epsg: 32734, imageWidth: 10980, imageHeight: 10980 };
+    }
+    if (url.endsWith('B12.tif')) {
+      return { data: new Uint16Array(4).fill(2000), width: 2, height: 2, origin: [261800, 6243260], resolution: [20, -20], epsg: 32734, imageWidth: 5490, imageHeight: 5490 };
+    }
+    return { data: new Uint8Array(4).fill(4), width: 2, height: 2, origin: [261800, 6243260], resolution: [20, -20], epsg: 32734, imageWidth: 5490, imageHeight: 5490 };
+  };
 
-    const mockFetch = (async (input: RequestInfo | URL) => {
-      fetchCalls++;
-      const url = String(input);
-      if (url.includes('FeatureServer/36')) {
-        if (!txHealthy) {
-          return new Response('tx down', { status: 503 });
-        }
-        return new Response(
-          JSON.stringify({
-            features: [
-              {
-                attributes: {
-                  OBJECTID: 1,
-                  Substation: 'Roggebaai',
-                  Status: 'CO',
-                  Voltage_kV: 132,
-                  Instld_MVA: 160,
-                  NumSpreBkr: 2,
-                  Year: 2025,
-                },
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      return new Response(
-        JSON.stringify({
-          features: [
-            {
-              attributes: {
-                OBJECTID: 2,
-                MAINSUBSTATION: 'Roggebaai Main',
-                VOLTAGE: '132/11',
-                Instld_MVA: 80,
-                Firm_MVA: 40,
-                Year: 2025,
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      );
-    }) as unknown as typeof fetch;
+  it('returns measured NDVI and skips caching when optional green (B03) or swir22 (B12) band rejects', async () => {
+    clearSentinelCogCache();
+    const failGreenReader: BandWindowReader = async (url, bbox, opts) => {
+      if (url.endsWith('B03.tif')) throw new Error('S3 503 SlowDown on B03');
+      return healthyReader(url, bbox, opts);
+    };
 
-    const coords: [number, number] = [18.4255, -33.9185];
-    const degraded = await queryGridCapacity({ coordinates: coords }, { fetchImpl: mockFetch });
-    assert.equal(degraded.evidenceTier, 'TIER_1_OFFICIAL_GRID_CAPACITY');
-    assert.equal(degraded.transmissionZones.length, 0);
-    assert.equal(degraded.distributionZones.length, 1);
-    assert.ok(degraded.provenance.partialWarning, 'partialWarning must be set when TX layer fails');
+    const resGreenFail = await sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: failGreenReader },
+    );
+    assert.equal(resGreenFail.status, 'measured');
+    assert.equal(resGreenFail.indexComputed, true);
+    assert.ok(resGreenFail.ndvi !== null && resGreenFail.ndvi.mean > 0.7);
+    assert.equal(resGreenFail.ndwi, null);
+    assert.ok(resGreenFail.nbr !== null);
 
-    // Also verify grid_capacity agent tool emits medium confidence and notes incomplete coverage.
-    const registry = createDefaultRegistry({
-      fetch: mockFetch,
-      now: () => new Date('2026-12-31T08:00:00Z'),
-      newId: () => 'grid-degraded',
-    });
-    const gridTool = registry.find((t) => t.name === 'grid_capacity');
-    assert.ok(gridTool);
-    const toolOut = await gridTool.handler({ center: coords }, toolCtx);
-    assert.equal(toolOut.evidence.length, 1);
-    assert.equal(toolOut.evidence[0].confidence, 'medium');
-    assert.match(toolOut.evidence[0].assertions[0], /Incomplete coverage/i);
+    // Must not have cached the degraded result with ndwi: null.
+    const resRecovered = await sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: healthyReader },
+    );
+    assert.equal(resRecovered.status, 'measured');
+    assert.ok(resRecovered.ndwi !== null, 'subsequent healthy read must not receive cached ndwi: null');
 
-    // Without clearing cache, once TX recovers, the next call must fetch fresh full data immediately.
-    txHealthy = true;
-    const callsBeforeRecovery = fetchCalls;
-    const recovered = await queryGridCapacity({ coordinates: coords }, { fetchImpl: mockFetch });
-    assert.ok(fetchCalls > callsBeforeRecovery, 'partial outage must not be pinned in TTL cache');
-    assert.equal(recovered.provenance.partialWarning, undefined);
-    assert.equal(recovered.transmissionZones.length, 1);
-    assert.equal(recovered.distributionZones.length, 1);
+    clearSentinelCogCache();
+    const failSwirReader: BandWindowReader = async (url, bbox, opts) => {
+      if (url.endsWith('B12.tif')) throw new Error('S3 503 SlowDown on B12');
+      return healthyReader(url, bbox, opts);
+    };
 
-    // Now that both layers succeeded cleanly, subsequent call should hit TTL cache.
-    const callsAfterRecovery = fetchCalls;
-    await queryGridCapacity({ coordinates: coords }, { fetchImpl: mockFetch });
-    assert.equal(fetchCalls, callsAfterRecovery, 'healthy grid response must be cached');
+    const resSwirFail = await sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: failSwirReader },
+    );
+    assert.equal(resSwirFail.status, 'measured');
+    assert.equal(resSwirFail.indexComputed, true);
+    assert.ok(resSwirFail.ndvi !== null && resSwirFail.ndvi.mean > 0.7);
+    assert.ok(resSwirFail.ndwi !== null);
+    assert.equal(resSwirFail.nbr, null);
+
+    const resSwirRecovered = await sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: healthyReader },
+    );
+    assert.ok(resSwirRecovered.nbr !== null, 'subsequent healthy read must not receive cached nbr: null');
   });
 
-  it('bypasses shared TTL cache on single-layer development pipeline outage', async () => {
-    clearDevelopmentPipelineCache();
-    let bdmHealthy = false;
-    let fetchCalls = 0;
-
-    const mockFetch = (async (input: RequestInfo | URL) => {
-      fetchCalls++;
-      const url = String(input);
-      if (url.includes('FeatureServer/1')) {
-        if (!bdmHealthy) {
-          return new Response('bdm down', { status: 503 });
-        }
-        return new Response(
-          JSON.stringify({
-            type: 'FeatureCollection',
-            features: [
-              {
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: [18.426, -33.919] },
-                properties: {
-                  SL_PSRM_CASE_KEY: 901001,
-                  CASE_CAT: 'BDM',
-                  CASE_STS: 'Submitted',
-                  SL_LAND_PRCL_SG_KEY: 4201,
-                },
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      return new Response(
-        JSON.stringify({
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              geometry: { type: 'Point', coordinates: [18.4265, -33.9195] },
-              properties: {
-                SL_PSRM_CASE_KEY: 901002,
-                CASE_CAT: 'LUM',
-                CASE_STS: 'In Circulation',
-                SL_LAND_PRCL_SG_KEY: 4202,
-              },
-            },
-          ],
-        }),
-        { status: 200 },
+  it('still fails closed when required red (B04), nir (B08), or requested scl rejects', async () => {
+    for (const failingSuffix of ['B04.tif', 'B08.tif', 'SCL.tif'] as const) {
+      clearSentinelCogCache();
+      const failRequired: BandWindowReader = async (url, bbox, opts) => {
+        if (url.endsWith(failingSuffix)) throw new Error(`S3 500 on ${failingSuffix}`);
+        return healthyReader(url, bbox, opts);
+      };
+      const res = await sampleSentinelCogParcel(
+        { bbox: BBOX, scene: SCENE },
+        { readBandWindow: failRequired },
       );
-    }) as unknown as typeof fetch;
-
-    const center: [number, number] = [18.426, -33.919];
-    const degraded = await queryDevelopmentPipeline({ center, radiusMeters: 250 }, { fetchImpl: mockFetch });
-    assert.equal(degraded.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
-    assert.ok(degraded.provenance.partialWarning);
-    assert.equal(degraded.summary.parcelBdmCount, 0);
-
-    // Without calling clearDevelopmentPipelineCache(), recovery must return full BDM + LUM data.
-    bdmHealthy = true;
-    const callsBeforeRecovery = fetchCalls;
-    const recovered = await queryDevelopmentPipeline({ center, radiusMeters: 250 }, { fetchImpl: mockFetch });
-    assert.ok(fetchCalls > callsBeforeRecovery, 'partial pipeline outage must not poison TTL cache');
-    assert.equal(recovered.provenance.partialWarning, undefined);
-    assert.equal(recovered.summary.parcelBdmCount, 1);
-    assert.equal(recovered.summary.nearbyLumCount, 1);
-  });
-
-  it('paginates exceededTransferLimit (root and GeoJSON properties) with resultOffset, deduplicates, and sorts by distance', async () => {
-    clearDevelopmentPipelineCache();
-    const seenUrls: string[] = [];
-
-    const mockFetch = (async (input: RequestInfo | URL) => {
-      const url = String(input);
-      seenUrls.push(url);
-      const parsed = new URL(url);
-      const offset = Number(parsed.searchParams.get('resultOffset') ?? '0');
-
-      if (url.includes('FeatureServer/1')) {
-        if (offset === 0) {
-          return new Response(
-            JSON.stringify({
-              type: 'FeatureCollection',
-              exceededTransferLimit: true,
-              features: [
-                {
-                  type: 'Feature',
-                  geometry: { type: 'Point', coordinates: [18.4315, -33.9225] }, // further
-                  properties: {
-                    SL_PSRM_CASE_KEY: 'BDM-FAR',
-                    CASE_CAT: 'BDM',
-                    CASE_STS: 'Submitted',
-                    SL_LAND_PRCL_SG_KEY: 8001,
-                  },
-                },
-                {
-                  type: 'Feature',
-                  geometry: { type: 'Point', coordinates: [18.4308, -33.922] }, // duplicate across pages
-                  properties: {
-                    SL_PSRM_CASE_KEY: 'BDM-DUP',
-                    CASE_CAT: 'BDM',
-                    CASE_STS: 'Submitted',
-                    SL_LAND_PRCL_SG_KEY: 8002,
-                  },
-                },
-              ],
-            }),
-            { status: 200 },
-          );
-        }
-        return new Response(
-          JSON.stringify({
-            type: 'FeatureCollection',
-            exceededTransferLimit: false,
-            features: [
-              {
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: [18.4308, -33.922] },
-                properties: {
-                  SL_PSRM_CASE_KEY: 'BDM-DUP',
-                  CASE_CAT: 'BDM',
-                  CASE_STS: 'Submitted',
-                  SL_LAND_PRCL_SG_KEY: 8002,
-                },
-              },
-              {
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: [18.4302, -33.922] }, // closer than BDM-FAR
-                properties: {
-                  SL_PSRM_CASE_KEY: 'BDM-NEAR',
-                  CASE_CAT: 'BDM',
-                  CASE_STS: 'In Circulation',
-                  SL_LAND_PRCL_SG_KEY: 8003,
-                },
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-
-      // Layer 2 (LUM) reports exceededTransferLimit inside GeoJSON properties object.
-      if (offset === 0) {
-        return new Response(
-          JSON.stringify({
-            type: 'FeatureCollection',
-            properties: { exceededTransferLimit: true },
-            features: [
-              {
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: [18.431, -33.922] },
-                properties: {
-                  SL_PSRM_CASE_KEY: 'LUM-P1',
-                  CASE_CAT: 'LUM',
-                  CASE_STS: 'Assess Application',
-                  SL_LAND_PRCL_SG_KEY: 8004,
-                },
-              },
-            ],
-          }),
-          { status: 200 },
-        );
-      }
-      return new Response(
-        JSON.stringify({
-          type: 'FeatureCollection',
-          properties: { exceededTransferLimit: false },
-          features: [
-            {
-              type: 'Feature',
-              geometry: { type: 'Point', coordinates: [18.4303, -33.922] },
-              properties: {
-                SL_PSRM_CASE_KEY: 'LUM-P2',
-                CASE_CAT: 'LUM',
-                CASE_STS: 'Submitted',
-                SL_LAND_PRCL_SG_KEY: 8005,
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      );
-    }) as unknown as typeof fetch;
-
-    const result = await queryDevelopmentPipeline(
-      { center: [18.430, -33.922], radiusMeters: 300 },
-      { fetchImpl: mockFetch },
-    );
-
-    assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
-    assert.equal(result.provenance.truncated, undefined);
-    assert.equal(result.provenance.partialWarning, undefined);
-    assert.ok(
-      seenUrls.some((u) => u.includes('FeatureServer/1') && u.includes('resultOffset=2')),
-      'BDM must issue follow-up request with resultOffset',
-    );
-    assert.ok(
-      seenUrls.some((u) => u.includes('FeatureServer/2') && u.includes('resultOffset=1')),
-      'LUM must paginate when GeoJSON properties.exceededTransferLimit is true',
-    );
-
-    const caseKeys = result.nearbyCases.map((c) => c.caseKey);
-    assert.equal(caseKeys.length, 5, 'deduplicated merged cases across both layers and pages');
-    assert.equal(caseKeys[0], 'BDM-NEAR', 'closest page-2 case must sort first');
-    for (let i = 1; i < result.nearbyCases.length; i++) {
-      assert.ok(
-        (result.nearbyCases[i - 1].distanceMeters ?? 0) <= (result.nearbyCases[i].distanceMeters ?? 0),
-        'merged nearbyCases must remain sorted by distance',
-      );
+      assert.equal(res.status, 'upstream_unavailable', `${failingSuffix} rejection must fail closed`);
+      assert.equal(res.indexComputed, false);
+      assert.equal(res.ndvi, null);
     }
   });
 
-  it('discloses truncation at the page cap, skips caching, and downgrades development_pipeline tool confidence', async () => {
-    clearDevelopmentPipelineCache();
-    let bdmPages = 0;
+  it('aborts pre-aborted and mid-flight COG reads and stops searchAndSampleSentinelCog scene iteration', async () => {
+    clearSentinelCogCache();
+    const preAborted = new AbortController();
+    preAborted.abort();
+    let readerCalls = 0;
+    await assert.rejects(
+      () =>
+        sampleSentinelCogParcel(
+          { bbox: BBOX, scene: SCENE },
+          {
+            signal: preAborted.signal,
+            readBandWindow: async (...args) => {
+              readerCalls++;
+              return healthyReader(...args);
+            },
+          },
+        ),
+      (err: unknown) => err instanceof Error && err.name === 'AbortError',
+    );
+    assert.equal(readerCalls, 0, 'pre-aborted signal must not start COG band reads');
 
-    const mockFetch = (async (input: RequestInfo | URL) => {
+    // Mid-flight abort inside searchAndSampleSentinelCog with 3 candidate scenes.
+    clearSentinelCogCache();
+    const midFlight = new AbortController();
+    const scenesAttempted: string[] = [];
+    let observedInternalSignalAborted = false;
+
+    const makeFeature = (id: string) => ({
+      id,
+      properties: {
+        datetime: '2026-12-30T08:49:55Z',
+        'eo:cloud_cover': 1.0,
+        'proj:epsg': 32734,
+        's2:processing_baseline': '05.11',
+      },
+      assets: {
+        red: { href: `${ALLOWED_BASE}/${id}_B04.tif` },
+        nir: { href: `${ALLOWED_BASE}/${id}_B08.tif` },
+        scl: { href: `${ALLOWED_BASE}/${id}_SCL.tif` },
+      },
+    });
+
+    const mockStacFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          features: [makeFeature('SCENE_1'), makeFeature('SCENE_2'), makeFeature('SCENE_3')],
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+
+    const abortAwareReader: BandWindowReader = async (url, _bbox, opts) => {
+      const match = url.match(/(SCENE_\d)/);
+      if (match && !scenesAttempted.includes(match[1])) {
+        scenesAttempted.push(match[1]);
+      }
+      return await new Promise((_resolve, reject) => {
+        const onAbort = () => {
+          observedInternalSignalAborted = opts.signal?.aborted === true;
+          const abortErr = new Error('aborted');
+          abortErr.name = 'AbortError';
+          reject(abortErr);
+        };
+        if (opts.signal?.aborted) {
+          onAbort();
+          return;
+        }
+        opts.signal?.addEventListener('abort', onAbort, { once: true });
+        if (url.endsWith('SCENE_1_B04.tif')) {
+          queueMicrotask(() => midFlight.abort());
+        }
+      });
+    };
+
+    await assert.rejects(
+      () =>
+        searchAndSampleSentinelCog(
+          { bbox: BBOX, maxCloudCover: 25, daysLookback: 60 },
+          { fetchImpl: mockStacFetch, readBandWindow: abortAwareReader, signal: midFlight.signal },
+        ),
+      (err: unknown) => err instanceof Error && err.name === 'AbortError',
+    );
+    assert.equal(observedInternalSignalAborted, true, 'internal COG reader AbortSignal must be aborted');
+    assert.deepEqual(scenesAttempted, ['SCENE_1'], 'must stop iterating remaining scenes after abort');
+  });
+
+  it('does not cancel an unrelated concurrent caller when a signal-bearing caller aborts', async () => {
+    clearSentinelCogCache();
+    let releaseShared!: () => void;
+    const sharedGate = new Promise<void>((resolve) => {
+      releaseShared = resolve;
+    });
+
+    const gatedReader: BandWindowReader = async (url, bbox, opts) => {
+      await new Promise<void>((resolve, reject) => {
+        if (opts.signal?.aborted) {
+          const err = new Error('aborted');
+          err.name = 'AbortError';
+          reject(err);
+          return;
+        }
+        const onAbort = () => {
+          const err = new Error('aborted');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        opts.signal?.addEventListener('abort', onAbort, { once: true });
+        void sharedGate.then(() => {
+          opts.signal?.removeEventListener('abort', onAbort);
+          resolve();
+        });
+      });
+      return healthyReader(url, bbox, opts);
+    };
+
+    const unrelatedPromise = sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: gatedReader },
+    );
+
+    const callerAbort = new AbortController();
+    const cancellablePromise = sampleSentinelCogParcel(
+      { bbox: BBOX, scene: SCENE },
+      { readBandWindow: gatedReader, signal: callerAbort.signal },
+    );
+
+    callerAbort.abort();
+    await assert.rejects(
+      () => cancellablePromise,
+      (err: unknown) => err instanceof Error && err.name === 'AbortError',
+    );
+
+    releaseShared();
+    const unrelatedResult = await unrelatedPromise;
+    assert.equal(unrelatedResult.status, 'measured');
+    assert.equal(unrelatedResult.indexComputed, true);
+  });
+
+  it('wires request-scoped AbortSignal in createSpectralSampleHandler and aborts on premature req close', async () => {
+    const reqEmitter = new EventEmitter();
+    const req = Object.assign(reqEmitter, {
+      query: { lng: '18.4241', lat: '-33.9249' },
+    }) as unknown as Request;
+
+    const mockResState = makeMockRes();
+    const res = Object.assign(mockResState.res, { writableEnded: false });
+
+    let receivedSignal: AbortSignal | undefined;
+    const handler = createSpectralSampleHandler(async (_query, deps) => {
+      receivedSignal = deps?.signal;
+      return await new Promise((_resolve, reject) => {
+        deps?.signal?.addEventListener(
+          'abort',
+          () => {
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            reject(err);
+          },
+          { once: true },
+        );
+        queueMicrotask(() => reqEmitter.emit('close'));
+      });
+    });
+
+    await handler(req, res as unknown as ExpressResponse);
+    assert.ok(receivedSignal, 'sampleSpectra must receive a request-scoped AbortSignal');
+    assert.equal(receivedSignal.aborted, true, 'AbortSignal must be aborted on premature req close');
+    assert.equal(mockResState.out.statusCode, 0, 'must skip writing 502 error response after request closed');
+    assert.equal(reqEmitter.listenerCount('close'), 0, 'close listener must be removed in finally');
+  });
+
+  it('reports real daysLookback on singleWindowOnly empty results and deduplicates >= 120d STAC searches', async () => {
+    clearSentinelCogCache();
+    let stacCalls = 0;
+    const emptyStacFetch = (async () => {
+      stacCalls++;
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const singleWindow = await searchAndSampleSentinelCog(
+      { bbox: BBOX, maxCloudCover: 25, daysLookback: 45 },
+      { fetchImpl: emptyStacFetch, singleWindowOnly: true },
+    );
+    assert.equal(stacCalls, 1);
+    assert.equal(singleWindow.status, 'no_clear_scene');
+    assert.ok(
+      singleWindow.indexUnavailableReason?.includes('within 45 days.'),
+      `unexpected reason: ${singleWindow.indexUnavailableReason}`,
+    );
+    assert.ok(!singleWindow.indexUnavailableReason?.includes('undefined'));
+
+    stacCalls = 0;
+    const lookback120 = await searchAndSampleSentinelCog(
+      { bbox: BBOX, maxCloudCover: 25, daysLookback: 120 },
+      { fetchImpl: emptyStacFetch },
+    );
+    assert.equal(stacCalls, 1, 'daysLookback: 120 must issue exactly one STAC search');
+    assert.ok(lookback120.indexUnavailableReason?.includes('within 120 days.'));
+
+    stacCalls = 0;
+    const lookback180 = await searchAndSampleSentinelCog(
+      { bbox: BBOX, maxCloudCover: 25, daysLookback: 180 },
+      { fetchImpl: emptyStacFetch },
+    );
+    assert.equal(stacCalls, 1, 'daysLookback: 180 must issue exactly one STAC search');
+    assert.ok(lookback180.indexUnavailableReason?.includes('within 180 days.'));
+
+    stacCalls = 0;
+    const lookback60 = await searchAndSampleSentinelCog(
+      { bbox: BBOX, maxCloudCover: 25, daysLookback: 60 },
+      { fetchImpl: emptyStacFetch },
+    );
+    assert.equal(stacCalls, 2, 'daysLookback: 60 must still fall back to 120d window');
+    assert.ok(lookback60.indexUnavailableReason?.includes('within 120 days.'));
+  });
+});
+
+// ============================================================
+// Shared ArcGIS ODP Client — Degraded TTL, Circuit Breaker,
+// Pagination, Exact-Parcel Preservation & Confidence Downgrades
+// ============================================================
+
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  COCT_AGSEXT_FAILOVER_BASE,
+  COCT_AGSEXT_THEME_BASE,
+  COCT_ODP_SPLIT_SERVERS,
+  fetchWithCoctFailover,
+  getActiveCoctThemeBase,
+  isCoctHostCircuitOpen,
+  resetCoctFailoverState,
+} from '@/registry/gisEndpoints';
+import { DEGRADED_CACHE_TTL_MS } from '@/services/coctOdpQueryClient';
+import { DevelopmentPipelineCard } from '@/components/planning/DevelopmentPipelineCard';
+
+describe('Shared CoCT ODP ArcGIS Client — Degraded TTL, Circuit Breaker & Pagination', () => {
+  it('registers ODP_SPLIT_11 in COCT_ODP_SPLIT_SERVERS and trips circuit breaker on HTTP-200 Esri errors', async () => {
+    resetCoctFailoverState();
+    assert.equal(
+      COCT_ODP_SPLIT_SERVERS.split11,
+      `${COCT_AGSEXT_THEME_BASE}/ODP_SPLIT_11/FeatureServer`,
+    );
+
+    const t0 = 1_760_000_000_000;
+    const seenUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
       const url = String(input);
-      if (url.includes('FeatureServer/1')) {
-        bdmPages++;
+      seenUrls.push(url);
+      if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+        return new Response(
+          JSON.stringify({ error: { code: 500, message: 'ArcGIS busy' } }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ features: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const first = await fetchWithCoctFailover(
+      `${COCT_AGSEXT_THEME_BASE}/ODP_SPLIT_11/FeatureServer/1/query?f=json`,
+      undefined,
+      mockFetch,
+      t0,
+    );
+    assert.equal(first.status, 200);
+    assert.equal(seenUrls.length, 2);
+    assert.ok(seenUrls[0].startsWith(COCT_AGSEXT_THEME_BASE));
+    assert.ok(seenUrls[1].startsWith(COCT_AGSEXT_FAILOVER_BASE));
+    assert.equal(getActiveCoctThemeBase(t0 + 60_000), COCT_AGSEXT_FAILOVER_BASE);
+
+    // Subsequent call within 5-min cooldown skips esapqa completely.
+    seenUrls.length = 0;
+    const second = await fetchWithCoctFailover(
+      `${COCT_AGSEXT_THEME_BASE}/ODP_SPLIT_11/FeatureServer/1/query?f=json`,
+      undefined,
+      mockFetch,
+      t0 + 60_000,
+    );
+    assert.equal(second.status, 200);
+    assert.equal(seenUrls.length, 1);
+    assert.ok(seenUrls[0].startsWith(COCT_AGSEXT_FAILOVER_BASE));
+
+    resetCoctFailoverState();
+  });
+
+  it('routes gridCapacity and developmentPipeline through shared circuit breaker on HTTP-200 Esri errors', async () => {
+    resetCoctFailoverState();
+    clearDevelopmentPipelineCache();
+    clearGridCapacityCache();
+
+    let nowMs = 1_760_001_000_000;
+    const hostsHit: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      hostsHit.push(new URL(url).hostname);
+      if (url.includes('citymaps.capetown.gov.za')) {
+        return new Response(
+          JSON.stringify({ error: { code: 503, message: 'citymaps overloaded' } }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+      });
+    };
+
+    const first = await queryDevelopmentPipeline(
+      { center: [18.421, -33.921] },
+      { fetchImpl: mockFetch, now: () => new Date(nowMs) },
+    );
+    assert.equal(first.evidenceTier, 'NO_ACTIVE_CASES_RECORDED');
+    assert.ok(hostsHit.includes('citymaps.capetown.gov.za'));
+    assert.ok(hostsHit.includes('esapqa.capetown.gov.za'));
+    assert.equal(isCoctHostCircuitOpen(COCT_AGSEXT_FAILOVER_BASE, nowMs + 10_000), true);
+
+    // Next request on gridCapacityService (shared circuit breaker) skips citymaps completely.
+    hostsHit.length = 0;
+    nowMs += 10_000;
+    const grid = await queryGridCapacity(
+      { coordinates: [18.422, -33.922] },
+      { fetchImpl: mockFetch, now: () => new Date(nowMs) },
+    );
+    assert.equal(grid.evidenceTier, 'NO_MAPPED_CAPACITY_ZONE');
+    assert.ok(hostsHit.length > 0);
+    assert.ok(
+      hostsHit.every((h) => h === 'esapqa.capetown.gov.za'),
+      `expected shared circuit breaker to skip citymaps, saw: ${hostsHit.join(', ')}`,
+    );
+
+    // After 5-minute cooldown expires, citymaps is probed again.
+    hostsHit.length = 0;
+    nowMs += 6 * 60 * 1000;
+    await queryGridCapacity(
+      { coordinates: [18.423, -33.923] },
+      { fetchImpl: mockFetch, now: () => new Date(nowMs) },
+    );
+    assert.ok(hostsHit.includes('citymaps.capetown.gov.za'));
+
+    resetCoctFailoverState();
+  });
+
+  it('expires partial-outage responses after 30s degraded TTL while keeping healthy hits cached', async () => {
+    resetCoctFailoverState();
+    clearDevelopmentPipelineCache();
+    clearGridCapacityCache();
+
+    let nowMs = 1_760_002_000_000;
+    let bdmOutage = true;
+    let pipelineFetches = 0;
+    const pipelineFetch: typeof fetch = async (input) => {
+      pipelineFetches++;
+      const url = String(input);
+      if (url.includes('FeatureServer/1') && bdmOutage) {
+        return new Response('down', { status: 503 });
+      }
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.431, -33.931] },
+              properties: {
+                SL_PSRM_CASE_KEY: url.includes('FeatureServer/1') ? 8001 : 8002,
+                CASE_CAT: url.includes('FeatureServer/1') ? 'BDM' : 'LUM',
+                CASE_STS: 'Submitted',
+                SL_LAND_PRCL_SG_KEY: 12345,
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
+
+    const degraded = await queryDevelopmentPipeline(
+      { center: [18.431, -33.931] },
+      { fetchImpl: pipelineFetch, now: () => new Date(nowMs) },
+    );
+    assert.ok(degraded.provenance.partialWarning);
+    assert.deepEqual(degraded.provenance.failedSources, ['ODP_SPLIT_11/FeatureServer/1:spatial']);
+
+    // Within 30s degraded TTL: served from cache without refetching.
+    const fetchesAfterDegraded = pipelineFetches;
+    nowMs += DEGRADED_CACHE_TTL_MS - 5_000;
+    const stillCached = await queryDevelopmentPipeline(
+      { center: [18.431, -33.931] },
+      { fetchImpl: pipelineFetch, now: () => new Date(nowMs) },
+    );
+    assert.equal(pipelineFetches, fetchesAfterDegraded);
+    assert.ok(stillCached.provenance.partialWarning);
+
+    // After 30s degraded TTL: automatically refreshes and recovers.
+    bdmOutage = false;
+    nowMs += 6_000;
+    const recovered = await queryDevelopmentPipeline(
+      { center: [18.431, -33.931] },
+      { fetchImpl: pipelineFetch, now: () => new Date(nowMs) },
+    );
+    assert.ok(pipelineFetches > fetchesAfterDegraded, 'degraded entry must expire after 30s');
+    assert.equal(recovered.provenance.partialWarning, undefined);
+    assert.equal(recovered.provenance.failedSources, undefined);
+    assert.equal(recovered.parcelCases.length, 2);
+
+    // Healthy entry stays cached well beyond 30s (e.g. +5 minutes).
+    const fetchesAfterHealthy = pipelineFetches;
+    nowMs += 5 * 60 * 1000;
+    await queryDevelopmentPipeline(
+      { center: [18.431, -33.931] },
+      { fetchImpl: pipelineFetch, now: () => new Date(nowMs) },
+    );
+    assert.equal(pipelineFetches, fetchesAfterHealthy, 'healthy entry must stay cached for full TTL');
+
+    // Verify same 30s degraded TTL behavior on gridCapacityService.
+    let txOutage = true;
+    let gridFetches = 0;
+    const gridFetch: typeof fetch = async (input) => {
+      gridFetches++;
+      const url = String(input);
+      if (url.includes('FeatureServer/36') && txOutage) {
+        return new Response('down', { status: 503 });
+      }
+      if (url.includes('FeatureServer/36')) {
+        return new Response(
+          JSON.stringify({
+            features: [{ attributes: { OBJECTID: 1, Substation: 'Athlone', Voltage_kV: 132 } }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          features: [{ attributes: { OBJECTID: 2, MAINSUBSTATION: 'Athlone Main', VOLTAGE: '132/11' } }],
+        }),
+        { status: 200 },
+      );
+    };
+
+    const gridDegraded = await queryGridCapacity(
+      { coordinates: [18.491, -33.951] },
+      { fetchImpl: gridFetch, now: () => new Date(nowMs) },
+    );
+    assert.ok(gridDegraded.provenance.partialWarning);
+    assert.deepEqual(gridDegraded.provenance.failedSources, ['ODP_SPLIT_12/FeatureServer/36']);
+
+    const gridFetchesAfterDegraded = gridFetches;
+    nowMs += DEGRADED_CACHE_TTL_MS - 5_000;
+    await queryGridCapacity(
+      { coordinates: [18.491, -33.951] },
+      { fetchImpl: gridFetch, now: () => new Date(nowMs) },
+    );
+    assert.equal(gridFetches, gridFetchesAfterDegraded);
+
+    txOutage = false;
+    nowMs += 6_000;
+    const gridRecovered = await queryGridCapacity(
+      { coordinates: [18.491, -33.951] },
+      { fetchImpl: gridFetch, now: () => new Date(nowMs) },
+    );
+    assert.ok(gridFetches > gridFetchesAfterDegraded);
+    assert.equal(gridRecovered.provenance.partialWarning, undefined);
+    assert.equal(gridRecovered.transmissionZones.length, 1);
+
+    resetCoctFailoverState();
+  });
+
+  it('paginates on exceededTransferLimit (root and GeoJSON properties), deduplicates, sorts by distance, and marks truncation at maxPages cap', async () => {
+    resetCoctFailoverState();
+    clearDevelopmentPipelineCache();
+
+    const offsetsSeen: string[] = [];
+    const paginatedFetch: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.includes('FeatureServer/2')) {
+        return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+      }
+      const offset = Number(url.searchParams.get('resultOffset') ?? '0');
+      offsetsSeen.push(String(offset));
+      if (offset === 0) {
         return new Response(
           JSON.stringify({
             type: 'FeatureCollection',
@@ -1238,65 +1514,109 @@ describe('Beyond Limits Cycle 3 — Degraded Caching, Pagination & Exact-Parcel 
             features: [
               {
                 type: 'Feature',
-                geometry: { type: 'Point', coordinates: [18.435 + bdmPages * 0.0001, -33.925] },
-                properties: {
-                  SL_PSRM_CASE_KEY: `BDM-CAP-${bdmPages}`,
-                  CASE_CAT: 'BDM',
-                  CASE_STS: 'Submitted',
-                  SL_LAND_PRCL_SG_KEY: 9100 + bdmPages,
-                },
+                geometry: { type: 'Point', coordinates: [18.4415, -33.9415] },
+                properties: { SL_PSRM_CASE_KEY: 9001, CASE_CAT: 'BDM', CASE_STS: 'Submitted' },
+              },
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.4414, -33.9414] },
+                properties: { SL_PSRM_CASE_KEY: 9002, CASE_CAT: 'BDM', CASE_STS: 'Submitted' },
               },
             ],
           }),
           { status: 200 },
         );
       }
-      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
-    }) as unknown as typeof fetch;
+      if (offset === 2) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            properties: { exceededTransferLimit: true },
+            features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.4414, -33.9414] },
+                properties: { SL_PSRM_CASE_KEY: 9002, CASE_CAT: 'BDM', CASE_STS: 'Submitted' },
+              },
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [18.4413, -33.9413] },
+                properties: { SL_PSRM_CASE_KEY: 9003, CASE_CAT: 'BDM', CASE_STS: 'In Circulation' },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          exceededTransferLimit: false,
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4412, -33.9412] },
+              properties: { SL_PSRM_CASE_KEY: 9004, CASE_CAT: 'BDM', CASE_STS: 'Submitted' },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
 
-    const center: [number, number] = [18.435, -33.925];
-    const result = await queryDevelopmentPipeline({ center, radiusMeters: 250 }, { fetchImpl: mockFetch });
-    assert.equal(bdmPages, 3, 'spatial queries must cap at 3 pages');
-    assert.equal(result.provenance.truncated, true);
-    assert.match(result.provenance.partialWarning ?? '', /truncated/i);
+    const complete = await queryDevelopmentPipeline(
+      { center: [18.441, -33.941], radiusMeters: 500 },
+      { fetchImpl: paginatedFetch, maxPages: 4 },
+    );
+    assert.deepEqual(offsetsSeen, ['0', '2', '4']);
+    assert.equal(complete.provenance.truncated, undefined);
+    assert.equal(complete.provenance.partialWarning, undefined);
+    assert.equal(complete.parcelCases.length + complete.nearbyCases.length, 4);
+    assert.equal(complete.nearbyCases[0].caseKey, '9004', 'closest later-page case must sort first');
+    for (let i = 1; i < complete.nearbyCases.length; i++) {
+      assert.ok(
+        (complete.nearbyCases[i - 1].distanceMeters ?? 0) <= (complete.nearbyCases[i].distanceMeters ?? 0),
+        'merged nearbyCases must remain sorted by distance',
+      );
+    }
 
-    // Truncated results must not be cached; agent tool call should re-query and emit medium confidence.
-    const pagesBeforeTool = bdmPages;
-    const registry = createDefaultRegistry({
-      fetch: mockFetch,
-      now: () => new Date('2026-12-31T08:00:00Z'),
-      newId: () => 'pipe-trunc',
-    });
-    const devTool = registry.find((t) => t.name === 'development_pipeline');
-    assert.ok(devTool);
-    const toolOut = await devTool.handler({ center, radiusMeters: 250 }, toolCtx);
-    assert.ok(bdmPages > pagesBeforeTool, 'truncated pipeline results must bypass TTL cache');
-    assert.equal(toolOut.evidence.length, 1);
-    assert.equal(toolOut.evidence[0].confidence, 'medium');
-    assert.match(toolOut.evidence[0].assertions[0], /Incomplete coverage/i);
+    // Exhausting maxPages sets truncated = true and partialWarning.
+    clearDevelopmentPipelineCache();
+    const truncated = await queryDevelopmentPipeline(
+      { center: [18.441, -33.941], radiusMeters: 500 },
+      { fetchImpl: paginatedFetch, maxPages: 2 },
+    );
+    assert.equal(truncated.provenance.truncated, true);
+    assert.ok(truncated.provenance.partialWarning, 'truncated response must include partialWarning');
+    assert.equal(truncated.parcelCases.length + truncated.nearbyCases.length, 3);
+
+    resetCoctFailoverState();
   });
 
-  it('preserves exact SL_LAND_PRCL_SG_KEY parcel cases when both spatial envelope queries fail', async () => {
+  it('preserves exact SL_LAND_PRCL_SG_KEY parcel hits when both spatial envelope queries fail', async () => {
+    resetCoctFailoverState();
     clearDevelopmentPipelineCache();
-    const mockFetch = (async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('esriGeometryEnvelope')) {
+
+    const spatialFailExactOk: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      const where = url.searchParams.get('where') ?? '';
+      if (where === '1=1') {
         return new Response('spatial timeout', { status: 503 });
       }
-      if (url.includes('FeatureServer/1') && url.includes('SL_LAND_PRCL_SG_KEY%3D7777')) {
+      if (url.pathname.includes('FeatureServer/1')) {
         return new Response(
           JSON.stringify({
             type: 'FeatureCollection',
             features: [
               {
                 type: 'Feature',
-                geometry: { type: 'Point', coordinates: [18.44, -33.93] },
+                geometry: { type: 'Point', coordinates: [18.451, -33.951] },
                 properties: {
-                  SL_PSRM_CASE_KEY: 'EXACT-BDM-7777',
+                  SL_PSRM_CASE_KEY: 70777777,
                   CASE_CAT: 'BDM',
-                  CASE_TYPE: 'Additions',
+                  CASE_TYPE: 'Additions & Alterations',
                   CASE_STS: 'In Circulation',
-                  SL_LAND_PRCL_SG_KEY: 7777,
+                  SL_LAND_PRCL_SG_KEY: 424242,
                 },
               },
             ],
@@ -1305,58 +1625,130 @@ describe('Beyond Limits Cycle 3 — Degraded Caching, Pagination & Exact-Parcel 
         );
       }
       return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
-    }) as unknown as typeof fetch;
+    };
 
     const result = await queryDevelopmentPipeline(
-      { center: [18.44, -33.93], parcelKey: 7777, radiusMeters: 250 },
-      { fetchImpl: mockFetch },
+      { center: [18.451, -33.951], parcelKey: 424242, radiusMeters: 250 },
+      { fetchImpl: spatialFailExactOk },
     );
-
     assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_REGISTER');
     assert.equal(result.parcelCases.length, 1);
-    assert.equal(result.parcelCases[0].caseKey, 'EXACT-BDM-7777');
+    assert.equal(result.parcelCases[0].caseKey, '70777777');
     assert.equal(result.parcelCases[0].matchScope, 'PARCEL_EXACT');
-    assert.equal(result.nearbyCases.length, 0);
-    assert.match(result.provenance.partialWarning ?? '', /spatial/i);
+    assert.ok(result.provenance.partialWarning);
+    assert.deepEqual(result.provenance.failedSources, [
+      'ODP_SPLIT_11/FeatureServer/1:spatial',
+      'ODP_SPLIT_11/FeatureServer/2:spatial',
+    ]);
+
+    resetCoctFailoverState();
   });
 
-  it('propagates exact-parcel lookup failures when spatial queries return zero features and prevents high confidence', async () => {
+  it('records failed exact lookups, downgrades agent confidence to medium, and warns in DevelopmentPipelineCard', async () => {
+    resetCoctFailoverState();
     clearDevelopmentPipelineCache();
-    let fetchCalls = 0;
+    clearGridCapacityCache();
 
-    const mockFetch = (async (input: RequestInfo | URL) => {
-      fetchCalls++;
-      const url = String(input);
-      if (url.includes('where=SL_LAND_PRCL_SG_KEY%3D8888')) {
+    const exactFailFetch: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      const where = url.searchParams.get('where') ?? '';
+      if (where.includes('SL_LAND_PRCL_SG_KEY=')) {
         return new Response('exact lookup down', { status: 503 });
       }
       return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
-    }) as unknown as typeof fetch;
+    };
 
-    const center: [number, number] = [18.445, -33.935];
-    const result = await queryDevelopmentPipeline(
-      { center, parcelKey: 8888, radiusMeters: 250 },
-      { fetchImpl: mockFetch },
-    );
-
-    assert.equal(result.evidenceTier, 'NO_ACTIVE_CASES_RECORDED');
-    assert.ok(result.provenance.partialWarning, 'exact lookup failure must attach partialWarning');
-    assert.match(result.provenance.partialWarning ?? '', /Exact parcel lookup failed/i);
-
-    // Must not cache degraded result, and agent tool must not emit high confidence.
-    const callsBeforeTool = fetchCalls;
+    const toolCtx = {
+      userId: 'u1',
+      tenantId: 't1',
+      sessionId: 's1',
+      traceId: 'trace-exact-fail',
+      budgetRemainingCent: 500,
+    };
     const registry = createDefaultRegistry({
-      fetch: mockFetch,
-      now: () => new Date('2026-12-31T08:00:00Z'),
-      newId: () => 'pipe-exact-fail',
+      fetch: exactFailFetch,
+      now: () => new Date('2026-12-31T10:00:00Z'),
+      newId: () => 'id-exact-fail',
     });
     const devTool = registry.find((t) => t.name === 'development_pipeline');
     assert.ok(devTool);
-    const toolOut = await devTool.handler({ center, parcelKey: 8888, radiusMeters: 250 }, toolCtx);
-    assert.ok(fetchCalls > callsBeforeTool, 'exact-lookup failure result must bypass TTL cache');
-    assert.equal(toolOut.evidence.length, 1);
-    assert.equal(toolOut.evidence[0].confidence, 'medium');
-    assert.notEqual(toolOut.evidence[0].confidence, 'high');
-    assert.match(toolOut.evidence[0].assertions[0], /Incomplete coverage/i);
+
+    const toolRes = await devTool.handler(
+      { center: [18.461, -33.961], parcelKey: 998877, radiusMeters: 250 },
+      toolCtx,
+    );
+    assert.equal(toolRes.evidence.length, 1);
+    assert.equal(toolRes.evidence[0].confidence, 'medium');
+    assert.match(toolRes.evidence[0].assertions[0], /Incomplete coverage/i);
+
+    const jsonBlock = toolRes.content.find((c) => c.type === 'json') as
+      | { type: 'json'; data: import('@/types/developmentPipeline').DevelopmentPipelineResult }
+      | undefined;
+    assert.ok(jsonBlock);
+    assert.ok(jsonBlock.data.provenance.partialWarning);
+    assert.deepEqual(jsonBlock.data.provenance.failedSources, [
+      'ODP_SPLIT_11/FeatureServer/1:exact',
+      'ODP_SPLIT_11/FeatureServer/2:exact',
+    ]);
+
+    // Verify DevelopmentPipelineCard does not present an unwarned empty parcel claim.
+    const emptyMarkup = renderToStaticMarkup(
+      React.createElement(DevelopmentPipelineCard, { result: jsonBlock.data }),
+    );
+    assert.ok(
+      !emptyMarkup.includes('No active cases recorded'),
+      'Card must not show verified empty badge when exact lookup failed',
+    );
+    assert.match(emptyMarkup, /Partial register coverage/);
+    assert.match(emptyMarkup, /Exact parcel lookup/);
+
+    // Also verify when nearby cases exist (TIER_1_OFFICIAL_REGISTER) but parcelCases is empty due to exact failure.
+    const nearbyOnlyWithExactFailure = {
+      ...jsonBlock.data,
+      evidenceTier: 'TIER_1_OFFICIAL_REGISTER' as const,
+      nearbyCases: [
+        {
+          caseKey: '70111111',
+          category: 'BDM' as const,
+          caseType: 'Minor Works',
+          status: 'Submitted',
+          updatedAt: '2026-12-01',
+          parcelKey: 555555,
+          matchScope: 'NEARBY_CONTEXT' as const,
+          distanceMeters: 45,
+          coordinates: [18.4612, -33.9612] as [number, number],
+        },
+      ],
+    };
+    const nearbyMarkup = renderToStaticMarkup(
+      React.createElement(DevelopmentPipelineCard, { result: nearbyOnlyWithExactFailure }),
+    );
+    assert.ok(
+      !nearbyMarkup.includes('No submitted cases matched this exact parcel record.'),
+      'Card must not claim verified empty parcel when exact lookup failed',
+    );
+    assert.match(nearbyMarkup, /absence of on-parcel cases is not verified/);
+
+    // Verify grid_capacity agent tool also downgrades confidence to medium and notes incomplete coverage on partial outage.
+    const partialGridFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('FeatureServer/36')) {
+        return new Response('tx down', { status: 503 });
+      }
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    };
+    const gridRegistry = createDefaultRegistry({
+      fetch: partialGridFetch,
+      now: () => new Date('2026-12-31T10:00:00Z'),
+      newId: () => 'id-grid-partial',
+    });
+    const gridTool = gridRegistry.find((t) => t.name === 'grid_capacity');
+    assert.ok(gridTool);
+    const gridToolRes = await gridTool.handler({ center: [18.462, -33.962] }, toolCtx);
+    assert.equal(gridToolRes.evidence.length, 1);
+    assert.equal(gridToolRes.evidence[0].confidence, 'medium');
+    assert.match(gridToolRes.evidence[0].assertions[0], /Incomplete coverage/i);
+
+    resetCoctFailoverState();
   });
 });

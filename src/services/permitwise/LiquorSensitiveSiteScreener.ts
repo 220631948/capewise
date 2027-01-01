@@ -3,9 +3,9 @@
  * FILE: src/services/permitwise/LiquorSensitiveSiteScreener.ts
  * PURPOSE:
  *   500m sensitive-site spatial proximity screener and municipal ward-boundary
- *   resolver for Western Cape Liquor Act (Act 4 of 2008) Section 34(e) and
- *   Western Cape Liquor Regulations, 2011 Designated Liquor Officer (DLO)
- *   reporting.
+ *   resolver for Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10
+ *   of 2010) Section 34(1)(e) and Western Cape Liquor Regulations, 2011
+ *   Designated Liquor Officer (DLO) reporting.
  *
  * RESPONSIBILITIES:
  *   - Query canonical CoCT ODP ArcGIS endpoints from src/registry/gisEndpoints.ts:
@@ -61,6 +61,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
 } from '../../utils/coordinateGuards';
 import { haversineMeters } from '../../utils/haversine';
+import { getWclaSensitiveSiteClauses } from './liquorStatutoryRegistry';
 
 export type SensitiveSiteCategory =
   | 'school'
@@ -131,12 +132,21 @@ const CATEGORY_LABELS: Readonly<Record<SensitiveSiteCategory, string>> = Object.
   rehabilitation_centre: 'Drug / Alcohol Dependency Rehabilitation Centre',
 });
 
+const WCLA_CLAUSES = getWclaSensitiveSiteClauses();
+
+/**
+ * WCLA Section 34(1)(e)(i) protects residents of a residential area (documented
+ * for DLO public-interest reporting alongside the four mapped institution groups
+ * in Section 34(1)(e)(ii)-(v)).
+ */
+export const WCLA_SECTION_34_1_E_I_RESIDENTS_CLAUSE = WCLA_CLAUSES.residents;
+
 const CATEGORY_WCLA_CLAUSES: Readonly<Record<SensitiveSiteCategory, string>> = Object.freeze({
-  school: 'WCLA Section 34(e)(ii) — Educational institution for learners under 18',
-  health_facility: 'WCLA Section 34(a) & 2011 Regulations — Public health / welfare facility',
-  place_of_worship: 'WCLA Section 34(e)(iv) — Religious institution',
-  aged_care: 'WCLA Section 34(e)(i) — Institution for the aged or frail',
-  rehabilitation_centre: 'WCLA Section 34(e)(iii) — Institution for drug or alcohol dependencies',
+  aged_care: WCLA_CLAUSES.aged_care,
+  school: WCLA_CLAUSES.school,
+  rehabilitation_centre: WCLA_CLAUSES.rehabilitation_centre,
+  place_of_worship: WCLA_CLAUSES.place_of_worship,
+  health_facility: WCLA_CLAUSES.health_facility,
 });
 
 interface ArcGisFeature {
@@ -512,7 +522,7 @@ export function computeLayerCompleteness(layers: LiquorLayerAttestations): {
 }
 
 /**
- * Executes 500m WCLA Section 34(e) sensitive-site spatial screening across CoCT ODP
+ * Executes 500m WCLA Section 34(1)(e) sensitive-site spatial screening across CoCT ODP
  * schools, health, suburbWards, and bounded Overpass QL religious/care/rehab layers.
  * Strictly preserves EPSG:4326 [lng, lat] and fails closed on Null Island or upstream outages.
  */

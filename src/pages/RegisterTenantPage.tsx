@@ -35,8 +35,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-31: Added autoComplete="organization" to the workspace name input (#tenantName) for WCAG 2.2 SC 1.3.5.
- *   - 2026-12-31: Use resolvePostAuthNavigation to forward validated location.state.from.state
- *     (e.g. selectedErf) after tenant registration while dropping state on /register-tenant fallback.
+ *   - 2026-12-31: Consume sessionStorage auth return context (with fallback to
+ *     location.state.from, ?returnTo=, ?plan=, and /app/map) via authReturnContext's
+ *     resolvePostAuthNavigation, forwarding allowlisted routeState (e.g. selectedErf)
+ *     while rejecting self /register-tenant loops.
  *   - 2026-10-07 (A11Y-007/OPT-012): the registration error is now a live region
  *     (role=alert + aria-live=assertive, id=register-tenant-error); #tenantName gets
  *     aria-invalid/aria-describedby and receives focus when submission fails.
@@ -63,10 +65,8 @@ import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
-import {
-  buildAuthSwitchPath,
-  resolvePostAuthNavigation,
-} from '@/utils/returnPath';
+import { buildAuthSwitchPath } from '@/utils/returnPath';
+import { resolvePostAuthNavigation } from '@/utils/authReturnContext';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const RegisterTenantPage: React.FC = () => {
@@ -119,18 +119,15 @@ export const RegisterTenantPage: React.FC = () => {
       }
       await refreshCustomClaims();
 
-      const navigation = resolvePostAuthNavigation(location.state?.from, location.search);
-      const isSelfRegisterRoute =
-        typeof navigation.to === 'string'
-          ? navigation.to === '/register-tenant' ||
-            navigation.to.startsWith('/register-tenant?') ||
-            navigation.to.startsWith('/register-tenant#')
-          : navigation.to.pathname === '/register-tenant';
-      if (isSelfRegisterRoute) {
-        navigate('/app/map', { replace: true });
-      } else {
-        navigate(navigation.to, { replace: true, state: navigation.state });
-      }
+      const destination = resolvePostAuthNavigation({
+        from: location.state?.from,
+        search: location.search,
+        consume: true,
+      });
+      navigate(destination.to, {
+        replace: true,
+        ...(destination.state ? { state: destination.state } : {}),
+      });
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to register tenant.');
