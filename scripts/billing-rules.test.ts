@@ -66,3 +66,28 @@ test('firestore.rules restricts /report_seals collection to super_admin read and
     'firestore.rules must keep /report_seals write server-only (allow write: if false)'
   );
 });
+
+test('firestore.rules contains tenant-isolated /credit_balances and server-only /usage_ledger collections', () => {
+  const rulesContent = fs.readFileSync(path.resolve('firestore.rules'), 'utf-8');
+
+  const balanceMatch = rulesContent.match(/match\s+\/credit_balances\/\{tenantId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(balanceMatch, 'firestore.rules must define match /credit_balances/{tenantId}');
+  assert.match(
+    balanceMatch[1],
+    /allow write:\s*if\s+false;/,
+    '/credit_balances must enforce server-only writes'
+  );
+
+  const ledgerMatch = rulesContent.match(/match\s+\/usage_ledger\/\{eventId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(ledgerMatch, 'firestore.rules must define match /usage_ledger/{eventId}');
+  assert.match(
+    ledgerMatch[1],
+    /allow read:\s*if\s+isSuperAdmin\(\);/,
+    '/usage_ledger must restrict direct reads to super_admin'
+  );
+  assert.match(
+    ledgerMatch[1],
+    /allow write:\s*if\s+false;/,
+    '/usage_ledger must enforce append-only server writes (allow write: if false)'
+  );
+});
