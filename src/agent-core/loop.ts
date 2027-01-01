@@ -61,7 +61,13 @@
  * ============================================================
  */
 
-import { planHybrid, planSync, validateBbox } from './planner';
+import { planHybrid, planSync } from './planner';
+import {
+  resolveStepInput,
+  resolveStepReference,
+  validateStepInput,
+  type StepReference,
+} from './planner/stepContract';
 import { findTool } from './tools/registry';
 import { BudgetGovernor, MAX_STEPS } from './governor/BudgetGovernor';
 import type {
@@ -77,194 +83,14 @@ import type {
   RunRequest,
 } from './types';
 
-interface ToolInputSchemaNode {
-  type?: string;
-  enum?: unknown[];
-  minimum?: number;
-  maximum?: number;
-  minItems?: number;
-  maxItems?: number;
-  items?: ToolInputSchemaNode;
-  properties?: Record<string, ToolInputSchemaNode>;
-  required?: unknown;
-}
-
-function validateSchemaValue(
-  toolName: string,
-  fieldPath: string,
-  propSchema: ToolInputSchemaNode,
-  val: unknown
-): void {
-  const expectedType = propSchema?.type;
-
-  if (expectedType === 'string' && typeof val !== 'string') {
-    throw new Error(
-      `Invalid input for tool "${toolName}": field "${fieldPath}" expected string`
-    );
-  }
-  if (expectedType === 'number') {
-    if (typeof val !== 'number' || !Number.isFinite(val)) {
-      throw new Error(
-        `Invalid input for tool "${toolName}": field "${fieldPath}" expected finite number`
-      );
-    }
-    if (typeof propSchema.minimum === 'number' && val < propSchema.minimum) {
-      throw new Error(
-        `Invalid input for tool "${toolName}": field "${fieldPath}" must be >= ${propSchema.minimum}`
-      );
-    }
-    if (typeof propSchema.maximum === 'number' && val > propSchema.maximum) {
-      throw new Error(
-        `Invalid input for tool "${toolName}": field "${fieldPath}" must be <= ${propSchema.maximum}`
-      );
-    }
-  }
-  if (expectedType === 'integer') {
-    if (typeof val !== 'number' || !Number.isInteger(val)) {
-      throw new Error(
-        `Invalid input for tool "${toolName}": field "${fieldPath}" expected integer`
-      );
-    }
-    if (typeof propSchema.minimum === 'number' && val < propSchema.minimum) {
-      throw new Error(
-        `Invalid input for tool "${toolName}": field "${fieldPath}" must be >= ${propSchema.minimum}`
-      );
-    }
-    if (typeof propSchema.maximum === 'number' && val > propSchema.maximum) {
-      throw new Error(
-        `Invalid input for tool "${toolName}": field "${fieldPath}" must be <= ${propSchema.maximum}`
-      );
-    }
-  }
-  if (expectedType === 'boolean' && typeof val !== 'boolean') {
-    throw new Error(
-      `Invalid input for tool "${toolName}": field "${fieldPath}" expected boolean`
-    );
-  }
-  if (
-    Array.isArray(propSchema?.enum) &&
-    propSchema.enum.length > 0 &&
-    !propSchema.enum.includes(val)
-  ) {
-    throw new Error(
-      `Invalid input for tool "${toolName}": field "${fieldPath}" must be one of ${propSchema.enum.map(String).join(', ')}`
-    );
-  }
-  if (expectedType === 'object') {
-    if (val === null || typeof val !== 'object' || Array.isArray(val)) {
-      throw new Error(
-        `Invalid input for tool "${toolName}": field "${fieldPath}" expected object`
-      );
-    }
-    if (propSchema.properties || propSchema.required) {
-      validateObjectSchema(toolName, propSchema, val as Record<string, unknown>, fieldPath);
-    }
-  }
-  if (expectedType === 'array') {
-    if (!Array.isArray(val)) {
-      throw new Error(
-        `Invalid input for tool "${toolName}": field "${fieldPath}" expected array`
-      );
-    }
-    if (typeof propSchema.minItems === 'number' && val.length < propSchema.minItems) {
-      throw new Error(
-        `Invalid input for tool "${toolName}": field "${fieldPath}" requires at least ${propSchema.minItems} item(s)`
-      );
-    }
-    if (typeof propSchema.maxItems === 'number' && val.length > propSchema.maxItems) {
-      throw new Error(
-        `Invalid input for tool "${toolName}": field "${fieldPath}" exceeds maximum of ${propSchema.maxItems} item(s)`
-      );
-    }
-    const itemSchema = propSchema.items;
-    const itemType = itemSchema?.type;
-    if (itemType === 'number') {
-      for (const item of val) {
-        if (typeof item !== 'number' || !Number.isFinite(item)) {
-          throw new Error(
-            `Invalid input for tool "${toolName}": field "${fieldPath}" items must be finite numbers`
-          );
-        }
-        if (typeof itemSchema?.minimum === 'number' && item < itemSchema.minimum) {
-          throw new Error(
-            `Invalid input for tool "${toolName}": field "${fieldPath}" items must be >= ${itemSchema.minimum}`
-          );
-        }
-        if (typeof itemSchema?.maximum === 'number' && item > itemSchema.maximum) {
-          throw new Error(
-            `Invalid input for tool "${toolName}": field "${fieldPath}" items must be <= ${itemSchema.maximum}`
-          );
-        }
-      }
-    } else if (itemType === 'string') {
-      for (const item of val) {
-        if (typeof item !== 'string') {
-          throw new Error(
-            `Invalid input for tool "${toolName}": field "${fieldPath}" items must be strings`
-          );
-        }
-      }
-    } else if (itemType === 'boolean') {
-      for (const item of val) {
-        if (typeof item !== 'boolean') {
-          throw new Error(
-            `Invalid input for tool "${toolName}": field "${fieldPath}" items must be booleans`
-          );
-        }
-      }
-    } else if (itemType === 'object' || itemType === 'array') {
-      for (let idx = 0; idx < val.length; idx++) {
-        validateSchemaValue(toolName, `${fieldPath}[${idx}]`, itemSchema!, val[idx]);
-      }
-    }
-  }
-}
-
-function validateObjectSchema(
-  toolName: string,
-  schema: ToolInputSchemaNode,
-  record: Record<string, unknown>,
-  pathPrefix: string
-): void {
-  if (Array.isArray(schema.required)) {
-    for (const reqKey of schema.required) {
-      if (typeof reqKey !== 'string') continue;
-      if (!(reqKey in record) || record[reqKey] === undefined || record[reqKey] === null) {
-        const fieldPath = pathPrefix ? `${pathPrefix}.${reqKey}` : reqKey;
-        throw new Error(
-          `Invalid input for tool "${toolName}": missing required field "${fieldPath}"`
-        );
-      }
-    }
-  }
-
-  if (schema.properties && typeof schema.properties === 'object') {
-    for (const [key, propSchema] of Object.entries(schema.properties)) {
-      if (!(key in record) || record[key] === undefined) continue;
-      const fieldPath = pathPrefix ? `${pathPrefix}.${key}` : key;
-      validateSchemaValue(toolName, fieldPath, propSchema, record[key]);
-    }
-  }
-}
-
 export function validateToolInput(tool: CapeWiseTool, input: unknown): void {
-  const schema = tool.inputSchema as ToolInputSchemaNode;
-  if (!schema || schema.type !== 'object') {
-    return;
-  }
-
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new Error(`Invalid input for tool "${tool.name}": expected object`);
-  }
-
-  const record = input as Record<string, unknown>;
-  validateObjectSchema(tool.name, schema, record, '');
-
-  if ('bbox' in record && record.bbox !== undefined) {
-    const bboxError = validateBbox(record.bbox);
-    if (bboxError) {
-      throw new Error(`Invalid input for tool "${tool.name}": ${bboxError}`);
-    }
+  const err = validateStepInput(input, {
+    toolName: tool.name,
+    schema: tool.inputSchema,
+    allowStepRefs: false,
+  });
+  if (err) {
+    throw new Error(err);
   }
 }
 
@@ -483,51 +309,14 @@ export class AgentEngine {
     step: AgentPlanStep,
     prior: AgentStepResult[]
   ): unknown {
-    if (!step.input || typeof step.input !== 'object') {
-      return step.input;
-    }
-    const input = step.input as Record<string, unknown>;
-    const resolved: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(input)) {
-      if (
-        value &&
-        typeof value === 'object' &&
-        '$step' in (value as Record<string, unknown>)
-      ) {
-        resolved[key] = this.resolveReference(
-          value as { $step: string; field?: string; optional?: boolean },
-          prior
-        );
-      } else {
-        resolved[key] = value;
-      }
-    }
-    return resolved;
+    return resolveStepInput(step.input, prior);
   }
 
   private resolveReference(
-    ref: { $step: string; field?: string; optional?: boolean },
+    ref: StepReference,
     prior: AgentStepResult[]
   ): unknown {
-    const priorStep = prior.find((s) => s.stepId === ref.$step);
-    if (!priorStep || !priorStep.ok || !priorStep.result) {
-      if (ref.optional) {
-        return undefined;
-      }
-      throw new Error(`input references step ${ref.$step} which is unavailable`);
-    }
-    const payload = priorStep.result.content.find((c) => c.type === 'json');
-    if (!payload || payload.type !== 'json') {
-      if (ref.optional) {
-        return undefined;
-      }
-      throw new Error(`step ${ref.$step} produced no json content to reference`);
-    }
-    if (ref.field) {
-      const data = payload.data as Record<string, unknown>;
-      return data[ref.field];
-    }
-    return payload.data;
+    return resolveStepReference(ref, prior);
   }
 
   private answerFromSteps(
