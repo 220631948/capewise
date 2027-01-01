@@ -4,10 +4,27 @@ import {
   assertValidAssemblyGeometries,
   calculateBlendedAsIsBulk,
   calculateDevelopmentProforma,
+  calculateScenarioBulk,
+  computeScenarioComparison,
   createDefaultProformaInputs,
+  estimateAssemblyDevelopmentCharges,
+  generateStatutoryFeasibility,
   getDefaultSalesRatePerSqm,
   mergeParcelGeometries,
 } from '../src/services/siteAssemblyService.ts';
+import {
+  COCT_DMS_ZONING_OPTIONS,
+  getZoningDetails,
+} from '../src/utils/zoningLookup.ts';
+import {
+  buildZoningEnvelopeFromCode,
+  enrichDealWithStructuredZoning,
+} from '../src/components/deals/dealZoningUtils.ts';
+import {
+  dmsScheduleRepository,
+  REQUIRED_DMS_ZONE_CODES,
+} from '../src/services/permitwise/DmsScheduleRepository.ts';
+import { DevelopmentChargesService } from '../src/services/planning/DevelopmentChargesService.ts';
 import type { AssembledParcel } from '../src/types/siteAssembly.ts';
 
 describe('Multi-Parcel Site Assembly Feasibility (PBI-009)', () => {
@@ -63,17 +80,174 @@ describe('Multi-Parcel Site Assembly Feasibility (PBI-009)', () => {
     },
   };
 
-  it('calculates weighted blended FAR across parcels with differing zonings', () => {
+  it('calculates weighted blended FAR across parcels with differing zonings using canonical DMS envelopes', () => {
     const result = calculateBlendedAsIsBulk([mockParcel1, mockParcel2]);
 
     assert.equal(result.zoningCode, 'BLENDED');
-    // SR1 (500m² * 1.0 FAR = 500m²) + GB1 (500m² * 1.5 FAR = 750m²) = 1,250m² total GLA
-    assert.equal(result.permissibleGlaSqm, 1250);
-    // 1250 / 1000 = 1.25 blended FAR
-    assert.equal(result.blendedFar, 1.25);
-    assert.equal(result.far, 1.25);
+    // SR1 (500m² -> CoCT MPBL Item 22 >350-500m² band = 350m²) + GB1 (500m² * 1.5 FAR = 750m²) = 1,100m² total GLA
+    assert.equal(result.permissibleGlaSqm, 1100);
+    // 1100 / 1000 = 1.1 blended FAR
+    assert.equal(result.blendedFar, 1.1);
+    assert.equal(result.far, 1.1);
     assert.ok(result.permissibleGlaSqm > 0);
     assert.ok(result.monthlyRatesZar > 0);
+  });
+
+  it('does not default empty parcel arrays to SR1 in calculateBlendedAsIsBulk', () => {
+    const empty = calculateBlendedAsIsBulk([]);
+    assert.equal(empty.zoningCode, 'NONE');
+    assert.equal(empty.far, 0);
+    assert.equal(empty.permissibleGlaSqm, 0);
+    assert.equal(empty.estimatedResidentialUnits, 0);
+    assert.equal(empty.requiredParkingBays, 0);
+  });
+
+  it('resolves canonical MU2 and GB7 bulk envelopes and DMS-derived parking bays without SR1 fallback', () => {
+    const mu2 = calculateScenarioBulk(1000, 'MU2');
+    assert.equal(mu2.zoningCode, 'MU2');
+    assert.equal(mu2.far, 4.0);
+    assert.equal(mu2.maxHeightMeters, 25.0);
+    assert.equal(mu2.maxCoveragePercent, 100);
+    assert.equal(mu2.permissibleGlaSqm, 4000);
+    // MU2 DMS parkingRules.standardRatio = 1.0 bay/unit
+    assert.equal(mu2.requiredParkingBays, mu2.estimatedResidentialUnits);
+
+    const gb7 = calculateScenarioBulk(1000, 'GB7');
+    assert.equal(gb7.zoningCode, 'GB7');
+    assert.equal(gb7.far, 12.0);
+    assert.equal(gb7.maxHeightMeters, 60.0);
+    assert.equal(gb7.maxCoveragePercent, 100);
+    assert.equal(gb7.permissibleGlaSqm, 12000);
+    // GB7 DMS parkingRules.standardRatio = 0.75 bays per 100m² GLA -> ceil(120 * 0.75) = 90
+    assert.equal(gb7.requiredParkingBays, 90);
+  });
+
+  it('keeps zoningLookup, COCT_DMS_ZONING_OPTIONS, and dealZoningUtils in parity with coct-dms-2015.json for all 27 zones including GR4, GB3, MU1, MU2, GB7', () => {
+    assert.equal(COCT_DMS_ZONING_OPTIONS.length, REQUIRED_DMS_ZONE_CODES.length);
+
+    for (const [code, expectedFar] of [
+      ['GR4', '1.5'],
+      ['GB3', '2.0'],
+      ['MU1', '1.5'],
+      ['MU2', '4.0'],
+      ['GB7', '12.0'],
+    ] as const) {
+      const repoRules = dmsScheduleRepository.getZoneRules(code)!;
+      const details = getZoningDetails(code);
+      assert.equal(details.code, code);
+      assert.equal(details.far, expectedFar);
+      assert.equal(parseFloat(details.far), repoRules.maxFloorFactor);
+      assert.equal(parseFloat(details.maxHeight), repoRules.maxHeightM);
+      assert.equal(parseFloat(details.maxCoverage), repoRules.maxCoveragePct);
+
+      const envelope = buildZoningEnvelopeFromCode(code);
+      assert.ok(envelope);
+      assert.equal(envelope.floorFactor, repoRules.maxFloorFactor);
+
+      const enriched = enrichDealWithStructuredZoning({
+        id: `deal-${code}`,
+        parcelId: 'Erf 100',
+        projectName: `Test ${code}`,
+        stage: 'lead',
+        value: 5_000_000,
+        zoningCode: code,
+        ownerUid: 'u1',
+        createdAt: '2026-12-30T00:00:00.000Z',
+        updatedAt: '2026-12-30T00:00:00.000Z',
+      });
+      assert.equal(enriched.floorFactor, repoRules.maxFloorFactor);
+    }
+  });
+
+  it('auto-estimates non-zero FY 2025/26 MPBL Item 139 Development Charges when proposed demand exceeds baseline', () => {
+    const asIs = calculateBlendedAsIsBulk([mockParcel1, mockParcel2]);
+    const proposedMu2 = calculateScenarioBulk(1000, 'MU2');
+    const dcEstimate = estimateAssemblyDevelopmentCharges(asIs, proposedMu2);
+
+    assert.ok(dcEstimate.netPayableZar > 0, 'Net payable DC must be > 0 for MU2 rezoning lift');
+    assert.equal(dcEstimate.financialYear, 'FY 2025/26');
+    assert.ok(dcEstimate.statutoryReference.includes('Item 139'));
+
+    const defaults = createDefaultProformaInputs([mockParcel1, mockParcel2], 'MU2');
+    assert.equal(defaults.developmentChargesZar, Math.round(dcEstimate.netPayableZar));
+    assert.ok(defaults.developmentChargesZar > 0);
+
+    // Same-zone zero-lift scenario should floor DC at 0
+    const sr1AsIs = calculateScenarioBulk(500, 'SR1');
+    const sr1Proposed = calculateScenarioBulk(500, 'SR1');
+    const zeroLiftDc = estimateAssemblyDevelopmentCharges(sr1AsIs, sr1Proposed);
+    assert.equal(zeroLiftDc.netPayableZar, 0);
+
+    // Direct parity check against DevelopmentChargesService for GB7 commercial rezoning from SR1
+    const gb7Proposed = calculateScenarioBulk(500, 'GB7');
+    const gb7Dc = estimateAssemblyDevelopmentCharges(sr1AsIs, gb7Proposed);
+    const expectedGb7 = DevelopmentChargesService.estimate({
+      landUseCategory: 'commercial_retail',
+      baselineUnits: 0,
+      proposedUnits: 0,
+      baselineCommercialFloorAreaM2: 0,
+      proposedCommercialFloorAreaM2: gb7Proposed.permissibleGlaSqm,
+    });
+    assert.equal(gb7Dc.netPayableZar, expectedGb7.netPayableZar);
+  });
+
+  it('fails closed offline in generateStatutoryFeasibility on HTTP 500 or network error with zero fabricated scores or approvals', async () => {
+    const origFetch = globalThis.fetch;
+    const asIs = calculateBlendedAsIsBulk([mockParcel1, mockParcel2]);
+    const proposed = calculateScenarioBulk(1000, 'MU2');
+    const comparison = computeScenarioComparison(asIs, proposed);
+
+    try {
+      globalThis.fetch = (async () =>
+        new Response('Internal Server Error', { status: 500 })) as typeof fetch;
+
+      const report500 = await generateStatutoryFeasibility(
+        [mockParcel1, mockParcel2],
+        asIs,
+        proposed,
+        comparison,
+      );
+
+      assert.equal(report500.isOfflineFallback, true);
+      assert.equal(report500.overallFeasibilityScore, null);
+      assert.equal(report500.infrastructureImpact.trafficAndAccessScore, null);
+      assert.equal(report500.estimatedTimelineMonths, null);
+      assert.equal(report500.recommendationRating, 'UNVERIFIED_OFFLINE');
+      assert.deepEqual(report500.recommendedMix, []);
+
+      const serialized = JSON.stringify(report500);
+      assert.ok(!serialized.includes('450m'), 'Must not fabricate 450m substation claim');
+      assert.ok(!serialized.includes('Sufficient local reticulation mains'), 'Must not fabricate water main approval');
+      assert.ok(!serialized.includes('MPBL Item 42(a) & DMS Section 141'), 'Must not emit invalid MPBL/DMS citation');
+      assert.ok(!serialized.includes('(2020)'), 'Must not emit outdated 2020 DC policy citation');
+      assert.ok(serialized.includes('CoCT MPBL Section 42(a)'), 'Must cite CoCT MPBL Section 42(a)');
+      assert.ok(serialized.includes('CoCT MPBL Item 139'), 'Must cite CoCT MPBL Item 139');
+      assert.ok(
+        report500.infrastructureImpact.waterSewerCapacity.toLowerCase().includes('unverified'),
+        'Water/sewer capacity must be marked unverified',
+      );
+      assert.ok(
+        report500.infrastructureImpact.electricalGridSupply.toLowerCase().includes('unverified'),
+        'Electrical grid supply must be marked unverified',
+      );
+
+      // Network timeout / rejection case
+      globalThis.fetch = (async () => {
+        throw new Error('Request timed out');
+      }) as typeof fetch;
+
+      const reportTimeout = await generateStatutoryFeasibility(
+        [mockParcel1, mockParcel2],
+        asIs,
+        proposed,
+        comparison,
+      );
+      assert.equal(reportTimeout.isOfflineFallback, true);
+      assert.equal(reportTimeout.overallFeasibilityScore, null);
+      assert.equal(reportTimeout.infrastructureImpact.trafficAndAccessScore, null);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 
   it('determines topological contiguity correctly for touching parcels', () => {
