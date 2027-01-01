@@ -45,14 +45,35 @@ import type {
 } from '../../types/accessibilityScorecard';
 
 const MINUTES: readonly AccessibilityMinutes[] = [5, 10, 15];
-const DEFAULT_TIMEOUT_MS = 250;
+export const DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS = 2500;
+export const DEFAULT_TIMEOUT_MS = DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS;
 const DEFAULT_NETWORK_VERSION = DEFAULT_WESTERN_CAPE_NETWORK_VERSION;
+
+export class UpstreamContourError extends Error {
+  public readonly code: string;
+
+  public constructor(message: string, code = 'invalid-contour', options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'UpstreamContourError';
+    this.code = code;
+  }
+}
+
+export { UpstreamContourError as UpstreamRoutingError };
+
+export interface RoutingTimeoutEvent {
+  timeoutMs: number;
+  networkVersion: string;
+  reason: string;
+  timestampMs: number;
+}
 
 export class DeterministicNetworkProviderAdapter implements AccessibilityNetworkProvider {
   public constructor(
     private readonly provider?: AccessibilityNetworkProvider,
     private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
-    private readonly networkVersion: string = DEFAULT_NETWORK_VERSION
+    private readonly networkVersion: string = DEFAULT_NETWORK_VERSION,
+    private readonly onRoutingTimeout?: (event: RoutingTimeoutEvent) => void
   ) {}
 
   public async getContours(request: AccessibilityNetworkRequest): Promise<NetworkContourResult> {
@@ -70,13 +91,32 @@ export class DeterministicNetworkProviderAdapter implements AccessibilityNetwork
       const result = await Promise.race([
         this.provider.getContours(boundedRequest),
         new Promise<NetworkContourResult>((resolve) => {
-          timer = setTimeout(() => resolve({
-            status: 'timeout',
-            reason: `Network routing exceeded the ${boundedRequest.timeoutMs}ms bound.`,
-            networkVersion: this.networkVersion
-          }), boundedRequest.timeoutMs);
+          timer = setTimeout(() => {
+            console.warn('[ACCESSIBILITY_ROUTING] Pedestrian routing provider timed out.', {
+              provider: 'adapter',
+              timeoutMs: boundedRequest.timeoutMs,
+              networkVersion: this.networkVersion
+            });
+            resolve({
+              status: 'timeout',
+              reason: `Network routing exceeded the ${boundedRequest.timeoutMs}ms bound.`,
+              networkVersion: this.networkVersion
+            });
+          }, boundedRequest.timeoutMs);
         })
       ]);
+      if (result.status === 'timeout') {
+        try {
+          this.onRoutingTimeout?.({
+            timeoutMs: boundedRequest.timeoutMs,
+            networkVersion: result.networkVersion ?? this.networkVersion,
+            reason: result.reason,
+            timestampMs: Date.now()
+          });
+        } catch {
+          // Telemetry callbacks must never break routing responses.
+        }
+      }
       return result;
     } finally {
       if (timer) clearTimeout(timer);
@@ -90,6 +130,7 @@ export interface AccessibilityScorecardOptions {
   transportProvider?: OsmTransportProvider;
   amenityCatalog?: LocalAmenityCatalog;
   networkVersion?: string;
+  onRoutingTimeout?: (event: RoutingTimeoutEvent) => void;
 }
 
 export type AccessibilityScorecardRunner = Pick<AccessibilityScorecardService, 'computeScorecard'>;
@@ -106,7 +147,8 @@ export class AccessibilityScorecardService {
     this.networkProvider = new DeterministicNetworkProviderAdapter(
       options.networkProvider,
       this.timeoutMs,
-      this.networkVersion
+      this.networkVersion,
+      options.onRoutingTimeout
     );
     this.amenityCatalog =
       options.amenityCatalog ??
@@ -278,12 +320,17 @@ function validateContourSet(contours: NetworkContourSet): NetworkContourSet {
   for (const field of fields) {
     const feature = contours[field];
     if (!feature || feature.type !== 'Feature' || feature.geometry?.type !== 'Polygon') {
-      throw new ValidationError(`${field} must be a GeoJSON Polygon Feature.`, 'invalid-contour');
+      throw new UpstreamContourError(`${field} must be a GeoJSON Polygon Feature.`, 'invalid-contour');
     }
-    validateAndSanitizeFeature(feature as unknown as Parameters<typeof validateAndSanitizeFeature>[0]);
+    try {
+      validateAndSanitizeFeature(feature as unknown as Parameters<typeof validateAndSanitizeFeature>[0]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : `${field} contains invalid GeoJSON.`;
+      throw new UpstreamContourError(detail, 'invalid-contour', { cause: error });
+    }
   }
   if (!contours.networkVersion) {
-    throw new ValidationError('networkVersion is required.', 'invalid-network-version');
+    throw new UpstreamContourError('networkVersion is required.', 'invalid-network-version');
   }
   return contours;
 }
