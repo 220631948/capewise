@@ -11,8 +11,9 @@
  *     prerequisites, and CoCT 2013 Liquor By-law Category 1-6 / Section 6
  *     trading hours via LiquorComplianceService (fail-closed on missing zoning)
  *   - Execute 500m WCLA Section 34(1)(e) sensitive-site spatial buffer screening
+ *     via the authenticated server endpoint POST /api/permitwise/liquor/sensitive-sites
  *     across CoCT ODP schools, health, suburbWards, and bounded Overpass QL
- *     religious/aged-care/rehabilitation layers via LiquorSensitiveSiteScreener
+ *     religious/aged-care/rehabilitation layers
  *   - Surface explicit per-layer attestation badges (ATTESTED, UNVERIFIED,
  *     TIMED_OUT, UNKNOWN_COVERAGE, ERROR) and block false-clear approvals
  *     whenever any required layer is unverified
@@ -31,7 +32,8 @@
  *
  * DEPENDENCIES:
  *   - @/services/permitwise/LiquorComplianceService
- *   - @/services/permitwise/LiquorSensitiveSiteScreener
+ *   - @/services/permitwise/LiquorSensitiveSiteScreener (types only)
+ *   - @/utils/apiConfig (resolveApiUrl)
  *   - @/utils/blobDownload (downloadBlob)
  *   - @/utils/coordinateGuards (extractValidLngLat, NULL_ISLAND_EPSILON_1E4)
  *   - Lazy on-click imports: @/services/reports/liquorSitingDossierPdf,
@@ -75,11 +77,9 @@ import {
   type LiquorVenueSubtype,
   type LiquorZoningComplianceStatus,
 } from '@/services/permitwise/LiquorComplianceService';
-import {
-  screenLiquorSensitiveSites,
-  type LiquorSensitiveScreeningResult,
-} from '@/services/permitwise/LiquorSensitiveSiteScreener';
+import type { LiquorSensitiveScreeningResult } from '@/services/permitwise/LiquorSensitiveSiteScreener';
 import type { LayerAttestation } from '@/services/permitwise/PermitWiseScreeningOrchestrator';
+import { resolveApiUrl } from '@/utils/apiConfig';
 import { extractValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
 import { downloadBlob } from '@/utils/blobDownload';
 import { cn } from '@/lib/utils';
@@ -233,14 +233,60 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
   );
 
   const runSpatialScreening = useCallback(async () => {
+    if (!validCoords) {
+      setScreeningError('Valid Cape Town parcel coordinates are required for 500m sensitive-site screening.');
+      return;
+    }
+
     setIsScreening(true);
     setScreeningError(null);
     try {
-      const result = await screenLiquorSensitiveSites(validCoords, {
-        radiusMeters: 500,
-        timeoutMs: 6000,
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      };
+      try {
+        const { auth } = await import('@/lib/firebase');
+        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+        if (idToken) {
+          headers.Authorization = `Bearer ${idToken}`;
+        }
+      } catch {
+        // Proceed without Bearer token if Firebase auth is unavailable in local/test mode
+      }
+
+      const response = await fetch(resolveApiUrl('/api/permitwise/liquor/sensitive-sites'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          coordinates: validCoords,
+          radiusMeters: 500,
+        }),
       });
-      setScreeningResult(result);
+
+      const payload = (await response.json().catch(() => null)) as
+        | (LiquorSensitiveScreeningResult & { message?: string; error?: string })
+        | null;
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          throw new Error('Sign in to run 500m sensitive-site spatial screening.');
+        }
+        if (response.status === 403) {
+          throw new Error('Your account does not have permission to run sensitive-site screening.');
+        }
+        throw new Error(
+          payload?.message ||
+            payload?.error ||
+            `Unable to complete 500m sensitive-site spatial screening (HTTP ${response.status}).`,
+        );
+      }
+
+      if (!payload || typeof payload !== 'object' || !('layers' in payload)) {
+        throw new Error('Server returned an invalid sensitive-site screening payload.');
+      }
+
+      setScreeningResult(payload as LiquorSensitiveScreeningResult);
     } catch (err) {
       setScreeningError(
         err instanceof Error

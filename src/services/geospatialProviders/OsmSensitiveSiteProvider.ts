@@ -69,6 +69,25 @@ export interface OsmSensitiveSiteQueryResult {
     readonly agedCare: number;
     readonly rehabilitationCentre: number;
   };
+  readonly truncated: boolean;
+  readonly mirrorUsed: string;
+  readonly retrievedAt: string;
+  readonly attribution: string;
+}
+
+interface CachedOsmSensitiveSiteCandidate {
+  readonly id: string;
+  readonly name: string;
+  readonly category: OsmSensitiveSiteCategory;
+  readonly coordinates: readonly [number, number]; // EPSG:4326 [lng, lat]
+  readonly osmTags?: Readonly<Record<string, string>>;
+}
+
+interface CachedOsmSensitiveSiteCell {
+  readonly cellCenter: readonly [number, number]; // EPSG:4326 [lng, lat]
+  readonly queryRadiusMeters: number;
+  readonly candidates: readonly CachedOsmSensitiveSiteCandidate[];
+  readonly truncated: boolean;
   readonly mirrorUsed: string;
   readonly retrievedAt: string;
   readonly attribution: string;
@@ -87,6 +106,10 @@ export const DEFAULT_OVERPASS_MIRRORS: readonly string[] = Object.freeze([
 ]);
 
 export const DEFAULT_OVERPASS_TIMEOUT_MS = 6_000;
+export const OSM_SENSITIVE_SITE_GRID_DEGREES = 0.002;
+export const OSM_CELL_CENTER_PAD_METERS = 160;
+export const OVERPASS_MAX_ELEMENTS = 250;
+export const OVERPASS_SENTINEL_LIMIT = OVERPASS_MAX_ELEMENTS + 1;
 export const OSM_SENSITIVE_SITE_ATTRIBUTION = '© OpenStreetMap contributors (Overpass API)';
 
 /**
@@ -185,14 +208,19 @@ export class OsmSensitiveSiteProvider {
 
     const [lon, lat] = valid;
     const boundedRadius = Math.min(Math.max(Math.round(radiusMeters), 50), 2000);
-    const cacheKey = `wcla_sensitive_${dataGovernor.roundCoordinateGrid(lon, lat, 0.005)}_${boundedRadius}`;
+    const cellKey = dataGovernor.roundCoordinateGrid(lon, lat, OSM_SENSITIVE_SITE_GRID_DEGREES);
+    const [cellLonStr, cellLatStr] = cellKey.split(',');
+    const cellLon = Number(cellLonStr);
+    const cellLat = Number(cellLatStr);
+    const queryRadiusMeters = boundedRadius + OSM_CELL_CENTER_PAD_METERS;
+    const cacheKey = `wcla_sensitive_cell_${cellKey}_${boundedRadius}`;
 
     if (options?.bypassCache) {
       const started = Date.now();
-      const data = await this.queryNearbySensitiveSites(lon, lat, boundedRadius);
+      const cell = await this.queryCellCandidates(lon, lat, boundedRadius);
       const now = Date.now();
       return {
-        data,
+        data: this.projectCandidatesForParcel(cell, lon, lat, boundedRadius),
         state: 'LIVE',
         retrievedAt: now,
         expiresAt: now + 15 * 60 * 1000,
@@ -202,33 +230,90 @@ export class OsmSensitiveSiteProvider {
       };
     }
 
-    return dataGovernor.executeGovernedQuery<OsmSensitiveSiteQueryResult>(
+    const governedCell = await dataGovernor.executeGovernedQuery<CachedOsmSensitiveSiteCell>(
       cacheKey,
-      () => this.queryNearbySensitiveSites(lon, lat, boundedRadius),
+      () => this.queryCellCandidates(cellLon, cellLat, queryRadiusMeters),
       {
         ttlMs: 15 * 60 * 1000, // 15 minutes TTL
         staleWhileRevalidateMs: 2 * 60 * 60 * 1000, // 2 hours SWR
         sourceAttribution: this.defaultAttribution,
       },
     );
+
+    return {
+      ...governedCell,
+      data: governedCell.data
+        ? this.projectCandidatesForParcel(governedCell.data, lon, lat, boundedRadius)
+        : (governedCell.data as unknown as OsmSensitiveSiteQueryResult),
+    };
   }
 
-  private async queryNearbySensitiveSites(
+  private projectCandidatesForParcel(
+    cell: CachedOsmSensitiveSiteCell,
     lon: number,
     lat: number,
     radiusMeters: number,
-  ): Promise<OsmSensitiveSiteQueryResult> {
+  ): OsmSensitiveSiteQueryResult {
+    const sites: OsmSensitiveSiteRecord[] = [];
+    let placeOfWorship = 0;
+    let agedCare = 0;
+    let rehabilitationCentre = 0;
+
+    for (const candidate of cell.candidates) {
+      const dist = Math.round(
+        haversineMeters(lat, lon, candidate.coordinates[1], candidate.coordinates[0]),
+      );
+      if (dist > radiusMeters + 25) continue;
+
+      if (candidate.category === 'place_of_worship') placeOfWorship += 1;
+      else if (candidate.category === 'aged_care') agedCare += 1;
+      else rehabilitationCentre += 1;
+
+      sites.push({
+        id: candidate.id,
+        name: candidate.name,
+        category: candidate.category,
+        coordinates: candidate.coordinates,
+        distanceMeters: dist,
+        osmTags: candidate.osmTags,
+      });
+    }
+
+    sites.sort((a, b) => a.distanceMeters - b.distanceMeters);
+
+    return {
+      radiusMeters,
+      sites,
+      counts: {
+        placeOfWorship,
+        agedCare,
+        rehabilitationCentre,
+      },
+      truncated: cell.truncated,
+      mirrorUsed: cell.mirrorUsed,
+      retrievedAt: cell.retrievedAt,
+      attribution: cell.attribution,
+    };
+  }
+
+  private async queryCellCandidates(
+    queryLon: number,
+    queryLat: number,
+    queryRadiusMeters: number,
+  ): Promise<CachedOsmSensitiveSiteCell> {
     const qlQuery = `
       [out:json][timeout:15];
       (
-        nwr["amenity"="place_of_worship"](around:${radiusMeters},${lat},${lon});
-        nwr["amenity"="nursing_home"](around:${radiusMeters},${lat},${lon});
-        nwr["social_facility"="nursing_home"](around:${radiusMeters},${lat},${lon});
-        nwr["social_facility"="assisted_living"](around:${radiusMeters},${lat},${lon});
-        nwr["social_facility:for"~"senior|elderly|aged|drug|alcohol|substance",i](around:${radiusMeters},${lat},${lon});
-        nwr["healthcare"="rehabilitation"](around:${radiusMeters},${lat},${lon});
+        nwr["amenity"="place_of_worship"](around:${queryRadiusMeters},${queryLat},${queryLon});
+        nwr["building"~"^(church|mosque|synagogue|temple)$",i](around:${queryRadiusMeters},${queryLat},${queryLon});
+        nwr["amenity"="nursing_home"](around:${queryRadiusMeters},${queryLat},${queryLon});
+        nwr["social_facility"="nursing_home"](around:${queryRadiusMeters},${queryLat},${queryLon});
+        nwr["social_facility"="assisted_living"](around:${queryRadiusMeters},${queryLat},${queryLon});
+        nwr["social_facility:for"~"senior|elderly|aged|drug|alcohol|substance|addict",i](around:${queryRadiusMeters},${queryLat},${queryLon});
+        nwr["healthcare"="rehabilitation"](around:${queryRadiusMeters},${queryLat},${queryLon});
+        nwr["healthcare:speciality"~"addiction|rehabilitation",i](around:${queryRadiusMeters},${queryLat},${queryLon});
       );
-      out center 60;
+      out center ${OVERPASS_SENTINEL_LIMIT};
     `.trim();
 
     const errors: string[] = [];
@@ -256,11 +341,9 @@ export class OsmSensitiveSiteProvider {
           continue;
         }
 
+        const truncated = data.elements.length > OVERPASS_MAX_ELEMENTS;
         const seenIds = new Set<string>();
-        const sites: OsmSensitiveSiteRecord[] = [];
-        let placeOfWorship = 0;
-        let agedCare = 0;
-        let rehabilitationCentre = 0;
+        const candidates: CachedOsmSensitiveSiteCandidate[] = [];
 
         for (const rawEl of data.elements) {
           const el = rawEl as {
@@ -281,10 +364,7 @@ export class OsmSensitiveSiteProvider {
           const validEl = extractValidLngLat([elLon as number, elLat as number], NULL_ISLAND_EPSILON_1E4);
           if (!validEl) continue;
 
-          const dist = Math.round(haversineMeters(lat, lon, validEl[1], validEl[0]));
-          if (dist > radiusMeters + 25) continue;
-
-          const recordId = `osm_${el.type ?? 'node'}_${String(el.id ?? sites.length)}`;
+          const recordId = `osm_${el.type ?? 'node'}_${String(el.id ?? candidates.length)}`;
           if (seenIds.has(recordId)) continue;
           seenIds.add(recordId);
 
@@ -297,30 +377,20 @@ export class OsmSensitiveSiteProvider {
 
           const name = (el.tags?.name ?? '').trim() || defaultName;
 
-          if (category === 'place_of_worship') placeOfWorship += 1;
-          else if (category === 'aged_care') agedCare += 1;
-          else rehabilitationCentre += 1;
-
-          sites.push({
+          candidates.push({
             id: recordId,
             name,
             category,
             coordinates: [validEl[0], validEl[1]],
-            distanceMeters: dist,
             osmTags: el.tags,
           });
         }
 
-        sites.sort((a, b) => a.distanceMeters - b.distanceMeters);
-
         return {
-          radiusMeters,
-          sites,
-          counts: {
-            placeOfWorship,
-            agedCare,
-            rehabilitationCentre,
-          },
+          cellCenter: [queryLon, queryLat],
+          queryRadiusMeters,
+          candidates,
+          truncated,
           mirrorUsed: mirror,
           retrievedAt: new Date().toISOString(),
           attribution: this.defaultAttribution,

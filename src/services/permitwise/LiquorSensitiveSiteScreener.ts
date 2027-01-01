@@ -46,9 +46,10 @@
  * ============================================================
  */
 
-import { COCT_ODP_LAYERS } from '../../registry/gisEndpoints';
+import { COCT_ODP_LAYERS, fetchWithCoctFailover } from '../../registry/gisEndpoints';
 import {
   OsmSensitiveSiteProvider,
+  OVERPASS_MAX_ELEMENTS,
   type OsmSensitiveSiteCategory,
 } from '../geospatialProviders/OsmSensitiveSiteProvider';
 import type {
@@ -160,6 +161,7 @@ interface ArcGisFeature {
 
 interface ArcGisQueryResponse {
   features?: ArcGisFeature[];
+  exceededTransferLimit?: boolean;
   error?: { message?: string; code?: number };
 }
 
@@ -197,7 +199,7 @@ function buildArcGisPointBufferUrl(
     outFields: '*',
     outSR: '4326',
     returnGeometry: 'true',
-    resultRecordCount: '50',
+    resultRecordCount: '200',
   });
   return `${layerUrl}/query?${params.toString()}`;
 }
@@ -276,10 +278,11 @@ async function queryOdpPointLayer(
 ): Promise<{ sites: LiquorSensitiveSiteRecord[]; attestation: LayerAttestation }> {
   const url = buildArcGisPointBufferUrl(layerUrl, lon, lat, radiusMeters);
   try {
-    const res = await fetchFn(url, {
+    const res = await fetchWithCoctFailover(url, {
       method: 'GET',
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
+      attemptTimeoutMs: timeoutMs,
+      fetchImpl: fetchFn,
     });
 
     if (!res.ok) {
@@ -328,7 +331,7 @@ async function queryOdpPointLayer(
     const category: SensitiveSiteCategory = layerKey === 'schools' ? 'school' : 'health_facility';
     const nameKeys =
       layerKey === 'schools'
-        ? ['NAME', 'SCHOOL_NAME', 'INSTITUTION', 'FACILITY_NAME', 'LABEL', 'name']
+        ? ['INST_NAME', 'NAME', 'SCHOOL_NAME', 'INSTITUTION', 'FACILITY_NAME', 'LABEL', 'name']
         : ['NAME', 'FACILITY_NAME', 'CLINIC_NAME', 'HEALTH_FAC', 'LABEL', 'name'];
 
     const sites: LiquorSensitiveSiteRecord[] = [];
@@ -356,6 +359,20 @@ async function queryOdpPointLayer(
         sourceAttribution,
         wclaClause: CATEGORY_WCLA_CLAUSES[category],
       });
+    }
+
+    if (payload.exceededTransferLimit === true) {
+      return {
+        sites,
+        attestation: Object.freeze({
+          layer: layerKey,
+          attested: false,
+          status: 'UNKNOWN_COVERAGE',
+          provenance: 'SERVER_VERIFIED_SPATIAL',
+          source: sourceAttribution,
+          reason: `CoCT ODP ${layerKey} layer truncated results (exceededTransferLimit=true); complete ${radiusMeters}m coverage cannot be attested`,
+        }),
+      };
     }
 
     return {
@@ -398,10 +415,11 @@ async function queryWardBoundary(
   const url = buildArcGisPointInPolygonUrl(COCT_ODP_LAYERS.suburbWards.url, lon, lat);
 
   try {
-    const res = await fetchFn(url, {
+    const res = await fetchWithCoctFailover(url, {
       method: 'GET',
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
+      attemptTimeoutMs: timeoutMs,
+      fetchImpl: fetchFn,
     });
 
     if (!res.ok) {
@@ -658,6 +676,19 @@ export async function screenLiquorSensitiveSites(
           sourceAttribution: governed.data.attribution,
           wclaClause: CATEGORY_WCLA_CLAUSES[s.category],
         }));
+        if (governed.data.truncated) {
+          return {
+            sites,
+            attestation: Object.freeze({
+              layer: 'overpassSensitiveSites',
+              attested: false,
+              status: 'UNKNOWN_COVERAGE',
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              source: `${governed.data.attribution} (${governed.data.mirrorUsed})`,
+              reason: `Overpass sensitive-site query exceeded the ${OVERPASS_MAX_ELEMENTS}-element cap; complete ${radiusMeters}m coverage cannot be attested`,
+            }),
+          };
+        }
         return {
           sites,
           attestation: Object.freeze({

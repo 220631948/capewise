@@ -14,6 +14,8 @@ import assert from 'node:assert/strict';
 import {
   classifySensitiveSiteOsmTags,
   OsmSensitiveSiteProvider,
+  OVERPASS_MAX_ELEMENTS,
+  OVERPASS_SENTINEL_LIMIT,
 } from '../../geospatialProviders/OsmSensitiveSiteProvider';
 import {
   screenLiquorSensitiveSites,
@@ -23,6 +25,8 @@ import {
   PermitWiseScreeningOrchestrator,
   type ParcelEvidenceAdapter,
 } from '../PermitWiseScreeningOrchestrator';
+import { resetCoctFailoverState } from '../../../registry/gisEndpoints';
+import { haversineMeters } from '../../../utils/haversine';
 
 // Cape Town CBD test parcel [lng, lat]
 const CBD_COORDS: [number, number] = [18.4241, -33.9249];
@@ -89,6 +93,106 @@ describe('OsmSensitiveSiteProvider — classification, failover, and Null Island
     assert.equal(governed.data.counts.placeOfWorship, 1);
     assert.equal(governed.data.counts.agedCare, 1);
     assert.ok(governed.data.sites[0].distanceMeters <= governed.data.sites[1].distanceMeters);
+  });
+
+  it('recomputes exact Haversine distances and 500m coverage for two parcels in the same 0.002-degree cache bucket without an extra Overpass fetch', async () => {
+    // Both parcels snap to the same 0.002-degree bucket (18.4600, -33.9400)
+    const parcelA: [number, number] = [18.4592, -33.9392];
+    const parcelB: [number, number] = [18.4608, -33.9408];
+    // Site 1: ~65m from parcelA, ~270m from parcelB
+    const siteNearA: [number, number] = [18.4592, -33.9398];
+    // Site 2: ~580m from parcelA (outside 500m+25m), ~360m from parcelB (inside 500m)
+    const siteNearBOnly: [number, number] = [18.4608, -33.9440];
+
+    let fetchCalls = 0;
+    let capturedQuery = '';
+    const mockFetch: typeof fetch = async (_input, init) => {
+      fetchCalls += 1;
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+      capturedQuery = decodeURIComponent(bodyStr.replace(/^data=/, ''));
+      return makeJsonResponse({
+        elements: [
+          {
+            type: 'node',
+            id: 7101,
+            lon: siteNearA[0],
+            lat: siteNearA[1],
+            tags: { building: 'church', name: 'Observatory Chapel' },
+          },
+          {
+            type: 'node',
+            id: 7102,
+            lon: siteNearBOnly[0],
+            lat: siteNearBOnly[1],
+            tags: { 'healthcare:speciality': 'addiction', name: 'Southern Recovery Clinic' },
+          },
+        ],
+      });
+    };
+
+    const provider = new OsmSensitiveSiteProvider({
+      mirrors: ['https://mirror-cache.example/api'],
+      fetchFn: mockFetch,
+    });
+
+    const first = await provider.getSensitiveSitesNearParcel(parcelA, 500);
+    const second = await provider.getSensitiveSitesNearParcel(parcelB, 500);
+
+    // Single Overpass request shared by both parcels in the same 0.002-degree bucket
+    assert.equal(fetchCalls, 1);
+    assert.equal(first.fromCache, false);
+    assert.equal(second.fromCache, true);
+
+    // Query was centered on the 0.002-degree cell (18.4600, -33.9400) with radius 500 + 160 = 660
+    assert.match(capturedQuery, /around:660,-33\.94,18\.46/);
+
+    // Parcel A sees only siteNearA with its exact Haversine distance
+    assert.equal(first.data.sites.length, 1);
+    assert.equal(first.data.sites[0].name, 'Observatory Chapel');
+    assert.equal(
+      first.data.sites[0].distanceMeters,
+      Math.round(haversineMeters(parcelA[1], parcelA[0], siteNearA[1], siteNearA[0])),
+    );
+    assert.equal(first.data.counts.placeOfWorship, 1);
+    assert.equal(first.data.counts.rehabilitationCentre, 0);
+
+    // Parcel B sees BOTH sites with exact Haversine distances from parcelB
+    assert.equal(second.data.sites.length, 2);
+    const chapelForB = second.data.sites.find((s) => s.name === 'Observatory Chapel');
+    const rehabForB = second.data.sites.find((s) => s.name === 'Southern Recovery Clinic');
+    assert.ok(chapelForB, 'Expected Observatory Chapel in Parcel B results');
+    assert.ok(rehabForB, 'Expected Southern Recovery Clinic within 500m of Parcel B');
+    assert.equal(
+      chapelForB.distanceMeters,
+      Math.round(haversineMeters(parcelB[1], parcelB[0], siteNearA[1], siteNearA[0])),
+    );
+    assert.equal(
+      rehabForB.distanceMeters,
+      Math.round(haversineMeters(parcelB[1], parcelB[0], siteNearBOnly[1], siteNearBOnly[0])),
+    );
+    assert.notEqual(first.data.sites[0].distanceMeters, chapelForB.distanceMeters);
+    assert.equal(second.data.counts.placeOfWorship, 1);
+    assert.equal(second.data.counts.rehabilitationCentre, 1);
+  });
+
+  it('requests building worship tags, healthcare:speciality rehab tags, and 251-element sentinel cap in qlQuery', async () => {
+    let capturedQuery = '';
+    const mockFetch: typeof fetch = async (_input, init) => {
+      const bodyStr = typeof init?.body === 'string' ? init.body : '';
+      capturedQuery = decodeURIComponent(bodyStr.replace(/^data=/, ''));
+      return makeJsonResponse({ elements: [] });
+    };
+
+    const provider = new OsmSensitiveSiteProvider({
+      mirrors: ['https://mirror-ql.example/api'],
+      fetchFn: mockFetch,
+    });
+
+    await provider.getSensitiveSitesNearParcel(CBD_COORDS, 500, { bypassCache: true });
+
+    assert.match(capturedQuery, /"building"~"\^\(church\|mosque\|synagogue\|temple\)\$"/);
+    assert.match(capturedQuery, /"healthcare:speciality"~"addiction\|rehabilitation"/);
+    assert.match(capturedQuery, new RegExp(`out center ${OVERPASS_SENTINEL_LIMIT};`));
   });
 });
 
@@ -295,5 +399,168 @@ describe('LiquorSensitiveSiteScreener — 500m spatial buffer, ward resolution &
     assert.equal(evidence.layers.suburbWards?.status, 'ATTESTED');
     assert.equal(evidence.layers.overpassSensitiveSites?.status, 'TIMED_OUT');
     assert.equal(evidence.layers.overpassSensitiveSites?.attested, false);
+  });
+
+  it('renders INST_NAME for CoCT Community_Services/MapServer/6 schools instead of generic fallback', async () => {
+    resetCoctFailoverState();
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('Community_Services/MapServer/6')) {
+        assert.match(url, /resultRecordCount=200/);
+        return makeJsonResponse({
+          features: [
+            {
+              attributes: { OBJECTID: 42, INST_NAME: 'Jan van Riebeeck High School' },
+              geometry: { x: 18.4250, y: -33.9248 },
+            },
+          ],
+        });
+      }
+      if (url.includes('ODP_SPLIT_2/FeatureServer/13')) {
+        return makeJsonResponse({ features: [] });
+      }
+      if (url.includes('ODP_SPLIT_5/FeatureServer/6')) {
+        return makeJsonResponse({
+          features: [{ attributes: { WARD_NAME: '115', SUB_CNCL_N: 'Subcouncil 16', OFC_SBRB_N: 'GARDENS' } }],
+        });
+      }
+      return makeJsonResponse({ elements: [] });
+    };
+
+    const result = await screenLiquorSensitiveSites(CBD_COORDS, {
+      radiusMeters: 500,
+      fetchFn: mockFetch,
+      bypassCache: true,
+    });
+
+    assert.equal(result.completenessStatus, 'COMPLETE');
+    assert.equal(result.sites.length, 1);
+    assert.equal(result.sites[0].name, 'Jan van Riebeeck High School');
+    assert.notEqual(result.sites[0].name, 'Educational Facility');
+  });
+
+  it('fails over from esapqa.capetown.gov.za to citymaps.capetown.gov.za on HTTP 5xx and Esri error payloads', async () => {
+    // 1. HTTP 503 failover
+    resetCoctFailoverState();
+    const seenHosts5xx: string[] = [];
+    const mockFetch5xx: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('esapqa.capetown.gov.za')) {
+        seenHosts5xx.push('esapqa');
+        return new Response('Bad Gateway', { status: 502 });
+      }
+      if (url.includes('citymaps.capetown.gov.za')) {
+        seenHosts5xx.push('citymaps');
+        if (url.includes('Community_Services/MapServer/6')) {
+          return makeJsonResponse({
+            features: [
+              {
+                attributes: { OBJECTID: 7, INST_NAME: 'Good Hope Seminary' },
+                geometry: { x: 18.4245, y: -33.9251 },
+              },
+            ],
+          });
+        }
+        if (url.includes('ODP_SPLIT_5/FeatureServer/6')) {
+          return makeJsonResponse({
+            features: [{ attributes: { WARD_NAME: '115', SUB_CNCL_N: 'Subcouncil 16', OFC_SBRB_N: 'CBD' } }],
+          });
+        }
+        return makeJsonResponse({ features: [] });
+      }
+      return makeJsonResponse({ elements: [] });
+    };
+
+    const res5xx = await screenLiquorSensitiveSites(CBD_COORDS, {
+      radiusMeters: 500,
+      fetchFn: mockFetch5xx,
+      bypassCache: true,
+    });
+    assert.equal(res5xx.completenessStatus, 'COMPLETE');
+    assert.ok(seenHosts5xx.includes('esapqa'), 'Expected initial attempt on esapqa');
+    assert.ok(seenHosts5xx.includes('citymaps'), 'Expected failover to citymaps on HTTP 502');
+    assert.equal(res5xx.sites[0]?.name, 'Good Hope Seminary');
+
+    // 2. HTTP 200 Esri { error } payload failover
+    resetCoctFailoverState();
+    const seenHostsEsri: string[] = [];
+    const mockFetchEsri: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('esapqa.capetown.gov.za')) {
+        seenHostsEsri.push('esapqa');
+        return makeJsonResponse({ error: { code: 500, message: 'ArcGIS service unavailable' } });
+      }
+      if (url.includes('citymaps.capetown.gov.za')) {
+        seenHostsEsri.push('citymaps');
+        if (url.includes('ODP_SPLIT_5/FeatureServer/6')) {
+          return makeJsonResponse({
+            features: [{ attributes: { WARD_NAME: '115', SUB_CNCL_N: 'Subcouncil 16', OFC_SBRB_N: 'CBD' } }],
+          });
+        }
+        return makeJsonResponse({ features: [] });
+      }
+      return makeJsonResponse({ elements: [] });
+    };
+
+    const resEsri = await screenLiquorSensitiveSites(CBD_COORDS, {
+      radiusMeters: 500,
+      fetchFn: mockFetchEsri,
+      bypassCache: true,
+    });
+    assert.equal(resEsri.completenessStatus, 'COMPLETE');
+    assert.ok(seenHostsEsri.includes('esapqa'), 'Expected initial attempt on esapqa');
+    assert.ok(seenHostsEsri.includes('citymaps'), 'Expected failover to citymaps on Esri error');
+  });
+
+  it('fails closed with UNKNOWN_COVERAGE and clearApprovalBlocked when CoCT ODP sets exceededTransferLimit or Overpass exceeds 250 elements', async () => {
+    resetCoctFailoverState();
+    const overflowElements = Array.from({ length: OVERPASS_MAX_ELEMENTS + 1 }, (_, idx) => ({
+      type: 'node',
+      id: 90000 + idx,
+      lon: 18.4242,
+      lat: -33.9250,
+      tags: { amenity: 'place_of_worship', name: `Chapel ${idx}` },
+    }));
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('Community_Services/MapServer/6')) {
+        return makeJsonResponse({
+          exceededTransferLimit: true,
+          features: [
+            {
+              attributes: { OBJECTID: 1, INST_NAME: 'Truncated School' },
+              geometry: { x: 18.4245, y: -33.9250 },
+            },
+          ],
+        });
+      }
+      if (url.includes('ODP_SPLIT_2/FeatureServer/13')) {
+        return makeJsonResponse({ features: [] });
+      }
+      if (url.includes('ODP_SPLIT_5/FeatureServer/6')) {
+        return makeJsonResponse({
+          features: [{ attributes: { WARD_NAME: '115', SUB_CNCL_N: 'Subcouncil 16', OFC_SBRB_N: 'CBD' } }],
+        });
+      }
+      return makeJsonResponse({ elements: overflowElements });
+    };
+
+    const result = await screenLiquorSensitiveSites(CBD_COORDS, {
+      radiusMeters: 500,
+      fetchFn: mockFetch,
+      bypassCache: true,
+    });
+
+    assert.equal(result.completenessStatus, 'PARTIAL_UNVERIFIED');
+    assert.equal(result.clearApprovalBlocked, true);
+    assert.equal(result.layers.schools.attested, false);
+    assert.equal(result.layers.schools.status, 'UNKNOWN_COVERAGE');
+    assert.equal(result.layers.overpassSensitiveSites.attested, false);
+    assert.equal(result.layers.overpassSensitiveSites.status, 'UNKNOWN_COVERAGE');
+    assert.equal(result.layers.health.status, 'ATTESTED');
+    assert.equal(result.layers.suburbWards.status, 'ATTESTED');
+    assert.match(result.blockedReason || '', /schools \(UNKNOWN_COVERAGE\)/);
+    assert.match(result.blockedReason || '', /overpassSensitiveSites \(UNKNOWN_COVERAGE\)/);
   });
 });
