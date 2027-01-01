@@ -99,11 +99,15 @@ import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
 import { createDevelopmentPipelineTool } from './developmentPipeline';
 import { createGridCapacityTool } from './gridCapacity';
+import { createInfrastructureSitingTool } from './infrastructureSiting';
 import { createCoctMunicipalRatesTool } from './coctMunicipalRates';
 import { createBylawRagSearchTool } from './bylawRagSearch';
 import { valuationEstimateTool } from './valuationEstimate';
 import { siteAssemblyEvaluateTool } from './siteAssemblyEvaluate';
 import { parcelMcdaCompareTool } from './parcelMcdaCompare';
+import { coctDevelopmentChargesTool } from './coctDevelopmentCharges';
+import { permitwisePrescreenTool } from './permitwisePrescreen';
+import { parcelPotentialScoreTool } from './parcelPotentialScore';
 
 export type {
   CapeWiseTool,
@@ -150,11 +154,15 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'heritage_lookup',
   'development_pipeline',
   'grid_capacity',
+  'infrastructure_siting_screen',
   'coct_municipal_rates',
   'bylaw_rag_search',
   'valuation_estimate',
   'site_assembly_evaluate',
   'parcel_mcda_compare',
+  'coct_development_charges',
+  'permitwise_prescreen',
+  'parcel_potential_score',
 ]);
 
 function widen<TSchema>(
@@ -260,11 +268,15 @@ export function createDefaultRegistry(
     buildToolWithEgressGuard(createHeritageLookupTool, deps),
     buildToolWithEgressGuard(createDevelopmentPipelineTool, deps),
     buildToolWithEgressGuard(createGridCapacityTool, deps),
+    buildToolWithEgressGuard(createInfrastructureSitingTool, deps),
     buildToolWithEgressGuard(createCoctMunicipalRatesTool, deps),
     buildToolWithEgressGuard(createBylawRagSearchTool, deps),
     widen(valuationEstimateTool),
     widen(siteAssemblyEvaluateTool),
     widen(parcelMcdaCompareTool),
+    widen(coctDevelopmentChargesTool),
+    widen(permitwisePrescreenTool),
+    widen(parcelPotentialScoreTool),
   ];
 
   // Drift guard both directions. A tool built here but missing from

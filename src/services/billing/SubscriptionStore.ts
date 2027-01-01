@@ -14,6 +14,7 @@
 import { PLAN_CATALOG, type PaidPlanTier } from './planCatalog.js';
 import {
   isSubscriptionEntitledForPeriod,
+  type BillingCycle,
   type PlanTier,
   type SubscriptionRecord,
 } from './types.js';
@@ -107,6 +108,92 @@ export class SubscriptionStore {
   async upsertSubscription(record: SubscriptionRecord): Promise<void> {
     const docRef = this.deps.db.collection(this.collectionName).doc(record.tenantId);
     await docRef.set(record, { merge: true });
+  }
+
+  /**
+   * Read-only pre-flight entitlement and quota check matching recordExportUsage
+   * semantics without mutating Firestore state.
+   */
+  async checkExportEntitlement(
+    tenantId: string,
+    options?: { now?: Date | number } | Date | number
+  ): Promise<RecordExportUsageResult> {
+    const rawNow =
+      options instanceof Date || typeof options === 'number'
+        ? options
+        : options?.now;
+    const now =
+      rawNow instanceof Date
+        ? rawNow
+        : typeof rawNow === 'number'
+          ? new Date(rawNow)
+          : new Date();
+    const nowMs = now.getTime();
+    const nextFreePeriodEnd = new Date(nowMs + FREE_PLAN_PERIOD_MS).toISOString();
+
+    const data = await this.getSubscription(tenantId);
+    if (!data) {
+      const freePlan = PLAN_CATALOG.free;
+      const quota = freePlan.exportQuota;
+      if (quota <= 0) {
+        return {
+          allowed: false,
+          remaining: 0,
+          exportsUsed: 0,
+          exportQuota: quota,
+          planId: 'free',
+        };
+      }
+
+      return {
+        allowed: true,
+        remaining: quota,
+        exportsUsed: 0,
+        exportQuota: quota,
+        planId: 'free',
+        currentPeriodEnd: nextFreePeriodEnd,
+      };
+    }
+
+    if (!isSubscriptionEntitledForPeriod(data, nowMs)) {
+      return {
+        allowed: false,
+        remaining: 0,
+        exportsUsed: Number(data.exportsUsed || 0),
+        exportQuota: Number(data.exportQuota ?? 0),
+        planId: data.planId,
+        currentPeriodEnd: data.currentPeriodEnd || undefined,
+      };
+    }
+
+    const planQuota = PLAN_CATALOG[data.planId]?.exportQuota ?? 0;
+    const quota = data.exportQuota ?? planQuota;
+    const isFreePlan = data.planId === 'free';
+    const periodExpired = isFreePlan && isFreePlanPeriodExpired(data.currentPeriodEnd, nowMs);
+
+    const used = periodExpired ? 0 : Number(data.exportsUsed || 0);
+    if (used >= quota) {
+      return {
+        allowed: false,
+        remaining: 0,
+        exportsUsed: used,
+        exportQuota: quota,
+        planId: data.planId,
+        currentPeriodEnd: data.currentPeriodEnd || undefined,
+      };
+    }
+
+    return {
+      allowed: true,
+      remaining: Math.max(0, quota - used),
+      exportsUsed: used,
+      exportQuota: quota,
+      planId: data.planId,
+      currentPeriodEnd:
+        periodExpired || (isFreePlan && !data.currentPeriodEnd)
+          ? nextFreePeriodEnd
+          : data.currentPeriodEnd || undefined,
+    };
   }
 
   async recordExportUsage(
@@ -305,7 +392,8 @@ export class SubscriptionStore {
 
   async updateSubscriptionPlan(
     tenantId: string,
-    planId: PaidPlanTier
+    planId: PaidPlanTier,
+    billingCycle?: BillingCycle
   ): Promise<SubscriptionRecord | null> {
     const plan = PLAN_CATALOG[planId];
     const subRef = this.deps.db.collection(this.collectionName).doc(tenantId);
@@ -322,17 +410,21 @@ export class SubscriptionStore {
       }
 
       const existing = subSnap.data() as SubscriptionRecord;
+      const effectiveCycle: BillingCycle = billingCycle ?? existing.billingCycle ?? 'monthly';
       const nowIso = new Date().toISOString();
       const updated: SubscriptionRecord = {
         ...existing,
         planId: plan.id,
+        billingCycle: effectiveCycle,
         status: 'active',
         exportQuota: plan.exportQuota,
         maxUsers: plan.maxUsers,
         monthlyPriceZar: plan.monthlyPriceZar,
+        annualPriceZar: plan.annualPriceZar,
         cancelAtPeriodEnd: false,
         canceledAt: null,
         pendingPlanId: null,
+        pendingBillingCycle: null,
         previousGatewaySubscriptionToken: null,
         updatedAt: nowIso,
       };
@@ -358,12 +450,14 @@ export class SubscriptionStore {
   async recordPendingPlanReplacement(
     tenantId: string,
     pendingPlanId: PaidPlanTier,
-    previousGatewaySubscriptionToken?: string | null
+    previousGatewaySubscriptionToken?: string | null,
+    pendingBillingCycle?: BillingCycle | null
   ): Promise<void> {
     const docRef = this.deps.db.collection(this.collectionName).doc(tenantId);
     await docRef.set(
       {
         pendingPlanId,
+        ...(pendingBillingCycle !== undefined ? { pendingBillingCycle } : {}),
         previousGatewaySubscriptionToken: previousGatewaySubscriptionToken ?? null,
         updatedAt: new Date().toISOString(),
       },

@@ -11,11 +11,56 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added optional solar dossier fields to CanonicalSealPayload
+ *     so sealed solar dossiers hash manifest, simulation, PV, capex, savings,
+ *     radiation, and breaker metrics without affecting non-solar seals.
  *   - 2026-12-29: Added optional strAppendixIncluded and strApplicableUseCategory
  *     fields to CanonicalSealPayload for sealed Tier 2 STR hospitality appendices.
  *   - 2026-10-24 (PBI-032): Added 'feasibility_dossier' to reportType union.
  * ============================================================
  */
+
+export type ReportType =
+  | 'due_diligence_dossier'
+  | 'valuation_objection_pack'
+  | 'site_assembly_memo'
+  | 'feasibility_dossier'
+  | 'solar_insights_report'
+  | 'epc_energy_compliance_pack'
+  | 'liquor_siting_dossier';
+
+export type ReportSealType = ReportType;
+
+export interface CanonicalEoNdviSummary {
+  sceneId: string | null;
+  acquisitionDate: string | null;
+  cloudCoverPercent: number | null;
+  ndviScore: number | null;
+  sceneCount: number | null;
+  previousAcquisitionDate: string | null;
+  retrievedAt: string | null;
+}
+
+export interface CanonicalEoWildfireSummary {
+  riskTier: string | null;
+  activeFiresWithin10km: number | null;
+  historicalFiresWithin5km: number | null;
+  nearestFireDistanceMeters: number | null;
+  wuiDistanceMeters: number | null;
+  queriedAt: string | null;
+}
+
+export interface CanonicalSalaComplianceSummary {
+  status: string;
+  requiresMinisterialVerification: boolean;
+  triggeredCount: number;
+}
+
+export interface CanonicalWarmsComplianceSummary {
+  overallStatus: string;
+  verifiedCount: number;
+  totalCount: number;
+}
 
 export interface CanonicalSealPayload {
   erfNumber: string;
@@ -29,6 +74,35 @@ export interface CanonicalSealPayload {
   /** Optional Tier 2 STR hospitality appendix attestation metadata (omitted when not included). */
   strAppendixIncluded?: boolean;
   strApplicableUseCategory?: string;
+  /** Optional advisory EPC & SANS 10400-XA screening metadata (indicative only, not a SANAS EPC). */
+  epcAdvisoryIncluded?: boolean;
+  epcOccupancyClass?: 'A1' | 'A2' | 'A3' | 'G1';
+  epcOwnershipType?: 'public' | 'private';
+  epcIndicativeBand?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+  epcMandatoryTriggered?: boolean;
+  epcEnergyIntensityKwhM2Yr?: number;
+  /** Optional Solar Screening Dossier canonical fields (omitted for non-solar seals). */
+  solarManifestSha256?: string;
+  solarSimulationHash?: string;
+  solarPvCapacityKwp?: number;
+  solarSystemCapexZar?: number;
+  solarYear1SavingsZar?: number;
+  solarRadiationKwhM2Year?: number;
+  solarMainCircuitBreakerRatingKva?: number;
+  /** Optional EO provenance marker for provincial farm dossiers (omitted on urban dossiers). */
+  eoSource?: 'client_submitted';
+  /** Optional validated Sentinel-2 NDVI snapshot summary for provincial farm dossiers. */
+  eoNdviSummary?: CanonicalEoNdviSummary | null;
+  /** Optional validated NASA FIRMS wildfire snapshot summary for provincial farm dossiers. */
+  eoWildfireSummary?: CanonicalEoWildfireSummary | null;
+  /** Optional SALA Act 70 of 1970 compliance status summary for provincial farm dossiers. */
+  salaComplianceStatus?: CanonicalSalaComplianceSummary;
+  /** Optional DWS WARMS / National Water Act Section 21 compliance status summary for provincial farm dossiers. */
+  warmsComplianceStatus?: CanonicalWarmsComplianceSummary;
+  /** Optional WCLA liquor siting dossier attestation metadata (omitted when not included). */
+  liquorLicenceCategory?: string;
+  liquorSensitiveSiteCount500m?: number;
+  liquorScreeningCompleteness?: string;
 }
 
 export interface ReportSealRecord {
@@ -45,7 +119,7 @@ export interface ReportSealRecord {
   generatedByUserId?: string;
   generatedAt: string;
   expiresAt: string | null;
-  reportType: 'due_diligence_dossier' | 'valuation_objection_pack' | 'site_assembly_memo' | 'feasibility_dossier' | 'solar_insights_report';
+  reportType: ReportType;
   canonicalJson: string;
   pdfBinarySha256?: string;      // SHA-256 of final PDF artefact bytes (PBI-042)
   supersedesSealId?: string;     // Link to historical baseline that this report replaces (PBI-035)

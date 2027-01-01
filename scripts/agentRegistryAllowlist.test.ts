@@ -213,11 +213,20 @@ describe('validateDagPlan', () => {
     assert.strictEqual(result.valid, false);
   });
 
-  it('builds 27 tools matching REGISTERED_TOOL_NAMES including spatial_corridor_buffer, the 3 underwriting adapters, coct_municipal_rates, and bylaw_rag_search', () => {
+  it('builds 31 tools matching REGISTERED_TOOL_NAMES including infrastructure_siting_screen, spatial_corridor_buffer, the 3 underwriting adapters, coct_municipal_rates, bylaw_rag_search, and 3 Tier-0 planning engines', () => {
     const registry = createDefaultRegistry(stubDeps);
-    assert.strictEqual(registry.length, 27);
-    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 27);
-    for (const name of ['spatial_corridor_buffer', 'valuation_estimate', 'site_assembly_evaluate', 'parcel_mcda_compare']) {
+    assert.strictEqual(registry.length, 31);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 31);
+    assert.ok(REGISTERED_TOOL_NAMES.has('infrastructure_siting_screen'), 'infrastructure_siting_screen must be in REGISTERED_TOOL_NAMES');
+    for (const name of [
+      'spatial_corridor_buffer',
+      'valuation_estimate',
+      'site_assembly_evaluate',
+      'parcel_mcda_compare',
+      'coct_development_charges',
+      'permitwise_prescreen',
+      'parcel_potential_score',
+    ]) {
       assert.ok(REGISTERED_TOOL_NAMES.has(name), `${name} must be in REGISTERED_TOOL_NAMES`);
       const tool = registry.find((t) => t.name === name);
       assert.ok(tool, `${name} must be built by createDefaultRegistry`);

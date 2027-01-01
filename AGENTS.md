@@ -18,7 +18,7 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run dev` — `tsx server.ts`; Vite middleware mounted inside Express (no separate dev server). HMR port follows `PORT`/`CLIENT_PORT`.
 - `npm run build` — `vite build` + esbuild server bundle → `dist/`
 - `npm run start` — `NODE_ENV=production node dist/server.cjs`
-- `npm run typecheck` — `tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit && tsc -p bin/tsconfig.json --noEmit` (covers root, strict `scripts/learning/`, and strict `bin/`)
+- `npm run typecheck` — `tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit && tsc -p bin/tsconfig.json --noEmit && tsc -p tsconfig.tooling.json --noEmit` (covers root, strict `scripts/learning/`, strict `bin/`, and `tsconfig.tooling.json` for root configs, `e2e-verification/`, and active operational/QA scripts; migrate remaining legacy `scripts/` incrementally into `tsconfig.tooling.json` without weakening existing configs)
 - `npm run lint` — `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`
 - `npm run test:discover` — auto-discovered CI-safe test suite (`scripts/qa/run-discovered-tests.mjs`; supports `--list`, `--shard=<index>/<total>`, and `--quarantined`, splits `ENV_EXCLUDED_TESTS` vs `QUARANTINED_TESTS` with a ratchet cap enforced by `scripts/qa/run-discovered-tests.test.mjs`, and emits a quarantined suite banner to `$GITHUB_STEP_SUMMARY` on unsharded/shard-1 CI runs; used by the 4-leg CI `tests` matrix)
 - `npm run test:quarantine` — runs all suites in `QUARANTINED_TESTS` (`scripts/qa/run-discovered-tests.mjs --quarantined`), prints per-suite pass/fail status, flags passing suites as promotion candidates, and appends a Markdown status table to `$GITHUB_STEP_SUMMARY` when set (non-blocking CI `tests-quarantine` job). Promotion workflow: fix a quarantined suite locally, confirm it passes via `npm run test:quarantine`, remove it from `QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.mjs`, and decrement `MAX_QUARANTINED_TESTS` in `scripts/qa/run-discovered-tests.test.mjs`.
@@ -31,7 +31,8 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run security:gate` — `bash scripts/quality/security-gate.sh` (local/CI secret scan with `.gitleaks.toml` and `--redact`; mirrors `security-compliance` using the pinned Gitleaks CLI)
-- `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
+- `npm run smoke` — `tsx scripts/smoke-test-deployment.ts` (pass `--require-contracts` or set `REQUIRE_CONNECTOR_PROBES=true` to fail closed on skipped BigQuery/OpenAQ connector probes; default skips cleanly when credentials are unset)
+- `npm run smoke:contracts` — `tsx scripts/probe-connector-contracts.ts` (standalone BigQuery `dryRun: true` + OpenAQ v3 schema probes; supports `--require-contracts` and `REQUIRE_CONNECTOR_PROBES=true`)
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
 - Playwright: `npx playwright test` (specs in `e2e-verification/`)
 - Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:all` (API first, then hosting). No bare `deploy` script.
@@ -115,16 +116,16 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 
 ## Quality gates
 
-Run before push/merge; paste output tails. For a unified local sweep of fast blocking checks, run `npm run gates` (runs lint/typecheck, `ui:tokens`, `test:all`, `qa:conflict-markers`, `qa:test-scripts`, `verify-lazy-chunk-boundaries.mjs --if-built`, `qa:reachability`, `security:env-names`, `security:gate`, `compliance:check`, `docs:links`, `citations:gate`, `citations:statutory`, `docs:specs`, `docs:mermaid`, `governance:gate`, `jargon:gate`, `qa:ci-parity`, and `npm --prefix functions run build`).
+Run before push/merge; paste output tails. For a unified local sweep of fast blocking checks, run `npm run gates` (runs lint/typecheck, `ui:tokens`, `test:all`, `qa:conflict-markers`, `qa:test-scripts`, `verify-lazy-chunk-boundaries.mjs --if-built`, `qa:maplibre-worker`, `qa:reachability`, `security:env-names`, `security:gate`, `compliance:check`, `docs:links`, `citations:gate`, `citations:statutory`, `docs:specs`, `docs:mermaid`, `governance:gate`, `jargon:gate`, `qa:ci-parity`, and `npm --prefix functions run build`).
 
 ```bash
 npm run qa:dms-schedule
-npm run typecheck
+npm run typecheck # root, scripts/learning/, bin/, and tsconfig.tooling.json (root configs, e2e-verification/, active operational & scripts/qa/ scripts; ratchet remaining legacy scripts/ incrementally)
 npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
 npm run ui:tokens
+npm run qa:maplibre-worker
 npm run build
 npm run qa:lazy-chunks
-npm run qa:maplibre-worker
 npm run test:discover
 npm run qa:conflict-markers
 npm run qa:test-scripts

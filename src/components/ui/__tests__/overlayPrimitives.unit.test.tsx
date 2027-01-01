@@ -434,4 +434,101 @@ describe('Shared Radix overlay primitives and z-index hierarchy', () => {
       'Focus must never be left on document.body after close'
     );
   });
+
+  test('SheetContent and NonModalDrawer forward object refs and callback refs on mount and clear them on unmount', () => {
+    const sheetObjectRef = React.createRef<HTMLDivElement | null>();
+    const drawerObjectRef = React.createRef<HTMLDivElement | null>();
+    const sheetCallbackValues: Array<HTMLDivElement | null> = [];
+    const drawerCallbackValues: Array<HTMLDivElement | null> = [];
+
+    // Mount with object refs
+    act(() => {
+      root.render(
+        <>
+          <Sheet open={true}>
+            <SheetContent ref={sheetObjectRef} data-testid="sheet-obj-ref">
+              <SheetTitle>Object Ref Sheet</SheetTitle>
+              <SheetDescription>Sheet object ref description</SheetDescription>
+            </SheetContent>
+          </Sheet>
+          <NonModalDrawer open={true} onOpenChange={() => {}} ref={drawerObjectRef} data-testid="drawer-obj-ref">
+            <NonModalDrawerTitle>Object Ref Drawer</NonModalDrawerTitle>
+          </NonModalDrawer>
+        </>
+      );
+    });
+
+    const sheetObjEl = dom.window.document.body.querySelector('[data-testid="sheet-obj-ref"]');
+    const drawerObjEl = container.querySelector('[data-testid="drawer-obj-ref"]');
+    assert.ok(sheetObjEl, 'SheetContent with object ref must mount');
+    assert.ok(drawerObjEl, 'NonModalDrawer with object ref must mount');
+    assert.strictEqual(sheetObjectRef.current, sheetObjEl, 'SheetContent must populate object ref on mount');
+    assert.strictEqual(drawerObjectRef.current, drawerObjEl, 'NonModalDrawer must populate object ref on mount');
+
+    // Unmount and verify object refs are cleared
+    act(() => {
+      root.render(null);
+    });
+    assert.strictEqual(sheetObjectRef.current, null, 'SheetContent must clear object ref on unmount');
+    assert.strictEqual(drawerObjectRef.current, null, 'NonModalDrawer must clear object ref on unmount');
+
+    // Mount with callback refs
+    act(() => {
+      root.render(
+        <>
+          <Sheet open={true}>
+            <SheetContent
+              ref={(node) => {
+                sheetCallbackValues.push(node);
+              }}
+              data-testid="sheet-cb-ref"
+            >
+              <SheetTitle>Callback Ref Sheet</SheetTitle>
+              <SheetDescription>Sheet callback ref description</SheetDescription>
+            </SheetContent>
+          </Sheet>
+          <NonModalDrawer
+            open={true}
+            onOpenChange={() => {}}
+            ref={(node) => {
+              drawerCallbackValues.push(node);
+            }}
+            data-testid="drawer-cb-ref"
+          >
+            <NonModalDrawerTitle>Callback Ref Drawer</NonModalDrawerTitle>
+          </NonModalDrawer>
+        </>
+      );
+    });
+
+    const sheetCbEl = dom.window.document.body.querySelector('[data-testid="sheet-cb-ref"]');
+    const drawerCbEl = container.querySelector('[data-testid="drawer-cb-ref"]');
+    assert.ok(sheetCbEl, 'SheetContent with callback ref must mount');
+    assert.ok(drawerCbEl, 'NonModalDrawer with callback ref must mount');
+    assert.strictEqual(
+      sheetCallbackValues[sheetCallbackValues.length - 1],
+      sheetCbEl,
+      'SheetContent must invoke callback ref with DOM node on mount'
+    );
+    assert.strictEqual(
+      drawerCallbackValues[drawerCallbackValues.length - 1],
+      drawerCbEl,
+      'NonModalDrawer must invoke callback ref with DOM node on mount'
+    );
+
+    // Unmount and verify callback refs receive null
+    act(() => {
+      root.render(null);
+    });
+    assert.strictEqual(
+      sheetCallbackValues[sheetCallbackValues.length - 1],
+      null,
+      'SheetContent must invoke callback ref with null on unmount'
+    );
+    assert.strictEqual(
+      drawerCallbackValues[drawerCallbackValues.length - 1],
+      null,
+      'NonModalDrawer must invoke callback ref with null on unmount'
+    );
+  });
 });
