@@ -34,6 +34,9 @@
  *   Output: Normalized UnifiedMapFilters ready for mapFilterStore.replaceFilters
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Explicitly mapped short codes (COM, RES, IND, MIX, AGRI) in
+ *     normalizeSpatialZonings and anchored CoCT community DMS regex to
+ *     /^(co\d+|community\b)/i to prevent COM -> Community Use misclassification.
  *   - 2026-12-31: Created to wire OmniSearchPalette AI spatial queries directly
  *     into mapFilterStore and URL search params without dead window events.
  *   - Strict zero-PII contract: only allowlisted municipalities, suburbs,
@@ -87,14 +90,15 @@ export function normalizeSpatialZonings(rawZones: readonly string[]): string[] {
       out.add(matchedChip);
       continue;
     }
-    if (/^(gb\d*|mu\d*|commercial|business)/i.test(lower)) out.add('Commercial');
-    else if (/^(gi\d*|ri\d*|industrial)/i.test(lower)) out.add('Industrial');
-    else if (/^(sr\d*|gr\d*|residential)/i.test(lower)) out.add('Residential');
-    else if (/^(ag|ru|agricultur)/i.test(lower)) out.add('Agricultural');
+    if (/^(gb\d*|mu\d*|com\b|commercial|business)/i.test(lower)) out.add('Commercial');
+    else if (/^(gi\d*|ri\d*|ind\b|industrial)/i.test(lower)) out.add('Industrial');
+    else if (/^(sr\d*|gr\d*|res\b|residential)/i.test(lower)) out.add('Residential');
+    else if (/^(mix\b|mixed[\s-]*use)/i.test(lower)) out.add('Mixed Use');
+    else if (/^(ag\d*|agri\b|ru\d*|agricultur)/i.test(lower)) out.add('Agricultural');
     else if (/^(os\d*|open\s*space)/i.test(lower)) out.add('Open Space');
     else if (/^(tr\d*|transport)/i.test(lower)) out.add('Transport');
     else if (/^(lb\d*|local\s*business)/i.test(lower)) out.add('Local Business');
-    else if (/^(co\d*|community)/i.test(lower)) out.add('Community Use');
+    else if (/^(co\d+|community\b)/i.test(lower)) out.add('Community Use');
     else out.add(trimmed);
   }
   return Array.from(out);

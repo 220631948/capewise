@@ -35,6 +35,11 @@
  *     spatial intersection results
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Extended canonical SpatialAoi to support bounding boxes
+ *     (`type: 'bbox'`), added canonical MonitoredRegister normalization
+ *     (mapping legacy `zoning` -> `coct_property_zoning`), and added
+ *     `aoiToEsriQueryGeometry` supporting esriGeometryEnvelope for bbox
+ *     and esriGeometryPolygon for radius/polygon.
  *   - 2026-12-29: Initial self-contained EPSG:4326 spatial monitoring geometry module.
  *
  * AI AGENT NOTES:
@@ -54,7 +59,53 @@ export type MonitoredRegister =
   | 'coct_property_zoning'
   | 'erf_valuations';
 
+export const CANONICAL_MONITORED_REGISTERS: readonly MonitoredRegister[] = [
+  'building_plans',
+  'hpoz_gazette',
+  'coct_property_zoning',
+  'erf_valuations',
+] as const;
+
+const CANONICAL_REGISTER_SET = new Set<string>(CANONICAL_MONITORED_REGISTERS);
+
+export function normalizeMonitoredRegister(raw: unknown): MonitoredRegister | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed === 'zoning') {
+    return 'coct_property_zoning';
+  }
+  if (CANONICAL_REGISTER_SET.has(trimmed)) {
+    return trimmed as MonitoredRegister;
+  }
+  return null;
+}
+
+export function normalizeMonitoredRegisters(
+  raw: unknown,
+  fallback: readonly MonitoredRegister[] = []
+): MonitoredRegister[] {
+  if (!Array.isArray(raw)) {
+    return [...fallback];
+  }
+  const seen = new Set<MonitoredRegister>();
+  for (const item of raw) {
+    const normalized = normalizeMonitoredRegister(item);
+    if (normalized) {
+      seen.add(normalized);
+    }
+  }
+  return seen.size > 0 ? Array.from(seen) : [...fallback];
+}
+
 export type MonitoringCadence = 'daily' | 'weekly' | 'paused';
+
+export type Wgs84Bbox = [number, number, number, number];
+
+export interface BboxSpatialAoi {
+  type: 'bbox';
+  /** EPSG:4326 [minLng, minLat, maxLng, maxLat] */
+  bbox: Wgs84Bbox;
+}
 
 export interface PolygonSpatialAoi {
   type: 'polygon';
@@ -70,7 +121,7 @@ export interface RadiusSpatialAoi {
   radiusMeters: number;
 }
 
-export type SpatialAoi = PolygonSpatialAoi | RadiusSpatialAoi;
+export type SpatialAoi = BboxSpatialAoi | PolygonSpatialAoi | RadiusSpatialAoi;
 
 export interface AoiValidationResult {
   valid: boolean;
@@ -144,12 +195,90 @@ function closeRing(ring: Array<[number, number]>): Array<[number, number]> {
   return [...ring, [first[0], first[1]]];
 }
 
+export function validateBboxTuple(
+  input: unknown,
+  tolerance = NULL_ISLAND_EPSILON
+): { valid: true; bbox: Wgs84Bbox } | { valid: false; error: string } {
+  if (!Array.isArray(input) || input.length !== 4) {
+    return {
+      valid: false,
+      error: 'Bounding box must be a 4-element [minLng, minLat, maxLng, maxLat] tuple.',
+    };
+  }
+  const minLng = Number(input[0]);
+  const minLat = Number(input[1]);
+  const maxLng = Number(input[2]);
+  const maxLat = Number(input[3]);
+  if (
+    typeof input[0] === 'boolean' ||
+    typeof input[1] === 'boolean' ||
+    typeof input[2] === 'boolean' ||
+    typeof input[3] === 'boolean' ||
+    !Number.isFinite(minLng) ||
+    !Number.isFinite(minLat) ||
+    !Number.isFinite(maxLng) ||
+    !Number.isFinite(maxLat)
+  ) {
+    return {
+      valid: false,
+      error: 'Bounding box coordinates must be finite numeric values.',
+    };
+  }
+  if (
+    !isValidLongitude(minLng) ||
+    !isValidLatitude(minLat) ||
+    !isValidLongitude(maxLng) ||
+    !isValidLatitude(maxLat)
+  ) {
+    return {
+      valid: false,
+      error: 'Bounding box coordinates must be within EPSG:4326 bounds (lng [-180, 180], lat [-90, 90]).',
+    };
+  }
+  if (minLng >= maxLng || minLat >= maxLat) {
+    return {
+      valid: false,
+      error: 'Bounding box must have minLng < maxLng and minLat < maxLat.',
+    };
+  }
+  const centerLng = (minLng + maxLng) / 2;
+  const centerLat = (minLat + maxLat) / 2;
+  if (
+    isNullIsland(minLng, minLat, tolerance) ||
+    isNullIsland(maxLng, maxLat, tolerance) ||
+    isNullIsland(centerLng, centerLat, tolerance)
+  ) {
+    return {
+      valid: false,
+      error: 'Null-Island bounding box rejected.',
+    };
+  }
+  return {
+    valid: true,
+    bbox: [minLng, minLat, maxLng, maxLat],
+  };
+}
+
 export function validateSpatialAoi(input: unknown): AoiValidationResult {
   if (!input || typeof input !== 'object') {
-    return { valid: false, error: 'Spatial AOI must be a valid polygon or radius object.' };
+    return { valid: false, error: 'Spatial AOI must be a valid bbox, polygon, or radius object.' };
   }
 
   const candidate = input as Record<string, unknown>;
+
+  if (candidate.type === 'bbox') {
+    const bboxCheck = validateBboxTuple(candidate.bbox);
+    if (bboxCheck.valid === false) {
+      return { valid: false, error: bboxCheck.error };
+    }
+    return {
+      valid: true,
+      normalized: {
+        type: 'bbox',
+        bbox: bboxCheck.bbox,
+      },
+    };
+  }
 
   if (candidate.type === 'radius') {
     if (!Array.isArray(candidate.center) || candidate.center.length < 2) {
@@ -249,7 +378,7 @@ export function validateSpatialAoi(input: unknown): AoiValidationResult {
     };
   }
 
-  return { valid: false, error: 'Spatial AOI type must be "polygon" or "radius".' };
+  return { valid: false, error: 'Spatial AOI type must be "bbox", "polygon", or "radius".' };
 }
 
 function toRadians(deg: number): number {
@@ -294,12 +423,53 @@ export function radiusAoiToPolygonRings(aoi: RadiusSpatialAoi): Array<Array<[num
   return [closeRing(ring)];
 }
 
+export function bboxToPolygonRings(bbox: Wgs84Bbox): Array<Array<[number, number]>> {
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  return [
+    [
+      [minLng, minLat],
+      [maxLng, minLat],
+      [maxLng, maxLat],
+      [minLng, maxLat],
+      [minLng, minLat],
+    ],
+  ];
+}
+
 export function aoiToEsriPolygonGeometry(aoi: SpatialAoi): string {
-  const rings = aoi.type === 'polygon' ? aoi.rings.map(closeRing) : radiusAoiToPolygonRings(aoi);
+  const rings =
+    aoi.type === 'polygon'
+      ? aoi.rings.map(closeRing)
+      : aoi.type === 'bbox'
+        ? bboxToPolygonRings(aoi.bbox)
+        : radiusAoiToPolygonRings(aoi);
   return JSON.stringify({
     rings,
     spatialReference: { wkid: 4326 },
   });
+}
+
+export function aoiToEsriQueryGeometry(aoi: SpatialAoi): {
+  geometryType: 'esriGeometryEnvelope' | 'esriGeometryPolygon';
+  geometry: string;
+} {
+  if (aoi.type === 'bbox') {
+    const [xmin, ymin, xmax, ymax] = aoi.bbox;
+    return {
+      geometryType: 'esriGeometryEnvelope',
+      geometry: JSON.stringify({
+        xmin,
+        ymin,
+        xmax,
+        ymax,
+        spatialReference: { wkid: 4326 },
+      }),
+    };
+  }
+  return {
+    geometryType: 'esriGeometryPolygon',
+    geometry: aoiToEsriPolygonGeometry(aoi),
+  };
 }
 
 function isPointOnSegment(
@@ -436,6 +606,10 @@ export function pointIntersectsAoi(point: [number, number], aoi: SpatialAoi): bo
   if (!isValidLngLat(point[0], point[1])) {
     return false;
   }
+  if (aoi.type === 'bbox') {
+    const [minLng, minLat, maxLng, maxLat] = aoi.bbox;
+    return point[0] >= minLng && point[0] <= maxLng && point[1] >= minLat && point[1] <= maxLat;
+  }
   if (aoi.type === 'radius') {
     return haversineMeters(point, aoi.center) <= aoi.radiusMeters;
   }
@@ -447,6 +621,9 @@ function polygonRingsIntersectAoi(
   aoi: SpatialAoi
 ): boolean {
   if (rings.length === 0) return false;
+  if (aoi.type === 'bbox') {
+    return ringsIntersect(rings, bboxToPolygonRings(aoi.bbox));
+  }
   if (aoi.type === 'polygon') {
     return ringsIntersect(rings, aoi.rings);
   }
@@ -529,7 +706,8 @@ export function geometryIntersectsAoi(geometry: unknown, aoi: SpatialAoi): boole
       }
       return false;
     }
-    const aoiOuter = closeRing(aoi.rings[0]);
+    const aoiOuter =
+      aoi.type === 'bbox' ? closeRing(bboxToPolygonRings(aoi.bbox)[0]) : closeRing(aoi.rings[0]);
     for (let i = 0; i < pts.length - 1; i += 1) {
       for (let j = 0; j < aoiOuter.length - 1; j += 1) {
         if (segmentsIntersect(pts[i], pts[i + 1], aoiOuter[j], aoiOuter[j + 1])) {

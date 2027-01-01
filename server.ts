@@ -485,6 +485,7 @@ import {
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
+import { createEpcCompliancePackHandler } from './src/services/permitwise/epcReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
 import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
 import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnailRoute.ts';
@@ -710,6 +711,7 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
+import { createInfrastructureSitingRouter } from './src/server/routes/infrastructureSitingRoutes.ts';
 import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
@@ -938,6 +940,13 @@ const apiBaselineLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { code: "RATE_LIMITED", message: "Too many API requests, try again later." },
+});
+
+const cspReportLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
 });
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
@@ -1286,6 +1295,60 @@ async function startServer() {
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
   app.use('/api', apiBaselineLimiter);
+  // Rate-limited CSP violation sink (VQ-009): registered BEFORE global body
+  // parsers so the 16kb limit and strict media-type check apply first, and
+  // maps fields to constant allowlisted values to avoid log injection or URI token leaks.
+  const ALLOWED_CSP_DIRECTIVES = new Map<string, string>([
+    ['default-src', 'default-src'],
+    ['script-src', 'script-src'],
+    ['script-src-elem', 'script-src-elem'],
+    ['style-src', 'style-src'],
+    ['style-src-elem', 'style-src-elem'],
+    ['style-src-attr', 'style-src-attr'],
+    ['img-src', 'img-src'],
+    ['font-src', 'font-src'],
+    ['connect-src', 'connect-src'],
+    ['frame-src', 'frame-src'],
+    ['worker-src', 'worker-src'],
+    ['child-src', 'child-src'],
+    ['object-src', 'object-src'],
+    ['frame-ancestors', 'frame-ancestors'],
+    ['base-uri', 'base-uri'],
+    ['form-action', 'form-action'],
+  ]);
+  app.post(
+    '/api/csp-report',
+    cspReportLimiter,
+    (req, res, next) => {
+      if (!req.is(['application/csp-report', 'application/json'])) {
+        return res.status(415).end();
+      }
+      next();
+    },
+    express.json({ type: ['application/csp-report', 'application/json'], limit: '16kb' }),
+    (req, res) => {
+      const body = req.body as Record<string, unknown> | undefined;
+      const report = (body?.['csp-report'] ?? body ?? {}) as Record<string, unknown>;
+      const rawDirective = String(report['effective-directive'] ?? report['violated-directive'] ?? '')
+        .trim()
+        .split(/\s+/)[0]
+        ?.toLowerCase() ?? '';
+      const directive = ALLOWED_CSP_DIRECTIVES.get(rawDirective) ?? 'other';
+      const rawBlocked = String(report['blocked-uri'] ?? '').trim().toLowerCase();
+      const blockedScheme =
+        rawBlocked === 'inline' ? 'inline'
+        : rawBlocked === 'eval' ? 'eval'
+        : rawBlocked.startsWith('data:') ? 'data'
+        : rawBlocked.startsWith('blob:') ? 'blob'
+        : rawBlocked.startsWith('https:') ? 'https'
+        : rawBlocked.startsWith('http:') ? 'http'
+        : rawBlocked.startsWith('wss:') ? 'wss'
+        : 'other';
+      const disposition = String(report['disposition'] ?? '').trim().toLowerCase() === 'report' ? 'report' : 'enforce';
+      console.warn(`[CSP_REPORT] directive=${directive} blockedScheme=${blockedScheme} disposition=${disposition}`);
+      res.status(204).end();
+    },
+  );
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
@@ -2047,7 +2110,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/bootstrap', adminBootstrapLimiter, async (req, res) => {
+  app.post('/api/admin/bootstrap', adminBootstrapLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     
@@ -6092,6 +6155,7 @@ async function startServer() {
   app.use(createDevelopmentPipelineRouter(requireAuth()));
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
+  app.use(createInfrastructureSitingRouter(requireAuth(), mapsLimiter));
   app.use(
     createCadDxfRouter(requireAuth(), mapsLimiter, {
       massingLimiter: mapsLimiter,
@@ -6160,7 +6224,7 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
+  app.post('/api/register-tenant', registerTenantLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
@@ -7775,6 +7839,16 @@ async function startServer() {
   app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
 
   // ---------------------------------------------------------------------------
+  // Parcel EPC & SANS 10400-XA Advisory Compliance Pack
+  // ---------------------------------------------------------------------------
+  const handleEpcCompliancePackRequest = createEpcCompliancePackHandler({
+    getSealStoreDb: getDb,
+    errorHandler: planningError,
+  });
+
+  app.post('/api/epc/reports/pack', planningLimiter, requireAuth({ structuredErrors: true }), handleEpcCompliancePackRequest);
+
+  // ---------------------------------------------------------------------------
   // PBI-015 / FEAT-PROP-001: Sectional Title Schemes & Unit Disambiguation
   // ---------------------------------------------------------------------------
 
@@ -7817,6 +7891,17 @@ async function startServer() {
       );
       res.json(summary);
     } catch (err) {
+      const e = err as { code?: string; cause?: { code?: string }; message?: string };
+      const pgCode = e?.code ?? e?.cause?.code ?? '';
+      const isUnavailable =
+        ['42P01', '3F000', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', '57P01', '57P02', '57P03'].includes(pgCode) ||
+        /connect|timeout|does not exist/i.test(String(e?.message ?? ''));
+      if (isUnavailable) {
+        return res.status(503).json({
+          error: 'Sectional title registry is temporarily unavailable.',
+          code: 'SECTIONAL_REGISTRY_UNAVAILABLE',
+        });
+      }
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SCHEME_LOOKUP_FAILED' });
     }
   });
