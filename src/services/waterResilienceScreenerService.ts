@@ -48,6 +48,9 @@
  *   Output: Unified deterministic WaterResilienceScreeningResult
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Switched flood/water-table risk import to turf-free
+ *     src/services/floodWaterTableRiskCore.ts to preserve lazy-chunk isolation
+ *     for WaterResilienceScreenerPage (no vendor-turf static import).
  *   - 2026-12-31: Created standalone pure orchestrator for /water-resilience screener.
  *
  * AI AGENT NOTES:
@@ -68,10 +71,10 @@ import {
   type CoctWaterMeterSizeMm,
 } from '@/components/property/coctUtilityTariffs';
 import {
-  evaluateFloodAndWaterTableRisk,
+  DROUGHT_WATER_STRESS_GUIDANCE,
+  evaluateFloodAndWaterTableRiskCore,
   type FloodAndWaterTableRiskResult,
-} from '@/services/riskService';
-import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/planning/ClimateResilienceService';
+} from '@/services/floodWaterTableRiskCore';
 import {
   evaluateTransferCocChecklist,
   type SellerWaterSupplyType,
@@ -403,11 +406,10 @@ export function screenWaterResilience(
     input.scope === 'provincial' || (input.scope === undefined && autoProvincial);
   const jurisdictionMode: WaterResilienceScope = isProvincial ? 'provincial' : 'coct';
 
-  const aquiferRisk = evaluateFloodAndWaterTableRisk(
+  const aquiferRisk = evaluateFloodAndWaterTableRiskCore(
     trimmedLocation || 'Cape Town Metro',
     input.elevationM ?? null,
     input.floodHazardArea ?? null,
-    null,
     isProvincial
       ? {
           isProvincialFarm: true,
