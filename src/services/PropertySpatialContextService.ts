@@ -55,6 +55,10 @@
  *     baseline requires a non-null suburb, and unresolved cadastre provenance reports UNVERIFIED.
  *   - 2026-12-30: Added nearestFireStation and seasonalSpectralDelta enrichment hook entries
  *     to provenanceTrail with explicit source, license, lifecycleState, and retrievedAt metadata.
+ *   - 2026-12-31: Eliminated silent enrichment hook failures in assemblePropertyDossier:
+ *     rejected or unavailable provided hooks now emit structured logs, return explicit
+ *     status: 'unavailable' payloads, and record LIVE/CACHED/UNAVAILABLE provenance items
+ *     while keeping omitted hooks (undefined) silent and distinct.
  *
  * AI AGENT NOTES:
  *   - Never omit statutory CoCT advisory disclaimers on municipal rates
@@ -88,11 +92,25 @@ export interface SeasonalSpectralDelta {
   nbrDelta: number | null;
   attribution: string;
   unavailableReason: string | null;
+  cached?: boolean;
+}
+
+export interface DossierEnrichmentContext {
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export interface DossierEnrichmentHooks {
-  resolveNearestFireStation?: (coordinates: [number, number]) => Promise<NearestFireStationSummary>;
-  resolveSeasonalSpectralDelta?: (coordinates: [number, number]) => Promise<SeasonalSpectralDelta>;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  resolveNearestFireStation?: (
+    coordinates: [number, number],
+    context?: DossierEnrichmentContext,
+  ) => Promise<NearestFireStationSummary>;
+  resolveSeasonalSpectralDelta?: (
+    coordinates: [number, number],
+    context?: DossierEnrichmentContext,
+  ) => Promise<SeasonalSpectralDelta>;
 }
 
 export interface DossierProvenanceItem {
@@ -222,28 +240,118 @@ export class PropertySpatialContextService {
     const nearestFireStationProvider = this.registry.getNearestFireStationProvider();
     const seasonalSpectralDeltaProvider = this.registry.getSeasonalSpectralDeltaProvider();
 
+    const hasFireStationHook = typeof hooks?.resolveNearestFireStation === 'function';
+    const hasSpectralDeltaHook = typeof hooks?.resolveSeasonalSpectralDelta === 'function';
+    const hasFireStationSource = hasFireStationHook || Boolean(nearestFireStationProvider);
+    const hasSpectralDeltaSource = hasSpectralDeltaHook || Boolean(seasonalSpectralDeltaProvider);
+    const enrichmentContext: DossierEnrichmentContext | undefined =
+      hooks?.signal !== undefined || hooks?.timeoutMs !== undefined
+        ? { signal: hooks.signal, timeoutMs: hooks.timeoutMs }
+        : undefined;
+
     const [weatherRes, fireRes, seismicRes, transportRes, eoRes, fireStationRes, spectralDeltaRes] = await Promise.allSettled([
       weatherProvider ? weatherProvider.getObservation(lon, lat) : Promise.reject('Weather provider unconfigured'),
       fireProvider ? fireProvider.getPropertyFireRisk(lon, lat) : Promise.reject('Fire provider unconfigured'),
       seismicProvider ? seismicProvider.getPropertySeismicRisk(lon, lat) : Promise.reject('Seismic provider unconfigured'),
       transportProvider ? transportProvider.getPropertyTransitSummary(lon, lat, 800) : Promise.reject('Transport provider unconfigured'),
       eoProvider ? eoProvider.getParcelObservation(lon, lat) : Promise.reject('EO provider unconfigured'),
-      hooks?.resolveNearestFireStation
-        ? hooks.resolveNearestFireStation([lon, lat])
+      hasFireStationHook
+        ? hooks!.resolveNearestFireStation!([lon, lat], enrichmentContext)
         : nearestFireStationProvider
-          ? nearestFireStationProvider.getNearestFireStation(lon, lat)
+          ? nearestFireStationProvider.getNearestFireStation(lon, lat, enrichmentContext)
           : Promise.resolve(null),
-      hooks?.resolveSeasonalSpectralDelta
-        ? hooks.resolveSeasonalSpectralDelta([lon, lat])
+      hasSpectralDeltaHook
+        ? hooks!.resolveSeasonalSpectralDelta!([lon, lat], enrichmentContext)
         : seasonalSpectralDeltaProvider
           ? seasonalSpectralDeltaProvider.getSeasonalSpectralDelta(lon, lat)
           : Promise.resolve(null),
     ]);
 
-    const nearestFireStation =
-      fireStationRes.status === 'fulfilled' ? fireStationRes.value : null;
-    const seasonalSpectralDelta =
-      spectralDeltaRes.status === 'fulfilled' ? spectralDeltaRes.value : null;
+    const nowIso = new Date().toISOString();
+    const formatHookError = (reason: unknown): string => {
+      if (reason instanceof Error) {
+        return reason.message || reason.name || 'unknown_error';
+      }
+      if (typeof reason === 'string' && reason.trim().length > 0) {
+        return reason.trim();
+      }
+      return 'unknown_error';
+    };
+
+    let nearestFireStation: NearestFireStationSummary | null = null;
+    if (hasFireStationSource) {
+      if (fireStationRes.status === 'fulfilled' && fireStationRes.value) {
+        nearestFireStation = fireStationRes.value;
+        const isAvailable = nearestFireStation.status === 'available';
+        if (!isAvailable) {
+          console.warn('[PropertySpatialContextService] Enrichment hook unavailable:', {
+            hook: 'resolveNearestFireStation',
+            coordinates: [lon, lat],
+            reason: nearestFireStation.unavailableReason ?? 'unavailable',
+          });
+        }
+      } else {
+        const errorReason =
+          fireStationRes.status === 'rejected'
+            ? formatHookError(fireStationRes.reason)
+            : 'empty_hook_result';
+        console.warn('[PropertySpatialContextService] Enrichment hook failed:', {
+          hook: 'resolveNearestFireStation',
+          coordinates: [lon, lat],
+          reason: errorReason,
+        });
+        nearestFireStation = {
+          status: 'unavailable',
+          name: null,
+          distanceMeters: null,
+          coordinates: null,
+          source: 'City of Cape Town Open Data Portal',
+          dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+          retrievedAt: nowIso,
+          unavailableReason: errorReason,
+        };
+      }
+    }
+
+    let seasonalSpectralDelta: SeasonalSpectralDelta | null = null;
+    if (hasSpectralDeltaSource) {
+      if (spectralDeltaRes.status === 'fulfilled' && spectralDeltaRes.value) {
+        seasonalSpectralDelta = spectralDeltaRes.value;
+        if (seasonalSpectralDelta.status === 'unavailable') {
+          console.warn('[PropertySpatialContextService] Enrichment hook unavailable:', {
+            hook: 'resolveSeasonalSpectralDelta',
+            coordinates: [lon, lat],
+            reason: seasonalSpectralDelta.unavailableReason ?? 'unavailable',
+          });
+        }
+      } else {
+        const errorReason =
+          spectralDeltaRes.status === 'rejected'
+            ? formatHookError(spectralDeltaRes.reason)
+            : 'empty_hook_result';
+        console.warn('[PropertySpatialContextService] Enrichment hook failed:', {
+          hook: 'resolveSeasonalSpectralDelta',
+          coordinates: [lon, lat],
+          reason: errorReason,
+        });
+        seasonalSpectralDelta = {
+          status: 'unavailable',
+          recentNdvi: null,
+          recentNdwi: null,
+          recentNbr: null,
+          recentSceneDate: null,
+          priorNdvi: null,
+          priorNdwi: null,
+          priorNbr: null,
+          priorSceneDate: null,
+          ndviDelta: null,
+          ndwiDelta: null,
+          nbrDelta: null,
+          attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
+          unavailableReason: errorReason,
+        };
+      }
+    }
 
     const weatherData = weatherRes.status === 'fulfilled' ? weatherRes.value.data : null;
     const weatherState = weatherRes.status === 'fulfilled' ? weatherRes.value.state : 'UNAVAILABLE';
@@ -325,7 +433,6 @@ export class PropertySpatialContextService {
     }
 
     // 5. Build Provenance Trail
-    const nowIso = new Date().toISOString();
     const hasResolvedCadastre = erf !== null;
     const fireStationAvailable = nearestFireStation?.status === 'available';
     const fireStationSource = nearestFireStation?.source || 'City of Cape Town Open Data Portal';
@@ -393,7 +500,9 @@ export class PropertySpatialContextService {
         source: `${fireStationSource} (${fireStationDataset})`,
         license: 'OGL-CCT Open Government Licence',
         attribution: `${fireStationSource} — ${fireStationDataset} (OGL-CCT)`,
-        lifecycleState: fireStationAvailable ? 'LIVE' : 'UNAVAILABLE',
+        lifecycleState: fireStationAvailable
+          ? (nearestFireStation?.cached ? 'CACHED' : 'LIVE')
+          : 'UNAVAILABLE',
         retrievedAt: nearestFireStation?.retrievedAt || nowIso,
         confidence: fireStationAvailable ? 'CONFIRMED' : 'UNVERIFIED'
       },
@@ -403,7 +512,7 @@ export class PropertySpatialContextService {
         license: 'Copernicus Open Access / CC BY 4.0',
         attribution: seasonalSpectralDelta?.attribution || spectralDeltaSource,
         lifecycleState: spectralDeltaMeasured
-          ? 'LIVE'
+          ? (seasonalSpectralDelta?.cached ? 'CACHED' : 'LIVE')
           : spectralDeltaPartial
             ? 'RECENT'
             : 'UNAVAILABLE',
