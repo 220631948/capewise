@@ -827,6 +827,7 @@ describe('Unified tenant API key lifecycle (REST + MCP + Backfill)', () => {
 
     const app = express();
     app.use(express.json());
+    app.use(rateLimit({ windowMs: 60_000, max: 1000 }));
     const apiKeysDeps = {
       getDb: () => trackedDb,
       getAdminApp: () => ({ name: 'fake-admin' }),
