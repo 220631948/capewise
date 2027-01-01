@@ -50,7 +50,9 @@
  *     /app/parcel/:parcelId; replaced guest banner R199/R450 sign-in links with
  *     direct checkout triggers; updated header controls to show paid dossier
  *     checkout for guests and persistent Order Dossier for signed-in users;
- *     guarded client-side PDF download and print handlers against signed-out calls.
+ *     guarded client-side PDF download and print handlers against signed-out
+ *     calls; gated guest Compare clicks behind the inline guestAuthPrompt
+ *     sign-in banner.
  *   - 2026-12-30: Wired client-side Sentinel-2 NDVI and NASA FIRMS wildfire
  *     telemetry prefetch for provincial farm exports, routing authenticated
  *     requests through POST /api/planning/dossier/generate with registered seal
@@ -636,10 +638,11 @@ const ParcelDetailPageContent = () => {
   };
 
   useEffect(() => {
-    // Reset any pending print, checkout modal, or farm export dialog state when navigating to a different parcel
+    // Reset any pending print, checkout modal, guest prompt, or farm export dialog state when navigating to a different parcel
     setIsPreparingPrint(false);
     setPrintRequestId(0);
     setCheckoutModalOpen(false);
+    setGuestAuthPrompt(null);
     setFarmExportChoice(null);
   }, [parcelId]);
 
@@ -708,6 +711,20 @@ const ParcelDetailPageContent = () => {
 
   const isParcelActionDisabled = isLoading || !parcelData;
 
+  const isProvincialFarm = useMemo(
+    () => Boolean(parcelData && isProvincialFarmProperties(parcelData)),
+    [parcelData]
+  );
+
+  const checkoutErfNumber = String(
+    parcelData?.erfNumber || (parcelId ? parcelId.replace(/^(cct|wcgp)-/i, '') : '')
+  ).trim();
+  const checkoutSuburb = String(
+    parcelData?.allotmentArea ||
+      parcelData?.suburb ||
+      (isProvincialFarm ? 'Western Cape Province' : 'Cape Town')
+  ).trim();
+
   const openCheckoutModal = (profile: DossierProfile) => {
     if (isParcelActionDisabled) return;
     setCheckoutProfile(profile);
@@ -744,11 +761,6 @@ const ParcelDetailPageContent = () => {
     if (!erf) return;
     navigate(`/app/appeals?erf=${encodeURIComponent(erf)}`);
   };
-
-  const isProvincialFarm = useMemo(
-    () => Boolean(parcelData && isProvincialFarmProperties(parcelData)),
-    [parcelData]
-  );
 
   const handleDownloadDraftProvincialFarmDossier = async () => {
     if (!farmExportChoice || !parcelData || isDownloadingDraft) return;
@@ -1014,6 +1026,10 @@ const ParcelDetailPageContent = () => {
 
   const handleCompareClick = () => {
     if (!parcelId) return;
+    if (!isAuthenticated) {
+      setGuestAuthPrompt('Sign in to compare parcels side-by-side.');
+      return;
+    }
     if (isComparing(parcelId)) {
       removeFromCompare(parcelId);
     } else {
@@ -1266,12 +1282,13 @@ const ParcelDetailPageContent = () => {
                 View in 3D
               </Button>
               <Button 
-                variant={isComparing(parcelId!) ? "secondary" : "outline"} 
+                variant={isAuthenticated && isComparing(parcelId!) ? "secondary" : "outline"} 
                 size="sm" 
+                className="min-h-[44px]"
                 onClick={handleCompareClick}
               >
-                <Layers className="w-4 h-4 mr-2" />
-                {isComparing(parcelId!) ? 'Remove from Compare' : 'Compare'}
+                <Layers className="w-4 h-4 mr-2" aria-hidden="true" />
+                {isAuthenticated && isComparing(parcelId!) ? 'Remove from Compare' : 'Compare'}
               </Button>
               <Button 
                 variant="outline" 
@@ -1349,7 +1366,7 @@ const ParcelDetailPageContent = () => {
                   Guest Preview — Public Cadastre &amp; Municipal Rates
                 </p>
                 <p className="text-sm text-surface-700">
-                  You are viewing public City of Cape Town parcel data and FY2025/26 municipal rates. Sign in to save bookmarks, link projects, run live proximity and AI insights, or order a verified dossier.
+                  You are viewing public City of Cape Town parcel data and FY2025/26 municipal rates. Sign in to save bookmarks, compare parcels, link projects, and run live proximity or AI insights — or order a verified dossier directly below.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -2440,20 +2457,15 @@ const ParcelDetailPageContent = () => {
           </Suspense>
         </PrintReportErrorBoundary>
       )}
-
       {checkoutModalOpen && parcelData && (
         <Suspense fallback={null}>
           <CommercialSnapshotCheckoutModal
             isOpen={checkoutModalOpen}
             onClose={() => setCheckoutModalOpen(false)}
-            erfNumber={String(parcelData.erfNumber || parcelId || '')}
-            suburb={String(
-              parcelData.allotmentArea ||
-                parcelData.suburb ||
-                (isProvincialFarm ? 'Western Cape Province' : 'Cape Town')
-            )}
-            initialProfile={checkoutProfile}
             user={user ? { email: user.email } : undefined}
+            erfNumber={checkoutErfNumber}
+            suburb={checkoutSuburb}
+            initialProfile={checkoutProfile}
             onComplete={(result) => {
               setCheckoutModalOpen(false);
               toast({
