@@ -59,9 +59,9 @@ export interface TableParcelRow {
   id: string;
   erfNumber?: string;
   suburb?: string;
-  zoningCode?: string;
-  zoningDescription?: string;
-  valuationZar?: number;
+  zoningCode?: string | null;
+  zoningDescription?: string | null;
+  valuationZar?: number | null;
   center?: { lng: number; lat: number } | { lat: number; lng: number } | null;
   coordinates?: unknown;
 }
@@ -152,9 +152,9 @@ export function fallbackFeatureForRow(row: TableParcelRow): GeoJSON.Feature | nu
     properties: {
       ERF_NO: row.erfNumber ?? row.id,
       SUBURB: row.suburb ?? 'Cape Town',
-      ZONING: row.zoningDescription ?? row.zoningCode ?? 'Unknown',
-      ZONING_CODE: row.zoningCode ?? 'SR1',
-      VALUATION: row.valuationZar ?? 0,
+      ZONING: row.zoningDescription ?? row.zoningCode ?? null,
+      ZONING_CODE: row.zoningCode ?? null,
+      VALUATION: row.valuationZar ?? null,
       layerId: 'wcgp-cadastre-vector',
       category: 'cadastre',
     },
