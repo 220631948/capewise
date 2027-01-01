@@ -93,7 +93,6 @@ export async function buildAndSealProvincialFarmDossier(
     );
 
   const prclKey = model.farmMetadata?.prclKey || `wcgp-${model.erfNumber}`;
-
   const rawAcquisitionDate = input.ndvi?.acquisitionDate?.trim() || null;
   const ndviAvailable = Boolean(rawAcquisitionDate);
   const ndviSummary: CanonicalSealNdviSummary = {

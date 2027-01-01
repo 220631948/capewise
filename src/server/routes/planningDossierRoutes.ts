@@ -393,8 +393,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             coordinates: farmCoordinates,
             ndvi: serverNdvi,
             wildfire: serverWildfire,
-            branding: resolvedBranding,
             generatedAt: timestamp,
+            branding: resolvedBranding,
           },
           {
             tenantId,

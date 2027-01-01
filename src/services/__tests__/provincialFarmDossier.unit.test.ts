@@ -358,6 +358,7 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
     assert.equal(Buffer.from(directBytes.slice(0, 5)).toString('ascii'), '%PDF-');
     const allUnsealedText = unsealedRecords.map((r) => r.text).join('\n');
     assert.ok(allUnsealedText.includes('UNSEALED DRAFT'), 'Expected UNSEALED DRAFT notice when seal is absent');
+    assert.ok(!allUnsealedText.includes('SEAL CODE:'), 'Unsealed PDF must omit SEAL CODE');
     assert.ok(!/CW-[A-F0-9]{8}/.test(allUnsealedText), 'Unsealed farm PDF must never print a CW- seal code');
     const unsealedUrls = allUnsealedText.match(/https?:\/\/\S+/gi) ?? [];
     const hasVerificationUrl = unsealedUrls.some((rawUrl) => {
@@ -377,6 +378,35 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
       false,
       'Unsealed farm PDF must never print a verification URL',
     );
+
+    // Direct PDF builder with server seal inputs includes SEAL CODE and verify link
+    const sealedRecords: Array<{ text: string }> = [];
+    await buildProvincialFarmDossierPdf({
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      sealShortCode: sealed.sealRecord.shortCode,
+      sealDigestHex: sealed.sealRecord.id,
+      onLayoutAudit: (records) => {
+        for (const rec of records) sealedRecords.push({ text: rec.text });
+      },
+    });
+    const allSealedText = sealedRecords.map((r) => r.text).join('\n');
+    assert.ok(allSealedText.includes('SEAL CODE:'));
+    const sealedUrls = allSealedText.match(/https?:\/\/\S+/gi) ?? [];
+    const hasExactVerifyUrl = sealedUrls.some((rawUrl) => {
+      try {
+        const parsed = new URL(rawUrl);
+        return (
+          parsed.protocol === 'https:' &&
+          parsed.hostname === 'capewise.io' &&
+          parsed.pathname === `/verify/${sealed.sealRecord.shortCode}`
+        );
+      } catch {
+        return false;
+      }
+    });
+    assert.equal(hasExactVerifyUrl, true, 'Sealed PDF must include exact verify URL');
   });
 
   it('produces a different canonical SHA-256 digest and short code when NDVI, wildfire, SALA, or DWS WARMS fields change', async () => {

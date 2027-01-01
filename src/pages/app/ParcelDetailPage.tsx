@@ -450,6 +450,34 @@ const ParcelDetailPageContent = () => {
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
 
       if (isProvincialFarm) {
+        const farmProperties: Record<string, unknown> = {
+          ...(parcelData?.properties ?? {}),
+          erfNumber,
+          allotmentArea: suburb,
+          municipality: parcelData?.municipality,
+          zoning: parcelData?.zoning,
+          jurisdictionMode: 'provincial_farm',
+          isProvincialFarm: true,
+        };
+        if (parcelData?.prclKey && !farmProperties.PRCL_KEY) {
+          farmProperties.PRCL_KEY = parcelData.prclKey;
+        }
+        if (parcelData?.farmName && !farmProperties.FARM_NAME) {
+          farmProperties.FARM_NAME = parcelData.farmName;
+        }
+        if (parcelData?.portionNo && !farmProperties.PORTION_NO) {
+          farmProperties.PORTION_NO = parcelData.portionNo;
+        }
+        if (parcelData?.rdName && !farmProperties.RD_name) {
+          farmProperties.RD_name = parcelData.rdName;
+        }
+        if (parcelData?.district && !farmProperties.DISTRICT) {
+          farmProperties.DISTRICT = parcelData.district;
+        }
+        if (parcelData?.csgLink && !farmProperties.CSG_link) {
+          farmProperties.CSG_link = parcelData.csgLink;
+        }
+
         const response = await fetchWithAuthRetry('/api/planning/dossier/generate', {
           method: 'POST',
           headers: {
@@ -466,15 +494,7 @@ const ParcelDetailPageContent = () => {
             coordinates,
             jurisdictionMode: 'provincial_farm',
             isProvincialFarm: true,
-            properties: {
-              ...(parcelData?.properties ?? {}),
-              erfNumber,
-              allotmentArea: suburb,
-              municipality: parcelData?.municipality,
-              zoning: parcelData?.zoning,
-              jurisdictionMode: 'provincial_farm',
-              isProvincialFarm: true,
-            },
+            properties: farmProperties,
           }),
         });
 
@@ -543,8 +563,8 @@ const ParcelDetailPageContent = () => {
         toast({
           title: 'Provincial Farm Dossier Downloaded',
           description: payload.shortCode
-            ? `Certified Western Cape agricultural dossier for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)} (Seal ${payload.shortCode}).`
-            : `Generated Western Cape agricultural due-diligence PDF for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)}.`,
+            ? `Certified Western Cape agricultural dossier for ${String(farmProperties.FARM_NAME ?? erfNumber)} (Seal ${payload.shortCode}).`
+            : `Generated Western Cape agricultural due-diligence PDF for ${String(farmProperties.FARM_NAME ?? erfNumber)}.`,
         });
         return;
       }
@@ -963,6 +983,7 @@ const ParcelDetailPageContent = () => {
           ) : error ? (
             <TabsContent value={activeTab} className="mt-0">
               <ErrorState 
+                headingAs="h2"
                 title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
                 description={error}
                 onRetry={retry}
@@ -1219,6 +1240,11 @@ const ParcelDetailPageContent = () => {
                 officialRollValue={officialRollValue ?? null}
                 erfNumber={parcelData?.erfNumber ?? null}
                 suburb={parcelData?.allotmentArea ?? null}
+                coordinates={
+                  isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
+                    ? [parcelData!.center!.lng, parcelData!.center!.lat]
+                    : null
+                }
               />
             </Suspense>
           </TabsContent>
