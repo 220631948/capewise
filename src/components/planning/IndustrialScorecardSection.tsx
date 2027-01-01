@@ -32,15 +32,19 @@
  *   - 2026-12-30: Created for Industrial and Data-Centre Parcel Scorecard.
  *   - 2026-12-31: Wired AuthContext token resolution so guest views skip network
  *     requests and trigger zero HTTP 401s while signed-in sessions auto-refresh.
+ *   - 2027-01-01: Gated automatic fetches with getZoningDetails() so only Industrial,
+ *     Mixed Use, and Commercial parcels auto-fetch; residential/other parcels render
+ *     a compact on-demand trigger.
  * ============================================================
  */
 
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, RefreshCw, WifiOff } from 'lucide-react';
+import { Factory, Lock, RefreshCw, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type { IndustrialSitingScorecard } from '@/types/industrialScorecard';
 import { AuthContext } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/Button';
+import { getZoningDetails } from '@/utils/zoningLookup';
 import { IndustrialScorecardCard } from './IndustrialScorecardCard';
 import {
   extractIndustrialParcelIdentity,
@@ -48,7 +52,15 @@ import {
   type IndustrialScorecardClientDeps,
 } from '@/services/planning/industrialScorecardClient';
 
+const AUTO_FETCH_ZONING_CATEGORIES = new Set(['Industrial', 'Mixed Use', 'Commercial']);
+
+export function shouldAutoFetchIndustrialScorecard(zoningCode?: string | null): boolean {
+  const details = getZoningDetails(zoningCode ?? undefined);
+  return AUTO_FETCH_ZONING_CATEGORIES.has(details.category);
+}
+
 type SectionState =
+  | { kind: 'gated' }
   | { kind: 'loading'; slow: boolean }
   | { kind: 'ready'; scorecard: IndustrialSitingScorecard }
   | { kind: 'empty' }
@@ -81,7 +93,20 @@ export const IndustrialScorecardSection: React.FC<IndustrialScorecardSectionProp
   const zoningCode = identity.zoningCode;
   const areaSqm = identity.areaSqm;
 
-  const [state, setState] = useState<SectionState>({ kind: 'loading', slow: false });
+  const zoningDetails = useMemo(
+    () => getZoningDetails(zoningCode ?? undefined),
+    [zoningCode],
+  );
+  const shouldAutoFetch = useMemo(
+    () => AUTO_FETCH_ZONING_CATEGORIES.has(zoningDetails.category),
+    [zoningDetails.category],
+  );
+  const [manualOptInParcelId, setManualOptInParcelId] = useState<string | null>(null);
+  const isFetchEnabled = shouldAutoFetch || (parcelId !== null && manualOptInParcelId === parcelId);
+
+  const [state, setState] = useState<SectionState>(() =>
+    shouldAutoFetch ? { kind: 'loading', slow: false } : { kind: 'gated' }
+  );
   const [reloadTick, setReloadTick] = useState(0);
   const runIdRef = useRef(0);
 
@@ -92,6 +117,11 @@ export const IndustrialScorecardSection: React.FC<IndustrialScorecardSectionProp
   useEffect(() => {
     if (!parcelId || lng === null || lat === null) {
       setState({ kind: 'empty' });
+      return;
+    }
+
+    if (!isFetchEnabled) {
+      setState({ kind: 'gated' });
       return;
     }
 
@@ -164,7 +194,39 @@ export const IndustrialScorecardSection: React.FC<IndustrialScorecardSectionProp
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [parcelId, sg26, lng, lat, zoningCode, areaSqm, reloadTick, authUid, authLoading, authUser, authContext, clientDeps]);
+  }, [parcelId, sg26, lng, lat, zoningCode, areaSqm, isFetchEnabled, reloadTick, authUid, authLoading, authUser, authContext, clientDeps]);
+
+  if (state.kind === 'gated') {
+    return (
+      <div
+        data-testid="industrial-scorecard-gated"
+        className="rounded-xl border border-border-default bg-elevated px-3.5 py-3 flex items-center justify-between gap-3"
+      >
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-fg-primary flex items-center gap-1.5">
+            <Factory className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+            Industrial &amp; Data-Centre Scorecard
+          </p>
+          <p className="text-xs text-fg-secondary">
+            Skipped automatically for {zoningDetails.code} ({zoningDetails.category}) parcels. Run on demand if evaluating industrial conversion.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="min-h-[44px] shrink-0"
+          onClick={() => {
+            if (parcelId) {
+              setManualOptInParcelId(parcelId);
+            }
+          }}
+        >
+          Load Scorecard
+        </Button>
+      </div>
+    );
+  }
 
   if (state.kind === 'ready') {
     const hasDegradedUpstream =
