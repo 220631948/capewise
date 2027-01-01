@@ -42,7 +42,7 @@ export function getApiBaseUrl(): string {
   // In production (Firebase Hosting) route /api/* to the Azure backend via VITE_API_BASE_URL.
   // Firebase Hosting is static and does NOT proxy /api/* to App Service, so relative /api paths
   // would 404 on web.app. Returning the Azure base lets installApiFetchInterceptor rewrite them.
-  if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && !window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)) {
+  if (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost' && !window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)) {
     return (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || 'https://capewise-fd-dev-api.azurewebsites.net';
   }
   // For local dev or IP access, use the server origin and port that served the client
@@ -109,13 +109,6 @@ async function resolveApiIdToken(forceRefresh = false): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-// Add the Firebase ID token as a Bearer token on authenticated /api/* calls.
-function withAuthHeader(init?: RequestInit): RequestInit {
-  const headers = new Headers(init?.headers);
-  if (idTokenCache) headers.set('Authorization', `Bearer ${idTokenCache}`);
-  return { ...init, headers };
 }
 
 // Cache the ID token briefly to avoid repeated getIdToken() calls within a session.

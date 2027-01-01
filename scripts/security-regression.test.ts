@@ -439,8 +439,10 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       createForcePasswordResetHandler,
       createRetiredAdminInviteHandler,
     } = await import('../src/server/routes/adminTargetHandlers');
-    const { InMemoryAuditLogStore } = await import('../src/services/audit/AuditLogService');
     const { validateViewAsSessionRecord } = await import('../src/server/viewAsSession');
+    const { AuditLogService, InMemoryAuditLogStore } = await import(
+      '../src/services/audit/AuditLogService'
+    );
 
     const users: Record<
       string,
@@ -644,7 +646,7 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     };
 
     try {
-      // 0. Missing justification returns 400 with zero side effects
+      // 0. Missing or oversized justification returns 400 with zero side effects
       const noJust = await postJson('/api/impersonate', 'tenant-admin-1', {
         targetUid: 'standard-user-1',
       });
@@ -656,6 +658,14 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
       });
       assert.equal(noJustReset.status, 400);
       assert.equal(noJustReset.body.code, 'JUSTIFICATION_REQUIRED');
+      assert.equal(noJustReset.body.resetLink, undefined);
+
+      const longJustReset = await postJson('/api/admin/force-password-reset', 'tenant-admin-1', {
+        uid: 'standard-user-1',
+        justification: 'x'.repeat(501),
+      });
+      assert.equal(longJustReset.status, 400);
+      assert.equal(longJustReset.body.code, 'JUSTIFICATION_TOO_LONG');
 
       // 0b. Retired POST /api/admin/invite returns HTTP 410 pointing to POST /api/tenants/invites
       const retiredInvite = await postJson('/api/admin/invite', 'tenant-admin-1', {
@@ -692,6 +702,7 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
             justification: 'SEC-100: suspected compromise',
           });
           assert.equal(rst.status, 403, `${caller} -> ${target} on /api/admin/force-password-reset must be 403`);
+          assert.equal(rst.body.resetLink, undefined);
         }
       }
 
@@ -701,6 +712,7 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
         justification: 'SEC-101: suspected compromise',
       });
       assert.equal(nullReset.status, 403);
+      assert.equal(nullReset.body.resetLink, undefined);
 
       // Verify zero side effects occurred during all denied requests
       assert.equal(sideEffects.impersonationLogs.length, 0);
@@ -772,7 +784,7 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
         assert.equal(latestAudit.metadata?.resetLink, undefined);
       }
 
-      // 4. super_admin caller continues to succeed against any target
+      // 4. super_admin caller continues to succeed against any target without inline resetLink
       const superImp = await postJson('/api/impersonate', 'super-admin-1', {
         targetUid: 'null-super-1',
         justification: 'SUP-300: platform verification',
@@ -808,10 +820,20 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
     assert.match(src, /createRetiredAdminInviteHandler/);
     assert.match(src, /createViewAsSessionValidator/);
     assert.match(src, /\/api\/view-as\/tenant-dashboard/);
+    assert.match(
+      src,
+      /app\.post\(\s*'\/api\/admin\/invite'\s*,\s*adminWriteLimiter\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)/,
+      'POST /api/admin/invite must mount adminWriteLimiter before adminRequireRole'
+    );
+    assert.match(
+      src,
+      /app\.post\(\s*'\/api\/admin\/force-password-reset'\s*,\s*adminWriteLimiter\s*,\s*adminRequireRole\(\['tenant_admin',\s*'owner'\]\)/,
+      'POST /api/admin/force-password-reset must mount adminWriteLimiter before adminRequireRole'
+    );
     assert.doesNotMatch(
       handlersSrc,
       /generatePasswordResetLink/,
-      'adminTargetHandlers.ts must never call generatePasswordResetLink',
+      'adminTargetHandlers.ts must never call generatePasswordResetLink'
     );
   });
 });

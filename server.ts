@@ -485,6 +485,7 @@ import {
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
+import { createEpcCompliancePackHandler } from './src/services/permitwise/epcReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
 import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
 import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnailRoute.ts';
@@ -684,6 +685,16 @@ import {
   isEligiblePersonalWorkspaceUpgrade,
 } from './src/services/tenancy/inviteClaimHelpers.ts';
 import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewiseMcpServer.ts';
+import {
+  buildMcpQuotaExceededRpcError,
+  checkAndIncrementTenantMcpQuota,
+  createGetMcpUsageHandler,
+  extractRpcRequestId,
+  isMcpToolCallPayload,
+  resolveTenantMcpPlan,
+  type McpQuotaServiceDeps,
+} from './src/server/mcpQuotaService.ts';
+import { createMcpSandboxHandler } from './src/server/routes/mcpSandboxRoutes.ts';
 import { propertySpatialContextService } from './src/services/PropertySpatialContextService.ts';
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
@@ -699,11 +710,12 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
+import { createInfrastructureSitingRouter } from './src/server/routes/infrastructureSitingRoutes.ts';
 import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
-import { createServerDossierEnrichmentHooks } from './src/server/services/dossierEnrichmentHooks.ts';
+import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
@@ -728,6 +740,8 @@ import {
   createSeismicHandler,
   createEarthObservationGetHandler,
   createEarthObservationPostHandler,
+  createNearestFireStationHandler,
+  createSeasonalSpectralDeltaHandler,
   type ContextRouteDependencies
 } from './src/server/routes/contextRoutes.ts';
 import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
@@ -925,6 +939,13 @@ const apiBaselineLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { code: "RATE_LIMITED", message: "Too many API requests, try again later." },
+});
+
+const cspReportLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
 });
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
@@ -1273,6 +1294,60 @@ async function startServer() {
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
   app.use('/api', apiBaselineLimiter);
+  // Rate-limited CSP violation sink (VQ-009): registered BEFORE global body
+  // parsers so the 16kb limit and strict media-type check apply first, and
+  // maps fields to constant allowlisted values to avoid log injection or URI token leaks.
+  const ALLOWED_CSP_DIRECTIVES = new Map<string, string>([
+    ['default-src', 'default-src'],
+    ['script-src', 'script-src'],
+    ['script-src-elem', 'script-src-elem'],
+    ['style-src', 'style-src'],
+    ['style-src-elem', 'style-src-elem'],
+    ['style-src-attr', 'style-src-attr'],
+    ['img-src', 'img-src'],
+    ['font-src', 'font-src'],
+    ['connect-src', 'connect-src'],
+    ['frame-src', 'frame-src'],
+    ['worker-src', 'worker-src'],
+    ['child-src', 'child-src'],
+    ['object-src', 'object-src'],
+    ['frame-ancestors', 'frame-ancestors'],
+    ['base-uri', 'base-uri'],
+    ['form-action', 'form-action'],
+  ]);
+  app.post(
+    '/api/csp-report',
+    cspReportLimiter,
+    (req, res, next) => {
+      if (!req.is(['application/csp-report', 'application/json'])) {
+        return res.status(415).end();
+      }
+      next();
+    },
+    express.json({ type: ['application/csp-report', 'application/json'], limit: '16kb' }),
+    (req, res) => {
+      const body = req.body as Record<string, unknown> | undefined;
+      const report = (body?.['csp-report'] ?? body ?? {}) as Record<string, unknown>;
+      const rawDirective = String(report['effective-directive'] ?? report['violated-directive'] ?? '')
+        .trim()
+        .split(/\s+/)[0]
+        ?.toLowerCase() ?? '';
+      const directive = ALLOWED_CSP_DIRECTIVES.get(rawDirective) ?? 'other';
+      const rawBlocked = String(report['blocked-uri'] ?? '').trim().toLowerCase();
+      const blockedScheme =
+        rawBlocked === 'inline' ? 'inline'
+        : rawBlocked === 'eval' ? 'eval'
+        : rawBlocked.startsWith('data:') ? 'data'
+        : rawBlocked.startsWith('blob:') ? 'blob'
+        : rawBlocked.startsWith('https:') ? 'https'
+        : rawBlocked.startsWith('http:') ? 'http'
+        : rawBlocked.startsWith('wss:') ? 'wss'
+        : 'other';
+      const disposition = String(report['disposition'] ?? '').trim().toLowerCase() === 'report' ? 'report' : 'enforce';
+      console.warn(`[CSP_REPORT] directive=${directive} blockedScheme=${blockedScheme} disposition=${disposition}`);
+      res.status(204).end();
+    },
+  );
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
@@ -2034,7 +2109,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/bootstrap', adminBootstrapLimiter, async (req, res) => {
+  app.post('/api/admin/bootstrap', adminBootstrapLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     
@@ -2949,7 +3024,7 @@ async function startServer() {
         { strict: false },
       );
     } catch (auditErr) {
-      console.warn('[FORCE_PASSWORD_RESET_AUDIT] Failed to record AuditLogService entry:', auditErr);
+      console.warn('[FORCE_PASSWORD_RESET_AUDIT] Failed to record AuditLogService entry:', auditErr instanceof Error ? auditErr.name : 'AuditError');
     }
   };
 
@@ -4190,17 +4265,14 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier(
-        {
-          erfNumber: erfNumber ? String(erfNumber) : null,
-          coordinates: [numLon, numLat],
-          address: address ?? null,
-          suburb: suburb ?? null,
-          zoningCode: zoningCode ?? null,
-          marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
-        },
-        createServerDossierEnrichmentHooks(),
-      );
+      const dossier = await propertySpatialContextService.assemblePropertyDossier({
+        erfNumber: erfNumber ? String(erfNumber) : null,
+        coordinates: [numLon, numLat],
+        address: address ?? null,
+        suburb: suburb ?? null,
+        zoningCode: zoningCode ?? null,
+        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
+      });
 
       res.setHeader('content-type', 'application/json');
       res.setHeader('x-capewise-provenance', 'verified-multi-provider');
@@ -4211,12 +4283,21 @@ async function startServer() {
     }
   });
 
+  // Register server-only geospatial providers (CoCT Fire Stations + Sentinel-2 Seasonal Spectral Delta)
+  // so every dossier caller and public context proxy shares the same registry-managed adapters.
+  const {
+    nearestFireStationProvider,
+    seasonalSpectralDeltaProvider,
+  } = registerServerGeospatialProviders();
+
   // Environmental + geospatial context family (public, unauthenticated).
   // Handlers live in src/server/routes/contextRoutes.ts; registration stays inline here
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: stacSentinelProvider,
+    fireStationProvider: nearestFireStationProvider,
+    spectralDeltaProvider: seasonalSpectralDeltaProvider,
   };
 
   app.get('/api/context/weather', createWeatherHandler());
@@ -4230,6 +4311,18 @@ async function startServer() {
   app.get('/api/context/earth-observation', createEarthObservationGetHandler(contextRouteDeps));
 
   app.post('/api/context/earth-observation', createEarthObservationPostHandler(contextRouteDeps));
+
+  app.get(
+    '/api/context/nearest-fire-station',
+    proxyLimiter,
+    createNearestFireStationHandler(contextRouteDeps),
+  );
+
+  app.get(
+    '/api/context/seasonal-spectral-delta',
+    proxyLimiter,
+    createSeasonalSpectralDeltaHandler(contextRouteDeps),
+  );
 
   app.get('/api/map/style-config', (req, res) => {
     const tenantId = req.query.tenantId as string;
@@ -5342,6 +5435,20 @@ async function startServer() {
     message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
   });
 
+  const mcpSandboxLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000, // 1 minute
+    max: 15, // Strict public sandbox IP limit
+    message: {
+      error: 'Too many sandbox preview requests. Rate limit is 15 req/min. Create a Free Sandbox API key for higher limits.',
+      code: 'SANDBOX_RATE_LIMIT_EXCEEDED',
+    },
+  });
+
+  const mcpQuotaDeps: McpQuotaServiceDeps = {
+    getDb,
+    increment: (n: number) => FieldValue.increment(n),
+  };
+
   const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
     const raw = req.headers?.['x-capewise-api-key'];
     if (typeof raw !== 'string') return undefined;
@@ -5446,6 +5553,19 @@ async function startServer() {
     return { authed: false };
   };
 
+  app.post('/api/mcp/sandbox', mcpSandboxLimiter, createMcpSandboxHandler());
+
+  app.get(
+    '/api/mcp/usage',
+    mcpLimiter,
+    requireAuth(),
+    createGetMcpUsageHandler({
+      getDb,
+      getAdminApp,
+      increment: (n: number) => FieldValue.increment(n),
+    }),
+  );
+
   app.post('/api/mcp', mcpLimiter, async (req, res) => {
     const result = await authenticateMcp(req, res);
     if (!result.authed) return;
@@ -5462,9 +5582,29 @@ async function startServer() {
         return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
       }
 
-      const caller = extractMcpCallerPrincipal(result.decoded);
+      const caller = extractMcpCallerPrincipal(result.decoded, result.tenantApiKey?.tenantId ?? null);
       if (!isMcpSessionOwner(session, caller)) {
         return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
+      }
+
+      const meteredTenantId = session.tenantId ?? result.tenantApiKey?.tenantId ?? null;
+      if (meteredTenantId && isMcpToolCallPayload(req.body)) {
+        try {
+          const isSuperAdmin = Boolean((result.decoded as { isSuperAdmin?: boolean } | undefined)?.isSuperAdmin);
+          const quotaCheck = await checkAndIncrementTenantMcpQuota(meteredTenantId, mcpQuotaDeps, { isSuperAdmin });
+          if (!quotaCheck.allowed) {
+            return res
+              .status(429)
+              .json(buildMcpQuotaExceededRpcError(quotaCheck.status, extractRpcRequestId(req.body)));
+          }
+        } catch (err: unknown) {
+          console.error('[MCP HTTP] Failed to evaluate monthly MCP quota:', err);
+          return res.status(503).json({
+            jsonrpc: '2.0',
+            error: { code: -32000, message: 'Service Unavailable: Unable to verify tenant MCP quota' },
+            id: extractRpcRequestId(req.body),
+          });
+        }
       }
 
       try {
@@ -5486,7 +5626,7 @@ async function startServer() {
       });
     }
 
-    const initialPrincipal = extractMcpCallerPrincipal(result.decoded);
+    const initialPrincipal = extractMcpCallerPrincipal(result.decoded, result.tenantApiKey?.tenantId ?? null);
     if (initialPrincipal.authMode === 'bearer' && !initialPrincipal.ownerUid) {
       res.status(401).json({ error: 'Invalid Firebase Auth token: missing uid', code: 'UNAUTHORIZED_MCP' });
       return;
@@ -5497,26 +5637,34 @@ async function startServer() {
     const generatedSessionId = crypto.randomUUID();
     let transport: StreamableHTTPServerTransport | null = null;
     try {
-      // Resolve principal/tenant/session context from the verified token so
-      // tool calls are tagged with the actor and tenant-scoped data is filtered.
+      // Resolve principal/tenant/session context from the verified token or tenant API key so
+      // tool calls are tagged with the actor, tenant-scoped data is filtered, and plan tier is enforced.
       let actorContext: McpActorContext | null = null;
       if (result.tenantApiKey) {
+        const tenantPlan = await resolveTenantMcpPlan(result.tenantApiKey.tenantId, mcpQuotaDeps);
         actorContext = {
           userId: `apikey:${result.tenantApiKey.keyId}`,
           tenantId: result.tenantApiKey.tenantId,
           role: 'api_key',
           isSuperAdmin: false,
           sessionId: generatedSessionId,
+          planTier: tenantPlan.id,
+          mcpToolTier: tenantPlan.mcpToolTier,
         };
       } else if (result.decoded && getAdminApp()) {
         try {
           const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });
+          const tenantPlan = await resolveTenantMcpPlan(identity.tenantId, mcpQuotaDeps, {
+            isSuperAdmin: identity.isSuperAdmin,
+          });
           actorContext = {
             userId: (result.decoded as { uid?: string }).uid,
             tenantId: identity.tenantId,
             role: identity.role,
             isSuperAdmin: identity.isSuperAdmin,
             sessionId: generatedSessionId,
+            planTier: tenantPlan.id,
+            mcpToolTier: tenantPlan.mcpToolTier,
           };
         } catch {
           // Identity resolution failure does not block MCP access; actor stays
@@ -5594,7 +5742,7 @@ async function startServer() {
       return res.status(404).json({ error: `MCP session '${sessionId}' not found or has expired.` });
     }
 
-    const caller = extractMcpCallerPrincipal(result.decoded);
+    const caller = extractMcpCallerPrincipal(result.decoded, result.tenantApiKey?.tenantId ?? null);
     if (!isMcpSessionOwner(session, caller)) {
       return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
     }
@@ -5894,6 +6042,7 @@ async function startServer() {
   app.use(createDevelopmentPipelineRouter(requireAuth()));
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
+  app.use(createInfrastructureSitingRouter(requireAuth(), mapsLimiter));
   app.use(
     createCadDxfRouter(requireAuth(), mapsLimiter, {
       massingLimiter: mapsLimiter,
@@ -5961,7 +6110,7 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
+  app.post('/api/register-tenant', registerTenantLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
@@ -7576,6 +7725,16 @@ async function startServer() {
   app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
 
   // ---------------------------------------------------------------------------
+  // Parcel EPC & SANS 10400-XA Advisory Compliance Pack
+  // ---------------------------------------------------------------------------
+  const handleEpcCompliancePackRequest = createEpcCompliancePackHandler({
+    getSealStoreDb: getDb,
+    errorHandler: planningError,
+  });
+
+  app.post('/api/epc/reports/pack', planningLimiter, requireAuth({ structuredErrors: true }), handleEpcCompliancePackRequest);
+
+  // ---------------------------------------------------------------------------
   // PBI-015 / FEAT-PROP-001: Sectional Title Schemes & Unit Disambiguation
   // ---------------------------------------------------------------------------
 
@@ -7618,6 +7777,17 @@ async function startServer() {
       );
       res.json(summary);
     } catch (err) {
+      const e = err as { code?: string; cause?: { code?: string }; message?: string };
+      const pgCode = e?.code ?? e?.cause?.code ?? '';
+      const isUnavailable =
+        ['42P01', '3F000', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', '57P01', '57P02', '57P03'].includes(pgCode) ||
+        /connect|timeout|does not exist/i.test(String(e?.message ?? ''));
+      if (isUnavailable) {
+        return res.status(503).json({
+          error: 'Sectional title registry is temporarily unavailable.',
+          code: 'SECTIONAL_REGISTRY_UNAVAILABLE',
+        });
+      }
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SCHEME_LOOKUP_FAILED' });
     }
   });
@@ -9934,14 +10104,16 @@ async function startServer() {
     // dist/index.html or 404 without synchronous disk I/O.
     registerProductionMapSsrRoute(app, { distPath, cachedIndexHtml, renderMapShell });
 
-    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json) with dotfiles
-    // allowed while keeping arbitrary root dotfiles ignored below.
+    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json, mcp.json, api-catalog)
+    // with dotfiles allowed while keeping arbitrary root dotfiles ignored below.
     app.use('/.well-known', express.static(path.join(distPath, '.well-known'), {
       dotfiles: 'allow',
       index: false,
       fallthrough: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.json')) {
+        if (path.basename(filePath) === 'api-catalog') {
+          res.setHeader('Content-Type', 'application/linkset+json; charset=utf-8');
+        } else if (filePath.endsWith('.json')) {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
         }
       },

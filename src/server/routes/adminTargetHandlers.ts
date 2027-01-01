@@ -481,7 +481,7 @@ export function createForcePasswordResetHandler(
         message: 'Refresh tokens revoked. User must complete password recovery via account self-service.',
       });
     } catch (err: unknown) {
-      console.error('Password Reset Error', err);
+      console.error('Force Reset Error', err);
       sendSafeError(res, err);
     }
   };
