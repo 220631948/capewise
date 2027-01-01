@@ -11,14 +11,20 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Added optional solar dossier fields to CanonicalSealPayload
- *     so sealed solar dossiers hash manifest, simulation, PV, capex, savings,
- *     radiation, and breaker metrics without affecting non-solar seals.
+ *   - 2027-01-01: Added optional provenance, hasUserOverrides, and overriddenFields
+ *     to CanonicalPlanningSealMetrics so urban planning seals hash field provenance.
+ *   - 2026-12-30: Added optional domain payload extensions (solarMetrics,
+ *     planningMetrics) to CanonicalSealPayload without modifying canonicalization.
  *   - 2026-12-29: Added optional strAppendixIncluded and strApplicableUseCategory
  *     fields to CanonicalSealPayload for sealed Tier 2 STR hospitality appendices.
  *   - 2026-10-24 (PBI-032): Added 'feasibility_dossier' to reportType union.
  * ============================================================
  */
+
+import type {
+  DossierFieldProvenanceMap,
+  DossierOverridableField,
+} from '../../types/dossier.js';
 
 export type ReportType =
   | 'due_diligence_dossier'
@@ -30,6 +36,26 @@ export type ReportType =
   | 'liquor_siting_dossier';
 
 export type ReportSealType = ReportType;
+
+export interface CanonicalSolarSealMetrics {
+  manifestSha256Digest: string;
+  simulationHash: string;
+  pvCapacityKwp: number;
+  systemCapexZar: number;
+  year1SavingsZar: number;
+  solarRadiationKwhM2Year: number;
+  mainCircuitBreakerRatingKva: number;
+}
+
+export interface CanonicalPlanningSealMetrics {
+  dossierId: string;
+  extentM2: number;
+  suitabilityScore: number;
+  suitabilityTier: string;
+  provenance?: DossierFieldProvenanceMap;
+  hasUserOverrides?: boolean;
+  overriddenFields?: DossierOverridableField[];
+}
 
 export interface CanonicalEoNdviSummary {
   sceneId: string | null;
@@ -74,6 +100,10 @@ export interface CanonicalSealPayload {
   /** Optional Tier 2 STR hospitality appendix attestation metadata (omitted when not included). */
   strAppendixIncluded?: boolean;
   strApplicableUseCategory?: string;
+  /** Optional solar screening dossier domain metrics (omitted for non-solar dossiers). */
+  solarMetrics?: CanonicalSolarSealMetrics;
+  /** Optional urban planning dossier domain metrics (omitted for non-planning dossiers). */
+  planningMetrics?: CanonicalPlanningSealMetrics;
   /** Optional advisory EPC & SANS 10400-XA screening metadata (indicative only, not a SANAS EPC). */
   epcAdvisoryIncluded?: boolean;
   epcOccupancyClass?: 'A1' | 'A2' | 'A3' | 'G1';
