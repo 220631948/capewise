@@ -757,6 +757,7 @@ import {
 import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
+import { createCogReflectanceSampler } from './src/services/earthObservation/sentinelCogSampler.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
@@ -4508,6 +4509,11 @@ async function startServer() {
   // Handlers live in src/server/routes/contextRoutes.ts; registration stays inline here
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
+  // Wire in-process Sentinel-2 L2A COG pixel reflectance sampler onto the shared
+  // STAC provider so /api/context/earth-observation and PropertySpatialContextService
+  // return live measured NDVI without bundling geotiff into client chunks.
+  stacSentinelProvider.setDefaultReflectanceSampler(createCogReflectanceSampler());
+
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: stacSentinelProvider,
     fireStationProvider: nearestFireStationProvider,
