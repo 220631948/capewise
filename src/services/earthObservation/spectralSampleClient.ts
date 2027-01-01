@@ -39,6 +39,12 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '@/utils/coordinateGuards';
+import {
+  extractParcelCenter,
+  fetchBoundedJson,
+  mapParcelHttpOutcome,
+  mapStandardFetchFailure,
+} from '@/services/parcelClientAdapter';
 
 export type SpectralSampleFetchOutcome =
   | { kind: 'ok'; result: SpectralSampleResult }
@@ -60,13 +66,7 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const DEFAULT_BUFFER_METERS = 40;
 
 export function extractSpectralCenter(feature: ErfRecord): [number, number] | null {
-  const anyFeat = feature as unknown as Record<string, unknown>;
-  const centerCandidate =
-    anyFeat.center ??
-    (anyFeat.centroidLng !== undefined && anyFeat.centroidLat !== undefined
-      ? [anyFeat.centroidLng, anyFeat.centroidLat]
-      : null);
-  return extractValidLngLat(centerCandidate, NULL_ISLAND_EPSILON_1E4);
+  return extractParcelCenter(feature);
 }
 
 export function buildSpectralSampleUrl(
@@ -94,62 +94,40 @@ export async function fetchSpectralSample(
     };
   }
 
-  const fetchImpl = deps.fetchImpl ?? fetch;
   const url = buildSpectralSampleUrl(validCenter, deps.bufferMeters ?? DEFAULT_BUFFER_METERS);
+  const fetched = await fetchBoundedJson<{ data?: SpectralSampleResult; message?: string }>({
+    url,
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    fetchImpl: deps.fetchImpl,
+    timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    signal: deps.signal,
+  });
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  const onExternalAbort = () => controller.abort();
-  deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
-
-  let response: Response;
-  try {
-    response = await fetchImpl(url, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-  } catch {
-    if (controller.signal.aborted && !deps.signal?.aborted) {
-      return {
-        kind: 'error',
-        status: 504,
-        message: 'Sentinel-2 spectral sampling timed out. Please try again.',
-      };
-    }
-    return { kind: 'offline' };
-  } finally {
-    clearTimeout(timer);
-    deps.signal?.removeEventListener('abort', onExternalAbort);
+  if (!fetched.ok) {
+    return mapStandardFetchFailure(
+      fetched,
+      'Sentinel-2 spectral sampling timed out. Please try again.',
+    );
   }
 
-  let body: { data?: SpectralSampleResult; message?: string } | null = null;
-  try {
-    body = (await response.json()) as { data?: SpectralSampleResult; message?: string };
-  } catch {
-    body = null;
-  }
-
-  if (response.status === 200 && body?.data) {
-    if (body.data.indexComputed && body.data.status === 'measured') {
-      return { kind: 'ok', result: body.data };
-    }
-    return { kind: 'unmeasured', result: body.data };
-  }
-
-  if (
-    (response.status === 502 || response.status === 504) &&
-    body?.data?.status === 'upstream_unavailable'
-  ) {
-    return { kind: 'unavailable', result: body.data };
-  }
-
-  if (response.status === 401) return { kind: 'unauthorized' };
-  if (response.status === 403) return { kind: 'forbidden' };
-
-  return {
-    kind: 'error',
-    status: response.status,
-    message: body?.message ?? `Sentinel-2 spectral sampling failed (HTTP ${response.status}).`,
-  };
+  return mapParcelHttpOutcome<
+    SpectralSampleFetchOutcome,
+    { data?: SpectralSampleResult; message?: string }
+  >(fetched.status, fetched.body, {
+    onOk: (body) => {
+      if (!body?.data) return null;
+      if (body.data.indexComputed && body.data.status === 'measured') {
+        return { kind: 'ok', result: body.data };
+      }
+      return { kind: 'unmeasured', result: body.data };
+    },
+    mapUnavailable: (status, body) =>
+      (status === 502 || status === 504) &&
+      body?.data?.status === 'upstream_unavailable'
+        ? { kind: 'unavailable', result: body.data }
+        : null,
+    formatErrorMessage: (status, body) =>
+      body?.message ?? `Sentinel-2 spectral sampling failed (HTTP ${status}).`,
+  });
 }

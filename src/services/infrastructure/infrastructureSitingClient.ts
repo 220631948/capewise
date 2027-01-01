@@ -39,9 +39,15 @@ import type {
   InfrastructureSitingResult,
 } from '@/types/infrastructureSiting';
 import {
-  NULL_ISLAND_EPSILON_1E4,
-  extractValidLngLat,
-} from '@/utils/coordinateGuards';
+  extractParcelCenter,
+  extractParcelSg26,
+  extractPositiveNumber,
+  extractTrimmedString,
+  fetchBoundedJson,
+  getDefaultFirebaseIdToken,
+  mapParcelHttpOutcome,
+  mapStandardFetchFailure,
+} from '@/services/parcelClientAdapter';
 
 export interface ParcelSitingIdentity {
   sg26: string | null;
@@ -67,56 +73,25 @@ export interface InfrastructureSitingClientDeps {
 const DEFAULT_TIMEOUT_MS = 18_000;
 
 export function extractSitingParcelIdentity(feature: ErfRecord): ParcelSitingIdentity {
-  const anyFeat = feature as unknown as Record<string, unknown>;
   const props = (feature.properties ?? {}) as Record<string, unknown>;
-  const str = (v: unknown): string | null =>
-    typeof v === 'string' && v.trim() !== '' ? v.trim() : null;
-  const num = (v: unknown): number | null => {
-    if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;
-    if (typeof v === 'string' && v.trim() !== '') {
-      const parsed = Number(v.trim());
-      if (Number.isFinite(parsed) && parsed > 0) return parsed;
-    }
-    return null;
-  };
-
-  const sg26 =
-    str(anyFeat.sg26Code) ??
-    str(anyFeat.SG26_CODE) ??
-    str(props.sg26Code) ??
-    str(props.SG26_CODE) ??
-    str(feature.id);
-
-  const centerCandidate =
-    anyFeat.center ??
-    (anyFeat.centroidLng !== undefined && anyFeat.centroidLat !== undefined
-      ? [anyFeat.centroidLng, anyFeat.centroidLat]
-      : Array.isArray(anyFeat.lngLat)
-        ? anyFeat.lngLat
-        : null);
-  const center = extractValidLngLat(centerCandidate, NULL_ISLAND_EPSILON_1E4);
 
   const zoningCode =
-    str(feature.zoning) ??
-    str(props.zoning) ??
-    str(props.zoningCode) ??
-    str(props.ZONING);
+    extractTrimmedString(feature.zoning) ??
+    extractTrimmedString(props.zoning) ??
+    extractTrimmedString(props.zoningCode) ??
+    extractTrimmedString(props.ZONING);
 
   const erfAreaSqm =
-    num(feature.areaSqm) ??
-    num(props.extentM2) ??
-    num(props['SHAPE.STArea()']);
+    extractPositiveNumber(feature.areaSqm) ??
+    extractPositiveNumber(props.extentM2) ??
+    extractPositiveNumber(props['SHAPE.STArea()']);
 
-  return { sg26, center, zoningCode, erfAreaSqm };
-}
-
-async function defaultGetToken(): Promise<string | null> {
-  try {
-    const { auth } = await import('@/lib/firebase');
-    return (await auth.currentUser?.getIdToken()) ?? null;
-  } catch {
-    return null;
-  }
+  return {
+    sg26: extractParcelSg26(feature),
+    center: extractParcelCenter(feature, { includeLngLatArray: true }),
+    zoningCode,
+    erfAreaSqm,
+  };
 }
 
 export async function fetchInfrastructureSiting(
@@ -132,8 +107,7 @@ export async function fetchInfrastructureSiting(
     };
   }
 
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const getToken = deps.getToken ?? defaultGetToken;
+  const getToken = deps.getToken ?? getDefaultFirebaseIdToken;
   const token = await getToken();
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -141,64 +115,41 @@ export async function fetchInfrastructureSiting(
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(
-    () => controller.abort(),
-    deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-  );
-  const onExternalAbort = () => controller.abort();
-  deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
+  const fetched = await fetchBoundedJson<{
+    data?: InfrastructureSitingResult;
+    message?: string;
+  }>({
+    url: '/api/infrastructure/siting-screen',
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      coordinates: identity.center,
+      profile,
+      zoningCode: identity.zoningCode,
+      parcelSg26: identity.sg26,
+      erfAreaSqm: identity.erfAreaSqm,
+    }),
+    fetchImpl: deps.fetchImpl,
+    timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    signal: deps.signal,
+  });
 
-  let response: Response;
-  try {
-    response = await fetchImpl('/api/infrastructure/siting-screen', {
-      method: 'POST',
-      headers,
-      signal: controller.signal,
-      body: JSON.stringify({
-        coordinates: identity.center,
-        profile,
-        zoningCode: identity.zoningCode,
-        parcelSg26: identity.sg26,
-        erfAreaSqm: identity.erfAreaSqm,
-      }),
-    });
-  } catch {
-    if (controller.signal.aborted && !deps.signal?.aborted) {
-      return {
-        kind: 'error',
-        status: 504,
-        message: 'Infrastructure siting request timed out. Please try again.',
-      };
-    }
-    return { kind: 'offline' };
-  } finally {
-    clearTimeout(timer);
-    deps.signal?.removeEventListener('abort', onExternalAbort);
+  if (!fetched.ok) {
+    return mapStandardFetchFailure(
+      fetched,
+      'Infrastructure siting request timed out. Please try again.',
+    );
   }
 
-  let body: { data?: InfrastructureSitingResult; message?: string } | null = null;
-  try {
-    body = (await response.json()) as {
-      data?: InfrastructureSitingResult;
-      message?: string;
-    };
-  } catch {
-    body = null;
-  }
-
-  if (response.status === 200 && body?.data) {
-    return { kind: 'ok', result: body.data };
-  }
-  if (response.status === 401) return { kind: 'unauthorized' };
-  if (response.status === 403) return { kind: 'forbidden' };
-  return {
-    kind: 'error',
-    status: response.status,
-    message:
+  return mapParcelHttpOutcome<
+    InfrastructureSitingFetchOutcome,
+    { data?: InfrastructureSitingResult; message?: string }
+  >(fetched.status, fetched.body, {
+    onOk: (body) => (body?.data ? { kind: 'ok', result: body.data } : null),
+    formatErrorMessage: (status, body) =>
       body?.message ??
-      `Infrastructure siting request failed (HTTP ${response.status}).`,
-  };
+      `Infrastructure siting request failed (HTTP ${status}).`,
+  });
 }
 
 export interface SitingBriefGeneratorDeps {
