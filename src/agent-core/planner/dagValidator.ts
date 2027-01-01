@@ -44,8 +44,14 @@
  */
 
 import type { AgentPlan, AgentPlanStep } from '../types';
-import { REGISTERED_TOOL_NAMES } from '../tools/registry';
+import { REGISTERED_TOOL_NAMES, TOOL_INPUT_SCHEMAS } from '../tools/registry';
 import { validateBbox, validateCoordinates } from './spatialValidation';
+import {
+  extractAndValidateStepReferences,
+  isPlainObject,
+  isStepReferenceCandidate,
+  validateStepInput,
+} from './stepContract';
 
 export { validateBbox, validateCoordinates };
 
@@ -67,73 +73,8 @@ export interface DagValidationResult {
   plan?: AgentPlan;
 }
 
-function isStepReference(value: unknown): boolean {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    '$step' in (value as Record<string, unknown>)
-  );
-}
-
-function scanObjectForCoordinates(obj: unknown): string | null {
-  if (!obj || typeof obj !== 'object') return null;
-
-  if (Array.isArray(obj)) {
-    if (obj.length === 2 && typeof obj[0] === 'number' && typeof obj[1] === 'number') {
-      const err = validateCoordinates(obj[0], obj[1]);
-      if (err) return err;
-    }
-    for (const item of obj) {
-      const err = scanObjectForCoordinates(item);
-      if (err) return err;
-    }
-  } else {
-    const record = obj as Record<string, unknown>;
-    if ('bbox' in record && record.bbox !== undefined && !isStepReference(record.bbox)) {
-      const err = validateBbox(record.bbox);
-      if (err) return err;
-    }
-    if (
-      ('lng' in record || 'longitude' in record) &&
-      ('lat' in record || 'latitude' in record)
-    ) {
-      const lng = Number(record.lng ?? record.longitude);
-      const lat = Number(record.lat ?? record.latitude);
-      const err = validateCoordinates(lng, lat);
-      if (err) return err;
-    }
-    for (const [key, val] of Object.entries(record)) {
-      if (key === 'bbox') continue;
-      const err = scanObjectForCoordinates(val);
-      if (err) return err;
-    }
-  }
-  return null;
-}
-
-function extractStepReferences(input: unknown): string[] {
-  const refs: string[] = [];
-  if (!input || typeof input !== 'object') return refs;
-
-  if (Array.isArray(input)) {
-    for (const item of input) {
-      refs.push(...extractStepReferences(item));
-    }
-  } else {
-    const record = input as Record<string, unknown>;
-    if (typeof record.$step === 'string') {
-      refs.push(record.$step);
-    }
-    for (const val of Object.values(record)) {
-      refs.push(...extractStepReferences(val));
-    }
-  }
-  return refs;
-}
-
 export function validateDagPlan(raw: unknown): DagValidationResult {
-  if (!raw || typeof raw !== 'object') {
+  if (!isPlainObject(raw)) {
     return { valid: false, error: 'Plan must be a non-null object' };
   }
 
@@ -154,11 +95,13 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
   const seenStepIds = new Map<string, number>();
 
   for (let i = 0; i < p.steps.length; i++) {
-    const step = p.steps[i] as Partial<AgentPlanStep>;
+    const rawStep = p.steps[i];
 
-    if (!step || typeof step !== 'object') {
+    if (!isPlainObject(rawStep)) {
       return { valid: false, error: `Step at index ${i} is not a valid object` };
     }
+
+    const step = rawStep as Partial<AgentPlanStep>;
 
     if (!step.stepId || typeof step.stepId !== 'string') {
       return { valid: false, error: `Step at index ${i} missing stepId` };
@@ -169,35 +112,65 @@ export function validateDagPlan(raw: unknown): DagValidationResult {
     }
     seenStepIds.set(step.stepId, i);
 
-    if (!step.toolName || !ALLOWED_TOOL_NAMES.has(step.toolName)) {
+    if (!step.toolName || typeof step.toolName !== 'string' || !ALLOWED_TOOL_NAMES.has(step.toolName)) {
       return { valid: false, error: `Step '${step.stepId}' references unregistered tool: '${step.toolName}'` };
     }
 
-    if (!step.input || typeof step.input !== 'object') {
-      return { valid: false, error: `Step '${step.stepId}' has invalid input` };
+    if (!isPlainObject(step.input) || isStepReferenceCandidate(step.input)) {
+      return { valid: false, error: `Step '${step.stepId}' has invalid input: expected plain object` };
     }
 
-    const coordError = scanObjectForCoordinates(step.input);
-    if (coordError) {
-      return { valid: false, error: `Step '${step.stepId}' failed coordinate validation: ${coordError}` };
+    const { refs, error: refError } = extractAndValidateStepReferences(step.input);
+    if (refError) {
+      return {
+        valid: false,
+        error: `Step '${step.stepId}' has invalid $step reference: ${refError}`,
+      };
     }
 
-    const refs = extractStepReferences(step.input);
     for (const ref of refs) {
-      const targetIndex = seenStepIds.get(ref);
+      const targetIndex = seenStepIds.get(ref.$step);
       if (targetIndex === undefined) {
         return {
           valid: false,
-          error: `Step '${step.stepId}' references future or non-existent step '$step: "${ref}"'`,
+          error: `Step '${step.stepId}' references future or non-existent step '$step: "${ref.$step}"'`,
         };
       }
       if (targetIndex >= i) {
         return {
           valid: false,
-          error: `Step '${step.stepId}' creates a cyclical or self dependency on '$step: "${ref}"'`,
+          error: `Step '${step.stepId}' creates a cyclical or self dependency on '$step: "${ref.$step}"'`,
         };
       }
     }
+
+    const toolSchema = TOOL_INPUT_SCHEMAS[step.toolName];
+    if (!toolSchema) {
+      return {
+        valid: false,
+        error: `Step '${step.stepId}' references tool '${step.toolName}' without a registered inputSchema`,
+      };
+    }
+
+    const inputError = validateStepInput(step.input, {
+      toolName: step.toolName,
+      schema: toolSchema,
+      allowStepRefs: true,
+    });
+    if (inputError) {
+      return {
+        valid: false,
+        error: `Step '${step.stepId}' failed input validation: ${inputError}`,
+      };
+    }
+  }
+
+  const lastStep = p.steps[p.steps.length - 1] as AgentPlanStep;
+  if (lastStep.toolName !== 'evidence_compile') {
+    return {
+      valid: false,
+      error: `Plan must end with terminal 'evidence_compile' step (got '${lastStep.toolName}')`,
+    };
   }
 
   return {
