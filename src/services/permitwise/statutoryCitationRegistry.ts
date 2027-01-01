@@ -67,7 +67,17 @@ export type StatutoryCitationKey =
   | 'OHS_ELECTRICAL_COC'
   | 'OHS_GAS_COC'
   | 'OHS_ELECTRIC_FENCE_COC'
-  | 'WESTERN_CAPE_BEETLE_COC';
+  | 'WESTERN_CAPE_BEETLE_COC'
+  | 'WCLA_SECTION_34_1_A_PUBLIC_INTEREST'
+  | 'WCLA_SECTION_34_1_E_PROTECTED_GROUPS'
+  | 'WCLA_SECTION_34_1_E_I_RESIDENTS'
+  | 'WCLA_SECTION_34_1_E_II_AGED_CARE'
+  | 'WCLA_SECTION_34_1_E_III_SCHOOLS'
+  | 'WCLA_SECTION_34_1_E_IV_REHABILITATION'
+  | 'WCLA_SECTION_34_1_E_V_WORSHIP'
+  | 'WCLA_SECTION_36_1_B_ZONING'
+  | 'WCLA_SECTION_59_1_TRADING_HOURS'
+  | 'WCLA_REGULATIONS_2011';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -540,6 +550,136 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
       'Western Cape Conveyancing Practice — Standard Offer to Purchase Wood-Destroying Organism Inspection Clause',
     verificationNote:
       'Practice source: Not mandated by national statute, but standard in Western Cape Offers to Purchase and commonly required by mortgage lenders for accessible structural timber inspection by a SAPCA-registered inspector prior to transfer.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WCLA_SECTION_34_1_A_PUBLIC_INTEREST: {
+    key: 'WCLA_SECTION_34_1_A_PUBLIC_INTEREST',
+    statuteName: 'Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10 of 2010)',
+    sectionRef: 'WCLA Section 34(1)(a)',
+    fullCitation: 'Western Cape Liquor Act 4 of 2008 Section 34(1)(a)',
+    noticePrefix: 'WCLA Section 34(1)(a)',
+    checklistLabel: 'Public-Interest Licence Adjudication',
+    sourceRef: 'Western Cape Liquor Act 4 of 2008 Section 34(1)(a)',
+    verificationNote:
+      'Primary source: Western Cape Liquor Act 4 of 2008 Section 34(1)(a), as renumbered by Western Cape Liquor Amendment Act 10 of 2010 s.30, requires the Liquor Licensing Tribunal to be satisfied that granting a licence is in the public interest.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WCLA_SECTION_34_1_E_PROTECTED_GROUPS: {
+    key: 'WCLA_SECTION_34_1_E_PROTECTED_GROUPS',
+    statuteName: 'Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10 of 2010)',
+    sectionRef: 'WCLA Section 34(1)(e)',
+    fullCitation: 'Western Cape Liquor Act 4 of 2008 Section 34(1)(e)',
+    noticePrefix: 'WCLA Section 34(1)(e)',
+    checklistLabel: 'Sensitive Institutions & Residential Area Prejudice Assessment',
+    sourceRef: 'Western Cape Liquor Act 4 of 2008 Section 34(1)(e)',
+    verificationNote:
+      'Primary source: Western Cape Liquor Act 4 of 2008 Section 34(1)(e), as renumbered by Act 10 of 2010 s.30, mandates assessment of prejudice to five protected groups: (i) residents of a residential area, (ii) aged or frail institutions, (iii) educational institutions for learners under 18, (iv) drug or alcohol dependency institutions, and (v) religious institutions.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WCLA_SECTION_34_1_E_I_RESIDENTS: {
+    key: 'WCLA_SECTION_34_1_E_I_RESIDENTS',
+    statuteName: 'Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10 of 2010)',
+    sectionRef: 'WCLA Section 34(1)(e)(i)',
+    fullCitation: 'WCLA Section 34(1)(e)(i) — Residents of a residential area',
+    noticePrefix: 'WCLA Section 34(1)(e)(i)',
+    checklistLabel: 'Residents of a Residential Area Impact',
+    sourceRef: 'Western Cape Liquor Act 4 of 2008 Section 34(1)(e)(i)',
+    verificationNote:
+      'Primary source: WCLA Act 4 of 2008 Section 34(1)(e)(i) protects residents of a residential area from prejudice caused by licensed premises.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WCLA_SECTION_34_1_E_II_AGED_CARE: {
+    key: 'WCLA_SECTION_34_1_E_II_AGED_CARE',
+    statuteName: 'Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10 of 2010)',
+    sectionRef: 'WCLA Section 34(1)(e)(ii)',
+    fullCitation: 'WCLA Section 34(1)(e)(ii) — Institution for the aged or frail',
+    noticePrefix: 'WCLA Section 34(1)(e)(ii)',
+    checklistLabel: 'Aged or Frail Care Institution Proximity',
+    sourceRef: 'Western Cape Liquor Act 4 of 2008 Section 34(1)(e)(ii)',
+    verificationNote:
+      'Primary source: WCLA Act 4 of 2008 Section 34(1)(e)(ii) protects residents of an institution for the aged or frail.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WCLA_SECTION_34_1_E_III_SCHOOLS: {
+    key: 'WCLA_SECTION_34_1_E_III_SCHOOLS',
+    statuteName: 'Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10 of 2010)',
+    sectionRef: 'WCLA Section 34(1)(e)(iii)',
+    fullCitation: 'WCLA Section 34(1)(e)(iii) — Educational institution for learners under 18',
+    noticePrefix: 'WCLA Section 34(1)(e)(iii)',
+    checklistLabel: 'Educational Institution (Under 18) Proximity',
+    sourceRef: 'Western Cape Liquor Act 4 of 2008 Section 34(1)(e)(iii)',
+    verificationNote:
+      'Primary source: WCLA Act 4 of 2008 Section 34(1)(e)(iii) protects learners of an educational institution who are under the age of 18 years.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WCLA_SECTION_34_1_E_IV_REHABILITATION: {
+    key: 'WCLA_SECTION_34_1_E_IV_REHABILITATION',
+    statuteName: 'Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10 of 2010)',
+    sectionRef: 'WCLA Section 34(1)(e)(iv)',
+    fullCitation: 'WCLA Section 34(1)(e)(iv) — Institution for drug or alcohol dependencies',
+    noticePrefix: 'WCLA Section 34(1)(e)(iv)',
+    checklistLabel: 'Drug or Alcohol Dependency Institution Proximity',
+    sourceRef: 'Western Cape Liquor Act 4 of 2008 Section 34(1)(e)(iv)',
+    verificationNote:
+      'Primary source: WCLA Act 4 of 2008 Section 34(1)(e)(iv) protects patients of an institution for drug or alcohol related dependencies.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WCLA_SECTION_34_1_E_V_WORSHIP: {
+    key: 'WCLA_SECTION_34_1_E_V_WORSHIP',
+    statuteName: 'Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10 of 2010)',
+    sectionRef: 'WCLA Section 34(1)(e)(v)',
+    fullCitation: 'WCLA Section 34(1)(e)(v) — Religious institution',
+    noticePrefix: 'WCLA Section 34(1)(e)(v)',
+    checklistLabel: 'Religious Institution Proximity',
+    sourceRef: 'Western Cape Liquor Act 4 of 2008 Section 34(1)(e)(v)',
+    verificationNote:
+      'Primary source: WCLA Act 4 of 2008 Section 34(1)(e)(v) protects congregants of a religious institution located in the vicinity of the proposed licensed premises.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WCLA_SECTION_36_1_B_ZONING: {
+    key: 'WCLA_SECTION_36_1_B_ZONING',
+    statuteName: 'Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10 of 2010)',
+    sectionRef: 'WCLA Section 36(1)(b)',
+    fullCitation: 'Western Cape Liquor Act 4 of 2008 Section 36(1)(b)',
+    noticePrefix: 'WCLA Section 36(1)(b)',
+    checklistLabel: 'Municipal Zoning Certificate or Planning Application Proof',
+    sourceRef: 'Western Cape Liquor Act 4 of 2008 Section 36(1)(b)',
+    verificationNote:
+      'Primary source: Western Cape Liquor Amendment Act 10 of 2010 s.31 consolidated municipal zoning certificates and pending land-use planning application proof under Section 36(1)(b).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WCLA_SECTION_59_1_TRADING_HOURS: {
+    key: 'WCLA_SECTION_59_1_TRADING_HOURS',
+    statuteName: 'Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10 of 2010 and Act 3 of 2015)',
+    sectionRef: 'WCLA Section 59(1)',
+    fullCitation: 'Western Cape Liquor Act 4 of 2008 Section 59(1)',
+    noticePrefix: 'WCLA Section 59(1)',
+    checklistLabel: 'Municipal Trading Days & Hours By-law Mandate',
+    sourceRef: 'Western Cape Liquor Act 4 of 2008 Section 59(1)',
+    verificationNote:
+      'Primary source: Western Cape Liquor Amendment Act 10 of 2010 s.43 left Section 59(1) as the municipal by-law trading-hours mandate; Sections 59(3)-(4A) as amended by Act 3 of 2015 s.20 apply only where a municipality has not enacted a trading-hours by-law.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WCLA_REGULATIONS_2011: {
+    key: 'WCLA_REGULATIONS_2011',
+    statuteName: 'Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941)',
+    sectionRef: 'Western Cape Liquor Regulations, 2011',
+    fullCitation: 'Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941)',
+    noticePrefix: 'Western Cape Liquor Regulations, 2011',
+    checklistLabel: 'Designated Liquor Officer (DLO) Reporting & Application Regulations',
+    sourceRef: 'Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941)',
+    verificationNote:
+      'Primary source: Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941) prescribe DLO proximity reporting, notice forms, and application procedures under the Western Cape Liquor Act 4 of 2008.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },
