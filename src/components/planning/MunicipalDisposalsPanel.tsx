@@ -94,6 +94,7 @@ import {
 import type { HousingSuitabilityWeights } from '@/types/planning';
 import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { cn } from '@/lib/utils';
+import { formatZar } from '@/utils/formatters';
 
 export interface MunicipalDisposalsPanelProps {
   /** Current suburb selected in PlanningPage header (optional quick-filter aid). */
@@ -116,12 +117,10 @@ const PRICE_BAND_OPTIONS: Array<{ value: ReservePriceBand; label: string }> = [
   { value: 'unavailable', label: 'Reserve price unavailable' },
 ];
 
-function formatZar(amount: number | null | undefined): string {
-  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
-    return 'Unavailable';
-  }
-  return `R ${Math.round(amount).toLocaleString('en-ZA')}`;
-}
+const DISPOSAL_ZAR_OPTIONS = {
+  fallback: 'Unavailable',
+  spaceAfterSymbol: true,
+} as const;
 
 function formatCriterionLabel(key: string): string {
   return key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
@@ -710,7 +709,9 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-right font-mono tabular-nums text-fg-primary">
-                            {formatZar(rec.reservePriceZar)}
+                            {rec.reservePriceZar != null && rec.reservePriceZar > 0
+                              ? formatZar(rec.reservePriceZar, DISPOSAL_ZAR_OPTIONS)
+                              : 'Unavailable'}
                           </td>
                           <td className="px-4 py-2.5 text-right">
                             <Button
@@ -902,7 +903,9 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                         Reserve Price
                       </span>
                       <span className="text-sm font-bold font-mono tabular-nums text-fg-primary">
-                        {formatZar(selectedRecord.reservePriceZar)}
+                        {selectedRecord.reservePriceZar != null && selectedRecord.reservePriceZar > 0
+                          ? formatZar(selectedRecord.reservePriceZar, DISPOSAL_ZAR_OPTIONS)
+                          : 'Unavailable'}
                       </span>
                     </div>
 
@@ -911,8 +914,10 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                         Reserve / Bulk m²
                       </span>
                       <span className="text-sm font-bold font-mono tabular-nums text-primary-600 dark:text-primary-400">
-                        {screeningResult.reservePricePerBulkSqmZar
-                          ? `${formatZar(screeningResult.reservePricePerBulkSqmZar)} / m²`
+                        {screeningResult.reservePricePerBulkSqmZar != null &&
+                        Number.isFinite(screeningResult.reservePricePerBulkSqmZar) &&
+                        screeningResult.reservePricePerBulkSqmZar > 0
+                          ? `${formatZar(screeningResult.reservePricePerBulkSqmZar, DISPOSAL_ZAR_OPTIONS)} / m²`
                           : 'Unavailable'}
                       </span>
                     </div>
@@ -938,8 +943,10 @@ export const MunicipalDisposalsPanel: React.FC<MunicipalDisposalsPanelProps> = (
                         Est. Monthly Rates (FY2025)
                       </span>
                       <span className="text-sm font-bold font-mono tabular-nums text-fg-primary">
-                        {screeningResult.municipalRates
-                          ? `${formatZar(screeningResult.municipalRates.monthlyPropertyRatesZar)} / mo`
+                        {screeningResult.municipalRates &&
+                        Number.isFinite(screeningResult.municipalRates.monthlyPropertyRatesZar) &&
+                        screeningResult.municipalRates.monthlyPropertyRatesZar > 0
+                          ? `${formatZar(screeningResult.municipalRates.monthlyPropertyRatesZar, DISPOSAL_ZAR_OPTIONS)} / mo`
                           : 'Unavailable'}
                       </span>
                       <span className="text-[10px] text-fg-secondary block">
