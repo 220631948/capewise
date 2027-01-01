@@ -27,7 +27,12 @@ import { readFileSync } from 'node:fs';
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 
-import { resolveCadastreTileStrategy } from '../src/components/map/ActiveVectorLayer';
+import {
+  COCT_CADASTRE_LAYER_IDS,
+  isCoctCadastreLayer,
+  resolveCadastreTileStrategy,
+  resolveLegacyTileSourceLayer,
+} from '../src/components/map/ActiveVectorLayer';
 import {
   assertTenantOverlayBlobPath,
   buildTenantOverlayBlobPath,
@@ -230,6 +235,7 @@ test('1. ActiveVectorLayer keeps authenticated users on PMTiles across zooms 13â
     usePmtilesSource: true,
     useLegacyTileSource: false,
     useTenantOverlay: true,
+    useGeoJsonFallback: false,
   });
 
   const guest = resolveCadastreTileStrategy({
@@ -242,10 +248,12 @@ test('1. ActiveVectorLayer keeps authenticated users on PMTiles across zooms 13â
     usePmtilesSource: true,
     useLegacyTileSource: false,
     useTenantOverlay: false,
+    useGeoJsonFallback: false,
   });
 
   // When PMTiles kill switch is off (pmtilesAvailable=false), authenticated
-  // sessions fall back to /api/tiles/properties while guests avoid 401 loops.
+  // sessions fall back to /api/tiles/properties while guests activate GeoJSON
+  // fallback and avoid 401 loops.
   const authedFallback = resolveCadastreTileStrategy({
     isCadastreLayer: true,
     isGuestSession: false,
@@ -256,19 +264,124 @@ test('1. ActiveVectorLayer keeps authenticated users on PMTiles across zooms 13â
     usePmtilesSource: false,
     useLegacyTileSource: true,
     useTenantOverlay: false,
+    useGeoJsonFallback: false,
   });
 
   const guestFallback = resolveCadastreTileStrategy({
     isCadastreLayer: true,
     isGuestSession: true,
-    effectiveUseVectorTiles: true,
+    effectiveUseVectorTiles: false,
     pmtilesAvailable: false,
   });
   assert.deepEqual(guestFallback, {
     usePmtilesSource: false,
     useLegacyTileSource: false,
     useTenantOverlay: false,
+    useGeoJsonFallback: true,
   });
+
+  // Even if effectiveUseVectorTiles were true for a guest without PMTiles,
+  // legacy tiles stay disabled and GeoJSON fallback activates.
+  const guestFallbackDirect = resolveCadastreTileStrategy({
+    isCadastreLayer: true,
+    isGuestSession: true,
+    effectiveUseVectorTiles: true,
+    pmtilesAvailable: false,
+  });
+  assert.deepEqual(guestFallbackDirect, {
+    usePmtilesSource: false,
+    useLegacyTileSource: false,
+    useTenantOverlay: false,
+    useGeoJsonFallback: true,
+  });
+
+  // Authenticated 401/403 or fallback event sets effectiveUseVectorTiles=false,
+  // activating GeoJSON fallback.
+  const authedVectorTileFailed = resolveCadastreTileStrategy({
+    isCadastreLayer: true,
+    isGuestSession: false,
+    effectiveUseVectorTiles: false,
+    pmtilesAvailable: false,
+  });
+  assert.deepEqual(authedVectorTileFailed, {
+    usePmtilesSource: false,
+    useLegacyTileSource: false,
+    useTenantOverlay: false,
+    useGeoJsonFallback: true,
+  });
+});
+
+test('1b. CoCT cadastre routing excludes Western Cape provincial cadastre layers', () => {
+  const coctIds = [
+    'erf_boundaries',
+    'coct_cadastre',
+    'cadastral_parcels',
+    'cadastre',
+    'properties',
+    'wcgp-cadastre-vector',
+    'wcgp-cadastre',
+  ];
+  const provincialIds = [
+    'wcg-provincial-cadastre',
+    'provincial_cadastre',
+    'wcg_cadastre',
+  ];
+
+  for (const id of coctIds) {
+    assert.ok(COCT_CADASTRE_LAYER_IDS.has(id), `Expected ${id} in COCT_CADASTRE_LAYER_IDS`);
+    assert.equal(isCoctCadastreLayer(id), true, `Expected isCoctCadastreLayer('${id}') === true`);
+    assert.equal(
+      resolveLegacyTileSourceLayer(id),
+      'properties',
+      `Expected CoCT layer '${id}' to resolve to 'properties'`,
+    );
+  }
+
+  for (const id of provincialIds) {
+    assert.equal(COCT_CADASTRE_LAYER_IDS.has(id), false, `Expected ${id} excluded from COCT_CADASTRE_LAYER_IDS`);
+    assert.equal(isCoctCadastreLayer(id), false, `Expected isCoctCadastreLayer('${id}') === false`);
+    assert.equal(
+      resolveLegacyTileSourceLayer(id),
+      id,
+      `Expected provincial layer '${id}' to preserve its own tile source-layer`,
+    );
+
+    // Even when PMTiles is enabled globally for CoCT cadastre, provincial
+    // cadastre layers have isCadastreLayer=false and pmtilesAvailable=false:
+    // authenticated sessions use /api/tiles/{layerId}/{z}/{x}/{y}.pbf and
+    // guests fall back to GeoJSON.
+    const isCadastreLayer = isCoctCadastreLayer(id);
+    for (const pmtilesEnabledGlobally of [true, false]) {
+      const pmtilesAvailable = pmtilesEnabledGlobally && isCadastreLayer;
+      assert.equal(pmtilesAvailable, false);
+
+      const authedProvincial = resolveCadastreTileStrategy({
+        isCadastreLayer,
+        isGuestSession: false,
+        effectiveUseVectorTiles: true,
+        pmtilesAvailable,
+      });
+      assert.deepEqual(authedProvincial, {
+        usePmtilesSource: false,
+        useLegacyTileSource: true,
+        useTenantOverlay: false,
+        useGeoJsonFallback: false,
+      });
+
+      const guestProvincial = resolveCadastreTileStrategy({
+        isCadastreLayer,
+        isGuestSession: true,
+        effectiveUseVectorTiles: false,
+        pmtilesAvailable,
+      });
+      assert.deepEqual(guestProvincial, {
+        usePmtilesSource: false,
+        useLegacyTileSource: false,
+        useTenantOverlay: false,
+        useGeoJsonFallback: true,
+      });
+    }
+  }
 });
 
 // ---------------------------------------------------------------------------

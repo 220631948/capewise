@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Display complete statutory feasibility dossier in modal supporting Dual Profiles:
- *       * Profile A (TIER_1_FACTUAL): Factual snapshot, base rights, GV valuation, §41 safe harbor.
+ *       * Profile A (TIER_1_FACTUAL): Factual snapshot, base rights, GV valuation, non-reserved factual record boundary.
  *       * Profile B (TIER_2_FEASIBILITY): Full pre-feasibility, 3D envelope, departures, MCDA score.
  *   - Provide real Vector PDF binary generation & download via dossierPdfService (pdf-lib)
  *   - Provide 1-click Browser Print fallback
@@ -67,7 +67,7 @@ import { auth } from '@/lib/firebase';
 import { downloadBlob, openPdfBytesForPreview } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
-import { resolveApiUrl } from '@/utils/apiConfig';
+import { fetchWithAuthRetry, resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -82,6 +82,7 @@ import {
   SAMPLE_SEA_POINT_PDF_HREF,
   type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
+import { PROFILE_A_FACTUAL_SAFE_HARBOR_NOTICE } from '@/services/dossierStatutoryConstants';
 import {
   X,
   Printer,
@@ -204,7 +205,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
     const compileDossier = async () => {
       try {
-        const resp = await fetch(
+        const resp = await fetchWithAuthRetry(
           resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(compileParcelId)}/dossier/compile`),
           {
             method: 'POST',
@@ -758,8 +759,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       {dossier.zoning.code} ({dossier.zoning.category} • {dossier.zoning.schemeName})
                     </p>
                     <p className="text-[10px] text-surface-500 mt-1">
-                      Dimensional envelope parameters and massing models are excluded in Profile A (Factual Snapshot)
-                      to preserve complete statutory safe harbor under Section 41 of the Planning Profession Act (Act 36 of 2002).
+                      {PROFILE_A_FACTUAL_SAFE_HARBOR_NOTICE}
                     </p>
                   </div>
                 )}

@@ -21,6 +21,7 @@
  *   - GoogleMeetSpace, GoogleMeetErrorCode, GoogleMeetSpaceError
  *   - createGoogleMeetSpace()
  *   - buildSpatialReviewInviteText()
+ *   - formatGoogleMeetAuthError()
  *
  * DEPENDENCIES:
  *   - Browser / Node Fetch API (injectable via options.fetchImpl for unit tests)
@@ -32,6 +33,8 @@
  *     Provisioned GoogleMeetSpace { meetingUri, meetingCode, spaceName } or typed GoogleMeetSpaceError
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added formatGoogleMeetAuthError() to map auth/user-mismatch,
+ *     auth/credential-already-in-use, and session-lock errors to actionable copy.
  *   - 2026-12-26: Extracted from PropertyWorkspacePanel and wired into CollaborationPanel;
  *     never falls back to synthetic or randomly generated meet.google.com URLs.
  *
@@ -274,4 +277,49 @@ export function buildSpatialReviewInviteText(
   }
 
   return `Spatial Review Meeting\nGoogle Meet: ${cleanMeetUrl}\nMap View: ${cleanMapUrl}`;
+}
+
+function extractAuthErrorCode(err: unknown): string {
+  if (!err || typeof err !== 'object') return '';
+  const rawCode = (err as { code?: unknown }).code;
+  return typeof rawCode === 'string' ? rawCode.trim() : '';
+}
+
+/**
+ * Maps Google Meet authorization errors (including account mismatch and
+ * already-linked credential collisions) to clear, actionable messages.
+ */
+export function formatGoogleMeetAuthError(
+  err: unknown,
+  fallback: string,
+  signedInEmail?: string | null
+): string {
+  const code = extractAuthErrorCode(err);
+  const cleanEmail = typeof signedInEmail === 'string' ? signedInEmail.trim() : '';
+
+  if (code === 'auth/user-mismatch') {
+    return cleanEmail
+      ? `Please authorize Google Meet using your signed-in Google account (${cleanEmail}). Selecting a different Google account is not allowed during an active session.`
+      : 'Please authorize Google Meet using your signed-in Google account. Selecting a different Google account is not allowed during an active session.';
+  }
+
+  if (code === 'auth/credential-already-in-use') {
+    return cleanEmail
+      ? `That Google account is already linked to another CapeWise account. Please authorize Google Meet using your signed-in Google account (${cleanEmail}) or sign in with that Google account instead.`
+      : 'That Google account is already linked to another CapeWise account. Please authorize Google Meet using a Google account that matches your signed-in session, or sign in with that Google account instead.';
+  }
+
+  if (code === 'auth/no-current-user') {
+    return 'Please sign in to your CapeWise account before authorizing Google Meet.';
+  }
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google Meet authorization was cancelled. Please try again and approve with your signed-in Google account.';
+  }
+
+  if (err instanceof Error && err.message.trim()) {
+    return err.message;
+  }
+
+  return fallback;
 }

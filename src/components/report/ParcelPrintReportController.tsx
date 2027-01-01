@@ -55,6 +55,7 @@ export interface ParcelPrintReportControllerProps {
   properties: Record<string, unknown>;
   lngLat: [number, number];
   layerId: string;
+  previewOnly?: boolean;
   onPrintComplete?: () => void;
   onPrintError?: (error: Error) => void;
 }
@@ -64,6 +65,7 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
   properties,
   lngLat,
   layerId,
+  previewOnly = false,
   onPrintComplete,
   onPrintError,
 }) => {
@@ -85,7 +87,9 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
 
     const generateVectorPdf = async () => {
       try {
-        const brandingPromise = fetchActiveTenantBranding();
+        const brandingPromise = previewOnly
+          ? Promise.resolve(null)
+          : fetchActiveTenantBranding();
         const { buildPropertyReportPdfBytes } = await import(
           '@/components/report/PropertyPDFReport'
         );
@@ -95,6 +99,7 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
           lngLat,
           layerId,
           branding: resolvedBranding,
+          previewOnly,
         });
 
         if (cancelled) return;
@@ -102,11 +107,14 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
         const rawErf =
           properties.erfNumber ?? properties.ERF_NO ?? properties.OBJECTID ?? 'Parcel';
         const erfSegment = String(rawErf).replace(/[^a-zA-Z0-9_-]+/g, '') || 'Parcel';
+        const baseFilename = previewOnly
+          ? `ERF_${erfSegment}_Watermarked_Preview_Report.pdf`
+          : `ERF_${erfSegment}_Property_Intelligence_Report.pdf`;
         const filename = buildBrandedFilename(
           resolvedBranding,
-          `ERF_${erfSegment}_Property_Intelligence_Report.pdf`,
+          baseFilename,
           {
-            defaultFilename: `CapeWise_ERF_${erfSegment}_Property_Intelligence_Report.pdf`,
+            defaultFilename: `CapeWise_${baseFilename}`,
           }
         );
 
@@ -127,7 +135,7 @@ export const ParcelPrintReportController: React.FC<ParcelPrintReportControllerPr
     return () => {
       cancelled = true;
     };
-  }, [requestId, properties, lngLat, layerId]);
+  }, [requestId, properties, lngLat, layerId, previewOnly]);
 
   return null;
 };

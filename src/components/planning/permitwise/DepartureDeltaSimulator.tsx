@@ -40,6 +40,7 @@
  *   - 2026-10-14: Created for PBI-027 / FEAT-PERM-002 Departure Delta Engine.
  *   - 2026-12-30: Added reactive in-place sync for parcel identity, zoning rules,
  *     and heritage updates with dirty-field preservation and inline reset prompt.
+ *   - 2026-12-31: Added optional proposedHeightM and onProposedHeightChange props to share height state with ParcelPlanningTab.
  *
  * AI AGENT NOTES:
  *   - Strict adherence to surface-* (50-900) tokens; no surface-950 in authenticated views.
@@ -88,12 +89,16 @@ interface MetadataUpdateNotice {
   isHeritage: boolean;
 }
 
-interface DepartureDeltaSimulatorProps {
+export interface DepartureDeltaSimulatorProps {
   parcel: ErfRecord;
+  proposedHeightM?: number;
+  onProposedHeightChange?: (heightM: number | undefined) => void;
 }
 
 export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = ({
   parcel,
+  proposedHeightM: propProposedHeightM,
+  onProposedHeightChange,
 }) => {
   const parcelIdentityKey = getParcelSimulatorIdentityKey(parcel);
   const sg26 = String(
@@ -103,8 +108,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
   const zoningRules = useMemo(() => getDmsZoningRules(rawZoning), [rawZoning]);
   const parcelIsHeritage = Boolean((parcel as { isHeritage?: boolean })?.isHeritage);
 
-  // Initial proposal values initialized to statutory limits
-  const [proposedHeightM, setProposedHeightM] = useState<number>(() => zoningRules.maxHeightM);
+  // Initial proposal values initialized to shared proposedHeightM or statutory limits
+  const [proposedHeightM, setProposedHeightM] = useState<number>(
+    () => propProposedHeightM ?? zoningRules.maxHeightM
+  );
   const [proposedFloorFactor, setProposedFloorFactor] = useState<number>(() => zoningRules.maxFloorFactor);
   const [proposedCoveragePct, setProposedCoveragePct] = useState<number>(
     () => zoningRules.maxCoveragePct ?? 50
@@ -117,6 +124,16 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
   );
   const [expectedUnits, setExpectedUnits] = useState<number>(2);
   const [proposedParkingBays, setProposedParkingBays] = useState<number>(2);
+
+  const prevPropHeightRef = useRef<number | undefined>(propProposedHeightM);
+
+  useEffect(() => {
+    if (prevPropHeightRef.current === propProposedHeightM) {
+      return;
+    }
+    prevPropHeightRef.current = propProposedHeightM;
+    setProposedHeightM(propProposedHeightM ?? zoningRules.maxHeightM);
+  }, [propProposedHeightM, zoningRules.maxHeightM]);
 
   // Hard blocker override toggles for simulation
   const [simHeritage, setSimHeritage] = useState<boolean>(parcelIsHeritage);
@@ -211,6 +228,7 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
   // Reset to statutory defaults
   const handleResetToLimits = () => {
     setProposedHeightM(zoningRules.maxHeightM);
+    onProposedHeightChange?.(undefined);
     setProposedFloorFactor(zoningRules.maxFloorFactor);
     setProposedCoveragePct(zoningRules.maxCoveragePct ?? 50);
     setProposedStreetSetbackM(zoningRules.streetSetbackM ?? 3.5);
@@ -516,8 +534,10 @@ export const DepartureDeltaSimulator: React.FC<DepartureDeltaSimulatorProps> = (
               step="0.5"
               value={proposedHeightM}
               onChange={(e) => {
+                const next = parseFloat(e.target.value);
                 markFieldDirty('height');
-                setProposedHeightM(parseFloat(e.target.value));
+                setProposedHeightM(next);
+                onProposedHeightChange?.(next);
               }}
               className="w-full accent-primary-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
