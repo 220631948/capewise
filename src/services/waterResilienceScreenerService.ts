@@ -37,8 +37,8 @@
  * DEPENDENCIES:
  *   - @/config/complianceFlags (ANNEXURE6_FIXED_UTILITIES_VERIFIED)
  *   - @/components/property/coctUtilityTariffs (COCT_TARIFF_CONFIG, COCT_ANNEXURE6_2026_27_METER_CHARGES, CoctWaterMeterSizeMm)
- *   - @/services/riskService (evaluateFloodAndWaterTableRisk, FloodAndWaterTableRiskResult)
- *   - @/services/planning/ClimateResilienceService (DROUGHT_WATER_STRESS_GUIDANCE)
+ *   - @/services/floodWaterTableRisk (evaluateFloodAndWaterTableRiskCore, FloodAndWaterTableRiskResult)
+ *   - @/services/planning/droughtWaterStressGuidance (DROUGHT_WATER_STRESS_GUIDANCE)
  *   - @/services/permitwise/sellerComplianceScreener (evaluateTransferCocChecklist, SellerWaterSupplyType, TransferCocChecklistItem)
  *   - @/services/agriculturalComplianceService (buildDwsWarmsChecklist, DwsWarmsChecklist)
  *
@@ -48,6 +48,9 @@
  *   Output: Unified deterministic WaterResilienceScreeningResult
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Switched flood/water-table import to turf-free
+ *     @/services/floodWaterTableRisk to preserve WaterResilienceScreenerPage
+ *     lazy chunk boundary (excludes vendor-turf).
  *   - 2026-12-31: Created standalone pure orchestrator for /water-resilience screener.
  *
  * AI AGENT NOTES:
@@ -68,10 +71,10 @@ import {
   type CoctWaterMeterSizeMm,
 } from '@/components/property/coctUtilityTariffs';
 import {
-  evaluateFloodAndWaterTableRisk,
+  evaluateFloodAndWaterTableRiskCore,
   type FloodAndWaterTableRiskResult,
-} from '@/services/riskService';
-import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/planning/ClimateResilienceService';
+} from '@/services/floodWaterTableRisk';
+import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/planning/droughtWaterStressGuidance';
 import {
   evaluateTransferCocChecklist,
   type SellerWaterSupplyType,
@@ -403,7 +406,7 @@ export function screenWaterResilience(
     input.scope === 'provincial' || (input.scope === undefined && autoProvincial);
   const jurisdictionMode: WaterResilienceScope = isProvincial ? 'provincial' : 'coct';
 
-  const aquiferRisk = evaluateFloodAndWaterTableRisk(
+  const aquiferRisk = evaluateFloodAndWaterTableRiskCore(
     trimmedLocation || 'Cape Town Metro',
     input.elevationM ?? null,
     input.floodHazardArea ?? null,

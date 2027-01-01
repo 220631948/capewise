@@ -35,6 +35,9 @@
  *     ParcelClimateResilienceProfile with composite risk score and hazard factors
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Re-exported DROUGHT_WATER_STRESS_GUIDANCE from
+ *     ./droughtWaterStressGuidance so public screeners do not pull
+ *     EnvironmentalHazardService -> vendor-turf.
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Integrates CoCT 1:50 / 1:100 flood catchment lines and Table Mountain WUI fire risk.
  *
@@ -47,15 +50,9 @@ import { ParcelClimateResilienceProfile, HazardRiskFactor } from '@/types/planni
 import { ErfRecord } from '@/types/spatial';
 import { DatasetAdapterService } from './DatasetAdapterService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import { DROUGHT_WATER_STRESS_GUIDANCE } from './droughtWaterStressGuidance';
 
-export const DROUGHT_WATER_STRESS_GUIDANCE: Readonly<HazardRiskFactor> = Object.freeze({
-  hazard: 'drought_water_stress',
-  exposureRating: 'Moderate',
-  vulnerabilityScore: 50,
-  regulatoryConstraintNote: 'Water Strategy Resilience Tariff Framework.',
-  mitigationRequirement:
-    'Mandatory dual-plumbing readiness for greywater re-use and low-flow sanitary fixtures.',
-});
+export { DROUGHT_WATER_STRESS_GUIDANCE };
 
 export class ClimateResilienceService {
   /**
