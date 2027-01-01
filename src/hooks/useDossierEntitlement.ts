@@ -24,9 +24,10 @@
  *
  * DATA FLOW:
  *   Input: sg26, profile, erfNumber, suburb
- *   Output: isEntitled, entitlementToken, expiresAt, startCheckout()
+ *   Output: isEntitled, entitlementSource, entitlementToken, expiresAt, creditBalance, checkStatus(), startCheckout()
  *
  * CHANGE NOTES:
+ *   - Exposed creditBalance from useBillingEntitlementCore for prepaid credit pack UX.
  *   - 2026-10-28 (PBI-039): Created for R199/R450 commercial wedge entitlement management.
  *   - Refactored to thin wrapper over useBillingEntitlementCore.
  *
@@ -61,6 +62,7 @@ export interface DossierEntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  creditBalance: number | null;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;
