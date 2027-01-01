@@ -14,7 +14,7 @@
       "id": "capewise-mcp-v2",
       "url": "https://capewise.co.za/.well-known/mcp.json",
       "mediaType": "application/json",
-      "digest": "sha256:089eff435b8a5bbae1478e531214b2d70c4d5ebbb39b3ddf9e2c4efad3203898",
+      "digest": "sha256:5385cbed4b592d64e5164acc1f4654ea6198c28a6e9cc92f69a344b37f37d770",
       "description": "CapeWise Outbound MCP v2 Streamable HTTP discovery metadata."
     },
     {
