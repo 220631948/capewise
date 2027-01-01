@@ -224,6 +224,7 @@ export const TenantAddUserPage: React.FC<TenantAddUserPageProps> = ({
                 <Mail className="w-5 h-5 text-surface-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
                   type="email"
+                  autoComplete="off"
                   placeholder="user@organization.co.za"
                   value={inviteEmail}
                   onChange={e => setInviteEmail(e.target.value)}
