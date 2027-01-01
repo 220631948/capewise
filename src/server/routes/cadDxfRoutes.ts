@@ -99,7 +99,7 @@ export interface CadDxfRouteDependencies {
 
 const cadDxfRequestSchema = z.object({
   ring: z
-    .array(z.tuple([z.number().finite(), z.number().finite()]))
+    .array(z.tuple([z.number(), z.number()]))
     .min(3)
     .max(5000),
   zoningCode: zoningCodeSchema,
@@ -112,7 +112,7 @@ const cadDxfRequestSchema = z.object({
   lo19AxisOrientation: z
     .enum(['south_oriented', 'cad_right_handed'])
     .default('south_oriented'),
-  proposedHeightM: z.number().finite().positive().max(250).nullable().optional(),
+  proposedHeightM: z.number().positive().max(250).nullable().optional(),
   entitlementToken: z.string().trim().max(2048).nullable().optional(),
   buyerEmail: z.string().trim().email().max(254).nullable().optional(),
 });
@@ -481,22 +481,22 @@ export function createCadDxfMassingEntitlementMiddleware(
 const cadCorridorConflictMarkerSchema = z.object({
   layer: z.string().trim().min(1).max(64),
   label: z.string().trim().min(1).max(160),
-  coordinates: z.tuple([z.number().finite(), z.number().finite()]),
-  distanceMeters: z.number().finite().nonnegative().nullable().optional(),
+  coordinates: z.tuple([z.number(), z.number()]),
+  distanceMeters: z.number().nonnegative().nullable().optional(),
 });
 
 const cadCorridorDxfRequestSchema = z.object({
   coordinates: z
-    .array(z.tuple([z.number().finite(), z.number().finite()]))
+    .array(z.tuple([z.number(), z.number()]))
     .min(2)
     .max(1000),
-  halfWidthMeters: z.number().finite().positive().max(5000).default(15),
+  halfWidthMeters: z.number().positive().max(5000).default(15),
   corridorName: z.string().trim().max(120).nullable().optional(),
   coordinateMode: z
     .enum(['local_metric', 'georeferenced_lo19', 'utm_34s'])
     .default('local_metric'),
-  homesPassedCount: z.number().finite().nonnegative().nullable().optional(),
-  homesPassedPerKm: z.number().finite().nonnegative().nullable().optional(),
+  homesPassedCount: z.number().nonnegative().nullable().optional(),
+  homesPassedPerKm: z.number().nonnegative().nullable().optional(),
   conflicts: z.array(cadCorridorConflictMarkerSchema).max(200).optional(),
 });
 
