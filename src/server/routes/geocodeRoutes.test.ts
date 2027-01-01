@@ -187,10 +187,12 @@ test('POST /api/geocode/forward returns OpenCage results with [lng, lat]', async
   }
 });
 
-test('POST /api/geocode/forward falls back to Nominatim when OpenCage key absent', async () => {
+test('POST /api/geocode/forward falls back to configured private Nominatim when OpenCage key absent', async () => {
   const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
   const originalFetch = globalThis.fetch;
   delete process.env.OPENCAGE_API_KEY;
+  process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
   (globalThis as any).fetch = makeFetch(async () => [
     {
       display_name: 'Cape Town, Western Cape, South Africa',
@@ -208,7 +210,10 @@ test('POST /api/geocode/forward falls back to Nominatim when OpenCage key absent
     assert.strictEqual(body.results[0].lat, -33.9249);
     assert.strictEqual(body.results[0].lng, 18.4241);
   } finally {
-    process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+    else process.env.GEOCODER_NOMINATIM_BASE_URL = originalNominatim;
     (globalThis as any).fetch = originalFetch;
   }
 });
@@ -237,7 +242,9 @@ test('POST /api/geocode/reverse returns OpenCage result', async () => {
 });
 
 test('POST /api/geocode/forward returns 502 when all providers fail without leaking raw error details', async () => {
+  const originalNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
   const originalFetch = globalThis.fetch;
+  process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
   (globalThis as any).fetch = makeFetch(async () => {
     throw new Error('connect ECONNREFUSED 10.0.0.9:443');
   });
@@ -248,7 +255,48 @@ test('POST /api/geocode/forward returns 502 when all providers fail without leak
     assert.strictEqual(body.error.code, 'UPSTREAM_UNAVAILABLE');
     assert.strictEqual(body.error.details, undefined);
   } finally {
+    if (originalNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+    else process.env.GEOCODER_NOMINATIM_BASE_URL = originalNominatim;
     (globalThis as any).fetch = originalFetch;
+  }
+});
+
+test('POST /api/geocode/forward and /reverse return 503 when no valid geocoding provider is configured or public Nominatim is set in production', async () => {
+  clearGeocodeCacheForTesting();
+  const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalGeocodingKey = process.env.GEOCODING_API_KEY;
+  const originalNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
+  const originalNodeEnv = process.env.NODE_ENV;
+  delete process.env.OPENCAGE_API_KEY;
+  delete process.env.GEOCODING_API_KEY;
+  delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+  process.env.NODE_ENV = 'production';
+  try {
+    const fwdUnconfigured = await req('post', '/api/geocode/forward', { q: 'Unconfigured Check' });
+    assert.strictEqual(fwdUnconfigured.status, 503);
+    assert.strictEqual((fwdUnconfigured.json as { error: { code: string } }).error.code, 'GEOCODER_NOT_CONFIGURED');
+
+    const revUnconfigured = await req('post', '/api/geocode/reverse', { lat: -33.9249, lng: 18.4241 });
+    assert.strictEqual(revUnconfigured.status, 503);
+    assert.strictEqual((revUnconfigured.json as { error: { code: string } }).error.code, 'GEOCODER_NOT_CONFIGURED');
+
+    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.openstreetmap.org';
+    const fwdPublic = await req('post', '/api/geocode/forward', { q: 'Public Nominatim Forbidden' });
+    assert.strictEqual(fwdPublic.status, 503);
+    assert.strictEqual((fwdPublic.json as { error: { code: string } }).error.code, 'PUBLIC_NOMINATIM_FORBIDDEN');
+
+    const revPublic = await req('post', '/api/geocode/reverse', { lat: -33.9249, lng: 18.4241 });
+    assert.strictEqual(revPublic.status, 503);
+    assert.strictEqual((revPublic.json as { error: { code: string } }).error.code, 'PUBLIC_NOMINATIM_FORBIDDEN');
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
+    else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalGeocodingKey === undefined) delete process.env.GEOCODING_API_KEY;
+    else process.env.GEOCODING_API_KEY = originalGeocodingKey;
+    if (originalNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+    else process.env.GEOCODER_NOMINATIM_BASE_URL = originalNominatim;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
   }
 });
 
@@ -307,8 +355,10 @@ test('POST /api/geocode/reverse caches successful lookups via cacheSet', async (
 
 test('POST /api/geocode/forward and /reverse coalesce concurrent identical misses', async () => {
   const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
   const originalFetch = globalThis.fetch;
   delete process.env.OPENCAGE_API_KEY;
+  process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
 
   let forwardUpstreamCalls = 0;
   let reverseUpstreamCalls = 0;
@@ -375,14 +425,18 @@ test('POST /api/geocode/forward and /reverse coalesce concurrent identical misse
     await new Promise<void>((resolve) => srv.close(() => resolve()));
     if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
     else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+    else process.env.GEOCODER_NOMINATIM_BASE_URL = originalNominatim;
     globalThis.fetch = originalFetch;
   }
 });
 
 test('OpenCage failure activates cooldown failover to Nominatim, recovers after cooldown, and reports to Sentry', async () => {
   const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
   const originalFetch = globalThis.fetch;
   process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
+  process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
 
   let currentTime = 1_000_000;
   let openCageCalls = 0;
@@ -474,6 +528,8 @@ test('OpenCage failure activates cooldown failover to Nominatim, recovers after 
     await new Promise<void>((resolve) => srv.close(() => resolve()));
     if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
     else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+    else process.env.GEOCODER_NOMINATIM_BASE_URL = originalNominatim;
     globalThis.fetch = originalFetch;
   }
 });
@@ -481,9 +537,11 @@ test('OpenCage failure activates cooldown failover to Nominatim, recovers after 
 test('POST /api/geocode/reverse falls back to Nominatim single-object response with [0, 1] confidence', async () => {
   clearGeocodeCacheForTesting();
   const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
   const originalFetch = globalThis.fetch;
   const originalContact = process.env.NOMINATIM_CONTACT_EMAIL;
   delete process.env.OPENCAGE_API_KEY;
+  process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
   process.env.NOMINATIM_CONTACT_EMAIL = 'gis@capewise.co.za';
 
   const seenHeaders: Record<string, string>[] = [];
@@ -518,6 +576,8 @@ test('POST /api/geocode/reverse falls back to Nominatim single-object response w
   } finally {
     if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
     else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+    else process.env.GEOCODER_NOMINATIM_BASE_URL = originalNominatim;
     if (originalContact === undefined) delete process.env.NOMINATIM_CONTACT_EMAIL;
     else process.env.NOMINATIM_CONTACT_EMAIL = originalContact;
     (globalThis as any).fetch = originalFetch;
@@ -527,8 +587,10 @@ test('POST /api/geocode/reverse falls back to Nominatim single-object response w
 test('POST /api/geocode/reverse caches successful lookup and serves repeated calls without duplicate upstream fetch', async () => {
   clearGeocodeCacheForTesting();
   const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
   const originalFetch = globalThis.fetch;
   delete process.env.OPENCAGE_API_KEY;
+  process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
 
   let upstreamCalls = 0;
   (globalThis as any).fetch = makeFetch(async () => {
@@ -558,6 +620,8 @@ test('POST /api/geocode/reverse caches successful lookup and serves repeated cal
   } finally {
     if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
     else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+    else process.env.GEOCODER_NOMINATIM_BASE_URL = originalNominatim;
     (globalThis as any).fetch = originalFetch;
   }
 });
@@ -565,7 +629,9 @@ test('POST /api/geocode/reverse caches successful lookup and serves repeated cal
 test('OpenCage and Nominatim normalize confidence onto the same [0, 1] scale and clamp out-of-range values', async () => {
   clearGeocodeCacheForTesting();
   const originalKey = process.env.OPENCAGE_API_KEY;
+  const originalNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
   const originalFetch = globalThis.fetch;
+  process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
 
   try {
     process.env.OPENCAGE_API_KEY = 'test-key-that-is-valid-enough';
@@ -594,6 +660,8 @@ test('OpenCage and Nominatim normalize confidence onto the same [0, 1] scale and
   } finally {
     if (originalKey === undefined) delete process.env.OPENCAGE_API_KEY;
     else process.env.OPENCAGE_API_KEY = originalKey;
+    if (originalNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+    else process.env.GEOCODER_NOMINATIM_BASE_URL = originalNominatim;
     (globalThis as any).fetch = originalFetch;
   }
 });
