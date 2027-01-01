@@ -37,6 +37,14 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Decoupled Tier 2 Page 2 rendering from payload.statutoryEnvelope so
+ *     unzoned parcels still render Page 2 with an explicit amber verification-required
+ *     callout, Section 42 departures/hard blockers, opportunity scoring, data-driven
+ *     environmental hazard disclosures, and Appendix A after Page 2 feasibility sections.
+ *   - 2026-12-30: Structured Provincial Farm footer verificationText with compact
+ *     SG21 provenance label so full verification URL and SHA-256 digest fit
+ *     inside finalizeFooters leftMaxWidth while keeping full
+ *     PROVINCIAL_FARM_CADASTRAL_SOURCE attribution in the body disclaimer banner.
  *   - 2026-12-30: Passed dynamically imported pdf-lib clipOperators into PdfDocumentEngine
  *     and enabled aspect-preserving `cover` fit mode in `drawMapFrame`.
  *   - 2026-12-29: Added optional Tier 2 SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE APPENDIX
@@ -522,7 +530,7 @@ export async function buildDossierPdfFromPayload(
   // =========================================================================
   // PAGE 2 (Profile B Only): 3D Massing, Departures & Scoring
   // =========================================================================
-  if (!isPreviewOnly && !isProfileA && payload.statutoryEnvelope) {
+  if (!isPreviewOnly && !isProfileA) {
     engine.addPage(0);
 
     engine.drawHeaderBar({
@@ -530,69 +538,89 @@ export async function buildDossierPdfFromPayload(
       titleColor: palette.primaryDarkOnColor,
       subtitleColor: palette.primaryDarkOnColorMuted,
       title: 'PERMITWISE DEVELOPMENT FEASIBILITY & 3D MASSING',
-      subtitle: `ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | 3D STATUTORY BULK ENVELOPE`,
+      subtitle: payload.statutoryEnvelope
+        ? `ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | 3D STATUTORY BULK ENVELOPE`
+        : `ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | STATUTORY VERIFICATION REQUIRED`,
       titleSize: 13,
       subtitleSize: 8,
       minHeight: 55,
       bottomGap: 16,
     });
 
-    // 1. Statutory Bulk Envelope Cards (6-grid)
+    // 1. Statutory Bulk Envelope Cards (6-grid) or Fail-Closed Zoning Callout
     engine.drawSectionHeading({
       text: 'STATUTORY BUILDING ENVELOPE (DMS 2015 LIMITS)',
       color: palette.textDark,
       dividerColor: palette.dividerColor,
       size: 9.5,
-      keepWithNextHeight: 88,
+      keepWithNextHeight: payload.statutoryEnvelope ? 88 : 56,
       bottomGap: 10,
     });
 
-    const env = payload.statutoryEnvelope;
-    engine.drawMetricGrid({
-      columns: 3,
-      items: [
-        { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
-        { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
-        { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m²` },
-        { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
-        { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m²` },
-        { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
-      ],
-      backgroundColor: palette.surfaceLight,
-      borderColor: palette.dividerColor,
-      labelColor: palette.textMuted,
-      valueColor: palette.textDark,
-      bottomGap: 14,
-    });
+    if (payload.statutoryEnvelope) {
+      const env = payload.statutoryEnvelope;
+      engine.drawMetricGrid({
+        columns: 3,
+        items: [
+          { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
+          { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
+          { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m²` },
+          { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
+          { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m²` },
+          { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
+        ],
+        backgroundColor: palette.surfaceLight,
+        borderColor: palette.dividerColor,
+        labelColor: palette.textMuted,
+        valueColor: palette.textDark,
+        bottomGap: 14,
+      });
+    } else {
+      engine.drawAlertBanner({
+        title: 'ZONING UNAVAILABLE: STATUTORY VERIFICATION REQUIRED',
+        body: 'Municipal zoning for this parcel is missing or unrecognised in the City of Cape Town DMS 2015 schedule. Permissible height, floor factor (FAR), maximum coverage, footprint, and street/common setback limits are withheld fail-closed rather than estimated. Obtain an official zoning certificate from the City of Cape Town Development Management Department before relying on bulk parameters.',
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 7.5,
+        bodySize: 6.8,
+        paddingX: 10,
+        paddingY: 8,
+        bottomGap: 14,
+      });
+    }
 
     // 2. Section 42 Departure Pre-Screening
-    engine.drawSectionHeading({
-      text: 'SECTION 42 DEPARTURE PRE-SCREENING & HARD BLOCKERS',
-      color: palette.textDark,
-      dividerColor: palette.dividerColor,
-      size: 9.5,
-      keepWithNextHeight: 42,
-      bottomGap: 10,
-    });
-
     const dep = payload.departures;
-    const hasBlockers = dep?.hardBlockersDetected;
+    if (dep) {
+      engine.drawSectionHeading({
+        text: 'SECTION 42 DEPARTURE PRE-SCREENING & HARD BLOCKERS',
+        color: palette.textDark,
+        dividerColor: palette.dividerColor,
+        size: 9.5,
+        keepWithNextHeight: 42,
+        bottomGap: 10,
+      });
 
-    engine.drawAlertBanner({
-      title: hasBlockers
-        ? `HARD BLOCKER IDENTIFIED: ${dep?.blockersSummary.join(', ') || 'Statutory Impediment'}`
-        : `DEPARTURES REQUIRED: ${dep?.requiredDeparturesCount ?? 0} departures detected against standard scheme limits`,
-      body: 'Notice: Mathematical departure simulation only. Final approvals reside with the Municipal Planning Tribunal (MPT).',
-      backgroundColor: hasBlockers ? palette.alertRedBg : palette.surfaceLight,
-      borderColor: hasBlockers ? palette.alertRedText : palette.dividerColor,
-      titleColor: hasBlockers ? palette.alertRedText : palette.textDark,
-      bodyColor: palette.textMuted,
-      titleSize: 7.5,
-      bodySize: 6.5,
-      paddingX: 10,
-      paddingY: 7,
-      bottomGap: 14,
-    });
+      const hasBlockers = dep.hardBlockersDetected;
+
+      engine.drawAlertBanner({
+        title: hasBlockers
+          ? `HARD BLOCKER IDENTIFIED: ${dep.blockersSummary.join(', ') || 'Statutory Impediment'}`
+          : `DEPARTURES REQUIRED: ${dep.requiredDeparturesCount} departures detected against standard scheme limits`,
+        body: 'Notice: Mathematical departure simulation only. Final approvals reside with the Municipal Planning Tribunal (MPT).',
+        backgroundColor: hasBlockers ? palette.alertRedBg : palette.surfaceLight,
+        borderColor: hasBlockers ? palette.alertRedText : palette.dividerColor,
+        titleColor: hasBlockers ? palette.alertRedText : palette.textDark,
+        bodyColor: palette.textMuted,
+        titleSize: 7.5,
+        bodySize: 6.5,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 14,
+      });
+    }
 
     // 3. Opportunity Scoring Card
     const score = payload.opportunityScoring;
@@ -636,12 +664,22 @@ export async function buildDossierPdfFromPayload(
       bottomGap: 10,
     });
 
+    const floodExposure = payload.environmentalHazards?.floodLineExposure;
+    const floodStatus = floodExposure?.status ?? 'DATA_NOT_RELEASED';
+    const floodTitle =
+      floodStatus === 'RELEASED'
+        ? '1:100yr FLOODLINE EXPOSURE: MUNICIPAL FLOODLINE RECORD RELEASED'
+        : '1:100yr FLOODLINE EXPOSURE: RECORD NOT RELEASED IN OPEN MUNICIPAL REPOSITORY';
+    const floodBody =
+      floodExposure?.disclaimer?.trim() ||
+      'Site-specific hydrological assessment required. Synthetic mock flood fixtures are strictly quarantined to preserve evidence integrity.';
+
     engine.drawAlertBanner({
-      title: '1:100yr FLOODLINE EXPOSURE: RECORD NOT RELEASED IN OPEN MUNICIPAL REPOSITORY',
-      body: 'Site-specific hydrological assessment required. Synthetic mock flood fixtures are strictly quarantined to preserve evidence integrity.',
+      title: sanitizePdfText(floodTitle),
+      body: sanitizePdfText(floodBody),
       backgroundColor: palette.surfaceLight,
       borderColor: palette.dividerColor,
-      titleColor: palette.alertAmberText,
+      titleColor: floodStatus === 'RELEASED' ? palette.primaryDark : palette.alertAmberText,
       bodyColor: palette.textMuted,
       titleSize: 7,
       bodySize: 6.5,
@@ -1628,7 +1666,7 @@ export async function buildProvincialFarmDossierPdf(
 
   // Western Cape Statutory Disclaimer Banner (Zero CoCT DMS 2015 / UDZ leakage)
   engine.drawAlertBanner({
-    body: `${PROVINCIAL_FARM_STATUTORY_DISCLAIMER} ${PROVINCIAL_FARM_PROVENANCE_DISCLAIMER} ${PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION}`,
+    body: `${PROVINCIAL_FARM_STATUTORY_DISCLAIMER} ${PROVINCIAL_FARM_PROVENANCE_DISCLAIMER} ${PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION} Cadastral source: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}.`,
     backgroundColor: palette.alertAmberBg,
     borderColor: palette.dividerColor,
     titleColor: palette.alertAmberText,
@@ -1656,12 +1694,12 @@ export async function buildProvincialFarmDossierPdf(
     verificationText: isPreviewOnly
       ? 'WATERMARKED PREVIEW - NOT CERTIFIED OR SEALED  |  Order full R199 / R450 sealed dossier at capewise.io'
       : isSealed
-        ? `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`
+        ? `VERIFY: https://capewise.io/verify/${shortCode} | SG21: CSG/WCG | DIGEST: ${digestHex}`
         : `UNVERIFIED DRAFT — NOT REGISTERED ON VERIFICATION LEDGER  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,
-    verificationSize: 6.2,
+    verificationSize: 5.8,
   });
 
   if (input.advisoryWatermark || isPreviewOnly) {
