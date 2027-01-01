@@ -37,6 +37,8 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Authenticated browser compile requests in buildDossierPdfDocument
+ *     via fetchWithAuthRetry so Bearer tokens are attached to POST /dossier/compile.
  *   - 2026-12-30: Decoupled Tier 2 Page 2 rendering from payload.statutoryEnvelope so
  *     unzoned parcels still render Page 2 with an explicit amber verification-required
  *     callout, Section 42 departures/hard blockers, opportunity scoring, data-driven
@@ -1577,6 +1579,10 @@ export async function buildProvincialFarmDossierPdf(
   const wildfireSummary = input.wildfire?.riskTier
     ? `${input.wildfire.riskTier} tier | Active (72h within 10km): ${
         input.wildfire.activeFiresWithin10km ?? 'Unavailable'
+      }${
+        typeof input.wildfire.nearestFireDistanceMeters === 'number'
+          ? ` | Nearest thermal anomaly: ${(input.wildfire.nearestFireDistanceMeters / 1000).toFixed(1)} km`
+          : ''
       } | 5-yr history (5km): ${
         input.wildfire.historicalFiresWithin5km ?? 'Unavailable'
       } | WUI boundary distance: ${
