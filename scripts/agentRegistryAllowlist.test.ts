@@ -31,7 +31,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ALLOWED_TOOL_NAMES, validateDagPlan } from '@/agent-core/planner/dagValidator';
-import { REGISTERED_TOOL_NAMES, createDefaultRegistry } from '@/agent-core/tools/registry';
+import {
+  REGISTERED_TOOL_NAMES,
+  TOOL_INPUT_SCHEMAS,
+  createDefaultRegistry,
+} from '@/agent-core/tools/registry';
 import type { AgentEngineDeps } from '@/agent-core/types';
 
 const stubDeps: AgentEngineDeps = {
@@ -91,6 +95,26 @@ describe('registry ↔ planner allowlist', () => {
       if (had) mutable.add(victim);
     }
   });
+
+  it('TOOL_INPUT_SCHEMAS has exact parity with REGISTERED_TOOL_NAMES and throws on schema drift', () => {
+    const schemaKeys = new Set(Object.keys(TOOL_INPUT_SCHEMAS));
+    assert.strictEqual(schemaKeys.size, REGISTERED_TOOL_NAMES.size);
+    for (const name of REGISTERED_TOOL_NAMES) {
+      assert.ok(schemaKeys.has(name), `TOOL_INPUT_SCHEMAS missing "${name}"`);
+    }
+
+    const mutableSchemas = TOOL_INPUT_SCHEMAS as Record<string, Record<string, unknown>>;
+    const saved = mutableSchemas.parcel_lookup;
+    delete mutableSchemas.parcel_lookup;
+    try {
+      assert.throws(
+        () => createDefaultRegistry(stubDeps),
+        /agent registry schema drift.*parcel_lookup/
+      );
+    } finally {
+      mutableSchemas.parcel_lookup = saved;
+    }
+  });
 });
 
 describe('validateDagPlan', () => {
@@ -124,6 +148,12 @@ describe('validateDagPlan', () => {
           toolName: 'cct_comparables',
           input: { center: [18.4241, -33.9249] },
           rationale: 'find comparable sales nearby',
+        },
+        {
+          stepId: 's2',
+          toolName: 'evidence_compile',
+          input: { items: [] },
+          rationale: 'compile comparable sales evidence',
         },
       ],
     });
@@ -167,6 +197,7 @@ describe('validateDagPlan', () => {
 
   it('still rejects a tool name that is registered nowhere', () => {
     const result = validateDagPlan({
+      query: 'delete all data',
       steps: [
         {
           stepId: 's1',
@@ -174,13 +205,21 @@ describe('validateDagPlan', () => {
           input: {},
           rationale: 'not a tool',
         },
+        {
+          stepId: 's2',
+          toolName: 'evidence_compile',
+          input: { items: [] },
+          rationale: 'compile evidence',
+        },
       ],
     });
     assert.strictEqual(result.valid, false);
+    assert.match(result.error ?? '', /unregistered tool.*delete_all_the_data/i);
   });
 
   it('still rejects Null-Island coordinates', () => {
     const result = validateDagPlan({
+      query: 'buffer around null island',
       steps: [
         {
           stepId: 's1',
@@ -188,18 +227,26 @@ describe('validateDagPlan', () => {
           input: { center: [0, 0], radiusMeters: 500 },
           rationale: 'buffer around nothing',
         },
+        {
+          stepId: 's2',
+          toolName: 'evidence_compile',
+          input: { items: [] },
+          rationale: 'compile evidence',
+        },
       ],
     });
     assert.strictEqual(result.valid, false);
+    assert.match(result.error ?? '', /Null-Island/i);
   });
 
   it('still rejects a forward $step reference', () => {
     const result = validateDagPlan({
+      query: 'intersect buffer with parcels',
       steps: [
         {
           stepId: 's1',
           toolName: 'spatial_intersection',
-          input: { buffer: '$step2', parcels: {} },
+          input: { buffer: { $step: 's2' }, parcels: {} },
           rationale: 'backwards reference',
         },
         {
@@ -208,16 +255,32 @@ describe('validateDagPlan', () => {
           input: { lngLat: [18.4241, -33.9249] },
           rationale: 'parcels',
         },
+        {
+          stepId: 's3',
+          toolName: 'evidence_compile',
+          input: { items: [] },
+          rationale: 'compile evidence',
+        },
       ],
     });
     assert.strictEqual(result.valid, false);
+    assert.match(result.error ?? '', /future or non-existent step.*s2/i);
   });
 
-  it('builds 27 tools matching REGISTERED_TOOL_NAMES including spatial_corridor_buffer, the 3 underwriting adapters, coct_municipal_rates, and bylaw_rag_search', () => {
+  it('builds 31 tools matching REGISTERED_TOOL_NAMES including infrastructure_siting_screen, spatial_corridor_buffer, the 3 underwriting adapters, coct_municipal_rates, bylaw_rag_search, and 3 Tier-0 planning engines', () => {
     const registry = createDefaultRegistry(stubDeps);
-    assert.strictEqual(registry.length, 27);
-    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 27);
-    for (const name of ['spatial_corridor_buffer', 'valuation_estimate', 'site_assembly_evaluate', 'parcel_mcda_compare']) {
+    assert.strictEqual(registry.length, 31);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 31);
+    assert.ok(REGISTERED_TOOL_NAMES.has('infrastructure_siting_screen'), 'infrastructure_siting_screen must be in REGISTERED_TOOL_NAMES');
+    for (const name of [
+      'spatial_corridor_buffer',
+      'valuation_estimate',
+      'site_assembly_evaluate',
+      'parcel_mcda_compare',
+      'coct_development_charges',
+      'permitwise_prescreen',
+      'parcel_potential_score',
+    ]) {
       assert.ok(REGISTERED_TOOL_NAMES.has(name), `${name} must be in REGISTERED_TOOL_NAMES`);
       const tool = registry.find((t) => t.name === name);
       assert.ok(tool, `${name} must be built by createDefaultRegistry`);
@@ -239,13 +302,13 @@ describe('validateDagPlan', () => {
         {
           stepId: 's2',
           toolName: 'site_assembly_evaluate',
-          input: { parcels: [], proposedZoningCode: 'MU2' },
+          input: { parcels: [{ id: 'p1' }], proposedZoningCode: 'MU2' },
           rationale: 'evaluate rezoning bulk lift',
         },
         {
           stepId: 's3',
           toolName: 'parcel_mcda_compare',
-          input: { items: [] },
+          input: { items: [{ id: 'cand-1' }, { id: 'cand-2' }] },
           rationale: 'rank candidate parcels by MCDA score',
         },
         {

@@ -150,7 +150,7 @@ export class AccessibilityScorecardService {
         ? amenities
         : await this.amenityCatalog.queryByContour(contours.minutes15);
     const counts = countAmenitiesWithinContour(resolvedAmenities, contours.minutes15);
-    const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+    const total = Object.values(counts).reduce((sum, count) => sum + (count ?? 0), 0);
 
     return {
       parcelSg26,
@@ -192,11 +192,43 @@ export function countAmenitiesWithinContour(
   for (const amenity of amenities) {
     if (!isAmenityPoint(amenity)) continue;
     if (booleanPointInPolygon(point(amenity.geometry.geometry.coordinates), contour)) {
-      counts[amenity.category] += 1;
+      switch (amenity.category) {
+        case 'schools':
+          counts.schools += 1;
+          break;
+        case 'healthcare':
+          counts.healthcare += 1;
+          break;
+        case 'groceryRetail':
+          counts.groceryRetail += 1;
+          break;
+        case 'publicParks':
+          counts.publicParks += 1;
+          break;
+        case 'mycitiBusStops':
+          counts.mycitiBusStops += 1;
+          break;
+        case 'railStations':
+          counts.railStations += 1;
+          break;
+        case 'universityCampuses':
+          counts.universityCampuses = (counts.universityCampuses ?? 0) + 1;
+          break;
+      }
     }
   }
   return counts;
 }
+
+const VALID_AMENITY_CATEGORIES: ReadonlySet<string> = new Set([
+  'schools',
+  'healthcare',
+  'groceryRetail',
+  'publicParks',
+  'mycitiBusStops',
+  'railStations',
+  'universityCampuses'
+]);
 
 function emptyAmenityCounts(): AccessibilityAmenityCounts {
   return {
@@ -213,7 +245,7 @@ function isAmenityPoint(amenity: AccessibilityAmenity): boolean {
   return Boolean(
     amenity &&
       typeof amenity.id === 'string' &&
-      Object.prototype.hasOwnProperty.call(emptyAmenityCounts(), amenity.category) &&
+      VALID_AMENITY_CATEGORIES.has(amenity.category) &&
       amenity.geometry?.type === 'Feature' &&
       amenity.geometry.geometry?.type === 'Point'
   );

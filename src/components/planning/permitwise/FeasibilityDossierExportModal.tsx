@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Display complete statutory feasibility dossier in modal supporting Dual Profiles:
- *       * Profile A (TIER_1_FACTUAL): Factual snapshot, base rights, GV valuation, §41 safe harbor.
+ *       * Profile A (TIER_1_FACTUAL): Factual snapshot, base rights, GV valuation, non-reserved factual record boundary.
  *       * Profile B (TIER_2_FEASIBILITY): Full pre-feasibility, 3D envelope, departures, MCDA score.
  *   - Provide real Vector PDF binary generation & download via dossierPdfService (pdf-lib)
  *   - Provide 1-click Browser Print fallback
@@ -76,8 +76,13 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { cn } from '@/lib/utils';
 import {
   DOSSIER_TIERS,
+  DEFAULT_DOSSIER_PRIVACY_MODE,
+  DossierPrivacyModeSelector,
+  getPopiaWarrantyNotice,
   SAMPLE_SEA_POINT_PDF_HREF,
+  type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
+import { PROFILE_A_FACTUAL_SAFE_HARBOR_NOTICE } from '@/services/dossierStatutoryConstants';
 import {
   X,
   Printer,
@@ -121,6 +126,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   initialProfile = 'TIER_2_FEASIBILITY',
 }) => {
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
+  const [privacyMode, setPrivacyMode] = useState<DossierPrivacyMode>(DEFAULT_DOSSIER_PRIVACY_MODE);
   const [includeStrAppendix, setIncludeStrAppendix] = useState<boolean>(false);
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
@@ -751,8 +757,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       {dossier.zoning.code} ({dossier.zoning.category} • {dossier.zoning.schemeName})
                     </p>
                     <p className="text-[10px] text-surface-500 mt-1">
-                      Dimensional envelope parameters and massing models are excluded in Profile A (Factual Snapshot)
-                      to preserve complete statutory safe harbor under Section 41 of the Planning Profession Act (Act 36 of 2002).
+                      {PROFILE_A_FACTUAL_SAFE_HARBOR_NOTICE}
                     </p>
                   </div>
                 )}
@@ -949,6 +954,16 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <p className="text-caption text-fg-secondary font-mono">
                   {dossier.legalAndProvenance.dataLicenseAttribution}
                 </p>
+                <div className="pt-2 border-t border-border-default space-y-2">
+                  <DossierPrivacyModeSelector
+                    value={privacyMode}
+                    onChange={setPrivacyMode}
+                  />
+                  <p className="text-[11px] leading-relaxed text-fg-secondary">
+                    {getPopiaWarrantyNotice()}
+                  </p>
+                </div>
+
                 <div className="pt-2 border-t border-border-default text-caption text-fg-secondary leading-tight">
                   <span className="font-semibold text-surface-500 uppercase tracking-wider block mb-0.5">
                     Statutory Environmental Flood & Coastal Setback Screening Notice (National Water Act & Integrated Coastal Management Act):
@@ -1065,6 +1080,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
             suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
             initialProfile={selectedProfile}
+            initialPrivacyMode={privacyMode}
             onComplete={async (result) => {
               setIsCommercialCheckoutOpen(false);
               setGuestEntitledToken(result.entitlementToken);

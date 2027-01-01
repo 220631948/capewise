@@ -33,7 +33,7 @@
  *   - @/contexts/AuthContext (useAuth)
  *   - @/components/ui/useToast
  *   - @/services/permitwise/strComplianceScreener
- *   - @/services/SpatialComputationService (checkValuationSanityZar)
+ *   - @/services/municipalRatesService (checkValuationSanityZar)
  *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS)
  *   - @/utils/strScreenerUrl
  *   - @/utils/formatters (formatZar)
@@ -45,8 +45,10 @@
  *           Tier 2 dossier checkout modal
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Extracted live /api/commercial/lookup/erf orchestration into shared
- *     useCommercialErfLookup hook.
+ *   - 2026-12-30: Replaced duplicated Erf lookup with unified PublicParcelLookupCard
+ *     (street-address autocomplete + Erf/suburb fallback), wired PublicParcelContext
+ *     with URL-over-storage precedence, and updated /rates links to preserve active
+ *     erf, suburb, sg26, and live valuation.
  *   - 2026-12-30: Added lazy pdf-lib summary PDF export action beside Share Link.
  *   - 2026-12-28: Created dedicated public STR compliance and rates-shock screener.
  *
@@ -57,7 +59,7 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   AlertCircle,
@@ -72,28 +74,32 @@ import {
   Link2,
   Link as LinkIcon,
   Loader2,
-  MapPin,
   Minus,
   Plus,
-  Search,
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
-import {
-  useCommercialErfLookup,
-  type CommercialErfLookupMessages,
-} from '@/hooks/useCommercialErfLookup';
 import { useOptionalAuth } from '@/contexts/AuthContext';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 import { useToast } from '@/components/ui/useToast';
-import { checkValuationSanityZar } from '@/services/SpatialComputationService';
+import { checkValuationSanityZar } from '@/services/municipalRatesService';
 import {
   STR_SUPPORTED_ZONES,
   computeStrRatesShock,
   screenStrCompliance,
 } from '@/services/permitwise/strComplianceScreener';
 import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
+import {
+  PublicParcelLookupCard,
+  type MissingZoningNotice,
+  type ResolvedPublicParcel,
+} from '@/components/commercial/PublicParcelLookupCard';
 import { formatZar } from '@/utils/formatters';
+import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
 import {
   buildStrScreenerPath,
   buildStrScreenerSearchParams,
@@ -114,22 +120,6 @@ const DEFAULT_VALUATION_ZAR = 5_000_000;
 const DEFAULT_GUEST_ROOMS = 4;
 const DEFAULT_ZONE_CODE = 'SR1';
 
-const STR_ERF_LOOKUP_MESSAGES: CommercialErfLookupMessages = {
-  missingErf: 'Enter an Erf number to look up City of Cape Town base zoning.',
-  fetchUnavailable:
-    'Live parcel lookup is unavailable in this environment. Select your base zoning manually below.',
-  ambiguousFallback:
-    'Multiple suburbs match this Erf number. Enter a suburb and try again, or select your base zoning manually.',
-  notFound: (erfQuery, suburbQuery) =>
-    suburbQuery
-      ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can still select your base zoning manually below.`
-      : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or select your base zoning manually below.`,
-  serviceUnavailable:
-    'City of Cape Town cadastre lookup is temporarily unavailable. You can still select your base zoning and enter your municipal roll valuation manually below.',
-  networkError:
-    'Unable to reach City of Cape Town cadastre lookup. You can still select your base zoning and calculate your rates shock manually below.',
-};
-
 export const StrScreenerPage: React.FC = () => {
   useRouteMeta({
     title: 'Cape Town Short-Term Rental Compliance & Rates Shock Screener — CapeWise GIS',
@@ -139,15 +129,38 @@ export const StrScreenerPage: React.FC = () => {
 
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
+  const publicParcel = useOptionalPublicParcel();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const initialValuation = parseStrValuation(searchParams.get('val')) ?? DEFAULT_VALUATION_ZAR;
+  const urlValuation = parseStrValuation(searchParams.get('val'));
   const initialRooms = parseStrRooms(searchParams.get('rooms')) ?? DEFAULT_GUEST_ROOMS;
   const initialResident = parseStrResident(searchParams.get('resident')) ?? true;
-  const initialZone = parseStrZone(searchParams.get('zone')) ?? DEFAULT_ZONE_CODE;
-  const initialErf = searchParams.get('erf')?.trim() ?? '';
-  const initialSuburb = searchParams.get('suburb')?.trim() ?? '';
+  const urlZone = parseStrZone(searchParams.get('zone'));
+  const urlErf = searchParams.get('erf')?.trim() || null;
+  const urlSuburb = searchParams.get('suburb')?.trim() || null;
+  const urlSg26 = searchParams.get('sg26')?.trim().toUpperCase() || null;
+
+  const initialResolutionRef = useRef<ReturnType<typeof resolveInitialPublicParcel> | null>(null);
+  if (initialResolutionRef.current === null) {
+    initialResolutionRef.current = resolveInitialPublicParcel(
+      {
+        erf: urlErf,
+        suburb: urlSuburb,
+        sg26: urlSg26,
+        zoning: urlZone ?? null,
+        valuationZar: urlValuation ?? null,
+      },
+      publicParcel?.parcel
+    );
+  }
+  const initialResolved = initialResolutionRef.current;
+
+  const initialValuation = initialResolved.parcel.valuationZar ?? DEFAULT_VALUATION_ZAR;
+  const initialZone = parseStrZone(initialResolved.parcel.zoning) ?? DEFAULT_ZONE_CODE;
+  const initialErf = initialResolved.parcel.erf ?? '';
+  const initialSuburb = initialResolved.parcel.suburb ?? '';
+  const initialSg26 = initialResolved.parcel.sg26 ?? '';
 
   const [rawValuation, setRawValuation] = useState<string>(String(initialValuation));
   const [valuationTouched, setValuationTouched] = useState<boolean>(false);
@@ -155,15 +168,31 @@ export const StrScreenerPage: React.FC = () => {
   const [residentOperator, setResidentOperator] = useState<boolean>(initialResident);
   const [zoneCode, setZoneCode] = useState<string>(initialZone);
 
-  const [erfInput, setErfInput] = useState<string>(initialErf);
-  const [suburbInput, setSuburbInput] = useState<string>(initialSuburb);
   const [activeErfNumber, setActiveErfNumber] = useState<string>(initialErf);
   const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb);
+  const [activeSg26, setActiveSg26] = useState<string>(initialSg26);
+  const [activeExtentM2, setActiveExtentM2] = useState<number | null>(
+    initialResolved.parcel.extentM2
+  );
 
   const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
 
   const urlSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hasSyncedInitialUrlRef = useRef(false);
+  useEffect(() => {
+    if (hasSyncedInitialUrlRef.current || !publicParcel) return;
+    hasSyncedInitialUrlRef.current = true;
+    if (initialResolved.hasExplicitParcelIdentityInUrl) {
+      publicParcel.replaceParcel(initialResolved.parcel);
+    } else if (initialResolved.usedUrlOverride) {
+      publicParcel.setParcel({
+        zoning: initialResolved.parcel.zoning,
+        valuationZar: initialResolved.parcel.valuationZar,
+      });
+    }
+  }, [publicParcel, initialResolved]);
 
   const trimmedValuation = rawValuation.trim();
   const parsedValuation = trimmedValuation === '' ? Number.NaN : Number(trimmedValuation);
@@ -213,6 +242,7 @@ export const StrScreenerPage: React.FC = () => {
         zone: zoneCode,
         erf: activeErfNumber || null,
         suburb: activeSuburb || null,
+        sg26: activeSg26 || null,
       });
       setSearchParams(
         (prev) => (prev.toString() === nextParams.toString() ? prev : nextParams),
@@ -232,40 +262,48 @@ export const StrScreenerPage: React.FC = () => {
     zoneCode,
     activeErfNumber,
     activeSuburb,
+    activeSg26,
     setSearchParams,
   ]);
 
-  const {
-    isLookingUpErf,
-    erfLookupError,
-    ambiguousSuburbs,
-    resolvedParcel,
-    handleErfLookup,
-  } = useCommercialErfLookup({
-    erfInput,
-    suburbInput,
-    messages: STR_ERF_LOOKUP_MESSAGES,
-    onResolved: (parcel) => {
-      setActiveErfNumber(parcel.erfNumber);
-      setActiveSuburb(parcel.suburb);
-      setErfInput(parcel.erfNumber);
-      setSuburbInput(parcel.suburb);
+  const handleParcelResolved = useCallback((parcel: ResolvedPublicParcel) => {
+    setActiveErfNumber(parcel.erfNumber);
+    setActiveSuburb(parcel.suburb);
+    setActiveSg26(parcel.sg26Code ?? '');
+    setActiveExtentM2(parcel.extentM2 ?? null);
+    const parsedZone = parseStrZone(parcel.zoning);
+    if (parsedZone) {
+      setZoneCode(parsedZone);
+    }
+  }, []);
 
-      const parsedZone = parseStrZone(parcel.zoning);
-      if (parsedZone) {
-        setZoneCode(parsedZone);
-      }
-    },
-  });
+  const handleMissingZoning = useCallback((notice: MissingZoningNotice) => {
+    setActiveErfNumber(notice.erfNumber ?? '');
+    setActiveSuburb(notice.suburb ?? '');
+    setActiveSg26(notice.sg26 ?? '');
+    setActiveExtentM2(null);
+  }, []);
 
-  const handleSelectAmbiguousSuburb = (selectedSuburb: string) => {
-    setSuburbInput(selectedSuburb);
-    void handleErfLookup(erfInput, selectedSuburb);
+  const handleParcelCleared = useCallback(() => {
+    setActiveErfNumber('');
+    setActiveSuburb('');
+    setActiveSg26('');
+    setActiveExtentM2(null);
+  }, []);
+
+  const handleValuationChange = (nextRaw: string) => {
+    setRawValuation(nextRaw);
+    const trimmed = nextRaw.trim();
+    const numeric = trimmed === '' ? Number.NaN : Number(trimmed);
+    if (publicParcel && Number.isFinite(numeric) && numeric >= 0) {
+      publicParcel.setParcel({ valuationZar: numeric });
+    }
   };
 
   const handleApplySuggestedZar = (suggestedZar: number) => {
     setRawValuation(String(suggestedZar));
     setValuationTouched(false);
+    publicParcel?.setParcel({ valuationZar: suggestedZar });
   };
 
   const handleCopyShareableLink = async () => {
@@ -277,6 +315,7 @@ export const StrScreenerPage: React.FC = () => {
       zone: zoneCode,
       erf: activeErfNumber || null,
       suburb: activeSuburb || null,
+      sg26: activeSg26 || null,
     });
     const shareUrl =
       typeof window !== 'undefined' && window.location?.origin
@@ -316,7 +355,7 @@ export const StrScreenerPage: React.FC = () => {
         ratesShock,
         erfNumber: activeErfNumber || null,
         suburb: activeSuburb || null,
-        extentM2: resolvedParcel?.extentM2 ?? null,
+        extentM2: activeExtentM2,
       });
       toast({
         title: 'Summary PDF Downloaded',
@@ -346,6 +385,24 @@ export const StrScreenerPage: React.FC = () => {
 
   const hasCustomZoneInSelect =
     !STR_SUPPORTED_ZONES.some((z) => z.code === zoneCode) && zoneCode.trim().length > 0;
+
+  const fullRatesHref = useMemo(() => {
+    const val = ratesShock ? Math.round(ratesShock.marketValueZar) : null;
+    if (publicParcel) {
+      return publicParcel.buildRatesLink({
+        val,
+        erf: activeErfNumber || null,
+        suburb: activeSuburb || null,
+        sg26: activeSg26 || null,
+      });
+    }
+    return buildRatesCalculatorPath({
+      val,
+      erf: activeErfNumber || null,
+      suburb: activeSuburb || null,
+      sg26: activeSg26 || null,
+    });
+  }, [publicParcel, ratesShock, activeErfNumber, activeSuburb, activeSg26]);
 
   return (
     <div className="min-h-screen bg-canvas text-fg-primary py-10 px-4 sm:px-6 lg:px-8">
@@ -379,145 +436,29 @@ export const StrScreenerPage: React.FC = () => {
           </p>
         </header>
 
-        {/* Optional Live Parcel Lookup */}
-        <section
-          aria-labelledby="str-erf-lookup-heading"
-          className="rounded-2xl border border-border-default bg-elevated p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <h2
-                id="str-erf-lookup-heading"
-                className="text-base font-bold text-fg-primary flex items-center gap-2"
-              >
-                <MapPin className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
-                Optional: Look Up Your Parcel&apos;s Base Zoning by Erf Number
-              </h2>
-              <p className="text-xs text-fg-secondary">
-                Fetch your live City of Cape Town base zoning code automatically, or skip this step
-                and choose your zone manually below.
-              </p>
-            </div>
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleErfLookup();
-            }}
-            className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end"
-          >
-            <div className="space-y-1.5">
-              <label
-                htmlFor="str-erf-input"
-                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
-              >
-                Erf Number
-              </label>
-              <input
-                id="str-erf-input"
-                type="text"
-                value={erfInput}
-                onChange={(e) => setErfInput(e.target.value)}
-                placeholder="e.g. 1234"
-                className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="str-suburb-input"
-                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
-              >
-                Suburb (optional)
-              </label>
-              <input
-                id="str-suburb-input"
-                type="text"
-                value={suburbInput}
-                onChange={(e) => setSuburbInput(e.target.value)}
-                placeholder="e.g. Sea Point, Camps Bay"
-                className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLookingUpErf}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover disabled:opacity-60 px-5 py-2.5 text-sm font-bold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
-              {isLookingUpErf ? 'Looking up...' : 'Look Up Zoning'}
-            </button>
-          </form>
-
-          {ambiguousSuburbs.length > 0 && (
-            <div
-              role="region"
-              aria-label="Suburb disambiguation"
-              className="rounded-xl border border-state-warning/30 bg-state-warning-bg p-4 space-y-3"
-            >
-              <p className="text-xs font-semibold text-state-warning flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Multiple suburbs match Erf {erfInput.trim()}. Select your suburb to continue:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {ambiguousSuburbs.map((suburbOption) => (
-                  <button
-                    key={suburbOption}
-                    type="button"
-                    onClick={() => handleSelectAmbiguousSuburb(suburbOption)}
-                    className="inline-flex min-h-[44px] items-center rounded-lg border border-border-control bg-elevated px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                  >
-                    {suburbOption}
-                  </button>
-                ))}
-              </div>
-            </div>
+        {/* Unified Guest Parcel Lookup */}
+        <PublicParcelLookupCard
+          idPrefix="str"
+          heading="Optional: Look Up Your Parcel's Base Zoning by Street Address or Erf"
+          description="Search by Cape Town street address or Erf number to fetch live City of Cape Town base zoning automatically, or skip this step and choose your zone manually below."
+          variant="default"
+          enableErfLookup
+          enableSg26Lookup={false}
+          erfSubmitLabel="Look Up Zoning"
+          initialErf={activeErfNumber}
+          initialSuburb={activeSuburb}
+          initialSg26={activeSg26}
+          hasActiveParcel={Boolean(activeErfNumber || activeSuburb || activeSg26)}
+          onParcelResolved={handleParcelResolved}
+          onMissingZoning={handleMissingZoning}
+          onParcelCleared={handleParcelCleared}
+          renderResolvedExtras={() => (
+            <p className="text-xs text-fg-secondary border-t border-border-subtle pt-2">
+              City of Cape Town parcel records do not publish municipal roll valuations. Enter your
+              GV2025 municipal valuation roll figure below to calculate your exact rates shock.
+            </p>
           )}
-
-          {erfLookupError && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="rounded-xl border border-state-warning/30 bg-state-warning-bg p-3.5 text-xs text-state-warning flex items-start gap-2.5"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{erfLookupError}</span>
-            </div>
-          )}
-
-          {resolvedParcel && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="rounded-xl border border-state-success/30 bg-state-success-bg p-4 space-y-2"
-            >
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-state-success">
-                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>
-                  Resolved Erf {resolvedParcel.erfNumber}
-                  {resolvedParcel.suburb ? ` · ${resolvedParcel.suburb}` : ''}
-                </span>
-                {resolvedParcel.zoning && (
-                  <span className="rounded-full border border-state-success/40 bg-elevated px-2.5 py-0.5 font-mono text-fg-primary">
-                    Zoning: {resolvedParcel.zoning}
-                  </span>
-                )}
-                {resolvedParcel.extentM2 !== null && (
-                  <span className="font-mono text-fg-secondary">
-                    Extent: {Math.round(resolvedParcel.extentM2).toLocaleString('en-ZA')} m²
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-fg-secondary">
-                City of Cape Town parcel records do not publish municipal roll valuations. Enter
-                your GV2025 municipal valuation roll figure below to calculate your exact rates
-                shock.
-              </p>
-            </div>
-          )}
-        </section>
+        />
 
         {/* Main Screener Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -582,7 +523,7 @@ export const StrScreenerPage: React.FC = () => {
                   min={0}
                   step="50000"
                   value={rawValuation}
-                  onChange={(e) => setRawValuation(e.target.value)}
+                  onChange={(e) => handleValuationChange(e.target.value)}
                   onBlur={() => setValuationTouched(true)}
                   placeholder="e.g. 5000000"
                   aria-invalid={valuationTouched && (isValuationEmpty || isValuationInvalid)}
@@ -989,11 +930,7 @@ export const StrScreenerPage: React.FC = () => {
                   <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </button>
                 <Link
-                  to={
-                    ratesShock
-                      ? `/rates?val=${Math.round(ratesShock.marketValueZar)}`
-                      : '/rates'
-                  }
+                  to={fullRatesHref}
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-default bg-canvas px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Open Full Rates Calculator
@@ -1010,7 +947,7 @@ export const StrScreenerPage: React.FC = () => {
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <Link
-              to="/rates"
+              to={fullRatesHref}
               className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4"
             >
               Rates Calculator

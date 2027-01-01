@@ -32,6 +32,8 @@
  *     Typed parameters for calculation engine, UI studio cards, and 3D layers
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added SiteAssemblySummary for lightweight saved scenario lists
+ *     without eager GeoJSON geometry parsing.
  *   - All spatial geometries adhere to EPSG:4326 WGS84 [lng, lat] coordinate standards
  *   - 2026-11-01 (PBI-030): added the cadastral union evaluation contracts
  *     (`CadastralParcelInput` … `AssemblyEvaluationResult`). They live here rather than in a
@@ -153,6 +155,33 @@ export interface SiteAssemblyScenarioOverrides {
   maxCoveragePercent?: number | null;
 }
 
+export interface SiteAssemblySummary {
+  id: string;
+  tenantId: string;
+  ownerUid?: string;
+  createdByUid: string;
+  projectId: string | null;
+  title: string;
+  parcelCount: number;
+  combinedAreaSqm: number;
+  asIsZoningCode: string;
+  proposedZoningCode: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SiteAssemblyDetailPayload {
+  parcels: AssembledParcel[];
+  mergedGeometry: Feature<Polygon | MultiPolygon> | null;
+  combinedPerimeterMeters: number;
+  asIsScenario: BulkScenario;
+  proposedScenario: BulkScenario;
+  proposedOverrides?: SiteAssemblyScenarioOverrides;
+  comparison: ScenarioComparison;
+  proformaInputs?: DevelopmentProformaInputs;
+  proformaSummary?: DevelopmentProformaSummary;
+  feasibilityReport?: StatutoryFeasibilityReport;
+}
 export interface SiteAssemblyProject {
   id: string;
   tenantId: string;

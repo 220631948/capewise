@@ -29,6 +29,9 @@
  *   Output: status codes and JSON bodies asserted against the pre-move shape.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added provincial farm unit tests covering Enterprise branding,
+ *     non-Enterprise fallback, atomic quota exhaustion (HTTP 402), super-admin
+ *     bypass (role and isSuperAdmin), and fail-closed Firestore errors (HTTP 503).
  *   - 2026-11-17: Created with the S3 extraction, following contextRoutes.test.ts.
  *   - The ledger is injected because the verify routes in server.ts share it.
  *
@@ -47,6 +50,8 @@ import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
   createPlanningDossierHandler,
   createPermitwiseDossierCompileHandler,
+  sanitizeProvincialFarmNdviInput,
+  sanitizeProvincialFarmWildfireInput,
 } from './planningDossierRoutes.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
@@ -196,7 +201,14 @@ test('dossier generate rejects Null Island with the original error contract', as
 });
 
 test('dossier generate returns an attested PDF and records the ledger entry', async () => {
-  const res = await post({ erfNumber: '1042', suburb: 'Retreat', zoningCode: 'SR1', valuationZar: 3500000 });
+  const res = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    zoningCode: 'SR1',
+    extentM2: 750,
+    valuationZar: 3500000,
+    coordinates: [18.4721, -34.0542],
+  });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
@@ -205,6 +217,8 @@ test('dossier generate returns an attested PDF and records the ledger entry', as
   assert.match(json.filename, /^capewise_dossier_erf_1042_.*\.pdf$/);
   assert.equal(json.certificate.sha256Digest, json.sha256Digest);
   assert.equal(json.certificate.status, 'valid');
+  assert.equal(json.certificate.hasUserOverrides, false);
+  assert.deepEqual(json.certificate.overriddenFields, []);
   assert.equal(json.certificate.payloadFingerprint, json.sha256Digest.slice(0, 16));
   const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'payload must be a real PDF');
@@ -400,7 +414,14 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
     const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ erfNumber: '2048', suburb: 'Camps Bay', zoningCode: 'SR1', valuationZar: 8500000 }),
+      body: JSON.stringify({
+        erfNumber: '2048',
+        suburb: 'Camps Bay',
+        zoningCode: 'SR1',
+        extentM2: 880,
+        valuationZar: 8500000,
+        coordinates: [18.3775, -33.9508],
+      }),
     });
     assert.equal(res.status, 200);
     const json: any = await res.json();
@@ -419,7 +440,9 @@ test('dossier generate sanitizes Unicode WinAnsi inputs like "Sea Point ≥ 400m
     erfNumber: '4012',
     suburb: 'Sea Point ≥ 400m²',
     zoningCode: 'GR4',
+    extentM2: 640,
     valuationZar: 6200000,
+    coordinates: [18.3886, -33.9168],
   });
   assert.equal(res.status, 200);
   const json = (await res.json()) as { success: boolean; pdfBase64: string };
@@ -526,7 +549,9 @@ test('dossier generate meets WCAG 2.1 AA (>= 4.5:1) contrast for default and Ent
           erfNumber: '5100',
           suburb: 'Sea Point ≥ 400m²',
           zoningCode: 'GB1',
+          extentM2: 920,
           valuationZar: 7500000,
+          coordinates: [18.3891, -33.9174],
         }),
       });
       assert.equal(res.status, 200, `${tc.label} must return 200`);
@@ -702,7 +727,9 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
             erfNumber: String(3000 + idx),
             suburb: 'Claremont',
             zoningCode: 'SR1',
+            extentM2: 650,
             valuationZar: 3200000,
+            coordinates: [18.4652, -33.9835],
           }),
         }).then(async (res) => ({ status: res.status, body: (await res.json()) as any }))
       )
@@ -728,4 +755,1215 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
+});
+
+test('provincial farm dossier enforces atomic pre-flight quota, propagates store errors, and preserves super_admin & token bypasses', async () => {
+  type DocData = Record<string, unknown>;
+  type MockDocRef = {
+    get: () => Promise<{ exists: boolean; data: () => DocData | undefined }>;
+    set: (data: DocData, options?: { merge?: boolean }) => Promise<void>;
+    collection: () => { doc: () => { get: () => Promise<{ exists: boolean; data: () => undefined }> } };
+  };
+  type MockTx = {
+    get: (ref: MockDocRef) => Promise<{ exists: boolean; data: () => DocData | undefined }>;
+    set: (ref: MockDocRef, data: DocData, options?: { merge?: boolean }) => Promise<void>;
+    update: (ref: MockDocRef, data: DocData) => Promise<void>;
+  };
+
+  const store = new Map<string, DocData>();
+  store.set('subscriptions/farm-tenant', {
+    tenantId: 'farm-tenant',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+    exportQuota: 2,
+    exportsUsed: 0,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  });
+
+  let txLock: Promise<void> = Promise.resolve();
+  let failTransaction = false;
+
+  const makeDocRef = (col: string, id: string): MockDocRef => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: DocData, options?: { merge?: boolean }) => {
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  const transactionalDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: MockTx) => Promise<T>): Promise<T> => {
+      if (failTransaction) {
+        throw new Error('FIRESTORE_TX_UNAVAILABLE');
+      }
+      const prev = txLock;
+      let release!: () => void;
+      txLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
+      try {
+        const tx: MockTx = {
+          get: async (ref) => ref.get(),
+          set: (ref, data, options) => ref.set(data, options),
+          update: (ref, data) => ref.set(data, { merge: true }),
+        };
+        return await updateFn(tx);
+      } finally {
+        release();
+      }
+    },
+  };
+
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.use((req, _res, next) => {
+    const reqWithAuth = req as unknown as Record<string, unknown>;
+    if (req.headers['x-test-super-admin'] === 'true') {
+      reqWithAuth.auth = { identity: { uid: 'sa-1', tenantId: 'farm-tenant', role: 'super_admin', isSuperAdmin: true } };
+    } else {
+      reqWithAuth.auth = { identity: { uid: 'u-1', tenantId: 'farm-tenant', role: 'standard_user', isSuperAdmin: false } };
+    }
+    if (req.headers['x-test-token-entitled'] === 'true') {
+      reqWithAuth.isTokenEntitled = true;
+    }
+    next();
+  });
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => transactionalDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'farm-tenant' }),
+    verificationLedger: new Map<string, Record<string, unknown>>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  const farmPayload = {
+    jurisdictionMode: 'provincial_farm',
+    PRCL_KEY: 'C01600000000004200000',
+    FARM_NAME: 'BOSCHENDAL',
+    PORTION_NO: '42',
+    coordinates: [18.97, -33.87],
+  };
+
+  try {
+    // 1. Fire 4 concurrent provincial farm requests against a 2-export quota
+    const concurrent = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(farmPayload),
+        }).then(async (res) => ({ status: res.status, body: (await res.json()) as { code?: string } }))
+      )
+    );
+    assert.equal(concurrent.filter((r) => r.status === 200).length, 2);
+    const blocked = concurrent.filter((r) => r.status === 402);
+    assert.equal(blocked.length, 2);
+    assert.equal(blocked[0].body.code, 'QUOTA_EXHAUSTED');
+
+    // 2. super_admin bypasses exhausted quota
+    const saRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-super-admin': 'true' },
+      body: JSON.stringify(farmPayload),
+    });
+    assert.equal(saRes.status, 200);
+
+    // 3. Per-parcel token unlock bypasses exhausted quota
+    const tokenRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-token-entitled': 'true' },
+      body: JSON.stringify(farmPayload),
+    });
+    assert.equal(tokenRes.status, 200);
+
+    // 4. Unexpected store errors fail closed with 503 QUOTA_STORE_UNAVAILABLE instead of being swallowed (for both provincial farm & CoCT)
+    failTransaction = true;
+    const errFarmRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(farmPayload),
+    });
+    assert.equal(errFarmRes.status, 503);
+    assert.equal(((await errFarmRes.json()) as { code?: string }).code, 'QUOTA_STORE_UNAVAILABLE');
+
+    const errCoctRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        erfNumber: '1042',
+        suburb: 'Claremont',
+        zoningCode: 'SR1',
+        extentM2: 750,
+        valuationZar: 3500000,
+        coordinates: [18.466, -33.98],
+      }),
+    });
+    assert.equal(errCoctRes.status, 503);
+    assert.equal(((await errCoctRes.json()) as { code?: string }).code, 'QUOTA_STORE_UNAVAILABLE');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('dossier generate prints exact shortCode and id persisted in report_seals with matching pdfBinarySha256, and releases quota on saveSeal failure', async () => {
+  const crypto = await import('node:crypto');
+  type DocData = Record<string, unknown>;
+  const store = new Map<string, DocData>();
+  store.set('subscriptions/plan-seal-tenant', {
+    tenantId: 'plan-seal-tenant',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+    exportQuota: 10,
+    exportsUsed: 2,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  });
+  let failSealSave = false;
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: DocData, options?: { merge?: boolean }) => {
+        if (col === 'report_seals' && failSealSave) {
+          throw new Error('Forced planning saveSeal failure');
+        }
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  type MockDocRef = ReturnType<typeof makeDocRef>;
+  type MockTx = {
+    get: (ref: MockDocRef) => ReturnType<MockDocRef['get']>;
+    set: (ref: MockDocRef, data: DocData, options?: { merge?: boolean }) => Promise<void>;
+    update: (ref: MockDocRef, data: DocData) => Promise<void>;
+  };
+
+  const db = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: MockTx) => Promise<T>): Promise<T> => {
+      const tx: MockTx = {
+        get: async (ref) => ref.get(),
+        set: (ref, data, options) => ref.set(data, options),
+        update: (ref, data) => ref.set(data, { merge: true }),
+      };
+      return updateFn(tx);
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => db,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'plan-seal-tenant' }),
+    verificationLedger: new Map<string, Record<string, unknown>>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    // 1. Happy path: verify shortCode & id appear in PDF and pdfBinarySha256 matches delivered bytes
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        erfNumber: '7777',
+        suburb: 'Claremont',
+        zoningCode: 'SR1',
+        extentM2: 650,
+        valuationZar: 4_800_000,
+        coordinates: [18.4652, -33.9835],
+      }),
+    });
+    assert.equal(res.status, 200);
+    const json = (await res.json()) as {
+      pdfBase64: string;
+      sha256Digest: string;
+      shortCode: string;
+      pdfBinarySha256: string;
+    };
+    const pdfBytes = new Uint8Array(Buffer.from(json.pdfBase64, 'base64'));
+    const computedPdfSha = crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
+
+    const persistedSeal = store.get(`report_seals/${json.sha256Digest}`);
+    assert.ok(persistedSeal, 'planning seal must be persisted in report_seals');
+    assert.equal(persistedSeal.id, json.sha256Digest);
+    assert.equal(persistedSeal.shortCode, json.shortCode);
+    assert.equal(persistedSeal.tenantId, 'plan-seal-tenant');
+    assert.equal(persistedSeal.pdfBinarySha256, computedPdfSha);
+    assert.equal(json.pdfBinarySha256, computedPdfSha);
+
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((o) => o.text).join(' ');
+    assert.ok(allText.includes(String(persistedSeal.shortCode)), 'planning PDF must print exact shortCode');
+    assert.ok(allText.includes(String(persistedSeal.id)), 'planning PDF must print exact seal id');
+    assert.equal(store.get('subscriptions/plan-seal-tenant')?.exportsUsed, 3);
+
+    // 2. Forced saveSeal failure: reservation must be released and exportsUsed unchanged
+    failSealSave = true;
+    const failRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        erfNumber: '7778',
+        suburb: 'Claremont',
+        zoningCode: 'SR1',
+        extentM2: 650,
+        valuationZar: 4_800_000,
+        coordinates: [18.4652, -33.9835],
+      }),
+    });
+    assert.equal(failRes.status, 500);
+    assert.equal(
+      store.get('subscriptions/plan-seal-tenant')?.exportsUsed,
+      3,
+      'exportsUsed must remain unchanged after planning saveSeal failure'
+    );
+    assert.deepEqual(store.get('subscriptions/plan-seal-tenant')?.activeReservations, {});
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('provincial farm dossier generate validates ndvi/wildfire payloads, renders telemetry, and registers seal in ledger', async () => {
+  // Unit validation checks for type safety and length limits
+  assert.equal(sanitizeProvincialFarmNdviInput(null), null);
+  assert.equal(sanitizeProvincialFarmNdviInput({ cloudCoverPercent: 12 }), null);
+  const sanitizedNdvi = sanitizeProvincialFarmNdviInput({
+    sceneId: 'S2A_'.repeat(60),
+    acquisitionDate: '2026-12-20T08:30:00Z',
+    cloudCoverPercent: 12.5,
+    ndviScore: 0.71,
+    sceneCount: 4,
+  });
+  assert.ok(sanitizedNdvi);
+  assert.equal(sanitizedNdvi.sceneId?.length, 120);
+  assert.equal(sanitizedNdvi.ndviScore, 0.71);
+  assert.equal(
+    sanitizeProvincialFarmNdviInput({
+      acquisitionDate: '2026-12-20',
+      cloudCoverPercent: 999,
+      ndviScore: 5,
+    })?.cloudCoverPercent,
+    null
+  );
+
+  assert.equal(sanitizeProvincialFarmWildfireInput({ riskTier: 'UNAVAILABLE' }), null);
+  assert.equal(sanitizeProvincialFarmWildfireInput({ riskTier: 'UNKNOWN_TIER' }), null);
+  const sanitizedWildfire = sanitizeProvincialFarmWildfireInput({
+    riskTier: 'high',
+    activeFiresWithin10km: 3,
+    historicalFiresWithin5km: 7,
+    nearestFireDistanceMeters: 2400,
+    wuiDistanceMeters: -10,
+  });
+  assert.ok(sanitizedWildfire);
+  assert.equal(sanitizedWildfire.riskTier, 'HIGH');
+  assert.equal(sanitizedWildfire.activeFiresWithin10km, 3);
+  assert.equal(sanitizedWildfire.wuiDistanceMeters, null);
+
+  // Full HTTP round-trip for provincial farm with valid telemetry
+  const res = await post({
+    jurisdictionMode: 'provincial_farm',
+    isProvincialFarm: true,
+    PRCL_KEY: 'W053C009000000000162000440',
+    FARM_NAME: 'BEAUFORT WEST Farm',
+    PORTION_NO: '44/162',
+    RD_name: 'BEAUFORT WEST',
+    DISTRICT: 'Central Karoo',
+    MUNICNAME: 'Beaufort West',
+    AREA_M2: 450_000,
+    coordinates: [22.5829, -32.3567],
+    ndvi: {
+      sceneId: 'S2A_34HBH_20261220_0_L2A',
+      acquisitionDate: '2026-12-20',
+      cloudCoverPercent: 6.4,
+      ndviScore: 0.68,
+      sceneCount: 3,
+    },
+    wildfire: {
+      riskTier: 'MODERATE',
+      activeFiresWithin10km: 1,
+      historicalFiresWithin5km: 4,
+      nearestFireDistanceMeters: 6200,
+    },
+  });
+
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as {
+    success: boolean;
+    jurisdictionMode: string;
+    shortCode: string;
+    sha256Digest: string;
+    pdfBase64: string;
+    certificate: { status: string };
+  };
+  assert.equal(json.success, true);
+  assert.equal(json.jurisdictionMode, 'provincial_farm');
+  assert.match(json.shortCode, /^CW-[A-F0-9]{8}$/);
+  assert.equal(json.certificate.status, 'valid');
+  assert.ok(
+    ledger.has(json.sha256Digest.toLowerCase()),
+    'provincial farm digest must be registered in verificationLedger'
+  );
+
+  const pdfBytes = Buffer.from(json.pdfBase64, 'base64');
+  const pagesOps = await extractPdfPageTextOps(pdfBytes);
+  const fullText = pagesOps.flat().map((op) => op.text).join(' ');
+  assert.ok(fullText.includes('2026-12-20'), 'PDF must include Sentinel-2 NDVI acquisition date');
+  assert.ok(fullText.includes('0.68'), 'PDF must include Sentinel-2 NDVI score');
+  assert.ok(fullText.includes('MODERATE tier'), 'PDF must include NASA FIRMS wildfire tier');
+  assert.ok(
+    fullText.includes(`VERIFY: https://capewise.io/verify/${json.shortCode}`),
+    'Sealed provincial farm PDF must include registered VERIFY URL'
+  );
+  assert.ok(!fullText.includes('UNVERIFIED DRAFT'), 'Sealed PDF must not include UNVERIFIED DRAFT');
+});
+
+test('provincial farm dossier generate rejects invalid EO payloads with HTTP 400 before sealing', async () => {
+  const baseFarmPayload = {
+    jurisdictionMode: 'provincial_farm',
+    isProvincialFarm: true,
+    PRCL_KEY: 'W053C009000000000162000440',
+    FARM_NAME: 'BEAUFORT WEST Farm',
+    PORTION_NO: '44/162',
+    RD_name: 'BEAUFORT WEST',
+    DISTRICT: 'Central Karoo',
+    MUNICNAME: 'Beaufort West',
+    coordinates: [22.5829, -32.3567],
+  };
+
+  const invalidCases: Array<{ label: string; body: Record<string, unknown> }> = [
+    {
+      label: 'cloudCoverPercent > 100',
+      body: { ...baseFarmPayload, ndvi: { acquisitionDate: '2026-09-14', cloudCoverPercent: 105 } },
+    },
+    {
+      label: 'cloudCoverPercent < 0',
+      body: { ...baseFarmPayload, ndvi: { acquisitionDate: '2026-09-14', cloudCoverPercent: -2 } },
+    },
+    {
+      label: 'invalid calendar ISO date',
+      body: { ...baseFarmPayload, ndvi: { acquisitionDate: '2026-02-31', cloudCoverPercent: 12 } },
+    },
+    {
+      label: 'non-ISO acquisitionDate',
+      body: { ...baseFarmPayload, ndvi: { acquisitionDate: 'not-a-date', cloudCoverPercent: 12 } },
+    },
+    {
+      label: 'unknown wildfire riskTier',
+      body: { ...baseFarmPayload, wildfire: { riskTier: 'CRITICAL', activeFiresWithin10km: 1 } },
+    },
+    {
+      label: 'negative activeFiresWithin10km',
+      body: { ...baseFarmPayload, wildfire: { riskTier: 'MODERATE', activeFiresWithin10km: -1 } },
+    },
+    {
+      label: 'negative historicalFiresWithin5km',
+      body: { ...baseFarmPayload, wildfire: { riskTier: 'LOW', historicalFiresWithin5km: -3 } },
+    },
+    {
+      label: 'invalid wildfire queriedAt',
+      body: { ...baseFarmPayload, wildfire: { riskTier: 'LOW', queriedAt: 'yesterday' } },
+    },
+  ];
+
+  const ledgerBefore = ledger.size;
+  for (const tc of invalidCases) {
+    const res = await post(tc.body);
+    assert.equal(res.status, 400, `Expected HTTP 400 for ${tc.label}`);
+    const body = (await res.json()) as any;
+    assert.equal(body.success, false, `Expected success=false for ${tc.label}`);
+    assert.equal(body.code, 'INVALID_EO_PAYLOAD', `Expected INVALID_EO_PAYLOAD for ${tc.label}`);
+  }
+  assert.equal(ledger.size, ledgerBefore, 'Invalid EO payloads must not write to verificationLedger');
+});
+
+test('provincial farm dossier generate enforces quota before persisting seals and returns HTTP 402 QUOTA_EXHAUSTED', async () => {
+  const store = new Map<string, any>();
+  const savedSeals: any[] = [];
+  const farmLedger = new Map<string, any>();
+  let txLock: Promise<void> = Promise.resolve();
+
+  // Pre-seed exhausted Free Pilot subscription (5/5 used)
+  store.set('subscriptions/farm-exhausted-tenant', {
+    tenantId: 'farm-exhausted-tenant',
+    planId: 'free',
+    status: 'active',
+    exportsUsed: 5,
+    exportQuota: 5,
+    currentPeriodEnd: '2027-01-31T00:00:00Z',
+  });
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: any, options?: { merge?: boolean }) => {
+        if (col === 'report_seals') {
+          savedSeals.push({ id, ...data });
+        }
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  const transactionalDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
+      const prev = txLock;
+      let release!: () => void;
+      txLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
+      try {
+        const tx = {
+          get: async (ref: any) => ref.get(),
+          set: (ref: any, data: any, options?: any) => ref.set(data, options),
+          update: (ref: any, data: any) => ref.set(data, { merge: true }),
+        };
+        return await updateFn(tx);
+      } finally {
+        release();
+      }
+    },
+  };
+
+  let activeTenant = 'farm-exhausted-tenant';
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => transactionalDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: activeTenant }),
+    verificationLedger: farmLedger,
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const validFarmBody = {
+      jurisdictionMode: 'provincial_farm',
+      isProvincialFarm: true,
+      PRCL_KEY: 'W053C009000000000162000440',
+      FARM_NAME: 'BEAUFORT WEST Farm',
+      PORTION_NO: '44/162',
+      RD_name: 'BEAUFORT WEST',
+      DISTRICT: 'Central Karoo',
+      MUNICNAME: 'Beaufort West',
+      coordinates: [22.5829, -32.3567],
+      ndvi: {
+        sceneId: 'S2A_34HBH_20260914_0_L2A',
+        acquisitionDate: '2026-09-14',
+        cloudCoverPercent: 6.5,
+        sceneCount: 3,
+      },
+      wildfire: {
+        riskTier: 'MODERATE',
+        activeFiresWithin10km: 1,
+        historicalFiresWithin5km: 2,
+        queriedAt: '2026-09-15T08:00:00Z',
+      },
+    };
+
+    // 1. Exhausted tenant gets HTTP 402 QUOTA_EXHAUSTED with zero seals persisted
+    const exhaustedRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(validFarmBody),
+    });
+    assert.equal(exhaustedRes.status, 402);
+    const exhaustedJson = (await exhaustedRes.json()) as any;
+    assert.equal(exhaustedJson.code, 'QUOTA_EXHAUSTED');
+    assert.equal(exhaustedJson.upgradeUrl, '/app/settings?tab=billing');
+    assert.equal(savedSeals.length, 0, 'Exhausted tenant must not persist any seal to ReportSealStore');
+    assert.equal(farmLedger.size, 0, 'Exhausted tenant must not write to verificationLedger');
+
+    // 2. Non-exhausted tenant succeeds, persists seal & ledger entry with client-submitted EO provenance
+    activeTenant = 'farm-active-tenant';
+    const okRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(validFarmBody),
+    });
+    assert.equal(okRes.status, 200);
+    const okJson = (await okRes.json()) as any;
+    assert.equal(okJson.success, true);
+    assert.equal(okJson.jurisdictionMode, 'provincial_farm');
+    assert.match(okJson.shortCode, /^CW-[A-F0-9]{8}$/);
+    assert.equal(savedSeals.length, 1, 'Successful provincial farm export must persist seal');
+    assert.equal(farmLedger.size, 1, 'Successful provincial farm export must record ledger entry');
+    const canonical = JSON.parse(savedSeals[0].canonicalJson);
+    assert.equal(canonical.eoSource, 'client_submitted');
+    assert.equal(canonical.eoNdviSummary.cloudCoverPercent, 6.5);
+    assert.equal(canonical.eoWildfireSummary.riskTier, 'MODERATE');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+interface ProvincialTestDbOptions {
+  store?: Map<string, Record<string, any>>;
+  subDocs?: Map<string, Record<string, any>>;
+  failSealSave?: boolean;
+  failQuotaTx?: boolean;
+  onSealSave?: (id: string, data: Record<string, any>) => void;
+  onQuotaTx?: () => void;
+}
+
+function createProvincialFarmTestDb(options: ProvincialTestDbOptions = {}) {
+  const store = options.store ?? new Map<string, Record<string, any>>();
+  const subDocs = options.subDocs ?? new Map<string, Record<string, any>>();
+  let txLock: Promise<void> = Promise.resolve();
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: Record<string, any>, setOptions?: { merge?: boolean }) => {
+        if (col === 'report_seals') {
+          options.onSealSave?.(id, data);
+          if (options.failSealSave) {
+            throw new Error('Simulated Firestore write failure on report_seals');
+          }
+        }
+        if (setOptions?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: (sub: string) => ({
+        doc: (subId: string) => {
+          const subKey = `${col}/${id}/${sub}/${subId}`;
+          return {
+            get: async () => ({
+              exists: subDocs.has(subKey),
+              data: () => (subDocs.has(subKey) ? { ...subDocs.get(subKey) } : undefined),
+            }),
+          };
+        },
+      }),
+    };
+  };
+
+  return {
+    store,
+    db: {
+      collection: (col: string) => ({
+        doc: (id: string) => makeDocRef(col, id),
+      }),
+      runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
+        options.onQuotaTx?.();
+        if (options.failQuotaTx) {
+          throw new Error('Simulated Firestore transaction failure on subscriptions');
+        }
+        const prev = txLock;
+        let release!: () => void;
+        txLock = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await prev;
+        try {
+          const tx = {
+            get: async (ref: any) => ref.get(),
+            set: (ref: any, data: any, setOptions?: any) => ref.set(data, setOptions),
+            update: (ref: any, data: any) => ref.set(data, { merge: true }),
+          };
+          return await updateFn(tx);
+        } finally {
+          release();
+        }
+      },
+    },
+  };
+}
+
+const SAMPLE_PROVINCIAL_FARM_BODY = {
+  jurisdictionMode: 'provincial_farm',
+  isProvincialFarm: true,
+  PRCL_KEY: 'W053C009000000000162000440',
+  FARM_NAME: 'KAROO PLAINS FARM',
+  PORTION_NO: '1/162',
+  RD_name: 'BEAUFORT WEST',
+  DISTRICT: 'Central Karoo',
+  MUNICNAME: 'Beaufort West Local Municipality',
+  AREA_M2: 450000,
+  coordinates: [22.58, -32.35],
+};
+
+async function startProvincialFarmServer(options: {
+  db: any;
+  tenantId: string;
+  authIdentity?: Record<string, any>;
+  isTokenEntitled?: boolean;
+  ledger?: Map<string, any>;
+}) {
+  const testLedger = options.ledger ?? new Map<string, any>();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    if (options.authIdentity) {
+      (req as any).auth = { identity: options.authIdentity };
+    }
+    if (options.isTokenEntitled) {
+      (req as any).isTokenEntitled = true;
+    }
+    next();
+  });
+  app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => options.db,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: options.tenantId }),
+    verificationLedger: testLedger,
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+  return {
+    url: `http://127.0.0.1:${addr.port}/api/planning/dossier/generate`,
+    ledger: testLedger,
+    close: () => new Promise<void>((resolve) => srv.close(() => resolve())),
+  };
+}
+
+test('provincial farm dossier embeds Enterprise white-label branding and uses buildBrandedFilename', async () => {
+  const customDisclaimer = 'Advisory prepared exclusively for Karoo Agricultural Investment Committee.';
+  const futurePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const store = new Map<string, Record<string, any>>([
+    ['tenants/ent-farm-tenant', { id: 'ent-farm-tenant', name: 'Knight Frank Cape Town', tier: 'enterprise', settings: { whiteLabeling: true } }],
+    ['subscriptions/ent-farm-tenant', { tenantId: 'ent-farm-tenant', planId: 'enterprise', status: 'active', exportQuota: 500, exportsUsed: 1, currentPeriodEnd: futurePeriodEnd }],
+  ]);
+  const subDocs = new Map<string, Record<string, any>>([
+    ['tenants/ent-farm-tenant/settings/branding', {
+      agencyName: 'Knight Frank Cape Town',
+      primaryColorHex: '#047857',
+      customDisclaimer,
+      whiteLabeling: true,
+    }],
+  ]);
+  const { db } = createProvincialFarmTestDb({ store, subDocs });
+  const srv = await startProvincialFarmServer({ db, tenantId: 'ent-farm-tenant' });
+
+  try {
+    const res = await realFetch(srv.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
+    });
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.jurisdictionMode, 'provincial_farm');
+    assert.equal(
+      json.filename,
+      'Knight_Frank_Cape_Town_Provincial_Farm_Dossier_W053C009000000000162000440.pdf'
+    );
+    assert.equal(json.certificate.status, 'valid');
+    assert.ok(srv.ledger.has(json.sha256Digest.toLowerCase()));
+
+    const pdfBytes = new Uint8Array(Buffer.from(json.pdfBase64, 'base64'));
+    const pdfDoc = await PDFDocument.load(pdfBytes);
+    assert.equal(pdfDoc.getAuthor(), 'Knight Frank Cape Town');
+
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((o) => o.text).join(' ');
+    assert.ok(allText.includes('KNIGHT FRANK CAPE TOWN'), 'White-labeled header must contain tenant name');
+    assert.ok(allText.includes('Karoo Agricultural Investment Committee'), 'PDF must include custom disclaimer');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('provincial farm dossier retains CapeWise branding and default filename for non-Enterprise tenants', async () => {
+  const futurePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const store = new Map<string, Record<string, any>>([
+    ['tenants/pro-farm-tenant', { id: 'pro-farm-tenant', name: 'Local Broker Co', tier: 'pro' }],
+    ['subscriptions/pro-farm-tenant', { tenantId: 'pro-farm-tenant', planId: 'pro', status: 'active', exportQuota: 50, exportsUsed: 0, currentPeriodEnd: futurePeriodEnd }],
+  ]);
+  const subDocs = new Map<string, Record<string, any>>([
+    ['tenants/pro-farm-tenant/settings/branding', {
+      agencyName: 'Local Broker Co',
+      primaryColorHex: '#7c3aed',
+      customDisclaimer: 'Should not appear for non-Enterprise tenant.',
+      whiteLabeling: true,
+    }],
+  ]);
+  const { db } = createProvincialFarmTestDb({ store, subDocs });
+  const srv = await startProvincialFarmServer({ db, tenantId: 'pro-farm-tenant' });
+
+  try {
+    const res = await realFetch(srv.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
+    });
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(
+      json.filename,
+      'CapeWise_Provincial_Farm_Dossier_W053C009000000000162000440.pdf'
+    );
+
+    const pdfBytes = new Uint8Array(Buffer.from(json.pdfBase64, 'base64'));
+    const pdfDoc = await PDFDocument.load(pdfBytes);
+    assert.equal(pdfDoc.getAuthor(), 'CapeWise Spatial Intelligence Engine');
+
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((o) => o.text).join(' ');
+    assert.ok(allText.includes('WESTERN CAPE PROVINCIAL FARM DUE DILIGENCE DOSSIER'));
+    assert.ok(!allText.includes('Should not appear for non-Enterprise tenant.'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('provincial farm dossier enforces atomic monthly quota cap and returns HTTP 402 QUOTA_EXHAUSTED without saving seal', async () => {
+  let sealSaveCount = 0;
+  const { db, store } = createProvincialFarmTestDb({
+    onSealSave: () => {
+      sealSaveCount += 1;
+    },
+  });
+  const srv = await startProvincialFarmServer({ db, tenantId: 'farm-quota-concurrent' });
+
+  try {
+    const responses = await Promise.all(
+      Array.from({ length: 7 }, (_, idx) =>
+        realFetch(srv.url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            ...SAMPLE_PROVINCIAL_FARM_BODY,
+            PORTION_NO: `${idx + 1}/162`,
+          }),
+        }).then(async (res) => ({ status: res.status, body: (await res.json()) as any }))
+      )
+    );
+
+    const succeeded = responses.filter((r) => r.status === 200);
+    const exhausted = responses.filter((r) => r.status === 402);
+
+    assert.equal(succeeded.length, 5, 'exactly 5 Free Pilot provincial farm exports must succeed');
+    assert.equal(exhausted.length, 2, 'requests beyond 5 must return HTTP 402');
+    assert.equal(sealSaveCount, 5, 'saveSeal must not be called for quota-exhausted requests');
+    assert.equal(srv.ledger.size, 5, 'verificationLedger must only contain allowed exports');
+
+    for (const item of exhausted) {
+      assert.equal(item.body.code, 'QUOTA_EXHAUSTED');
+      assert.equal(item.body.planId, 'free');
+      assert.equal(item.body.exportsUsed, 5);
+      assert.equal(item.body.exportQuota, 5);
+      assert.ok(typeof item.body.currentPeriodEnd === 'string' && item.body.currentPeriodEnd.length > 0);
+      assert.equal(item.body.upgradeUrl, '/app/settings?tab=billing');
+    }
+
+    const persistedSub = store.get('subscriptions/farm-quota-concurrent');
+    assert.equal(persistedSub?.exportsUsed, 5);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('provincial farm dossier allows super admins (role: super_admin or isSuperAdmin: true) to bypass quota deduction', async () => {
+  const futurePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const identities = [
+    { label: 'role === super_admin', identity: { uid: 'sa-1', role: 'super_admin' } },
+    { label: 'isSuperAdmin === true', identity: { uid: 'sa-2', role: 'tenant_admin', isSuperAdmin: true } },
+  ];
+
+  for (const tc of identities) {
+    let quotaTxCalled = false;
+    let sealSaveCalled = false;
+    const store = new Map<string, Record<string, any>>([
+      ['subscriptions/exhausted-tenant', {
+        tenantId: 'exhausted-tenant',
+        planId: 'free',
+        status: 'active',
+        exportQuota: 5,
+        exportsUsed: 5,
+        currentPeriodEnd: futurePeriodEnd,
+      }],
+    ]);
+    const { db } = createProvincialFarmTestDb({
+      store,
+      onQuotaTx: () => {
+        quotaTxCalled = true;
+      },
+      onSealSave: () => {
+        sealSaveCalled = true;
+      },
+    });
+    const srv = await startProvincialFarmServer({
+      db,
+      tenantId: 'exhausted-tenant',
+      authIdentity: tc.identity,
+    });
+
+    try {
+      const res = await realFetch(srv.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
+      });
+      assert.equal(res.status, 200, `${tc.label}: super admin must bypass exhausted quota`);
+      const json = (await res.json()) as { success?: boolean; certificate?: { status?: string } };
+      assert.equal(json.success, true);
+      assert.equal(json.certificate?.status, 'valid');
+      assert.equal(quotaTxCalled, false, `${tc.label}: recordExportUsage must not be called`);
+      assert.equal(sealSaveCalled, true, `${tc.label}: seal must still be persisted`);
+    } finally {
+      await srv.close();
+    }
+  }
+});
+
+test('provincial farm dossier fails closed with HTTP 503 when Firestore saveSeal fails and does not populate verificationLedger', async () => {
+  const { db } = createProvincialFarmTestDb({ failSealSave: true });
+  const srv = await startProvincialFarmServer({ db, tenantId: 'farm-seal-fail-tenant' });
+
+  try {
+    const res = await realFetch(srv.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
+    });
+    assert.equal(res.status, 503);
+    const json = (await res.json()) as { success?: boolean; code?: string; certificate?: unknown };
+    assert.equal(json.success, false);
+    assert.equal(json.code, 'SEAL_PERSISTENCE_UNAVAILABLE');
+    assert.equal(json.certificate, undefined, 'must never return certificate.status: valid on seal write failure');
+    assert.equal(srv.ledger.size, 0, 'verificationLedger must not be populated when saveSeal fails');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('provincial farm dossier fails closed with HTTP 503 when Firestore quota transaction fails and does not call saveSeal', async () => {
+  let sealSaveCalled = false;
+  const { db } = createProvincialFarmTestDb({
+    failQuotaTx: true,
+    onSealSave: () => {
+      sealSaveCalled = true;
+    },
+  });
+  const srv = await startProvincialFarmServer({ db, tenantId: 'farm-quota-fail-tenant' });
+
+  try {
+    const res = await realFetch(srv.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
+    });
+    assert.equal(res.status, 503);
+    const json = (await res.json()) as { success?: boolean; code?: string };
+    assert.equal(json.success, false);
+    assert.equal(json.code, 'QUOTA_STORE_UNAVAILABLE');
+    assert.equal(sealSaveCalled, false, 'saveSeal must not be called when quota deduction fails');
+    assert.equal(srv.ledger.size, 0, 'verificationLedger must not be populated when quota deduction fails');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('dossier generate returns HTTP 400 MISSING_PARCEL_ATTRIBUTES before reserving prepaid credits', async () => {
+  let creditTxCalled = false;
+  const creditDb = {
+    collection: () => ({
+      doc: () => ({
+        get: async () => ({ exists: false, data: () => undefined }),
+      }),
+    }),
+    runTransaction: async () => {
+      creditTxCalled = true;
+      throw new Error('Credit reservation must not execute for incomplete payloads');
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as express.Request & { entitlementSource?: string }).entitlementSource = 'credit_pack';
+    next();
+  });
+  app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => creditDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'credit-guard-tenant' }),
+    verificationLedger: new Map<string, Record<string, unknown>>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '7777', suburb: 'Observatory' }),
+    });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as {
+      success?: boolean;
+      code?: string;
+      missingFields?: string[];
+    };
+    assert.equal(body.success, false);
+    assert.equal(body.code, 'MISSING_PARCEL_ATTRIBUTES');
+    assert.ok(Array.isArray(body.missingFields));
+    assert.ok(body.missingFields.includes('zoningCode'));
+    assert.ok(body.missingFields.includes('extentM2'));
+    assert.ok(body.missingFields.includes('valuationZar'));
+    assert.ok(body.missingFields.includes('coordinates'));
+    assert.equal(creditTxCalled, false, 'prepaid credit reservation must not run on HTTP 400 validation failure');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('dossier generate rejects user_override provenance on erfNumber or coordinates', async () => {
+  const res = await post({
+    erfNumber: '8080',
+    suburb: 'Woodstock',
+    zoningCode: 'MU2',
+    extentM2: 520,
+    valuationZar: 2800000,
+    coordinates: [18.4481, -33.9274],
+    provenance: {
+      erfNumber: 'user_override',
+    },
+  });
+  assert.equal(res.status, 400);
+  const body = (await res.json()) as { code?: string };
+  assert.equal(body.code, 'INVALID_PROVENANCE');
+});
+
+interface ProvenanceDossierResponse {
+  sha256Digest: string;
+  pdfBase64: string;
+  certificate: {
+    hasUserOverrides?: boolean;
+    overriddenFields?: string[];
+    attestationText?: string;
+  };
+  metadata: {
+    provenance?: Record<string, string>;
+  };
+}
+
+test('dossier generate hashes provenance into canonicalObject and prints assumption watermark only when user_override is present', async () => {
+  const basePayload = {
+    erfNumber: '6123',
+    suburb: 'Rondebosch',
+    zoningCode: 'GR2',
+    extentM2: 810,
+    valuationZar: 4900000,
+    coordinates: [18.4731, -33.9632],
+  };
+
+  // 1. Complete cadastral dossier — no assumption watermark
+  const cadastralRes = await post({
+    ...basePayload,
+    provenance: {
+      zoningCode: 'cadastral',
+      extentM2: 'cadastral',
+      valuationZar: 'cadastral',
+    },
+  });
+  assert.equal(cadastralRes.status, 200);
+  const cadastralJson = (await cadastralRes.json()) as ProvenanceDossierResponse;
+  assert.equal(cadastralJson.certificate.hasUserOverrides, false);
+  assert.deepEqual(cadastralJson.certificate.overriddenFields, []);
+  assert.equal(cadastralJson.metadata.provenance?.valuationZar, 'cadastral');
+
+  const cadastralLedgerEntry = ledger.get(cadastralJson.sha256Digest.toLowerCase());
+  assert.ok(cadastralLedgerEntry);
+  assert.ok(cadastralLedgerEntry.canonicalPayload.includes('"provenance"'));
+  assert.ok(cadastralLedgerEntry.canonicalPayload.includes('"valuationZar":"cadastral"'));
+
+  const cadastralPages = await extractPdfPageTextOps(
+    new Uint8Array(Buffer.from(cadastralJson.pdfBase64, 'base64'))
+  );
+  const cadastralText = cadastralPages.flat().map((o) => o.text).join(' ');
+  assert.ok(
+    !cadastralText.includes('ASSUMPTION WATERMARK'),
+    'Complete cadastral PDF must not include assumption watermark'
+  );
+
+  // 2. Dossier with user_override valuationZar and zoningCode — watermarked and provenance-hashed
+  const overrideRes = await post({
+    ...basePayload,
+    provenance: {
+      zoningCode: 'user_override',
+      extentM2: 'cadastral',
+      valuationZar: 'user_override',
+    },
+  });
+  assert.equal(overrideRes.status, 200);
+  const overrideJson = (await overrideRes.json()) as ProvenanceDossierResponse;
+  assert.equal(overrideJson.certificate.hasUserOverrides, true);
+  assert.deepEqual(overrideJson.certificate.overriddenFields, ['zoningCode', 'valuationZar']);
+  assert.match(overrideJson.certificate.attestationText ?? '', /user-supplied assumptions/i);
+  assert.equal(overrideJson.metadata.provenance?.zoningCode, 'user_override');
+  assert.equal(overrideJson.metadata.provenance?.valuationZar, 'user_override');
+  assert.equal(overrideJson.metadata.provenance?.extentM2, 'cadastral');
+  assert.notEqual(overrideJson.sha256Digest, cadastralJson.sha256Digest);
+
+  const overrideLedgerEntry = ledger.get(overrideJson.sha256Digest.toLowerCase());
+  assert.ok(overrideLedgerEntry);
+  assert.ok(overrideLedgerEntry.canonicalPayload.includes('"zoningCode":"user_override"'));
+  assert.ok(overrideLedgerEntry.canonicalPayload.includes('"valuationZar":"user_override"'));
+
+  const overridePages = await extractPdfPageTextOps(
+    new Uint8Array(Buffer.from(overrideJson.pdfBase64, 'base64'))
+  );
+  const overrideText = overridePages.flat().map((o) => o.text).join(' ');
+  assert.ok(
+    overrideText.includes('ASSUMPTION WATERMARK - CONTAINS USER-SUPPLIED OVERRIDES'),
+    'Overridden PDF must render visible assumption watermark banner'
+  );
+  assert.ok(
+    overrideText.includes('ZONING CODE [USER OVERRIDE]') &&
+      overrideText.includes('VALUATION (GV2025) [USER OVERRIDE]'),
+    'Overridden fields must be badged in Section 1 of the PDF'
+  );
+  assert.ok(
+    !overrideText.includes('PARCEL EXTENT [USER OVERRIDE]'),
+    'Cadastral extent must not be marked as user override'
+  );
 });

@@ -263,6 +263,7 @@ describe('Billing route handlers in server.ts — sanitization regression contra
   });
 
   for (const routePath of [
+    '"/api/billing/webhook"',
     '"/api/billing/subscription/cancel"',
     '"/api/billing/subscription/resume"',
     '"/api/billing/subscription/change-plan"',
@@ -276,9 +277,9 @@ describe('Billing route handlers in server.ts — sanitization regression contra
         `${routePath} must pass subscription through sanitizeSubscriptionForClient in res.json`
       );
       assert.strictEqual(
-        /subscription:\s*updated\s*,/.test(block),
+        /subscription:\s*(?:updated|subResult\.subscription)\s*,/.test(block),
         false,
-        `${routePath} must never serialize raw 'updated' SubscriptionRecord`
+        `${routePath} must never serialize raw unsanitized SubscriptionRecord`
       );
       assert.strictEqual(
         /res\.json\(\{[^}]*\bsubscription\s*,/s.test(block),
@@ -287,4 +288,17 @@ describe('Billing route handlers in server.ts — sanitization regression contra
       );
     });
   }
+
+  test('route "/api/billing/subscription/change-plan" enforces authoritative active member count from users collection instead of tenantData.currentUsers', () => {
+    const block = extractRouteBlock('"/api/billing/subscription/change-plan"');
+    assert.ok(
+      block.includes('countActiveTenantUsers(db, tenantId)'),
+      'change-plan must compute currentUsers via countActiveTenantUsers(db, tenantId)'
+    );
+    assert.strictEqual(
+      block.includes('tenantData.currentUsers'),
+      false,
+      'change-plan must not rely on untracked tenantData.currentUsers'
+    );
+  });
 });

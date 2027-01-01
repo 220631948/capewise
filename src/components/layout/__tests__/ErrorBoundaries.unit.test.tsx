@@ -17,6 +17,9 @@
  *   - Verify DrawerErrorBoundary resets automatically when parcel/selection key changes
  *   - Verify static contract: AppLayout/PublicLayout wrap Outlet with RouteErrorBoundary
  *     and OmniSearchPalette portal no longer overrides with a refresh-only fallback
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Dynamically import OmniSearchErrorBoundary after setupDom() installs JSDOM globals so @radix-ui/utils canUseDOM evaluates true and Radix Dialog portals mount.
  * ============================================================
  */
 import { describe, test, beforeEach, afterEach } from 'node:test';
@@ -30,7 +33,6 @@ import { JSDOM } from 'jsdom';
 import { RouteErrorBoundary } from '../RouteErrorBoundary';
 import { RootErrorBoundary } from '../RootErrorBoundary';
 import { MapErrorBoundary } from '../../map/MapErrorBoundary';
-import { OmniSearchErrorBoundary } from '../../search/OmniSearchErrorBoundary';
 import { DrawerErrorBoundary } from '../../map/DrawerErrorBoundary';
 
 type CapturedCall = { error: unknown; context?: unknown };
@@ -162,6 +164,22 @@ describe('RouteErrorBoundary', () => {
     assert.ok(!text.includes(secretMessage), 'production fallback must hide raw error message');
     assert.ok(findButtonByText('Retry'), 'Retry button must render');
     assert.ok(container.querySelector('a[href="/app/map"]'), 'safe navigation link to /app/map must render');
+
+    // Incident ID badge and support / report recovery links render
+    const incidentEl = container.querySelector('[data-testid="error-incident-id"]');
+    assert.ok(incidentEl, 'RouteErrorBoundary must render incident ID badge when captureException returns an ID');
+    assert.ok(incidentEl.textContent?.includes('mock-event-id'), 'incident ID badge must include returned event ID');
+
+    const supportLink = container.querySelector('a[href^="/support?"]') as HTMLAnchorElement | null;
+    assert.ok(supportLink, 'Contact Support link must render with prefill query');
+    assert.ok(supportLink.textContent?.includes('Contact Support'));
+    const supportParams = new URLSearchParams(supportLink.getAttribute('href')!.slice('/support'.length));
+    assert.strictEqual(supportParams.get('ref'), 'mock-event-id');
+    assert.strictEqual(supportParams.get('route'), '/app/analytics');
+
+    const recoveryLink = container.querySelector('a[href="/support/report-recovery"]') as HTMLAnchorElement | null;
+    assert.ok(recoveryLink, 'Recover a Report link must render');
+    assert.ok(recoveryLink.textContent?.includes('Recover a Report'));
 
     // Sentry captureException invoked with route context
     assert.strictEqual(calls.length, 1);
@@ -409,10 +427,57 @@ describe('RouteErrorBoundary', () => {
     assert.ok(findButtonByText('Reload Page'), 'should offer Reload Page button');
     assert.ok(!text.includes('Analytics-abc.js'), 'must not leak raw chunk URL in production');
   });
+
+  test('hides incident ID badge when captureException returns empty string or undefined', () => {
+    const emptyReporter = (() => '') as unknown as Parameters<typeof RouteErrorBoundary>[0]['reportError'];
+    const undefinedReporter = (() => undefined) as unknown as Parameters<typeof RouteErrorBoundary>[0]['reportError'];
+
+    function CrashPage(): React.ReactElement {
+      throw new Error('Localhost crash without Sentry');
+    }
+
+    act(() => {
+      root.render(
+        <MemoryRouter initialEntries={['/app/map']}>
+          <RouteErrorBoundary isProduction={true} reportError={emptyReporter}>
+            <CrashPage />
+          </RouteErrorBoundary>
+        </MemoryRouter>
+      );
+    });
+
+    assert.strictEqual(
+      container.querySelector('[data-testid="error-incident-id"]'),
+      null,
+      'incident ID badge must stay hidden when reporter returns empty string'
+    );
+    const supportLink = container.querySelector('a[href^="/support"]') as HTMLAnchorElement | null;
+    assert.ok(supportLink, 'Contact Support link must still render without incident ID');
+    assert.ok(!supportLink.getAttribute('href')!.includes('ref='), 'ref query param must be omitted when eventId is empty');
+
+    teardownDom();
+    setupDom();
+
+    act(() => {
+      root.render(
+        <MemoryRouter initialEntries={['/app/map']}>
+          <RouteErrorBoundary isProduction={true} reportError={undefinedReporter}>
+            <CrashPage />
+          </RouteErrorBoundary>
+        </MemoryRouter>
+      );
+    });
+
+    assert.strictEqual(
+      container.querySelector('[data-testid="error-incident-id"]'),
+      null,
+      'incident ID badge must stay hidden when reporter returns undefined'
+    );
+  });
 });
 
 describe('RootErrorBoundary', () => {
-  test('reports to Sentry, hides raw stack in production, and recovers on Try Again', () => {
+  test('reports to Sentry, hides raw stack in production, shows incident ID and recovery links, and recovers on Try Again', () => {
     const { calls, reportError } = createReporter();
     const rawError = 'RAW_ROOT_STACK_SECRET_42';
     let shouldCrash = true;
@@ -442,6 +507,21 @@ describe('RootErrorBoundary', () => {
       'root'
     );
 
+    const incidentEl = container.querySelector('[data-testid="error-incident-id"]');
+    assert.ok(incidentEl, 'RootErrorBoundary must render incident ID badge when captureException returns an ID');
+    assert.ok(incidentEl.textContent?.includes('mock-event-id'));
+
+    const supportLink = container.querySelector('a[href^="/support?"]') as HTMLAnchorElement | null;
+    assert.ok(supportLink, 'RootErrorBoundary must render plain anchor Contact Support link');
+    assert.ok(supportLink.textContent?.includes('Contact Support'));
+    const supportParams = new URLSearchParams(supportLink.getAttribute('href')!.slice('/support'.length));
+    assert.strictEqual(supportParams.get('ref'), 'mock-event-id');
+    assert.strictEqual(supportParams.get('route'), '/app/analytics');
+
+    const recoveryLink = container.querySelector('a[href="/support/report-recovery"]') as HTMLAnchorElement | null;
+    assert.ok(recoveryLink, 'RootErrorBoundary must render plain anchor Recover a Report link');
+    assert.ok(recoveryLink.textContent?.includes('Recover a Report'));
+
     shouldCrash = false;
     const retryBtn = findButtonByText('Try Again');
     assert.ok(retryBtn);
@@ -450,6 +530,36 @@ describe('RootErrorBoundary', () => {
     });
 
     assert.ok(container.querySelector('[data-testid="app-ok"]'));
+  });
+
+  test('hides incident ID badge when reporter returns empty string or undefined and has no react-router import', () => {
+    const emptyReporter = (() => '') as unknown as React.ComponentProps<typeof RootErrorBoundary>['reportError'];
+
+    function CrashTree(): React.ReactElement {
+      throw new Error('Root crash without Sentry');
+    }
+
+    act(() => {
+      root.render(
+        <RootErrorBoundary isProduction={true} reportError={emptyReporter}>
+          <CrashTree />
+        </RootErrorBoundary>
+      );
+    });
+
+    assert.strictEqual(
+      container.querySelector('[data-testid="error-incident-id"]'),
+      null,
+      'RootErrorBoundary must hide incident ID badge when eventId is empty'
+    );
+    assert.ok(container.querySelector('a[href="/support/report-recovery"]'), 'Recover a Report link must still render');
+
+    const rootSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/layout/RootErrorBoundary.tsx'),
+      'utf8'
+    );
+    assert.ok(!rootSource.includes("from 'react-router'"), 'RootErrorBoundary must not import react-router');
+    assert.ok(!rootSource.includes('from "react-router"'), 'RootErrorBoundary must not import react-router');
   });
 });
 
@@ -490,7 +600,8 @@ describe('Local Error Boundaries (Map, OmniSearch, Drawer)', () => {
     assert.ok(container.querySelector('[data-testid="map-ok"]'));
   });
 
-  test('OmniSearchErrorBoundary reports to Sentry, hides raw error.message, and retries in place', () => {
+  test('OmniSearchErrorBoundary reports to Sentry, hides raw error.message, and retries in place', async () => {
+    const { OmniSearchErrorBoundary } = await import('../../search/OmniSearchErrorBoundary');
     const { calls, reportError } = createReporter();
     const rawMsg = 'Algolia internal index exception XYZ';
     let shouldCrash = true;

@@ -587,6 +587,41 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
     );
   });
 
+  test('rejects nominatim.openstreetmap.org with HTTP 403 and server.ts excludes it from allowedDomains', async () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    const allowlistMatch = serverSrc.match(/const allowedDomains = new Set\(\[([\s\S]*?)\]\);/);
+    assert.ok(allowlistMatch, 'server.ts must define allowedDomains Set');
+    assert.ok(
+      !allowlistMatch[1].includes("'nominatim.openstreetmap.org'") &&
+        !allowlistMatch[1].includes('"nominatim.openstreetmap.org"'),
+      'nominatim.openstreetmap.org must not be in /api/proxy allowedDomains'
+    );
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () => {
+        throw new Error('fetchImpl must not be called for blocked nominatim.openstreetmap.org host');
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const res = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://nominatim.openstreetmap.org/search?q=Cape+Town&format=json')}`
+        );
+        assert.equal(res.status, 403);
+        assert.match(res.headers.get('content-type') ?? '', /^application\/json\b/i);
+        const body = (await res.json()) as { error: string; fallback: boolean };
+        assert.match(body.error, /Domain not allowlisted: nominatim\.openstreetmap\.org/);
+        assert.equal(body.fallback, true);
+      }
+    );
+  });
+
   test('refuses to serve upstream HTML, SVG, XHTML, or XML inline when requested with Accept: text/html', async () => {
     const disallowedCases = [
       { path: '/canary.html', contentType: 'text/html; charset=utf-8', body: '<script>alert(1)</script>' },
@@ -676,6 +711,217 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
         assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; sandbox");
         assert.equal(res.headers.get('content-disposition'), 'attachment');
         assert.equal(await res.text(), 'plain text data');
+      }
+    );
+  });
+
+  test('enforces strict domainPathPrefixes scoping for www.arcgis.com Hub item metadata', async () => {
+    const handlers = createProxyHandlers({
+      allowedDomains: new Set(['www.arcgis.com']),
+      domainPathPrefixes: new Map([['www.arcgis.com', ['/sharing/rest/content/items/']]]),
+      lookup: makePublicLookup(),
+      fetchImpl: async () =>
+        makeMockResponse(
+          JSON.stringify({
+            id: 'f764cc3a7371414a914be4f64699618e',
+            url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Suburb_Level_Electricity_Billing_2021_to_March_2026/FeatureServer',
+          }),
+        ),
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const allowedRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://www.arcgis.com/sharing/rest/content/items/f764cc3a7371414a914be4f64699618e?f=json')}`,
+        );
+        assert.equal(allowedRes.status, 200);
+        const body = (await allowedRes.json()) as { id: string };
+        assert.equal(body.id, 'f764cc3a7371414a914be4f64699618e');
+
+        const blockedRes = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://www.arcgis.com/home/item.html?id=f764cc3a7371414a914be4f64699618e')}`,
+        );
+        assert.equal(blockedRes.status, 403);
+        const blockedBody = (await blockedRes.json()) as { error: string };
+        assert.match(blockedBody.error, /Path not allowlisted/);
+      },
+    );
+  });
+
+  test('normalizes ArcGIS HTTP 200 JSON errors to semantic status codes, bypasses cache, and emits telemetry', async () => {
+    const capturedTelemetry: Array<{ message: string; context: unknown }> = [];
+    const cases = [
+      {
+        path: '/err-400',
+        body: { error: { code: 400, message: 'Unable to complete operation.' } },
+        expectedStatus: 400,
+        expectedCode: '400',
+      },
+      {
+        path: '/err-404',
+        body: { error: { code: 404, message: 'Service not found' } },
+        expectedStatus: 404,
+        expectedCode: '404',
+      },
+      {
+        path: '/err-498',
+        body: { error: { code: 498, message: 'Invalid Token' } },
+        expectedStatus: 502,
+        expectedCode: '498',
+      },
+      {
+        path: '/err-499',
+        body: { error: { code: 499, message: 'Token Required' } },
+        expectedStatus: 502,
+        expectedCode: '499',
+      },
+      {
+        path: '/err-500',
+        body: { error: { code: 500, message: 'Service not started' } },
+        expectedStatus: 502,
+        expectedCode: '500',
+      },
+      {
+        path: '/err-503',
+        body: { error: { code: 503, message: 'Service unavailable' } },
+        expectedStatus: 503,
+        expectedCode: '503',
+      },
+      {
+        path: '/err-string',
+        body: { error: 'Unexpected ArcGIS gateway failure' },
+        expectedStatus: 502,
+        expectedCode: 'unknown',
+      },
+    ];
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async (url) => {
+        const match = cases.find((tc) => url.endsWith(tc.path));
+        assert.ok(match, `Unexpected test URL: ${url}`);
+        return makeMockResponse(JSON.stringify(match.body), {
+          status: 200,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        });
+      },
+      captureMessage: ((message: string, context?: unknown) => {
+        capturedTelemetry.push({ message, context });
+        return 'event-id';
+      }) as NonNullable<Parameters<typeof createProxyHandlers>[0]['captureMessage']>,
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        for (const tc of cases) {
+          const target = `https://services6.arcgis.com${tc.path}`;
+          const res = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+          assert.equal(res.status, tc.expectedStatus, `expected HTTP ${tc.expectedStatus} for ${tc.path}`);
+          assert.equal(res.headers.get('x-capewise-cache'), 'BYPASS');
+          assert.equal(res.headers.get('x-capewise-upstream-error-code'), tc.expectedCode);
+          assert.deepEqual(await res.json(), tc.body);
+        }
+
+        assert.equal(handlers.cache.size, 0, 'ArcGIS error envelopes must never be cached');
+        assert.equal(capturedTelemetry.length, cases.length);
+      }
+    );
+  });
+
+  test('bypasses ProxyLruCache on no-store, no-cache, private, max-age=0, and Expires: -1 headers', async () => {
+    const headerCases: Array<{ path: string; headers: Record<string, string> }> = [
+      { path: '/cc-no-store', headers: { 'cache-control': 'no-store' } },
+      { path: '/cc-no-cache', headers: { 'cache-control': 'public, no-cache' } },
+      { path: '/cc-private', headers: { 'cache-control': 'private, max-age=60' } },
+      { path: '/cc-max-age-0', headers: { 'cache-control': 'max-age=0' } },
+      { path: '/exp-neg-1', headers: { expires: '-1' } },
+    ];
+
+    let fetchCalls = 0;
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async (url) => {
+        fetchCalls += 1;
+        const match = headerCases.find((hc) => url.endsWith(hc.path));
+        assert.ok(match, `Unexpected test URL: ${url}`);
+        return makeMockResponse(JSON.stringify({ ok: true, path: match.path }), {
+          status: 200,
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            ...match.headers,
+          },
+        });
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        for (const hc of headerCases) {
+          const target = `https://services6.arcgis.com${hc.path}`;
+          const res1 = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+          assert.equal(res1.status, 200);
+          assert.equal(res1.headers.get('x-capewise-cache'), 'BYPASS', `expected BYPASS for ${hc.path}`);
+        }
+        assert.equal(handlers.cache.size, 0);
+        assert.equal(fetchCalls, headerCases.length);
+      }
+    );
+  });
+
+  test('serves HTTP 200 GeoJSON with x-capewise-cache: MISS after upstream recovers from HTTP 200 ArcGIS error', async () => {
+    let attempt = 0;
+    const healthyGeoJson = {
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', properties: { OBJECTID: 1 }, geometry: null }],
+    };
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () => {
+        attempt += 1;
+        if (attempt === 1) {
+          return makeMockResponse(
+            JSON.stringify({ error: { code: 500, message: 'Service not started' } }),
+            { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } }
+          );
+        }
+        return makeMockResponse(JSON.stringify(healthyGeoJson), {
+          status: 200,
+          headers: { 'content-type': 'application/geo+json; charset=utf-8' },
+        });
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const target = 'https://services6.arcgis.com/recovery-test/query?f=geojson';
+
+        const errRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+        assert.equal(errRes.status, 502);
+        assert.equal(errRes.headers.get('x-capewise-cache'), 'BYPASS');
+        assert.equal(errRes.headers.get('x-capewise-upstream-error-code'), '500');
+        assert.equal(handlers.cache.size, 0);
+
+        const okRes = await fetch(`${baseUrl}/api/proxy?url=${encodeURIComponent(target)}`);
+        assert.equal(okRes.status, 200);
+        assert.equal(okRes.headers.get('x-capewise-cache'), 'MISS');
+        assert.deepEqual(await okRes.json(), healthyGeoJson);
+        assert.equal(handlers.cache.size, 1);
       }
     );
   });
