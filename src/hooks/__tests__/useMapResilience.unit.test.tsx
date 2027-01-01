@@ -31,14 +31,23 @@
  * ============================================================
  */
 
-import React, { act } from 'react';
+import React, { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { useMapResilience, type UseMapResilienceResult } from '../useMapResilience';
+import {
+  useMapResilience,
+  type MapResilienceSnapshot,
+  type UseMapResilienceResult,
+} from '../useMapResilience';
+import {
+  MapResilienceShell,
+  type MapResilienceHandle,
+  type MapResilienceRenderProps,
+} from '@/components/map/MapResilienceShell';
 import {
   classifyMapLibreError,
   createMapLibreErrorReporter,
@@ -283,7 +292,281 @@ test('classifyMapLibreError and reporter deduplicate and rate-limit critical Sen
   assert.equal(captured.length, 4);
 });
 
-test('useMapResilience has zero maplibre-gl imports and is reused by MapViewportModule and CinematicMapCanvas', () => {
+test('MapResilienceShell (app-map / none) exposes controller handle and cancels auto-remount timers on clear and manual remount', async () => {
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+  const canvas = new MockCanvasTarget();
+  const handleRef = createRef<MapResilienceHandle>();
+  const snapshots: MapResilienceSnapshot[] = [];
+  const sentryCalls: Array<{ error: unknown; context?: Record<string, unknown> }> = [];
+  let latestRenderProps!: MapResilienceRenderProps;
+
+  try {
+    await act(async () => {
+      root.render(
+        <MapResilienceShell
+          ref={handleRef}
+          surface="app-map"
+          fallbackMode="none"
+          restoreTimeoutMs={40}
+          onStateChange={(snap) => {
+            snapshots.push(snap);
+          }}
+          reportException={(error, context) => {
+            sentryCalls.push({ error, context });
+          }}
+        >
+          {(ctx) => {
+            latestRenderProps = ctx;
+            return (
+              <div data-testid="app-map-child" data-remount-key={String(ctx.remountKey)}>
+                {ctx.snapshot.status}
+              </div>
+            );
+          }}
+        </MapResilienceShell>,
+      );
+    });
+
+    assert.ok(handleRef.current, 'MapResilienceShell must populate imperative handle ref');
+
+    await act(async () => {
+      latestRenderProps.attachCanvas(canvas as unknown as EventTarget);
+    });
+
+    // Non-critical tile warning via controller handle must not degrade or report to Sentry
+    await act(async () => {
+      const result = handleRef.current!.reportMapError({ error: new Error('AjaxError: 404 Not Found') });
+      assert.equal(result.classification.critical, false);
+      assert.equal(result.reported, false);
+    });
+    assert.equal(latestRenderProps.snapshot.status, 'healthy');
+    assert.equal(sentryCalls.length, 0);
+
+    // Critical error via controller handle degrades state without rendering shell overlay in 'none' mode
+    await act(async () => {
+      const result = handleRef.current!.reportMapError({
+        error: new Error('Invalid style layers[0]'),
+      });
+      assert.equal(result.classification.critical, true);
+      assert.equal(result.reported, true);
+    });
+    assert.equal(latestRenderProps.snapshot.status, 'degraded');
+    assert.equal(latestRenderProps.snapshot.lastError?.category, 'style');
+    assert.equal(container.querySelector('[data-testid="map-resilience-backdrop"]'), null);
+    assert.equal(container.querySelector('[data-testid="map-resilience-compact-fallback"]'), null);
+    assert.equal(snapshots[snapshots.length - 1]?.isDegraded, true);
+    assert.equal(sentryCalls.length, 1);
+
+    // WebGL context loss starts the auto-remount timer; clearDegradedState() must cancel it
+    await act(async () => {
+      canvas.dispatch('webglcontextlost');
+    });
+    assert.equal(latestRenderProps.snapshot.status, 'context-lost');
+
+    await act(async () => {
+      handleRef.current!.clearDegradedState();
+    });
+    assert.equal(latestRenderProps.snapshot.status, 'healthy');
+    assert.equal(latestRenderProps.snapshot.lastError, null);
+    assert.equal(latestRenderProps.remountKey, 0);
+
+    // Wait past restoreTimeoutMs to prove auto-remount timer was canceled by clearDegradedState()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    assert.equal(
+      latestRenderProps.remountKey,
+      0,
+      'clearDegradedState() must cancel pending auto-remount timer',
+    );
+
+    // Trigger context loss again, then invoke triggerRemount() to verify single remount + timer cancellation
+    await act(async () => {
+      canvas.dispatch('webglcontextlost');
+    });
+    assert.equal(latestRenderProps.snapshot.status, 'context-lost');
+
+    await act(async () => {
+      handleRef.current!.triggerRemount();
+    });
+    assert.equal(latestRenderProps.snapshot.status, 'healthy');
+    assert.equal(latestRenderProps.snapshot.lastError, null);
+    assert.equal(latestRenderProps.remountKey, 1);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    assert.equal(
+      latestRenderProps.remountKey,
+      1,
+      'triggerRemount() must cancel pending auto-remount timer so no double remount occurs',
+    );
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('MapResilienceShell (cinematic-map / backdrop) renders non-interactive aria-hidden backdrop on critical errors and clears on restore', async () => {
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+  const canvas = new MockCanvasTarget();
+  const sentryCalls: Array<{ error: unknown; context?: Record<string, unknown> }> = [];
+  let latestRenderProps!: MapResilienceRenderProps;
+
+  try {
+    await act(async () => {
+      root.render(
+        <MapResilienceShell
+          surface="cinematic-map"
+          fallbackMode="backdrop"
+          aria-hidden="true"
+          restoreTimeoutMs={0}
+          reportException={(error, context) => {
+            sentryCalls.push({ error, context });
+          }}
+        >
+          {(ctx) => {
+            latestRenderProps = ctx;
+            return <div data-testid="cinematic-canvas-mock" />;
+          }}
+        </MapResilienceShell>,
+      );
+    });
+
+    await act(async () => {
+      latestRenderProps.attachCanvas(canvas as unknown as EventTarget);
+    });
+
+    assert.equal(
+      container.querySelector('[data-testid="map-resilience-backdrop"]'),
+      null,
+      'backdrop must not render while healthy',
+    );
+
+    // Critical worker error routed through reportMapError displays backdrop and reports to Sentry
+    await act(async () => {
+      latestRenderProps.reportMapError({ error: new Error('maplibre-gl-worker deserialization failed') });
+    });
+
+    const backdrop = container.querySelector('[data-testid="map-resilience-backdrop"]');
+    assert.ok(backdrop, 'backdrop fallback must render when cinematic map degrades');
+    assert.equal(backdrop.getAttribute('aria-hidden'), 'true');
+    assert.match(backdrop.className, /\bpointer-events-none\b/);
+    assert.equal(sentryCalls.length, 1);
+    assert.equal(
+      (sentryCalls[0].context?.tags as Record<string, unknown> | undefined)?.mapSurface,
+      'cinematic-map',
+    );
+
+    // Context restore clears degraded state and removes backdrop
+    await act(async () => {
+      canvas.dispatch('webglcontextrestored');
+    });
+    assert.equal(
+      container.querySelector('[data-testid="map-resilience-backdrop"]'),
+      null,
+      'backdrop must disappear after recovery',
+    );
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('MapResilienceShell (overview-mini-map / compact) ignores transient tile 404s, protects webglcontextlost, and recovers via compact retry', async () => {
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+  const canvas = new MockCanvasTarget();
+  const sentryCalls: Array<{ error: unknown; context?: Record<string, unknown> }> = [];
+  let retryCount = 0;
+  let latestRenderProps!: MapResilienceRenderProps;
+
+  try {
+    await act(async () => {
+      root.render(
+        <MapResilienceShell
+          surface="overview-mini-map"
+          fallbackMode="compact"
+          restoreTimeoutMs={0}
+          onRetry={() => {
+            retryCount += 1;
+          }}
+          reportException={(error, context) => {
+            sentryCalls.push({ error, context });
+          }}
+        >
+          {(ctx) => {
+            latestRenderProps = ctx;
+            return (
+              <div
+                data-testid="minimap-canvas-mock"
+                data-remount-key={String(ctx.remountKey)}
+              />
+            );
+          }}
+        </MapResilienceShell>,
+      );
+    });
+
+    await act(async () => {
+      latestRenderProps.attachCanvas(canvas as unknown as EventTarget);
+    });
+
+    // Transient network/404 tile warning must NOT show compact overlay or report to Sentry
+    await act(async () => {
+      latestRenderProps.reportMapError({ error: new Error('Failed to fetch tile: 404 timeout') });
+    });
+    assert.equal(latestRenderProps.snapshot.isDegraded, false);
+    assert.equal(
+      container.querySelector('[data-testid="map-resilience-compact-fallback"]'),
+      null,
+      'transient tile warnings must not trigger compact overlay',
+    );
+    assert.equal(sentryCalls.length, 0);
+
+    // WebGL context loss must call preventDefault(), report under overview-mini-map, and show compact retry overlay
+    let lostEvent!: Event;
+    await act(async () => {
+      lostEvent = canvas.dispatch('webglcontextlost');
+    });
+    assert.equal(lostEvent.defaultPrevented, true, 'overview-mini-map must preventDefault on webglcontextlost');
+    assert.equal(sentryCalls.length, 1);
+    assert.equal(
+      (sentryCalls[0].context?.tags as Record<string, unknown> | undefined)?.mapSurface,
+      'overview-mini-map',
+    );
+
+    const compactOverlay = container.querySelector('[data-testid="map-resilience-compact-fallback"]');
+    assert.ok(compactOverlay, 'compact fallback overlay must render on critical degradation');
+
+    const retryButton = container.querySelector(
+      '[data-testid="map-resilience-retry-button"]',
+    ) as HTMLButtonElement | null;
+    assert.ok(retryButton, 'compact fallback overlay must expose a Retry button');
+
+    // Clicking Retry remounts the canvas, calls onRetry, and restores healthy state
+    await act(async () => {
+      retryButton.click();
+    });
+    assert.equal(retryCount, 1);
+    assert.equal(latestRenderProps.remountKey, 1);
+    assert.equal(latestRenderProps.snapshot.status, 'healthy');
+    assert.equal(container.querySelector('[data-testid="map-resilience-compact-fallback"]'), null);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('MapResilienceShell and useMapResilience have zero maplibre-gl imports and all map surfaces delegate to the shell', () => {
   const hookSource = fs.readFileSync(
     path.resolve(process.cwd(), 'src/hooks/useMapResilience.ts'),
     'utf8',
@@ -294,20 +577,58 @@ test('useMapResilience has zero maplibre-gl imports and is reused by MapViewport
     'useMapResilience.ts must not import maplibre-gl to protect lazy chunk boundaries',
   );
 
+  const shellSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/map/MapResilienceShell.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(
+    shellSource,
+    /from\s+['"]maplibre-gl['"]/,
+    'MapResilienceShell.tsx must not import maplibre-gl to protect lazy chunk boundaries',
+  );
+
+  const mapPageSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/app/MapPage.tsx'),
+    'utf8',
+  );
+  assert.doesNotMatch(
+    mapPageSource,
+    /\breportMapLibreError\b/,
+    'MapPage.tsx must delegate error reporting via MapResilienceHandle rather than calling reportMapLibreError directly',
+  );
+
   const viewportSource = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/map/MapViewportModule.tsx'),
     'utf8',
   );
-  assert.match(viewportSource, /useMapResilience/, 'MapViewportModule.tsx must use useMapResilience');
+  assert.match(viewportSource, /MapResilienceShell/, 'MapViewportModule.tsx must wrap with MapResilienceShell');
+  assert.doesNotMatch(
+    viewportSource,
+    /\bexternalRemountKey\b/,
+    'MapViewportModule.tsx must not keep dual externalRemountKey state',
+  );
 
   const cinematicSource = fs.readFileSync(
     path.resolve(process.cwd(), 'src/components/landing/cinematic/CinematicMapCanvas.tsx'),
     'utf8',
   );
-  assert.match(cinematicSource, /useMapResilience/, 'CinematicMapCanvas.tsx must use useMapResilience');
+  assert.match(cinematicSource, /MapResilienceShell/, 'CinematicMapCanvas.tsx must wrap with MapResilienceShell');
+  assert.match(cinematicSource, /map\.on\('error'/, 'CinematicMapCanvas.tsx must bind map.on("error")');
+  assert.match(cinematicSource, /map\.off\('error'/, 'CinematicMapCanvas.tsx must clean up map.off("error")');
   assert.doesNotMatch(
     cinematicSource,
     /addEventListener\s*\(\s*['"]webglcontextlost['"]/,
     'CinematicMapCanvas.tsx must not duplicate webglcontextlost listener boilerplate',
+  );
+
+  const miniMapSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/map/OverviewMiniMap.tsx'),
+    'utf8',
+  );
+  assert.match(miniMapSource, /MapResilienceShell/, 'OverviewMiniMap.tsx must wrap with MapResilienceShell');
+  assert.doesNotMatch(
+    miniMapSource,
+    /\bsetTileError\b/,
+    'OverviewMiniMap.tsx must replace local tileError state with MapResilienceShell compact fallback',
   );
 });

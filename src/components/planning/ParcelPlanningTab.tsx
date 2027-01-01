@@ -90,6 +90,7 @@ import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
+import { IndustrialScorecardSection } from './IndustrialScorecardSection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
@@ -347,6 +348,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         onSignUp={handleSignUp}
         onExportDossier={handleExportDossier}
       />
+
+      {/* Industrial & Data-Centre Parcel Siting Scorecard */}
+      <IndustrialScorecardSection feature={feature} />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection
