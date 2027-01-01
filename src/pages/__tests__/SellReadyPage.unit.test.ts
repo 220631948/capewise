@@ -47,7 +47,6 @@ function setupJsdom(url: string) {
     Node: g.Node,
     NodeFilter: g.NodeFilter,
     Element: g.Element,
-    DocumentFragment: g.DocumentFragment,
     EventTarget: g.EventTarget,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
@@ -70,7 +69,6 @@ function setupJsdom(url: string) {
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
   g.Element = dom.window.Element;
-  g.DocumentFragment = dom.window.DocumentFragment;
   g.EventTarget = dom.window.EventTarget;
   g.Event = dom.window.Event;
   g.CustomEvent = dom.window.CustomEvent;
