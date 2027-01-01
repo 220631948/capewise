@@ -229,6 +229,7 @@ const SERVER_ONLY_SRC_FILES = new Set([
 const NON_FETCH_LINE_PATTERNS = [
   /\bdocumentationUrl\s*:/,
   /\bverificationText\s*:/,
+  /\bVERIFY:\s+https:\/\//,
   /\bwindow\.open\s*\(/,
   /\bscript\.src\s*=/,
   /\bDEFAULT_RETURN_URL\b/,
