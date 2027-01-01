@@ -10,6 +10,8 @@
  *   - Verify sync is idempotent on repeated invocations
  *   - Verify parity check passes when hashes match and obsolete files are absent
  *   - Verify parity check fails on SHA-256 mismatch, missing worker, or obsolete files
+ *   - Verify `.github/workflows/ci.yml` runs `npm run qa:maplibre-worker` before
+ *     `npm run build` in `jobs.lint-typecheck-build`
  *
  * ARCHITECTURE ROLE:
  *   Auto-discovered QA test suite run by `npm run test:discover`.
@@ -28,7 +30,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   OBSOLETE_PUBLIC_WORKER_FILES,
   SOURCE_WORKER_REL_PATH,
@@ -36,6 +39,102 @@ import {
   syncMaplibreWorker,
 } from '../sync-maplibre-worker.mjs';
 import { verifyMaplibreWorker } from './verify-maplibre-worker.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const REPO_ROOT = resolve(dirname(__filename), '..', '..');
+
+/**
+ * Extract ordered `run:` commands from a specific job in `.github/workflows/ci.yml`.
+ */
+function extractJobRunCommands(ciYmlContent, jobName) {
+  const lines = ciYmlContent.split(/\r?\n/);
+  let inJobs = false;
+  let inTargetJob = false;
+  let inRunBlock = false;
+  let runBlockIndent = 0;
+  let currentBlockLines = [];
+  const commands = [];
+
+  const flushBlock = () => {
+    if (inRunBlock) {
+      commands.push(currentBlockLines.join('\n'));
+      currentBlockLines = [];
+      inRunBlock = false;
+    }
+  };
+
+  for (const rawLine of lines) {
+    if (/^jobs:\s*$/.test(rawLine)) {
+      inJobs = true;
+      continue;
+    }
+    if (inJobs && /^[a-zA-Z0-9_-]+:/.test(rawLine)) {
+      flushBlock();
+      inJobs = false;
+      inTargetJob = false;
+      continue;
+    }
+    if (!inJobs) continue;
+
+    const jobMatch = /^ {2}([a-zA-Z0-9_-]+):\s*$/.exec(rawLine);
+    if (jobMatch) {
+      flushBlock();
+      inTargetJob = jobMatch[1] === jobName;
+      continue;
+    }
+    if (!inTargetJob) continue;
+
+    const trimmed = rawLine.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) {
+      continue;
+    }
+
+    const indent = rawLine.length - rawLine.trimStart().length;
+    if (inRunBlock) {
+      if (indent > runBlockIndent) {
+        currentBlockLines.push(trimmed);
+        continue;
+      }
+      flushBlock();
+    }
+
+    const runMatch = /^(\s*)(?:-\s+)?run:\s*(.*)$/.exec(rawLine);
+    if (runMatch) {
+      const rhs = runMatch[2].trim();
+      if (rhs === '|' || rhs === '|-' || rhs === '>' || rhs === '>-') {
+        inRunBlock = true;
+        runBlockIndent = indent;
+        currentBlockLines = [];
+      } else {
+        commands.push(rhs);
+      }
+    }
+  }
+
+  flushBlock();
+  return commands;
+}
+
+function assertWorkerGateBeforeBuild(ciYmlContent) {
+  const runCommands = extractJobRunCommands(ciYmlContent, 'lint-typecheck-build');
+  const workerIdx = runCommands.findIndex((cmd) => /\bnpm\s+run\s+qa:maplibre-worker\b/.test(cmd));
+  const buildIdx = runCommands.findIndex((cmd) => /\bnpm\s+run\s+build\b/.test(cmd));
+
+  assert.notEqual(
+    workerIdx,
+    -1,
+    'jobs.lint-typecheck-build must include `npm run qa:maplibre-worker`',
+  );
+  assert.notEqual(
+    buildIdx,
+    -1,
+    'jobs.lint-typecheck-build must include `npm run build`',
+  );
+  assert.ok(
+    workerIdx < buildIdx,
+    `jobs.lint-typecheck-build must run \`npm run qa:maplibre-worker\` (step index ${workerIdx}) before \`npm run build\` (step index ${buildIdx}) so build-time sync cannot mask worker drift`,
+  );
+}
 
 function makeTempFixture() {
   const dir = mkdtempSync(join(tmpdir(), 'capewise-maplibre-worker-'));
@@ -100,4 +199,24 @@ test('verifyMaplibreWorker rejects SHA-256 mismatch, missing target, and obsolet
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('ci.yml runs npm run qa:maplibre-worker before npm run build in jobs.lint-typecheck-build', () => {
+  const ciYmlPath = resolve(REPO_ROOT, '.github/workflows/ci.yml');
+  const ciYmlContent = readFileSync(ciYmlPath, 'utf8');
+  assertWorkerGateBeforeBuild(ciYmlContent);
+
+  const invertedCiYml = [
+    'jobs:',
+    '  lint-typecheck-build:',
+    '    steps:',
+    '      - name: Run Production Build',
+    '        run: npm run build',
+    '      - name: Verify MapLibre worker parity',
+    '        run: npm run qa:maplibre-worker',
+  ].join('\n');
+  assert.throws(
+    () => assertWorkerGateBeforeBuild(invertedCiYml),
+    /must run `npm run qa:maplibre-worker`.*before `npm run build`/,
+  );
 });
