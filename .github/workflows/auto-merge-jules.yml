@@ -39,6 +39,10 @@
 #     `auto-merge` / `manual-review` / sensitive-path blockers;
 #     switched sweep mode to paginated `.github/scripts/fetch-open-prs.sh`
 #     with per-PR error isolation and clean `GITHUB_TOKEN` fallback.
+#   - 2026-12-31: fetched PR `author` metadata and deferred verified
+#     Dependabot PRs (`author.is_bot == true` and `author.login == "app/dependabot"`)
+#     to `dependabot-automerge.yml` so manual sweeps never bypass its
+#     patch/minor-only gate or disarm armed Dependabot PRs.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -141,7 +145,7 @@ jobs:
             fi
             SINGLE_PR=$(gh pr view "$PR_NUMBER_INPUT" \
               --repo "$REPO" \
-              --json id,number,state,isDraft,isCrossRepository,baseRefName,labels,autoMergeRequest)
+              --json id,number,state,isDraft,isCrossRepository,baseRefName,labels,autoMergeRequest,author)
             printf '%s\n' "$SINGLE_PR" | jq -c '[.]' > "$PRS_FILE"
           else
             bash .github/scripts/fetch-open-prs.sh \
@@ -170,6 +174,7 @@ jobs:
             IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
             IS_CROSS_REPO=$(printf '%s\n' "$pr" | jq -r '.isCrossRepository')
             HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+            IS_VERIFIED_DEPENDABOT=$(printf '%s\n' "$pr" | jq -r 'if ((.author // {}) | (.is_bot == true and .login == "app/dependabot")) then "true" else "false" end')
 
             if [[ "$PR_STATE" != "OPEN" || "$BASE_REF" != "master" ]]; then
               echo "| #$PR_NUM | Skipped (state=$PR_STATE, base=$BASE_REF) |" >> "$GITHUB_STEP_SUMMARY"
@@ -185,6 +190,12 @@ jobs:
 
             if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "hold" or .name == "no-automerge")' > /dev/null; then
               echo "| #$PR_NUM | Skipped (opt-out label) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$IS_VERIFIED_DEPENDABOT" == "true" ]]; then
+              echo "| #$PR_NUM | Skipped (Dependabot lane — managed by dependabot-automerge.yml) |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue
             fi
