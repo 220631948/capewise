@@ -6235,6 +6235,7 @@ async function startServer() {
   } = createConfiguredAccessibilityScorecardService();
   accessibilityRoutingProvider = configuredRoutingProvider;
   app.use('/api/accessibility/scorecard', mapsLimiter);
+  app.use('/api/accessibility/public-summary', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());

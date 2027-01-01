@@ -488,4 +488,167 @@ describe('Self-hosted Cape Town pedestrian routing engine', () => {
     assert.equal(unconfigured.configured, false);
     assert.equal(unconfigured.healthy, false);
   });
+
+  test('POST /api/accessibility/public-summary returns redacted aggregate summary without auth while /scorecard stays 401', async () => {
+    const valhalla = await startMockValhallaServer({
+      networkVersionHeader: ACTIVE_EXTRACT_VERSION
+    });
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capewise-public-summary-'));
+    const catalogPath = path.join(tmpDir, 'amenity-catalog.json');
+
+    try {
+      const snapshot = await buildAmenityCatalogSnapshot({
+        version: ACTIVE_EXTRACT_VERSION,
+        osmElements: [
+          {
+            id: 9101,
+            lon: 18.4738,
+            lat: -34.0581,
+            tags: { highway: 'bus_stop', name: 'Retreat MyCiTi Stop' }
+          },
+          {
+            id: 9102,
+            lon: 18.4742,
+            lat: -34.0578,
+            tags: { shop: 'supermarket', name: 'Retreat Grocer' }
+          }
+        ]
+      });
+      writeAmenityCatalogSnapshot(catalogPath, snapshot);
+
+      const { service } = createConfiguredAccessibilityScorecardService({
+        env: {
+          VALHALLA_ROUTING_URL: valhalla.url,
+          VALHALLA_NETWORK_VERSION: ACTIVE_EXTRACT_VERSION,
+          ACCESSIBILITY_AMENITY_CATALOG_PATH: catalogPath
+        }
+      });
+
+      const mockRequireAuth = (_req: express.Request, res: express.Response) => {
+        res.status(401).json({ error: 'Authentication required' });
+      };
+
+      const app = express();
+      app.use(express.json());
+      app.use(createAccessibilityRouter(service, mockRequireAuth));
+      const httpServer = http.createServer(app);
+      await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
+      const addr = httpServer.address();
+      assert.ok(addr && typeof addr === 'object');
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+      try {
+        // 1. Authenticated scorecard route still rejects anonymous guests with 401
+        const unauthScorecardRes = await fetch(`${baseUrl}/api/accessibility/scorecard`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            parcelSg26: 'C01600000000102900000',
+            origin: RETREAT_ORIGIN
+          })
+        });
+        assert.equal(unauthScorecardRes.status, 401);
+
+        // 2. Public summary succeeds without auth and strips contours & raw facility rows
+        const publicRes = await fetch(`${baseUrl}/api/accessibility/public-summary`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            parcelSg26: 'C01600000000102900000',
+            origin: RETREAT_ORIGIN
+          })
+        });
+        assert.equal(publicRes.status, 200);
+        const summary = (await publicRes.json()) as Record<string, unknown>;
+        assert.equal(summary.parcelSg26, 'C01600000000102900000');
+        assert.equal(summary.status, 'available');
+        assert.equal('isochroneContours' in summary, false, 'Public summary must never expose isochroneContours');
+        assert.equal('amenities' in summary, false, 'Public summary must never expose raw facility rows');
+        assert.deepEqual(summary.provenance, { networkVersion: ACTIVE_EXTRACT_VERSION });
+        assert.equal(typeof summary.walkScore15Min, 'number');
+        assert.equal(typeof summary.transitScore15Min, 'number');
+
+        const counts = summary.amenitiesWithin15MinWalk as Record<string, number>;
+        assert.deepEqual(
+          Object.keys(counts).sort(),
+          ['groceryRetail', 'healthcare', 'mycitiBusStops', 'publicParks', 'railStations', 'schools']
+        );
+        assert.ok(counts.schools >= 1);
+        assert.ok(counts.healthcare >= 1);
+        assert.ok(counts.groceryRetail >= 1);
+        assert.ok(counts.mycitiBusStops >= 2);
+        assert.ok(counts.railStations >= 1);
+
+        // 3. Invalid or [0, 0] origin returns HTTP 400 with structured validation error
+        const nullIslandRes = await fetch(`${baseUrl}/api/accessibility/public-summary`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            parcelSg26: 'C01600000000102900000',
+            origin: [0, 0]
+          })
+        });
+        assert.equal(nullIslandRes.status, 400);
+        const nullIslandBody = (await nullIslandRes.json()) as { code?: string; message?: string };
+        assert.equal(nullIslandBody.code, 'invalid-accessibility-request');
+        assert.ok(typeof nullIslandBody.message === 'string' && nullIslandBody.message.length > 0);
+
+        const outOfRangeRes = await fetch(`${baseUrl}/api/accessibility/public-summary`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            origin: [181, -34]
+          })
+        });
+        assert.equal(outOfRangeRes.status, 400);
+      } finally {
+        await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      }
+    } finally {
+      await valhalla.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test('POST /api/accessibility/public-summary fails closed with HTTP 200 status unavailable when Valhalla is unreachable', async () => {
+    const unavailableService = new AccessibilityScorecardService({
+      networkVersion: ACTIVE_EXTRACT_VERSION
+    });
+    const app = express();
+    app.use(express.json());
+    app.use(createAccessibilityRouter(unavailableService));
+    const httpServer = http.createServer(app);
+    await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
+    const addr = httpServer.address();
+    assert.ok(addr && typeof addr === 'object');
+
+    try {
+      const res = await fetch(`http://127.0.0.1:${addr.port}/api/accessibility/public-summary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          parcelSg26: 'C01600000000102900000',
+          origin: RETREAT_ORIGIN
+        })
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body.status, 'unavailable');
+      assert.equal(body.walkScore15Min, null);
+      assert.equal(body.transitScore15Min, null);
+      assert.equal('isochroneContours' in body, false);
+      assert.deepEqual(body.amenitiesWithin15MinWalk, {
+        schools: 0,
+        healthcare: 0,
+        groceryRetail: 0,
+        publicParks: 0,
+        mycitiBusStops: 0,
+        railStations: 0
+      });
+      assert.deepEqual(body.provenance, { networkVersion: ACTIVE_EXTRACT_VERSION });
+      assert.ok(typeof body.unavailableReason === 'string' && body.unavailableReason.length > 0);
+    } finally {
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
+  });
 });
