@@ -64,8 +64,9 @@
  *   - 2026-12-26: Lazy-loaded non-default PermitWise sub-tabs (DepartureDeltaSimulator,
  *     OpportunityScoreCard, Planning3DMassingView) via React.lazy + Suspense with
  *     SkeletonBlock fallback so initial PlanningTab open only loads PermitRightsMatrixView.
- *   - 2026-12-30: Updated StatutoryBlockerSection sign-in trigger to navigate to canonical
- *     /sign-in with state.from and a validated returnTo query parameter.
+ *   - 2026-12-30: Wired auth redirect handlers (handleSignIn/handleSignUp) to
+ *     useAuthRedirect() so parcel context is preserved across sign-in/sign-up via
+ *     sessionStorage, state.from, and validated returnTo query parameter.
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
  *   - 2026-12-30: Passed deterministic parcelSimulatorKey to DepartureDeltaSimulator
@@ -89,6 +90,7 @@ import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
+import { IndustrialScorecardSection } from './IndustrialScorecardSection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
@@ -346,6 +348,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         onSignUp={handleSignUp}
         onExportDossier={handleExportDossier}
       />
+
+      {/* Industrial & Data-Centre Parcel Siting Scorecard */}
+      <IndustrialScorecardSection feature={feature} />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection
