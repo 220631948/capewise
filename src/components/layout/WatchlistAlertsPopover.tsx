@@ -38,6 +38,9 @@
  *     /app/watchlists navigation via secondary footer link
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Simplified `formatSourceRegisterLabel` to use canonical
+ *     `formatMonitoredRegisterLabel` (mapping historical `zoning` logs to
+ *     `Property & Zoning`).
  *   - 2026-12-29: Surface external register provenance badge (`sourceRegister`)
  *     and `changeSummary` alongside parcel link in alert items.
  *   - Uses canonical surface-*, primary-*, state-*, and focus-ring tokens only
@@ -53,9 +56,8 @@ import { useNavigate } from 'react-router';
 import { Bell, Check, CheckCheck, ExternalLink, MapPin } from 'lucide-react';
 import {
   useWatchlists,
-  MONITORED_REGISTER_LABELS,
+  formatMonitoredRegisterLabel,
   type MatchLog,
-  type MonitoredRegister,
 } from '@/hooks/useWatchlists';
 import {
   DropdownMenu,
@@ -77,10 +79,7 @@ export interface WatchlistAlertsPopoverProps {
 }
 
 function formatSourceRegisterLabel(sourceRegister?: string): string | null {
-  if (!sourceRegister) return null;
-  if (sourceRegister === 'building_plans') return 'Building Plans';
-  if (sourceRegister === 'zoning') return 'Zoning';
-  return MONITORED_REGISTER_LABELS[sourceRegister as MonitoredRegister] ?? sourceRegister;
+  return formatMonitoredRegisterLabel(sourceRegister);
 }
 
 const MATCHED_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('en-ZA', {
