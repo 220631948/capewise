@@ -31,7 +31,7 @@ import { AuthContext } from '@/contexts/AuthContext';
 import {
   SIGNAGE_STATUTORY_DISCLAIMER,
   type SignageControlEvaluationResult,
-} from '@/services/planning/SignageControlAreaService';
+} from '@/services/planning/ParcelSignageScreenerService';
 import type { ErfRecord } from '@/types/spatial';
 
 function setupJsdom() {

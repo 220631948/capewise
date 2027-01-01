@@ -85,19 +85,21 @@ export const COCT_AGSEXT_FAILOVER_BASE =
 
 export type CoctHubItemKey =
   | 'serviceRequests'
+  | 'suburbElectricityBilling'
   | 'suburbWaterBilling'
   | 'valuations2022_2025'
   | 'buildingPlans'
   | 'propertyDisposals';
 
 /**
- * Verified City of Cape Town ArcGIS Online item IDs for the 5 date-stamped
+ * Verified City of Cape Town ArcGIS Online item IDs for the 6 date-stamped
  * datasets. Runtime discovery queries `COCT_AGOL_SERVICES_CATALOG_URL` via
  * `COCT_AGOL_CATALOG_MATCHERS`; these IDs are retained for backwards-compatible
  * key typing and live Hub item drift probes.
  */
 export const COCT_HUB_ITEM_IDS: Readonly<Record<CoctHubItemKey, string | null>> = Object.freeze({
   serviceRequests: 'da3b6d46845e4671bde500e8de7e1d3e',
+  suburbElectricityBilling: 'f764cc3a7371414a914be4f64699618e',
   suburbWaterBilling: 'a3e3fda17c1e4ab8b94fa8cf3d2e2328',
   valuations2022_2025: 'a4c2a0c4bff74874b1c0e6105c50b516',
   buildingPlans: 'a9a32e2ecc074b318ee0ad136fb7e2af',
@@ -124,7 +126,7 @@ export interface ResolvedCoctCatalogService {
   readonly url: string;
 }
 
-/** Typed catalog matchers for all 5 date-stamped CoCT ArcGIS Online datasets. */
+/** Typed catalog matchers for all 6 date-stamped CoCT ArcGIS Online datasets. */
 export const COCT_AGOL_CATALOG_MATCHERS: Readonly<Record<CoctCatalogDatasetKey, CoctCatalogMatcher>> =
   Object.freeze({
     serviceRequests: Object.freeze({
@@ -132,6 +134,10 @@ export const COCT_AGOL_CATALOG_MATCHERS: Readonly<Record<CoctCatalogDatasetKey, 
       pattern: /^Service_Requests_/i,
       excludePattern: /(?:^|_)spatial$/i,
       preferPattern: /(?:_until_|_to_)/i,
+    }),
+    suburbElectricityBilling: Object.freeze({
+      key: 'suburbElectricityBilling',
+      pattern: /^Suburb_Level_Electricity_Billing_/i,
     }),
     suburbWaterBilling: Object.freeze({
       key: 'suburbWaterBilling',
@@ -382,7 +388,7 @@ function compareCatalogCandidates(
   return a.name > b.name ? -1 : 1;
 }
 /**
- * Deterministically selects the canonical FeatureServer for each of the 5
+ * Deterministically selects the canonical FeatureServer for each of the 6
  * date-stamped CoCT AGOL datasets from a raw catalog `services` list.
  */
 export function selectCoctCatalogServices(
@@ -604,6 +610,7 @@ export const COCT_AGOL_SERVICES = Object.freeze({
   wetlands: coctAgolFeatureServer('Wetlands'),
   buildingPlans: coctAgolFeatureServer('Building_Plan_Approvals_2014_to_2025'),
   serviceRequests: coctAgolFeatureServer('Service_Requests_2023_until_20_May_2026'),
+  suburbElectricityBilling: coctAgolFeatureServer('Suburb_Level_Electricity_Billing_2021_to_March_2026'),
   suburbWaterBilling: coctAgolFeatureServer('Suburb_Level_Water_Billing_2021_to_March_2026'),
   airQualityPm10: coctAgolFeatureServer('Air_Quality___Particulate_Matter(PM10)_2022_to_2024'),
   propertyDisposals: coctAgolFeatureServer('Property_Disposals_Jan_2025_to_June_2026'),
@@ -619,6 +626,7 @@ export const COCT_AGOL_LAYERS = Object.freeze({
   wetlands: makeLayerEndpoint(COCT_AGOL_SERVICES.wetlands, 0),
   buildingPlans: makeLayerEndpoint(COCT_AGOL_SERVICES.buildingPlans, 0),
   serviceRequests: makeLayerEndpoint(COCT_AGOL_SERVICES.serviceRequests, 0),
+  suburbElectricityBilling: makeLayerEndpoint(COCT_AGOL_SERVICES.suburbElectricityBilling, 0),
   suburbWaterBilling: makeLayerEndpoint(COCT_AGOL_SERVICES.suburbWaterBilling, 0),
   airQualityPm10: makeLayerEndpoint(COCT_AGOL_SERVICES.airQualityPm10, 0),
   propertyDisposals: makeLayerEndpoint(COCT_AGOL_SERVICES.propertyDisposals, 0),

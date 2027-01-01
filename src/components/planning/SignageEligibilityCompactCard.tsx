@@ -27,7 +27,7 @@
  *   - react, react-router (Link), lucide-react
  *   - @/types/spatial (ErfRecord)
  *   - @/hooks/useParcelAsyncFetch
- *   - @/services/planning/SignageControlAreaService
+ *   - @/services/planning/ParcelSignageScreenerService
  *   - ./SignageEligibilityCard (getControlAreaPresentation)
  *   - @/components/ui/Button, @/components/ui/SkeletonBlock
  *   - @/lib/utils (cn)
@@ -83,7 +83,7 @@ import {
   type SignageEvaluationDeps,
   type SignageEvaluationInput,
   type SignageStatutoryBlocker,
-} from '@/services/planning/SignageControlAreaService';
+} from '@/services/planning/ParcelSignageScreenerService';
 import { getControlAreaPresentation } from './SignageEligibilityCard';
 
 export interface SignageEligibilityCompactCardProps {

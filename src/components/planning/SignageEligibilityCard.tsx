@@ -30,7 +30,7 @@
  * DEPENDENCIES:
  *   - react, lucide-react
  *   - @/hooks/useParcelAsyncFetch
- *   - @/services/planning/SignageControlAreaService
+ *   - @/services/planning/ParcelSignageScreenerService
  *   - @/components/ui/Button, @/components/ui/SkeletonBlock
  *   - @/lib/utils (cn)
  *
@@ -71,7 +71,7 @@ import {
   type SignageEvaluationDeps,
   type SignageEvaluationInput,
   type SignageOverlayCheckStatus,
-} from '@/services/planning/SignageControlAreaService';
+} from '@/services/planning/ParcelSignageScreenerService';
 
 export interface SignageEligibilityCardProps {
   parcelId?: string | null;

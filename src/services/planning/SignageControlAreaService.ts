@@ -2,1176 +2,1515 @@
  * ============================================================
  * FILE: src/services/planning/SignageControlAreaService.ts
  * PURPOSE:
- *   Pure-TypeScript parcel-level outdoor advertising and signage Area of
- *   Control classifier and statutory prohibition screener under the City
- *   of Cape Town Outdoor Advertising and Signage By-law (2001, as amended).
+ *   Pure-TypeScript domain service for Cape Town Outdoor Advertising & DOOH
+ *   siting feasibility and statutory pre-screening under the City of Cape Town
+ *   Outdoor Advertising and Signage By-law (2001, as amended).
  *
  * RESPONSIBILITIES:
- *   - Enforce EPSG:4326 [longitude, latitude] validation and reject Null-Island
- *     [0, 0] coordinates via src/utils/coordinateGuards.ts.
- *   - Map CoCT DMS 2015 base zones (data/statutory/coct-dms-2015.json via
- *     DmsScheduleRepository) into Areas of Maximum, Partial, or Minimum Control.
- *   - Evaluate statutory prohibition/escalation overlays:
- *       1. Heritage Protection Overlay Zones (HPOZ) via hpozLiveAdapter.ts
- *       2. Promulgated Coastal Setback & 100m High-Water Mark polygons via
- *          coctEnvironmentalHazards.ts
- *       3. Live CoCT Scenic Drives (ODP_SPLIT_12/34) and Scenic Routes
- *          (ODP_SPLIT_6/5) via bounded single-parcel envelope queries
- *   - Execute a single-parcel bounded spatial query against CoCT Road
- *     Centerlines (ODP_SPLIT_6/8) to report nearest road class
- *     (PROW_CLSF_CODE), speed limit (SPD_LMT), and SANRAL maintenance
- *     authority (MNT_AUTH, OWNRSHP) without bulk-proxying the full layer.
- *   - Fail closed to UNKNOWN_COVERAGE whenever zoning is missing/unrecognized
- *     or upstream GIS layers time out or fail, and never claim a parcel is
- *     cleared for signage.
+ *   - Classify any valid EPSG:4326 Cape Town parcel into an Area of Maximum,
+ *     Partial, or Minimum Control (or fail-closed UNKNOWN_COVERAGE on upstream
+ *     timeout/missing statutory coverage) from CoCT DMS 2015 base zones, live
+ *     HPOZ polygons (with static promulgated fallback), coastal setback/100m
+ *     HWM protection zones, parks, and scenic drives/routes.
+ *   - Evaluate bounded road-centerline frontage (ODP_SPLIT_6/8) for SANRAL
+ *     jurisdiction, road class, and speed limits.
+ *   - Compute Turf.js intersection clearance and sign-to-sign spacing buffers
+ *     with strict WGS84 EPSG:4326 [longitude, latitude] and Null-Island guards.
+ *   - Evaluate residential DOOH LED light-trespass setbacks (distance in meters
+ *     and sightline azimuth proximity to SR1/SR2 and GR1-GR6 residential zones).
+ *   - Estimate maximum rooftop and facade sign area aligned with
+ *     ZoningEnvelopeMassingService wall-plate and roof height envelopes, and
+ *     compute indicative lease yield strictly from explicit operator rate-card
+ *     inputs (returning null + warning banner when inputs are absent).
+ *   - Rank corridor batch-screening candidates by compliance, permissible sign
+ *     area, and indicative lease yield.
  *
  * ARCHITECTURE ROLE:
- *   Pure domain service consumed by SignageEligibilityCard (ParcelDetailPage
- *   Zoning tab) and SignageEligibilityCompactCard (RightDetailDrawer Planning
- *   section on MapPage). Zero Express, Firebase, or browser DOM dependencies.
+ *   Framework-free domain service shared by Express routes, agent tools,
+ *   OutdoorAdvertisingWorkbench, and dossierPdfService. Strictly free of
+ *   browser DOM, Express, and Firebase imports.
  *
  * KEY ELEMENTS:
- *   - classifyBaseZoningControlArea()
- *   - evaluateCoastalSignageOverlay()
- *   - queryNearestRoadFrontage()
- *   - queryScenicOverlayProximity()
- *   - evaluateParcelSignageControl()
- *   - clearSignageQueryCache()
- *   - SignageControlAreaService
+ *   - SignageControlAreaService (pure static/async evaluators)
+ *   - classifyBaseZoneControlArea(), evaluateCoastalProhibition()
+ *   - evaluateSignageSpacing(), evaluateLedLightTrespass()
+ *   - estimateSignSizingAndYield(), screenSignageParcel()
+ *   - screenCorridorCandidates()
  *
  * DEPENDENCIES:
- *   - @turf/boolean-point-in-polygon, @turf/point-to-line-distance, @turf/helpers
- *   - ../../registry/gisEndpoints (COCT_ODP_LAYERS)
- *   - ../../utils/coordinateGuards (extractValidLngLat, NULL_ISLAND_EPSILON_1E4)
+ *   - @turf/boolean-point-in-polygon, @turf/point-to-polygon-distance,
+ *     @turf/point-to-line-distance, @turf/distance, @turf/buffer, @turf/helpers
+ *   - ./hpozLiveAdapter (evaluateHeritageLive, HeritageStatusResult)
+ *   - ./signageSpatialAdapter (bounded ArcGIS spatial queries)
+ *   - ../permitwise/DmsScheduleRepository (dmsScheduleRepository)
+ *   - ../permitwise/dms2015RulesMatrix (normalizeDmsZoningCode)
+ *   - ../ZoningEnvelopeMassingService (findExactDmsZoningParams)
  *   - ../../data/coctEnvironmentalHazards (COCT_ENVIRONMENTAL_HAZARDS)
- *   - ../permitwise/DmsScheduleRepository (getZoneRules)
- *   - ./hpozLiveAdapter (evaluateHeritageLive)
+ *   - ../../utils/coordinateGuards (assertValidLngLat, NULL_ISLAND_EPSILON_1E4)
+ *   - ../dossierStatutoryConstants (OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER)
  *
  * DATA FLOW:
- *   Input:  SignageEvaluationInput { lngLat, zoningCode, erfNumber?, parcelId? }
- *   Output: SignageControlEvaluationResult with Area of Control, blockers,
- *           road frontage, overlay checks, provenance, and safe-harbor notice.
+ *   Input:  SignageScreeningInput (coordinates, zoning, extent, optional rate card,
+ *           optional sign orientation, optional existing signs/intersections)
+ *   Output: SignageScreeningResult with control area, prohibition gates, SANRAL
+ *           frontage, spacing buffers, LED light-trespass, sizing/yield, provenance
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Initial release for parcel-level signage control area and
- *     prohibition screener.
+ *   - 2026-12-31: Initial implementation for Outdoor Advertising & DOOH workbench.
  *
  * AI AGENT NOTES:
- *   - Coordinate order is strictly [longitude, latitude] (EPSG:4326).
- *   - Modular @turf subpackages only; never import @turf/turf.
- *   - All browser requests to esapqa/citymaps route through /api/proxy.
+ *   - Coordinates are strictly WGS84 EPSG:4326 [longitude, latitude].
+ *   - Reject Null-Island [0, 0] inputs across all spatial checks.
+ *   - Fail closed on missing statutory, road, or valuation/rate-card data.
+ *   - Never import window, document, Express, or Firebase here.
  * ============================================================
  */
 
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import buffer from '@turf/buffer';
+import distance from '@turf/distance';
 import pointToLineDistance from '@turf/point-to-line-distance';
-import { lineString, point, polygon } from '@turf/helpers';
-import type { Feature, FeatureCollection, LineString, MultiLineString, Position } from 'geojson';
-import {
-  COCT_AGSEXT_FAILOVER_BASE,
-  COCT_AGSEXT_THEME_BASE,
-  COCT_ODP_LAYERS,
-} from '../../registry/gisEndpoints';
+import pointToPolygonDistance from '@turf/point-to-polygon-distance';
+import { lineString, multiPolygon, point, polygon } from '@turf/helpers';
+import type { Feature, LineString, MultiLineString, MultiPolygon, Polygon } from 'geojson';
+import { COCT_ENVIRONMENTAL_HAZARDS } from '../../data/coctEnvironmentalHazards';
 import {
   NULL_ISLAND_EPSILON_1E4,
-  extractValidLngLat,
+  assertValidLngLat,
 } from '../../utils/coordinateGuards';
-import { COCT_ENVIRONMENTAL_HAZARDS } from '../../data/coctEnvironmentalHazards';
-import { getZoneRules, type DmsZoneCategory } from '../permitwise/DmsScheduleRepository';
+import { OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER } from '../dossierStatutoryConstants';
+import { dmsScheduleRepository } from '../permitwise/DmsScheduleRepository';
+import { normalizeDmsZoningCode } from '../permitwise/dms2015RulesMatrix';
+import { findExactDmsZoningParams } from '../ZoningEnvelopeMassingService';
 import {
   evaluateHeritageLive,
   type HeritageStatusResult,
   type HpozLiveDeps,
 } from './hpozLiveAdapter';
+import {
+  queryBoundedNearbyResidentialZones,
+  queryBoundedParksOverlay,
+  queryBoundedRoadCenterlines,
+  queryBoundedScenicOverlays,
+  type BoundedQueryResult,
+  type ParkOverlayFeature,
+  type ResidentialParcelZoneFeature,
+  type RoadCenterlineSegment,
+  type ScenicOverlayFeature,
+  type SignageSpatialDeps,
+} from './signageSpatialAdapter';
 
-export type SignageControlArea = 'MAXIMUM' | 'PARTIAL' | 'MINIMUM' | 'UNKNOWN_COVERAGE';
+export { OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER };
 
-export type SignageOverallVerdict =
-  | 'PROHIBITED_OR_RESTRICTED'
+// ============================================================================
+// TYPES & CONTRACTS
+// ============================================================================
+
+export type SignageControlArea =
+  | 'MAXIMUM_CONTROL'
+  | 'PARTIAL_CONTROL'
+  | 'MINIMUM_CONTROL'
+  | 'UNKNOWN_COVERAGE';
+
+export type SignageComplianceStatus =
+  | 'ELIGIBLE_WITH_PERMIT'
   | 'CONDITIONAL_REVIEW'
+  | 'PROHIBITED'
   | 'UNKNOWN_COVERAGE';
 
-export type SignageOverlayCheckStatus =
-  | 'VERIFIED_CLEAR'
-  | 'TRIGGERED'
-  | 'STATIC_FALLBACK'
-  | 'UNKNOWN_COVERAGE';
+export type SignageFormatType = 'rooftop_dooh' | 'facade_led' | 'freestanding_billboard';
 
-export type SignageBlockerCode =
-  | 'HPOZ_PROHIBITION'
-  | 'HPOZ_BUFFER_50M'
-  | 'COASTAL_SETBACK_PROHIBITION'
-  | 'SCENIC_DRIVE_PROHIBITION'
-  | 'SCENIC_ROUTE_PROHIBITION'
-  | 'SANRAL_ROAD_FRONTAGE'
-  | 'MAXIMUM_CONTROL_ZONE';
-
-export interface SignageStatutoryBlocker {
-  code: SignageBlockerCode;
-  severity: 'HARD_BLOCKER' | 'ADVISORY';
+export interface ProhibitionGateFinding {
+  gateId: 'HPOZ' | 'COASTAL_SETBACK' | 'SCENIC_DRIVE' | 'SCENIC_ROUTE' | 'PARK_OPEN_SPACE' | 'BASE_ZONE';
+  triggered: boolean;
+  status: 'TRIGGERED' | 'CLEAR' | 'UNKNOWN_COVERAGE';
+  severity: 'HARD_PROHIBITION' | 'REVIEW_REQUIRED' | 'INFO';
   title: string;
   detail: string;
-  statutoryRef: string;
+  statutoryBasis: string;
+  distanceMeters: number | null;
   provenance: string;
 }
 
-export interface SignageOverlayCheck {
-  id: 'hpoz' | 'coastal' | 'scenicDrives' | 'scenicRoutes' | 'roadCenterline';
-  label: string;
-  status: SignageOverlayCheckStatus;
-  source: string;
-  detail: string;
-  isStaticFallback?: boolean;
-}
-
-export interface NearestRoadFrontage {
-  status: 'VERIFIED' | 'NONE_IN_RADIUS' | 'UNKNOWN_COVERAGE';
-  roadName: string | null;
+export interface RoadFrontageEvaluation {
+  status: 'LIVE' | 'UNKNOWN_COVERAGE';
+  sanralJurisdiction: boolean;
+  sanralNotice: string | null;
+  primaryRoadName: string | null;
+  routeNumber: string | null;
   roadClassCode: string | null;
-  speedLimitKmh: number | null;
   maintenanceAuthority: string | null;
   ownership: string | null;
-  distanceMeters: number | null;
-  isSanral: boolean;
-  isFreewayOrNational: boolean;
-  sourceUrl: string;
-  provenanceNote: string;
+  speedLimitKmh: number | null;
+  isArterialOrFreeway: boolean;
+  distanceToNearestRoadMeters: number | null;
+  segmentsInspected: number;
+  endpointUrl: string;
+  failureReason: string | null;
 }
 
-export interface ScenicProximityMatch {
-  layer: 'scenicDrives' | 'scenicRoutes';
-  name: string;
-  routeClass: string | null;
-  distanceMeters: number;
+export interface SignageSpacingInput {
+  coordinates: readonly [number, number];
+  speedLimitKmh?: number | null;
+  controlArea?: SignageControlArea;
+  /** Optional known nearby intersection coordinates [lng, lat][] */
+  nearbyIntersections?: ReadonlyArray<readonly [number, number]>;
+  /** Optional known existing billboard/DOOH coordinates [lng, lat][] */
+  existingSigns?: ReadonlyArray<readonly [number, number]>;
+  /** Optional road segments used to derive intersection vertices when nearbyIntersections is omitted */
+  roadSegments?: ReadonlyArray<RoadCenterlineSegment>;
 }
 
-export interface BaseZoningSignageClassification {
-  rawZoningCode: string | null;
-  resolvedZoneCode: string | null;
-  resolvedZoneName: string | null;
-  resolvedCategory: DmsZoneCategory | null;
-  controlArea: SignageControlArea;
-  rationale: string;
-  bylawRef: string;
+export interface SignageSpacingEvaluation {
+  intersectionRequiredClearanceMeters: number;
+  nearestIntersectionDistanceMeters: number | null;
+  intersectionViolation: boolean | null;
+  intersectionBufferPolygon: Feature<Polygon | MultiPolygon>;
+  signSpacingRequiredMeters: number;
+  nearestExistingSignDistanceMeters: number | null;
+  signSpacingViolation: boolean | null;
+  signSpacingBufferPolygon: Feature<Polygon | MultiPolygon>;
+  status: 'CLEAR' | 'VIOLATION' | 'UNKNOWN_COVERAGE';
+  summary: string;
 }
 
-export interface SignageEvaluationInput {
-  lngLat: [number, number] | { lat: number; lng: number } | null | undefined;
+export interface LedLightTrespassInput {
+  coordinates: readonly [number, number];
+  /** Sign face azimuth in degrees clockwise from North (0-360). Optional. */
+  signAzimuthDegrees?: number | null;
+  /** Whether the proposed sign is illuminated / digital LED. Defaults to true. */
+  isIlluminatedLed?: boolean;
+  /** Nearby residential parcel polygons from bounded zoning query or caller fixtures. */
+  residentialZones: ReadonlyArray<ResidentialParcelZoneFeature>;
+  /** Coverage status of the residential zoning lookup. */
+  residentialCoverageStatus: 'LIVE' | 'UNKNOWN_COVERAGE';
+}
+
+export interface LedLightTrespassEvaluation {
+  status: 'CLEAR' | 'REVIEW_REQUIRED' | 'VIOLATION' | 'UNKNOWN_COVERAGE';
+  hardSetbackMeters: number;
+  sightlineReviewMeters: number;
+  nearestResidentialDistanceMeters: number | null;
+  nearestResidentialZoneCode: string | null;
+  nearestResidentialBearingDegrees: number | null;
+  withinDirectSightlineCone: boolean | null;
+  affectedResidentialCount: number;
+  summary: string;
+}
+
+export interface OperatorRateCardInput {
+  /** Monthly rental rate per m² of display face in ZAR (explicit operator input). */
+  ratePerSqmMonthlyZar?: number | null;
+  /** Expected occupancy/sell-through percentage (1-100). */
+  occupancyRatePct?: number | null;
+  /** Landlord revenue share percentage (1-100). Defaults to 100 when omitted. */
+  landlordRevenueSharePct?: number | null;
+}
+
+export interface SignSizingAndYieldInput {
   zoningCode?: string | null;
+  parcelAreaM2?: number | null;
+  controlArea: SignageControlArea;
+  signFormat?: SignageFormatType;
+  /** Optional street frontage width in meters for facade/rooftop width cap. */
+  frontageWidthMeters?: number | null;
+  rateCard?: OperatorRateCardInput | null;
+}
+
+export interface SignSizingAndYieldEvaluation {
+  envelopeStatus: 'RESOLVED' | 'DATA_NOT_RELEASED';
+  zoningCode: string | null;
+  wallPlateHeightMeters: number | null;
+  roofHeightMeters: number | null;
+  maxRooftopSignAreaM2: number | null;
+  maxFacadeSignAreaM2: number | null;
+  maxFreestandingSignAreaM2: number | null;
+  recommendedFormatAreaM2: number | null;
+  heightEnvelopeBasis: string;
+  leaseYieldStatus: 'CALCULATED' | 'DATA_NOT_RELEASED';
+  estimatedMonthlyLeaseYieldZar: number | null;
+  estimatedAnnualLeaseYieldZar: number | null;
+  missingRateCardWarning: string | null;
+}
+
+export interface SignageScreeningInput {
   erfNumber?: string | null;
   parcelId?: string | null;
+  suburb?: string | null;
+  address?: string | null;
+  coordinates: readonly [number, number];
+  zoningCode?: string | null;
+  parcelAreaM2?: number | null;
+  signFormat?: SignageFormatType;
+  signAzimuthDegrees?: number | null;
+  isIlluminatedLed?: boolean;
+  frontageWidthMeters?: number | null;
+  rateCard?: OperatorRateCardInput | null;
+  nearbyIntersections?: ReadonlyArray<readonly [number, number]>;
+  existingSigns?: ReadonlyArray<readonly [number, number]>;
 }
 
-export interface SignageEvaluationDeps {
-  fetchImpl?: typeof fetch;
-  now?: () => Date;
-  timeoutMs?: number;
-  signal?: AbortSignal;
-  bypassCache?: boolean;
-  /** Pre-computed HPOZ result (skips redundant HPOZ query when provided). */
-  precomputedHeritage?: HeritageStatusResult | null;
-  /** Optional override deps forwarded to evaluateHeritageLive. */
+export interface SignageScreeningDeps {
+  spatialDeps?: SignageSpatialDeps;
   hpozDeps?: HpozLiveDeps;
-  /** Scenic proximity threshold in meters (default: 100m). */
-  scenicThresholdMeters?: number;
-  /** Road centerline query radius in meters (default: 150m). */
-  roadSearchRadiusMeters?: number;
+  /** Optional pre-fetched overrides for deterministic offline batch/unit tests. */
+  prefetched?: {
+    heritage?: HeritageStatusResult;
+    roads?: BoundedQueryResult<RoadCenterlineSegment>;
+    scenic?: BoundedQueryResult<ScenicOverlayFeature>;
+    parks?: BoundedQueryResult<ParkOverlayFeature>;
+    residential?: BoundedQueryResult<ResidentialParcelZoneFeature>;
+  };
 }
 
-export interface SignageControlEvaluationResult {
+export interface SignageScreeningResult {
+  erfNumber: string | null;
+  parcelId: string | null;
+  suburb: string | null;
+  address: string | null;
+  coordinates: [number, number];
+  zoningCode: string | null;
   controlArea: SignageControlArea;
-  baseControlArea: SignageControlArea;
-  overallVerdict: SignageOverallVerdict;
-  escalatedByOverlay: boolean;
-  hasUnverifiedOverlays: boolean;
-  baseZoning: BaseZoningSignageClassification;
-  blockers: SignageStatutoryBlocker[];
-  roadFrontage: NearestRoadFrontage;
-  scenicMatches: ScenicProximityMatch[];
-  overlayChecks: SignageOverlayCheck[];
-  hpozDataSource: 'cct-odp-split3-live' | 'cct-hpoz-static-seed' | 'unavailable';
-  hpozFallbackReason: string | null;
+  baseZoneControlArea: SignageControlArea;
+  complianceStatus: SignageComplianceStatus;
+  prohibitionGates: ProhibitionGateFinding[];
+  hasHardProhibition: boolean;
+  roadFrontage: RoadFrontageEvaluation;
+  spacing: SignageSpacingEvaluation;
+  ledLightTrespass: LedLightTrespassEvaluation;
+  sizingAndYield: SignSizingAndYieldEvaluation;
+  heritageProvenance: {
+    verdict: HeritageStatusResult['verdict'];
+    dataSource: HeritageStatusResult['dataSource'] | 'cct-hpoz-static-seed';
+    zoneName: string | null;
+    liveFallbackReason: string | null;
+  };
+  warnings: string[];
   statutoryDisclaimer: string;
-  evaluatedAt: string;
-  coordinates: [number, number] | null;
+  screenedAt: string;
 }
 
-export const SIGNAGE_STATUTORY_DISCLAIMER =
-  'Indicative screening only under the City of Cape Town Outdoor Advertising and Signage By-law (2001, as amended). This assessment does not constitute a formal municipal signage permit, SANRAL approval, or heritage clearance. Confirm Area of Control boundaries and sign-type schedules with the City of Cape Town Environmental Management Department before committing to installation.';
-
-const DEFAULT_TIMEOUT_MS = 8_000;
-const DEFAULT_SCENIC_THRESHOLD_METERS = 100;
-const DEFAULT_ROAD_SEARCH_RADIUS_METERS = 150;
-const SCENIC_QUERY_RADIUS_METERS = 120;
-const MAX_BOUNDED_RESPONSE_BYTES = 512_000;
-const SCENIC_RECORD_LIMIT = 15;
-const ROAD_RECORD_LIMIT = 20;
-const CACHE_TTL_MS = 5 * 60 * 1000;
-const MAX_CACHE_ENTRIES = 200;
-
-interface CacheEntry<T> {
-  value: T;
-  expiresAtMs: number;
+export interface CorridorFilterOptions {
+  allowedControlAreas?: SignageControlArea[];
+  requireArterialOrFreeway?: boolean;
+  excludeSanral?: boolean;
+  excludeProhibited?: boolean;
+  minIntersectionClearanceMeters?: number;
 }
 
-const scenicCache = new Map<string, CacheEntry<ScenicLayerQueryOutcome>>();
-const roadCache = new Map<string, CacheEntry<NearestRoadFrontage>>();
-
-export function clearSignageQueryCache(): void {
-  scenicCache.clear();
-  roadCache.clear();
+export interface RankedCorridorSite {
+  rank: number;
+  result: SignageScreeningResult;
+  qualifies: boolean;
+  disqualificationReasons: string[];
+  rankingScore: number;
 }
 
-function setBoundedCache<T>(
-  cache: Map<string, CacheEntry<T>>,
-  key: string,
-  value: T,
-  nowMs: number,
-): void {
-  if (cache.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = cache.keys().next().value;
-    if (oldestKey !== undefined) {
-      cache.delete(oldestKey);
-    }
-  }
-  cache.set(key, { value, expiresAtMs: nowMs + CACHE_TTL_MS });
+// ============================================================================
+// COORDINATE GUARDRAIL HELPER
+// ============================================================================
+
+export function assertValidSignageCoordinates(
+  lngLat: readonly [number, number],
+): asserts lngLat is [number, number] {
+  assertValidLngLat(lngLat, {
+    tolerance: NULL_ISLAND_EPSILON_1E4,
+    order: 'null-first',
+    requireTuple: true,
+    messages: {
+      invalidTuple: () => 'Coordinates must be a valid WGS84 [longitude, latitude] tuple.',
+      nullIsland: () => 'Null-Island guardrail: refusing outdoor advertising check at [0, 0].',
+      nonFinite: () => 'Coordinates must contain finite numeric longitude and latitude.',
+      outOfBounds: (lng, lat) =>
+        `Coordinates [${lng}, ${lat}] fall outside WGS84 EPSG:4326 bounds.`,
+    },
+  });
 }
 
-function coordCellKey(lngLat: [number, number], suffix: string): string {
-  return `${lngLat[0].toFixed(5)},${lngLat[1].toFixed(5)}:${suffix}`;
-}
+// ============================================================================
+// AREA OF CONTROL CLASSIFICATION (COCT OUTDOOR ADVERTISING BY-LAW)
+// ============================================================================
 
-function cleanStr(val: unknown): string | null {
-  if (val === null || val === undefined) return null;
-  const s = String(val).trim();
-  return s.length > 0 ? s : null;
-}
+const MAXIMUM_CONTROL_ZONES = new Set([
+  'OS1',
+  'OS2',
+  'OS3',
+  'SR1',
+  'SR2',
+  'GR1',
+  'GR2',
+  'GR3',
+  'AG',
+  'RU',
+  'CO1',
+  'CO2',
+]);
 
-function parseFiniteNumber(val: unknown): number | null {
-  if (typeof val === 'number' && Number.isFinite(val)) return val;
-  if (typeof val === 'string' && val.trim().length > 0) {
-    const parsed = Number(val.trim());
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
-}
+const PARTIAL_CONTROL_ZONES = new Set([
+  'GR4',
+  'GR5',
+  'GR6',
+  'LB1',
+  'LB2',
+  'MU1',
+  'MU2',
+  'GB1',
+  'GB2',
+  'GB3',
+  'GB4',
+  'TR1',
+  'TR2',
+  'UT',
+]);
+
+const MINIMUM_CONTROL_ZONES = new Set([
+  'GI1',
+  'GI2',
+  'GB5',
+  'GB6',
+  'GB7',
+  'MU3',
+  'RI',
+]);
 
 /**
- * In browser environments, route CoCT ArcGIS Theme_Based requests through
- * `/api/proxy?url=...` to honor CORS and proxy allowlist discipline.
+ * Maps a City of Cape Town DMS 2015 base zone code (validated against
+ * data/statutory/coct-dms-2015.json via dmsScheduleRepository) to its base
+ * Area of Control under the City of Cape Town Outdoor Advertising and Signage By-law.
+ * Fails closed to UNKNOWN_COVERAGE when zoning is missing or unrecognized.
  */
-function createProxyAwareFetch(customFetch?: typeof fetch): typeof fetch {
-  if (customFetch) {
-    return customFetch;
-  }
-  const baseFetch = globalThis.fetch;
-  if (typeof baseFetch !== 'function') {
-    throw new Error('fetch is not available in this runtime');
-  }
-  const isBrowser = typeof window !== 'undefined' && typeof window.document !== 'undefined';
-  if (!isBrowser) {
-    return baseFetch;
-  }
-  return (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const rawUrl =
-      typeof input === 'string'
-        ? input
-        : input instanceof URL
-          ? input.toString()
-          : input.url;
-    if (
-      rawUrl.startsWith(COCT_AGSEXT_THEME_BASE) ||
-      rawUrl.startsWith(COCT_AGSEXT_FAILOVER_BASE)
-    ) {
-      return baseFetch(`/api/proxy?url=${encodeURIComponent(rawUrl)}`, init);
-    }
-    return baseFetch(input, init);
-  };
-}
-
-function createCombinedSignal(timeoutMs: number, externalSignal?: AbortSignal): AbortSignal {
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  if (!externalSignal) return timeoutSignal;
-  if (typeof AbortSignal.any === 'function') {
-    return AbortSignal.any([externalSignal, timeoutSignal]);
-  }
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  if (externalSignal.aborted || timeoutSignal.aborted) {
-    controller.abort();
-  } else {
-    externalSignal.addEventListener('abort', abort, { once: true });
-    timeoutSignal.addEventListener('abort', abort, { once: true });
-  }
-  return controller.signal;
-}
-
-/**
- * Builds a tight EPSG:4326 bounding box envelope around `[lng, lat]` for
- * single-parcel spatial queries (never bulk-fetching metro-wide layers).
- */
-export function buildParcelQueryEnvelope(
-  lngLat: [number, number],
-  radiusMeters: number,
-): { xmin: number; ymin: number; xmax: number; ymax: number; spatialReference: { wkid: 4326 } } {
-  const [lng, lat] = lngLat;
-  const clampedRadius = Math.max(10, Math.min(500, radiusMeters));
-  const dLat = clampedRadius / 111_320;
-  const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
-  const dLng = clampedRadius / (111_320 * cosLat);
-  return {
-    xmin: Number((lng - dLng).toFixed(6)),
-    ymin: Number((lat - dLat).toFixed(6)),
-    xmax: Number((lng + dLng).toFixed(6)),
-    ymax: Number((lat + dLat).toFixed(6)),
-    spatialReference: { wkid: 4326 },
-  };
-}
-
-/**
- * Maps a CoCT DMS 2015 base zone code (or descriptive zoning string) into the
- * City of Cape Town Outdoor Advertising and Signage By-law Area of Control.
- * Fails closed to UNKNOWN_COVERAGE when zoning is absent or unrecognized.
- */
-export function classifyBaseZoningControlArea(
-  zoningCode?: string | null,
-): BaseZoningSignageClassification {
-  const raw = cleanStr(zoningCode);
+export function classifyBaseZoneControlArea(zoningRaw: string | null | undefined): {
+  normalizedCode: string | null;
+  controlArea: SignageControlArea;
+  statutoryBasis: string;
+} {
+  const raw = typeof zoningRaw === 'string' ? zoningRaw.trim() : '';
   if (!raw) {
     return {
-      rawZoningCode: null,
-      resolvedZoneCode: null,
-      resolvedZoneName: null,
-      resolvedCategory: null,
+      normalizedCode: null,
       controlArea: 'UNKNOWN_COVERAGE',
-      rationale:
-        'Base DMS zoning code is missing for this parcel; Area of Control cannot be inferred.',
-      bylawRef: 'CoCT Outdoor Advertising & Signage By-law Schedule 1',
+      statutoryBasis: 'Base zoning missing — fail-closed to UNKNOWN_COVERAGE.',
     };
   }
 
-  const upper = raw.toUpperCase();
-  const rules = getZoneRules(raw);
-
-  if (rules) {
-    const code = rules.code;
-    if (
-      rules.category === 'RESIDENTIAL' ||
-      rules.category === 'OPEN_SPACE' ||
-      rules.category === 'COMMUNITY' ||
-      rules.category === 'AGRICULTURAL'
-    ) {
-      return {
-        rawZoningCode: raw,
-        resolvedZoneCode: code,
-        resolvedZoneName: rules.name,
-        resolvedCategory: rules.category,
-        controlArea: 'MAXIMUM',
-        rationale: `${code} (${rules.name}) falls under an Area of Maximum Control where third-party billboards and illuminated commercial signs are strictly restricted.`,
-        bylawRef: 'CoCT Outdoor Advertising & Signage By-law Schedule 1 (Maximum Control)',
-      };
-    }
-
-    if (
-      code === 'GB5' ||
-      code === 'GB6' ||
-      code === 'GB7' ||
-      code === 'GI1' ||
-      code === 'GI2' ||
-      rules.category === 'INDUSTRIAL'
-    ) {
-      return {
-        rawZoningCode: raw,
-        resolvedZoneCode: code,
-        resolvedZoneName: rules.name,
-        resolvedCategory: rules.category,
-        controlArea: 'MINIMUM',
-        rationale: `${code} (${rules.name}) maps to an Area of Minimum Control (high-intensity commercial, CBD, or industrial), subject to overlay prohibitions and municipal sign approval.`,
-        bylawRef: 'CoCT Outdoor Advertising & Signage By-law Schedule 1 (Minimum Control)',
-      };
-    }
-
-    // LB1, LB2, MU1-MU3, GB1-GB4 -> Partial Control
+  const normalized = normalizeDmsZoningCode(raw, { defaultToSr1: false });
+  if (normalized === 'UNKNOWN') {
     return {
-      rawZoningCode: raw,
-      resolvedZoneCode: code,
-      resolvedZoneName: rules.name,
-      resolvedCategory: rules.category,
-      controlArea: 'PARTIAL',
-      rationale: `${code} (${rules.name}) maps to an Area of Partial Control (suburban business or mixed-use corridor) with restricted sign sizes and third-party billboard limits.`,
-      bylawRef: 'CoCT Outdoor Advertising & Signage By-law Schedule 1 (Partial Control)',
+      normalizedCode: null,
+      controlArea: 'UNKNOWN_COVERAGE',
+      statutoryBasis: `Unrecognized base zoning "${raw}" — fail-closed to UNKNOWN_COVERAGE.`,
     };
   }
 
-  // Fallback pattern checks for valid CoCT DMS zones outside the 27-zone subset (e.g. AG, RU, TR1, TR2, UT)
-  if (/\b(AG|RU)\b|AGRICULTURAL|RURAL|CONSERVATION/i.test(upper)) {
+  const scheduleRules = dmsScheduleRepository.getZoneRules(normalized);
+  const code = scheduleRules?.code ?? normalized;
+
+  if (MAXIMUM_CONTROL_ZONES.has(code)) {
     return {
-      rawZoningCode: raw,
-      resolvedZoneCode: upper.includes('RU') ? 'RU' : 'AG',
-      resolvedZoneName: raw,
-      resolvedCategory: 'AGRICULTURAL',
-      controlArea: 'MAXIMUM',
-      rationale:
-        'Agricultural, rural, and conservation zones fall under an Area of Maximum Control.',
-      bylawRef: 'CoCT Outdoor Advertising & Signage By-law Schedule 1 (Maximum Control)',
+      normalizedCode: code,
+      controlArea: 'MAXIMUM_CONTROL',
+      statutoryBasis: `CoCT DMS 2015 ${code} (${scheduleRules?.name ?? code}) maps to Area of Maximum Control under the CoCT Outdoor Advertising and Signage By-law (Schedule 1).`,
+    };
+  }
+  if (MINIMUM_CONTROL_ZONES.has(code)) {
+    return {
+      normalizedCode: code,
+      controlArea: 'MINIMUM_CONTROL',
+      statutoryBasis: `CoCT DMS 2015 ${code} (${scheduleRules?.name ?? code}) maps to Area of Minimum Control under the CoCT Outdoor Advertising and Signage By-law (Schedule 1).`,
+    };
+  }
+  if (PARTIAL_CONTROL_ZONES.has(code)) {
+    return {
+      normalizedCode: code,
+      controlArea: 'PARTIAL_CONTROL',
+      statutoryBasis: `CoCT DMS 2015 ${code} (${scheduleRules?.name ?? code}) maps to Area of Partial Control under the CoCT Outdoor Advertising and Signage By-law (Schedule 1).`,
     };
   }
 
   return {
-    rawZoningCode: raw,
-    resolvedZoneCode: null,
-    resolvedZoneName: null,
-    resolvedCategory: null,
+    normalizedCode: code,
     controlArea: 'UNKNOWN_COVERAGE',
-    rationale: `Zoning "${raw}" could not be matched to a verified CoCT DMS base zone; manual municipal verification required.`,
-    bylawRef: 'CoCT Outdoor Advertising & Signage By-law Schedule 1',
+    statutoryBasis: `CoCT DMS zone ${code} has no explicit signage control schedule mapping — fail-closed to UNKNOWN_COVERAGE.`,
   };
 }
 
-export interface CoastalSignageOverlayResult {
-  triggered: boolean;
-  matchedHazards: Array<{
-    hazardId: string;
-    reach: string;
-    gazetteRef: string;
-    regulatoryNotice: string;
-  }>;
-}
+// ============================================================================
+// COASTAL SETBACK & 100M HIGH-WATER MARK PROHIBITION CHECK
+// ============================================================================
 
-/**
- * Evaluates a validated EPSG:4326 `[lng, lat]` point against promulgated
- * CoCT coastal setback and 100m High-Water Mark polygons.
- */
-export function evaluateCoastalSignageOverlay(
-  lngLat: [number, number],
-): CoastalSignageOverlayResult {
-  const evalPt = point(lngLat);
-  const matchedHazards: CoastalSignageOverlayResult['matchedHazards'] = [];
+export function evaluateCoastalProhibition(
+  lngLat: readonly [number, number],
+): ProhibitionGateFinding {
+  assertValidSignageCoordinates(lngLat);
+  const evalPt = point([lngLat[0], lngLat[1]]);
 
-  for (const feat of COCT_ENVIRONMENTAL_HAZARDS.features) {
-    if (
-      feat.properties.category !== 'COASTAL_SETBACK' &&
-      feat.properties.category !== 'HIGH_WATER_MARK'
-    ) {
-      continue;
+  const coastalFeatures = COCT_ENVIRONMENTAL_HAZARDS.features.filter(
+    (f) =>
+      f.properties.category === 'COASTAL_SETBACK' ||
+      f.properties.category === 'HIGH_WATER_MARK',
+  );
+
+  let minDist = Infinity;
+  let nearestName = '';
+  let nearestGazette = '';
+
+  for (const f of coastalFeatures) {
+    const poly = polygon(f.geometry.coordinates);
+    if (booleanPointInPolygon(evalPt, poly)) {
+      return {
+        gateId: 'COASTAL_SETBACK',
+        triggered: true,
+        status: 'TRIGGERED',
+        severity: 'HARD_PROHIBITION',
+        title: `Coastal Protection Overlap: ${f.properties.watercourseOrReach}`,
+        detail: `Parcel lies inside promulgated coastal setback / 100m High-Water Mark zone (${f.properties.watercourseOrReach}). Third-party billboards and illuminated signs are prohibited in coastal Areas of Maximum Control.`,
+        statutoryBasis: `${f.properties.gazetteRef}; CoCT Outdoor Advertising and Signage By-law`,
+        distanceMeters: 0,
+        provenance: 'coct-environmental-hazards-promulgated',
+      };
     }
-    if (booleanPointInPolygon(evalPt, polygon(feat.geometry.coordinates))) {
-      matchedHazards.push({
-        hazardId: feat.properties.hazardId,
-        reach: feat.properties.watercourseOrReach,
-        gazetteRef: feat.properties.gazetteRef,
-        regulatoryNotice: feat.properties.regulatoryNotice,
-      });
+
+    const d = pointToPolygonDistance(evalPt, poly, { units: 'meters' });
+    if (d < minDist) {
+      minDist = d;
+      nearestName = f.properties.watercourseOrReach;
+      nearestGazette = f.properties.gazetteRef;
     }
   }
 
+  const rounded = Number.isFinite(minDist) ? Math.round(minDist) : null;
+  if (rounded !== null && rounded <= 100) {
+    return {
+      gateId: 'COASTAL_SETBACK',
+      triggered: true,
+      status: 'TRIGGERED',
+      severity: 'REVIEW_REQUIRED',
+      title: `Within 100m of Coastal Protection Zone (${rounded}m)`,
+      detail: `Parcel is ${rounded}m from ${nearestName}. Coastal visual-impact and Area of Maximum Control review applies.`,
+      statutoryBasis: `${nearestGazette}; CoCT Outdoor Advertising and Signage By-law`,
+      distanceMeters: rounded,
+      provenance: 'coct-environmental-hazards-promulgated',
+    };
+  }
+
   return {
-    triggered: matchedHazards.length > 0,
-    matchedHazards,
+    gateId: 'COASTAL_SETBACK',
+    triggered: false,
+    status: 'CLEAR',
+    severity: 'INFO',
+    title: 'Outside Mapped Coastal Setback / 100m HWM Zones',
+    detail:
+      rounded !== null
+        ? `Nearest promulgated coastal protection reach (${nearestName}) is ${rounded}m away.`
+        : 'Outside promulgated coastal setback reaches.',
+    statutoryBasis: 'CoCT Coastal Management By-Law 2020; NEM:ICMA Act 24 of 2008',
+    distanceMeters: rounded,
+    provenance: 'coct-environmental-hazards-promulgated',
   };
 }
 
-function minDistanceToLineGeometryMeters(
+// ============================================================================
+// GEOMETRY DISTANCE HELPERS
+// ============================================================================
+
+function distanceToLineMeters(
   evalPt: ReturnType<typeof point>,
   geom: LineString | MultiLineString,
-): number | null {
+): number {
   if (geom.type === 'LineString') {
-    if (!Array.isArray(geom.coordinates) || geom.coordinates.length < 2) return null;
-    return pointToLineDistance(evalPt, lineString(geom.coordinates as Position[]), {
-      units: 'meters',
-    });
+    if (geom.coordinates.length < 2) return Infinity;
+    return pointToLineDistance(evalPt, lineString(geom.coordinates), { units: 'meters' });
   }
-  if (geom.type === 'MultiLineString') {
-    let min = Infinity;
-    for (const seg of geom.coordinates) {
-      if (!Array.isArray(seg) || seg.length < 2) continue;
-      const d = pointToLineDistance(evalPt, lineString(seg as Position[]), { units: 'meters' });
-      if (d < min) min = d;
+  let min = Infinity;
+  for (const coords of geom.coordinates) {
+    if (coords.length < 2) continue;
+    const d = pointToLineDistance(evalPt, lineString(coords), { units: 'meters' });
+    if (d < min) min = d;
+  }
+  return min;
+}
+
+function distanceToPolygonMeters(
+  evalPt: ReturnType<typeof point>,
+  geom: Polygon | MultiPolygon,
+): number {
+  if (geom.type === 'Polygon') {
+    const poly = polygon(geom.coordinates);
+    if (booleanPointInPolygon(evalPt, poly)) return 0;
+    return pointToPolygonDistance(evalPt, poly, { units: 'meters' });
+  }
+  const mPoly = multiPolygon(geom.coordinates);
+  if (booleanPointInPolygon(evalPt, mPoly)) return 0;
+  let min = Infinity;
+  for (const rings of geom.coordinates) {
+    const d = pointToPolygonDistance(evalPt, polygon(rings), { units: 'meters' });
+    if (d < min) min = d;
+  }
+  return min;
+}
+
+function computeBearingDegrees(
+  fromLngLat: readonly [number, number],
+  toLngLat: readonly [number, number],
+): number {
+  const lat1 = (fromLngLat[1] * Math.PI) / 180;
+  const lat2 = (toLngLat[1] * Math.PI) / 180;
+  const dLng = ((toLngLat[0] - fromLngLat[0]) * Math.PI) / 180;
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  const brng = (Math.atan2(y, x) * 180) / Math.PI;
+  return (brng + 360) % 360;
+}
+
+function angularDifferenceDegrees(a: number, b: number): number {
+  const diff = Math.abs(((a % 360) + 360) % 360 - (((b % 360) + 360) % 360));
+  return diff > 180 ? 360 - diff : diff;
+}
+
+function extractPolygonRepresentativePoint(geom: Polygon | MultiPolygon): [number, number] | null {
+  const ring = geom.type === 'Polygon' ? geom.coordinates[0] : geom.coordinates[0]?.[0];
+  if (!ring || ring.length === 0) return null;
+  let sumLng = 0;
+  let sumLat = 0;
+  let count = 0;
+  for (const pos of ring) {
+    if (Array.isArray(pos) && pos.length >= 2 && Number.isFinite(pos[0]) && Number.isFinite(pos[1])) {
+      sumLng += pos[0];
+      sumLat += pos[1];
+      count += 1;
     }
-    return Number.isFinite(min) ? min : null;
   }
-  return null;
+  if (count === 0) return null;
+  return [sumLng / count, sumLat / count];
 }
 
-function isLineGeometry(geom: unknown): geom is LineString | MultiLineString {
-  if (!geom || typeof geom !== 'object') return false;
-  const g = geom as { type?: string; coordinates?: unknown };
-  return (
-    (g.type === 'LineString' || g.type === 'MultiLineString') && Array.isArray(g.coordinates)
-  );
-}
+// ============================================================================
+// INTERSECTION CLEARANCE & SIGN-TO-SIGN SPACING BUFFERS (TURF.JS)
+// ============================================================================
 
-async function fetchBoundedArcGisGeoJson(
-  layerUrl: string,
-  lngLat: [number, number],
-  options: {
-    radiusMeters: number;
-    outFields: string;
-    recordLimit: number;
-    fetchImpl: typeof fetch;
-    timeoutMs: number;
-    signal?: AbortSignal;
-  },
-): Promise<Feature<LineString | MultiLineString, Record<string, unknown>>[]> {
-  const envelope = buildParcelQueryEnvelope(lngLat, options.radiusMeters);
-  const params = new URLSearchParams({
-    where: '1=1',
-    geometry: JSON.stringify(envelope),
-    geometryType: 'esriGeometryEnvelope',
-    inSR: '4326',
-    spatialRel: 'esriSpatialRelIntersects',
-    outFields: options.outFields,
-    returnGeometry: 'true',
-    outSR: '4326',
-    geometryPrecision: '6',
-    resultRecordCount: String(options.recordLimit),
-    f: 'geojson',
+/**
+ * Computes intersection clearance and sign-to-sign spacing buffers using Turf.js
+ * with strict WGS84 EPSG:4326 and Null-Island guardrails.
+ */
+export function evaluateSignageSpacing(input: SignageSpacingInput): SignageSpacingEvaluation {
+  assertValidSignageCoordinates(input.coordinates);
+  const centerPt = point([input.coordinates[0], input.coordinates[1]]);
+
+  const speed = input.speedLimitKmh ?? 60;
+  const intersectionRequiredClearanceMeters =
+    speed >= 100 ? 120 : speed >= 80 ? 100 : 50;
+  const signSpacingRequiredMeters =
+    speed >= 80 || input.controlArea === 'PARTIAL_CONTROL' ? 250 : 120;
+
+  const intersectionBufferPolygon = buffer(centerPt, intersectionRequiredClearanceMeters, {
+    units: 'meters',
+  });
+  const signSpacingBufferPolygon = buffer(centerPt, signSpacingRequiredMeters, {
+    units: 'meters',
   });
 
-  const res = await options.fetchImpl(`${layerUrl}/query?${params.toString()}`, {
-    method: 'GET',
-    headers: { Accept: 'application/geo+json, application/json' },
-    signal: createCombinedSignal(options.timeoutMs, options.signal),
-  });
-
-  if (!res.ok) {
-    throw new Error(`ArcGIS upstream HTTP ${res.status}`);
+  if (!intersectionBufferPolygon || !signSpacingBufferPolygon) {
+    throw new Error('Turf buffer returned null for validated signage coordinates.');
   }
 
-  const rawText = await res.text();
-  if (rawText.length > MAX_BOUNDED_RESPONSE_BYTES) {
-    throw new Error('ArcGIS bounded response exceeded size budget');
-  }
-
-  const parsed = JSON.parse(rawText) as FeatureCollection & { error?: { message?: string } };
-  if (parsed && typeof parsed === 'object' && parsed.error) {
-    throw new Error(parsed.error.message || 'ArcGIS layer query returned an error');
-  }
-  if (!parsed || !Array.isArray(parsed.features)) {
-    throw new Error('ArcGIS response missing features array');
-  }
-
-  const valid: Feature<LineString | MultiLineString, Record<string, unknown>>[] = [];
-  for (const feat of parsed.features) {
-    if (!feat || !isLineGeometry(feat.geometry)) continue;
-    valid.push({
-      type: 'Feature',
-      id: feat.id,
-      properties: (feat.properties ?? {}) as Record<string, unknown>,
-      geometry: feat.geometry,
-    });
-  }
-  return valid;
-}
-
-interface ScenicLayerQueryOutcome {
-  status: 'VERIFIED_CLEAR' | 'TRIGGERED' | 'UNKNOWN_COVERAGE';
-  matches: ScenicProximityMatch[];
-  errorReason: string | null;
-}
-
-async function querySingleScenicLayer(
-  layer: 'scenicDrives' | 'scenicRoutes',
-  layerUrl: string,
-  lngLat: [number, number],
-  deps: SignageEvaluationDeps,
-): Promise<ScenicLayerQueryOutcome> {
-  const nowMs = (deps.now ?? (() => new Date()))().getTime();
-  const thresholdMeters = deps.scenicThresholdMeters ?? DEFAULT_SCENIC_THRESHOLD_METERS;
-  const cacheKey = coordCellKey(lngLat, `${layer}:${thresholdMeters}`);
-
-  if (!deps.bypassCache) {
-    const cached = scenicCache.get(cacheKey);
-    if (cached && cached.expiresAtMs > nowMs) {
-      return cached.value;
+  // Gather candidate intersection points (explicitly passed or derived from road endpoints shared by >=2 segments)
+  const candidateIntersections: Array<readonly [number, number]> = [];
+  if (input.nearbyIntersections && input.nearbyIntersections.length > 0) {
+    for (const pt of input.nearbyIntersections) {
+      assertValidSignageCoordinates(pt);
+      candidateIntersections.push(pt);
     }
-  }
-
-  try {
-    const fetchImpl = createProxyAwareFetch(deps.fetchImpl);
-    const features = await fetchBoundedArcGisGeoJson(layerUrl, lngLat, {
-      radiusMeters: Math.max(SCENIC_QUERY_RADIUS_METERS, thresholdMeters + 20),
-      outFields: '*',
-      recordLimit: SCENIC_RECORD_LIMIT,
-      fetchImpl,
-      timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      signal: deps.signal,
-    });
-
-    const evalPt = point(lngLat);
-    const matches: ScenicProximityMatch[] = [];
-
-    for (const feat of features) {
-      const dist = minDistanceToLineGeometryMeters(evalPt, feat.geometry);
-      if (dist === null || dist > thresholdMeters) continue;
-      const p = feat.properties;
-      const name =
-        cleanStr(p.NAME) ??
-        cleanStr(p.ROUTE_NAME) ??
-        cleanStr(p.RD_NAME) ??
-        cleanStr(p.SCENIC_DRV) ??
-        cleanStr(p.DESCR) ??
-        cleanStr(p.DESCRIPTION) ??
-        (layer === 'scenicDrives' ? 'Designated Scenic Drive' : 'Designated Scenic Route');
-      const routeClass =
-        cleanStr(p.CLASS) ??
-        cleanStr(p.ROUTE_CLS) ??
-        cleanStr(p.TYPE) ??
-        cleanStr(p.CATEGORY) ??
-        null;
-      matches.push({
-        layer,
-        name,
-        routeClass,
-        distanceMeters: Math.round(dist),
-      });
-    }
-
-    matches.sort((a, b) => a.distanceMeters - b.distanceMeters);
-    const outcome: ScenicLayerQueryOutcome = {
-      status: matches.length > 0 ? 'TRIGGERED' : 'VERIFIED_CLEAR',
-      matches,
-      errorReason: null,
-    };
-
-    if (!deps.bypassCache) {
-      setBoundedCache(scenicCache, cacheKey, outcome, nowMs);
-    }
-    return outcome;
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    return {
-      status: 'UNKNOWN_COVERAGE',
-      matches: [],
-      errorReason: reason,
-    };
-  }
-}
-
-/**
- * Runs bounded single-parcel envelope queries against CoCT Scenic Drives
- * (`ODP_SPLIT_12/34`) and Scenic Routes (`ODP_SPLIT_6/5`).
- */
-export async function queryScenicOverlayProximity(
-  lngLat: [number, number],
-  deps: SignageEvaluationDeps = {},
-): Promise<{
-  scenicDrives: ScenicLayerQueryOutcome;
-  scenicRoutes: ScenicLayerQueryOutcome;
-}> {
-  const [scenicDrives, scenicRoutes] = await Promise.all([
-    querySingleScenicLayer('scenicDrives', COCT_ODP_LAYERS.scenicDrives.url, lngLat, deps),
-    querySingleScenicLayer('scenicRoutes', COCT_ODP_LAYERS.scenicRoutes.url, lngLat, deps),
-  ]);
-  return { scenicDrives, scenicRoutes };
-}
-
-function isSanralAuthority(mntAuth: string | null, ownership: string | null): boolean {
-  const combined = `${mntAuth ?? ''} ${ownership ?? ''}`;
-  return /\bsanral\b|\bnational\s+road|\bsouth\s+african\s+national\s+roads/i.test(combined);
-}
-
-function isFreewayOrNationalRoad(
-  roadClassCode: string | null,
-  isSanral: boolean,
-): boolean {
-  if (isSanral) return true;
-  if (!roadClassCode) return false;
-  return /^(?:1|class\s*1|c1|freeway|national|r1|n\d+)/i.test(roadClassCode.trim());
-}
-
-/**
- * Runs a single-parcel bounded point-radius envelope query against
- * `COCT_ODP_LAYERS.roadCenterline` (`ODP_SPLIT_6/FeatureServer/8`) to report
- * nearest road class (`PROW_CLSF_CODE`), speed limit (`SPD_LMT`), and SANRAL
- * maintenance authority (`MNT_AUTH`, `OWNRSHP`) without bulk-proxying the layer.
- */
-export async function queryNearestRoadFrontage(
-  lngLat: [number, number],
-  deps: SignageEvaluationDeps = {},
-): Promise<NearestRoadFrontage> {
-  const nowMs = (deps.now ?? (() => new Date()))().getTime();
-  const radiusMeters = deps.roadSearchRadiusMeters ?? DEFAULT_ROAD_SEARCH_RADIUS_METERS;
-  const cacheKey = coordCellKey(lngLat, `road:${radiusMeters}`);
-
-  if (!deps.bypassCache) {
-    const cached = roadCache.get(cacheKey);
-    if (cached && cached.expiresAtMs > nowMs) {
-      return cached.value;
-    }
-  }
-
-  const sourceUrl = COCT_ODP_LAYERS.roadCenterline.url;
-
-  try {
-    const fetchImpl = createProxyAwareFetch(deps.fetchImpl);
-    const features = await fetchBoundedArcGisGeoJson(sourceUrl, lngLat, {
-      radiusMeters,
-      outFields: 'OBJECTID,RD_NAME,PROW_CLSF_CODE,SPD_LMT,MNT_AUTH,OWNRSHP',
-      recordLimit: ROAD_RECORD_LIMIT,
-      fetchImpl,
-      timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      signal: deps.signal,
-    });
-
-    if (features.length === 0) {
-      const emptyResult: NearestRoadFrontage = {
-        status: 'NONE_IN_RADIUS',
-        roadName: null,
-        roadClassCode: null,
-        speedLimitKmh: null,
-        maintenanceAuthority: null,
-        ownership: null,
-        distanceMeters: null,
-        isSanral: false,
-        isFreewayOrNational: false,
-        sourceUrl,
-        provenanceNote: `No road centerline feature returned within ${radiusMeters}m bounded parcel envelope (CoCT ODP_SPLIT_6/8).`,
-      };
-      if (!deps.bypassCache) {
-        setBoundedCache(roadCache, cacheKey, emptyResult, nowMs);
+  } else if (input.roadSegments && input.roadSegments.length > 1) {
+    const endpointCounts = new Map<string, { coord: [number, number]; count: number }>();
+    const addEndpoint = (coord: number[]) => {
+      if (coord.length < 2) return;
+      const key = `${coord[0].toFixed(4)},${coord[1].toFixed(4)}`;
+      const existing = endpointCounts.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        endpointCounts.set(key, { coord: [coord[0], coord[1]], count: 1 });
       }
-      return emptyResult;
-    }
-
-    const evalPt = point(lngLat);
-    let bestFeature = features[0];
-    let bestDist = Infinity;
-
-    for (const feat of features) {
-      const d = minDistanceToLineGeometryMeters(evalPt, feat.geometry);
-      if (d !== null && d < bestDist) {
-        bestDist = d;
-        bestFeature = feat;
+    };
+    for (const seg of input.roadSegments) {
+      if (!seg.geometry) continue;
+      const lines =
+        seg.geometry.type === 'LineString'
+          ? [seg.geometry.coordinates]
+          : seg.geometry.coordinates;
+      for (const coords of lines) {
+        if (coords.length >= 2) {
+          addEndpoint(coords[0]);
+          addEndpoint(coords[coords.length - 1]);
+        }
       }
     }
-
-    const p = bestFeature.properties;
-    const roadName = cleanStr(p.RD_NAME);
-    const roadClassCode = cleanStr(p.PROW_CLSF_CODE);
-    const speedLimitKmh = parseFiniteNumber(p.SPD_LMT);
-    const maintenanceAuthority = cleanStr(p.MNT_AUTH);
-    const ownership = cleanStr(p.OWNRSHP);
-    const sanral = isSanralAuthority(maintenanceAuthority, ownership);
-    const freeway = isFreewayOrNationalRoad(roadClassCode, sanral);
-
-    const result: NearestRoadFrontage = {
-      status: 'VERIFIED',
-      roadName,
-      roadClassCode,
-      speedLimitKmh,
-      maintenanceAuthority,
-      ownership,
-      distanceMeters: Number.isFinite(bestDist) ? Math.round(bestDist) : null,
-      isSanral: sanral,
-      isFreewayOrNational: freeway,
-      sourceUrl,
-      provenanceNote: sanral
-        ? 'Nearest road centerline is SANRAL-controlled (CoCT ODP_SPLIT_6/8). SANRAL Act advertising restrictions apply.'
-        : 'Nearest road centerline retrieved via bounded single-parcel query (CoCT ODP_SPLIT_6/8).',
-    };
-
-    if (!deps.bypassCache) {
-      setBoundedCache(roadCache, cacheKey, result, nowMs);
+    for (const entry of endpointCounts.values()) {
+      if (entry.count >= 2) {
+        candidateIntersections.push(entry.coord);
+      }
     }
-    return result;
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    return {
-      status: 'UNKNOWN_COVERAGE',
-      roadName: null,
-      roadClassCode: null,
-      speedLimitKmh: null,
-      maintenanceAuthority: null,
-      ownership: null,
-      distanceMeters: null,
-      isSanral: false,
-      isFreewayOrNational: false,
-      sourceUrl,
-      provenanceNote: `Road centerline layer unreachable (${reason}). Road-frontage and SANRAL jurisdiction marked UNKNOWN_COVERAGE.`,
-    };
-  }
-}
-
-/**
- * Evaluates parcel-level outdoor advertising Area of Control, statutory
- * prohibition blockers, and road-frontage eligibility for a single Cape Town Erf.
- */
-export async function evaluateParcelSignageControl(
-  input: SignageEvaluationInput,
-  deps: SignageEvaluationDeps = {},
-): Promise<SignageControlEvaluationResult> {
-  const nowFn = deps.now ?? (() => new Date());
-  const evaluatedAt = nowFn().toISOString();
-  const baseZoning = classifyBaseZoningControlArea(input.zoningCode);
-  const coords = extractValidLngLat(input.lngLat, NULL_ISLAND_EPSILON_1E4);
-
-  if (!coords) {
-    return {
-      controlArea: 'UNKNOWN_COVERAGE',
-      baseControlArea: baseZoning.controlArea,
-      overallVerdict: 'UNKNOWN_COVERAGE',
-      escalatedByOverlay: false,
-      hasUnverifiedOverlays: true,
-      baseZoning,
-      blockers: [],
-      roadFrontage: {
-        status: 'UNKNOWN_COVERAGE',
-        roadName: null,
-        roadClassCode: null,
-        speedLimitKmh: null,
-        maintenanceAuthority: null,
-        ownership: null,
-        distanceMeters: null,
-        isSanral: false,
-        isFreewayOrNational: false,
-        sourceUrl: COCT_ODP_LAYERS.roadCenterline.url,
-        provenanceNote:
-          'Coordinates invalid or Null-Island [0, 0] rejected (EPSG:4326 required). Road frontage could not be evaluated.',
-      },
-      scenicMatches: [],
-      overlayChecks: [
-        {
-          id: 'hpoz',
-          label: 'Heritage Protection Overlay (HPOZ)',
-          status: 'UNKNOWN_COVERAGE',
-          source: 'CoCT ODP_SPLIT_3/3',
-          detail: 'Valid EPSG:4326 parcel coordinates required to evaluate HPOZ overlap.',
-        },
-        {
-          id: 'coastal',
-          label: 'Coastal Setback & 100m HWM',
-          status: 'UNKNOWN_COVERAGE',
-          source: 'CoCT Coastal Management By-Law 2020',
-          detail: 'Valid EPSG:4326 parcel coordinates required to evaluate coastal setback overlap.',
-        },
-        {
-          id: 'scenicDrives',
-          label: 'Scenic Drives (ODP_SPLIT_12/34)',
-          status: 'UNKNOWN_COVERAGE',
-          source: 'CoCT ODP_SPLIT_12/34',
-          detail: 'Valid EPSG:4326 parcel coordinates required to evaluate Scenic Drive proximity.',
-        },
-        {
-          id: 'scenicRoutes',
-          label: 'Scenic Routes (ODP_SPLIT_6/5)',
-          status: 'UNKNOWN_COVERAGE',
-          source: 'CoCT ODP_SPLIT_6/5',
-          detail: 'Valid EPSG:4326 parcel coordinates required to evaluate Scenic Route proximity.',
-        },
-        {
-          id: 'roadCenterline',
-          label: 'Road Frontage & SANRAL Authority',
-          status: 'UNKNOWN_COVERAGE',
-          source: 'CoCT ODP_SPLIT_6/8',
-          detail: 'Valid EPSG:4326 parcel coordinates required to evaluate nearest road authority.',
-        },
-      ],
-      hpozDataSource: 'unavailable',
-      hpozFallbackReason: 'Invalid or Null-Island [0, 0] coordinates rejected.',
-      statutoryDisclaimer: SIGNAGE_STATUTORY_DISCLAIMER,
-      evaluatedAt,
-      coordinates: null,
-    };
   }
 
-  const proxyFetch = createProxyAwareFetch(deps.fetchImpl);
-
-  // Run HPOZ, Scenic Drives/Routes, and bounded Road Centerline queries in parallel
-  const [heritageResult, scenicResult, roadFrontage] = await Promise.all([
-    deps.precomputedHeritage !== undefined && deps.precomputedHeritage !== null
-      ? Promise.resolve(deps.precomputedHeritage)
-      : evaluateHeritageLive(coords, undefined, {
-          fetchImpl: proxyFetch,
-          now: nowFn,
-          timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-          bypassCache: deps.bypassCache,
-          ...deps.hpozDeps,
-        }),
-    queryScenicOverlayProximity(coords, { ...deps, fetchImpl: proxyFetch }),
-    queryNearestRoadFrontage(coords, { ...deps, fetchImpl: proxyFetch }),
-  ]);
-
-  const coastalResult = evaluateCoastalSignageOverlay(coords);
-
-  const blockers: SignageStatutoryBlocker[] = [];
-  const overlayChecks: SignageOverlayCheck[] = [];
-  let escalatedByOverlay = false;
-
-  // 1. Base zoning Maximum Control blocker
-  if (baseZoning.controlArea === 'MAXIMUM') {
-    blockers.push({
-      code: 'MAXIMUM_CONTROL_ZONE',
-      severity: 'HARD_BLOCKER',
-      title: `Maximum Control base zone (${baseZoning.resolvedZoneCode ?? baseZoning.rawZoningCode})`,
-      detail: baseZoning.rationale,
-      statutoryRef: baseZoning.bylawRef,
-      provenance: 'CoCT DMS 2015 Schedule (coct-dms-2015.json)',
-    });
+  let nearestIntersectionDistanceMeters: number | null = null;
+  for (const ipt of candidateIntersections) {
+    const d = Math.round(distance(centerPt, point([ipt[0], ipt[1]]), { units: 'meters' }));
+    if (nearestIntersectionDistanceMeters === null || d < nearestIntersectionDistanceMeters) {
+      nearestIntersectionDistanceMeters = d;
+    }
   }
 
-  // 2. HPOZ overlay evaluation
-  const hpozIsStaticFallback = heritageResult.dataSource === 'cct-hpoz-static-seed';
-  const hpozSourceLabel = hpozIsStaticFallback
-    ? 'CoCT HPOZ Static Fallback Seed (live ODP_SPLIT_3/3 unreachable)'
-    : 'CoCT ODP_SPLIT_3/3 (Live HPOZ)';
+  let nearestExistingSignDistanceMeters: number | null = null;
+  if (input.existingSigns && input.existingSigns.length > 0) {
+    for (const spt of input.existingSigns) {
+      assertValidSignageCoordinates(spt);
+      const d = Math.round(distance(centerPt, point([spt[0], spt[1]]), { units: 'meters' }));
+      if (nearestExistingSignDistanceMeters === null || d < nearestExistingSignDistanceMeters) {
+        nearestExistingSignDistanceMeters = d;
+      }
+    }
+  }
 
-  if (heritageResult.verdict === 'INSIDE_MAPPED_HPOZ') {
-    escalatedByOverlay = true;
-    blockers.push({
-      code: 'HPOZ_PROHIBITION',
-      severity: 'HARD_BLOCKER',
-      title: `Inside Heritage Protection Overlay Zone (${heritageResult.zoneName ?? 'HPOZ'})`,
-      detail:
-        'Heritage Protection Overlay Zones are classified as Areas of Maximum Control; third-party billboards and internally illuminated signs are generally prohibited without heritage consent.',
-      statutoryRef: 'CoCT Outdoor Advertising & Signage By-law Section 12 / MPBL Item 162',
-      provenance: hpozIsStaticFallback
-        ? `${hpozSourceLabel}${heritageResult.liveFallbackReason ? ` — ${heritageResult.liveFallbackReason}` : ''}`
-        : `${hpozSourceLabel} (${heritageResult.proclamationGazette ?? 'Promulgated HPOZ'})`,
-    });
-    overlayChecks.push({
-      id: 'hpoz',
-      label: 'Heritage Protection Overlay (HPOZ)',
-      status: 'TRIGGERED',
-      source: hpozSourceLabel,
-      detail: `Inside ${heritageResult.zoneName ?? 'mapped HPOZ precinct'}.`,
-      isStaticFallback: hpozIsStaticFallback,
-    });
-  } else if (heritageResult.verdict === 'WITHIN_50M_BUFFER') {
-    blockers.push({
-      code: 'HPOZ_BUFFER_50M',
-      severity: 'ADVISORY',
-      title: `Within ${heritageResult.distanceMeters}m of HPOZ (${heritageResult.zoneName ?? 'HPOZ'})`,
-      detail:
-        'Proximity to a Heritage Protection Overlay Zone triggers heritage visual-impact scrutiny for outdoor advertising.',
-      statutoryRef: 'CoCT Outdoor Advertising & Signage By-law / NHRA §34',
-      provenance: hpozSourceLabel,
-    });
-    overlayChecks.push({
-      id: 'hpoz',
-      label: 'Heritage Protection Overlay (HPOZ)',
-      status: hpozIsStaticFallback ? 'STATIC_FALLBACK' : 'TRIGGERED',
-      source: hpozSourceLabel,
-      detail: `Within ${heritageResult.distanceMeters}m buffer of ${heritageResult.zoneName ?? 'HPOZ'}.`,
-      isStaticFallback: hpozIsStaticFallback,
-    });
-  } else if (heritageResult.verdict === 'UNKNOWN_COVERAGE') {
-    overlayChecks.push({
-      id: 'hpoz',
-      label: 'Heritage Protection Overlay (HPOZ)',
-      status: 'UNKNOWN_COVERAGE',
-      source: hpozSourceLabel,
-      detail: heritageResult.provenanceNote,
-      isStaticFallback: hpozIsStaticFallback,
-    });
+  const intersectionViolation =
+    nearestIntersectionDistanceMeters !== null
+      ? nearestIntersectionDistanceMeters < intersectionRequiredClearanceMeters
+      : null;
+  const signSpacingViolation =
+    nearestExistingSignDistanceMeters !== null
+      ? nearestExistingSignDistanceMeters < signSpacingRequiredMeters
+      : null;
+
+  let status: 'CLEAR' | 'VIOLATION' | 'UNKNOWN_COVERAGE';
+  if (intersectionViolation === true || signSpacingViolation === true) {
+    status = 'VIOLATION';
+  } else if (intersectionViolation === null && signSpacingViolation === null) {
+    status = 'UNKNOWN_COVERAGE';
   } else {
-    overlayChecks.push({
-      id: 'hpoz',
-      label: 'Heritage Protection Overlay (HPOZ)',
-      status: hpozIsStaticFallback ? 'STATIC_FALLBACK' : 'VERIFIED_CLEAR',
-      source: hpozSourceLabel,
-      detail: hpozIsStaticFallback
-        ? `Outside static HPOZ seed extent; live ODP_SPLIT_3/3 unavailable (${heritageResult.liveFallbackReason ?? 'timeout'}). Verify full HPOZ coverage manually.`
-        : 'Outside mapped live HPOZ polygons and 50m buffer.',
-      isStaticFallback: hpozIsStaticFallback,
-    });
+    status = 'CLEAR';
   }
 
-  // 3. Coastal setback & 100m HWM overlay
-  if (coastalResult.triggered) {
-    escalatedByOverlay = true;
-    const primary = coastalResult.matchedHazards[0];
-    blockers.push({
-      code: 'COASTAL_SETBACK_PROHIBITION',
-      severity: 'HARD_BLOCKER',
-      title: `Coastal Setback / High-Water Mark Zone (${primary.reach})`,
-      detail:
-        'Coastal protection and setback zones are strictly controlled visual corridors where commercial outdoor advertising structures are prohibited or subject to coastal environmental authorization.',
-      statutoryRef: `${primary.gazetteRef} / CoCT Signage By-law`,
-      provenance: 'CoCT Promulgated Environmental Hazards Dataset',
-    });
-    overlayChecks.push({
-      id: 'coastal',
-      label: 'Coastal Setback & 100m HWM',
-      status: 'TRIGGERED',
-      source: primary.gazetteRef,
-      detail: `Overlaps ${primary.reach}.`,
-    });
+  const parts: string[] = [];
+  if (nearestIntersectionDistanceMeters !== null) {
+    parts.push(
+      intersectionViolation
+        ? `Intersection clearance violation: nearest intersection is ${nearestIntersectionDistanceMeters}m away (minimum ${intersectionRequiredClearanceMeters}m required).`
+        : `Intersection clearance satisfied: nearest intersection is ${nearestIntersectionDistanceMeters}m away (minimum ${intersectionRequiredClearanceMeters}m).`,
+    );
   } else {
-    overlayChecks.push({
-      id: 'coastal',
-      label: 'Coastal Setback & 100m HWM',
-      status: 'VERIFIED_CLEAR',
-      source: 'CoCT Coastal Management By-Law 2020 (seed polygons)',
-      detail: 'Outside mapped coastal setback and 100m High-Water Mark polygons.',
-    });
+    parts.push(
+      `Intersection clearance unverified (no nearby intersection nodes resolved; minimum ${intersectionRequiredClearanceMeters}m applies).`,
+    );
   }
 
-  // 4. Scenic Drives (ODP_SPLIT_12/34)
-  if (scenicResult.scenicDrives.status === 'TRIGGERED') {
-    escalatedByOverlay = true;
-    const nearest = scenicResult.scenicDrives.matches[0];
-    blockers.push({
-      code: 'SCENIC_DRIVE_PROHIBITION',
-      severity: 'HARD_BLOCKER',
-      title: `Scenic Drive corridor (${nearest.name}, ${nearest.distanceMeters}m)`,
-      detail:
-        'Parcels fronting or within 100m of a proclaimed Scenic Drive are escalated to Maximum Control; third-party advertising signs visible from Scenic Drives are prohibited.',
-      statutoryRef: 'CoCT Outdoor Advertising & Signage By-law (Scenic Drives)',
-      provenance: 'CoCT Live ODP_SPLIT_12/FeatureServer/34',
-    });
-    overlayChecks.push({
-      id: 'scenicDrives',
-      label: 'Scenic Drives (ODP_SPLIT_12/34)',
-      status: 'TRIGGERED',
-      source: 'CoCT ODP_SPLIT_12/34',
-      detail: `Within ${nearest.distanceMeters}m of ${nearest.name}.`,
-    });
-  } else if (scenicResult.scenicDrives.status === 'UNKNOWN_COVERAGE') {
-    overlayChecks.push({
-      id: 'scenicDrives',
-      label: 'Scenic Drives (ODP_SPLIT_12/34)',
-      status: 'UNKNOWN_COVERAGE',
-      source: 'CoCT ODP_SPLIT_12/34',
-      detail: `Scenic Drives layer unreachable (${scenicResult.scenicDrives.errorReason ?? 'upstream error'}).`,
-    });
-  } else {
-    overlayChecks.push({
-      id: 'scenicDrives',
-      label: 'Scenic Drives (ODP_SPLIT_12/34)',
-      status: 'VERIFIED_CLEAR',
-      source: 'CoCT ODP_SPLIT_12/34',
-      detail: `No proclaimed Scenic Drive within ${deps.scenicThresholdMeters ?? DEFAULT_SCENIC_THRESHOLD_METERS}m.`,
-    });
-  }
-
-  // 5. Scenic Routes (ODP_SPLIT_6/5)
-  if (scenicResult.scenicRoutes.status === 'TRIGGERED') {
-    escalatedByOverlay = true;
-    const nearest = scenicResult.scenicRoutes.matches[0];
-    blockers.push({
-      code: 'SCENIC_ROUTE_PROHIBITION',
-      severity: 'HARD_BLOCKER',
-      title: `Scenic Route corridor (${nearest.name}${nearest.routeClass ? ` · ${nearest.routeClass}` : ''}, ${nearest.distanceMeters}m)`,
-      detail:
-        'Proximity to a designated S1/S2 Scenic Route escalates signage scrutiny to Maximum Control with strict billboard prohibitions.',
-      statutoryRef: 'CoCT Outdoor Advertising & Signage By-law (Scenic Routes)',
-      provenance: 'CoCT Live ODP_SPLIT_6/FeatureServer/5',
-    });
-    overlayChecks.push({
-      id: 'scenicRoutes',
-      label: 'Scenic Routes (ODP_SPLIT_6/5)',
-      status: 'TRIGGERED',
-      source: 'CoCT ODP_SPLIT_6/5',
-      detail: `Within ${nearest.distanceMeters}m of ${nearest.name}.`,
-    });
-  } else if (scenicResult.scenicRoutes.status === 'UNKNOWN_COVERAGE') {
-    overlayChecks.push({
-      id: 'scenicRoutes',
-      label: 'Scenic Routes (ODP_SPLIT_6/5)',
-      status: 'UNKNOWN_COVERAGE',
-      source: 'CoCT ODP_SPLIT_6/5',
-      detail: `Scenic Routes layer unreachable (${scenicResult.scenicRoutes.errorReason ?? 'upstream error'}).`,
-    });
-  } else {
-    overlayChecks.push({
-      id: 'scenicRoutes',
-      label: 'Scenic Routes (ODP_SPLIT_6/5)',
-      status: 'VERIFIED_CLEAR',
-      source: 'CoCT ODP_SPLIT_6/5',
-      detail: `No designated Scenic Route within ${deps.scenicThresholdMeters ?? DEFAULT_SCENIC_THRESHOLD_METERS}m.`,
-    });
-  }
-
-  // 6. Road Centerline & SANRAL authority (ODP_SPLIT_6/8)
-  if (roadFrontage.status === 'UNKNOWN_COVERAGE') {
-    overlayChecks.push({
-      id: 'roadCenterline',
-      label: 'Road Frontage & SANRAL Authority',
-      status: 'UNKNOWN_COVERAGE',
-      source: 'CoCT ODP_SPLIT_6/8',
-      detail: roadFrontage.provenanceNote,
-    });
-  } else if (roadFrontage.isSanral) {
-    blockers.push({
-      code: 'SANRAL_ROAD_FRONTAGE',
-      severity: 'HARD_BLOCKER',
-      title: `SANRAL-controlled road frontage (${roadFrontage.roadName ?? roadFrontage.roadClassCode ?? 'National Road'})`,
-      detail:
-        'Adjacent road frontage is under SANRAL jurisdiction. Outdoor advertising visible from a national road requires written SANRAL approval under Section 50 of the SANRAL Act (Act 7 of 1998) in addition to municipal consent.',
-      statutoryRef: 'SANRAL Act 7 of 1998 Section 50 / CoCT Signage By-law',
-      provenance: `CoCT ODP_SPLIT_6/8 (${roadFrontage.maintenanceAuthority ?? roadFrontage.ownership ?? 'SANRAL'})`,
-    });
-    overlayChecks.push({
-      id: 'roadCenterline',
-      label: 'Road Frontage & SANRAL Authority',
-      status: 'TRIGGERED',
-      source: 'CoCT ODP_SPLIT_6/8',
-      detail: `Nearest road (${roadFrontage.roadName ?? 'unnamed'}, ${roadFrontage.distanceMeters ?? '—'}m) is SANRAL-maintained.`,
-    });
-  } else {
-    overlayChecks.push({
-      id: 'roadCenterline',
-      label: 'Road Frontage & SANRAL Authority',
-      status: 'VERIFIED_CLEAR',
-      source: 'CoCT ODP_SPLIT_6/8',
-      detail:
-        roadFrontage.status === 'VERIFIED'
-          ? `Nearest road: ${roadFrontage.roadName ?? 'Unnamed road'} (Class ${roadFrontage.roadClassCode ?? 'N/A'}, ${roadFrontage.maintenanceAuthority ?? roadFrontage.ownership ?? 'Municipal'}).`
-          : roadFrontage.provenanceNote,
-    });
-  }
-
-  // Final Area of Control resolution (overlays can escalate to MAXIMUM)
-  let controlArea: SignageControlArea = baseZoning.controlArea;
-  if (escalatedByOverlay) {
-    controlArea = 'MAXIMUM';
-  }
-
-  const hasUnverifiedOverlays = overlayChecks.some(
-    (c) => c.status === 'UNKNOWN_COVERAGE' || c.status === 'STATIC_FALLBACK',
-  );
-  const hasHardBlocker = blockers.some((b) => b.severity === 'HARD_BLOCKER');
-
-  // Fail closed: never claim cleared/conditional when overlays are unverified and no hard blocker fired
-  let overallVerdict: SignageOverallVerdict;
-  if (controlArea === 'UNKNOWN_COVERAGE') {
-    overallVerdict = 'UNKNOWN_COVERAGE';
-  } else if (hasHardBlocker) {
-    overallVerdict = 'PROHIBITED_OR_RESTRICTED';
-  } else if (hasUnverifiedOverlays) {
-    overallVerdict = 'UNKNOWN_COVERAGE';
-  } else {
-    overallVerdict = 'CONDITIONAL_REVIEW';
+  if (nearestExistingSignDistanceMeters !== null) {
+    parts.push(
+      signSpacingViolation
+        ? `Sign-to-sign spacing violation: nearest existing sign is ${nearestExistingSignDistanceMeters}m away (minimum ${signSpacingRequiredMeters}m required).`
+        : `Sign-to-sign spacing satisfied: nearest existing sign is ${nearestExistingSignDistanceMeters}m away (minimum ${signSpacingRequiredMeters}m).`,
+    );
   }
 
   return {
-    controlArea,
-    baseControlArea: baseZoning.controlArea,
-    overallVerdict,
-    escalatedByOverlay,
-    hasUnverifiedOverlays,
-    baseZoning,
-    blockers,
-    roadFrontage,
-    scenicMatches: [
-      ...scenicResult.scenicDrives.matches,
-      ...scenicResult.scenicRoutes.matches,
-    ],
-    overlayChecks,
-    hpozDataSource: heritageResult.dataSource ?? 'unavailable',
-    hpozFallbackReason: heritageResult.liveFallbackReason ?? null,
-    statutoryDisclaimer: SIGNAGE_STATUTORY_DISCLAIMER,
-    evaluatedAt,
-    coordinates: coords,
+    intersectionRequiredClearanceMeters,
+    nearestIntersectionDistanceMeters,
+    intersectionViolation,
+    intersectionBufferPolygon,
+    signSpacingRequiredMeters,
+    nearestExistingSignDistanceMeters,
+    signSpacingViolation,
+    signSpacingBufferPolygon,
+    status,
+    summary: parts.join(' '),
   };
 }
 
-export const SignageControlAreaService = {
-  classifyBaseZoningControlArea,
-  evaluateCoastalSignageOverlay,
-  queryScenicOverlayProximity,
-  queryNearestRoadFrontage,
-  evaluateParcelSignageControl,
-  clearSignageQueryCache,
-};
+// ============================================================================
+// RESIDENTIAL DOOH LED LIGHT-TRESPASS SETBACK EVALUATION
+// ============================================================================
+
+export const LED_HARD_SETBACK_METERS = 50;
+export const LED_SIGHTLINE_REVIEW_METERS = 100;
+const SIGHTLINE_HALF_ANGLE_DEGREES = 60;
+
+/**
+ * Evaluates residential DOOH LED light-trespass setbacks by checking exact
+ * distance in meters and sightline azimuth proximity to nearby Single Residential
+ * (SR1/SR2) and General Residential (GR1-GR6) parcels.
+ */
+export function evaluateLedLightTrespass(
+  input: LedLightTrespassInput,
+): LedLightTrespassEvaluation {
+  assertValidSignageCoordinates(input.coordinates);
+
+  if (input.residentialCoverageStatus === 'UNKNOWN_COVERAGE') {
+    return {
+      status: 'UNKNOWN_COVERAGE',
+      hardSetbackMeters: LED_HARD_SETBACK_METERS,
+      sightlineReviewMeters: LED_SIGHTLINE_REVIEW_METERS,
+      nearestResidentialDistanceMeters: null,
+      nearestResidentialZoneCode: null,
+      nearestResidentialBearingDegrees: null,
+      withinDirectSightlineCone: null,
+      affectedResidentialCount: 0,
+      summary:
+        'Nearby residential zoning coverage unavailable (UNKNOWN_COVERAGE). Digital LED light-trespass compliance cannot be verified — fail-closed.',
+    };
+  }
+
+  const isIlluminated = input.isIlluminatedLed !== false;
+  const evalPt = point([input.coordinates[0], input.coordinates[1]]);
+  let minDistance = Infinity;
+  let nearestZone: ResidentialParcelZoneFeature | null = null;
+  let nearestRepPoint: [number, number] | null = null;
+  let affectedCount = 0;
+
+  for (const rz of input.residentialZones) {
+    if (!rz.geometry) continue;
+    const d = distanceToPolygonMeters(evalPt, rz.geometry);
+    if (!Number.isFinite(d)) continue;
+    if (d <= LED_SIGHTLINE_REVIEW_METERS) {
+      affectedCount += 1;
+    }
+    if (d < minDistance) {
+      minDistance = d;
+      nearestZone = rz;
+      nearestRepPoint = extractPolygonRepresentativePoint(rz.geometry);
+    }
+  }
+
+  if (!nearestZone || !Number.isFinite(minDistance)) {
+    return {
+      status: 'CLEAR',
+      hardSetbackMeters: LED_HARD_SETBACK_METERS,
+      sightlineReviewMeters: LED_SIGHTLINE_REVIEW_METERS,
+      nearestResidentialDistanceMeters: null,
+      nearestResidentialZoneCode: null,
+      nearestResidentialBearingDegrees: null,
+      withinDirectSightlineCone: false,
+      affectedResidentialCount: 0,
+      summary: `No Single Residential (SR1/SR2) or General Residential (GR1-GR6) parcels detected within the bounded ${LED_SIGHTLINE_REVIEW_METERS}m light-trespass screening radius.`,
+    };
+  }
+
+  const roundedDist = Math.round(minDistance);
+  const bearing = nearestRepPoint
+    ? Math.round(computeBearingDegrees(input.coordinates, nearestRepPoint))
+    : null;
+  const withinSightline =
+    bearing !== null &&
+    typeof input.signAzimuthDegrees === 'number' &&
+    Number.isFinite(input.signAzimuthDegrees)
+      ? angularDifferenceDegrees(input.signAzimuthDegrees, bearing) <=
+        SIGHTLINE_HALF_ANGLE_DEGREES
+      : null;
+
+  if (isIlluminated && roundedDist < LED_HARD_SETBACK_METERS) {
+    return {
+      status: 'VIOLATION',
+      hardSetbackMeters: LED_HARD_SETBACK_METERS,
+      sightlineReviewMeters: LED_SIGHTLINE_REVIEW_METERS,
+      nearestResidentialDistanceMeters: roundedDist,
+      nearestResidentialZoneCode: nearestZone.zoningCode,
+      nearestResidentialBearingDegrees: bearing,
+      withinDirectSightlineCone: withinSightline,
+      affectedResidentialCount: affectedCount,
+      summary: `DOOH LED light-trespass violation: ${nearestZone.zoningCode} residential parcel is ${roundedDist}m away (below mandatory ${LED_HARD_SETBACK_METERS}m residential LED setback).`,
+    };
+  }
+
+  if (
+    isIlluminated &&
+    roundedDist <= LED_SIGHTLINE_REVIEW_METERS &&
+    withinSightline !== false
+  ) {
+    return {
+      status: 'REVIEW_REQUIRED',
+      hardSetbackMeters: LED_HARD_SETBACK_METERS,
+      sightlineReviewMeters: LED_SIGHTLINE_REVIEW_METERS,
+      nearestResidentialDistanceMeters: roundedDist,
+      nearestResidentialZoneCode: nearestZone.zoningCode,
+      nearestResidentialBearingDegrees: bearing,
+      withinDirectSightlineCone: withinSightline,
+      affectedResidentialCount: affectedCount,
+      summary: `LED sightline mitigation review required: ${nearestZone.zoningCode} residential parcel is ${roundedDist}m away${bearing !== null ? ` (bearing ${bearing} deg)` : ''}. Night-time luminance dimming (<= 300 cd/m²) and louvre baffling required.`,
+    };
+  }
+
+  return {
+    status: 'CLEAR',
+    hardSetbackMeters: LED_HARD_SETBACK_METERS,
+    sightlineReviewMeters: LED_SIGHTLINE_REVIEW_METERS,
+    nearestResidentialDistanceMeters: roundedDist,
+    nearestResidentialZoneCode: nearestZone.zoningCode,
+    nearestResidentialBearingDegrees: bearing,
+    withinDirectSightlineCone: withinSightline,
+    affectedResidentialCount: affectedCount,
+    summary: `Residential LED light-trespass check clear: nearest ${nearestZone.zoningCode} parcel is ${roundedDist}m away${withinSightline === false ? ' and outside the sign face sightline cone' : ''}.`,
+  };
+}
+
+// ============================================================================
+// ROOFTOP & FACADE SIGN-AREA SIZING + FAIL-CLOSED LEASE YIELD
+// ============================================================================
+
+/**
+ * Estimates maximum rooftop, facade, and freestanding sign area using permissible
+ * wall-plate and roof heights from ZoningEnvelopeMassingService and Area of Control
+ * schedules. Computes indicative lease yield strictly from explicit operator
+ * rate-card inputs (returns null + warning when rate inputs are missing).
+ */
+export function estimateSignSizingAndYield(
+  input: SignSizingAndYieldInput,
+): SignSizingAndYieldEvaluation {
+  const exactParams = input.zoningCode ? findExactDmsZoningParams(input.zoningCode) : null;
+
+  if (!exactParams) {
+    return {
+      envelopeStatus: 'DATA_NOT_RELEASED',
+      zoningCode: input.zoningCode ? input.zoningCode.trim().toUpperCase() : null,
+      wallPlateHeightMeters: null,
+      roofHeightMeters: null,
+      maxRooftopSignAreaM2: null,
+      maxFacadeSignAreaM2: null,
+      maxFreestandingSignAreaM2: null,
+      recommendedFormatAreaM2: null,
+      heightEnvelopeBasis:
+        'DATA_NOT_RELEASED: Permissible wall-plate and roof heights could not be resolved from CoCT DMS 2015 zoning schedule.',
+      leaseYieldStatus: 'DATA_NOT_RELEASED',
+      estimatedMonthlyLeaseYieldZar: null,
+      estimatedAnnualLeaseYieldZar: null,
+      missingRateCardWarning:
+        'Lease yield withheld (DATA_NOT_RELEASED): valid base zoning height envelope and explicit operator rate-card inputs are required.',
+    };
+  }
+
+  const wallPlateHeightMeters = exactParams.maxPermissibleHeightMeters;
+  const roofHeightMeters = exactParams.maxPermissibleHeightRoofMeters;
+
+  // Derive indicative street frontage width from explicit input or square-equivalent parcel extent
+  const frontageWidth =
+    typeof input.frontageWidthMeters === 'number' &&
+    Number.isFinite(input.frontageWidthMeters) &&
+    input.frontageWidthMeters > 0
+      ? input.frontageWidthMeters
+      : typeof input.parcelAreaM2 === 'number' &&
+          Number.isFinite(input.parcelAreaM2) &&
+          input.parcelAreaM2 > 0
+        ? Math.max(8, Math.min(60, Math.sqrt(input.parcelAreaM2)))
+        : 18;
+
+  // CoCT Outdoor Advertising By-law indicative format caps by Area of Control
+  let maxRooftopSignAreaM2: number | null;
+  let maxFacadeSignAreaM2: number | null;
+  let maxFreestandingSignAreaM2: number | null;
+
+  if (input.controlArea === 'UNKNOWN_COVERAGE') {
+    maxRooftopSignAreaM2 = null;
+    maxFacadeSignAreaM2 = null;
+    maxFreestandingSignAreaM2 = null;
+  } else if (input.controlArea === 'MAXIMUM_CONTROL') {
+    // Third-party billboards and roof signs prohibited in Maximum Control; small locality-bound facade only
+    maxRooftopSignAreaM2 = 0;
+    maxFacadeSignAreaM2 = Number(Math.min(6, frontageWidth * 0.3).toFixed(1));
+    maxFreestandingSignAreaM2 = 0;
+  } else if (input.controlArea === 'PARTIAL_CONTROL') {
+    // Rooftop capped by building height band (up to 36m² if wall plate >= 15m)
+    const rooftopHeightCap = wallPlateHeightMeters >= 25 ? 36 : wallPlateHeightMeters >= 15 ? 18 : 12;
+    maxRooftopSignAreaM2 = Number(
+      Math.min(rooftopHeightCap, frontageWidth * Math.min(3.0, roofHeightMeters * 0.15)).toFixed(1),
+    );
+    // Facade sign capped at 20% of street-facing wall elevation up to 54m²
+    const elevationArea = frontageWidth * wallPlateHeightMeters;
+    maxFacadeSignAreaM2 = Number(Math.min(54, elevationArea * 0.2).toFixed(1));
+    maxFreestandingSignAreaM2 = 18;
+  } else {
+    // MINIMUM_CONTROL: larger formats permitted up to statutory caps (72m² rooftop / 81m² facade / 81m² freestanding)
+    const rooftopHeightCap = wallPlateHeightMeters >= 25 ? 72 : wallPlateHeightMeters >= 15 ? 54 : 36;
+    maxRooftopSignAreaM2 = Number(
+      Math.min(rooftopHeightCap, frontageWidth * Math.min(4.5, roofHeightMeters * 0.2)).toFixed(1),
+    );
+    const elevationArea = frontageWidth * wallPlateHeightMeters;
+    maxFacadeSignAreaM2 = Number(Math.min(81, elevationArea * 0.25).toFixed(1));
+    maxFreestandingSignAreaM2 = 81;
+  }
+
+  const format = input.signFormat ?? 'rooftop_dooh';
+  const recommendedFormatAreaM2 =
+    format === 'rooftop_dooh'
+      ? maxRooftopSignAreaM2
+      : format === 'facade_led'
+        ? maxFacadeSignAreaM2
+        : maxFreestandingSignAreaM2;
+
+  const heightEnvelopeBasis = `CoCT DMS 2015 ${exactParams.code}: wall-plate ${wallPlateHeightMeters}m, roof ${roofHeightMeters}m (assumed frontage ${frontageWidth.toFixed(1)}m).`;
+
+  // Fail-closed lease yield: ONLY compute when explicit operator rate card inputs are provided
+  const rate = input.rateCard?.ratePerSqmMonthlyZar;
+  const occ = input.rateCard?.occupancyRatePct;
+  const revShare = input.rateCard?.landlordRevenueSharePct ?? 100;
+
+  const hasValidRate = typeof rate === 'number' && Number.isFinite(rate) && rate > 0;
+  const hasValidOcc = typeof occ === 'number' && Number.isFinite(occ) && occ > 0 && occ <= 100;
+  const hasValidShare =
+    typeof revShare === 'number' && Number.isFinite(revShare) && revShare > 0 && revShare <= 100;
+
+  if (
+    !hasValidRate ||
+    !hasValidOcc ||
+    !hasValidShare ||
+    recommendedFormatAreaM2 === null
+  ) {
+    return {
+      envelopeStatus: 'RESOLVED',
+      zoningCode: exactParams.code,
+      wallPlateHeightMeters,
+      roofHeightMeters,
+      maxRooftopSignAreaM2,
+      maxFacadeSignAreaM2,
+      maxFreestandingSignAreaM2,
+      recommendedFormatAreaM2,
+      heightEnvelopeBasis,
+      leaseYieldStatus: 'DATA_NOT_RELEASED',
+      estimatedMonthlyLeaseYieldZar: null,
+      estimatedAnnualLeaseYieldZar: null,
+      missingRateCardWarning:
+        'Operator rate-card inputs (monthly ZAR/m² rate and occupancy %) are required to estimate lease yield. No synthetic yields are generated.',
+    };
+  }
+
+  const monthly = Math.round(
+    recommendedFormatAreaM2 * rate * (occ / 100) * (revShare / 100),
+  );
+  const annual = monthly * 12;
+
+  return {
+    envelopeStatus: 'RESOLVED',
+    zoningCode: exactParams.code,
+    wallPlateHeightMeters,
+    roofHeightMeters,
+    maxRooftopSignAreaM2,
+    maxFacadeSignAreaM2,
+    maxFreestandingSignAreaM2,
+    recommendedFormatAreaM2,
+    heightEnvelopeBasis,
+    leaseYieldStatus: 'CALCULATED',
+    estimatedMonthlyLeaseYieldZar: monthly,
+    estimatedAnnualLeaseYieldZar: annual,
+    missingRateCardWarning: null,
+  };
+}
+
+// ============================================================================
+// END-TO-END SINGLE-PARCEL SCREENING ORCHESTRATOR
+// ============================================================================
+
+export class SignageControlAreaService {
+  /**
+   * Screens a single Cape Town parcel for Outdoor Advertising & DOOH feasibility
+   * and statutory compliance under the CoCT Outdoor Advertising and Signage By-law.
+   */
+  public static async screenParcel(
+    input: SignageScreeningInput,
+    deps: SignageScreeningDeps = {},
+  ): Promise<SignageScreeningResult> {
+    assertValidSignageCoordinates(input.coordinates);
+    const coords: [number, number] = [input.coordinates[0], input.coordinates[1]];
+    const evalPt = point(coords);
+    const nowIso = (deps.spatialDeps?.now?.() ?? new Date()).toISOString();
+    const warnings: string[] = [];
+
+    // 1. Base zone Area of Control (data/statutory/coct-dms-2015.json)
+    const baseZone = classifyBaseZoneControlArea(input.zoningCode);
+
+    // 2. Parallel bounded spatial queries + live HPOZ (with static promulgated fallback)
+    const [heritage, roadsRes, scenicRes, parksRes, residentialRes] = await Promise.all([
+      deps.prefetched?.heritage
+        ? Promise.resolve(deps.prefetched.heritage)
+        : evaluateHeritageLive(coords, undefined, deps.hpozDeps),
+      deps.prefetched?.roads
+        ? Promise.resolve(deps.prefetched.roads)
+        : queryBoundedRoadCenterlines(coords, 250, deps.spatialDeps),
+      deps.prefetched?.scenic
+        ? Promise.resolve(deps.prefetched.scenic)
+        : queryBoundedScenicOverlays(coords, 150, deps.spatialDeps),
+      deps.prefetched?.parks
+        ? Promise.resolve(deps.prefetched.parks)
+        : queryBoundedParksOverlay(coords, 75, deps.spatialDeps),
+      deps.prefetched?.residential
+        ? Promise.resolve(deps.prefetched.residential)
+        : queryBoundedNearbyResidentialZones(coords, 150, deps.spatialDeps),
+    ]);
+
+    const prohibitionGates: ProhibitionGateFinding[] = [];
+
+    // 3a. Base zone gate
+    if (baseZone.controlArea === 'MAXIMUM_CONTROL') {
+      prohibitionGates.push({
+        gateId: 'BASE_ZONE',
+        triggered: true,
+        status: 'TRIGGERED',
+        severity: 'HARD_PROHIBITION',
+        title: `Area of Maximum Control Base Zone (${baseZone.normalizedCode})`,
+        detail: `${baseZone.statutoryBasis} Third-party billboards and freestanding DOOH structures are generally prohibited.`,
+        statutoryBasis: 'CoCT Outdoor Advertising and Signage By-law, Schedule 1',
+        distanceMeters: 0,
+        provenance: 'coct-dms-2015',
+      });
+    } else if (baseZone.controlArea === 'UNKNOWN_COVERAGE') {
+      prohibitionGates.push({
+        gateId: 'BASE_ZONE',
+        triggered: false,
+        status: 'UNKNOWN_COVERAGE',
+        severity: 'REVIEW_REQUIRED',
+        title: 'Base Zoning Unverified (UNKNOWN_COVERAGE)',
+        detail: baseZone.statutoryBasis,
+        statutoryBasis: 'CoCT DMS 2015',
+        distanceMeters: null,
+        provenance: 'coct-dms-2015',
+      });
+      warnings.push(baseZone.statutoryBasis);
+    }
+
+    // 3b. HPOZ gate (live ODP_SPLIT_3/3 with static promulgated fallback provenance)
+    if (heritage.dataSource === 'cct-hpoz-static-seed' && heritage.liveFallbackReason) {
+      warnings.push(
+        `Live CoCT HPOZ service unavailable (${heritage.liveFallbackReason}); evaluated against static promulgated HPOZ boundaries (cct-hpoz-static-seed).`,
+      );
+    }
+    if (heritage.verdict === 'INSIDE_MAPPED_HPOZ') {
+      prohibitionGates.push({
+        gateId: 'HPOZ',
+        triggered: true,
+        status: 'TRIGGERED',
+        severity: 'HARD_PROHIBITION',
+        title: `Heritage Protection Overlay Zone: ${heritage.zoneName ?? 'Mapped HPOZ'}`,
+        detail: `Parcel falls inside a promulgated HPOZ (${heritage.proclamationGazette ?? 'CoCT MPBL'}). Escalates site to Area of Maximum Control; third-party billboards and illuminated DOOH signs are prohibited.`,
+        statutoryBasis: 'CoCT Outdoor Advertising By-law; NHRA Act 25 of 1999; CoCT MPBL',
+        distanceMeters: 0,
+        provenance: heritage.dataSource ?? 'cct-hpoz-static-seed',
+      });
+    } else if (heritage.verdict === 'WITHIN_50M_BUFFER') {
+      prohibitionGates.push({
+        gateId: 'HPOZ',
+        triggered: true,
+        status: 'TRIGGERED',
+        severity: 'REVIEW_REQUIRED',
+        title: `Within 50m HPOZ Buffer: ${heritage.zoneName ?? 'Mapped HPOZ'} (${heritage.distanceMeters}m)`,
+        detail: `Parcel lies ${heritage.distanceMeters}m from a promulgated HPOZ boundary. Heritage visual-impact approval is required.`,
+        statutoryBasis: 'CoCT Outdoor Advertising By-law; CoCT MPBL',
+        distanceMeters: heritage.distanceMeters,
+        provenance: heritage.dataSource ?? 'cct-hpoz-static-seed',
+      });
+    } else if (heritage.verdict === 'UNKNOWN_COVERAGE') {
+      prohibitionGates.push({
+        gateId: 'HPOZ',
+        triggered: false,
+        status: 'UNKNOWN_COVERAGE',
+        severity: 'REVIEW_REQUIRED',
+        title: 'HPOZ Coverage Unavailable (UNKNOWN_COVERAGE)',
+        detail: heritage.provenanceNote,
+        statutoryBasis: 'CoCT MPBL HPOZ',
+        distanceMeters: null,
+        provenance: heritage.dataSource ?? 'cct-hpoz-static-seed',
+      });
+    } else {
+      prohibitionGates.push({
+        gateId: 'HPOZ',
+        triggered: false,
+        status: 'CLEAR',
+        severity: 'INFO',
+        title: 'Outside Mapped HPOZ Precincts',
+        detail: `Evaluated via ${heritage.dataSource ?? 'cct-hpoz-static-seed'}. General NHRA Section 34 (60-year structure) still applies.`,
+        statutoryBasis: 'CoCT MPBL; NHRA Section 34',
+        distanceMeters: heritage.distanceMeters >= 0 ? heritage.distanceMeters : null,
+        provenance: heritage.dataSource ?? 'cct-hpoz-static-seed',
+      });
+    }
+
+    // 3c. Coastal setback & 100m HWM gate
+    const coastalGate = evaluateCoastalProhibition(coords);
+    prohibitionGates.push(coastalGate);
+
+    // 3d. Scenic Drives (ODP_SPLIT_12/34) & Scenic Routes (ODP_SPLIT_6/5) gate
+    let scenicOverlapTriggered = false;
+    if (scenicRes.status === 'UNKNOWN_COVERAGE') {
+      prohibitionGates.push({
+        gateId: 'SCENIC_DRIVE',
+        triggered: false,
+        status: 'UNKNOWN_COVERAGE',
+        severity: 'REVIEW_REQUIRED',
+        title: 'Scenic Drives & Routes Unavailable (UNKNOWN_COVERAGE)',
+        detail: `Upstream scenic drive/route query failed (${scenicRes.failureReason ?? 'timeout'}). Cannot confirm scenic corridor clearance — fail-closed.`,
+        statutoryBasis: 'CoCT Outdoor Advertising By-law (Scenic Drives)',
+        distanceMeters: null,
+        provenance: scenicRes.endpointUrl,
+      });
+      warnings.push(
+        `Scenic Drives / Scenic Routes layer unavailable (${scenicRes.failureReason ?? 'upstream error'}).`,
+      );
+    } else {
+      let nearestScenicDist = Infinity;
+      let nearestScenic: ScenicOverlayFeature | null = null;
+      for (const sf of scenicRes.records) {
+        if (!sf.geometry) continue;
+        const d =
+          sf.geometry.type === 'LineString' || sf.geometry.type === 'MultiLineString'
+            ? distanceToLineMeters(evalPt, sf.geometry)
+            : distanceToPolygonMeters(evalPt, sf.geometry);
+        if (d < nearestScenicDist) {
+          nearestScenicDist = d;
+          nearestScenic = sf;
+        }
+      }
+
+      if (nearestScenic && Number.isFinite(nearestScenicDist) && nearestScenicDist <= 50) {
+        scenicOverlapTriggered = true;
+        const rounded = Math.round(nearestScenicDist);
+        prohibitionGates.push({
+          gateId: nearestScenic.category === 'SCENIC_DRIVE' ? 'SCENIC_DRIVE' : 'SCENIC_ROUTE',
+          triggered: true,
+          status: 'TRIGGERED',
+          severity: 'HARD_PROHIBITION',
+          title: `${nearestScenic.category === 'SCENIC_DRIVE' ? 'Scenic Drive' : 'Scenic Route'} Prohibition: ${nearestScenic.name} (${rounded}m)`,
+          detail: `Parcel is within ${rounded}m of promulgated ${nearestScenic.name} (${nearestScenic.routeClass ?? 'Scenic Corridor'}). Escalates site to Area of Maximum Control; third-party billboards are prohibited.`,
+          statutoryBasis: 'CoCT Outdoor Advertising and Signage By-law (Scenic Drives & Routes)',
+          distanceMeters: rounded,
+          provenance: nearestScenic.sourceUrl,
+        });
+      } else {
+        prohibitionGates.push({
+          gateId: 'SCENIC_DRIVE',
+          triggered: false,
+          status: 'CLEAR',
+          severity: 'INFO',
+          title: 'Outside Mapped Scenic Drives & Scenic Routes',
+          detail:
+            nearestScenic && Number.isFinite(nearestScenicDist)
+              ? `Nearest scenic corridor (${nearestScenic.name}) is ${Math.round(nearestScenicDist)}m away.`
+              : 'No Scenic Drives or S1/S2 Scenic Routes within 150m screening envelope.',
+          statutoryBasis: 'CoCT Outdoor Advertising and Signage By-law',
+          distanceMeters:
+            nearestScenic && Number.isFinite(nearestScenicDist)
+              ? Math.round(nearestScenicDist)
+              : null,
+          provenance: scenicRes.endpointUrl,
+        });
+      }
+    }
+
+    // 3e. Parks / Public Open Space gate (ODP_SPLIT_2/3)
+    let parkOverlapTriggered = false;
+    if (parksRes.status === 'UNKNOWN_COVERAGE') {
+      prohibitionGates.push({
+        gateId: 'PARK_OPEN_SPACE',
+        triggered: false,
+        status: 'UNKNOWN_COVERAGE',
+        severity: 'REVIEW_REQUIRED',
+        title: 'Public Parks Coverage Unavailable (UNKNOWN_COVERAGE)',
+        detail: `Upstream parks overlay query failed (${parksRes.failureReason ?? 'timeout'}).`,
+        statutoryBasis: 'CoCT Outdoor Advertising By-law (Public Open Space)',
+        distanceMeters: null,
+        provenance: parksRes.endpointUrl,
+      });
+      warnings.push(`Parks layer unavailable (${parksRes.failureReason ?? 'upstream error'}).`);
+    } else {
+      let nearestParkDist = Infinity;
+      let nearestPark: ParkOverlayFeature | null = null;
+      for (const pf of parksRes.records) {
+        if (!pf.geometry) continue;
+        const d = distanceToPolygonMeters(evalPt, pf.geometry);
+        if (d < nearestParkDist) {
+          nearestParkDist = d;
+          nearestPark = pf;
+        }
+      }
+      if (nearestPark && Number.isFinite(nearestParkDist) && nearestParkDist <= 15) {
+        parkOverlapTriggered = true;
+        const rounded = Math.round(nearestParkDist);
+        prohibitionGates.push({
+          gateId: 'PARK_OPEN_SPACE',
+          triggered: true,
+          status: 'TRIGGERED',
+          severity: 'HARD_PROHIBITION',
+          title: `Public Park / Open Space Overlap: ${nearestPark.name}`,
+          detail: `Parcel overlaps or abuts public park ${nearestPark.name} (${rounded}m). Escalates site to Area of Maximum Control.`,
+          statutoryBasis: 'CoCT Outdoor Advertising and Signage By-law',
+          distanceMeters: rounded,
+          provenance: parksRes.endpointUrl,
+        });
+      } else {
+        prohibitionGates.push({
+          gateId: 'PARK_OPEN_SPACE',
+          triggered: false,
+          status: 'CLEAR',
+          severity: 'INFO',
+          title: 'Outside Mapped Public Parks',
+          detail:
+            nearestPark && Number.isFinite(nearestParkDist)
+              ? `Nearest mapped park (${nearestPark.name}) is ${Math.round(nearestParkDist)}m away.`
+              : 'No mapped public parks within 75m screening envelope.',
+          statutoryBasis: 'CoCT Outdoor Advertising and Signage By-law',
+          distanceMeters:
+            nearestPark && Number.isFinite(nearestParkDist)
+              ? Math.round(nearestParkDist)
+              : null,
+          provenance: parksRes.endpointUrl,
+        });
+      }
+    }
+
+    // 4. Determine effective Area of Control (fail-closed if upstream scenic/parks/baseZone unknown)
+    const hasHardProhibition = prohibitionGates.some(
+      (g) => g.triggered && g.severity === 'HARD_PROHIBITION',
+    );
+    const hasUnknownControlCoverage =
+      baseZone.controlArea === 'UNKNOWN_COVERAGE' ||
+      scenicRes.status === 'UNKNOWN_COVERAGE' ||
+      parksRes.status === 'UNKNOWN_COVERAGE' ||
+      heritage.verdict === 'UNKNOWN_COVERAGE';
+
+    let controlArea: SignageControlArea;
+    if (
+      hasHardProhibition ||
+      heritage.verdict === 'INSIDE_MAPPED_HPOZ' ||
+      coastalGate.severity === 'HARD_PROHIBITION' ||
+      scenicOverlapTriggered ||
+      parkOverlapTriggered
+    ) {
+      controlArea = 'MAXIMUM_CONTROL';
+    } else if (hasUnknownControlCoverage) {
+      controlArea = 'UNKNOWN_COVERAGE';
+    } else {
+      controlArea = baseZone.controlArea;
+    }
+
+    // 5. Road centerline frontage & SANRAL jurisdiction (ODP_SPLIT_6/8)
+    let roadFrontage: RoadFrontageEvaluation;
+    if (roadsRes.status === 'UNKNOWN_COVERAGE') {
+      roadFrontage = {
+        status: 'UNKNOWN_COVERAGE',
+        sanralJurisdiction: false,
+        sanralNotice: null,
+        primaryRoadName: null,
+        routeNumber: null,
+        roadClassCode: null,
+        maintenanceAuthority: null,
+        ownership: null,
+        speedLimitKmh: null,
+        isArterialOrFreeway: false,
+        distanceToNearestRoadMeters: null,
+        segmentsInspected: 0,
+        endpointUrl: roadsRes.endpointUrl,
+        failureReason: roadsRes.failureReason,
+      };
+      warnings.push(
+        `Road centerline query unavailable (${roadsRes.failureReason ?? 'upstream error'}). SANRAL and arterial frontage could not be verified.`,
+      );
+    } else {
+      let nearestSeg: RoadCenterlineSegment | null = null;
+      let minRoadDist = Infinity;
+      for (const seg of roadsRes.records) {
+        if (!seg.geometry) {
+          if (!nearestSeg) nearestSeg = seg;
+          continue;
+        }
+        const d = distanceToLineMeters(evalPt, seg.geometry);
+        if (d < minRoadDist) {
+          minRoadDist = d;
+          nearestSeg = seg;
+        }
+      }
+
+      const sanralSeg = roadsRes.records.find((s) => s.isSanral) ?? null;
+      const arterialSeg = roadsRes.records.find((s) => s.isArterialOrFreeway) ?? null;
+      const activeSeg = sanralSeg ?? arterialSeg ?? nearestSeg;
+      const sanralJurisdiction = Boolean(sanralSeg);
+
+      roadFrontage = {
+        status: 'LIVE',
+        sanralJurisdiction,
+        sanralNotice: sanralJurisdiction
+          ? `SANRAL Statutory Jurisdiction Detected (${sanralSeg?.routeNumber ?? sanralSeg?.streetName ?? 'National Route'} · ${sanralSeg?.maintenanceAuthority ?? sanralSeg?.ownership ?? 'SANRAL'}). Written approval from SANRAL under Section 50 of the SANRAL Act (Act 7 of 1998) is mandatory in addition to City of Cape Town approval.`
+          : null,
+        primaryRoadName: activeSeg?.streetName ?? null,
+        routeNumber: activeSeg?.routeNumber ?? null,
+        roadClassCode: activeSeg?.prowClassCode ?? null,
+        maintenanceAuthority: activeSeg?.maintenanceAuthority ?? null,
+        ownership: activeSeg?.ownership ?? null,
+        speedLimitKmh: activeSeg?.speedLimitKmh ?? null,
+        isArterialOrFreeway: Boolean(arterialSeg || sanralSeg),
+        distanceToNearestRoadMeters: Number.isFinite(minRoadDist)
+          ? Math.round(minRoadDist)
+          : null,
+        segmentsInspected: roadsRes.records.length,
+        endpointUrl: roadsRes.endpointUrl,
+        failureReason: null,
+      };
+    }
+
+    // 6. Intersection clearance & sign-to-sign spacing buffers
+    const spacing = evaluateSignageSpacing({
+      coordinates: coords,
+      speedLimitKmh: roadFrontage.speedLimitKmh,
+      controlArea,
+      nearbyIntersections: input.nearbyIntersections,
+      existingSigns: input.existingSigns,
+      roadSegments: roadsRes.records,
+    });
+
+    // 7. Residential DOOH LED light-trespass setbacks
+    const ledLightTrespass = evaluateLedLightTrespass({
+      coordinates: coords,
+      signAzimuthDegrees: input.signAzimuthDegrees,
+      isIlluminatedLed: input.isIlluminatedLed ?? true,
+      residentialZones: residentialRes.records,
+      residentialCoverageStatus: residentialRes.status,
+    });
+    if (ledLightTrespass.status === 'UNKNOWN_COVERAGE') {
+      warnings.push(ledLightTrespass.summary);
+    }
+
+    // 8. Rooftop & facade sign-area sizing + fail-closed lease yield
+    const sizingAndYield = estimateSignSizingAndYield({
+      zoningCode: input.zoningCode,
+      parcelAreaM2: input.parcelAreaM2,
+      controlArea,
+      signFormat: input.signFormat,
+      frontageWidthMeters: input.frontageWidthMeters,
+      rateCard: input.rateCard,
+    });
+    if (sizingAndYield.missingRateCardWarning) {
+      warnings.push(sizingAndYield.missingRateCardWarning);
+    }
+
+    // 9. Overall compliance status (fail-closed)
+    let complianceStatus: SignageComplianceStatus;
+    if (
+      hasHardProhibition ||
+      controlArea === 'MAXIMUM_CONTROL' ||
+      ledLightTrespass.status === 'VIOLATION' ||
+      spacing.status === 'VIOLATION'
+    ) {
+      complianceStatus = 'PROHIBITED';
+    } else if (
+      controlArea === 'UNKNOWN_COVERAGE' ||
+      roadFrontage.status === 'UNKNOWN_COVERAGE' ||
+      ledLightTrespass.status === 'UNKNOWN_COVERAGE' ||
+      sizingAndYield.envelopeStatus === 'DATA_NOT_RELEASED'
+    ) {
+      complianceStatus = 'UNKNOWN_COVERAGE';
+    } else if (
+      roadFrontage.sanralJurisdiction ||
+      ledLightTrespass.status === 'REVIEW_REQUIRED' ||
+      prohibitionGates.some((g) => g.triggered && g.severity === 'REVIEW_REQUIRED')
+    ) {
+      complianceStatus = 'CONDITIONAL_REVIEW';
+    } else {
+      complianceStatus = 'ELIGIBLE_WITH_PERMIT';
+    }
+
+    return {
+      erfNumber: input.erfNumber ?? null,
+      parcelId: input.parcelId ?? null,
+      suburb: input.suburb ?? null,
+      address: input.address ?? null,
+      coordinates: coords,
+      zoningCode: baseZone.normalizedCode ?? (input.zoningCode?.trim().toUpperCase() || null),
+      controlArea,
+      baseZoneControlArea: baseZone.controlArea,
+      complianceStatus,
+      prohibitionGates,
+      hasHardProhibition,
+      roadFrontage,
+      spacing,
+      ledLightTrespass,
+      sizingAndYield,
+      heritageProvenance: {
+        verdict: heritage.verdict,
+        dataSource: heritage.dataSource ?? 'cct-hpoz-static-seed',
+        zoneName: heritage.zoneName,
+        liveFallbackReason: heritage.liveFallbackReason ?? null,
+      },
+      warnings,
+      statutoryDisclaimer: OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER,
+      screenedAt: nowIso,
+    };
+  }
+
+  /**
+   * Filters and ranks corridor batch-screening results by compliance, permissible
+   * sign area, and indicative lease yield (when operator rate card is supplied).
+   */
+  public static rankCorridorCandidates(
+    results: ReadonlyArray<SignageScreeningResult>,
+    filters: CorridorFilterOptions = {},
+  ): RankedCorridorSite[] {
+    const scored = results.map((result) => {
+      const disqualificationReasons: string[] = [];
+
+      if (
+        filters.allowedControlAreas &&
+        filters.allowedControlAreas.length > 0 &&
+        !filters.allowedControlAreas.includes(result.controlArea)
+      ) {
+        disqualificationReasons.push(`Control area ${result.controlArea} excluded by filter.`);
+      }
+
+      if (filters.excludeProhibited && result.complianceStatus === 'PROHIBITED') {
+        disqualificationReasons.push('Hard statutory prohibition or setback violation triggered.');
+      }
+
+      if (filters.excludeSanral && result.roadFrontage.sanralJurisdiction) {
+        disqualificationReasons.push('SANRAL national road jurisdiction excluded by filter.');
+      }
+
+      if (filters.requireArterialOrFreeway && !result.roadFrontage.isArterialOrFreeway) {
+        disqualificationReasons.push('Parcel lacks verified arterial or freeway frontage.');
+      }
+
+      if (
+        typeof filters.minIntersectionClearanceMeters === 'number' &&
+        filters.minIntersectionClearanceMeters > 0
+      ) {
+        const dist = result.spacing.nearestIntersectionDistanceMeters;
+        if (dist !== null && dist < filters.minIntersectionClearanceMeters) {
+          disqualificationReasons.push(
+            `Intersection clearance ${dist}m is below minimum ${filters.minIntersectionClearanceMeters}m.`,
+          );
+        }
+      }
+
+      const areaScore = result.sizingAndYield.recommendedFormatAreaM2 ?? 0;
+      const yieldBonus =
+        result.sizingAndYield.estimatedMonthlyLeaseYieldZar !== null
+          ? result.sizingAndYield.estimatedMonthlyLeaseYieldZar / 1000
+          : 0;
+      const statusWeight =
+        result.complianceStatus === 'ELIGIBLE_WITH_PERMIT'
+          ? 200
+          : result.complianceStatus === 'CONDITIONAL_REVIEW'
+            ? 120
+            : result.complianceStatus === 'UNKNOWN_COVERAGE'
+              ? 40
+              : 0;
+
+      const rankingScore = Number((statusWeight + areaScore + yieldBonus).toFixed(2));
+
+      return {
+        rank: 0,
+        result,
+        qualifies: disqualificationReasons.length === 0,
+        disqualificationReasons,
+        rankingScore,
+      };
+    });
+
+    scored.sort((a, b) => {
+      if (a.qualifies !== b.qualifies) return a.qualifies ? -1 : 1;
+      return b.rankingScore - a.rankingScore;
+    });
+
+    return scored.map((item, idx) => ({ ...item, rank: idx + 1 }));
+  }
+}
