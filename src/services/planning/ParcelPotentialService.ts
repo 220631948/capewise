@@ -47,7 +47,10 @@
 
 import { ParcelPotentialProfile } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
-import { AccessibilityScorecardService } from '@/services/urban/AccessibilityScorecardService';
+import {
+  AccessibilityScorecardService,
+  type AccessibilityScorecardRunner
+} from '@/services/urban/AccessibilityScorecardService';
 import {
   ClimateResilienceService,
   type ClimateResilienceAssessmentOptions,
@@ -55,7 +58,7 @@ import {
 import { createEvidence, EvidenceOrigin, EvidenceResultType } from '@/types/evidence-model';
 
 export interface ParcelPotentialOptions {
-  scorecardService?: AccessibilityScorecardService;
+  scorecardService?: AccessibilityScorecardRunner;
   climateOptions?: ClimateResilienceAssessmentOptions;
 }
 

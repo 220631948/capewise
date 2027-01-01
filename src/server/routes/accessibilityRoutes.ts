@@ -23,7 +23,10 @@
 
 import { Router, type Request, type Response } from 'express';
 import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags';
-import { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService';
+import {
+  AccessibilityScorecardService,
+  type AccessibilityScorecardRunner,
+} from '../../services/urban/AccessibilityScorecardService';
 import type {
   AccessibilityAmenity,
   AccessibilityScorecard,
@@ -74,7 +77,7 @@ export function toPublicAccessibilitySummary(
 }
 
 export function createAccessibilityRouter(
-  service = new AccessibilityScorecardService(),
+  service: AccessibilityScorecardRunner = new AccessibilityScorecardService(),
   requireAuthMiddleware?: (req: Request, res: Response, next: () => void) => unknown
 ): Router {
   const router = Router();
