@@ -522,10 +522,12 @@ describe('createPlanningDossierHandler prepaid credit lifecycle', () => {
     const req = {
       body: {
         address: '12 Kloof St, Gardens, Cape Town',
+        suburb: 'Gardens',
         coordinates: [18.412, -33.928],
         erfNumber: 'ERF 1234',
-        zoning: 'GR2',
-        areaSqm: 450,
+        zoningCode: 'GR2',
+        extentM2: 450,
+        valuationZar: 4200000,
       },
       auth: { identity: { uid: 'u1', email: 'planner@firm.co.za', role: 'tenant_member' } },
       entitlementSource: 'credit_pack',
@@ -568,10 +570,12 @@ describe('createPlanningDossierHandler prepaid credit lifecycle', () => {
     const req = {
       body: {
         address: '12 Kloof St, Gardens, Cape Town',
+        suburb: 'Gardens',
         coordinates: [18.412, -33.928],
         erfNumber: 'ERF 1234',
-        zoning: 'GR2',
-        areaSqm: 450,
+        zoningCode: 'GR2',
+        extentM2: 450,
+        valuationZar: 4200000,
       },
       auth: { identity: { uid: 'u1', email: 'planner@firm.co.za', role: 'tenant_member' } },
       entitlementSource: 'credit_pack',

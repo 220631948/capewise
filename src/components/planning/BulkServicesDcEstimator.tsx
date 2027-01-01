@@ -100,8 +100,12 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
   estimate,
   suburbLabel,
 }) => {
+  const hasConversionCredit =
+    Boolean(estimate.conversionCreditEnabled) || (estimate.conversionCreditTotalZar ?? 0) > 0;
   const hasZeroDelta =
-    estimate.netAdditionalUnits === 0 && estimate.netAdditionalCommercialFloorAreaM2 === 0;
+    estimate.netAdditionalUnits === 0 &&
+    estimate.netAdditionalCommercialFloorAreaM2 === 0 &&
+    !(estimate.surrenderedCommercialFloorAreaM2 > 0);
 
   return (
     <div className="space-y-4">
@@ -133,15 +137,17 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
 
         <div className="p-4 rounded-xl border border-border-default bg-elevated">
           <span className="text-xs font-semibold uppercase tracking-wide text-fg-secondary block">
-            Gross DC &amp; Exemption
+            {hasConversionCredit ? 'Gross DC & Credits' : 'Gross DC & Exemption'}
           </span>
           <div className="text-xl font-bold text-fg-primary font-mono mt-1">
             {formatZar(estimate.grossTotalZar)}
           </div>
           <span className="text-xs text-state-success mt-1 block">
-            {estimate.exemptionDiscountZar > 0
-              ? `Exemption: -${formatZar(estimate.exemptionDiscountZar)}`
-              : 'No exemption applied'}
+            {estimate.conversionCreditTotalZar > 0
+              ? `GLA Credit: -${formatZar(estimate.conversionCreditTotalZar)}`
+              : estimate.exemptionDiscountZar > 0
+                ? `Exemption: -${formatZar(estimate.exemptionDiscountZar)}`
+                : 'No credit or exemption applied'}
           </span>
         </div>
 
@@ -172,6 +178,16 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
         </div>
       )}
 
+      {estimate.conversionCreditReason && (
+        <div
+          role="status"
+          className="p-3 rounded-lg border border-state-info-border bg-state-info-bg text-state-info text-xs flex items-start gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{estimate.conversionCreditReason}</span>
+        </div>
+      )}
+
       {estimate.exemptionReason && (
         <div
           role="status"
@@ -193,6 +209,9 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
               Net delta: +{estimate.netAdditionalUnits} residential units
               {estimate.netAdditionalCommercialFloorAreaM2 > 0
                 ? ` · +${estimate.netAdditionalCommercialFloorAreaM2.toLocaleString()} m² GLA`
+                : ''}
+              {estimate.surrenderedCommercialFloorAreaM2 > 0
+                ? ` · -${estimate.surrenderedCommercialFloorAreaM2.toLocaleString()} m² surrendered GLA credit`
                 : ''}
             </p>
           </div>
@@ -220,6 +239,11 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
                 <th scope="col" className="px-4 py-2.5 font-semibold text-right">
                   Gross Charge
                 </th>
+                {hasConversionCredit && (
+                  <th scope="col" className="px-4 py-2.5 font-semibold text-right">
+                    GLA Credit
+                  </th>
+                )}
                 <th scope="col" className="px-4 py-2.5 font-semibold text-right">
                   Exemption
                 </th>
@@ -237,18 +261,25 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
                   <td className="px-4 py-2.5 text-fg-secondary">
                     {item.demandDriver}
                   </td>
-                  <td className="px-4 py-2.5 text-right font-mono text-fg-secondary">
+                  <td className="px-4 py-2.5 text-right font-mono text-fg-secondary whitespace-nowrap">
                     {formatZar(item.unitRateZar)}
                   </td>
-                  <td className="px-4 py-2.5 text-right font-mono text-fg-primary">
+                  <td className="px-4 py-2.5 text-right font-mono text-fg-primary whitespace-nowrap">
                     {formatZar(item.grossChargeZar)}
                   </td>
-                  <td className="px-4 py-2.5 text-right font-mono text-state-success">
+                  {hasConversionCredit && (
+                    <td className="px-4 py-2.5 text-right font-mono text-state-success whitespace-nowrap">
+                      {(item.conversionCreditZar ?? 0) > 0
+                        ? `-${formatZar(item.conversionCreditZar ?? 0)}`
+                        : 'R 0'}
+                    </td>
+                  )}
+                  <td className="px-4 py-2.5 text-right font-mono text-state-success whitespace-nowrap">
                     {item.exemptionDiscountZar > 0
                       ? `-${formatZar(item.exemptionDiscountZar)}`
                       : 'R 0'}
                   </td>
-                  <td className="px-4 py-2.5 text-right font-mono font-semibold text-fg-primary">
+                  <td className="px-4 py-2.5 text-right font-mono font-semibold text-fg-primary whitespace-nowrap">
                     {formatZar(item.netChargeZar)}
                   </td>
                 </tr>
@@ -259,15 +290,22 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
                 <td colSpan={3} className="px-4 py-3 text-fg-primary">
                   Total Estimated Development Charges (Excl. VAT)
                 </td>
-                <td className="px-4 py-3 text-right font-mono text-fg-primary">
+                <td className="px-4 py-3 text-right font-mono text-fg-primary whitespace-nowrap">
                   {formatZar(estimate.grossTotalZar)}
                 </td>
-                <td className="px-4 py-3 text-right font-mono text-state-success">
+                {hasConversionCredit && (
+                  <td className="px-4 py-3 text-right font-mono text-state-success whitespace-nowrap">
+                    {estimate.conversionCreditTotalZar > 0
+                      ? `-${formatZar(estimate.conversionCreditTotalZar)}`
+                      : 'R 0'}
+                  </td>
+                )}
+                <td className="px-4 py-3 text-right font-mono text-state-success whitespace-nowrap">
                   {estimate.exemptionDiscountZar > 0
                     ? `-${formatZar(estimate.exemptionDiscountZar)}`
                     : 'R 0'}
                 </td>
-                <td className="px-4 py-3 text-right font-mono text-primary-600">
+                <td className="px-4 py-3 text-right font-mono text-primary-600 whitespace-nowrap">
                   {formatZar(estimate.netPayableZar)}
                 </td>
               </tr>
@@ -316,6 +354,7 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
   const [proposedUnits, setProposedUnits] = useState<number>(4);
   const [baselineGlaM2, setBaselineGlaM2] = useState<number>(0);
   const [proposedGlaM2, setProposedGlaM2] = useState<number>(0);
+  const [enableConversionCredit, setEnableConversionCredit] = useState<boolean>(false);
   const [ssruExemption, setSsruExemption] = useState<boolean>(false);
 
   const [result, setResult] = useState<InfrastructureScenarioResult | null>(null);
@@ -360,6 +399,7 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
           projectedNewUnits: Math.max(0, Math.round(Number(proposedUnits) || 0)),
           baselineCommercialFloorAreaM2: Math.max(0, Math.round(Number(baselineGlaM2) || 0)),
           commercialFloorAreaM2: Math.max(0, Math.round(Number(proposedGlaM2) || 0)),
+          enableConversionCredit,
           ssruOrAffordableExemption: ssruExemption,
           targetDensityUnitsPerHa: 45,
           implementationYear: 2026,
@@ -548,6 +588,22 @@ export const BulkServicesDcEstimator: React.FC<BulkServicesDcEstimatorProps> = (
             </label>
           </div>
         </div>
+
+        <label
+          htmlFor="parcel-dc-conversion-credit"
+          className="inline-flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs text-fg-primary cursor-pointer"
+        >
+          <input
+            id="parcel-dc-conversion-credit"
+            type="checkbox"
+            checked={enableConversionCredit}
+            onChange={(e) => setEnableConversionCredit(e.target.checked)}
+            className="w-4 h-4 rounded border-border-control text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          />
+          <span className="font-medium leading-tight">
+            Enable Cross-Use Conversion Credit (Offset Residential DCs with Surrendered Commercial GLA)
+          </span>
+        </label>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border-default">
           <p className="text-xs text-fg-secondary">

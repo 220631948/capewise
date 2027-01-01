@@ -25,6 +25,9 @@
  *   - @/services/municipalRatesService (classifyCoctZoningToCategory, coctFY2025, computeCoctRates)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added AgentEngine regression coverage verifying non-spatial
+ *     community/PBO queries reach the statutory MPRA s17(1)(i)/s19(1)(b) gate
+ *     rather than failing pre-handler inputSchema enum validation.
  *   - 2026-12-30: Replaced CO1 commercial assertion with fail-closed CoCT DMS
  *     zoning classifier coverage across AG, RU, LB1, LB2, RI, CO1, CO2, OS1,
  *     TR1, UT, unrecognized codes, computeValuationMatrix, and planner
@@ -602,5 +605,27 @@ describe('coct_municipal_rates tool & AgentEngine execution', () => {
     assert.strictEqual(overrideJson.data.status, 'calculated');
     assert.strictEqual(overrideJson.data.category, 'commercial');
     assert.strictEqual(overrideJson.data.categorySource, 'explicit');
+  });
+
+  it('routes non-spatial community/PBO queries through AgentEngine to the statutory MPRA gate instead of generic enum rejection', async () => {
+    const deps: AgentEngineDeps = {
+      fetch: makeArcGisZoningFetch('SR1'),
+      now: () => new Date('2027-01-01T10:00:00Z'),
+      newId: () => 'id-community-nl',
+    };
+    const engine = new AgentEngine(createDefaultRegistry(deps), deps);
+    const communityRun = await engine.run(
+      { query: 'What are the property rates for a R8m PBO community facility?' },
+      makeAuthCtx()
+    );
+    const communityStep = communityRun.stepResults.find(
+      (s) => s.toolName === 'coct_municipal_rates'
+    );
+    assert.ok(communityStep);
+    assert.strictEqual(communityStep.ok, false);
+    assert.strictEqual(communityStep.result, undefined);
+    assert.match(communityStep.error ?? '', /Community rating category is gated/i);
+    assert.match(communityStep.error ?? '', /MPRA s17\(1\)\(i\)/);
+    assert.match(communityStep.error ?? '', /MPRA s19\(1\)\(b\)/);
   });
 });

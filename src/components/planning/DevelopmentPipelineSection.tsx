@@ -4,38 +4,43 @@
  * PURPOSE:
  *   Stateful 10-state container loading live City of Cape Town Submitted
  *   BDM & LUM pipeline cases for the selected parcel with an interactive
- * 100m / 250m (default) / 500m nearby-context radius selector.
+ *   100m / 250m (default) / 500m nearby-context radius selector.
  *
  * RESPONSIBILITIES:
- * - Extract sg26, [lng, lat] center, and optional parcelKey from ErfRecord.
- * - Handle Loading, Slow network, Success, Empty, Partial, Error, Retry,
- *     Unauthorized, Forbidden, and Offline states.
- * - Cancel AbortController and clear slow-network timer cleanly on unmount.
+ *   - Extract sg26, [lng, lat] center, and optional parcelKey from ErfRecord.
+ *   - Delegate 7-state async fetch lifecycle, slow-network timer, stale guard,
+ *     and AbortController cleanup to useParcelIntelligenceQuery.
+ *   - Render DevelopmentPipelineCard on ready (with radius selector and
+ *     UPSTREAM_UNAVAILABLE retry) and delegate non-ready status cards to
+ *     ParcelSectionStatusCard.
  *
  * ARCHITECTURE ROLE:
  *   Stateful wrapper mounted inside ParcelPlanningTab beneath
  *   DevelopmentPrecedentSection.
  *
  * KEY ELEMENTS:
- * - DevelopmentPipelineSection
+ *   - DevelopmentPipelineSection
  *
  * DEPENDENCIES:
- * - react, lucide-react, @/components/ui/Button
- * - ./DevelopmentPipelineCard
- * - @/services/planning/developmentPipelineClient
- * - @/types/spatial, @/types/developmentPipeline
+ *   - react, lucide-react, @/components/ui/Button
+ *   - @/hooks/useParcelIntelligenceQuery
+ *   - @/components/ui/ParcelSectionStatusCard
+ *   - ./DevelopmentPipelineCard
+ *   - @/services/planning/developmentPipelineClient
+ *   - @/types/spatial, @/types/developmentPipeline
  *
  * DATA FLOW:
  *   Input: ErfRecord
  *   Output: rendered DevelopmentPipelineCard or explicit fallback state
  *
  * CHANGE NOTES:
- * - 2026-12-26: Created for Beyond Limits Cycle 3.
+ *   - 2026-12-30: Refactored to reuse useParcelIntelligenceQuery and ParcelSectionStatusCard.
+ *   - 2026-12-26: Created for Beyond Limits Cycle 3.
  * ============================================================
  */
 
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, RefreshCw, WifiOff } from 'lucide-react';
+import React, { useContext, useMemo, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type {
   DevelopmentPipelineResult,
@@ -48,6 +53,8 @@ import {
   type ProgressiveAuthGateMetric,
 } from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
+import { ParcelSectionStatusCard } from '@/components/ui/ParcelSectionStatusCard';
+import { useParcelIntelligenceQuery } from '@/hooks/useParcelIntelligenceQuery';
 import { DevelopmentPipelineCard } from './DevelopmentPipelineCard';
 import {
   extractPipelineIdentity,
@@ -55,17 +62,13 @@ import {
   type DevelopmentPipelineClientDeps,
 } from '@/services/planning/developmentPipelineClient';
 
-type SectionState =
-  | { kind: 'loading'; slow: boolean }
-  | { kind: 'ready'; result: DevelopmentPipelineResult }
-  | { kind: 'preview'; summary: DevelopmentPipelineTeaserSummary }
-  | { kind: 'empty' }
-  | { kind: 'unauthorized' }
-  | { kind: 'forbidden' }
-  | { kind: 'offline' }
-  | { kind: 'error'; message: string };
-
-const SLOW_NETWORK_MS = 6_000;
+const PIPELINE_STATUS_MESSAGES = {
+  empty: 'Development pipeline lookup is unavailable because valid coordinates are missing for this parcel.',
+  slow: 'The municipal submitted-case register is responding slowly — still working…',
+  unauthorized: 'Sign in to inspect active BDM and Land Use applications for this parcel.',
+  forbidden: 'Your account does not have access to this parcel’s development pipeline.',
+  offline: 'You appear to be offline. Submitted BDM and Land Use applications will load once your connection returns.',
+};
 
 export interface DevelopmentPipelineSectionProps {
   feature: ErfRecord;
@@ -96,7 +99,6 @@ function buildPipelineTeaserMetrics(
     },
   ];
 }
-
 export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProps> = ({
   feature,
   onSignIn,
@@ -104,79 +106,37 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
   onExportDossier,
   clientDeps,
 }) => {
-  const authCtx = useContext(AuthContext);
-  const authUid = authCtx?.user?.uid ?? null;
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
+  const authLoading = Boolean(authContext?.loading);
   const identity = useMemo(() => extractPipelineIdentity(feature), [feature]);
   const sg26 = identity.sg26;
   const lng = identity.center?.[0] ?? null;
   const lat = identity.center?.[1] ?? null;
   const parcelKey = identity.parcelKey;
   const [radiusMeters, setRadiusMeters] = useState<PipelineRadiusOption>(250);
-  const [state, setState] = useState<SectionState>({ kind: 'loading', slow: false });
-  const [reloadTick, setReloadTick] = useState(0);
-  const runIdRef = useRef(0);
+  const resolvedGetToken =
+    clientDeps?.getToken ??
+    (authContext
+      ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
+      : undefined);
 
-  const retry = useCallback(() => {
-    setReloadTick((t) => t + 1);
-  }, []);
-
-  useEffect(() => {
-    if (lng === null || lat === null) {
-      setState({ kind: 'empty' });
-      return;
-    }
-
-    const requestIdentity = { sg26, center: [lng, lat] as [number, number], parcelKey };
-    const runId = ++runIdRef.current;
-    const controller = new AbortController();
-    setState({ kind: 'loading', slow: false });
-    const slowTimer = setTimeout(() => {
-      if (runIdRef.current === runId) {
-        setState({ kind: 'loading', slow: true });
-      }
-    }, SLOW_NETWORK_MS);
-
-    fetchDevelopmentPipeline(requestIdentity, radiusMeters, {
-      ...clientDeps,
-      signal: controller.signal,
-    })
-      .then((outcome) => {
-        clearTimeout(slowTimer);
-        if (controller.signal.aborted || runIdRef.current !== runId) return;
-        switch (outcome.kind) {
-          case 'ok':
-          case 'unavailable':
-            setState({ kind: 'ready', result: outcome.result });
-            break;
-          case 'preview':
-            setState({ kind: 'preview', summary: outcome.summary });
-            break;
-          case 'unauthorized':
-            setState({ kind: 'unauthorized' });
-            break;
-          case 'forbidden':
-            setState({ kind: 'forbidden' });
-            break;
-          case 'offline':
-            setState({ kind: 'offline' });
-            break;
-          case 'error':
-            setState({ kind: 'error', message: outcome.message });
-            break;
-        }
-      })
-      .catch(() => {
-        clearTimeout(slowTimer);
-        if (controller.signal.aborted || runIdRef.current !== runId) return;
-        setState({ kind: 'error', message: 'Development pipeline could not be loaded.' });
-      });
-
-    return () => {
-      clearTimeout(slowTimer);
-      controller.abort();
-    };
-  }, [sg26, lng, lat, parcelKey, radiusMeters, reloadTick, authUid, clientDeps]);
-
+  const { state, retry } = useParcelIntelligenceQuery<
+    DevelopmentPipelineResult,
+    DevelopmentPipelineTeaserSummary
+  >({
+    enabled: lng !== null && lat !== null,
+    pending: authLoading && !clientDeps?.getToken,
+    deps: [sg26, lng, lat, parcelKey, radiusMeters, authUid, Boolean(authContext)],
+    fetcher: (signal) =>
+      fetchDevelopmentPipeline(
+        { sg26, center: [lng as number, lat as number], parcelKey },
+        radiusMeters,
+        { ...clientDeps, signal, getToken: resolvedGetToken },
+      ),
+    fallbackErrorMessage: 'Development pipeline could not be loaded.',
+  });
   if (state.kind === 'ready') {
     return (
       <div className="space-y-2">
@@ -209,33 +169,6 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
     );
   }
 
-  if (state.kind === 'empty') {
-    return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 text-sm text-fg-secondary">
-        Development pipeline lookup is unavailable because valid coordinates are missing for this parcel.
-      </div>
-    );
-  }
-
-  if (state.kind === 'loading') {
-    return (
-      <div
-        className="rounded-xl border border-border-default bg-elevated p-4"
-        aria-busy="true"
-        aria-live="polite"
-      >
-        <div className="h-4 w-2/5 rounded bg-muted animate-pulse" />
-        <div className="mt-3 h-3 w-4/5 rounded bg-muted animate-pulse" />
-        <div className="mt-2 h-3 w-3/5 rounded bg-muted animate-pulse" />
-        {state.slow && (
-          <p className="mt-3 text-xs text-fg-secondary">
-            The municipal submitted-case register is responding slowly — still working…
-          </p>
-        )}
-      </div>
-    );
-  }
-
   if (state.kind === 'unauthorized') {
     return (
       <ProgressiveAuthGateCard
@@ -249,39 +182,12 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
     );
   }
 
-  if (state.kind === 'forbidden') {
-    return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
-        <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
-        <p className="text-sm text-fg-secondary">
-          Your account does not have access to this parcel’s development pipeline.
-        </p>
-      </div>
-    );
-  }
-
- if (state.kind === 'offline') {
- return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4">
-        <div className="flex items-start gap-3">
-          <WifiOff className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
-          <p className="text-sm text-fg-secondary">
-            You appear to be offline. Submitted BDM and Land Use applications will load once your connection returns.
-          </p>
-        </div>
-        <Button variant="secondary" size="sm" className="mt-3 min-h-[44px]" onClick={retry}>
-          <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Retry
-        </Button>
-      </div>
-    );
-  }
-
- return (
-    <div className="rounded-xl border border-state-error/40 bg-elevated p-4" role="alert">
-      <p className="text-sm text-state-error">{state.message}</p>
-      <Button variant="secondary" size="sm" className="mt-3 min-h-[44px]" onClick={retry}>
-        <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Retry
-      </Button>
-    </div>
+  return (
+    <ParcelSectionStatusCard
+      state={state}
+      onRetry={retry}
+      messages={PIPELINE_STATUS_MESSAGES}
+      forbiddenTestId="development-pipeline-forbidden"
+    />
   );
 };
