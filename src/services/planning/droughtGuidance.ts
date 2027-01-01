@@ -2,34 +2,32 @@
  * ============================================================
  * FILE: src/services/planning/droughtGuidance.ts
  * PURPOSE:
- *   Pure, Turf-free static drought and water-stress guidance constant
- *   shared by ClimateResilienceService and public screener modules
- *   (such as /water-resilience) without pulling spatial hazard or Turf
- *   dependencies into public lazy chunks.
+ *   Lightweight, Turf-free constant module exporting Cape Town drought and
+ *   bulk water stress resilience guidance shared by ClimateResilienceService
+ *   and public water resilience screeners without pulling spatial libraries
+ *   into public route chunks.
  *
  * RESPONSIBILITIES:
  *   - Export frozen DROUGHT_WATER_STRESS_GUIDANCE HazardRiskFactor constant
  *
  * ARCHITECTURE ROLE:
- *   Leaf domain constant re-exported by ClimateResilienceService.ts and
- *   imported directly by waterResilienceScreenerService.ts.
+ *   Pure domain constant module consumed by ClimateResilienceService and
+ *   waterResilienceScreenerService. Zero I/O, zero spatial/Turf dependencies.
  *
  * KEY ELEMENTS:
  *   - DROUGHT_WATER_STRESS_GUIDANCE
  *
  * DEPENDENCIES:
- *   - @/types/planning (type-only: HazardRiskFactor)
- *
- * DATA FLOW:
- *   Input:  None (frozen static constant)
- *   Output: Readonly<HazardRiskFactor>
+ *   - @/types/planning (HazardRiskFactor type only)
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted from ClimateResilienceService.ts so
- *     WaterResilienceScreenerPage avoids static vendor-turf imports.
+ *   - 2027-01-01: Extracted from ClimateResilienceService.ts so public
+ *     screeners (WaterResilienceScreenerPage) do not statically pull
+ *     EnvironmentalHazardService / vendor-turf into their route chunk.
  *
  * AI AGENT NOTES:
- *   - Keep this module strictly free of runtime imports.
+ *   - Keep this module strictly free of @turf/*, MapLibre, and spatial
+ *     service imports so lazy chunk boundaries remain clean.
  * ============================================================
  */
 
