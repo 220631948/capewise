@@ -114,6 +114,8 @@ export interface CadDxfExportCardProps {
   onSignUp?: () => void;
   onExportDossier?: () => void;
   className?: string;
+  getCurrentUser?: () => { getIdToken: () => Promise<string> } | null;
+  fetchImpl?: typeof fetch;
 }
 
 function extractParcelRing(feature: ErfRecord): {
@@ -199,6 +201,8 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   onSignUp,
   onExportDossier,
   className,
+  getCurrentUser,
+  fetchImpl,
 }) => {
   const [mode, setMode] = useState<CoordinateMode>('local_metric');
   const [lo19AxisOrientation, setLo19AxisOrientation] =
@@ -256,7 +260,8 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     setGateState(null);
     try {
       const base = getApiBaseUrl();
-      const res = await fetch(`${base}/api/cad/dxf/preview`, {
+      const doFetch = fetchImpl ?? fetch;
+      const res = await doFetch(`${base}/api/cad/dxf/preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
@@ -278,7 +283,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setErrorMsg('Network error while generating 2D DXF preview.');
       return null;
     }
-  }, [requestBody, resolvedZoningCode, ring]);
+  }, [fetchImpl, requestBody, resolvedZoningCode, ring]);
 
   const handlePreview2D = useCallback(async () => {
     await fetchPreview2D('preview2d');
@@ -302,7 +307,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setErrorMsg(null);
       setGateState(null);
 
-      const currentUser = auth?.currentUser;
+      const currentUser = getCurrentUser ? getCurrentUser() : auth?.currentUser;
       if (!currentUser && !sitePackOverride?.entitlementToken) {
         setStatus('auth_required');
         setGateState({
@@ -331,7 +336,8 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         }
 
         const base = getApiBaseUrl();
-        const res = await fetch(`${base}/api/cad/dxf/massing`, {
+        const doFetch = fetchImpl ?? fetch;
+        const res = await doFetch(`${base}/api/cad/dxf/massing`, {
           method: 'POST',
           headers,
           body: JSON.stringify({
@@ -415,7 +421,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         setActiveAction(null);
       }
     },
-    [erfSlug, requestBody, resolvedZoningCode, ring],
+    [erfSlug, fetchImpl, getCurrentUser, requestBody, resolvedZoningCode, ring],
   );
 
   const handleExport3D = useCallback(() => {
@@ -712,7 +718,10 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         )}
 
       {status === 'forbidden' && (
-        <div className="rounded-lg border border-border-default bg-muted p-2.5 text-[11px] text-fg-secondary flex items-center gap-2">
+        <div
+          data-testid="cad-dxf-export-forbidden"
+          className="rounded-lg border border-border-default bg-muted p-2.5 text-[11px] text-fg-secondary flex items-center gap-2"
+        >
           <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{errorMsg ?? 'Your account does not have permission to export the 3D Massing DXF.'}</span>
         </div>

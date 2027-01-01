@@ -130,11 +130,11 @@ export async function fetchDevelopmentPrecedent(
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const getToken = deps.getToken ?? defaultGetToken;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
+  const getToken = deps.getToken ?? defaultGetToken;
   const token = await getToken();
-  const isGuest = !token || !token.trim();
+  const trimmedToken = token?.trim() ?? '';
+  const isGuest = !trimmedToken;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -172,7 +172,7 @@ export async function fetchDevelopmentPrecedent(
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    Authorization: `Bearer ${token}`,
+    Authorization: `Bearer ${trimmedToken}`,
   };
 
   let response: Response;

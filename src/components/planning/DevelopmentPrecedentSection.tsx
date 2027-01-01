@@ -97,7 +97,6 @@ function buildPrecedentTeaserMetrics(
     },
   ];
 }
-
 export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionProps> = ({
   feature,
   onSignIn,
@@ -105,18 +104,32 @@ export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionPr
   onExportDossier,
   clientDeps,
 }) => {
-  const authCtx = useContext(AuthContext);
-  const authUid = authCtx?.user?.uid ?? null;
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
+  const authLoading = Boolean(authContext?.loading);
   const identity = useMemo(() => extractParcelIdentity(feature), [feature]);
   const hasRequiredIdentity = Boolean(identity.erfNumber && identity.suburb);
+
+  const resolvedGetToken =
+    clientDeps?.getToken ??
+    (authContext
+      ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
+      : undefined);
 
   const { state, retry } = useParcelIntelligenceQuery<
     DevelopmentPrecedentResult,
     DevelopmentPrecedentTeaserSummary
   >({
     enabled: hasRequiredIdentity,
-    deps: [identity.sg26, identity.erfNumber, identity.suburb, authUid],
-    fetcher: (signal) => fetchDevelopmentPrecedent(identity, { ...clientDeps, signal }),
+    pending: authLoading && !clientDeps?.getToken,
+    deps: [identity.sg26, identity.erfNumber, identity.suburb, authUid, Boolean(authContext)],
+    fetcher: (signal) =>
+      fetchDevelopmentPrecedent(identity, {
+        ...clientDeps,
+        signal,
+        getToken: resolvedGetToken,
+      }),
     fallbackErrorMessage: 'Development precedent could not be loaded.',
   });
 
@@ -156,6 +169,7 @@ export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionPr
       state={state}
       onRetry={retry}
       messages={PRECEDENT_STATUS_MESSAGES}
+      forbiddenTestId="development-precedent-forbidden"
     />
   );
 };

@@ -99,7 +99,6 @@ function buildPipelineTeaserMetrics(
     },
   ];
 }
-
 export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProps> = ({
   feature,
   onSignIn,
@@ -107,26 +106,34 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
   onExportDossier,
   clientDeps,
 }) => {
-  const authCtx = useContext(AuthContext);
-  const authUid = authCtx?.user?.uid ?? null;
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
+  const authLoading = Boolean(authContext?.loading);
   const identity = useMemo(() => extractPipelineIdentity(feature), [feature]);
   const sg26 = identity.sg26;
   const lng = identity.center?.[0] ?? null;
   const lat = identity.center?.[1] ?? null;
   const parcelKey = identity.parcelKey;
   const [radiusMeters, setRadiusMeters] = useState<PipelineRadiusOption>(250);
+  const resolvedGetToken =
+    clientDeps?.getToken ??
+    (authContext
+      ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
+      : undefined);
 
   const { state, retry } = useParcelIntelligenceQuery<
     DevelopmentPipelineResult,
     DevelopmentPipelineTeaserSummary
   >({
     enabled: lng !== null && lat !== null,
-    deps: [sg26, lng, lat, parcelKey, radiusMeters, authUid],
+    pending: authLoading && !clientDeps?.getToken,
+    deps: [sg26, lng, lat, parcelKey, radiusMeters, authUid, Boolean(authContext)],
     fetcher: (signal) =>
       fetchDevelopmentPipeline(
         { sg26, center: [lng as number, lat as number], parcelKey },
         radiusMeters,
-        { ...clientDeps, signal },
+        { ...clientDeps, signal, getToken: resolvedGetToken },
       ),
     fallbackErrorMessage: 'Development pipeline could not be loaded.',
   });
@@ -180,6 +187,7 @@ export const DevelopmentPipelineSection: React.FC<DevelopmentPipelineSectionProp
       state={state}
       onRetry={retry}
       messages={PIPELINE_STATUS_MESSAGES}
+      forbiddenTestId="development-pipeline-forbidden"
     />
   );
 };

@@ -235,6 +235,8 @@ export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps>
       state={state}
       onRetry={retry}
       messages={SPECTRAL_STATUS_MESSAGES}
+      forbiddenTestId="spectral-vegetation-forbidden"
+      className={className}
     />
   );
 };

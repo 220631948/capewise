@@ -75,6 +75,8 @@ export type ParcelSectionStatusState = Exclude<
 export interface UseParcelIntelligenceQueryOptions<TResult, TPreview = never> {
   /** When false, skips fetching and transitions directly to the empty state. */
   enabled: boolean;
+  /** When true (and enabled is true), stays in loading state without firing the fetcher (e.g. while auth is resolving). */
+  pending?: boolean;
   /** Dependency values that trigger a fresh fetch when changed. */
   deps: readonly unknown[];
   /** Async fetcher receiving an AbortSignal and returning a typed outcome. */
@@ -92,6 +94,7 @@ export interface UseParcelIntelligenceQueryResult<TResult, TPreview = never> {
 
 export function useParcelIntelligenceQuery<TResult, TPreview = never>({
   enabled,
+  pending = false,
   deps,
   fetcher,
   fallbackErrorMessage,
@@ -125,6 +128,12 @@ export function useParcelIntelligenceQuery<TResult, TPreview = never>({
     if (!enabled) {
       runIdRef.current += 1;
       setState({ kind: 'empty' });
+      return;
+    }
+
+    if (pending) {
+      runIdRef.current += 1;
+      setState({ kind: 'loading', slow: false });
       return;
     }
 
@@ -179,7 +188,7 @@ export function useParcelIntelligenceQuery<TResult, TPreview = never>({
       controller.abort();
       runIdRef.current += 1;
     };
-  }, [enabled, depsSignature, reloadTick, slowNetworkMs]);
+  }, [enabled, pending, depsSignature, reloadTick, slowNetworkMs]);
 
   return { state, retry };
 }

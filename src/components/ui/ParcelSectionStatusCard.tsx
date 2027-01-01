@@ -41,6 +41,7 @@
 import React from 'react';
 import { Lock, RefreshCw, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { cn } from '@/lib/utils';
 import type { ParcelSectionStatusState } from '@/hooks/useParcelIntelligenceQuery';
 
 export interface ParcelSectionStatusMessages {
@@ -55,16 +56,20 @@ export interface ParcelSectionStatusCardProps {
   state: ParcelSectionStatusState;
   onRetry: () => void;
   messages: ParcelSectionStatusMessages;
+  forbiddenTestId?: string;
+  className?: string;
 }
 
 export const ParcelSectionStatusCard: React.FC<ParcelSectionStatusCardProps> = ({
   state,
   onRetry,
   messages,
+  forbiddenTestId,
+  className,
 }) => {
   if (state.kind === 'empty') {
     return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 text-sm text-fg-secondary">
+      <div className={cn('rounded-xl border border-border-default bg-elevated p-4 text-sm text-fg-secondary', className)}>
         {messages.empty}
       </div>
     );
@@ -73,7 +78,7 @@ export const ParcelSectionStatusCard: React.FC<ParcelSectionStatusCardProps> = (
   if (state.kind === 'loading') {
     return (
       <div
-        className="rounded-xl border border-border-default bg-elevated p-4"
+        className={cn('rounded-xl border border-border-default bg-elevated p-4', className)}
         aria-busy="true"
         aria-live="polite"
       >
@@ -91,7 +96,13 @@ export const ParcelSectionStatusCard: React.FC<ParcelSectionStatusCardProps> = (
 
   if (state.kind === 'unauthorized' || state.kind === 'forbidden') {
     return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
+      <div
+        className={cn(
+          'rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3',
+          className,
+        )}
+        data-testid={state.kind === 'forbidden' ? forbiddenTestId : undefined}
+      >
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
           {state.kind === 'unauthorized' ? messages.unauthorized : messages.forbidden}
@@ -102,7 +113,7 @@ export const ParcelSectionStatusCard: React.FC<ParcelSectionStatusCardProps> = (
 
   if (state.kind === 'offline') {
     return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4">
+      <div className={cn('rounded-xl border border-border-default bg-elevated p-4', className)}>
         <div className="flex items-start gap-3">
           <WifiOff className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
           <p className="text-sm text-fg-secondary">
@@ -117,7 +128,7 @@ export const ParcelSectionStatusCard: React.FC<ParcelSectionStatusCardProps> = (
   }
 
   return (
-    <div className="rounded-xl border border-state-error/40 bg-elevated p-4" role="alert">
+    <div className={cn('rounded-xl border border-state-error/40 bg-elevated p-4', className)} role="alert">
       <p className="text-sm text-state-error">{state.message}</p>
       <Button variant="secondary" size="sm" className="mt-3 min-h-[44px]" onClick={onRetry}>
         <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Retry

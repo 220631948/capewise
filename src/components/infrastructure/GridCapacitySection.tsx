@@ -117,7 +117,6 @@ function buildGridTeaserMetrics(
     },
   ];
 }
-
 export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
   feature,
   onSignIn,
@@ -125,23 +124,31 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
   onExportDossier,
   clientDeps,
 }) => {
-  const authCtx = useContext(AuthContext);
-  const authUid = authCtx?.user?.uid ?? null;
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
+  const authLoading = Boolean(authContext?.loading);
   const identity = useMemo(() => extractGridIdentity(feature), [feature]);
   const sg26 = identity.sg26;
   const lng = identity.center?.[0] ?? null;
   const lat = identity.center?.[1] ?? null;
+  const resolvedGetToken =
+    clientDeps?.getToken ??
+    (authContext
+      ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
+      : undefined);
 
   const { state, retry } = useParcelIntelligenceQuery<
     GridCapacityResult,
     GridCapacityTeaserSummary
   >({
     enabled: lng !== null && lat !== null,
-    deps: [sg26, lng, lat, authUid],
+    pending: authLoading && !clientDeps?.getToken,
+    deps: [sg26, lng, lat, authUid, Boolean(authContext)],
     fetcher: (signal) =>
       fetchGridCapacity(
         { sg26, center: [lng as number, lat as number] },
-        { ...clientDeps, signal },
+        { ...clientDeps, signal, getToken: resolvedGetToken },
       ),
     fallbackErrorMessage: 'Electrical grid capacity could not be loaded.',
   });
@@ -194,6 +201,7 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
       state={state}
       onRetry={retry}
       messages={GRID_STATUS_MESSAGES}
+      forbiddenTestId="grid-capacity-forbidden"
     />
   );
 };
