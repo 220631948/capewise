@@ -27,6 +27,8 @@
     "scripts/probe-connector-contracts.ts",
     "scripts/pmtiles-smoke-test.ts",
     "scripts/seed.ts",
+    "scripts/seed-lexical-rag.ts",
+    "scripts/verify-open-data-catalog.ts",
     "scripts/qa/**/*.ts"
   ],
   "exclude": [
