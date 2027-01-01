@@ -42,8 +42,9 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Wired client-side Sentinel-2 NDVI and NASA FIRMS wildfire
  *     telemetry prefetch for provincial farm exports, routing authenticated
- *     requests through POST /api/planning/dossier/generate and offering guests
- *     or HTTP 402 callers an explicit choice between sign-in/upgrade and an
+ *     requests through POST /api/planning/dossier/generate with registered seal
+ *     short code confirmation, inline 401/402 guidance, and an explicit choice
+ *     dialog for guests or HTTP 402 callers between sign-in/upgrade and an
  *     UNVERIFIED DRAFT client PDF.
  *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
  *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
@@ -352,6 +353,11 @@ const ParcelDetailPageContent = () => {
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
   const [guestAuthPrompt, setGuestAuthPrompt] = useState<string | null>(null);
+  const [dossierExportNotice, setDossierExportNotice] = useState<{
+    kind: 'auth' | 'billing';
+    message: string;
+    upgradeUrl: string;
+  } | null>(null);
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
   const [checkoutInitialProfile, setCheckoutInitialProfile] =
     useState<DossierProfile>('TIER_1_FACTUAL');
@@ -563,6 +569,7 @@ const ParcelDetailPageContent = () => {
   const handleDownloadFeasibilityDossier = async () => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
     setIsDownloadingDossier(true);
+    setDossierExportNotice(null);
     try {
       const erfNumber = String(parcelData?.erfNumber || parcelId || 'Unknown');
       const suburb = String(
@@ -637,13 +644,16 @@ const ParcelDetailPageContent = () => {
             valuationZar:
               typeof props.OFFICIAL_VALUE === 'number'
                 ? props.OFFICIAL_VALUE
-                : null,
+                : typeof officialRollValue === 'number' && Number.isFinite(officialRollValue)
+                  ? officialRollValue
+                  : null,
             properties: farmProperties,
             geometry: (parcelData as { geometry?: import('geojson').Geometry | null })?.geometry ?? null,
             bbox: (parcelData as { bbox?: [number, number, number, number] | null })?.bbox ?? null,
             prefetchedEo: telemetry,
           });
 
+          setDossierExportNotice(null);
           const blob = new Blob([serverExport.pdfBytes], { type: 'application/pdf' });
           downloadBlob(blob, serverExport.filename);
 
@@ -659,10 +669,27 @@ const ParcelDetailPageContent = () => {
             farmErr instanceof ProvincialFarmExportError &&
             (farmErr.status === 401 || farmErr.status === 402)
           ) {
+            const upgradeUrl = farmErr.upgradeUrl || '/app/settings?tab=billing';
+            if (farmErr.status === 401) {
+              setDossierExportNotice({
+                kind: 'auth',
+                message:
+                  'Sign in to export a certified, ledger-verified Western Cape provincial farm dossier.',
+                upgradeUrl: '/sign-in',
+              });
+            } else {
+              setDossierExportNotice({
+                kind: 'billing',
+                message:
+                  farmErr.message ||
+                  'Exporting a certified provincial farm dossier requires an active workspace plan or single-parcel unlock. Review Billing & Plans to upgrade or unlock this parcel.',
+                upgradeUrl,
+              });
+            }
             setFarmExportChoice({
               reason: farmErr.status === 401 ? 'unauthenticated' : 'payment_required',
               message: farmErr.message || undefined,
-              upgradeUrl: farmErr.upgradeUrl || '/app/settings?tab=billing',
+              upgradeUrl,
               coordinates,
               erfNumber,
               suburb,
@@ -1135,6 +1162,47 @@ const ParcelDetailPageContent = () => {
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R450 Feasibility Dossier
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {dossierExportNotice && (
+            <div
+              role="alert"
+              data-testid="dossier-export-access-notice"
+              className="rounded-lg border border-state-warning-border bg-state-warning-bg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="text-sm font-medium text-fg-primary">{dossierExportNotice.message}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {dossierExportNotice.kind === 'auth' ? (
+                  <Link
+                    to="/sign-in"
+                    state={signInState}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-fill px-3.5 py-2 text-sm font-semibold text-fg-inverse hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <LogIn className="w-4 h-4" aria-hidden="true" />
+                    Sign in to continue
+                  </Link>
+                ) : (
+                  <Link
+                    to={dossierExportNotice.upgradeUrl}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-fill px-3.5 py-2 text-sm font-semibold text-fg-inverse hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <FileText className="w-4 h-4" aria-hidden="true" />
+                    Review Billing &amp; Plans
+                  </Link>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-[44px]"
+                  onClick={() => setDossierExportNotice(null)}
+                >
+                  Dismiss
                 </Button>
               </div>
             </div>
