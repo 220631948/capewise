@@ -339,6 +339,171 @@ describe('MapCameraPad shared popover controls', () => {
     });
   });
 
+  it('UnifiedMapControlStack omits Map utilities when no utility callbacks are provided and enforces mutual exclusion + Escape focus restore for quota-monitor-flyout and map-utilities-flyout', async () => {
+    await withDom(async ({ dom, container, mount }) => {
+      const [{ UnifiedMapControlStack }, { useOverlayRegistry }] = await Promise.all([
+        import('../UnifiedMapControlStack'),
+        import('@/store/overlayRegistryStore'),
+      ]);
+
+      useOverlayRegistry.setState({ activeControlFlyout: 'none' });
+
+      // 1. Without onLocate, onToggleCrosshair, or onToggleFullscreen, Map utilities trigger is omitted
+      await mount(
+        React.createElement(UnifiedMapControlStack, {
+          mapRef: { current: null } as never,
+          onZoomIn: () => {},
+          onZoomOut: () => {},
+          is3D: true,
+          onToggle3D: () => {},
+          onResetNorth: () => {},
+          currentBaseMap: 'hybrid',
+          onSelectBaseMap: () => {},
+          activeLayers: ['erf_boundaries'],
+          setActiveLayers: () => {},
+          currentViewport: { latitude: -33.9249, longitude: 18.4241, zoom: 14 },
+        })
+      );
+      assert.strictEqual(
+        container.querySelector('button[aria-label="Map utilities"]'),
+        null,
+        'Map utilities trigger must be omitted when locate/crosshair/fullscreen callbacks are all undefined'
+      );
+
+      // 2. With utility callbacks, Map utilities groups Locate, Crosshair, and Fullscreen in a 44x44 flyout
+      let locateCount = 0;
+      let crosshairCount = 0;
+      let fullscreenCount = 0;
+
+      await mount(
+        React.createElement(UnifiedMapControlStack, {
+          mapRef: { current: null } as never,
+          onZoomIn: () => {},
+          onZoomOut: () => {},
+          is3D: true,
+          onToggle3D: () => {},
+          onResetNorth: () => {},
+          onLocate: () => {
+            locateCount += 1;
+          },
+          showCrosshair: false,
+          onToggleCrosshair: () => {
+            crosshairCount += 1;
+          },
+          isMapFullscreen: false,
+          onToggleFullscreen: () => {
+            fullscreenCount += 1;
+          },
+          currentBaseMap: 'hybrid',
+          onSelectBaseMap: () => {},
+          activeLayers: ['erf_boundaries'],
+          setActiveLayers: () => {},
+          currentViewport: { latitude: -33.9249, longitude: 18.4241, zoom: 14 },
+        })
+      );
+
+      const quotaTrigger = container.querySelector(
+        'button[aria-label*="API requests used"]'
+      ) as HTMLButtonElement | null;
+      const utilitiesTrigger = container.querySelector(
+        'button[aria-label="Map utilities"]'
+      ) as HTMLButtonElement | null;
+      const layersTrigger = container.querySelector(
+        'button[aria-label="Toggle Basemap and Overlays menu"]'
+      ) as HTMLButtonElement | null;
+
+      assert.ok(quotaTrigger, 'Quota trigger must render');
+      assert.ok(utilitiesTrigger, 'Map utilities trigger must render when utility callbacks exist');
+      assert.ok(layersTrigger, 'Layers trigger must render');
+      assert.ok(utilitiesTrigger.className.includes('min-h-[44px]'));
+      assert.ok(utilitiesTrigger.className.includes('min-w-[44px]'));
+      assert.ok(quotaTrigger.className.includes('min-h-[44px]'));
+
+      // Open quota flyout -> sets store activeControlFlyout to quota-monitor-flyout
+      await act(async () => {
+        quotaTrigger.click();
+      });
+      assert.strictEqual(quotaTrigger.getAttribute('aria-expanded'), 'true');
+      assert.strictEqual(useOverlayRegistry.getState().activeControlFlyout, 'quota-monitor-flyout');
+      assert.ok(container.querySelector('[data-overlay-id="quota-monitor-flyout"]'));
+
+      // Opening Map utilities closes quota flyout
+      await act(async () => {
+        utilitiesTrigger.click();
+      });
+      assert.strictEqual(utilitiesTrigger.getAttribute('aria-expanded'), 'true');
+      assert.strictEqual(quotaTrigger.getAttribute('aria-expanded'), 'false');
+      assert.strictEqual(useOverlayRegistry.getState().activeControlFlyout, 'map-utilities-flyout');
+
+      const utilitiesFlyout = container.querySelector(
+        '[data-overlay-id="map-utilities-flyout"]'
+      ) as HTMLElement | null;
+      assert.ok(utilitiesFlyout, 'map-utilities-flyout must render');
+      const utilityButtons = Array.from(utilitiesFlyout.querySelectorAll('button'));
+      assert.strictEqual(utilityButtons.length, 4, 'Expected close + locate + crosshair + fullscreen buttons');
+      for (const btn of utilityButtons) {
+        assert.ok(btn.className.includes('min-h-[44px]'), `Button "${btn.getAttribute('aria-label')}" missing min-h-[44px]`);
+        assert.ok(btn.className.includes('min-w-[44px]'), `Button "${btn.getAttribute('aria-label')}" missing min-w-[44px]`);
+      }
+
+      const crosshairBtn = utilitiesFlyout.querySelector('button[aria-label="Toggle crosshair"]') as HTMLButtonElement;
+      const fullscreenBtn = utilitiesFlyout.querySelector('button[aria-label="Enter fullscreen"]') as HTMLButtonElement;
+      const locateBtn = utilitiesFlyout.querySelector('button[aria-label="Zoom to my location"]') as HTMLButtonElement;
+      assert.ok(crosshairBtn && fullscreenBtn && locateBtn);
+
+      await act(async () => {
+        crosshairBtn.click();
+        fullscreenBtn.click();
+      });
+      assert.strictEqual(crosshairCount, 1);
+      assert.strictEqual(fullscreenCount, 1);
+
+      // Escape dismisses map-utilities-flyout and restores focus to Map utilities trigger
+      crosshairBtn.focus();
+      await act(async () => {
+        dom.window.dispatchEvent(
+          new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        );
+      });
+      assert.strictEqual(utilitiesTrigger.getAttribute('aria-expanded'), 'false');
+      assert.strictEqual(useOverlayRegistry.getState().activeControlFlyout, 'none');
+      assert.strictEqual(dom.window.document.activeElement, utilitiesTrigger);
+
+      // Re-open Map utilities, click Locate -> invokes callback and closes flyout
+      await act(async () => {
+        utilitiesTrigger.click();
+      });
+      const locateBtn2 = container.querySelector(
+        '[data-overlay-id="map-utilities-flyout"] button[aria-label="Zoom to my location"]'
+      ) as HTMLButtonElement;
+      await act(async () => {
+        locateBtn2.click();
+      });
+      assert.strictEqual(locateCount, 1);
+      assert.strictEqual(useOverlayRegistry.getState().activeControlFlyout, 'none');
+
+      // Open Layers, then open Quota -> Layers closes; Escape closes Quota and restores focus to quotaTrigger
+      await act(async () => {
+        layersTrigger.click();
+      });
+      assert.strictEqual(layersTrigger.getAttribute('aria-expanded'), 'true');
+      await act(async () => {
+        quotaTrigger.click();
+      });
+      assert.strictEqual(layersTrigger.getAttribute('aria-expanded'), 'false');
+      assert.strictEqual(quotaTrigger.getAttribute('aria-expanded'), 'true');
+
+      await act(async () => {
+        dom.window.dispatchEvent(
+          new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+        );
+      });
+      assert.strictEqual(quotaTrigger.getAttribute('aria-expanded'), 'false');
+      assert.strictEqual(useOverlayRegistry.getState().activeControlFlyout, 'none');
+      assert.strictEqual(dom.window.document.activeElement, quotaTrigger);
+    });
+  });
+
   it('MapCanvasInlineControls and DrawToolbar expose the shared MapCameraPad popover', async () => {
     await withDom(async ({ container, mount }) => {
       const [{ MapCanvasInlineControls }, { DrawToolbar }, { TooltipProvider }] = await Promise.all([
