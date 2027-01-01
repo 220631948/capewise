@@ -280,6 +280,12 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
     featureKey: ENTITLEMENT_FEATURE_KEY,
   });
   const isProEntitled = auth ? entitlement.isEntitled : false;
+  const isCreditPackEntitled =
+    Boolean(auth) &&
+    entitlement.isEntitled &&
+    entitlement.entitlementSource === 'credit_pack' &&
+    entitlement.creditBalance !== null &&
+    entitlement.creditBalance > 0;
 
   const tier = useMemo(() => deriveTier(role, isProEntitled), [role, isProEntitled]);
   const initialScheme = useMemo(() => getSectionalScheme(feature), [feature]);
@@ -462,6 +468,17 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
               </div>
             </div>
           </div>
+          {isCreditPackEntitled && (
+            <div
+              data-testid="sectional-credit-pack-badge"
+              className="flex items-center gap-2 px-2 py-1.5 bg-state-success-bg border border-state-success-border rounded-lg text-[11px] font-semibold text-state-success mb-2"
+            >
+              <span>
+                Pro roster unlocked via prepaid workspace credits ({entitlement.creditBalance}{' '}
+                {entitlement.creditBalance === 1 ? 'credit' : 'credits'} remaining)
+              </span>
+            </div>
+          )}
           {allUnitsPendingRoll && (
             <div className="flex items-center gap-2 px-2 py-1.5 bg-state-warning/10 border border-state-warning/30 rounded-lg text-[11px] font-semibold text-state-warning">
               <span aria-label="Advisory">
@@ -479,7 +496,15 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
         </div>
       </section>
     );
-  }, [scheme, computedPqSum, pqIntegrityStatus, allUnitsPendingRoll, pendingUnitsCount]);
+  }, [
+    scheme,
+    computedPqSum,
+    pqIntegrityStatus,
+    isCreditPackEntitled,
+    entitlement.creditBalance,
+    allUnitsPendingRoll,
+    pendingUnitsCount,
+  ]);
 
   const freeTeaser = useCallback(() => {
     if (!scheme) return null;

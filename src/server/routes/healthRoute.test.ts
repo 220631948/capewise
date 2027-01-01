@@ -34,11 +34,16 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHealthHandler, registerHealthRoute } from './healthRoute.ts';
+import { createHealthHandler, createReadinessHandler, registerHealthRoute } from './healthRoute.ts';
+import { AccessibilityHealthMonitor } from '../accessibilityHealthMonitor.ts';
 
-function makeDeps(hasAdmin = true) {
+function makeDeps(
+  hasAdmin = true,
+  accessibilityHealthMonitor: AccessibilityHealthMonitor | null = null
+) {
   return {
     getAdminApp: () => (hasAdmin ? ({ name: 'test', options: {} } as any) : null),
+    getAccessibilityHealthMonitor: () => accessibilityHealthMonitor,
     getDb: () => null,
     getDrizzle: () => null,
     getBlobClient: () => null,
@@ -101,4 +106,131 @@ test('registerHealthRoute serves GET /api/health publicly (no auth middleware)',
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
+});
+
+interface ReadinessBody {
+  status: string;
+  ready: boolean;
+  degraded: boolean;
+  hasAdmin: boolean;
+  accessibility: {
+    valhalla: {
+      configured: boolean;
+      healthy: boolean | null;
+      engineVersion: string | null;
+      reason?: string;
+    };
+    amenityCatalog: {
+      version: string;
+      size: number;
+    };
+    timeouts: {
+      recentCount: number;
+    };
+  } | null;
+}
+
+test('createReadinessHandler returns 200 with Valhalla and catalog metrics when healthy', async () => {
+  const monitor = new AccessibilityHealthMonitor({
+    routingProvider: {
+      getNetworkVersion: () => 'OSM_WESTERN_CAPE_2026_Q4',
+      checkHealth: async () => ({
+        healthy: true,
+        networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+        engineVersion: '3.5.1',
+        latencyMs: 9,
+      }),
+    },
+    amenityCatalog: {
+      getVersion: () => 'COCT_AMENITIES_2026_Q4',
+      getRefreshedAt: () => '2026-12-30T00:00:00.000Z',
+      getSize: () => 128,
+    },
+    logger: { warn: () => {} },
+    captureMessage: () => '',
+  });
+
+  const handler = createReadinessHandler(makeDeps(true, monitor));
+  const { res, result } = makeRes();
+  await handler({} as never, res as never, (() => {}) as never);
+
+  assert.equal(result.statusCode, 200);
+  const body = result.body as ReadinessBody;
+  assert.equal(body.status, 'ok');
+  assert.equal(body.ready, true);
+  assert.equal(body.degraded, false);
+  assert.equal(body.hasAdmin, true);
+  assert.equal(body.accessibility?.valhalla.healthy, true);
+  assert.equal(body.accessibility?.valhalla.engineVersion, '3.5.1');
+  assert.equal(body.accessibility?.amenityCatalog.version, 'COCT_AMENITIES_2026_Q4');
+  assert.equal(body.accessibility?.amenityCatalog.size, 128);
+  assert.equal(body.accessibility?.timeouts.recentCount, 0);
+});
+
+test('registerHealthRoute serves GET /api/health/ready with HTTP 503 when configured Valhalla is unhealthy', async () => {
+  const express = (await import('express')).default;
+  const http = await import('node:http');
+
+  const unhealthyMonitor = new AccessibilityHealthMonitor({
+    routingProvider: {
+      getNetworkVersion: () => 'OSM_WESTERN_CAPE_2026_Q4',
+      checkHealth: async () => ({
+        healthy: false,
+        networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+        engineVersion: null,
+        latencyMs: 1500,
+        reason: 'Connection refused',
+      }),
+    },
+    amenityCatalog: {
+      getVersion: () => 'COCT_AMENITIES_2026_Q4',
+      getRefreshedAt: () => '2026-12-30T00:00:00.000Z',
+      getSize: () => 0,
+    },
+    logger: { warn: () => {} },
+    captureMessage: () => '',
+  });
+
+  const app = express();
+  registerHealthRoute(app, makeDeps(false, unhealthyMonitor));
+  const srv = http.createServer(app);
+  srv.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => srv.once('listening', resolve));
+  const port = (srv.address() as { port: number }).port;
+
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/health/ready`);
+    assert.equal(res.status, 503);
+    const body = (await res.json()) as ReadinessBody;
+    assert.equal(body.status, 'unhealthy');
+    assert.equal(body.ready, false);
+    assert.equal(body.accessibility?.valhalla.healthy, false);
+    assert.equal(body.accessibility?.valhalla.reason, 'Connection refused');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('createReadinessHandler returns 200 with ready true when Valhalla is unconfigured (local dev)', async () => {
+  const localMonitor = new AccessibilityHealthMonitor({
+    routingProvider: null,
+    amenityCatalog: {
+      getVersion: () => 'COCT_AMENITIES_2026_Q4',
+      getRefreshedAt: () => '1970-01-01T00:00:00.000Z',
+      getSize: () => 0,
+    },
+    logger: { warn: () => {} },
+    captureMessage: () => '',
+  });
+
+  const handler = createReadinessHandler(makeDeps(false, localMonitor));
+  const { res, result } = makeRes();
+  await handler({} as never, res as never, (() => {}) as never);
+
+  assert.equal(result.statusCode, 200);
+  const body = result.body as ReadinessBody;
+  assert.equal(body.status, 'ok');
+  assert.equal(body.ready, true);
+  assert.equal(body.accessibility?.valhalla.configured, false);
+  assert.equal(body.accessibility?.valhalla.healthy, null);
 });
