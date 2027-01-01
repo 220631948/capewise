@@ -1400,10 +1400,10 @@ export async function queryAllCctSuburbWardsGeoJson(): Promise<{ type: 'FeatureC
 // ============================================================
 
 // Suburb-level billing time series sourced from the CoCT Open Data Portal
-// billing datasets ("Suburb Level Electricity Billing 2021 to September 2026",
-// "Suburb Level Water Billing 2021 to September 2026"), aggregated by suburb.
-// Unknown upstream schemas are absorbed via alias coalescing; every field that
-// is absent upstream is rendered as null — no billing values are fabricated.
+// ArcGIS Online tables (Suburb_Level_Electricity_Billing_2021_to_March_2026
+// and Suburb_Level_Water_Billing_2021_to_March_2026), aggregated monthly across
+// Billing_Class rows. Redacted ("*") or null upstream quantities stay null —
+// no billing values are ever fabricated.
 export const SUBURB_ELECTRICITY_BILLING_ENDPOINT =
   CCT_OPEN_DATA_CONFIG.suburbElectricityBillingEndpoint;
 export const SUBURB_WATER_BILLING_ENDPOINT =
@@ -1413,7 +1413,7 @@ export type CctBillingService = 'electricity' | 'water';
 export type CctBillingConsumptionUnit = 'kWh' | 'kL';
 
 export interface CctSuburbBillingPoint {
-  /** Billing period, 'YYYY-MM' (monthly, 2021-01 through 2026-09). */
+  /** Billing period, 'YYYY-MM' (monthly). */
   period: string | null;
   /** Consumption volume in the series unit (kWh for electricity, kL for water). */
   consumption: number | null;
@@ -1849,9 +1849,9 @@ async function queryCctSuburbBillingSeries(
 
 /**
  * Monthly electricity billing series for a suburb (consumption kWh +
- * billed amount ZAR, 2021-01 through 2026-09). Fails closed to unavailable
- * (points: [], available: false) when the upstream billing layer is not
- * reachable or returns no records.
+ * billed amount ZAR, aggregated monthly across billing classes). Fails closed
+ * to unavailable (points: [], available: false) when the upstream billing table
+ * is not reachable or returns no records.
  */
 export async function queryCctSuburbElectricityBilling(
   suburb: string,
@@ -1865,9 +1865,9 @@ export async function queryCctSuburbElectricityBilling(
 
 /**
  * Monthly water billing series for a suburb (consumption kL +
- * billed amount ZAR, 2021-01 through 2026-09). Fails closed to unavailable
- * (points: [], available: false) when the upstream billing layer is not
- * reachable or returns no records.
+ * billed amount ZAR, aggregated monthly across billing classes). Fails closed
+ * to unavailable (points: [], available: false) when the upstream billing table
+ * is not reachable or returns no records.
  */
 export async function queryCctSuburbWaterBilling(
   suburb: string,
