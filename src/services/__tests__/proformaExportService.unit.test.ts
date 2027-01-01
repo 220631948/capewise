@@ -250,6 +250,83 @@ describe('proformaExportService unit suite', () => {
     );
   });
 
+  it('exports FY 2025/26 MPBL Item 139 DC basis and fail-closed unverified notices when AI report is offline', async () => {
+    const asIsScenario = calculateBlendedAsIsBulk(SAMPLE_PARCELS);
+    const proposedScenario = calculateScenarioBulk(1200, 'MU2');
+    const comparison = computeScenarioComparison(asIsScenario, proposedScenario);
+    const proformaInputs = createDefaultProformaInputs(SAMPLE_PARCELS, 'MU2', {
+      asIsScenario,
+      proposedScenario,
+    });
+    assert.ok(proformaInputs.developmentChargesZar > 0, 'Default DC must be non-zero for MU2 rezoning lift');
+
+    const proformaSummary = calculateDevelopmentProforma(
+      proposedScenario.permissibleGlaSqm,
+      proformaInputs,
+    );
+
+    const offlineReport: StatutoryFeasibilityReport = {
+      overallFeasibilityScore: null,
+      recommendationRating: 'UNVERIFIED_OFFLINE',
+      summaryCommentary:
+        'AI statutory feasibility review is currently unavailable (HTTP 500). Deterministic CoCT DMS 2015 summary only.',
+      recommendedMix: [],
+      statutoryHurdles: [
+        {
+          title: 'CoCT Municipal Planning By-Law Section 42(a) Rezoning Application',
+          severity: 'MEDIUM',
+          byLawReference: 'CoCT MPBL Section 42(a)',
+          description: 'Formal rezoning required under CoCT MPBL Section 42(a).',
+          mitigationStrategy: 'Request pre-application consultation under CoCT MPBL Section 70.',
+        },
+        {
+          title: 'Bulk Engineering Services & Development Charges (MPBL Item 139)',
+          severity: 'MEDIUM',
+          byLawReference: 'CoCT MPBL Item 139 (FY 2025/26 Tariff Schedule)',
+          description: 'Advisory FY 2025/26 DC estimate.',
+          mitigationStrategy: 'Confirm bulk services capacity with CoCT.',
+        },
+      ],
+      infrastructureImpact: {
+        waterSewerCapacity: 'Unverified — manual City of Cape Town Water & Sanitation verification required.',
+        electricalGridSupply: 'Unverified — manual City of Cape Town / Eskom substation verification required.',
+        trafficAndAccessScore: null,
+      },
+      projectedGdvZar: proposedScenario.estimatedGdvZar,
+      estimatedTimelineMonths: null,
+      generatedAt: '2026-12-30T10:00:00.000Z',
+      isOfflineFallback: true,
+      aiUnavailableReason: 'HTTP 500',
+    };
+
+    const payload: AssemblyExportPayload = {
+      parcels: SAMPLE_PARCELS,
+      combinedAreaSqm: 1200,
+      combinedPerimeterMeters: 164,
+      asIsScenario,
+      proposedScenario,
+      comparison,
+      proformaInputs,
+      proformaSummary,
+      aiReport: offlineReport,
+      generatedAt: '2026-12-30T10:00:00.000Z',
+    };
+
+    const csv = buildAssemblyCsv(payload);
+    assert.ok(csv.includes(String(proformaInputs.developmentChargesZar)), 'CSV must export non-zero DC figure');
+    assert.ok(csv.includes('FY 2025/26'), 'CSV must state FY 2025/26 DC tariff basis');
+    assert.ok(csv.includes('MPBL Item 139'), 'CSV must cite MPBL Item 139');
+    assert.ok(csv.includes('UNVERIFIED'), 'CSV must mark offline AI review as UNVERIFIED');
+    assert.ok(csv.includes('AI Unavailable (Offline)'), 'CSV must indicate AI is unavailable offline');
+    assert.ok(!csv.includes('CoCT Heuristic Model'), 'CSV must not emit CoCT Heuristic Model label');
+    assert.ok(!csv.includes('450m'), 'CSV must not include fabricated substation claims');
+    assert.ok(!csv.includes('MPBL Item 42(a) & DMS Section 141'), 'CSV must not include invalid MPBL citation');
+
+    const pdfBytes = await buildAssemblyPdf(payload);
+    assert.ok(pdfBytes instanceof Uint8Array && pdfBytes.length > 900, 'Offline fail-closed PDF must be non-empty');
+    assert.ok(Buffer.from(pdfBytes).toString('latin1').startsWith('%PDF-'));
+  });
+
   it('builds CoCT FY2026/27 Rates CSV and PDF preserving unverified Annexure 6 exclusion notice', async () => {
     const calculation = computeCoctRates({
       marketValueZar: 2_500_000,

@@ -40,6 +40,9 @@
  *   Output: Readonly endpoint descriptors, URL builder helpers, and cached resolved service URLs
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Registered CoCT Scenic Routes (ODP_SPLIT_6/FeatureServer/5)
+ *     and Scenic Drives (ODP_SPLIT_12/FeatureServer/34) in COCT_ODP_LAYERS for
+ *     parcel-level signage Area of Control screening.
  *   - 2026-12-31: Replaced dead ArcGIS Hub item ID lookups in resolveCoctHubServiceUrl
  *     with live COCT_AGOL_SERVICES_CATALOG_URL discovery, deterministic tie-breaking,
  *     24-hour positive cache, 5-minute negative cache, single-flight coalescing, and
@@ -49,6 +52,10 @@
  *   - 2026-12-29: Created to consolidate drifted CoCT /agsext/ and WCG /server2/
  *     endpoints into a single registry and eliminate retired /arcgis/Hosted/ and
  *     /server/ paths.
+ *   - 2026-12-31: Added per-attempt AbortController/timeout budgets to
+ *     fetchWithCoctFailover so primary host hangs trip the 5-minute circuit
+ *     breaker and retry the mirror cleanly while external caller aborts still
+ *     propagate immediately.
  *   - 2026-12-31: Replaced invalid COCT_HUB_ITEM_IDS with verified live CoCT
  *     ArcGIS Online item IDs, added null short-circuiting, HTTP 200 json.error
  *     checks, 15-minute negative TTL caching, and resetResolvedHubUrlCache().
@@ -300,6 +307,17 @@ function createAbortError(name: 'AbortError' | 'TimeoutError', message: string):
   return err;
 }
 
+function toAbortError(reason?: unknown): Error {
+  if (reason instanceof Error && reason.name === 'AbortError') {
+    return reason;
+  }
+  const message =
+    typeof reason === 'string' && reason.length > 0
+      ? reason
+      : 'The operation was aborted.';
+  return createAbortError('AbortError', message);
+}
+
 interface AttemptSignalHandle {
   signal: AbortSignal | undefined;
   cleanup: () => void;
@@ -307,8 +325,8 @@ interface AttemptSignalHandle {
 
 /**
  * Combines an optional per-attempt timeout signal with an optional caller abort
- * signal. Uses AbortSignal.timeout + AbortSignal.any when supported by the
- * runtime, falling back to a manual AbortController + timer otherwise.
+ * signal using a per-attempt AbortController + timer that is always cleared in
+ * `cleanup()` (and keeps the event loop alive while a timeout is pending).
  */
 function createAttemptSignal(
   attemptTimeoutMs?: number,
@@ -323,46 +341,6 @@ function createAttemptSignal(
     return { signal: callerSignal, cleanup: () => {} };
   }
 
-  const canUseTimeout =
-    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function';
-  const canUseAny =
-    typeof AbortSignal !== 'undefined' &&
-    typeof (AbortSignal as { any?: (signals: AbortSignal[]) => AbortSignal }).any === 'function';
-
-  if (canUseTimeout) {
-    const timeoutSignal = AbortSignal.timeout(attemptTimeoutMs);
-    if (!callerSignal) {
-      return { signal: timeoutSignal, cleanup: () => {} };
-    }
-    if (canUseAny) {
-      const anyFn = (AbortSignal as { any: (signals: AbortSignal[]) => AbortSignal }).any;
-      return { signal: anyFn([callerSignal, timeoutSignal]), cleanup: () => {} };
-    }
-
-    const controller = new AbortController();
-    const onCallerAbort = () =>
-      controller.abort(callerSignal.reason ?? createAbortError('AbortError', 'The operation was aborted.'));
-    const onTimeoutAbort = () =>
-      controller.abort(
-        timeoutSignal.reason ??
-          createAbortError('TimeoutError', `CoCT attempt timed out after ${attemptTimeoutMs}ms`),
-      );
-
-    if (callerSignal.aborted) {
-      onCallerAbort();
-      return { signal: controller.signal, cleanup: () => {} };
-    }
-    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
-    timeoutSignal.addEventListener('abort', onTimeoutAbort, { once: true });
-    return {
-      signal: controller.signal,
-      cleanup: () => {
-        callerSignal.removeEventListener('abort', onCallerAbort);
-        timeoutSignal.removeEventListener('abort', onTimeoutAbort);
-      },
-    };
-  }
-
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort(
@@ -372,7 +350,7 @@ function createAttemptSignal(
 
   const onCallerAbort = () => {
     clearTimeout(timer);
-    controller.abort(callerSignal?.reason ?? createAbortError('AbortError', 'The operation was aborted.'));
+    controller.abort(toAbortError(callerSignal?.reason));
   };
 
   if (callerSignal) {
@@ -421,9 +399,10 @@ export async function fetchWithCoctFailover(
   options?: CoctFailoverOptions,
   fetchImplArg?: typeof fetch,
   nowMsArg?: number,
+  perAttemptTimeoutMs?: number,
 ): Promise<Response> {
   const {
-    attemptTimeoutMs,
+    attemptTimeoutMs: optionsAttemptTimeoutMs,
     callerSignal: explicitCallerSignal,
     fetchImpl: optionsFetchImpl,
     nowMs: optionsNowMs,
@@ -434,12 +413,16 @@ export async function fetchWithCoctFailover(
   const callerSignal = explicitCallerSignal ?? (initSignal ?? undefined);
   const fetchImpl = fetchImplArg ?? optionsFetchImpl ?? fetch;
   const nowMs = nowMsArg ?? optionsNowMs ?? Date.now();
+  const attemptTimeoutMs = optionsAttemptTimeoutMs ?? perAttemptTimeoutMs;
 
   if (callerSignal?.aborted) {
-    throw callerSignal.reason ?? createAbortError('AbortError', 'The operation was aborted.');
+    throw toAbortError(callerSignal.reason);
   }
 
   const runAttempt = async (targetUrl: string): Promise<Response> => {
+    if (callerSignal?.aborted) {
+      throw toAbortError(callerSignal.reason);
+    }
     const { signal, cleanup } = createAttemptSignal(attemptTimeoutMs, callerSignal);
     const attemptInit: RequestInit =
       signal !== undefined ? { ...restInit, signal } : { ...restInit };
@@ -463,12 +446,17 @@ export async function fetchWithCoctFailover(
   try {
     const res = await runAttempt(primary);
     if ((res.status >= 500 && res.status <= 599) || (await hasEsriErrorBody(res))) {
+      if (callerSignal?.aborted) {
+        throw toAbortError(callerSignal.reason);
+      }
       tripCoctHostFailover(primary, nowMs);
       return await runAttempt(secondary);
     }
     return res;
   } catch (err) {
-    if (callerSignal?.aborted) throw err;
+    if (callerSignal?.aborted) {
+      throw err instanceof Error ? err : toAbortError(callerSignal.reason);
+    }
     tripCoctHostFailover(primary, nowMs);
     return await runAttempt(secondary);
   }
