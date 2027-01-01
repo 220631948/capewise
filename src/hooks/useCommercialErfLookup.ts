@@ -63,7 +63,7 @@ export interface UseCommercialErfLookupOptions {
   onResolved?: (
     parcel: NormalizedCommercialErfParcel,
     requestId: number,
-    payload?: Record<string, unknown>
+    payload: Record<string, unknown>
   ) => void;
   onLookupFailure?: (
     kind: 'not_found' | 'unavailable' | 'network_error',
