@@ -902,7 +902,7 @@ const ParcelDetailPageContent = () => {
                       size="sm"
                       onClick={() => openCheckoutModal('TIER_1_FACTUAL')}
                       disabled={isParcelActionDisabled}
-                      className="bg-primary-fill text-white hover:bg-primary-700 font-semibold"
+                      className="bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover font-semibold"
                     >
                       <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
                       Order Sealed Dossier
@@ -930,7 +930,7 @@ const ParcelDetailPageContent = () => {
                         size="sm"
                         onClick={() => openCheckoutModal('TIER_1_FACTUAL')}
                         disabled={isParcelActionDisabled}
-                        className="rounded-r-none border-r-0 bg-primary-fill text-white hover:bg-primary-700 font-semibold"
+                        className="rounded-r-none border-r-0 bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover font-semibold"
                       >
                         <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
                         Order Dossier
@@ -946,7 +946,7 @@ const ParcelDetailPageContent = () => {
                           className={
                             isAuthenticated
                               ? 'rounded-l-none px-2 border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15'
-                              : 'rounded-l-none px-2 bg-primary-fill text-white hover:bg-primary-700 border-l border-primary-700'
+                              : 'rounded-l-none px-2 bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover border-l border-primary-700'
                           }
                         >
                           <ChevronDown className="w-4 h-4" aria-hidden="true" />
