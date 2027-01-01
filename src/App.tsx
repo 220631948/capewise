@@ -161,6 +161,9 @@ const SecondDwellingScreenerPage = lazy(() =>
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
+const DevelopersPage = lazy(() =>
+  import('@/pages/DevelopersPage').then(m => ({ default: m.DevelopersPage }))
+);
 const CadPreviewPage = lazy(() =>
   import('@/pages/CadPreviewPage').then(m => ({ default: m.CadPreviewPage }))
 );
@@ -425,6 +428,7 @@ export default function App() {
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
                     </Route>
                     <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
+                    <Route path="/developers" element={<DevelopersPage />} />
                     <Route path="/cad-preview" element={<CadPreviewPage />} />
                     <Route path="/sell-ready" element={<SellReadyPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
