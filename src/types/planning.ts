@@ -416,6 +416,12 @@ export interface HazardRiskFactor {
   returnPeriodYears?: number; // e.g. 50, 100
   regulatoryConstraintNote: string;
   mitigationRequirement: string;
+  /** Explicit fail-closed coverage status for live spatial/telemetry factors */
+  coverageStatus?: 'AVAILABLE' | 'UNKNOWN_COVERAGE';
+  unavailableReason?: string | null;
+  statutoryCitation?: string;
+  provenanceSource?: string;
+  provenanceTimestamp?: string;
 }
 
 export interface ParcelClimateResilienceProfile {
@@ -430,6 +436,37 @@ export interface ParcelClimateResilienceProfile {
   emergencyEvacuationRouteAccess: 'Optimal' | 'Constrained' | 'Vulnerable';
   evaluatedAt: string;
   sourceDatasetVersions: Record<string, string>;
+  /** True if any peril factor failed closed to UNKNOWN_COVERAGE */
+  hasUnknownCoverage?: boolean;
+  coastalManagementLine?: {
+    status: 'available' | 'unavailable';
+    coverageStatus: 'AVAILABLE' | 'UNKNOWN_COVERAGE';
+    distanceMeters: number | null;
+    intersects: boolean;
+    nearestFeatureName: string | null;
+    queriedAt: string;
+    source: string;
+    unavailableReason: string | null;
+  };
+  wuiBoundary?: {
+    status: 'available' | 'unavailable';
+    coverageStatus: 'AVAILABLE' | 'UNKNOWN_COVERAGE';
+    distanceMeters: number | null;
+    intersects: boolean;
+    nearestFeatureName: string | null;
+    queriedAt: string;
+    source: string;
+    unavailableReason: string | null;
+  };
+  nvffaObligations?: {
+    status: 'MANDATORY_INTERFACE' | 'BUFFER_ADVISORY' | 'STANDARD_COMPLIANCE' | 'UNKNOWN_COVERAGE';
+    firebreakPreparationRequired: boolean | null;
+    fpaMembershipAdvisory: boolean;
+    defensibleSpaceRequiredMeters: number | null;
+    statutoryCitation: string;
+    obligations: string[];
+    advisoryNotice: string;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -493,6 +530,18 @@ export interface ParcelPotentialProfile {
   statutoryConstraints: string[];
   fifteenMinuteAccessSummary: string;
   climateExposureSummary: string;
+  /** Per-factor climate peril coverage status, statutory citations, and provenance */
+  climateHazardCoverage?: Array<{
+    hazard: ClimateHazardType;
+    exposureRating: HazardRiskFactor['exposureRating'];
+    coverageStatus: 'AVAILABLE' | 'UNKNOWN_COVERAGE';
+    unavailableReason: string | null;
+    bufferDistanceM: number | null;
+    statutoryCitation: string | null;
+    provenanceSource: string | null;
+    provenanceTimestamp: string | null;
+  }>;
+  climateHasUnknownCoverage?: boolean;
   recommendedNextActions: string[];
   evidenceTrail: Evidence[];
   dataFreshnessTimestamp: string;

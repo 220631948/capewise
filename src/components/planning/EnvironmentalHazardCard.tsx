@@ -37,12 +37,14 @@ import type {
 
 export interface EnvironmentalHazardCardProps {
   assessment: EnvironmentalHazardResult;
+  coastalManagementLine?: EnvironmentalHazardResult['coastalManagementLine'];
   parcelSg26?: string;
   className?: string;
 }
 
 export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = ({
   assessment,
+  coastalManagementLine,
   parcelSg26,
   className = '',
 }) => {
@@ -59,6 +61,14 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
     statutoryNotice,
     citations,
   } = assessment;
+
+  const effectiveCoastalLine = coastalManagementLine ?? assessment.coastalManagementLine;
+  const coastalDistanceLabel =
+    effectiveCoastalLine?.status === 'available' && effectiveCoastalLine.distanceMeters != null
+      ? effectiveCoastalLine.distanceMeters >= 1000
+        ? `${(effectiveCoastalLine.distanceMeters / 1000).toFixed(1)} km`
+        : `${Math.round(effectiveCoastalLine.distanceMeters)} m`
+      : 'UNKNOWN_COVERAGE';
 
   // Verdict configuration adhering to surface tokens & WCAG AA contrast
   const verdictConfig = {
@@ -93,14 +103,14 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
         'No mapped 1:50/1:100 yr floodline or coastal setback intersection in City of Cape Town / WCG datasets. Mapped lines do not cover unmodeled micro-catchments or localized ponding.',
     },
     UNKNOWN: {
-      badgeText: 'Environmental: Data Unavailable',
+      badgeText: 'UNKNOWN_COVERAGE: Data Unavailable',
       badgeClass:
-        'bg-muted text-fg-secondary border-border-default',
-      icon: Info,
-      iconColor: 'text-fg-secondary',
-      title: 'Hazard Screening Incomplete',
+        'bg-state-warning-bg text-state-warning border-state-warning-border',
+      icon: AlertTriangle,
+      iconColor: 'text-state-warning',
+      title: 'Hazard Screening Incomplete (UNKNOWN_COVERAGE)',
       description:
-        'Parcel coordinates could not be resolved or lie outside metropolitan spatial extent. Manual survey required.',
+        'Parcel coordinates could not be resolved or upstream spatial layers are unavailable. Manual civil and coastal engineering verification required.',
     },
   }[verdict];
 
@@ -119,7 +129,7 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
             id="environmental-hazard-heading"
             className="text-base font-semibold text-fg-primary tracking-tight"
           >
-            Environmental Flood & Coastal Setback Screener
+            Environmental Flood &amp; Coastal Setback Screener
           </h3>
         </div>
 
@@ -140,6 +150,60 @@ export const EnvironmentalHazardCard: React.FC<EnvironmentalHazardCardProps> = (
           {verdictConfig.description}
         </p>
       </div>
+
+      {/* Live WCG Coastal Management Line Proximity & NEM:ICMA Section 15 */}
+      {effectiveCoastalLine && (
+        <div
+          data-testid="coastal-management-line-panel"
+          className={
+            effectiveCoastalLine.coverageStatus === 'UNKNOWN_COVERAGE'
+              ? 'mt-4 rounded-lg border border-state-warning-border bg-state-warning-bg p-3.5 text-xs'
+              : 'mt-4 rounded-lg border border-border-default bg-muted/60 p-3.5 text-xs'
+          }
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-fg-primary">
+              WCG Coastal Management Line (NEM:ICMA Act 24 of 2008, Section 15)
+            </span>
+            <span
+              className={
+                effectiveCoastalLine.coverageStatus === 'UNKNOWN_COVERAGE'
+                  ? 'rounded-full border border-state-warning-border bg-elevated px-2 py-0.5 font-mono text-[11px] font-semibold text-state-warning'
+                  : effectiveCoastalLine.intersects || (effectiveCoastalLine.distanceMeters ?? Infinity) <= 100
+                    ? 'rounded-full border border-state-error-border bg-state-error-bg px-2 py-0.5 font-mono text-[11px] font-semibold text-state-error'
+                    : 'rounded-full border border-border-default bg-elevated px-2 py-0.5 font-mono text-[11px] font-semibold text-fg-primary'
+              }
+            >
+              {coastalDistanceLabel}
+            </span>
+          </div>
+          {effectiveCoastalLine.status === 'available' ? (
+            <p className="mt-1 text-fg-secondary">
+              {effectiveCoastalLine.intersects
+                ? `Intersects ${effectiveCoastalLine.nearestFeatureName ?? 'Coastal Management Line'}. Seaward coastal setback restrictions apply under NEM:ICMA Section 15.`
+                : `Measured ${coastalDistanceLabel} to ${effectiveCoastalLine.nearestFeatureName ?? 'Coastal Management Line'} (${effectiveCoastalLine.source}, ${effectiveCoastalLine.queriedAt.slice(0, 10)}).`}
+            </p>
+          ) : (
+            <p className="mt-1 text-state-warning">
+              UNKNOWN_COVERAGE: Live Coastal Management Line geometry unavailable (
+              {effectiveCoastalLine.unavailableReason ?? 'upstream_error'}). Unmapped coastal areas are never treated as safe.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Explicit UNKNOWN_COVERAGE banner when overall hazard verdict is UNKNOWN */}
+      {verdict === 'UNKNOWN' && !effectiveCoastalLine && (
+        <div
+          data-testid="environmental-hazard-unknown-banner"
+          className="mt-4 rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs text-state-warning"
+        >
+          <p className="font-semibold">UNKNOWN_COVERAGE — Manual Screening Required</p>
+          <p className="mt-0.5 text-fg-secondary">
+            Spatial hazard layers could not be verified for this parcel. Do not infer low flood or coastal storm-surge risk.
+          </p>
+        </div>
+      )}
 
       {/* Primary Hazard Detail */}
       {primaryHazard && (

@@ -39,11 +39,13 @@ import type { AuthedRequest } from '../authGuard.ts';
 import {
   EnvironmentalRiskInputError,
   queryWildfireRisk,
+  type WildfireRiskDependencies,
 } from '../../services/environmental/wildfireRiskService.ts';
 
 export async function handleEnvironmentalRiskRequest(
   req: Request,
   res: Response,
+  dependencies: WildfireRiskDependencies = {},
 ): Promise<Response> {
   const authedRequest = req as AuthedRequest;
   if (!authedRequest.auth && !(req as Request & { user?: unknown }).user) {
@@ -54,19 +56,36 @@ export async function handleEnvironmentalRiskRequest(
   }
 
   try {
-    const result = await queryWildfireRisk({
-      parcelSg26: String(req.body?.parcelSg26 ?? ''),
-      coordinates: req.body?.coordinates,
-    });
+    const result = await queryWildfireRisk(
+      {
+        parcelSg26: String(req.body?.parcelSg26 ?? ''),
+        coordinates: req.body?.coordinates,
+      },
+      dependencies,
+    );
+    const factorProvenance = result.factorProvenance ?? [];
+    const unavailableFactors = factorProvenance
+      .filter((item) => item.coverageStatus === 'UNKNOWN_COVERAGE')
+      .map((item) => item.factor);
+    const meta = {
+      evaluatedAt: result.provenance.queriedAt,
+      partialOutage: unavailableFactors.length > 0,
+      unavailableFactors,
+      statutoryCitations: result.nvffaObligations?.statutoryCitation
+        ? [result.nvffaObligations.statutoryCitation]
+        : [],
+    };
+
     if (result.dataAvailability === 'unavailable') {
       const status = result.unavailableReason === 'timeout' ? 504 : 502;
       return res.status(status).json({
         code: result.unavailableReason === 'timeout' ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
         message: 'NASA FIRMS evidence is currently unavailable; no fire data was inferred.',
         data: result,
+        meta,
       });
     }
-    return res.status(200).json({ data: result });
+    return res.status(200).json({ data: result, meta });
   } catch (error) {
     if (error instanceof EnvironmentalRiskInputError) {
       return res.status(400).json({

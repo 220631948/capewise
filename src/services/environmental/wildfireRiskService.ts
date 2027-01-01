@@ -41,32 +41,73 @@
 
 import { FirmsFireProvider } from '@/services/geospatialProviders/FirmsFireProvider';
 import {
+  OpenMeteoWeatherProvider,
+  type OpenMeteoWeatherObservation,
+} from '@/services/geospatialProviders/OpenMeteoWeatherProvider';
+import {
   FirmsLoaderError,
   IN_PROCESS_FIRMS_PROVENANCE_ENDPOINT,
   buildFirmsIsoDatetime,
   loadFirmsRecords,
   type FirmsNormalizedRecord,
 } from '@/server/services/firmsLoader';
+import {
+  findNearestFireStation,
+  type NearestFireStationSummary,
+} from '@/services/infrastructure/nearestFireStationService';
+import { NdviStacService } from '@/services/earthObservation/ndviService';
+import {
+  queryWcgBiodiversityNetwork,
+  type WcgBoundaryProximityResult,
+} from '@/services/spatial/wcgSpatialBoundaryClient';
+import { evaluateNvffaFirebreakObligations } from '@/services/environmental/nvffaFirebreakEvaluator';
 import { haversineKilometersLngLat } from '@/utils/haversine';
+import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
+import type { NormalizedStacScene } from '@/types/earthObservation';
 import type {
   EnvironmentalRiskQuery,
   EnvironmentalRiskResult,
   FirmsHotspot,
+  WildfireFactorProvenance,
+  WildfireFireStationTelemetry,
+  WildfireVegetationTelemetry,
+  WildfireWeatherTelemetry,
 } from '@/types/environmentalRisk';
 
 const DEFAULT_TIMEOUT_MS = 4_000;
+const ENRICHMENT_TIMEOUT_MS = 3_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
 const ACTIVE_WINDOW_HOURS = 72;
 const HISTORICAL_WINDOW_YEARS = 5;
 const PROXIMITY_RADIUS_KM = 10;
 const HISTORICAL_RADIUS_KM = 5;
 const FIRMS_ATTRIBUTION = new FirmsFireProvider().defaultAttribution;
+const OPEN_METEO_ATTRIBUTION = new OpenMeteoWeatherProvider().defaultAttribution;
+const SENTINEL_NDVI_ATTRIBUTION = 'Copernicus Sentinel-2 (ESA) via Element84 STAC';
+const WCG_BIODIVERSITY_ATTRIBUTION =
+  'Western Cape Government Spatial Data Warehouse (Conservation/8 Biodiversity Network)';
+const COCT_FIRE_STATION_ATTRIBUTION =
+  'City of Cape Town Open Data Portal (ODP_SPLIT_5/7 Fire Stations)';
+
+export interface WildfireCompositeFactors {
+  wuiDistanceMeters?: number | null;
+  fireStationDistanceMeters?: number | null;
+  windSpeedKmh?: number | null;
+  relativeHumidityPercent?: number | null;
+  temperatureC?: number | null;
+  hasRecentVegetationScene?: boolean;
+}
 
 export interface WildfireRiskDependencies {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
+  enrichmentTimeoutMs?: number;
   endpoint?: string;
+  wuiEvaluator?: (coordinates: [number, number]) => Promise<WcgBoundaryProximityResult>;
+  fireStationLookup?: (coordinates: [number, number]) => Promise<NearestFireStationSummary>;
+  weatherLookup?: (coordinates: [number, number]) => Promise<OpenMeteoWeatherObservation>;
+  ndviLookup?: (coordinates: [number, number]) => Promise<NormalizedStacScene[]>;
 }
 
 export class EnvironmentalRiskInputError extends Error {
@@ -100,24 +141,90 @@ export function validateEnvironmentalCoordinates(coordinates: unknown): asserts 
 
   const [longitude, latitude] = coordinates;
   if (Math.abs(longitude) < 0.001 && Math.abs(latitude) < 0.001) {
-    throw new EnvironmentalRiskInputError('Null-Island coordinates [0, 0] are not valid parcel coordinates.');
+    throw new EnvironmentalRiskInputError('Coordinates [0, 0] are not valid parcel coordinates.');
   }
-  if (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) {
+  if (!isValidLngLat(longitude, latitude, NULL_ISLAND_EPSILON_1E4)) {
     throw new EnvironmentalRiskInputError('Coordinates are outside EPSG:4326 longitude/latitude bounds.');
   }
+}
+
+export function classifyFireWeatherSeverity(
+  weather: {
+    temperatureC: number | null;
+    relativeHumidityPercent: number | null;
+    windSpeedKmh: number | null;
+    windGustsKmh?: number | null;
+  } | null,
+): WildfireWeatherTelemetry['fireWeatherSeverity'] {
+  if (
+    !weather ||
+    weather.temperatureC === null ||
+    weather.relativeHumidityPercent === null ||
+    weather.windSpeedKmh === null
+  ) {
+    return 'UNKNOWN_COVERAGE';
+  }
+  const effectiveWind = Math.max(weather.windSpeedKmh, weather.windGustsKmh ?? 0);
+  if (effectiveWind >= 40 && weather.relativeHumidityPercent <= 25 && weather.temperatureC >= 30) {
+    return 'EXTREME';
+  }
+  if (effectiveWind >= 25 && weather.relativeHumidityPercent <= 35 && weather.temperatureC >= 25) {
+    return 'HIGH';
+  }
+  if (effectiveWind >= 15 || weather.relativeHumidityPercent <= 45 || weather.temperatureC >= 28) {
+    return 'MODERATE';
+  }
+  return 'LOW';
 }
 
 export function aggregateWildfireRiskScore(
   nearestDistanceKm: number | null,
   activeWithin10Km: number,
   historicalWithin5Km: number,
+  factors?: WildfireCompositeFactors,
 ): number {
   const proximityScore = nearestDistanceKm === null
     ? 0
     : Math.max(0, Math.round((1 - nearestDistanceKm / PROXIMITY_RADIUS_KM) * 50));
   const activeScore = Math.min(30, activeWithin10Km * 10);
   const historicalScore = Math.min(20, historicalWithin5Km * 4);
-  return Math.min(100, proximityScore + activeScore + historicalScore);
+  const baseScore = Math.min(100, proximityScore + activeScore + historicalScore);
+
+  if (!factors) {
+    return baseScore;
+  }
+
+  let wuiAdjustment = 0;
+  if (typeof factors.wuiDistanceMeters === 'number' && Number.isFinite(factors.wuiDistanceMeters)) {
+    if (factors.wuiDistanceMeters <= 100) wuiAdjustment = 25;
+    else if (factors.wuiDistanceMeters <= 300) wuiAdjustment = 18;
+    else if (factors.wuiDistanceMeters <= 750) wuiAdjustment = 10;
+    else if (factors.wuiDistanceMeters <= 1_500) wuiAdjustment = 4;
+  }
+
+  let responseAdjustment = 0;
+  if (
+    typeof factors.fireStationDistanceMeters === 'number' &&
+    Number.isFinite(factors.fireStationDistanceMeters)
+  ) {
+    if (factors.fireStationDistanceMeters >= 10_000) responseAdjustment = 10;
+    else if (factors.fireStationDistanceMeters >= 5_000) responseAdjustment = 6;
+    else if (factors.fireStationDistanceMeters >= 2_500) responseAdjustment = 3;
+  }
+
+  let weatherAdjustment = 0;
+  const severity = classifyFireWeatherSeverity({
+    temperatureC: factors.temperatureC ?? null,
+    relativeHumidityPercent: factors.relativeHumidityPercent ?? null,
+    windSpeedKmh: factors.windSpeedKmh ?? null,
+  });
+  if (severity === 'EXTREME') weatherAdjustment = 15;
+  else if (severity === 'HIGH') weatherAdjustment = 10;
+  else if (severity === 'MODERATE') weatherAdjustment = 5;
+
+  const vegetationAdjustment = factors.hasRecentVegetationScene && wuiAdjustment > 0 ? 3 : 0;
+
+  return Math.min(100, baseScore + wuiAdjustment + responseAdjustment + weatherAdjustment + vegetationAdjustment);
 }
 
 function riskTier(score: number): Exclude<EnvironmentalRiskResult['riskTier'], 'UNAVAILABLE'> {
@@ -226,12 +333,44 @@ function parseResponse(text: string, contentType: string | null): FirmsHotspot[]
   }
 }
 
+function withTimeout<T>(task: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new DOMException(`${label} timed out after ${timeoutMs}ms`, 'TimeoutError'));
+    }, timeoutMs);
+    task.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+function classifyProviderErrorReason(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError' || /timed out/i.test(error.message)) {
+      return 'timeout';
+    }
+  }
+  return 'upstream_error';
+}
+
 function unavailableResult(
   query: EnvironmentalRiskQuery,
   now: Date,
   endpoint: string,
   reason: EnvironmentalRiskResult['unavailableReason'],
 ): EnvironmentalRiskResult {
+  const queriedAt = now.toISOString();
+  const nvffa = evaluateNvffaFirebreakObligations({
+    wuiDistanceMeters: null,
+    wuiBoundaryStatus: 'unavailable',
+  });
   return {
     parcelSg26: query.parcelSg26,
     wildfireRiskScore: null,
@@ -242,17 +381,49 @@ function unavailableResult(
     activeHotspots: [],
     wuiDistanceMeters: null,
     wuiBoundaryStatus: 'unavailable',
+    wuiCoverageStatus: 'UNKNOWN_COVERAGE',
+    wuiUnavailableReason: reason ?? 'upstream_error',
+    nvffaObligations: nvffa,
+    factorProvenance: [
+      {
+        factor: 'firms_hotspots',
+        status: 'unavailable',
+        coverageStatus: 'UNKNOWN_COVERAGE',
+        source: 'NASA FIRMS',
+        attribution: FIRMS_ATTRIBUTION,
+        queriedAt,
+        unavailableReason: reason ?? 'upstream_error',
+      },
+    ],
     dataAvailability: 'unavailable',
     unavailableReason: reason,
     provenance: {
       source: 'NASA FIRMS',
       evidenceTier: 'Tier 1',
       attribution: FIRMS_ATTRIBUTION,
-      queriedAt: now.toISOString(),
+      queriedAt,
       queryWindowHours: ACTIVE_WINDOW_HOURS,
       endpoint,
     },
   };
+}
+
+function buildNdviDateWindow(now: Date): string {
+  const end = now.toISOString().slice(0, 10);
+  const startDate = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
+  const start = startDate.toISOString().slice(0, 10);
+  return `${start}/${end}`;
+}
+
+function buildSmallBbox(coordinates: [number, number]): [number, number, number, number] {
+  const [lng, lat] = coordinates;
+  const delta = 0.002;
+  return [
+    Math.max(-180, lng - delta),
+    Math.max(-90, lat - delta),
+    Math.min(180, lng + delta),
+    Math.min(90, lat + delta),
+  ];
 }
 
 export async function queryWildfireRisk(
@@ -265,7 +436,9 @@ export async function queryWildfireRisk(
   }
 
   const now = dependencies.now?.() ?? new Date();
+  const queriedAt = now.toISOString();
   const timeoutMs = dependencies.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const enrichmentTimeoutMs = dependencies.enrichmentTimeoutMs ?? Math.min(timeoutMs, ENRICHMENT_TIMEOUT_MS);
   const configuredEndpoint =
     dependencies.endpoint?.trim() || process.env.FIRMS_API_URL?.trim() || undefined;
   const useHttpOverride = Boolean(configuredEndpoint || dependencies.fetchImpl);
@@ -274,19 +447,24 @@ export async function queryWildfireRisk(
   let hotspots: FirmsHotspot[];
   if (useHttpOverride) {
     const fetchImpl = dependencies.fetchImpl ?? fetch;
-    const signal = AbortSignal.timeout(timeoutMs);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(new DOMException('Timed out', 'TimeoutError'));
+    }, timeoutMs);
 
     let response: Response;
     try {
-      response = await fetchImpl(endpoint, { signal });
+      response = await fetchImpl(endpoint, { signal: controller.signal });
     } catch (error) {
       if (
-        signal.aborted
+        controller.signal.aborted
         || (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'))
       ) {
         return unavailableResult(query, now, endpoint, 'timeout');
       }
       return unavailableResult(query, now, endpoint, 'upstream_error');
+    } finally {
+      clearTimeout(timer);
     }
     if (!response.ok) return unavailableResult(query, now, endpoint, 'upstream_error');
 
@@ -321,6 +499,185 @@ export async function queryWildfireRisk(
     }
   }
 
+  // Independent parallel telemetry enrichment with per-provider timeout isolation
+  const [lng, lat] = query.coordinates;
+  const wuiTask: Promise<WcgBoundaryProximityResult> = dependencies.wuiEvaluator
+    ? withTimeout(dependencies.wuiEvaluator(query.coordinates), enrichmentTimeoutMs, 'WCG Biodiversity Network')
+    : queryWcgBiodiversityNetwork(query.coordinates, {
+        fetchImpl: dependencies.fetchImpl,
+        timeoutMs: enrichmentTimeoutMs,
+        nowMs: now.getTime(),
+      });
+
+  const fireStationTask: Promise<NearestFireStationSummary> = dependencies.fireStationLookup
+    ? withTimeout(dependencies.fireStationLookup(query.coordinates), enrichmentTimeoutMs, 'CoCT Fire Stations')
+    : findNearestFireStation(query.coordinates, {
+        fetchImpl: dependencies.fetchImpl,
+        timeoutMs: enrichmentTimeoutMs,
+        nowMs: now.getTime(),
+      });
+
+  const weatherTask: Promise<OpenMeteoWeatherObservation | null> = dependencies.weatherLookup
+    ? withTimeout(dependencies.weatherLookup(query.coordinates), enrichmentTimeoutMs, 'Open-Meteo Weather')
+    : dependencies.fetchImpl
+      ? Promise.resolve(null)
+      : withTimeout(
+          new OpenMeteoWeatherProvider().getObservation(lng, lat).then((res) => res.data),
+          enrichmentTimeoutMs,
+          'Open-Meteo Weather',
+        );
+
+  const ndviTask: Promise<NormalizedStacScene[] | null> = dependencies.ndviLookup
+    ? withTimeout(dependencies.ndviLookup(query.coordinates), enrichmentTimeoutMs, 'Sentinel-2 STAC NDVI')
+    : dependencies.fetchImpl
+      ? Promise.resolve(null)
+      : new NdviStacService({ timeoutMs: enrichmentTimeoutMs }).searchScenes({
+          bbox: buildSmallBbox(query.coordinates),
+          date: buildNdviDateWindow(now),
+          maxCloudCover: 25,
+          expression: '(B08-B04)/(B08+B04)',
+        });
+
+  const [wuiSettled, fireStationSettled, weatherSettled, ndviSettled] = await Promise.allSettled([
+    wuiTask,
+    fireStationTask,
+    weatherTask,
+    ndviTask,
+  ]);
+
+  // 1. WUI boundary result
+  let wuiDistanceMeters: number | null = null;
+  let wuiBoundaryStatus: 'available' | 'unavailable' = 'unavailable';
+  let wuiCoverageStatus: 'AVAILABLE' | 'UNKNOWN_COVERAGE' = 'UNKNOWN_COVERAGE';
+  let wuiUnavailableReason: string | null = 'upstream_error';
+  let wuiQueriedAt = queriedAt;
+
+  if (wuiSettled.status === 'fulfilled' && wuiSettled.value.status === 'available' && wuiSettled.value.distanceMeters !== null) {
+    wuiDistanceMeters = wuiSettled.value.distanceMeters;
+    wuiBoundaryStatus = 'available';
+    wuiCoverageStatus = 'AVAILABLE';
+    wuiUnavailableReason = null;
+    wuiQueriedAt = wuiSettled.value.queriedAt;
+  } else if (wuiSettled.status === 'fulfilled') {
+    wuiUnavailableReason = wuiSettled.value.unavailableReason ?? 'upstream_error';
+    wuiQueriedAt = wuiSettled.value.queriedAt;
+  } else {
+    wuiUnavailableReason = classifyProviderErrorReason(wuiSettled.reason);
+  }
+
+  // 2. Nearest fire station result
+  let nearestFireStation: WildfireFireStationTelemetry;
+  if (
+    fireStationSettled.status === 'fulfilled' &&
+    fireStationSettled.value.status === 'available' &&
+    fireStationSettled.value.distanceMeters !== null
+  ) {
+    nearestFireStation = {
+      status: 'available',
+      coverageStatus: 'AVAILABLE',
+      name: fireStationSettled.value.name,
+      distanceMeters: fireStationSettled.value.distanceMeters,
+      source: fireStationSettled.value.source,
+      retrievedAt: fireStationSettled.value.retrievedAt,
+      unavailableReason: null,
+    };
+  } else {
+    const reason =
+      fireStationSettled.status === 'fulfilled'
+        ? fireStationSettled.value.unavailableReason ?? 'upstream_error'
+        : classifyProviderErrorReason(fireStationSettled.reason);
+    nearestFireStation = {
+      status: 'unavailable',
+      coverageStatus: 'UNKNOWN_COVERAGE',
+      name: null,
+      distanceMeters: null,
+      source: 'City of Cape Town Open Data Portal',
+      retrievedAt: queriedAt,
+      unavailableReason: reason,
+    };
+  }
+
+  // 3. Open-Meteo fire weather result
+  let fireWeather: WildfireWeatherTelemetry;
+  if (weatherSettled.status === 'fulfilled' && weatherSettled.value !== null) {
+    const obs = weatherSettled.value;
+    const severity = classifyFireWeatherSeverity(obs);
+    fireWeather = {
+      status: 'available',
+      coverageStatus: 'AVAILABLE',
+      temperatureC: obs.temperatureC,
+      relativeHumidityPercent: obs.relativeHumidityPercent,
+      windSpeedKmh: obs.windSpeedKmh,
+      windGustsKmh: obs.windGustsKmh,
+      conditionDescription: obs.conditionDescription,
+      fireWeatherSeverity: severity,
+      attribution: OPEN_METEO_ATTRIBUTION,
+      observedAt: obs.timestamp,
+      unavailableReason: null,
+    };
+  } else {
+    const reason =
+      weatherSettled.status === 'rejected'
+        ? classifyProviderErrorReason(weatherSettled.reason)
+        : 'upstream_unconfigured';
+    fireWeather = {
+      status: 'unavailable',
+      coverageStatus: 'UNKNOWN_COVERAGE',
+      temperatureC: null,
+      relativeHumidityPercent: null,
+      windSpeedKmh: null,
+      windGustsKmh: null,
+      conditionDescription: null,
+      fireWeatherSeverity: 'UNKNOWN_COVERAGE',
+      attribution: OPEN_METEO_ATTRIBUTION,
+      observedAt: null,
+      unavailableReason: reason,
+    };
+  }
+
+  // 4. Sentinel-2 NDVI STAC metadata result
+  let vegetationFuel: WildfireVegetationTelemetry;
+  if (ndviSettled.status === 'fulfilled' && Array.isArray(ndviSettled.value) && ndviSettled.value.length > 0) {
+    const latestScene = [...ndviSettled.value].sort(
+      (a, b) => Date.parse(b.acquisitionDate) - Date.parse(a.acquisitionDate),
+    )[0];
+    vegetationFuel = {
+      status: 'available',
+      coverageStatus: 'AVAILABLE',
+      sceneId: latestScene.id,
+      acquisitionDate: latestScene.acquisitionDate,
+      cloudCoverPercent: latestScene.cloudCoverPercent,
+      attribution: latestScene.provenance.attribution || SENTINEL_NDVI_ATTRIBUTION,
+      retrievedAt: latestScene.provenance.retrievedAt || queriedAt,
+      unavailableReason: null,
+    };
+  } else {
+    const reason =
+      ndviSettled.status === 'rejected'
+        ? classifyProviderErrorReason(ndviSettled.reason)
+        : ndviSettled.value === null
+          ? 'upstream_unconfigured'
+          : 'empty_upstream';
+    vegetationFuel = {
+      status: 'unavailable',
+      coverageStatus: 'UNKNOWN_COVERAGE',
+      sceneId: null,
+      acquisitionDate: null,
+      cloudCoverPercent: null,
+      attribution: SENTINEL_NDVI_ATTRIBUTION,
+      retrievedAt: queriedAt,
+      unavailableReason: reason,
+    };
+  }
+
+  // 5. NVFFA (Act 101 of 1998) firebreak rules
+  const nvffaObligations = evaluateNvffaFirebreakObligations({
+    wuiDistanceMeters,
+    wuiBoundaryStatus,
+    fireWeatherElevated:
+      fireWeather.fireWeatherSeverity === 'HIGH' || fireWeather.fireWeatherSeverity === 'EXTREME',
+  });
+
   const activeSince = now.getTime() - ACTIVE_WINDOW_HOURS * 60 * 60 * 1000;
   const historicalSince = now.getTime() - HISTORICAL_WINDOW_YEARS * 365 * 24 * 60 * 60 * 1000;
   const activeHotspots = hotspots.filter((hotspot) => {
@@ -342,11 +699,76 @@ export async function queryWildfireRisk(
     const distance = haversineKilometersLngLat(query.coordinates, hotspot.coordinates);
     return nearest === null || distance < nearest ? distance : nearest;
   }, null);
+
+  const hasCompositeFactors =
+    wuiDistanceMeters !== null ||
+    nearestFireStation.distanceMeters !== null ||
+    fireWeather.status === 'available' ||
+    vegetationFuel.status === 'available';
+
   const score = aggregateWildfireRiskScore(
     nearestDistanceKm,
     activeHotspots.length,
     historicalFiresWithin5Km,
+    hasCompositeFactors
+      ? {
+          wuiDistanceMeters,
+          fireStationDistanceMeters: nearestFireStation.distanceMeters,
+          windSpeedKmh: fireWeather.windSpeedKmh,
+          relativeHumidityPercent: fireWeather.relativeHumidityPercent,
+          temperatureC: fireWeather.temperatureC,
+          hasRecentVegetationScene: vegetationFuel.status === 'available',
+        }
+      : undefined,
   );
+
+  const factorProvenance: WildfireFactorProvenance[] = [
+    {
+      factor: 'firms_hotspots',
+      status: 'available',
+      coverageStatus: 'AVAILABLE',
+      source: 'NASA FIRMS',
+      attribution: FIRMS_ATTRIBUTION,
+      queriedAt,
+      unavailableReason: null,
+    },
+    {
+      factor: 'wui_boundary',
+      status: wuiBoundaryStatus,
+      coverageStatus: wuiCoverageStatus,
+      source: 'Western Cape Government Spatial Data Warehouse',
+      attribution: WCG_BIODIVERSITY_ATTRIBUTION,
+      queriedAt: wuiQueriedAt,
+      unavailableReason: wuiUnavailableReason,
+    },
+    {
+      factor: 'nearest_fire_station',
+      status: nearestFireStation.status,
+      coverageStatus: nearestFireStation.coverageStatus,
+      source: nearestFireStation.source,
+      attribution: COCT_FIRE_STATION_ATTRIBUTION,
+      queriedAt: nearestFireStation.retrievedAt,
+      unavailableReason: nearestFireStation.unavailableReason,
+    },
+    {
+      factor: 'fire_weather',
+      status: fireWeather.status,
+      coverageStatus: fireWeather.coverageStatus,
+      source: 'Open-Meteo',
+      attribution: fireWeather.attribution,
+      queriedAt: fireWeather.observedAt ?? queriedAt,
+      unavailableReason: fireWeather.unavailableReason,
+    },
+    {
+      factor: 'vegetation_ndvi',
+      status: vegetationFuel.status,
+      coverageStatus: vegetationFuel.coverageStatus,
+      source: 'Element84 Earth Search STAC',
+      attribution: vegetationFuel.attribution,
+      queriedAt: vegetationFuel.retrievedAt,
+      unavailableReason: vegetationFuel.unavailableReason,
+    },
+  ];
 
   return {
     parcelSg26: query.parcelSg26,
@@ -356,14 +778,21 @@ export async function queryWildfireRisk(
     activeFiresWithin10km: activeHotspots.length,
     historicalFiresWithin5km: historicalFiresWithin5Km,
     activeHotspots,
-    wuiDistanceMeters: null,
-    wuiBoundaryStatus: 'unavailable',
+    wuiDistanceMeters,
+    wuiBoundaryStatus,
+    wuiCoverageStatus,
+    wuiUnavailableReason,
+    nearestFireStation,
+    fireWeather,
+    vegetationFuel,
+    nvffaObligations,
+    factorProvenance,
     dataAvailability: 'available',
     provenance: {
       source: 'NASA FIRMS',
       evidenceTier: 'Tier 1',
       attribution: FIRMS_ATTRIBUTION,
-      queriedAt: now.toISOString(),
+      queriedAt,
       queryWindowHours: ACTIVE_WINDOW_HOURS,
       endpoint,
     },

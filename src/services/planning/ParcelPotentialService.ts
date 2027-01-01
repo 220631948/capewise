@@ -48,11 +48,15 @@
 import { ParcelPotentialProfile } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
 import { AccessibilityScorecardService } from '@/services/urban/AccessibilityScorecardService';
-import { ClimateResilienceService } from './ClimateResilienceService';
+import {
+  ClimateResilienceService,
+  type ClimateResilienceAssessmentOptions,
+} from './ClimateResilienceService';
 import { createEvidence, EvidenceOrigin, EvidenceResultType } from '@/types/evidence-model';
 
 export interface ParcelPotentialOptions {
   scorecardService?: AccessibilityScorecardService;
+  climateOptions?: ClimateResilienceAssessmentOptions;
 }
 
 export class ParcelPotentialService {
@@ -84,7 +88,7 @@ export class ParcelPotentialService {
     // Concurrently fetch network-backed accessibility scorecard and climate risk
     const [scorecard, climateProfile] = await Promise.all([
       scorecardService.computeScorecard(parcelSg26, [lng, lat]),
-      ClimateResilienceService.assessParcelResilience(parcel)
+      ClimateResilienceService.assessParcelResilience(parcel, options.climateOptions)
     ]);
 
     const walkScore = scorecard.status === 'available' ? (scorecard.walkScore15Min ?? 0) : 0;
@@ -97,7 +101,7 @@ export class ParcelPotentialService {
     // Sub-scores (0-100)
     const zoningCapacityScore = isCommercialOrMixed ? 85 : 70;
     const infrastructureCapacityScore = 75; // Stable suburban grid
-    const climateResilienceScore = Math.max(20, 100 - climateProfile.compositeClimateRiskScore); // ~65
+    const climateResilienceScore = Math.max(20, 100 - climateProfile.compositeClimateRiskScore);
     const marketDemandScore = 80; // High infill demand in Southern Suburbs
 
     // Composite Potential Score (Weighted)
@@ -120,10 +124,32 @@ export class ParcelPotentialService {
       'Eligible for CoCT Second Dwelling / Additional Dwelling Unit as of right.'
     ];
 
+    const coastalFactor = climateProfile.hazards.find((h) => h.hazard === 'coastal_storm_surge');
+    const wuiFactor = climateProfile.hazards.find((h) => h.hazard === 'wildland_fire_wui');
+    const unknownFactors = climateProfile.hazards.filter((h) => h.coverageStatus === 'UNKNOWN_COVERAGE');
+
     const statutoryConstraints = [
-      `Statutory street setback of 3.5m and common boundary setback of 1.5m applies.`,
-      `Keysers River Catchment stormwater detention requirements must be incorporated into civil plans.`
+      `Statutory street setback of ${isCommercialOrMixed ? '0.0m' : '3.5m'} and common boundary setback of ${isCommercialOrMixed ? '0.0m' : '1.5m'} applies.`,
     ];
+    if (coastalFactor) {
+      statutoryConstraints.push(coastalFactor.regulatoryConstraintNote);
+    }
+    if (wuiFactor) {
+      statutoryConstraints.push(wuiFactor.regulatoryConstraintNote);
+    }
+
+    const climateHazardCoverage = climateProfile.hazards.map((h) => ({
+      hazard: h.hazard,
+      exposureRating: h.exposureRating,
+      coverageStatus: h.coverageStatus ?? ('AVAILABLE' as const),
+      unavailableReason: h.unavailableReason ?? null,
+      bufferDistanceM: h.bufferDistanceM ?? null,
+      statutoryCitation: h.statutoryCitation ?? null,
+      provenanceSource: h.provenanceSource ?? null,
+      provenanceTimestamp: h.provenanceTimestamp ?? climateProfile.evaluatedAt,
+    }));
+
+    const climateHasUnknownCoverage = Boolean(climateProfile.hasUnknownCoverage || unknownFactors.length > 0);
 
     // Evidence records
     const evidence1 = createEvidence({
@@ -135,6 +161,8 @@ export class ParcelPotentialService {
         zoning: rawZoning,
         accessibilityStatus: scorecard.status,
         networkVersion: scorecard.provenance.networkVersion,
+        climateHasUnknownCoverage,
+        climateEvaluatedAt: climateProfile.evaluatedAt,
       },
       outputs: {
         propertyId: String(parcel.id || erfNumber),
@@ -154,6 +182,10 @@ export class ParcelPotentialService {
       scorecard.status === 'available'
         ? `Overall 15-Min Accessibility: ${accessibilityScore}/100 (Walk ${walkScore}/100, Transit ${transitScore}/100, ${totalTransitStops} transit stops within 15 min; ${scorecard.provenance.networkVersion}).`
         : `15-Min Network Accessibility unavailable (${scorecard.unavailableReason ?? 'routing container unreachable'}; ${scorecard.provenance.networkVersion}).`;
+
+    const climateExposureSummary = climateHasUnknownCoverage
+      ? `Resilience Rating: ${climateProfile.resilienceRating} (partial UNKNOWN_COVERAGE on ${unknownFactors.map((f) => f.hazard).join(', ')}; manual verification required).`
+      : `Resilience Rating: ${climateProfile.resilienceRating}. Coastal & WUI boundaries verified at ${climateProfile.evaluatedAt}.`;
 
     return {
       parcelId: String(parcel.id || erfNumber),
@@ -182,15 +214,19 @@ export class ParcelPotentialService {
       keyOpportunities,
       statutoryConstraints,
       fifteenMinuteAccessSummary,
-      climateExposureSummary: `Resilience Rating: ${climateProfile.resilienceRating}. Moderate riverine flood catchment buffer.`,
+      climateExposureSummary,
+      climateHazardCoverage,
+      climateHasUnknownCoverage,
       recommendedNextActions: [
         'Run statutory proposal pre-screening for target architectural layout.',
         'Obtain municipal sewer connection certificate from CoCT Water & Sanitation Directorate.',
-        'Review environmental attenuation buffer guidelines for Keysers River catchment.'
+        climateHasUnknownCoverage
+          ? 'Verify unmapped coastal setback (NEM:ICMA Section 15) and WUI firebreak (NVFFA Act 101 of 1998) boundaries with registered specialists.'
+          : 'Confirm site-specific stormwater attenuation, coastal setback, and NVFFA firebreak obligations prior to submission.'
       ],
       evidenceTrail: [evidence1],
-      dataFreshnessTimestamp: new Date().toISOString(),
-      licenseAttribution: 'City of Cape Town Open Data • Spatial Data Infrastructure Act 54 of 2003'
+      dataFreshnessTimestamp: climateProfile.evaluatedAt,
+      licenseAttribution: 'City of Cape Town Open Data & Western Cape Government Spatial Data Warehouse • Spatial Data Infrastructure Act 54 of 2003'
     };
   }
 }
