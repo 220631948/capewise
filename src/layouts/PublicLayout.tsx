@@ -39,6 +39,10 @@
  *     into desktop Sign In, Get Started, and mobile Sign In links on non-root/non-auth public
  *     routes, omitting returnTo on bare /, preserving existing location.search/location.state
  *     on auth routes, and clearing pending return context on sign-out.
+ *   - 2026-12-30: Mounted PublicParcelProvider around the public shell and wired
+ *     desktop/mobile/footer links to /app/map, /rates, /second-dwelling, and
+ *     /str-screener via context-aware link builders so active parcel context
+ *     persists across public tools.
  *   - 2026-12-30: Wired shared PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from
  *     src/config/publicNavCatalog.ts into a desktop Explorers menu (Escape-to-close),
  *     grouped mobile drawer section, and grouped footer columns (covering /app/suburbs,
@@ -84,6 +88,7 @@ import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
+import { PublicParcelProvider, usePublicParcel } from '@/contexts/PublicParcelContext';
 import {
   getReadyPublicExplorerRoutes,
   PUBLIC_TOOL_ROUTES,
@@ -96,12 +101,18 @@ export interface PublicLayoutProps {
   municipalArrearsReady?: boolean;
 }
 
-export const PublicLayout: React.FC<PublicLayoutProps> = ({
+const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
   municipalArrearsReady,
 }) => {
   const { user, logout } = useAuth();
   const location = useLocation();
   const { captureReturnContext } = useAuthRedirect();
+  const {
+    buildMapLink,
+    buildRatesLink,
+    buildSecondDwellingLink,
+    buildStrScreenerLink,
+  } = usePublicParcel();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'explorers' | 'tools' | null>(null);
   const readyExplorerRoutes = useMemo(
@@ -216,6 +227,23 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         } as React.CSSProperties)
       : undefined;
 
+  const liveMapHref = buildMapLink();
+  const ratesHref = buildRatesLink();
+  const secondDwellingHref = buildSecondDwellingLink();
+  const strScreenerHref = buildStrScreenerLink();
+  const resolveToolHref = (canonicalTarget: string): string => {
+    switch (canonicalTarget) {
+      case '/rates':
+        return ratesHref;
+      case '/second-dwelling':
+        return secondDwellingHref;
+      case '/str-screener':
+        return strScreenerHref;
+      default:
+        return canonicalTarget;
+    }
+  };
+
   return (
     <PortalContainerProvider value={portalContainer}>
       <div
@@ -245,7 +273,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
           </Link>
           <nav ref={desktopNavRef} aria-label="Primary" className="hidden lg:flex items-center gap-3 xl:gap-5 text-[11px] xl:text-xs font-bold text-fg-primary uppercase tracking-wide font-mono min-w-0">
             {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
-            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <Link to={liveMapHref} className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
             <div className="relative">
               <button
                 ref={explorersTriggerRef}
@@ -320,7 +348,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                     {PUBLIC_TOOL_ROUTES.map((tool) => (
                       <Link
                         key={tool.fullPath}
-                        to={tool.canonicalTarget}
+                        to={resolveToolHref(tool.canonicalTarget)}
                         onClick={() => setOpenMenu(null)}
                         className="flex min-h-[44px] flex-col justify-center rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                       >
@@ -442,7 +470,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
           >
             <div className="max-w-7xl mx-auto px-4 py-3 flex flex-col gap-1 text-xs font-bold text-fg-primary uppercase tracking-wider font-mono">
               <Link
-                to="/app/map"
+                to={liveMapHref}
                 onClick={() => setMobileNavOpen(false)}
                 className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
@@ -470,7 +498,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 {PUBLIC_TOOL_ROUTES.map((tool) => (
                   <Link
                     key={tool.fullPath}
-                    to={tool.canonicalTarget}
+                    to={resolveToolHref(tool.canonicalTarget)}
                     onClick={() => setMobileNavOpen(false)}
                     className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
@@ -575,7 +603,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               <span className="px-2.5 pb-1 text-[11px] text-fg-secondary tracking-widest">
                 Explorers
               </span>
-              <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
+              <Link to={liveMapHref} className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
               {readyExplorerRoutes.map((explorer) => (
                 <Link
                   key={explorer.fullPath}
@@ -593,7 +621,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               {PUBLIC_TOOL_ROUTES.map((tool) => (
                 <Link
                   key={tool.fullPath}
-                  to={tool.canonicalTarget}
+                  to={resolveToolHref(tool.canonicalTarget)}
                   className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   {tool.label}
@@ -621,3 +649,9 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
     </PortalContainerProvider>
   );
 };
+
+export const PublicLayout: React.FC<PublicLayoutProps> = (props) => (
+  <PublicParcelProvider>
+    <PublicLayoutShell {...props} />
+  </PublicParcelProvider>
+);

@@ -13,11 +13,32 @@
 
 import type { PaymentTransactionRecord } from './types.js';
 
+export interface LedgerDocSnapshot {
+  exists?: boolean;
+  data: () => unknown;
+}
+
+export interface LedgerQuerySnapshot {
+  empty: boolean;
+  docs: Array<{ data: () => unknown }>;
+}
+
 export interface TransactionLedgerDeps {
   db: {
     collection: (name: string) => {
-      doc: (id: string) => any;
-      where: (field: string, op: string, val: any) => any;
+      doc: (id: string) => {
+        get: () => Promise<LedgerDocSnapshot | null | undefined>;
+        set?: (data: PaymentTransactionRecord) => Promise<unknown>;
+      };
+      where: (
+        field: string,
+        op: '==',
+        val: unknown
+      ) => {
+        limit: (count: number) => {
+          get: () => Promise<LedgerQuerySnapshot>;
+        };
+      };
     };
   };
 }
@@ -54,6 +75,20 @@ export class TransactionLedger {
     return querySnap.docs[0].data() as PaymentTransactionRecord;
   }
 
+  async getById(id: string): Promise<PaymentTransactionRecord | null> {
+    const trimmed = String(id || '').trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    const docSnap = await this.deps.db.collection(this.collectionName).doc(trimmed).get();
+    if (!docSnap || !docSnap.exists) {
+      return null;
+    }
+
+    return docSnap.data() as PaymentTransactionRecord;
+  }
+
   async listByTenant(tenantId: string, limitCount = 50): Promise<PaymentTransactionRecord[]> {
     const querySnap = await this.deps.db
       .collection(this.collectionName)
@@ -61,6 +96,6 @@ export class TransactionLedger {
       .limit(limitCount)
       .get();
 
-    return querySnap.docs.map((d: any) => d.data() as PaymentTransactionRecord);
+    return querySnap.docs.map((d) => d.data() as PaymentTransactionRecord);
   }
 }
