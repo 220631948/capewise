@@ -18,7 +18,7 @@
 
 ## Core Read-Only Endpoints & Capabilities
 - `POST /api/cad/dxf/preview` (public, rate-limited): Single-erf 2D R2000 ASCII DXF boundary and DMS 2015 setback preview (`$INSUNITS=6`, Local Metric, Lo19 EPSG:2048, or UTM 34S EPSG:32734).
-- `POST /api/cad/dxf/massing` (authenticated): 4-layer 3D massing DXF envelope export with PPA Section 41 disclaimer layer.
+- `POST /api/cad/dxf/massing` (authenticated): 4-layer 3D massing DXF envelope export with canonical non-PLS / non-reserved statutory disclaimer layer (Geomatics Profession Act 19 of 2013, Land Survey Act 8 of 1997, Planning Profession Act 36 of 2002 Section 16, Consumer Protection Act 68 of 2008 Section 41).
 - `GET /api/planning/development-pipeline` (authenticated): CoCT BDM/LUM active development pipeline records (`DATA-031`).
 - `GET /api/infrastructure/grid-capacity` (authenticated): CoCT Electricity substation capacity & load context (`DATA-032`).
 - `GET /api/raster/stac/sample` (authenticated): Server-side Sentinel-2 L2A COG spectral sampling (NDVI, NDWI, NBR + SCL cloud masking).
@@ -28,5 +28,5 @@
 - All interchange coordinates use WGS84 EPSG:4326 `[longitude, latitude]`. Null Island `[0, 0]` is rejected.
 - Municipal rates calculations delegate to CapeWise's verified CoCT statutory rate tables (advisory estimates, not municipal invoices).
 - Restricted `zoning_dms` polygons (`ODP_SPLIT_5/0`) are never redistributed inside exported DXF files.
-- All exported CAD/planning outputs carry an advisory non-Professional Land Surveyor (PPA Section 41) disclaimer.
+- All exported CAD/planning outputs carry a canonical advisory disclaimer: non-Professional Land Surveyor under the Geomatics Profession Act 19 of 2013 and Land Survey Act 8 of 1997, non-reserved town planning information under the Planning Profession Act 36 of 2002 Section 16, and advisory disclosure in line with the Consumer Protection Act 68 of 2008 Section 41.
 - Open data derived from City of Cape Town Open Data Portal (Policy 27781 v3), Western Cape Government Spatial Data Warehouse, Copernicus Sentinel-2 (ESA), Open-Meteo (CC BY 4.0), NASA FIRMS, USGS, and OpenStreetMap (ODbL 1.0).

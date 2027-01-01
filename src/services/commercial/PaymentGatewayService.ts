@@ -132,6 +132,7 @@ export interface WebhookPayload {
   schemeNumber?: string;
   sectionNumber?: string;
   sealId?: string;
+  shortCode?: string;
   metadata?: Record<string, any>;
 }
 
@@ -818,14 +819,15 @@ export class StripePaymentProvider implements IPaymentProvider {
     }
   ) {}
 
-  async createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const metadata: Record<string, string> = {
+      reference: params.reference,
+      buyer_email: params.buyerEmail,
+    };
+    const uid = params.customStr5 ?? params.customFields?.uid;
+    if (uid) {
+      metadata.uid = uid;
+    }
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
@@ -841,7 +843,7 @@ export class StripePaymentProvider implements IPaymentProvider {
         mode: 'payment',
         success_url: params.returnUrl,
         cancel_url: params.cancelUrl,
-        metadata: JSON.stringify({ reference: params.reference, buyer_email: params.buyerEmail }),
+        metadata: JSON.stringify(metadata),
       }),
     });
 
@@ -1319,7 +1321,7 @@ export class PaymentGatewayService {
         pspReference: payload.pspReference,
         sessionId: payload.sessionId,
         amountZar: payload.amountZar,
-        buyerEmail: payload.buyerEmail,
+        buyerEmail: payload.buyerEmail.toLowerCase().trim(),
         uid: payload.uid || null,
         sg26: payload.sg26 || null,
         erfNumber: payload.erfNumber,
@@ -1330,6 +1332,7 @@ export class PaymentGatewayService {
         status: 'PAID',
         entitlementToken,
         sealId: verifiedSealId,
+        shortCode: payload.shortCode || null,
         paidAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };
