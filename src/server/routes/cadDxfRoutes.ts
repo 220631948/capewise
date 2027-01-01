@@ -93,9 +93,13 @@ const zoningCodeSchema = z
     return resolved.code;
   });
 
+export interface CadDxfRouteDependencies {
+  exportParcelDxfEnvelope?: typeof exportParcelDxfEnvelope;
+}
+
 const cadDxfRequestSchema = z.object({
   ring: z
-    .array(z.tuple([z.number().finite(), z.number().finite()]))
+    .array(z.tuple([z.number(), z.number()]))
     .min(3)
     .max(5000),
   zoningCode: zoningCodeSchema,
@@ -108,12 +112,12 @@ const cadDxfRequestSchema = z.object({
   lo19AxisOrientation: z
     .enum(['south_oriented', 'cad_right_handed'])
     .default('south_oriented'),
-  proposedHeightM: z.number().finite().positive().max(250).nullable().optional(),
+  proposedHeightM: z.number().positive().max(250).nullable().optional(),
   entitlementToken: z.string().trim().max(2048).nullable().optional(),
   buyerEmail: z.string().trim().email().max(254).nullable().optional(),
 });
 
-export interface CadDxfEntitlementDeps {
+export interface CadDxfEntitlementDeps extends CadDxfRouteDependencies {
   getSubscription?: (tenantId: string) => Promise<SubscriptionRecord | null>;
   recordExportUsage?: (tenantId: string) => Promise<RecordExportUsageResult>;
   verifyEntitlementToken?: (token: string) => TokenVerificationResult | null;
@@ -157,6 +161,17 @@ function sanitizeFileSlug(raw?: string | null): string {
   return (cleaned || 'parcel').slice(0, 40);
 }
 
+type CadDxfExporterFn = typeof exportParcelDxfEnvelope;
+
+function resolveExporter(
+  depsOrExporter?: CadDxfRouteDependencies | CadDxfExporterFn,
+): CadDxfExporterFn {
+  if (typeof depsOrExporter === 'function') {
+    return depsOrExporter;
+  }
+  return depsOrExporter?.exportParcelDxfEnvelope ?? exportParcelDxfEnvelope;
+}
+
 function extractHeaderString(req: Request, name: string): string {
   const raw = req.headers?.[name];
   if (typeof raw === 'string') return raw.trim();
@@ -196,7 +211,7 @@ function extractRequestedSg26(req: Request): string | undefined {
 export function handleCadDxfPreview(
   req: Request,
   res: Response,
-  exporter: typeof exportParcelDxfEnvelope = exportParcelDxfEnvelope,
+  depsOrExporter: CadDxfRouteDependencies | CadDxfExporterFn = {},
 ): Response {
   const parsed = cadDxfRequestSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -208,6 +223,7 @@ export function handleCadDxfPreview(
   }
 
   try {
+    const exporter = resolveExporter(depsOrExporter);
     const result = exporter({
       ring: parsed.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
       zoningCode: parsed.data.zoningCode,
@@ -238,7 +254,7 @@ export function handleCadDxfPreview(
 export function handleCadDxfMassing(
   req: Request,
   res: Response,
-  exporter: typeof exportParcelDxfEnvelope = exportParcelDxfEnvelope,
+  depsOrExporter: CadDxfRouteDependencies | CadDxfExporterFn = {},
 ): Response {
   const parsed = cadDxfRequestSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -250,6 +266,7 @@ export function handleCadDxfMassing(
   }
 
   try {
+    const exporter = resolveExporter(depsOrExporter);
     const result = exporter({
       ring: parsed.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
       zoningCode: parsed.data.zoningCode,
@@ -464,22 +481,22 @@ export function createCadDxfMassingEntitlementMiddleware(
 const cadCorridorConflictMarkerSchema = z.object({
   layer: z.string().trim().min(1).max(64),
   label: z.string().trim().min(1).max(160),
-  coordinates: z.tuple([z.number().finite(), z.number().finite()]),
-  distanceMeters: z.number().finite().nonnegative().nullable().optional(),
+  coordinates: z.tuple([z.number(), z.number()]),
+  distanceMeters: z.number().nonnegative().nullable().optional(),
 });
 
 const cadCorridorDxfRequestSchema = z.object({
   coordinates: z
-    .array(z.tuple([z.number().finite(), z.number().finite()]))
+    .array(z.tuple([z.number(), z.number()]))
     .min(2)
     .max(1000),
-  halfWidthMeters: z.number().finite().positive().max(5000).default(15),
+  halfWidthMeters: z.number().positive().max(5000).default(15),
   corridorName: z.string().trim().max(120).nullable().optional(),
   coordinateMode: z
     .enum(['local_metric', 'georeferenced_lo19', 'utm_34s'])
     .default('local_metric'),
-  homesPassedCount: z.number().finite().nonnegative().nullable().optional(),
-  homesPassedPerKm: z.number().finite().nonnegative().nullable().optional(),
+  homesPassedCount: z.number().nonnegative().nullable().optional(),
+  homesPassedPerKm: z.number().nonnegative().nullable().optional(),
   conflicts: z.array(cadCorridorConflictMarkerSchema).max(200).optional(),
 });
 
@@ -578,19 +595,29 @@ export function createCadDxfRouter(
   entitlementDeps?: CadDxfEntitlementDeps,
 ): Router {
   const router = Router();
+  const exporterDeps: CadDxfRouteDependencies = {
+    exportParcelDxfEnvelope: entitlementDeps?.exportParcelDxfEnvelope,
+  };
+
   if (previewLimiter) {
     router.post('/api/cad/dxf/preview', previewLimiter, (req, res) => {
-      handleCadDxfPreview(req, res);
+      handleCadDxfPreview(req, res, exporterDeps);
     });
     router.post('/api/cad/dxf/corridor/preview', previewLimiter, (req, res) => {
       handleCadCorridorDxfPreview(req, res);
     });
+    router.post('/api/cad/dxf/corridor', previewLimiter, requireAuthMiddleware, (req, res) => {
+      handleCadCorridorDxfDownload(req, res);
+    });
   } else {
     router.post('/api/cad/dxf/preview', (req, res) => {
-      handleCadDxfPreview(req, res);
+      handleCadDxfPreview(req, res, exporterDeps);
     });
     router.post('/api/cad/dxf/corridor/preview', (req, res) => {
       handleCadCorridorDxfPreview(req, res);
+    });
+    router.post('/api/cad/dxf/corridor', requireAuthMiddleware, (req, res) => {
+      handleCadCorridorDxfDownload(req, res);
     });
   }
 
@@ -612,13 +639,15 @@ export function createCadDxfRouter(
 
     let result;
     try {
-      result = exportParcelDxfEnvelope({
+      const exporter = resolveExporter(exporterDeps);
+      result = exporter({
         ring: parsed.data.ring.map((p): [number, number] => [Number(p[0]), Number(p[1])]),
         zoningCode: parsed.data.zoningCode,
         erfNumber: parsed.data.erfNumber ?? null,
         sg26Code: parsed.data.sg26Code ?? null,
         suburb: parsed.data.suburb ?? null,
         coordinateMode: parsed.data.coordinateMode as DxfCoordinateMode,
+        lo19AxisOrientation: parsed.data.lo19AxisOrientation as Lo19AxisOrientation,
         includeMassing: true,
         proposedHeightM: parsed.data.proposedHeightM ?? null,
       });
@@ -683,11 +712,12 @@ export function createCadDxfRouter(
     validate: { trustProxy: false, forwardedHeader: false },
     message: { error: 'Too many 3D DXF massing export requests, please try again later.' },
   });
-  if (entitlementDeps?.massingLimiter) {
+  const effectiveMassingLimiter = entitlementDeps?.massingLimiter ?? previewLimiter;
+  if (effectiveMassingLimiter) {
     router.post(
       '/api/cad/dxf/massing',
       defaultMassingLimiter,
-      entitlementDeps.massingLimiter,
+      effectiveMassingLimiter,
       massingEntitlement,
       massingHandler,
     );
@@ -695,8 +725,5 @@ export function createCadDxfRouter(
     router.post('/api/cad/dxf/massing', defaultMassingLimiter, massingEntitlement, massingHandler);
   }
 
-  router.post('/api/cad/dxf/corridor', requireAuthMiddleware, (req, res) => {
-    handleCadCorridorDxfDownload(req, res);
-  });
   return router;
 }
