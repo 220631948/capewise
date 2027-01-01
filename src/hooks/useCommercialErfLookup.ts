@@ -60,7 +60,11 @@ export interface UseCommercialErfLookupOptions {
   suburbInput: string;
   messages: CommercialErfLookupMessages;
   onLookupStart?: (requestId: number) => void;
-  onResolved?: (parcel: NormalizedCommercialErfParcel, requestId: number) => void;
+  onResolved?: (
+    parcel: NormalizedCommercialErfParcel,
+    requestId: number,
+    payload: Record<string, unknown>
+  ) => void;
   useResolvedApiUrl?: boolean;
 }
 
@@ -165,7 +169,7 @@ export function useCommercialErfLookup({
         }
 
         setResolvedParcel(result.parcel);
-        onResolvedRef.current?.(result.parcel, requestId);
+        onResolvedRef.current?.(result.parcel, requestId, result.payload);
       } catch {
         if (lookupRequestIdRef.current !== requestId) return;
         setResolvedParcel(null);

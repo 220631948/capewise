@@ -91,7 +91,7 @@ test.describe('Live real-GPU /app/map rendering', () => {
 
       // Detect WebGL context on the canvas
       const webglInfo = await page.evaluate(() => {
-        const canvas = document.querySelector('canvas.maplibregl-canvas');
+        const canvas = document.querySelector<HTMLCanvasElement>('canvas.maplibregl-canvas');
         if (!canvas) return { hasCanvas: false, webgl: null, webgl2: null };
         const gl = canvas.getContext('webgl');
         const gl2 = canvas.getContext('webgl2');
