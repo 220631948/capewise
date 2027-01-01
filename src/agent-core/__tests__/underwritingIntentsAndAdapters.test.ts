@@ -9,7 +9,7 @@
  *
  * RESPONSIBILITIES:
  *   - Assert SUPPORTED_PLANNER_INTENTS and Gemini responseSchema intent enum
- *     match every value in AgentIntent (17 non-unknown + unknown) with zero omissions.
+ *     match every value in AgentIntent (20 non-unknown + unknown) with zero omissions.
  *   - Verify underwriting keyword precedence over valuation_lookup,
  *     zoning_at_point, comparable_sales, and parcels_in_buffer while keeping
  *     plain lookup queries on their existing intents.
@@ -203,7 +203,7 @@ function makeDeps(zoneCode = 'SR1'): AgentEngineDeps {
 }
 
 describe('SUPPORTED_PLANNER_INTENTS exhaustiveness', () => {
-  it('matches every AgentIntent value (17 non-unknown + unknown) with zero omissions', () => {
+  it('matches every AgentIntent value (20 non-unknown + unknown) with zero omissions', () => {
     // Compile-time exhaustiveness guard: fails tsc if any AgentIntent is missing.
     const exhaustiveMap: Record<AgentIntent, true> = {
       parcels_in_buffer: true,
@@ -223,12 +223,15 @@ describe('SUPPORTED_PLANNER_INTENTS exhaustiveness', () => {
       valuation_estimate: true,
       site_assembly: true,
       parcel_comparison: true,
+      development_charges_estimate: true,
+      permitwise_prescreen: true,
+      parcel_potential_score: true,
       unknown: true,
     };
 
     const allExpected = Object.keys(exhaustiveMap) as AgentIntent[];
     const nonUnknownExpected = allExpected.filter((i) => i !== 'unknown');
-    assert.strictEqual(nonUnknownExpected.length, 17);
+    assert.strictEqual(nonUnknownExpected.length, 20);
 
     assert.deepStrictEqual(
       new Set(AGENT_INTENTS),
