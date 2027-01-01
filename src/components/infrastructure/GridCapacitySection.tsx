@@ -33,20 +33,31 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, RefreshCw, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
-import type { GridCapacityResult } from '@/types/gridCapacity';
+import type {
+  GridCapacityBand,
+  GridCapacityResult,
+  GridCapacityTeaserSummary,
+} from '@/types/gridCapacity';
+import { AuthContext } from '@/contexts/AuthContext';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import { GridCapacityCard } from './GridCapacityCard';
 import {
- extractGridIdentity,
- fetchGridCapacity,
+  extractGridIdentity,
+  fetchGridCapacity,
+  type GridCapacityClientDeps,
 } from '@/services/infrastructure/gridCapacityClient';
 
 type SectionState =
   | { kind: 'loading'; slow: boolean }
   | { kind: 'ready'; result: GridCapacityResult }
+  | { kind: 'preview'; summary: GridCapacityTeaserSummary }
   | { kind: 'empty' }
   | { kind: 'unauthorized' }
   | { kind: 'forbidden' }
@@ -55,72 +66,136 @@ type SectionState =
 
 const SLOW_NETWORK_MS = 6_000;
 
-export const GridCapacitySection: React.FC<{ feature: ErfRecord }> = ({ feature }) => {
- const identity = useMemo(() => extractGridIdentity(feature), [feature]);
- const sg26 = identity.sg26;
- const lng = identity.center?.[0] ?? null;
- const lat = identity.center?.[1] ?? null;
- const [state, setState] = useState<SectionState>({ kind: 'loading', slow: false });
- const [reloadTick, setReloadTick] = useState(0);
- const runIdRef = useRef(0);
+export interface GridCapacitySectionProps {
+  feature: ErfRecord;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
+  clientDeps?: GridCapacityClientDeps;
+}
 
- const retry = useCallback(() => {
- setReloadTick((t) => t + 1);
+function formatCapacityBand(band: GridCapacityBand): string {
+  switch (band) {
+    case 'available':
+      return 'Spare headroom';
+    case 'constrained':
+      return 'Constrained';
+    case 'unmapped':
+      return 'Unmapped / Eskom';
+    default:
+      return 'Indicative';
+  }
+}
+
+function buildGridTeaserMetrics(
+  summary: GridCapacityTeaserSummary,
+): ProgressiveAuthGateMetric[] {
+  const bandTone =
+    summary.capacityBand === 'available'
+      ? 'success'
+      : summary.capacityBand === 'constrained'
+        ? 'warning'
+        : 'neutral';
+
+  return [
+    {
+      label: 'Capacity tier',
+      value: formatCapacityBand(summary.capacityBand),
+      tone: bandTone,
+    },
+    {
+      label: 'Transmission',
+      value: summary.hasTransmissionCoverage ? 'Mapped' : 'Unmapped',
+      tone: summary.hasTransmissionCoverage ? 'info' : 'neutral',
+    },
+    {
+      label: 'Distribution',
+      value: summary.hasDistributionCoverage ? 'Mapped' : 'Unmapped',
+      tone: summary.hasDistributionCoverage ? 'info' : 'neutral',
+    },
+  ];
+}
+
+export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
+  feature,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
+  clientDeps,
+}) => {
+  const authCtx = useContext(AuthContext);
+  const authUid = authCtx?.user?.uid ?? null;
+  const identity = useMemo(() => extractGridIdentity(feature), [feature]);
+  const sg26 = identity.sg26;
+  const lng = identity.center?.[0] ?? null;
+  const lat = identity.center?.[1] ?? null;
+  const [state, setState] = useState<SectionState>({ kind: 'loading', slow: false });
+  const [reloadTick, setReloadTick] = useState(0);
+  const runIdRef = useRef(0);
+
+  const retry = useCallback(() => {
+    setReloadTick((t) => t + 1);
   }, []);
 
- useEffect(() => {
- if (lng === null || lat === null) {
- setState({ kind: 'empty' });
- return;
+  useEffect(() => {
+    if (lng === null || lat === null) {
+      setState({ kind: 'empty' });
+      return;
     }
 
- const requestIdentity = { sg26, center: [lng, lat] as [number, number] };
- const runId = ++runIdRef.current;
- const controller = new AbortController();
- setState({ kind: 'loading', slow: false });
- const slowTimer = setTimeout(() => {
- if (runIdRef.current === runId) {
- setState({ kind: 'loading', slow: true });
+    const requestIdentity = { sg26, center: [lng, lat] as [number, number] };
+    const runId = ++runIdRef.current;
+    const controller = new AbortController();
+    setState({ kind: 'loading', slow: false });
+    const slowTimer = setTimeout(() => {
+      if (runIdRef.current === runId) {
+        setState({ kind: 'loading', slow: true });
       }
     }, SLOW_NETWORK_MS);
 
- fetchGridCapacity(requestIdentity, { signal: controller.signal })
+    fetchGridCapacity(requestIdentity, {
+      ...clientDeps,
+      signal: controller.signal,
+    })
       .then((outcome) => {
- clearTimeout(slowTimer);
- if (controller.signal.aborted || runIdRef.current !== runId) return;
- switch (outcome.kind) {
- case 'ok':
- case 'unavailable':
- setState({ kind: 'ready', result: outcome.result });
- break;
- case 'unauthorized':
- setState({ kind: 'unauthorized' });
- break;
- case 'forbidden':
- setState({ kind: 'forbidden' });
- break;
- case 'offline':
- setState({ kind: 'offline' });
- break;
- case 'error':
- setState({ kind: 'error', message: outcome.message });
- break;
+        clearTimeout(slowTimer);
+        if (controller.signal.aborted || runIdRef.current !== runId) return;
+        switch (outcome.kind) {
+          case 'ok':
+          case 'unavailable':
+            setState({ kind: 'ready', result: outcome.result });
+            break;
+          case 'preview':
+            setState({ kind: 'preview', summary: outcome.summary });
+            break;
+          case 'unauthorized':
+            setState({ kind: 'unauthorized' });
+            break;
+          case 'forbidden':
+            setState({ kind: 'forbidden' });
+            break;
+          case 'offline':
+            setState({ kind: 'offline' });
+            break;
+          case 'error':
+            setState({ kind: 'error', message: outcome.message });
+            break;
         }
       })
       .catch(() => {
- clearTimeout(slowTimer);
- if (controller.signal.aborted || runIdRef.current !== runId) return;
- setState({ kind: 'error', message: 'Electrical grid capacity could not be loaded.' });
+        clearTimeout(slowTimer);
+        if (controller.signal.aborted || runIdRef.current !== runId) return;
+        setState({ kind: 'error', message: 'Electrical grid capacity could not be loaded.' });
       });
 
- return () => {
- clearTimeout(slowTimer);
- controller.abort();
+    return () => {
+      clearTimeout(slowTimer);
+      controller.abort();
     };
-  }, [sg26, lng, lat, reloadTick]);
+  }, [sg26, lng, lat, reloadTick, authUid, clientDeps]);
 
- if (state.kind === 'ready') {
- return (
+  if (state.kind === 'ready') {
+    return (
       <div className="space-y-2">
         <GridCapacityCard result={state.result} />
         {state.result.evidenceTier === 'UPSTREAM_UNAVAILABLE' && (
@@ -132,20 +207,35 @@ export const GridCapacitySection: React.FC<{ feature: ErfRecord }> = ({ feature 
     );
   }
 
- if (state.kind === 'empty') {
- return (
+  if (state.kind === 'preview') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Electrical Grid Capacity"
+        description="Sign in to view switching-station details, installed and firm MVA headroom, spare breakers, and fault levels."
+        teaserMetrics={buildGridTeaserMetrics(state.summary)}
+        teaserNotice={state.summary.statutoryNotice}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="grid-capacity-gate"
+      />
+    );
+  }
+
+  if (state.kind === 'empty') {
+    return (
       <div className="rounded-xl border border-border-default bg-elevated p-4 text-sm text-fg-secondary">
         Grid capacity lookup is unavailable because valid coordinates are missing for this parcel.
       </div>
     );
   }
 
- if (state.kind === 'loading') {
- return (
+  if (state.kind === 'loading') {
+    return (
       <div
- className="rounded-xl border border-border-default bg-elevated p-4"
- aria-busy="true"
- aria-live="polite"
+        className="rounded-xl border border-border-default bg-elevated p-4"
+        aria-busy="true"
+        aria-live="polite"
       >
         <div className="h-4 w-2/5 rounded bg-muted animate-pulse" />
         <div className="mt-3 h-3 w-4/5 rounded bg-muted animate-pulse" />
@@ -159,14 +249,25 @@ export const GridCapacitySection: React.FC<{ feature: ErfRecord }> = ({ feature 
     );
   }
 
- if (state.kind === 'unauthorized' || state.kind === 'forbidden') {
- return (
+  if (state.kind === 'unauthorized') {
+    return (
+      <ProgressiveAuthGateCard
+        title="Electrical Grid Capacity"
+        description="Sign in to view electrical grid capacity zones for this parcel."
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+        testId="grid-capacity-gate"
+      />
+    );
+  }
+
+  if (state.kind === 'forbidden') {
+    return (
       <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
-          {state.kind === 'unauthorized'
-            ? 'Sign in to view electrical grid capacity zones for this parcel.'
- : 'Your account does not have access to electrical grid capacity data.'}
+          Your account does not have access to electrical grid capacity data.
         </p>
       </div>
     );

@@ -78,7 +78,14 @@ import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
-import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
+import { Input } from '@/components/ui/Input';
+import {
+  isBillingCycle,
+  isCreditPackId,
+  isPaidPlanTier,
+  type PaidPlanTier,
+} from '@/services/billing/planCatalog';
+import type { BillingCycle, CreditPackId } from '@/services/billing/types';
 import { resolveDefaultPlanForUpgradeSource } from '@/utils/returnPath';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
@@ -188,9 +195,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const highlightedPlanId: PaidPlanTier | null = isPaidPlanTier(rawRequestedPlan)
     ? rawRequestedPlan
     : resolveDefaultPlanForUpgradeSource(upgradeContextSource);
+  const rawRequestedPack = searchParams.get('pack')?.trim().toLowerCase() ?? '';
+  const highlightedPackId: CreditPackId | null = isCreditPackId(rawRequestedPack)
+    ? rawRequestedPack
+    : null;
+  const rawRequestedCycle = searchParams.get('cycle')?.trim().toLowerCase() ?? '';
+  const initialBillingCycle: BillingCycle = isBillingCycle(rawRequestedCycle)
+    ? rawRequestedCycle
+    : 'monthly';
   const billingReturnParam = searchParams.get('billing');
-  const billingReturnStatus: 'success' | 'cancelled' | null =
-    billingReturnParam === 'success' || billingReturnParam === 'cancelled'
+  const billingReturnStatus: 'success' | 'cancelled' | 'card_updated' | null =
+    billingReturnParam === 'success' ||
+    billingReturnParam === 'cancelled' ||
+    billingReturnParam === 'card_updated'
       ? billingReturnParam
       : null;
   // Tab states & active setting values
@@ -868,7 +885,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
+      <div role="status" aria-live="polite" className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
+        <h1 className="sr-only">Loading organization settings</h1>
         <div className="flex flex-col items-center space-y-4">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
           <p className="text-sm text-fg-secondary">Retrieving secure organization context...</p>
@@ -903,6 +921,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       {/* Visual Feedback Alerts */}
       {loadError && (
         <ErrorState
+          headingAs="h2"
           title="Failed to load organization settings"
           error={loadError}
           onRetry={() => { void loadTenantData(); }}
@@ -1097,7 +1116,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   <Button
                     asChild
                     variant="outline"
-                    className="min-h-[44px] shrink-0 text-xs font-semibold border-border-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="min-h-[44px] shrink-0 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <Link to="/app/team/invite" className="inline-flex items-center gap-2">
                       <Users aria-hidden="true" className="w-4 h-4" />
@@ -1134,17 +1153,18 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <label htmlFor="tenant-org-name" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Organization Name
                     </label>
-                    <input 
+                    <Input
                       id="tenant-org-name"
                       name="tenantOrgName"
-                      type="text" 
+                      type="text"
+                      purpose="organization"
                       value={orgName}
                       onChange={(e) => setOrgName(e.target.value)}
                       placeholder="e.g. Cape Town Property Analysts"
                       aria-label="Organization Name"
-                      className={`w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors
-                        ${!orgName.trim() ? 'border-state-error bg-state-error/10' : ''}
-                      `}
+                      className={`w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-colors ${
+                        !orgName.trim() ? 'border-state-error bg-state-error/10' : ''
+                      }`}
                     />
                     {!orgName.trim() && (
                        <span className="text-[10px] text-state-error font-semibold block">Organization Name is mandatory.</span>
@@ -1663,7 +1683,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                           onClick={() => setThemeAccent(preset.id)}
                           className={`
                             p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-muted/50
-                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-tint' : 'border-border-default'}
+                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-tint' : 'border-border-control'}
                           `}
                         >
                           <div className={`w-5 h-5 rounded-full ${preset.class}`} />
@@ -1812,6 +1832,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
                 highlightedPlanId={highlightedPlanId}
+                highlightedPackId={highlightedPackId}
+                initialBillingCycle={initialBillingCycle}
                 upgradeContextErf={upgradeContextErf}
                 upgradeContextSource={upgradeContextSource}
                 onSubscriptionChanged={async () => {
