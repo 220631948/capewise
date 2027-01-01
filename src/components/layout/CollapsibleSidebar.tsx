@@ -201,13 +201,13 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -12 }}
                 transition={{ duration: 0.15 }}
-                className="flex flex-col font-display leading-tight shrink-0"
+                className="flex flex-col font-display leading-tight min-w-0 flex-1"
               >
-                <span className="font-bold text-sm tracking-tight text-surface-900">
+                <span className="font-bold text-sm tracking-tight text-surface-900 truncate">
                   CapeWise GIS
                 </span>
-                <span className="font-mono text-caption tracking-widest text-surface-500 mt-0.5">
-                  Cape Town property intelligence
+                <span className="font-mono text-caption tracking-wider text-surface-500 mt-0.5 truncate" title="Cape Town property intelligence">
+                  Property intelligence
                 </span>
               </motion.div>
             )}
