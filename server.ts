@@ -321,6 +321,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import {
+  createGlobalJsonParser,
+  createArtifactVerifyBodyParsers,
+} from './src/server/http/artifactVerifyBodyParsers.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -515,7 +519,7 @@ import { validateParcelSuitabilityInput } from './src/services/planning/parcelIn
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord } from './src/fixtures/cadastreDemoFixtures.ts';
 import { getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { createEngine } from './src/agent-core/index.ts';
+import { createEngine, parseCorridorInput } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
 import { ReportSealStore, type ReportSealStoreDeps } from "./src/services/reports/ReportSealStore.ts";
@@ -1390,7 +1394,7 @@ async function startServer() {
       res.status(204).end();
     },
   );
-  app.use(express.json());
+  app.use(createGlobalJsonParser());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
   // Exact-host allowlist (no wildcard suffix matching)
@@ -4597,7 +4601,7 @@ async function startServer() {
       (req as AuthedRequest).auth?.decodedToken?.uid ||
       (req as AuthedRequest).auth?.identity?.uid ||
       'authenticated';
-    const authedTenant = (req as any).auth?.identity?.tenantId || authedUid;
+    const authedTenant = (req as AuthedRequest).auth?.identity?.tenantId || authedUid;
     const cacheKey = `${authedTenant}_${mapType}_${language}_${region}_${mapId || ''}`;
     const cached = googleMapsSessionCache[cacheKey];
     if (cached && cached.expires > Date.now()) {
@@ -5542,6 +5546,11 @@ async function startServer() {
         }
       }
 
+      const parsedCorridor = parseCorridorInput(body as Record<string, unknown>);
+      if (parsedCorridor.error) {
+        return res.status(400).json({ error: parsedCorridor.error, code: 'INVALID_CORRIDOR' });
+      }
+
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
       const isSuperAdmin =
@@ -5581,8 +5590,11 @@ async function startServer() {
             typeof body.radiusMeters === 'number' && body.radiusMeters > 0
               ? body.radiusMeters
               : undefined,
-            erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
-            suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
+          erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
+          suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
+          corridorCoordinates: parsedCorridor.corridorCoordinates,
+          corridorLineString: parsedCorridor.corridorLineString,
+          corridorHalfWidthMeters: parsedCorridor.corridorHalfWidthMeters,
         },
         {
           userId: verifiedUserId,
@@ -6901,7 +6913,7 @@ async function startServer() {
   // POST /api/spatial/buffer — compute a radial buffer polygon around a center point
   app.post('/api/spatial/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { identity } = (req as any).auth;
+      const { identity } = (req as AuthedRequest).auth;
       const callerTenant = identity.tenantId || null;
       const { center, radiusMeters, steps } = req.body || {};
       const [lng, lat] = assertSpatialCoord(center, 'center');
@@ -6932,7 +6944,7 @@ async function startServer() {
   // POST /api/spatial/intersect — true geometry intersection between two features
   app.post('/api/spatial/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { identity } = (req as any).auth;
+      const { identity } = (req as AuthedRequest).auth;
       const callerTenant = identity.tenantId || null;
       const { feature1, feature2 } = req.body || {};
       if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
@@ -6970,7 +6982,7 @@ async function startServer() {
   // POST /api/spatial/distance — distance between two [lng, lat] points in meters
   app.post('/api/spatial/distance', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { identity } = (req as any).auth;
+      const { identity } = (req as AuthedRequest).auth;
       const callerTenant = identity.tenantId || null;
       const { point1, point2 } = req.body || {};
       const [lng1, lat1] = assertSpatialCoord(point1, 'point1');
@@ -7002,9 +7014,9 @@ async function startServer() {
   // POST /api/spatial/jobs/buffer — enqueue async buffer job
   app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { identity } = (req as any).auth;
+      const { identity, decodedToken } = (req as AuthedRequest).auth;
       const tenantId = identity.tenantId || null;
-      const userId = (req as any).auth.decodedToken.uid;
+      const userId = decodedToken.uid;
       const { center, radiusMeters, steps, force } = req.body || {};
       if (!center || !Array.isArray(center) || center.length !== 2) {
         return res.status(400).json({ error: 'center [longitude, latitude] is required', code: 'MISSING_CENTER' });
@@ -7039,9 +7051,9 @@ async function startServer() {
   // POST /api/spatial/jobs/intersect — enqueue async intersect job
   app.post('/api/spatial/jobs/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { identity } = (req as any).auth;
+      const { identity, decodedToken } = (req as AuthedRequest).auth;
       const tenantId = identity.tenantId || null;
-      const userId = (req as any).auth.decodedToken.uid;
+      const userId = decodedToken.uid;
       const { feature1, feature2, force } = req.body || {};
       if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
         return res.status(400).json({ error: 'Both feature1 and feature2 with geometry are required', code: 'INVALID_FEATURES' });
@@ -7349,7 +7361,7 @@ async function startServer() {
       });
     }
 
-    const identity = (req as any).auth?.identity;
+    const identity = (req as AuthedRequest).auth?.identity;
     if (!identity) {
       return next();
     }
@@ -7548,13 +7560,15 @@ async function startServer() {
     await handleReportVerification(req, res, reportSealVerificationDeps);
   });
 
+  const artifactVerifyBodyParsers = createArtifactVerifyBodyParsers();
+
   // 13A. Public Direct PDF Digest Lookup API
-  app.post("/api/reports/verify/artifact", planningLimiter, async (req, res) => {
+  app.post("/api/reports/verify/artifact", planningLimiter, ...artifactVerifyBodyParsers, async (req, res) => {
     await handleArtifactLookup(req, res, reportSealVerificationDeps);
   });
 
   // 13B. Public Cryptographic Artifact Byte Verification API (PBI-033 / FEAT-PERM-004)
-  app.post("/api/reports/verify/:sealId/artifact", planningLimiter, async (req, res) => {
+  app.post("/api/reports/verify/:sealId/artifact", planningLimiter, ...artifactVerifyBodyParsers, async (req, res) => {
     await handleArtifactVerification(req, res, reportSealVerificationDeps);
   });
 
@@ -7842,7 +7856,7 @@ async function startServer() {
       const sealRecord = createReportSealRecord(mapped.canonical, {
         parcelId: sg26,
         reportType: 'due_diligence_dossier',
-        generatedByUserId: (req as any).auth?.identity?.uid,
+        generatedByUserId: (req as AuthedRequest).auth?.identity?.uid,
         expiresAt: null,
       });
       const sealStore = new ReportSealStore({ db });
@@ -8026,7 +8040,7 @@ async function startServer() {
         }
       }
 
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
       const summary = await sectionalTitleService.getSchemeByParentErf(
@@ -8157,7 +8171,7 @@ async function startServer() {
   app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
       const scheme = await sectionalTitleService.getSchemeById(
@@ -8252,7 +8266,7 @@ async function startServer() {
         return res.status(400).json({ error: 'Invalid ingestion payload', code: 'INVALID_PAYLOAD' });
       }
 
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
 
@@ -8268,7 +8282,8 @@ async function startServer() {
 
       const result = await sectionalTitleIngestService.ingestScheme(payload);
       res.status(201).json(result);
-    } catch (err: any) {
+    } catch (rawErr: unknown) {
+      const err = rawErr as { code?: string; message?: string; pqSum?: number };
       if (err?.code === 'PQ_SUM_INTEGRITY_VIOLATION') {
         return res.status(400).json({
           error: err.message,
@@ -8308,7 +8323,7 @@ async function startServer() {
         });
       }
 
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
 
@@ -8328,7 +8343,8 @@ async function startServer() {
         coctRollRecords: Array.isArray(body.coctRollRecords) ? body.coctRollRecords : [],
       });
       res.status(201).json(result);
-    } catch (err: any) {
+    } catch (rawErr: unknown) {
+      const err = rawErr as { code?: string; message?: string };
       if (err?.code === 'TENANT_MISMATCH') {
         return res.status(403).json({ error: err.message, code: err.code });
       }
