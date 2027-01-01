@@ -55,8 +55,9 @@
  *   - 2026-12-30: Enforced fail-closed CoCT DMS zoning gating via classifyCoctZoning()
  *     for both explicit categories and zoningCode inference (AG/RU, CO1/CO2, OS,
  *     TR, UT, and unrecognized codes).
- *   - 2027-01-01: Included gated agricultural/community/pbo categories in inputSchema
- *     enum so AgentEngine schema validation forwards them to handler MPRA gating.
+ *   - 2027-01-01: Included gated categories (agricultural, community, pbo) in
+ *     inputSchema.properties.category.enum so AgentEngine runtime schema validation
+ *     routes explicit farm/community queries to the handler's statutory tariff gate.
  *
  * AI AGENT NOTES:
  *   - Never import @turf/* here; keep Turf-free for lazy chunk boundaries.
