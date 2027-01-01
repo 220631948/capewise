@@ -18,7 +18,7 @@
  *     and R199/R450 Site Pack checkout via lazy-loaded CommercialSnapshotCheckoutModal
  *   - Automatically pass returned Site Pack entitlementToken to POST /api/cad/dxf/massing
  *     and trigger 4-layer 3D DXF download on checkout completion
- *   - Keep Planning Profession Act Section 41 non-PLS disclaimer clearly visible
+ *   - Keep canonical non-PLS statutory disclaimer clearly visible
  *   - Use semantic design tokens from src/index.css only (zero legacy surface-* classes)
  *
  * ARCHITECTURE ROLE:
@@ -39,6 +39,7 @@
  *   - @/components/commercial/CommercialSnapshotCheckoutModal (lazy)
  *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS)
  *   - @/services/billing/planCatalog (PLAN_CATALOG)
+ *   - @/services/dossierStatutoryConstants (CAD_DXF_STATUTORY_DISCLAIMER)
  *   - @/utils/cadPreviewUrl
  *   - @/utils/apiConfig (getApiBaseUrl, resolveApiUrl)
  *
@@ -86,6 +87,7 @@ import {
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { PLAN_CATALOG } from '@/services/billing/planCatalog';
+import { CAD_DXF_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
 import {
   CAD_PREVIEW_ZONING_OPTIONS,
   buildCadPreviewPath,
@@ -1044,7 +1046,7 @@ export const CadPreviewPage: React.FC = () => {
                 <CheckCircle2 className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   <strong className="text-fg-primary">04_CONSTRAINTS_DISCLAIMER</strong> — Embedded
-                  Planning Profession Act Section 41 advisory text layer.
+                  canonical non-PLS statutory advisory text layer.
                 </span>
               </li>
             </ul>
@@ -1150,16 +1152,11 @@ export const CadPreviewPage: React.FC = () => {
           </aside>
         </div>
 
-        {/* Statutory PPA Section 41 Disclaimer & Related Tools Footer */}
+        {/* Canonical Statutory Disclaimer & Related Tools Footer */}
         <footer className="rounded-xl border border-border-default bg-elevated p-5 space-y-3 text-xs text-fg-secondary">
           <p className="leading-relaxed">
-            <strong className="text-fg-primary">
-              Advisory Notice (Planning Profession Act Section 41):
-            </strong>{' '}
-            All CAD boundaries and setback envelopes are derived strictly from open City of Cape Town
-            cadastral boundaries and DMS 2015 schedule parameters. They are indicative only, are not
-            surveyed or certified by a Professional Land Surveyor (PLS), and do not replace a Surveyor-General
-            diagram or official municipal zoning certificate.
+            <strong className="text-fg-primary">Statutory Advisory Notice:</strong>{' '}
+            {CAD_DXF_STATUTORY_DISCLAIMER}
           </p>
           <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-border-default">
             <Link
