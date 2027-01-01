@@ -35,9 +35,6 @@
  *     ParcelClimateResilienceProfile with composite risk score and hazard factors
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Re-export DROUGHT_WATER_STRESS_GUIDANCE from turf-free
- *     src/services/floodWaterTableRiskCore.ts so public screeners do not
- *     statically import EnvironmentalHazardService/vendor-turf.
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Integrates CoCT 1:50 / 1:100 flood catchment lines and Table Mountain WUI fire risk.
  *
@@ -50,7 +47,7 @@ import { ParcelClimateResilienceProfile, HazardRiskFactor } from '@/types/planni
 import { ErfRecord } from '@/types/spatial';
 import { DatasetAdapterService } from './DatasetAdapterService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
-import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/floodWaterTableRiskCore';
+import { DROUGHT_WATER_STRESS_GUIDANCE } from './droughtGuidance';
 
 export { DROUGHT_WATER_STRESS_GUIDANCE };
 
