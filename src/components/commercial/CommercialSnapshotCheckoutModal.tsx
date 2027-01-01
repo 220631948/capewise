@@ -88,7 +88,7 @@ import {
   type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
-import { LIQUOR_STATUTORY_DISCLAIMER } from '@/services/permitwise/LiquorComplianceService';
+import { LIQUOR_STATUTORY_DISCLAIMER } from '@/services/permitwise/liquorStatutoryDisclaimer';
 import {
   X,
   Check,
