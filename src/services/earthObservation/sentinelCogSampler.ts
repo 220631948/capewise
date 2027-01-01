@@ -42,7 +42,7 @@
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (real zero-cost COG engine).
  *   - 2026-12-31: Added shared deadline budgets, refcounted in-flight cancellation,
- *     optional-band degradation telemetry with 60s cache TTL, and normalized lookback windows.
+ *     optional-band degradation telemetry (skipping cache on degraded reads), and normalized lookback windows.
  *
  * AI AGENT NOTES:
  *   - Never instantiate geotiff Pool (breaks monolithic CJS dist/server.cjs).
@@ -76,12 +76,15 @@ const STAC_SEARCH_ENDPOINT = 'https://earth-search.aws.element84.com/v1/search';
 const ATTRIBUTION = 'Copernicus Sentinel-2 (ESA) via Element84 STAC';
 const DEFAULT_TIMEOUT_MS = 12_000;
 const CACHE_TTL_MS = 15 * 60 * 1000;
-const DEGRADED_CACHE_TTL_MS = 60 * 1000;
 const CACHE_MAX_ENTRIES = 256;
 const MAX_10M_WINDOW = 64;
 const MAX_20M_WINDOW = 32;
 
-function createAbortError(message = 'aborted'): Error {
+function createAbortError(reason?: unknown): Error {
+  if (reason instanceof Error && reason.name === 'AbortError') {
+    return reason;
+  }
+  const message = typeof reason === 'string' && reason.length > 0 ? reason : 'aborted';
   const err = new Error(message);
   err.name = 'AbortError';
   return err;
@@ -495,7 +498,7 @@ export async function sampleSentinelCogParcel(
   deps: SentinelCogDeps = {},
 ): Promise<SpectralSampleResult> {
   if (deps.signal?.aborted) {
-    throw createAbortError('aborted');
+    throw createAbortError(deps.signal.reason);
   }
 
   const nowDate = (deps.now ?? (() => new Date()))();
@@ -839,9 +842,10 @@ export async function sampleSentinelCogParcel(
         provenance: baseProvenance,
       };
 
-      const ttlMs = degradedBands.length > 0 ? DEGRADED_CACHE_TTL_MS : CACHE_TTL_MS;
-      evictIfFull();
-      cache.set(key, { expiresAt: nowDate.getTime() + ttlMs, value: result });
+      if (degradedBands.length === 0) {
+        evictIfFull();
+        cache.set(key, { expiresAt: nowDate.getTime() + CACHE_TTL_MS, value: result });
+      }
       return result;
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -959,7 +963,7 @@ export async function searchAndSampleSentinelCog(
   try {
     for (const lookback of windows) {
       if (budget.isCallerAborted()) {
-        throw createAbortError('aborted');
+        throw createAbortError(deps.signal?.reason);
       }
       if (budget.isExpired() || budget.signal.aborted) {
         sawTimeout = true;
@@ -1005,7 +1009,7 @@ export async function searchAndSampleSentinelCog(
         let budgetExhausted = false;
         for (const feat of features) {
           if (budget.isCallerAborted()) {
-            throw createAbortError('aborted');
+            throw createAbortError(deps.signal?.reason);
           }
           const remaining = budget.remainingMs();
           if (budget.isExpired() || budget.signal.aborted || remaining <= 0) {
@@ -1041,6 +1045,9 @@ export async function searchAndSampleSentinelCog(
         }
         if (err instanceof Error && err.name === 'AbortError' && (budget.isCallerAborted() || deps.throwOnStacError)) {
           throw err;
+        }
+        if (budget.isCallerAborted()) {
+          throw createAbortError(deps.signal?.reason);
         }
         if (deps.throwOnStacError) {
           if (err instanceof Error && err.message.startsWith('STAC Sentinel-2 search failed')) {

@@ -13,7 +13,7 @@
  *     forwards an arbitrary caller-supplied host to the raster worker.
  *   - Successful tiles are publicly cacheable for 7 days; failures are no-store.
  *   - 2026-12-31: Wired request-scoped AbortController, premature close cancellation,
- *     and 18s route deadline budget in createSpectralSampleHandler.
+ *     18s route deadline budget, and SentinelCogDeps support in createSpectralSampleHandler.
  * AI AGENT NOTES:  - Keep all upstream hosts bounded by timeout and provenance-labelled.
  * ============================================================
  */
@@ -27,7 +27,10 @@ import {
   validateNdviTileQuery,
   validateSpectralSampleQuery
 } from '@/services/earthObservation/ndviService';
-import { searchAndSampleSentinelCog } from '@/services/earthObservation/sentinelCogSampler';
+import {
+  searchAndSampleSentinelCog,
+  type SentinelCogDeps
+} from '@/services/earthObservation/sentinelCogSampler';
 import type {
   SpectralSampleQueryInput,
   SpectralSampleResult,
@@ -104,7 +107,7 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
 
 export type SpectralSampleFn = (
   query: SpectralSampleQueryInput,
-  deps?: { signal?: AbortSignal; timeoutMs?: number },
+  deps?: SentinelCogDeps,
 ) => Promise<SpectralSampleResult>;
 
 export interface SpectralSampleHandlerOptions {
@@ -201,7 +204,6 @@ export function createSpectralSampleHandler(
       if (clientDisconnected || res.writableEnded) {
         return;
       }
-
       if (result.status === 'upstream_unavailable') {
         res.setHeader('Cache-Control', 'no-store');
         const status = result.unavailableReason === 'timeout' ? 504 : 502;

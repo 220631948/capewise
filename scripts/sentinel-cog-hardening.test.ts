@@ -202,11 +202,11 @@ describe('Sentinel-2 COG Sampler — Optional-Band Partitioning & Telemetry', ()
     assert.deepEqual(bothRes.degradedBands, ['green', 'swir22']);
   });
 
-  it('caches degraded results for 60s so optional bands recover quickly, while omitting degradedBands when assets are absent', async () => {
+  it('skips caching degraded results so optional bands recover immediately, while omitting degradedBands when assets are absent', async () => {
     clearSentinelCogCache();
     const scene = makeScene('DEGRADED_TTL');
     let failGreen = true;
-    let nowMs = Date.parse('2026-12-31T10:00:00Z');
+    const nowMs = Date.parse('2026-12-31T10:00:00Z');
     const reader: BandWindowReader = async (url) => {
       if (url.endsWith('B04.tif')) return makeBand10(1500);
       if (url.endsWith('B08.tif')) return makeBand10(5500);
@@ -225,23 +225,14 @@ describe('Sentinel-2 COG Sampler — Optional-Band Partitioning & Telemetry', ()
     assert.deepEqual(first.degradedBands, ['green']);
     assert.equal(first.ndwi, null);
 
-    // At +30s, degraded cache entry is still valid.
+    // Degraded results are not cached, so the next healthy read recovers immediately.
     failGreen = false;
-    nowMs += 30_000;
-    const cached = await sampleSentinelCogParcel(
-      { bbox: TEST_BBOX, scene },
-      { readBandWindow: reader, now: () => new Date(nowMs) },
-    );
-    assert.deepEqual(cached.degradedBands, ['green']);
-
-    // At +65s, 60s degraded TTL has expired and optional green recovers.
-    nowMs += 35_000;
     const recovered = await sampleSentinelCogParcel(
       { bbox: TEST_BBOX, scene },
       { readBandWindow: reader, now: () => new Date(nowMs) },
     );
     assert.equal(recovered.degradedBands, undefined);
-    assert.ok(recovered.ndwi !== null, 'NDWI should recover once 60s degraded cache expires');
+    assert.ok(recovered.ndwi !== null, 'NDWI should recover immediately because degraded results are not cached');
 
     // Scene without green/swir22 assets does not report degradedBands.
     clearSentinelCogCache();
