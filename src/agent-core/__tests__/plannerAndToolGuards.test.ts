@@ -185,7 +185,10 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
 
     // Verify responseSchema constrains intent, toolName, and steps.maxItems
     assert.ok(capturedSchema);
-    const props = capturedSchema.properties as Record<string, any>;
+    const props = capturedSchema.properties as {
+      intent: { enum: string[] };
+      steps: { maxItems: string; items: { properties: { toolName: { enum: string[] } } } };
+    };
     assert.deepEqual(props.intent.enum, [...SUPPORTED_PLANNER_INTENTS]);
     assert.equal(props.steps.maxItems, '8');
     assert.deepEqual(
@@ -956,7 +959,9 @@ describe('osm_query guards', () => {
       )
     );
 
-    const schemaProps = (tool.inputSchema as { properties: Record<string, any> }).properties;
+    const schemaProps = (
+      tool.inputSchema as { properties: { timeoutSeconds: { maximum: number } } }
+    ).properties;
     assert.equal(schemaProps.timeoutSeconds.maximum, 60);
 
     for (const query of [
