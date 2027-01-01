@@ -123,6 +123,7 @@
 
 import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import { buildParcelFocusHandoff, needsLiveParcelLookup } from '@/lib/mapNavigationState';
 import {
   hasMappedSpatialFilters,
@@ -133,7 +134,6 @@ import { migrateLegacyLayerId } from '@/hooks/useMapSessionPersistence';
 import { mapFilterStore } from '@/store/mapFilterStore';
 import { mapLayerStore, useMapLayerStore } from '@/store/mapLayerStore';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
-import { buildAuthRouteUrl } from '@/utils/returnPath';
 import type { ParcelRecord } from '@/types/domain';
 import {
   Search,
@@ -316,6 +316,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   const navigate = useNavigate();
   const location = useLocation();
+  const { redirectToSignIn } = useAuthRedirect();
   const inputRef = useRef<HTMLInputElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
@@ -1550,9 +1551,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     type="button"
                     onClick={() => {
                       setIsOpen(false);
-                      navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
-                        state: { from: location },
-                      });
+                      redirectToSignIn();
                     }}
                     className="inline-flex min-h-[36px] shrink-0 items-center rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-primary-50 hover:bg-primary-500 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                   >
@@ -2044,11 +2043,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                   {erfAuthNotice && (
                     <button
                       type="button"
-                      onClick={() =>
-                        navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
-                          state: { from: location },
-                        })
-                      }
+                      onClick={() => redirectToSignIn()}
                       className="mt-1 min-h-6 text-[11px] font-semibold text-primary-600 hover:text-primary-700 underline"
                     >
                       {erfAuthNotice}

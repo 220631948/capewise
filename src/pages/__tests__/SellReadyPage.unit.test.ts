@@ -7,11 +7,6 @@
  *   Annexure 6 utility gating, 5-CoC readiness checklist with registry
  *   citations, URL query sync, lazy R199/R450 checkout modal launch with
  *   POPIA notice, and conveyancer Team CTA catalog values.
- *
- * CHANGE NOTES:
- *   - 2026-12-31: Exposed and restored HTMLFormElement, HTMLButtonElement, and
- *     HTMLInputElement in setupJsdom() so @radix-ui/react-switch's
- *     `instanceof HTMLFormElement` check does not throw ReferenceError in JSDOM.
  * ============================================================
  */
 
@@ -42,8 +37,6 @@ function setupJsdom(url: string) {
     document: g.document,
     HTMLElement: g.HTMLElement,
     HTMLFormElement: g.HTMLFormElement,
-    HTMLButtonElement: g.HTMLButtonElement,
-    HTMLInputElement: g.HTMLInputElement,
     SVGElement: g.SVGElement,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
@@ -63,8 +56,6 @@ function setupJsdom(url: string) {
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
   g.HTMLFormElement = dom.window.HTMLFormElement;
-  g.HTMLButtonElement = dom.window.HTMLButtonElement;
-  g.HTMLInputElement = dom.window.HTMLInputElement;
   g.SVGElement = dom.window.SVGElement;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
