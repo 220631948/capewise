@@ -17,7 +17,6 @@ import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { InclusionaryScreenerPage } from '@/pages/InclusionaryScreenerPage';
 import {
   DOSSIER_TIERS,
   getPopiaWarrantyNotice,
@@ -96,8 +95,28 @@ function setNativeInputValue(dom: JSDOM, el: HTMLInputElement, value: string) {
   el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 }
 
+let cachedInclusionaryScreenerPage:
+  | typeof import('@/pages/InclusionaryScreenerPage').InclusionaryScreenerPage
+  | null = null;
+
+async function loadInclusionaryScreenerPage() {
+  if (cachedInclusionaryScreenerPage) {
+    return cachedInclusionaryScreenerPage;
+  }
+  const needsBootstrapDom = typeof globalThis.window === 'undefined';
+  const bootstrap = needsBootstrapDom ? setupJsdom('http://localhost/inclusionary-housing') : null;
+  try {
+    const mod = await import('@/pages/InclusionaryScreenerPage');
+    cachedInclusionaryScreenerPage = mod.InclusionaryScreenerPage;
+    return cachedInclusionaryScreenerPage;
+  } finally {
+    bootstrap?.restore();
+  }
+}
+
 describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
-  it('renders default public screener via SSR with stacked incentives, disclaimers, POPIA notice, and authoritative planCatalog pricing', () => {
+  it('renders default public screener via SSR with stacked incentives, disclaimers, POPIA notice, and authoritative planCatalog pricing', async () => {
+    const InclusionaryScreenerPage = await loadInclusionaryScreenerPage();
     const html = renderToStaticMarkup(
       React.createElement(MemoryRouter, null, React.createElement(InclusionaryScreenerPage))
     );
@@ -116,7 +135,8 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
     assert.ok(html.includes(`R${PLAN_CATALOG.team.monthlyPriceZar}`));
   });
 
-  it('prefills scenario from URL query parameters and fails closed when corridor=none omits coordinates', () => {
+  it('prefills scenario from URL query parameters and fails closed when corridor=none omits coordinates', async () => {
+    const InclusionaryScreenerPage = await loadInclusionaryScreenerPage();
     const availableHtml = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -209,6 +229,7 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
     }) as typeof fetch;
 
     try {
+      const InclusionaryScreenerPage = await loadInclusionaryScreenerPage();
       await act(async () => {
         root.render(
           React.createElement(MemoryRouter, null, React.createElement(InclusionaryScreenerPage))
@@ -279,10 +300,16 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
 
       await act(async () => {
         orderBtn.click();
-        await new Promise((resolve) => setTimeout(resolve, 60));
       });
 
-      const dialog = dom.window.document.querySelector('[role="dialog"]');
+      let dialog: Element | null = null;
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        dialog = dom.window.document.querySelector('[role="dialog"]');
+        if (dialog) break;
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+      }
       assert.ok(dialog, 'Expected lazy-loaded CommercialSnapshotCheckoutModal dialog to open');
       assert.ok(
         dialog.textContent?.includes('4567') ||

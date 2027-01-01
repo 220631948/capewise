@@ -61,7 +61,9 @@ import { APP_ROUTE_TABLE } from '../../src/config/appRouteTable.ts';
 import {
   PUBLIC_EXPLORER_ROUTES,
   PUBLIC_TOOL_ROUTES,
+  getReadyPublicExplorerRoutes,
 } from '../../src/config/publicNavCatalog.ts';
+import { getPublicNavReadiness } from '../../src/config/publicNavReadiness.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -447,6 +449,13 @@ describe('Public SEO, crawler, header, and landing-link parity drift guard', () 
     }
     if (footerSection.includes('PUBLIC_EXPLORER_ROUTES.map')) {
       for (const entry of PUBLIC_EXPLORER_ROUTES) {
+        footerTargets.add(entry.canonicalTarget);
+      }
+    } else if (
+      footerSection.includes('readyExplorerRoutes.map') &&
+      publicLayoutSrc.includes('getReadyPublicExplorerRoutes')
+    ) {
+      for (const entry of getReadyPublicExplorerRoutes(getPublicNavReadiness())) {
         footerTargets.add(entry.canonicalTarget);
       }
     }
