@@ -57,6 +57,7 @@ import { CompareProvider } from '@/contexts/CompareContext';
 import { EnvironmentalProvider } from '@/contexts/EnvironmentalContext';
 import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
 import { DestructiveActionProvider } from '@/contexts/DestructiveActionContext';
+import { PublicParcelProvider } from '@/contexts/PublicParcelContext';
 import { AppLayout } from '@/layouts/AppLayout';
 
 export const AppRouteShell: React.FC = () => {
@@ -98,7 +99,9 @@ export const AppRouteShell: React.FC = () => {
             <EnvironmentalProvider>
               <ImpersonationProvider>
                 <DestructiveActionProvider>
-                  <AppLayout />
+                  <PublicParcelProvider>
+                    <AppLayout />
+                  </PublicParcelProvider>
                 </DestructiveActionProvider>
               </ImpersonationProvider>
             </EnvironmentalProvider>
