@@ -13,6 +13,7 @@
 #   - Run VITE_ secret name check (npm run security:env-names)
 #   - Run module reachability check (npm run qa:reachability)
 #   - Run test script manifest integrity check (npm run qa:test-scripts)
+#   - Run MapLibre worker parity check (npm run qa:maplibre-worker)
 #   - Run Cloud Functions build (npm --prefix functions run build)
 #
 # DEPENDENCIES:
@@ -87,7 +88,14 @@ if ! npm run qa:test-scripts; then
   exit 1
 fi
 
-# 8. Run Cloud Functions Build
+# 8. Run MapLibre Worker Parity Check
+echo "🗺️  [Pre-Push Gate] Verifying MapLibre worker parity..."
+if ! npm run qa:maplibre-worker; then
+  echo "❌ [Pre-Push Gate Error] MapLibre worker parity check failed! Run 'npm run sync:maplibre-worker' and retry. Push aborted."
+  exit 1
+fi
+
+# 9. Run Cloud Functions Build
 echo "☁️  [Pre-Push Gate] Building Cloud Functions..."
 if ! npm --prefix functions run build; then
   echo "❌ [Pre-Push Gate Error] Cloud Functions build failed! Push aborted."
