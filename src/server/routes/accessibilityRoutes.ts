@@ -23,13 +23,23 @@
 
 import { Router, type Request, type Response } from 'express';
 import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags';
-import { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService';
+import {
+  AccessibilityScorecardService,
+  UpstreamContourError,
+  type AccessibilityScorecardRunner,
+} from '../../services/urban/AccessibilityScorecardService';
+import { ValidationError } from '../../services/spatial-validation.service';
+import { sendSafeError } from '../http/sendSafeError';
 import type {
   AccessibilityAmenity,
   AccessibilityScorecard,
   PublicAccessibilitySummary,
 } from '../../types/accessibilityScorecard';
 import type { Wgs84Coord } from '../../types/spatial';
+
+export interface AccessibilityRouterOptions {
+  captureException?: (err: unknown) => unknown;
+}
 
 const DEFAULT_PUBLIC_PARCEL_SG26 = 'PUBLIC-SUMMARY';
 const MAX_PARCEL_SG26_LENGTH = 64;
@@ -73,9 +83,36 @@ export function toPublicAccessibilitySummary(
   return summary;
 }
 
+function sendAccessibilityError(
+  res: Response,
+  error: unknown,
+  options: AccessibilityRouterOptions
+): void {
+  if (error instanceof ValidationError) {
+    res.status(400).json({ code: 'invalid-accessibility-request', message: error.message });
+    return;
+  }
+  if (error instanceof UpstreamContourError) {
+    sendSafeError(res, error, {
+      status: 502,
+      code: 'upstream-contour-error',
+      message: 'Upstream routing provider returned invalid contour geometry.',
+      captureException: options.captureException,
+    });
+    return;
+  }
+  sendSafeError(res, error, {
+    status: 500,
+    code: 'accessibility-scorecard-error',
+    message: 'Unable to compute accessibility scorecard.',
+    captureException: options.captureException,
+  });
+}
+
 export function createAccessibilityRouter(
-  service = new AccessibilityScorecardService(),
-  requireAuthMiddleware?: (req: Request, res: Response, next: () => void) => unknown
+  service: AccessibilityScorecardRunner = new AccessibilityScorecardService(),
+  requireAuthMiddleware?: (req: Request, res: Response, next: () => void) => unknown,
+  options: AccessibilityRouterOptions = {}
 ): Router {
   const router = Router();
   const handler = async (req: Request, res: Response): Promise<void> => {
@@ -92,8 +129,7 @@ export function createAccessibilityRouter(
       );
       res.status(200).json(scorecard);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Invalid accessibility request.';
-      res.status(400).json({ code: 'invalid-accessibility-request', message });
+      sendAccessibilityError(res, error, options);
     }
   };
 
@@ -134,8 +170,7 @@ export function createAccessibilityRouter(
       );
       res.status(200).json(toPublicAccessibilitySummary(scorecard));
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Invalid accessibility request.';
-      res.status(400).json({ code: 'invalid-accessibility-request', message });
+      sendAccessibilityError(res, error, options);
     }
   };
 

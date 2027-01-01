@@ -25,9 +25,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { SecondDwellingScreenerPage } from '@/pages/SecondDwellingScreenerPage';
+import { PublicParcelProvider, writeStoredPublicParcel } from '@/contexts/PublicParcelContext';
 import { MPBL_ITEM_139_ENGINEERING_SECTORS } from '@/components/planning/SecondDwellingScreenerPanel';
 import {
   buildScreenerMapHref,
@@ -241,13 +242,32 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
     const container = dom.window.document.getElementById('app')!;
     const root = createRoot(container);
 
+    let signInFromState: string | null = null;
+    const SignInCapture: React.FC = () => {
+      const loc = useLocation();
+      const state = loc.state as { from?: string } | null;
+      signInFromState = state?.from ?? null;
+      return React.createElement('div', { id: 'sign-in-capture' }, 'Sign In');
+    };
+
     try {
       await act(async () => {
         root.render(
           React.createElement(
             MemoryRouter,
             { initialEntries: ['/second-dwelling?zone=GB1&area=800'] },
-            React.createElement(SecondDwellingScreenerPage)
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, {
+                path: '/second-dwelling',
+                element: React.createElement(SecondDwellingScreenerPage),
+              }),
+              React.createElement(Route, {
+                path: '/sign-in',
+                element: React.createElement(SignInCapture),
+              })
+            )
           )
         );
       });
@@ -277,6 +297,11 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
         signInLink.getAttribute('href'),
         '/sign-in?returnTo=%2Fsecond-dwelling%3Fzone%3DGB1%26area%3D950%26parking%3DStandard',
       );
+
+      await act(async () => {
+        signInLink.click();
+      });
+      assert.strictEqual(signInFromState, '/second-dwelling?zone=GB1&area=950&parking=Standard');
     } finally {
       await act(async () => {
         root.unmount();
@@ -423,6 +448,420 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
     }
   });
 
+  it('jsdom: street-address autocomplete hydrates SG26/erf/suburb, syncs URL, preserves parcel handoff links, and passes sign-in return state', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/second-dwelling',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+    const prevFetch = globalThis.fetch;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const requestedUrls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.includes('/api/commercial/lookup/address')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                sg26Code: 'C01600070000102900000',
+                erfNumber: '1029',
+                suburb: 'Retreat',
+                address: '12 Main Road, Retreat',
+                zoning: 'SR1',
+                extentM2: 720,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/permitwise/parcels/C01600070000102900000/zoning-feasibility')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            sg26: 'C01600070000102900000',
+            erfNumber: 1029,
+            allotmentArea: 'Retreat',
+            erfAreaSqm: 720,
+            baseZone: {
+              code: 'SR1',
+              name: 'Single Residential 1: Conventional Housing',
+              category: 'RESIDENTIAL',
+            },
+            primaryUses: [{ useName: 'Dwelling house', sectionReference: 'CoCT MPBL Item 21(a)' }],
+            additionalUses: [
+              {
+                useName: 'Second dwelling',
+                sectionReference: 'CoCT MPBL Item 21(b) / MPBL §35',
+                description: 'Secondary self-contained residential unit.',
+              },
+            ],
+            consentUses: [],
+            requiresAuthForFullMatrix: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'Not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    let latestLocation: { pathname: string; search: string; state: unknown } = {
+      pathname: '',
+      search: '',
+      state: null,
+    };
+    const LocationObserver: React.FC = () => {
+      const loc = useLocation();
+      latestLocation = { pathname: loc.pathname, search: loc.search, state: loc.state };
+      return null;
+    };
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/second-dwelling'] },
+            React.createElement(SecondDwellingScreenerPage),
+            React.createElement(LocationObserver)
+          )
+        );
+      });
+
+      const addressInput = container.querySelector(
+        '#screener-street-address-input'
+      ) as HTMLInputElement | null;
+      assert.ok(addressInput, 'Street address autocomplete input must render');
+
+      await act(async () => {
+        setNativeValue(addressInput, '12 Main');
+      });
+
+      // Wait for 300ms autocomplete debounce
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 360));
+      });
+
+      const option = container.querySelector('[role="option"]') as HTMLLIElement | null;
+      assert.ok(option, 'Address autocomplete suggestion option must render');
+
+      await act(async () => {
+        option.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+      });
+      // Wait for feasibility fetch + 250ms URL state sync
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      });
+
+      assert.ok(
+        requestedUrls.some((u) => u.includes('/api/commercial/lookup/address')),
+        'Must query /api/commercial/lookup/address'
+      );
+      assert.ok(
+        requestedUrls.some((u) =>
+          u.includes('/api/permitwise/parcels/C01600070000102900000/zoning-feasibility')
+        ),
+        'Must call zoning-feasibility with selected sg26Code'
+      );
+
+      const sg26Input = container.querySelector('#screener-sg26-input') as HTMLInputElement;
+      assert.strictEqual(sg26Input.value, 'C01600070000102900000');
+
+      const synced = new URLSearchParams(latestLocation.search);
+      assert.strictEqual(synced.get('sg26'), 'C01600070000102900000');
+      assert.strictEqual(synced.get('erf'), '1029');
+      assert.strictEqual(synced.get('suburb'), 'Retreat');
+
+      const mapLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Find parcel on Live Map')
+      );
+      assert.strictEqual(
+        mapLink?.getAttribute('href'),
+        '/app/map?erf=1029&allotmentArea=Retreat&sg26=C01600070000102900000&tab=planning'
+      );
+
+      const ratesLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Rates Calculator')
+      );
+      assert.strictEqual(
+        ratesLink?.getAttribute('href'),
+        '/rates?erf=1029&suburb=Retreat&sg26=C01600070000102900000'
+      );
+
+      // Clicking "Sign in for full matrix" must pass state.from matching current screener URL
+      const signInLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Sign in for full matrix')
+      ) as HTMLAnchorElement | undefined;
+      assert.ok(signInLink, 'Sign in for full matrix link must render');
+
+      const expectedPathBeforeSignIn = `/second-dwelling${latestLocation.search}`;
+      await act(async () => {
+        signInLink.click();
+      });
+
+      assert.strictEqual(latestLocation.pathname, '/sign-in');
+      assert.strictEqual(
+        new URLSearchParams(latestLocation.search).get('returnTo'),
+        expectedPathBeforeSignIn
+      );
+      const stateObj = latestLocation.state as {
+        from?: string;
+      } | null;
+      assert.strictEqual(stateObj?.from, expectedPathBeforeSignIn);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('jsdom: preserves parcel params on non-SR1 /app/map link and handles address search 503 outage gracefully', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/second-dwelling',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+    const prevFetch = globalThis.fetch;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: 'Service unavailable' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            {
+              initialEntries: [
+                '/second-dwelling?zone=GB1&area=800&sg26=C01600070000102900000&erf=1029&suburb=Retreat',
+              ],
+            },
+            React.createElement(SecondDwellingScreenerPage)
+          )
+        );
+      });
+
+      const inspectMapLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Inspect parcel on Live Map')
+      );
+      assert.strictEqual(
+        inspectMapLink?.getAttribute('href'),
+        '/app/map?erf=1029&allotmentArea=Retreat&sg26=C01600070000102900000&tab=planning'
+      );
+
+      // 503 from address autocomplete renders inline unavailable notice while manual SG26 input remains present
+      const addressInput = container.querySelector(
+        '#screener-street-address-input'
+      ) as HTMLInputElement;
+      await act(async () => {
+        setNativeValue(addressInput, '12 Kloof');
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 360));
+      });
+
+      assert.ok(
+        (container.textContent || '').includes('temporarily unavailable'),
+        '503 address lookup must show inline unavailable notice'
+      );
+      assert.ok(
+        container.querySelector('#screener-sg26-input'),
+        'Manual SG26 fallback input must remain available'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('jsdom: supports Erf lookup, preserves parcel on /app/map and /rates links, passes state.from to /sign-in, and honors URL-over-storage precedence', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/second-dwelling',
+    });
+
+    const g = globalThis as Record<string, unknown>;
+    const prevWindow = g.window;
+    const prevDocument = g.document;
+    const prevSessionStorage = g.sessionStorage;
+    const prevAct = g.IS_REACT_ACT_ENVIRONMENT;
+    const prevFetch = globalThis.fetch;
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.sessionStorage = dom.window.sessionStorage;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '2048',
+            suburb: 'CLAREMONT',
+            sg26Code: 'C01600070000204800000',
+            zoning: 'SR1',
+            extentM2: 680,
+            address: '5 Main Rd, Claremont',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      // Seed sessionStorage with stale parcel; explicit URL params must override it
+      writeStoredPublicParcel({
+        erf: '9999',
+        suburb: 'STALE SUBURB',
+        sg26: 'C01600070000999900000',
+        zoning: 'SR1',
+        extentM2: 999,
+        valuationZar: null,
+      });
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/second-dwelling?zone=GB1&area=500'] },
+            React.createElement(
+              PublicParcelProvider,
+              null,
+              React.createElement(SecondDwellingScreenerPage)
+            )
+          )
+        );
+      });
+
+      // URL zone=GB1 overrode stored SR1
+      const zoneSelect = container.querySelector('#screener-zone-select') as HTMLSelectElement;
+      assert.strictEqual(zoneSelect.value, 'GB1');
+
+      // Street address input renders via PublicParcelLookupCard
+      assert.ok(
+        container.querySelector('#screener-street-address-input'),
+        'Street address autocomplete input must render on /second-dwelling'
+      );
+
+      // Perform Erf lookup
+      const erfInput = container.querySelector('#screener-erf-input') as HTMLInputElement;
+      const erfBtn = Array.from<Element>(container.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes('Look up Erf')
+      ) as HTMLButtonElement;
+      assert.ok(erfInput && erfBtn);
+
+      await act(async () => {
+        setNativeValue(erfInput, '2048');
+      });
+      await act(async () => {
+        erfBtn.click();
+      });
+
+      // Verify /app/map and /rates links preserve resolved parcel
+      const mapLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.getAttribute('href') || '').startsWith('/app/map')
+      ) as HTMLAnchorElement | undefined;
+      assert.ok(mapLink, 'Must render /app/map link');
+      const mapHref = mapLink.getAttribute('href') || '';
+      assert.ok(mapHref.includes('erf=2048'));
+      assert.ok(mapHref.includes('allotmentArea=CLAREMONT'));
+      assert.ok(mapHref.includes('sg26=C01600070000204800000'));
+      assert.ok(mapHref.includes('tab=planning'));
+
+      const ratesLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.getAttribute('href') || '').startsWith('/rates')
+      ) as HTMLAnchorElement | undefined;
+      assert.ok(ratesLink, 'Must render footer /rates link');
+      const ratesHref = ratesLink.getAttribute('href') || '';
+      assert.ok(ratesHref.includes('erf=2048'));
+      assert.ok(ratesHref.includes('suburb=CLAREMONT'));
+      assert.ok(ratesHref.includes('sg26=C01600070000204800000'));
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.sessionStorage = prevSessionStorage;
+      g.IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
   it('jsdom: Erf + Suburb lookup handles 409 suburb disambiguation, chains SG26 feasibility, preserves /app/map params, and fails closed on blank zoning / 404 / 503', async () => {
     const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
       url: 'http://localhost/second-dwelling',
@@ -540,14 +979,14 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
         );
       });
 
-      const parcelInput = container.querySelector('#screener-sg26-input') as HTMLInputElement;
+      const erfInput = container.querySelector('#screener-erf-input') as HTMLInputElement;
       const lookupBtn = Array.from<Element>(container.querySelectorAll('button')).find((b) =>
-        (b.textContent || '').includes('Look up parcel')
+        (b.textContent || '').includes('Look up Erf')
       ) as HTMLButtonElement;
 
       // 1. Erf lookup -> 409 suburb disambiguation
       await act(async () => {
-        setNativeValue(parcelInput, '1029');
+        setNativeValue(erfInput, '1029');
       });
       await act(async () => {
         lookupBtn.click();
@@ -571,7 +1010,7 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
       );
 
       const expectedMapHref =
-        '/app/map?erf=1029&suburb=RETREAT&sg26=C01600070000102900000&tab=planning';
+        '/app/map?erf=1029&allotmentArea=RETREAT&sg26=C01600070000102900000&tab=planning';
       const mapLinks = Array.from<Element>(container.querySelectorAll('a')).filter((a) =>
         (a.getAttribute('href') || '').startsWith('/app/map')
       );
@@ -586,14 +1025,14 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
       // 3. Blank zoning code must fail closed (never default to SR1)
       mode = 'blank_zoning';
       await act(async () => {
-        setNativeValue(parcelInput, '5555');
+        setNativeValue(erfInput, '5555');
       });
       await act(async () => {
         lookupBtn.click();
       });
       const zoneSelect = container.querySelector('#screener-zone-select') as HTMLSelectElement;
       assert.strictEqual(zoneSelect.value, '');
-      assert.ok(container.textContent?.includes('Parcel zoning code not available'));
+      assert.ok(container.textContent?.includes('will not assume SR1'));
 
       // 4. 404 must fail closed (never default to SR1)
       mode = '404';
@@ -632,8 +1071,8 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
     );
     assert.ok(html.includes('Export PDF'), 'Must render Export PDF button beside Copy shareable link');
     assert.ok(
-      html.includes('/app/map?erf=1029&amp;suburb=Retreat&amp;tab=planning'),
-      'Must preserve erf and suburb on /app/map handoff links during SSR'
+      html.includes('/app/map?erf=1029&amp;allotmentArea=Retreat&amp;tab=planning'),
+      'Must preserve erf and allotmentArea on /app/map handoff links during SSR'
     );
 
     const evaluation = DevelopmentRightsService.evaluateDevelopmentRights({
