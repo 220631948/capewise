@@ -68,6 +68,9 @@
  *     added `$GITHUB_STEP_SUMMARY` quarantine banner emission on unsharded and
  *     shard 1/N runs, and added `--quarantined` mode with per-suite reporting,
  *     promotion-candidate highlighting, and `$GITHUB_STEP_SUMMARY` Markdown output.
+ *   - 2026-12-31: Added `src/services/__tests__/selectionQuery.test.ts` to
+ *     `ISOLATED_TIMING_TESTS` because its `<150ms` 5x2000 spatial-index
+ *     microbenchmark flakes under parallel CI shard CPU contention.
  *
  * AI AGENT NOTES:
  *   - Never add a test to `ENV_EXCLUDED_TESTS` or `QUARANTINED_TESTS` without
@@ -212,6 +215,7 @@ export const EXCLUDED_TESTS = new Map([
  */
 export const ISOLATED_TIMING_TESTS = new Set([
   'src/services/__tests__/offlineCadastreService.test.ts',
+  'src/services/__tests__/selectionQuery.test.ts',
 ]);
 
 const SRC_TEST_RE = /^src\/.*\.test\.tsx?$/;
