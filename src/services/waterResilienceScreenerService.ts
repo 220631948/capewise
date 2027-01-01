@@ -68,10 +68,10 @@ import {
   type CoctWaterMeterSizeMm,
 } from '@/components/property/coctUtilityTariffs';
 import {
-  evaluateFloodAndWaterTableRisk,
+  DROUGHT_WATER_STRESS_GUIDANCE,
+  evaluateFloodAndWaterTableRiskCore,
   type FloodAndWaterTableRiskResult,
-} from '@/services/riskService';
-import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/planning/ClimateResilienceService';
+} from '@/services/catchmentRiskCore';
 import {
   evaluateTransferCocChecklist,
   type SellerWaterSupplyType,
@@ -403,19 +403,20 @@ export function screenWaterResilience(
     input.scope === 'provincial' || (input.scope === undefined && autoProvincial);
   const jurisdictionMode: WaterResilienceScope = isProvincial ? 'provincial' : 'coct';
 
-  const aquiferRisk = evaluateFloodAndWaterTableRisk(
+  const aquiferRisk = evaluateFloodAndWaterTableRiskCore(
     trimmedLocation || 'Cape Town Metro',
     input.elevationM ?? null,
     input.floodHazardArea ?? null,
-    null,
     isProvincial
       ? {
           isProvincialFarm: true,
           municipality: trimmedLocation || 'Western Cape Provincial',
+          hazardAssessment: null,
         }
       : {
           isProvincialFarm: false,
           municipality: 'City of Cape Town',
+          hazardAssessment: null,
         }
   );
 
