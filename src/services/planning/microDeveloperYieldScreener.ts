@@ -11,7 +11,7 @@
  *     DevelopmentRightsService.evaluateDevelopmentRights
  *   - Compute indicative SSRU unit capacity across SR1, SR2, and GR1-GR6
  *   - Delegate DMS Table 13 (Item 137) parking quotas and PT1/PT2 bay
- *     relief to OpportunityScoringService.calculateDmsParkingRequirement
+ *     relief to calculateDmsParkingRequirement (dmsParkingRequirement.ts)
  *   - Delegate six-service FY 2025/26 MPBL Item 139 Development Charges
  *     and ssruOrAffordableExemption rebates to DevelopmentChargesService.estimate
  *   - Compute editable client-side rental yield pro-forma (gross yield,
@@ -31,7 +31,7 @@
  *
  * DEPENDENCIES:
  *   - @/services/planning/DevelopmentRightsService
- *   - @/services/permitwise/OpportunityScoringService
+ *   - @/services/permitwise/dmsParkingRequirement
  *   - @/services/planning/DevelopmentChargesService
  *   - @/config/complianceFlags
  *   - @/utils/microDeveloperScreenerUrl
@@ -44,6 +44,9 @@
  *           proForma, compliance)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Switched parking calculation import from OpportunityScoringService
+ *     to zero-GIS @/services/permitwise/dmsParkingRequirement to eliminate unused
+ *     GIS chunks (vendor-turf, cctOpenDataClient) from /micro-developer.
  *   - 2026-12-31: Created for public /micro-developer SSRU & PT1/PT2 yield screener.
  *
  * AI AGENT NOTES:
@@ -67,9 +70,9 @@ import {
   inferDcLandUseFromZoning,
 } from '@/services/planning/DevelopmentChargesService';
 import {
-  OpportunityScoringService,
+  calculateDmsParkingRequirement,
   type ParkingZone,
-} from '@/services/permitwise/OpportunityScoringService';
+} from '@/services/permitwise/dmsParkingRequirement';
 import type { DevelopmentChargesEstimate } from '@/types/planning';
 import {
   MAX_SSRU_UNIT_SIZE_SQM,
@@ -290,7 +293,7 @@ export function evaluateMicroDeveloperYield(
     pathwayAdvisory,
   };
 
-  // 2. Calculate DMS Table 13 parking quotas & PT1/PT2 relief via OpportunityScoringService
+  // 2. Calculate DMS Table 13 parking quotas & PT1/PT2 relief via dmsParkingRequirement
   let parking: MicroDeveloperParkingSummary;
   if (totalProposedUnits === 0) {
     parking = {
@@ -304,9 +307,9 @@ export function evaluateMicroDeveloperYield(
       citation: 'DMS Table 13 (Item 137): Enter a positive erf area and unit configuration to evaluate parking quotas.',
     };
   } else if (isGr || totalProposedUnits > 2) {
-    // OpportunityScoringService derives flat unit count as Math.max(1, Math.floor(maxPermissibleGfaSqm / 80))
+    // calculateDmsParkingRequirement derives flat unit count as Math.max(1, Math.floor(maxPermissibleGfaSqm / 80))
     const calibratedFlatsGfa = Math.max(80, totalProposedUnits * 80);
-    const dmsParking = OpportunityScoringService.calculateDmsParkingRequirement(
+    const dmsParking = calculateDmsParkingRequirement(
       'flats',
       erfAreaSqm,
       calibratedFlatsGfa,
@@ -327,7 +330,7 @@ export function evaluateMicroDeveloperYield(
       citation: dmsParking.citation,
     };
   } else {
-    const mainParking = OpportunityScoringService.calculateDmsParkingRequirement(
+    const mainParking = calculateDmsParkingRequirement(
       'dwelling_house',
       erfAreaSqm,
       devRights.maxGfaSqm,
@@ -335,7 +338,7 @@ export function evaluateMicroDeveloperYield(
     );
     const hasSecondUnit = totalProposedUnits >= 2;
     const secondParking = hasSecondUnit
-      ? OpportunityScoringService.calculateDmsParkingRequirement(
+      ? calculateDmsParkingRequirement(
           'second_dwelling',
           erfAreaSqm,
           devRights.maxGfaSqm,

@@ -27,7 +27,8 @@
  *   - React; motion/react; lucide-react (Check, ArrowRight); react-router Link
  *   - @/components/landing/DataSourceChip
  *   - @/components/landing/spatial/SpatialPrimitives (SpatialSectionHeader, GeoBadge)
- *   - @/services/billing/planCatalog (listPublicPlans, SubscriptionPlanDefinition)
+ *   - @/services/billing/planCatalog (listPublicPlans, listCreditPacks, pricing math)
+ *   - @/services/billing/pricingCta (formatMonthlyZar, resolveSubscriptionPlanCta, resolveCreditPackCta)
  *   - @/lib/roles (canManageBilling)
  *   - @/contexts/AuthContext (useOptionalAuth)
  *
@@ -36,6 +37,8 @@
  *   Output: Rendered guest checkout card + monthly ZAR subscription cards
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Extracted pure pricing CTA helpers to @/services/billing/pricingCta
+ *     and re-exported them here for backward compatibility.
  *   - 2026-12-29: Added id="pricing" anchor with hash scroll support for /pricing -> /#pricing
  *     redirects and updated the tariff trust badge to FY2026/27 post-SAPOA uniform rates.
  *   - 2026-12-24: Published canonical ZAR monthly plans (Pilot Free, Pro R299/mo,
@@ -74,10 +77,21 @@ import {
   isPaidPlanTier,
   listCreditPacks,
   listPublicPlans,
-  type CreditPackDefinition,
-  type SubscriptionPlanDefinition,
 } from "@/services/billing/planCatalog";
+import {
+  formatMonthlyZar,
+  resolveCreditPackCta,
+  resolveSubscriptionPlanCta,
+  type SubscriptionPlanCta,
+} from "@/services/billing/pricingCta";
 import type { BillingCycle } from "@/services/billing/types";
+
+export {
+  formatMonthlyZar,
+  resolveCreditPackCta,
+  resolveSubscriptionPlanCta,
+  type SubscriptionPlanCta,
+};
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import("@/components/commercial/CommercialSnapshotCheckoutModal").then((m) => ({
@@ -91,85 +105,6 @@ const GUEST_DOSSIER_FEATURES = [
   "SHA-256 cryptographic seal verifiable publicly at /verify",
   "No account or subscription required for single-parcel reports",
 ] as const;
-
-export function formatMonthlyZar(amount: number): string {
-  const safe = Number.isFinite(amount) && amount > 0 ? Math.round(amount) : 0;
-  return `R${safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
-}
-
-export interface SubscriptionPlanCta {
-  to: string;
-  label: string;
-  note: string;
-}
-
-export function resolveSubscriptionPlanCta(
-  plan: SubscriptionPlanDefinition,
-  options: {
-    isAuthenticated: boolean;
-    isBillingAdmin: boolean;
-    billingCycle?: BillingCycle;
-  }
-): SubscriptionPlanCta {
-  const isPaid = isPaidPlanTier(plan.id);
-  const cycleParam = options.billingCycle === "annual" ? "&cycle=annual" : "";
-
-  if (options.isBillingAdmin) {
-    return {
-      to: isPaid
-        ? `/app/settings?tab=billing&plan=${encodeURIComponent(plan.id)}${cycleParam}`
-        : "/app/settings?tab=billing",
-      label: plan.monthlyPriceZar === 0 ? "Manage in Billing" : `Choose ${plan.name}`,
-      note: "Self-serve PayFast checkout and VAT receipts in Settings > Billing.",
-    };
-  }
-
-  if (options.isAuthenticated) {
-    return {
-      to: "/app/map",
-      label: "Open workspace",
-      note: "Ask your workspace admin to manage subscription upgrades in Settings > Billing.",
-    };
-  }
-
-  return {
-    to: isPaid
-      ? `/sign-up?plan=${encodeURIComponent(plan.id)}${cycleParam}`
-      : "/sign-up",
-    label: plan.monthlyPriceZar === 0 ? "Start free pilot" : `Start with ${plan.name}`,
-    note:
-      plan.monthlyPriceZar === 0
-        ? "Free self-serve workspace onboarding — no card required."
-        : "Create a workspace, then activate self-serve billing with PayFast.",
-  };
-}
-
-export function resolveCreditPackCta(
-  pack: CreditPackDefinition,
-  options: { isAuthenticated: boolean; isBillingAdmin: boolean }
-): SubscriptionPlanCta {
-  if (options.isBillingAdmin) {
-    return {
-      to: `/app/settings?tab=billing&pack=${encodeURIComponent(pack.id)}`,
-      label: `Buy ${pack.credits} credits`,
-      note: "One-off PayFast payment in Settings > Billing. No recurring commitment.",
-    };
-  }
-
-  if (options.isAuthenticated) {
-    return {
-      to: "/app/map",
-      label: "Open workspace",
-      note: "Ask your workspace admin to purchase prepaid credit packs in Settings > Billing.",
-    };
-  }
-
-  return {
-    to: `/sign-up?pack=${encodeURIComponent(pack.id)}`,
-    label: `Get ${pack.credits} credits`,
-    note: "Create a free workspace, then purchase prepaid credits via PayFast.",
-  };
-}
 
 export interface PricingSectionProps {
   /** Optional auth override for isolated unit testing. */
