@@ -909,7 +909,12 @@ Return JSON only.`;
         err?.message?.includes("429") ||
         err?.status === 429 ||
         serializedErr.includes("RESOURCE_EXHAUSTED");
+      const isConfigOrAuthError =
+        /API_KEY_INVALID|API key not valid|not configured|GEMINI_API_KEY/i.test(serializedErr) ||
+        err?.status === 401 ||
+        err?.status === 403;
       const isUnavailableError =
+        isConfigOrAuthError ||
         err?.message?.includes("503") ||
         err?.status === 503 ||
         serializedErr.includes("UNAVAILABLE");
@@ -920,6 +925,16 @@ Return JSON only.`;
           captureMessage('Gemini upstream quota exceeded (429)', {
             level: 'warning',
             tags: { route: '/api/gemini', action: String(action ?? 'unknown'), status: '429' },
+          });
+        } catch {
+          // Telemetry must never break error responses.
+        }
+      } else if (isConfigOrAuthError) {
+        console.warn("GEMINI_UNAVAILABLE (503): Missing or invalid API key configuration.");
+        try {
+          captureMessage('Gemini API key missing or invalid (503)', {
+            level: 'warning',
+            tags: { route: '/api/gemini', action: String(action ?? 'unknown'), status: '503' },
           });
         } catch {
           // Telemetry must never break error responses.
@@ -952,11 +967,13 @@ Return JSON only.`;
       const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : (isTimeout ? 504 : 502));
       const errorMessage = isQuotaError 
         ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
-        : isUnavailableError
-          ? "The AI model is currently experiencing high demand. Please try again later."
-          : isTimeout
-            ? "The AI service timed out. Please try again."
-            : "The AI service is temporarily unavailable. Please try again.";
+        : isConfigOrAuthError
+          ? "The AI service is temporarily unavailable. Please try again later."
+          : isUnavailableError
+            ? "The AI model is currently experiencing high demand. Please try again later."
+            : isTimeout
+              ? "The AI service timed out. Please try again."
+              : "The AI service is temporarily unavailable. Please try again.";
         
       // No raw err.message in the response: on a provider failure it carries
       // the upstream error JSON verbatim, in `error` as well as `details`.
