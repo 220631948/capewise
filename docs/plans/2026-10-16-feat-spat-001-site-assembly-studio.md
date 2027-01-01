@@ -58,11 +58,11 @@ CHANGE NOTES:
 
 ```mermaid
 flowchart TD
-    T0["Task 0: Contract Verification<br/>src/types/siteAssembly.ts"] --> T1["Task 1: Geometric Union Tests<br/>Turf.js Polygon Merging"]
-    T1 --> T2["Task 2: Contiguity Topology Tests<br/>Shared Boundary Detection"]
-    T2 --> T3["Task 3: Blended Bulk & FAR Tests<br/>Area-Weighted Math"]
-    T3 --> T4["Task 4: Financial Roll-Up Tests<br/>Valuation & Cost per m² Bulk"]
-    T4 --> T5["Task 5: Test Suite Execution<br/>npx tsx scripts/site-assembly-feasibility.test.ts"]
+    T0["Task 0: Contract Verification\nsrc/types/siteAssembly.ts"] --> T1["Task 1: Geometric Union Tests\nTurf.js Polygon Merging"]
+    T1 --> T2["Task 2: Contiguity Topology Tests\nShared Boundary Detection"]
+    T2 --> T3["Task 3: Blended Bulk & FAR Tests\nArea-Weighted Math"]
+    T3 --> T4["Task 4: Financial Roll-Up Tests\nValuation & Cost per m² Bulk"]
+    T4 --> T5["Task 5: Test Suite Execution\nnpx tsx scripts/site-assembly-feasibility.test.ts"]
 ```
 
 ### Execution Command:
