@@ -54,8 +54,12 @@ import {
   UNTRUSTED_DATA_CLOSE,
   UNTRUSTED_DATA_OPEN,
   buildPlannerPrompt,
+  buildPlannerResponseSchema,
   planWithLlm,
 } from '../planner/llmPlanner';
+import { planHybrid } from '../planner/hybridPlanner';
+import { classifyIntent, plan as planDeterministic } from '../planner/deterministicPlanner';
+import { spatialCorridorBufferTool } from '../tools/spatialCorridorBuffer';
 import { validateBbox, validateDagPlan } from '../planner/dagValidator';
 import {
   MAX_STEP_CONTRACT_DEPTH,
@@ -148,13 +152,13 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
                   stepId: '1',
                   toolName: 'cct_zoning',
                   rationale: 'Inspect zoning',
-                  input: { lngLat: [18.4241, -33.9249] },
+                  inputJson: JSON.stringify({ lngLat: [18.4241, -33.9249] }),
                 },
                 {
                   stepId: '2',
                   toolName: 'evidence_compile',
                   rationale: 'Compile evidence',
-                  input: { items: [] },
+                  inputJson: JSON.stringify({ items: [] }),
                 },
               ],
             }),
@@ -164,6 +168,8 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
     );
 
     assert.ok(plan, 'valid plan should be returned');
+    assert.deepEqual(plan.steps[0].input, { lngLat: [18.4241, -33.9249] });
+    assert.deepEqual(plan.steps[1].input, { items: [] });
 
     // Verify untrusted-data delimiters wrap the serialized JSON block exactly once
     const openIdx = capturedContents.indexOf(UNTRUSTED_DATA_OPEN);
@@ -212,7 +218,7 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
                 stepId: '1',
                 toolName: 'shell_exec',
                 rationale: 'malicious',
-                input: { cmd: 'whoami' },
+                inputJson: JSON.stringify({ cmd: 'whoami' }),
               },
             ],
           }),
@@ -222,11 +228,190 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
     assert.equal(plan, null);
   });
 
-  it('buildPlannerPrompt omits undefined optional hints cleanly', () => {
+  it('buildPlannerPrompt omits undefined optional hints cleanly and includes corridor hints when provided', () => {
     const prompt = buildPlannerPrompt({ query: 'Check zoning' });
     assert.ok(prompt.includes(UNTRUSTED_DATA_OPEN));
     assert.ok(!prompt.includes('Center hint:'));
     assert.ok(!prompt.includes('Radius hint:'));
+    assert.ok(!prompt.includes('Corridor LineString hint:'));
+
+    const corridorPrompt = buildPlannerPrompt({
+      query: 'Screen this fiber trench corridor',
+      corridorCoordinates: [
+        [18.4241, -33.9249],
+        [18.429, -33.9249],
+      ],
+      corridorHalfWidthMeters: 20,
+    });
+    assert.ok(corridorPrompt.includes('Corridor LineString hint: [[18.4241,-33.9249],[18.429,-33.9249]]'));
+    assert.ok(corridorPrompt.includes('Corridor half-width hint: 20m'));
+  });
+
+  it('buildPlannerResponseSchema contains zero empty OBJECT nodes and requires inputJson', () => {
+    const schema = buildPlannerResponseSchema({
+      OBJECT: 'OBJECT',
+      STRING: 'STRING',
+      ARRAY: 'ARRAY',
+    });
+
+    const assertNoEmptyObjects = (node: unknown, path: string): void => {
+      if (!node || typeof node !== 'object') return;
+      const record = node as Record<string, unknown>;
+      if (record.type === 'OBJECT') {
+        assert.ok(
+          record.properties &&
+            typeof record.properties === 'object' &&
+            !Array.isArray(record.properties) &&
+            Object.keys(record.properties as Record<string, unknown>).length > 0,
+          `Schema node at ${path} has type OBJECT with empty or missing properties`
+        );
+      }
+      for (const [k, v] of Object.entries(record)) {
+        if (v && typeof v === 'object') {
+          assertNoEmptyObjects(v, `${path}.${k}`);
+        }
+      }
+    };
+
+    assertNoEmptyObjects(schema, 'root');
+    const stepProps = schema.properties.steps.items.properties;
+    assert.equal(stepProps.inputJson.type, 'STRING');
+    assert.ok(schema.properties.steps.items.required.includes('inputJson'));
+  });
+
+  it('emits structured fallback warnings on HTTP 400 or malformed inputJson and surfaces reason via planHybrid', async () => {
+    const warnings: Array<{ message: string; meta?: Record<string, unknown> }> = [];
+    const logger = {
+      warn: (message: string, meta?: Record<string, unknown>) => {
+        warnings.push({ message, meta });
+      },
+    };
+
+    const http400Plan = await planHybrid(
+      { query: 'Synthesize multi-criteria site suitability across unusual criteria' },
+      'test-key',
+      undefined,
+      {
+        llmOptions: {
+          logger,
+          generateContent: async () => {
+            const err = Object.assign(new Error('Invalid schema: empty properties'), {
+              status: 400,
+            });
+            throw err;
+          },
+        },
+      }
+    );
+
+    assert.equal(http400Plan.intent, 'unknown');
+    assert.ok(http400Plan.plannerFallback, 'planHybrid must attach plannerFallback on failure');
+    assert.equal(http400Plan.plannerFallback.code, 'LLM_REQUEST_FAILED');
+    assert.equal(http400Plan.plannerFallback.httpStatus, 400);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].meta?.code, 'LLM_REQUEST_FAILED');
+    assert.equal(warnings[0].meta?.httpStatus, 400);
+
+    const malformedPlan = await planHybrid(
+      { query: 'Synthesize multi-criteria site suitability across unusual criteria' },
+      'test-key',
+      undefined,
+      {
+        llmOptions: {
+          logger,
+          generateContent: async () => ({
+            text: JSON.stringify({
+              intent: 'unknown',
+              query: 'Synthesize multi-criteria site suitability across unusual criteria',
+              steps: [
+                {
+                  stepId: '1',
+                  toolName: 'evidence_compile',
+                  rationale: 'Compile',
+                  inputJson: '{malformed-json',
+                },
+              ],
+            }),
+          }),
+        },
+      }
+    );
+
+    assert.ok(malformedPlan.plannerFallback);
+    assert.equal(malformedPlan.plannerFallback.code, 'INVALID_STEP_INPUT_JSON');
+    assert.equal(warnings.length, 2);
+    assert.equal(warnings[1].meta?.code, 'INVALID_STEP_INPUT_JSON');
+  });
+
+  it('reconciles spatial_corridor_buffer prompt contract, centerline alias, and deterministic corridor_screening', async () => {
+    assert.ok(
+      LLM_PLANNER_SYSTEM_PROMPT.includes(
+        'Input: { coordinates?: Array<[lng, lat]>, lineString?: { type: "LineString", coordinates: Array<[lng, lat]> }, halfWidthMeters: number }'
+      )
+    );
+
+    const coords: [number, number][] = [
+      [18.4241, -33.9249],
+      [18.429, -33.9249],
+    ];
+
+    const viaCoords = await spatialCorridorBufferTool.handler(
+      { coordinates: coords, halfWidthMeters: 15 },
+      baseCtx
+    );
+    const viaLineString = await spatialCorridorBufferTool.handler(
+      { lineString: { type: 'LineString', coordinates: coords }, halfWidthMeters: 15 },
+      baseCtx
+    );
+    const viaCenterline = await spatialCorridorBufferTool.handler(
+      { centerline: { type: 'LineString', coordinates: coords }, halfWidthMeters: 15 },
+      baseCtx
+    );
+
+    assert.equal(viaCoords.evidence[0].tier, 0);
+    assert.equal(viaLineString.evidence[0].tier, 0);
+    assert.equal(viaCenterline.evidence[0].tier, 0);
+
+    assert.throws(
+      () =>
+        spatialCorridorBufferTool.handler(
+          { centerline: { type: 'LineString', coordinates: [[18.4241, -33.9249]] }, halfWidthMeters: 15 },
+          baseCtx
+        ),
+      /at least 2/i
+    );
+    assert.throws(
+      () =>
+        spatialCorridorBufferTool.handler(
+          {
+            centerline: {
+              type: 'LineString',
+              coordinates: [
+                [18.4241, -33.9249],
+                [0, 0],
+              ],
+            },
+            halfWidthMeters: 15,
+          },
+          baseCtx
+        ),
+      /Null-Island/i
+    );
+
+    assert.equal(
+      classifyIntent('Buffer this fiber trenching corridor by 25m and screen intersecting parcels'),
+      'corridor_screening'
+    );
+    const detPlan = planDeterministic({
+      query: 'Buffer this wayleave corridor by 25m and screen intersecting parcels',
+      corridorCoordinates: coords,
+      corridorHalfWidthMeters: 25,
+    });
+    assert.equal(detPlan.intent, 'corridor_screening');
+    assert.equal(detPlan.steps[0].toolName, 'spatial_corridor_buffer');
+    assert.deepEqual(detPlan.steps[0].input, { coordinates: coords, halfWidthMeters: 25 });
+    assert.equal(detPlan.steps[1].toolName, 'cct_parcels');
+    assert.equal(detPlan.steps[2].toolName, 'evidence_compile');
   });
 });
 
@@ -960,7 +1145,7 @@ describe('osm_query guards', () => {
     );
 
     const schemaProps = (
-      tool.inputSchema as { properties: { timeoutSeconds: { maximum: number } } }
+      tool.inputSchema as { properties: Record<string, { maximum?: number }> }
     ).properties;
     assert.equal(schemaProps.timeoutSeconds.maximum, 60);
 
