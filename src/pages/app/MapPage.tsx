@@ -8694,6 +8694,8 @@ export const MapPage = () => {
                 onClose={handleCloseRightRail}
                 initialQuery={pendingGisAgentQuery || undefined}
                 viewportCenter={rightRailViewportCenter}
+                corridorCoordinates={corridorCoordinates}
+                corridorHalfWidthMeters={corridorHalfWidthMeters}
                 activeLayers={activeLayers}
                 viewportStats={rightRailViewportStats}
                 getVisibleFeatures={handleGetVisibleFeatures}
