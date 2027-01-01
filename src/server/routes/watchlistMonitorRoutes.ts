@@ -32,10 +32,13 @@
  *   Output: JSON run summary with checked counts and createdMatchLogs
  *
  * CHANGE NOTES:
- *   - 2026-12-29: Initial release for Express bbox watchlist monitoring.
  *   - 2026-12-30: Removed unwired `POST /api/watchlists/monitor/batch` route
  *     and `WATCHLIST_MONITOR_SECRET` check; scheduled monitoring is
  *     standardized on `scheduledSpatialMonitoringAgent` (Cloud Scheduler).
+ *   - 2026-12-30: Wired `/run` to the unified spatial monitoring engine
+ *     (supporting bbox, radius, and polygon `spatialAoi`, plus canonical
+ *     `monitoredRegisters` alongside legacy `bbox` / `externalRegisters`).
+ *   - 2026-12-29: Initial release for Express bbox watchlist monitoring.
  *
  * AI AGENT NOTES:
  *   - Never allow a caller on `/run` to supply an arbitrary `ownerUid`.
@@ -98,7 +101,9 @@ export async function handleWatchlistMonitorRun(
       {
         ownerUid: uid,
         watchlistId,
+        spatialAoi: body.spatialAoi,
         bbox: body.bbox,
+        monitoredRegisters: body.monitoredRegisters,
         externalRegisters: body.externalRegisters,
       },
       {
