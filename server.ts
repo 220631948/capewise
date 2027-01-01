@@ -511,6 +511,7 @@ import { CommunityMappingService } from './src/services/planning/CommunityMappin
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
+import { validateParcelSuitabilityInput } from './src/services/planning/parcelInputValidation.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
@@ -521,6 +522,7 @@ import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
   SubscriptionStore,
+  countActiveTenantUsers,
   isFreePlanPeriodExpired,
   sanitizeSubscriptionForClient,
 } from "./src/services/billing/SubscriptionStore.ts";
@@ -747,9 +749,15 @@ import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRo
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
+import {
+  PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+  createPropertyDossierEnrichmentHooks,
+  resolveDossierProvenanceHeader,
+} from './src/server/routes/propertyDossierEnrichment.ts';
 import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
+import { createCogReflectanceSampler } from './src/services/earthObservation/sentinelCogSampler.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
@@ -3642,7 +3650,7 @@ async function startServer() {
           received: true,
           success: subResult.success,
           alreadyProcessed: subResult.alreadyProcessed,
-          subscription: subResult.subscription,
+          subscription: sanitizeSubscriptionForClient(subResult.subscription),
           invoiceNumber: subResult.transaction?.invoiceNumber,
         });
       }
@@ -4112,9 +4120,9 @@ async function startServer() {
 
       try {
         const subStore = new SubscriptionStore({ db });
-        const [existing, tenantSnap] = await Promise.all([
+        const [existing, currentUsers] = await Promise.all([
           subStore.getSubscription(tenantId),
-          db.collection('tenants').doc(tenantId).get(),
+          countActiveTenantUsers(db, tenantId),
         ]);
 
         const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
@@ -4139,9 +4147,7 @@ async function startServer() {
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
-        // Enforce active workspace seat limit before downgrading
-        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        // Enforce authoritative active workspace seat limit from users collection before downgrading
         if (currentUsers > targetPlan.maxUsers) {
           const seatsToFree = currentUsers - targetPlan.maxUsers;
           return res.status(409).json({
@@ -4440,17 +4446,51 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier({
-        erfNumber: erfNumber ? String(erfNumber) : null,
-        coordinates: [numLon, numLat],
-        address: address ?? null,
-        suburb: suburb ?? null,
-        zoningCode: zoningCode ?? null,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
-      });
+      const enrichmentController = new AbortController();
+      const budgetTimer = setTimeout(() => {
+        const timeoutErr = new Error(
+          `Property dossier enrichment exceeded ${PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS}ms budget`,
+        );
+        timeoutErr.name = 'AbortError';
+        enrichmentController.abort(timeoutErr);
+      }, PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS);
+
+      const onResponseClose = () => {
+        if (!res.writableEnded) {
+          const disconnectErr = new Error('Client disconnected before property dossier completed');
+          disconnectErr.name = 'AbortError';
+          enrichmentController.abort(disconnectErr);
+        }
+      };
+      res.on('close', onResponseClose);
+
+      let dossier;
+      try {
+        dossier = await propertySpatialContextService.assemblePropertyDossier(
+          {
+            erfNumber: erfNumber ? String(erfNumber) : null,
+            coordinates: [numLon, numLat],
+            address: address ?? null,
+            suburb: suburb ?? null,
+            zoningCode: zoningCode ?? null,
+            marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
+          },
+          createPropertyDossierEnrichmentHooks({
+            signal: enrichmentController.signal,
+            budgetMs: PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+          }),
+        );
+      } finally {
+        clearTimeout(budgetTimer);
+        res.off('close', onResponseClose);
+      }
+
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
 
       res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'verified-multi-provider');
+      res.setHeader('x-capewise-provenance', resolveDossierProvenanceHeader(dossier.provenanceTrail));
       return res.json(dossier);
     } catch (err) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
@@ -4469,6 +4509,11 @@ async function startServer() {
   // Handlers live in src/server/routes/contextRoutes.ts; registration stays inline here
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
+  // Wire in-process Sentinel-2 L2A COG pixel reflectance sampler onto the shared
+  // STAC provider so /api/context/earth-observation and PropertySpatialContextService
+  // return live measured NDVI without bundling geotiff into client chunks.
+  stacSentinelProvider.setDefaultReflectanceSampler(createCogReflectanceSampler());
+
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: stacSentinelProvider,
     fireStationProvider: nearestFireStationProvider,
@@ -7217,25 +7262,32 @@ async function startServer() {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
-      const erfNumber = String(raw.erfNumber || raw.parcelId || '1042').replace(/^erf\s*/i, '').trim();
-      const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
-      const zoningCode = String(raw.zoningCode || 'GB1').toUpperCase();
-      const extentM2 = clampInt(raw.extentM2, 750, 10, 5000000);
-      const valuationZar = clampInt(raw.valuationZar, 3500000, 10000, 1000000000);
-      
-      let coordLng = 18.4241;
-      let coordLat = -33.9249;
-      if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
-        coordLng = Number(raw.coordinates[0]);
-        coordLat = Number(raw.coordinates[1]);
-      } else if (raw.coordinates && typeof raw.coordinates === 'object') {
-        coordLng = Number(raw.coordinates.lng ?? raw.coordinates.lon ?? 18.4241);
-        coordLat = Number(raw.coordinates.lat ?? -33.9249);
+
+      const validation = validateParcelSuitabilityInput(raw, {
+        sanitizeSuburb: sanitizeAgentText,
+      });
+      if (validation.ok === false) {
+        return res.status(400).json({
+          success: false,
+          error: validation.error,
+          code: validation.code,
+          missingFields: validation.missingFields,
+        });
       }
 
-      if (coordLng === 0 && coordLat === 0) {
-        return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
-      }
+      const {
+        parcelId,
+        erfNumber,
+        suburb,
+        zoningCode,
+        extentM2,
+        valuationZar,
+        coordinates,
+        provenance,
+        overriddenFields,
+        hasUserOverrides,
+      } = validation.value;
+      const [coordLng, coordLat] = coordinates;
 
       const mergedWeights = {
         ...DEFAULT_HOUSING_WEIGHTS,
@@ -7243,7 +7295,7 @@ async function startServer() {
       };
 
       const parcelRecord = {
-        id: raw.parcelId || `erf-${erfNumber}`,
+        id: parcelId,
         erfNumber,
         suburb,
         allotmentArea: suburb,
@@ -7275,6 +7327,9 @@ async function startServer() {
           suitabilityScore: score.compositeScore,
           suitabilityTier: score.tier,
           coordinates: [coordLng, coordLat],
+          provenance,
+          hasUserOverrides,
+          overriddenFields,
           tenantId
         }
       });
@@ -7527,13 +7582,23 @@ async function startServer() {
         });
       }
 
+      const matchMeta = match.metadata as Record<string, any> | undefined;
+      const hasUserOverrides = Boolean(matchMeta?.hasUserOverrides);
+      const overriddenFields = Array.isArray(matchMeta?.overriddenFields)
+        ? matchMeta.overriddenFields
+        : [];
+      const attestationText = hasUserOverrides
+        ? `Cryptographically verified against immutable ledger (contains user-supplied assumptions: ${overriddenFields.join(', ')})`
+        : 'Cryptographically verified against immutable ledger';
+
       res.json({
         status: 'valid',
         sha256Digest: match.sha256Digest,
         dossierId: match.dossierId,
         verifiedAt: new Date().toISOString(),
         payloadFingerprint: match.sha256Digest.slice(0, 16),
-        attestationText: 'Cryptographically verified against immutable ledger',
+        attestationText,
+        ...(hasUserOverrides ? { hasUserOverrides: true, overriddenFields, provenance: matchMeta?.provenance } : {}),
         metadata: match.metadata
       });
     } catch (err) {
