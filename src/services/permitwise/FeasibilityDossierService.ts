@@ -114,6 +114,37 @@ export interface StrHospitalityAppendixPayload {
   safeHarborNotice: string;
 }
 
+export interface SignagePermitAppendixPayload {
+  controlArea: 'MAXIMUM_CONTROL' | 'PARTIAL_CONTROL' | 'MINIMUM_CONTROL' | 'UNKNOWN_COVERAGE';
+  baseZoneControlArea: 'MAXIMUM_CONTROL' | 'PARTIAL_CONTROL' | 'MINIMUM_CONTROL' | 'UNKNOWN_COVERAGE';
+  complianceStatus: 'ELIGIBLE_WITH_PERMIT' | 'CONDITIONAL_REVIEW' | 'PROHIBITED' | 'UNKNOWN_COVERAGE';
+  zoningCode: string | null;
+  prohibitionChecks: Array<{
+    gateId: string;
+    title: string;
+    status: 'TRIGGERED' | 'CLEAR' | 'UNKNOWN_COVERAGE';
+    severity: 'HARD_PROHIBITION' | 'REVIEW_REQUIRED' | 'INFO';
+    detail: string;
+    provenance: string;
+  }>;
+  sanralJurisdiction: boolean;
+  sanralNotice: string | null;
+  roadSummary: string;
+  spacingSummary: string;
+  ledLightTrespassSummary: string;
+  maxRooftopSignAreaM2: number | null;
+  maxFacadeSignAreaM2: number | null;
+  wallPlateHeightMeters: number | null;
+  roofHeightMeters: number | null;
+  estimatedMonthlyLeaseYieldZar: number | null;
+  estimatedAnnualLeaseYieldZar: number | null;
+  missingRateCardWarning: string | null;
+  heritageDataSource: string;
+  warnings: string[];
+  safeHarborNotice: string;
+  screenedAt: string;
+}
+
 export interface FeasibilityDossierOptions {
   profile?: DossierProfile;
   opportunityScore?: number;
@@ -138,34 +169,6 @@ export interface MunicipalRatesModelResult {
   rateFactor: number;
   annualRatesZar: number | null;
   description: string;
-}
-
-export interface OutdoorAdvertisingAppendixPayload {
-  controlArea: string;
-  baseZoneControlArea: string;
-  overallStatus: string;
-  signFormat: string;
-  controlAreaRationale: string;
-  sanralJurisdiction: boolean;
-  sanralNotice: string | null;
-  prohibitionGates: Array<{
-    code: string;
-    severity: 'PROHIBITION' | 'WARNING' | 'NOTICE';
-    title: string;
-    detail: string;
-    statutoryReference: string;
-    distanceMeters?: number | null;
-  }>;
-  spacingSummary: string;
-  lightTrespassSummary: string;
-  signAreaSummary: string;
-  rooftopMaxAreaM2: number | null;
-  facadeMaxAreaM2: number | null;
-  indicativeLeaseYieldSummary: string;
-  degradedWarnings: string[];
-  hpozDataSource: string;
-  evaluatedAt: string;
-  safeHarborNotice: string;
 }
 
 export interface FeasibilityDossierPayload {
@@ -231,7 +234,7 @@ export interface FeasibilityDossierPayload {
     };
   };
   strHospitalityAppendix?: StrHospitalityAppendixPayload;
-  outdoorAdvertisingAppendix?: OutdoorAdvertisingAppendixPayload;
+  signagePermitAppendix?: SignagePermitAppendixPayload;
   legalAndProvenance: {
     cryptographicSealSha256: string;
     shortCode: string;

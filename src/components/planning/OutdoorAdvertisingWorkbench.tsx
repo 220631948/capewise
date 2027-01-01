@@ -2,1104 +2,840 @@
  * ============================================================
  * FILE: src/components/planning/OutdoorAdvertisingWorkbench.tsx
  * PURPOSE:
- *   Lazy-loaded Outdoor Advertising & DOOH (Digital Out-of-Home) siting
- *   and permit pre-screening workbench mounted inside PlanningPage
- *   (/app/planning?tab=outdoor_advertising).
+ *   Lazy-loaded Outdoor Advertising & DOOH Siting Workbench mounted as
+ *   Studio 13 inside PlanningPage (/app/planning?tab=outdoor_advertising)
+ *   with Erf handoff from ParcelDetailPage.
  *
  * RESPONSIBILITIES:
- *   - Support Single-Erf signage permit pre-screening (preloaded from
- *     ParcelDetailPage handoff or PlanningPage Erf search).
- *   - Support Corridor batch-screening across Cape Town arterial corridors
- *     (N1, M3, N2, M5) with filters for Area of Control, road class, and
- *     minimum intersection clearance, ranked by permissible sign area and
- *     indicative lease yield.
- *   - Execute bounded live spatial queries against CoCT Road Centerlines
- *     (ODP_SPLIT_6/8), Scenic Drives (ODP_SPLIT_12/34), Scenic Routes
- *     (ODP_SPLIT_6/5), Parks (ODP_SPLIT_2/3), and HPOZ (ODP_SPLIT_3/3)
- *     via /api/proxy, failing closed with UNKNOWN_COVERAGE / DATA_NOT_RELEASED
- *     on upstream outages.
- *   - Accept explicit operator rate-card inputs for indicative lease yield
- *     and warn cleanly when omitted (never synthesizing yields).
- *   - Export cryptographically sealed (CW-XXXXXXXX) PDF pre-screen dossiers
- *     via dynamic import of dossierPdfService.
- *   - Enforce WCAG 2.2 AA contrast, 44px touch targets, semantic Tailwind v4
- *     tokens, and statutory safe-harbor disclaimers.
+ *   - Screen a single Cape Town parcel (preloaded Erf or manual entry) via
+ *     SignageControlAreaService against CoCT DMS 2015 base zones, live HPOZ
+ *     polygons (with static promulgated fallback provenance), coastal setback
+ *     zones, parks, scenic drives/routes, bounded road centerlines, Turf.js
+ *     spacing buffers, and residential DOOH LED light-trespass setbacks.
+ *   - Estimate maximum rooftop and facade sign area from statutory height
+ *     envelopes (ZoningEnvelopeMassingService) and compute indicative lease
+ *     yield strictly from explicit operator rate-card inputs (failing closed
+ *     with a warning banner when inputs are absent).
+ *   - Lazy-load OutdoorAdvertisingCorridorPanel for corridor batch-screening.
+ *   - Dynamically import dossierPdfService on demand to export a sealed
+ *     PDF pre-screen dossier with CW-XXXXXXXX verification seal.
+ *   - Display the statutory safe-harbor disclaimer for the City of Cape Town
+ *     Outdoor Advertising and Signage By-law and SANRAL Act.
  *
  * ARCHITECTURE ROLE:
- *   Secondary lazy-loaded studio panel in src/pages/app/PlanningPage.tsx.
- *   Dynamically imports dossierPdfService on export so vendor-pdf never
- *   leaks into eager chunks.
+ *   Secondary planning studio panel lazy-loaded by PlanningPage.tsx so
+ *   initial planning workspace visits remain lightweight.
  *
  * KEY ELEMENTS:
- *   - OutdoorAdvertisingWorkbench (named & default React.FC export)
+ *   - OutdoorAdvertisingWorkbench (named React.FC export)
  *   - OutdoorAdvertisingWorkbenchProps
  *
  * DEPENDENCIES:
  *   - @/services/planning/SignageControlAreaService
- *   - @/services/planning/signageRoadCorridorAdapter
+ *   - @/services/dossierStatutoryConstants
  *   - @/utils/apiConfig (resolveApiUrl)
  *   - @/utils/blobDownload (downloadBlob)
+ *   - @/utils/formatters (formatZar)
  *   - @/components/ui/Button, @/components/ui/Skeleton, @/components/ui/useToast
- *   - lucide-react
+ *   - Lazy-loaded OutdoorAdvertisingCorridorPanel & dynamic dossierPdfService
  *
  * DATA FLOW:
- *   Input:  activeParcel (optional ParcelRecord), workspaceCenter [lng, lat],
- *           selectedSuburb
- *   Output: Interactive Area of Control classification, prohibition gates,
- *           corridor ranking table, and sealed PDF pre-screen dossier
+ *   Input:  activeParcel, workspaceCenter, selectedGeography
+ *   Output: Interactive Outdoor Advertising & DOOH pre-screen report + sealed PDF
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Initial implementation of Outdoor Advertising & DOOH
- *     siting workbench.
+ *   - 2026-12-31: Initial implementation for Outdoor Advertising & DOOH workbench.
  *
  * AI AGENT NOTES:
- *   - Use only semantic design tokens (surface-50..900, primary-*, state-*,
- *     fg-primary, fg-secondary, elevated, border-default, focus-ring).
- *   - Never use raw hex, white/black/slate/zinc/indigo, or surface-950.
- *   - Never emit governance markers or fabricate lease yields.
+ *   - Use semantic design tokens only (bg-elevated, text-fg-primary, state-*).
+ *   - Enforce min-h-[44px] touch targets and WCAG 2.2 AA contrast.
+ *   - Never statically import dossierPdfService or pdf-lib (lazy chunk rule).
+ *   - Never fabricate lease yields or compliance clearances on missing data.
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  Compass,
   Download,
-  Filter,
   Info,
-  Layers,
   Loader2,
-  MapPin,
+  Monitor,
   RefreshCw,
+  Route,
+  Scale,
   ShieldAlert,
-  Sparkles,
   Sun,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/useToast';
-import { cn } from '@/lib/utils';
-import type { ParcelRecord } from '@/types/domain';
+import {
+  SignageControlAreaService,
+  type OperatorRateCardInput,
+  type SignageComplianceStatus,
+  type SignageControlArea,
+  type SignageFormatType,
+  type SignageScreeningResult,
+} from '@/services/planning/SignageControlAreaService';
+import { OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
-import {
-  OUTDOOR_ADVERTISING_SAFE_HARBOR_DISCLAIMER,
-  rankCorridorScreeningCandidates,
-  screenParcelForOutdoorAdvertising,
-  type CorridorScreeningFilter,
-  type ParcelSignageScreeningInput,
-  type RankedCorridorSite,
-  type SignageControlArea,
-  type SignagePreScreenReport,
-} from '@/services/planning/SignageControlAreaService';
-import type { RoadHierarchyClass } from '@/services/planning/signageRoadCorridorAdapter';
+import { formatZar } from '@/utils/formatters';
+import { extractValidLngLat } from '@/lib/mapNavigationState';
+import type { ParcelRecord } from '@/types/domain';
+import { cn } from '@/lib/utils';
+
+const OutdoorAdvertisingCorridorPanel = lazy(() =>
+  import('./OutdoorAdvertisingCorridorPanel').then((m) => ({
+    default: m.OutdoorAdvertisingCorridorPanel,
+  })),
+);
 
 export interface OutdoorAdvertisingWorkbenchProps {
-  activeParcel?: ParcelRecord | null;
+  activeParcel: ParcelRecord | null;
   workspaceCenter: [number, number];
-  selectedSuburb?: string;
+  selectedGeography: string;
 }
 
-type WorkbenchMode = 'single_erf' | 'corridor_batch';
-type SignFormatOption = 'ROOFTOP_DOOH' | 'FREESTANDING_BILLBOARD' | 'FACADE_LED';
-type CorridorPresetId = 'N1_CORRIDOR' | 'M3_CORRIDOR' | 'N2_CORRIDOR' | 'M5_CORRIDOR';
-
-interface CorridorPreset {
-  id: CorridorPresetId;
-  label: string;
-  description: string;
-  candidates: ParcelSignageScreeningInput[];
-}
-
-const CORRIDOR_PRESETS: CorridorPreset[] = [
-  {
-    id: 'N1_CORRIDOR',
-    label: 'N1 National Arterial Corridor (Foreshore — Century City)',
-    description: 'High-volume commercial & industrial frontage along the N1 with SANRAL jurisdiction checks.',
-    candidates: [
-      {
-        erfNumber: '176245',
-        suburb: 'Foreshore',
-        coordinates: [18.4312, -33.9165],
-        zoningCode: 'GB7',
-        extentM2: 1850,
-        signFormat: 'ROOFTOP_DOOH',
-        intersections: [{ id: 'n1-heerengracht', label: 'Heerengracht / N1 Ramp', coordinates: [18.4295, -33.9178] }],
-        existingSigns: [{ id: 'sign-foreshore-1', label: 'Foreshore Gantry', coordinates: [18.4265, -33.9155] }],
-        nearbyResidentialParcels: [],
-      },
-      {
-        erfNumber: '164812',
-        suburb: 'Paarden Eiland',
-        coordinates: [18.4685, -33.9142],
-        zoningCode: 'GI2',
-        extentM2: 2400,
-        signFormat: 'FREESTANDING_BILLBOARD',
-        intersections: [{ id: 'n1-marine', label: 'Marine Drive / N1', coordinates: [18.4671, -33.9152] }],
-        existingSigns: [{ id: 'sign-pe-1', label: 'Marine Dr Billboard', coordinates: [18.4622, -33.9130] }],
-        nearbyResidentialParcels: [],
-      },
-      {
-        erfNumber: '198401',
-        suburb: 'Century City',
-        coordinates: [18.5112, -33.8935],
-        zoningCode: 'GB5',
-        extentM2: 3200,
-        signFormat: 'ROOFTOP_DOOH',
-        intersections: [{ id: 'n1-sable', label: 'Sable Rd / N1 Interchange', coordinates: [18.5082, -33.8946] }],
-        existingSigns: [],
-        nearbyResidentialParcels: [
-          { id: 'cc-res-1', erfNumber: '198499', zoningCode: 'GR4', coordinates: [18.5138, -33.8915], directSightline: true },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'M3_CORRIDOR',
-    label: 'M3 Southern Suburbs Corridor (Rondebosch — Constantia)',
-    description: 'Scenic and residential-adjacent arterial requiring strict HPOZ, scenic-drive, and LED light-trespass checks.',
-    candidates: [
-      {
-        erfNumber: '48210',
-        suburb: 'Rondebosch',
-        coordinates: [18.4612, -33.9588],
-        zoningCode: 'GB4',
-        extentM2: 1120,
-        signFormat: 'FACADE_LED',
-        intersections: [{ id: 'm3-klipper', label: 'M3 / Klipper Rd', coordinates: [18.4608, -33.9585] }],
-        existingSigns: [],
-        nearbyResidentialParcels: [
-          { id: 'rb-sr1', erfNumber: '48219', zoningCode: 'SR1', coordinates: [18.4615, -33.9592], directSightline: true },
-        ],
-      },
-      {
-        erfNumber: '62904',
-        suburb: 'Claremont',
-        coordinates: [18.4638, -33.9812],
-        zoningCode: 'MU2',
-        extentM2: 1450,
-        signFormat: 'ROOFTOP_DOOH',
-        intersections: [{ id: 'm3-paradise', label: 'M3 / Paradise Rd', coordinates: [18.4622, -33.9825] }],
-        existingSigns: [],
-        nearbyResidentialParcels: [
-          { id: 'cl-sr1', erfNumber: '62940', zoningCode: 'SR1', coordinates: [18.4655, -33.9802], directSightline: false },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'N2_CORRIDOR',
-    label: 'N2 Airport Gateway Corridor (Pinelands — Airport Industria)',
-    description: 'Airport gateway industrial & commercial parcels with SANRAL national road and spacing controls.',
-    candidates: [
-      {
-        erfNumber: '112840',
-        suburb: 'Airport Industria',
-        coordinates: [18.5912, -33.9685],
-        zoningCode: 'GI1',
-        extentM2: 4100,
-        signFormat: 'FREESTANDING_BILLBOARD',
-        intersections: [{ id: 'n2-borcherds', label: 'N2 / Borcherds Quarry', coordinates: [18.5872, -33.9698] }],
-        existingSigns: [],
-        nearbyResidentialParcels: [],
-      },
-      {
-        erfNumber: '104320',
-        suburb: 'Athlone',
-        coordinates: [18.5145, -33.9542],
-        zoningCode: 'GB3',
-        extentM2: 980,
-        signFormat: 'ROOFTOP_DOOH',
-        intersections: [{ id: 'n2-jan-smuts', label: 'N2 / Jan Smuts Dr', coordinates: [18.5131, -33.9551] }],
-        existingSigns: [],
-        nearbyResidentialParcels: [
-          { id: 'ath-sr1', erfNumber: '104355', zoningCode: 'SR1', coordinates: [18.5152, -33.9535], directSightline: true },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'M5_CORRIDOR',
-    label: 'M5 Black River Parkway Corridor (Maitland — Ndabeni)',
-    description: 'Industrial and mixed-use frontage along the M5 arterial corridor.',
-    candidates: [
-      {
-        erfNumber: '22418',
-        suburb: 'Maitland',
-        coordinates: [18.4892, -33.9248],
-        zoningCode: 'GI2',
-        extentM2: 2650,
-        signFormat: 'ROOFTOP_DOOH',
-        intersections: [{ id: 'm5-berkley', label: 'M5 / Berkley Rd', coordinates: [18.4875, -33.9265] }],
-        existingSigns: [],
-        nearbyResidentialParcels: [],
-      },
-      {
-        erfNumber: '28901',
-        suburb: 'Ndabeni',
-        coordinates: [18.4945, -33.9318],
-        zoningCode: 'GI1',
-        extentM2: 1920,
-        signFormat: 'FREESTANDING_BILLBOARD',
-        intersections: [{ id: 'm5-pinelands', label: 'M5 / Forest Dr', coordinates: [18.4922, -33.9334] }],
-        existingSigns: [],
-        nearbyResidentialParcels: [],
-      },
-    ],
-  },
+const FORMAT_OPTIONS: ReadonlyArray<{ value: SignageFormatType; label: string }> = [
+  { value: 'rooftop_dooh', label: 'Rooftop DOOH / Sky Sign' },
+  { value: 'facade_led', label: 'Facade / Wall-Mounted LED' },
+  { value: 'freestanding_billboard', label: 'Freestanding Billboard / Gantry' },
 ];
 
-function buildProxyUrl(targetUrl: string): string {
-  return resolveApiUrl(`/api/proxy?url=${encodeURIComponent(targetUrl)}`);
+function parseOptionalNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
-function getControlAreaBadgeClass(area: SignageControlArea): string {
-  switch (area) {
+function getControlAreaBadge(controlArea: SignageControlArea): {
+  label: string;
+  className: string;
+} {
+  switch (controlArea) {
     case 'MINIMUM_CONTROL':
-      return 'bg-state-success/15 text-state-success border-state-success/30';
+      return {
+        label: 'Area of Minimum Control',
+        className: 'bg-state-success-bg text-state-success border-state-success-border',
+      };
     case 'PARTIAL_CONTROL':
-      return 'bg-primary-500/15 text-primary-600 dark:text-primary-400 border-primary-500/30';
+      return {
+        label: 'Area of Partial Control',
+        className: 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/30',
+      };
     case 'MAXIMUM_CONTROL':
-      return 'bg-state-error/15 text-state-error border-state-error/30';
+      return {
+        label: 'Area of Maximum Control',
+        className: 'bg-state-error-bg text-state-error border-state-error-border',
+      };
+    case 'UNKNOWN_COVERAGE':
     default:
-      return 'bg-state-warning/15 text-state-warning border-state-warning/30';
+      return {
+        label: 'UNKNOWN_COVERAGE (Fail-Closed)',
+        className: 'bg-state-warning-bg text-state-warning border-state-warning-border',
+      };
   }
 }
 
-function formatControlAreaLabel(area: SignageControlArea): string {
-  switch (area) {
-    case 'MAXIMUM_CONTROL':
-      return 'Area of Maximum Control';
-    case 'PARTIAL_CONTROL':
-      return 'Area of Partial Control';
-    case 'MINIMUM_CONTROL':
-      return 'Area of Minimum Control';
+function getComplianceBadge(status: SignageComplianceStatus): {
+  label: string;
+  className: string;
+} {
+  switch (status) {
+    case 'ELIGIBLE_WITH_PERMIT':
+      return {
+        label: 'Eligible Subject to Municipal Permit',
+        className: 'bg-state-success-bg text-state-success border-state-success-border',
+      };
+    case 'CONDITIONAL_REVIEW':
+      return {
+        label: 'Conditional Review Required',
+        className: 'bg-state-warning-bg text-state-warning border-state-warning-border',
+      };
+    case 'PROHIBITED':
+      return {
+        label: 'Prohibited / Setback Blocker',
+        className: 'bg-state-error-bg text-state-error border-state-error-border',
+      };
+    case 'UNKNOWN_COVERAGE':
     default:
-      return 'Unknown Coverage';
-  }
-}
-
-function formatRoadClassLabel(cls: RoadHierarchyClass): string {
-  switch (cls) {
-    case 'CLASS_1_FREEWAY':
-      return 'Class 1 Freeway';
-    case 'CLASS_2_PRIMARY_ARTERIAL':
-      return 'Class 2 Primary Arterial';
-    case 'CLASS_3_SECONDARY_ARTERIAL':
-      return 'Class 3 Secondary Arterial';
-    case 'CLASS_4_COLLECTOR':
-      return 'Class 4 Collector';
-    case 'CLASS_5_LOCAL':
-      return 'Class 5 Local Street';
-    default:
-      return 'Unclassified Road';
+      return {
+        label: 'Unverified — Coverage Incomplete',
+        className: 'bg-state-warning-bg text-state-warning border-state-warning-border',
+      };
   }
 }
 
 export const OutdoorAdvertisingWorkbench: React.FC<OutdoorAdvertisingWorkbenchProps> = ({
   activeParcel,
   workspaceCenter,
-  selectedSuburb,
+  selectedGeography,
 }) => {
   const { toast } = useToast();
-  const [mode, setMode] = useState<WorkbenchMode>(activeParcel ? 'single_erf' : 'corridor_batch');
+  const [workbenchMode, setWorkbenchMode] = useState<'single' | 'corridor'>('single');
 
-  // Single-Erf inputs
-  const [erfInput, setErfInput] = useState<string>(
-    activeParcel?.erfNumber || activeParcel?.id || '176245'
-  );
-  const [suburbInput, setSuburbInput] = useState<string>(
-    activeParcel?.suburb || selectedSuburb || 'Cape Town CBD'
-  );
-  const [zoningInput, setZoningInput] = useState<string>(activeParcel?.zoning || 'GB5');
-  const [extentInput, setExtentInput] = useState<string>(
-    activeParcel?.extentM2 ? String(Math.round(activeParcel.extentM2)) : '1250'
-  );
-  const [signFormat, setSignFormat] = useState<SignFormatOption>('ROOFTOP_DOOH');
+  // Sign configuration & explicit operator rate-card inputs (initially empty — fail-closed)
+  const [signFormat, setSignFormat] = useState<SignageFormatType>('rooftop_dooh');
+  const [isIlluminatedLed, setIsIlluminatedLed] = useState<boolean>(true);
+  const [azimuthInput, setAzimuthInput] = useState<string>('180');
+  const [frontageWidthInput, setFrontageWidthInput] = useState<string>('');
+  const [zoningOverride, setZoningOverride] = useState<string>(activeParcel?.zoning ?? '');
+  const [ratePerSqmInput, setRatePerSqmInput] = useState<string>('');
+  const [occupancyPctInput, setOccupancyPctInput] = useState<string>('');
+  const [revSharePctInput, setRevSharePctInput] = useState<string>('100');
 
-  // Explicit operator rate-card inputs (empty by default -> fail-closed null yield)
-  const [monthlyRatePerSqm, setMonthlyRatePerSqm] = useState<string>('');
-  const [occupancyPct, setOccupancyPct] = useState<string>('80');
-  const [opexPct, setOpexPct] = useState<string>('20');
-
-  // Single-Erf screening state
-  const [singleReport, setSingleReport] = useState<SignagePreScreenReport | null>(null);
-  const [isScreeningSingle, setIsScreeningSingle] = useState<boolean>(false);
-  const [singleError, setSingleError] = useState<string | null>(null);
+  // Screening execution state
+  const [result, setResult] = useState<SignageScreeningResult | null>(null);
+  const [isScreening, setIsScreening] = useState<boolean>(false);
+  const [screenError, setScreenError] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
-  const singleSeqRef = useRef<number>(0);
 
-  // Corridor batch screening state
-  const [selectedCorridorId, setSelectedCorridorId] = useState<CorridorPresetId>('N1_CORRIDOR');
-  const [controlAreaFilter, setControlAreaFilter] = useState<string>('ALL');
-  const [roadClassFilter, setRoadClassFilter] = useState<string>('ALL');
-  const [minClearanceInput, setMinClearanceInput] = useState<string>('');
-  const [excludeProhibited, setExcludeProhibited] = useState<boolean>(false);
-  const [corridorReports, setCorridorReports] = useState<SignagePreScreenReport[]>([]);
-  const [isScreeningCorridor, setIsScreeningCorridor] = useState<boolean>(false);
-  const [corridorError, setCorridorError] = useState<string | null>(null);
-  const corridorSeqRef = useRef<number>(0);
-
-  // Sync incoming activeParcel from ParcelDetailPage handoff or PlanningPage Erf search
+  // Sync zoning input when activeParcel changes
   useEffect(() => {
-    if (!activeParcel) return;
-    setErfInput(activeParcel.erfNumber || activeParcel.id || '');
-    setSuburbInput(activeParcel.suburb || selectedSuburb || 'Cape Town Metro');
-    if (activeParcel.zoning) setZoningInput(activeParcel.zoning);
-    if (activeParcel.extentM2 && activeParcel.extentM2 > 0) {
-      setExtentInput(String(Math.round(activeParcel.extentM2)));
+    if (activeParcel?.zoning) {
+      setZoningOverride(activeParcel.zoning);
     }
-    setMode('single_erf');
-  }, [activeParcel, selectedSuburb]);
+  }, [activeParcel?.id, activeParcel?.zoning]);
 
-  const parsedRateCard = useMemo(() => {
-    const rate = Number(monthlyRatePerSqm);
-    if (!monthlyRatePerSqm.trim() || !Number.isFinite(rate) || rate <= 0) {
-      return null;
-    }
-    const occ = Number(occupancyPct);
-    const opex = Number(opexPct);
-    return {
-      monthlyRatePerSqmZar: rate,
-      occupancyRatePct: Number.isFinite(occ) && occ > 0 && occ <= 100 ? occ : 80,
-      operatingExpensePct: Number.isFinite(opex) && opex >= 0 && opex <= 80 ? opex : 20,
-    };
-  }, [monthlyRatePerSqm, occupancyPct, opexPct]);
-
-  const activeCoordinates: [number, number] = useMemo(() => {
-    if (
-      activeParcel?.centroid &&
-      Array.isArray(activeParcel.centroid) &&
-      activeParcel.centroid.length === 2 &&
-      Number.isFinite(activeParcel.centroid[0]) &&
-      Number.isFinite(activeParcel.centroid[1])
-    ) {
-      return [activeParcel.centroid[0], activeParcel.centroid[1]];
+  const effectiveCoords: [number, number] = useMemo(() => {
+    if (activeParcel) {
+      const extracted = extractValidLngLat(activeParcel);
+      if (extracted) return extracted;
     }
     return workspaceCenter;
   }, [activeParcel, workspaceCenter]);
 
-  const runSingleErfScreening = useCallback(
-    async (overrideInput?: ParcelSignageScreeningInput) => {
-      const seq = ++singleSeqRef.current;
-      setIsScreeningSingle(true);
-      setSingleError(null);
+  const effectiveAreaM2: number | null = useMemo(() => {
+    const raw =
+      activeParcel?.areaSqm ??
+      (activeParcel?.properties?.SHAPE_Area as number | undefined) ??
+      null;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
+  }, [activeParcel]);
 
-      try {
-        const extentVal = Number(extentInput);
-        const input: ParcelSignageScreeningInput = overrideInput ?? {
-          erfNumber: erfInput.trim() || 'Unknown Erf',
-          suburb: suburbInput.trim() || 'Cape Town Metro',
-          coordinates: activeCoordinates,
-          zoningCode: zoningInput.trim() || null,
-          extentM2: Number.isFinite(extentVal) && extentVal > 0 ? extentVal : null,
-          signFormat,
-          operatorRateCard: parsedRateCard,
-        };
-
-        const report = await screenParcelForOutdoorAdvertising(input, {
-          corridorDeps: {
-            urlResolver: buildProxyUrl,
-            timeoutMs: 9_000,
-          },
-          hpozDeps: {
-            timeoutMs: 9_000,
-          },
-        });
-
-        if (seq !== singleSeqRef.current) return;
-        setSingleReport(report);
-      } catch (err) {
-        if (seq !== singleSeqRef.current) return;
-        setSingleError(err instanceof Error ? err.message : 'Unable to complete signage pre-screening.');
-      } finally {
-        if (seq === singleSeqRef.current) {
-          setIsScreeningSingle(false);
-        }
-      }
-    },
-    [activeCoordinates, erfInput, extentInput, parsedRateCard, signFormat, suburbInput, zoningInput]
-  );
-
-  const runCorridorBatchScreening = useCallback(async () => {
-    const seq = ++corridorSeqRef.current;
-    setIsScreeningCorridor(true);
-    setCorridorError(null);
-
-    try {
-      const preset = CORRIDOR_PRESETS.find((c) => c.id === selectedCorridorId) ?? CORRIDOR_PRESETS[0];
-      const results = await Promise.all(
-        preset.candidates.map((candidate) =>
-          screenParcelForOutdoorAdvertising(
-            {
-              ...candidate,
-              operatorRateCard: parsedRateCard,
-            },
-            {
-              corridorDeps: {
-                urlResolver: buildProxyUrl,
-                timeoutMs: 9_000,
-              },
-              hpozDeps: {
-                timeoutMs: 9_000,
-              },
-            }
-          )
-        )
-      );
-      if (seq !== corridorSeqRef.current) return;
-      setCorridorReports(results);
-    } catch (err) {
-      if (seq !== corridorSeqRef.current) return;
-      setCorridorError(err instanceof Error ? err.message : 'Unable to complete corridor batch screening.');
-    } finally {
-      if (seq === corridorSeqRef.current) {
-        setIsScreeningCorridor(false);
-      }
-    }
-  }, [parsedRateCard, selectedCorridorId]);
-
-  const rankedCorridorSites: RankedCorridorSite[] = useMemo(() => {
-    const filter: CorridorScreeningFilter = {
-      excludeProhibited,
+  const rateCard: OperatorRateCardInput | null = useMemo(() => {
+    const rate = parseOptionalNumber(ratePerSqmInput);
+    const occ = parseOptionalNumber(occupancyPctInput);
+    const share = parseOptionalNumber(revSharePctInput);
+    if (rate === null && occ === null) return null;
+    return {
+      ratePerSqmMonthlyZar: rate,
+      occupancyRatePct: occ,
+      landlordRevenueSharePct: share ?? 100,
     };
-    if (controlAreaFilter !== 'ALL') {
-      filter.controlAreas = [controlAreaFilter as SignageControlArea];
-    }
-    if (roadClassFilter !== 'ALL') {
-      filter.roadClasses = [roadClassFilter as RoadHierarchyClass];
-    }
-    const minClear = Number(minClearanceInput);
-    if (minClearanceInput.trim() && Number.isFinite(minClear) && minClear > 0) {
-      filter.minIntersectionClearanceMeters = minClear;
-    }
-    return rankCorridorScreeningCandidates(corridorReports, filter);
-  }, [controlAreaFilter, corridorReports, excludeProhibited, minClearanceInput, roadClassFilter]);
+  }, [ratePerSqmInput, occupancyPctInput, revSharePctInput]);
 
-  const handleExportSealedDossier = useCallback(
-    async (reportToExport: SignagePreScreenReport) => {
-      setIsExportingPdf(true);
-      try {
-        const { buildSignagePreScreenDossierPdf } = await import('@/services/dossierPdfService');
-        const extentVal = Number(extentInput);
-        const valRaw = Number(activeParcel?.valuation ?? 0);
-        const result = await buildSignagePreScreenDossierPdf({
-          report: reportToExport,
-          extentM2: Number.isFinite(extentVal) && extentVal > 0 ? extentVal : 500,
-          municipalValuationZar: Number.isFinite(valRaw) && valRaw > 0 ? valRaw : 0,
-        });
-        const blob = new Blob([result.pdfBytes as BlobPart], { type: 'application/pdf' });
-        const safeErf = reportToExport.erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
-        downloadBlob(blob, `CapeWise_Signage_PreScreen_Erf_${safeErf}_${result.shortCode}.pdf`);
-        toast({
-          title: 'Sealed Pre-Screen Dossier Exported',
-          description: `Verification seal ${result.shortCode} stamped on PDF.`,
-        });
-      } catch (err) {
-        toast({
-          title: 'Dossier Export Failed',
-          description: err instanceof Error ? err.message : 'Unable to generate sealed PDF dossier.',
-          variant: 'destructive',
-        });
-      } finally {
-        setIsExportingPdf(false);
-      }
-    },
-    [activeParcel?.valuation, extentInput, toast]
-  );
+  const runSingleParcelScreen = async () => {
+    setIsScreening(true);
+    setScreenError(null);
+    try {
+      const proxyWrapper = (url: string) =>
+        resolveApiUrl(`/api/proxy?url=${encodeURIComponent(url)}`);
+
+      const screened = await SignageControlAreaService.screenParcel(
+        {
+          erfNumber: activeParcel?.erfNumber ?? null,
+          parcelId: activeParcel?.id ?? null,
+          suburb: activeParcel?.suburb || activeParcel?.allotmentArea || selectedGeography,
+          address: activeParcel?.address ?? null,
+          coordinates: effectiveCoords,
+          zoningCode: zoningOverride.trim() || activeParcel?.zoning || null,
+          parcelAreaM2: effectiveAreaM2,
+          signFormat,
+          signAzimuthDegrees: parseOptionalNumber(azimuthInput),
+          isIlluminatedLed,
+          frontageWidthMeters: parseOptionalNumber(frontageWidthInput),
+          rateCard,
+        },
+        {
+          spatialDeps: { urlTransformer: proxyWrapper },
+        },
+      );
+      setResult(screened);
+    } catch (err) {
+      setScreenError(
+        err instanceof Error ? err.message : 'Unable to evaluate outdoor advertising compliance.',
+      );
+    } finally {
+      setIsScreening(false);
+    }
+  };
+
+  // Auto-run screening when a parcel is handed off or changes
+  useEffect(() => {
+    void runSingleParcelScreen();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeParcel?.id, effectiveCoords[0], effectiveCoords[1]]);
+
+  const handleExportSealedPdf = async () => {
+    if (!result) return;
+    setIsExportingPdf(true);
+    try {
+      const [pdfModule, branding] = await Promise.all([
+        import('@/services/dossierPdfService'),
+        fetchActiveTenantBranding().catch(() => null),
+      ]);
+      const { pdfBytes, shortCode } = await pdfModule.buildSignagePrescreenDossierPdf(result, {
+        extentM2: effectiveAreaM2,
+        municipalValuationZar: activeParcel?.lastValuation ?? null,
+        branding,
+      });
+      const blob = new Blob([pdfBytes as BlobPart], { type: 'application/pdf' });
+      const erfSlug = (result.erfNumber || 'site').replace(/[^a-zA-Z0-9_-]/g, '');
+      downloadBlob(blob, `CapeWise_Signage_Prescreen_Erf_${erfSlug}_${shortCode}.pdf`);
+      toast({
+        title: 'Sealed Pre-Screen Dossier Exported',
+        description: `Downloaded PDF with verification seal ${shortCode}.`,
+      });
+    } catch (err) {
+      toast({
+        title: 'PDF Export Failed',
+        description:
+          err instanceof Error ? err.message : 'Unable to generate sealed pre-screen dossier.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const controlBadge = result ? getControlAreaBadge(result.controlArea) : null;
+  const complianceBadge = result ? getComplianceBadge(result.complianceStatus) : null;
 
   return (
     <div className="space-y-6">
-      {/* Header & Mode Switch */}
-      <div className="bg-elevated border border-border-default rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
+      {/* Header Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border-default bg-elevated p-5">
+        <div className="space-y-1">
           <h2 className="text-base font-bold text-fg-primary flex items-center gap-2">
-            <Sun className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+            <Monitor className="w-5 h-5 text-primary-600 dark:text-primary-400" aria-hidden />
             Outdoor Advertising &amp; DOOH Siting Workbench
           </h2>
-          <p className="text-xs text-fg-secondary mt-1 max-w-2xl">
-            Screen Cape Town parcels and arterial corridors against Areas of Control, SANRAL national road frontage,
-            scenic drives, HPOZ precincts, intersection clearance buffers, and residential LED light-trespass setbacks.
+          <p className="text-xs text-fg-secondary">
+            Cape Town billboard and digital sign pre-screening: Area of Control mapping, SANRAL &amp; arterial frontage, spacing buffers, LED light-trespass checks, and sealed PDF dossiers.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Screening mode">
-          <Button
+        {/* Mode Switcher */}
+        <div
+          role="tablist"
+          aria-label="Outdoor advertising screening mode"
+          className="inline-flex rounded-lg border border-border-default bg-muted/40 p-1 gap-1"
+        >
+          <button
             type="button"
-            variant={mode === 'single_erf' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setMode('single_erf')}
-            className="min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring"
+            role="tab"
+            aria-selected={workbenchMode === 'single'}
+            onClick={() => setWorkbenchMode('single')}
+            className={cn(
+              'px-3.5 py-2 min-h-[44px] rounded-md text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              workbenchMode === 'single'
+                ? 'bg-elevated text-primary-600 dark:text-primary-400 shadow-xs'
+                : 'text-fg-secondary hover:text-fg-primary',
+            )}
           >
-            <Building2 className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-            Single-Erf Pre-Screen
-          </Button>
-          <Button
+            Single-Parcel Pre-Screen
+          </button>
+          <button
             type="button"
-            variant={mode === 'corridor_batch' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setMode('corridor_batch')}
-            className="min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring"
+            role="tab"
+            aria-selected={workbenchMode === 'corridor'}
+            onClick={() => setWorkbenchMode('corridor')}
+            className={cn(
+              'px-3.5 py-2 min-h-[44px] rounded-md text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              workbenchMode === 'corridor'
+                ? 'bg-elevated text-primary-600 dark:text-primary-400 shadow-xs'
+                : 'text-fg-secondary hover:text-fg-primary',
+            )}
           >
-            <Layers className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-            Corridor Batch Screening
-          </Button>
+            Corridor Batch-Screening
+          </button>
         </div>
       </div>
 
-      {/* Explicit Operator Rate-Card Inputs (Shared across both modes, fail-closed when blank) */}
-      <section
-        aria-labelledby="oa-rate-card-heading"
-        className="bg-elevated border border-border-default rounded-xl p-5 space-y-3"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="oa-rate-card-heading" className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
-            Operator Rate-Card Inputs (Optional — Fail-Closed Yield)
-          </h3>
-          <span className="text-[11px] font-mono text-fg-secondary">
-            Leave blank to suppress lease yield
-          </span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="space-y-1">
-            <label htmlFor="oa-rate-sqm" className="block text-xs font-semibold text-fg-primary">
-              Monthly Rate (ZAR / m²)
-            </label>
-            <input
-              id="oa-rate-sqm"
-              type="number"
-              min="0"
-              step="50"
-              placeholder="e.g. 1850"
-              value={monthlyRatePerSqm}
-              onChange={(e) => setMonthlyRatePerSqm(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="oa-occupancy" className="block text-xs font-semibold text-fg-primary">
-              Expected Occupancy (%)
-            </label>
-            <input
-              id="oa-occupancy"
-              type="number"
-              min="1"
-              max="100"
-              value={occupancyPct}
-              onChange={(e) => setOccupancyPct(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="oa-opex" className="block text-xs font-semibold text-fg-primary">
-              Operating Expense Ratio (%)
-            </label>
-            <input
-              id="oa-opex"
-              type="number"
-              min="0"
-              max="80"
-              value={opexPct}
-              onChange={(e) => setOpexPct(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* SINGLE-ERF PRE-SCREENING MODE */}
-      {mode === 'single_erf' && (
-        <section aria-labelledby="oa-single-heading" className="space-y-5">
-          <div className="bg-elevated border border-border-default rounded-xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 id="oa-single-heading" className="text-sm font-bold text-fg-primary">
-                Single-Parcel Signage Permit Pre-Screening
-              </h3>
-              <span className="text-xs font-mono text-fg-secondary flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
-                EPSG:4326 [{activeCoordinates[0].toFixed(4)}, {activeCoordinates[1].toFixed(4)}]
-              </span>
+      {/* Corridor Mode (Lazy-Loaded Secondary Panel) */}
+      {workbenchMode === 'corridor' && (
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-border-default bg-elevated p-6 space-y-3">
+              <Skeleton className="h-5 w-1/3" />
+              <Skeleton className="h-44 w-full" />
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              <div className="space-y-1">
-                <label htmlFor="oa-erf" className="block text-xs font-semibold text-fg-primary">
-                  Erf Number
-                </label>
-                <input
-                  id="oa-erf"
-                  type="text"
-                  value={erfInput}
-                  onChange={(e) => setErfInput(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="oa-suburb" className="block text-xs font-semibold text-fg-primary">
-                  Suburb
-                </label>
-                <input
-                  id="oa-suburb"
-                  type="text"
-                  value={suburbInput}
-                  onChange={(e) => setSuburbInput(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="oa-zoning" className="block text-xs font-semibold text-fg-primary">
-                  DMS 2015 Zoning
-                </label>
-                <input
-                  id="oa-zoning"
-                  type="text"
-                  value={zoningInput}
-                  onChange={(e) => setZoningInput(e.target.value)}
-                  placeholder="e.g. GB5, MU2, SR1"
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm font-mono uppercase focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="oa-extent" className="block text-xs font-semibold text-fg-primary">
-                  Parcel Extent (m²)
-                </label>
-                <input
-                  id="oa-extent"
-                  type="number"
-                  min="50"
-                  value={extentInput}
-                  onChange={(e) => setExtentInput(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
-              </div>
-              <div className="space-y-1">
-                <label htmlFor="oa-format" className="block text-xs font-semibold text-fg-primary">
-                  Sign Format
-                </label>
-                <select
-                  id="oa-format"
-                  value={signFormat}
-                  onChange={(e) => setSignFormat(e.target.value as SignFormatOption)}
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  <option value="ROOFTOP_DOOH">Rooftop DOOH / LED</option>
-                  <option value="FREESTANDING_BILLBOARD">Freestanding Billboard</option>
-                  <option value="FACADE_LED">Facade / Wall LED Sign</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Button
-                type="button"
-                onClick={() => void runSingleErfScreening()}
-                disabled={isScreeningSingle}
-                className="min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                {isScreeningSingle ? (
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="w-4 h-4 mr-2" aria-hidden="true" />
-                )}
-                {isScreeningSingle ? 'Screening Parcel Layers…' : 'Run Signage Pre-Screen'}
-              </Button>
-
-              {singleReport && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void handleExportSealedDossier(singleReport)}
-                  disabled={isExportingPdf}
-                  className="min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  {isExportingPdf ? (
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Download className="w-4 h-4 mr-2" aria-hidden="true" />
-                  )}
-                  Export Sealed Pre-Screen Dossier (PDF)
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {singleError && (
-            <div
-              role="alert"
-              className="p-4 rounded-xl border border-state-error/30 bg-state-error/10 text-state-error text-xs flex items-start gap-2.5"
-            >
-              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <div>
-                <p className="font-bold">Pre-Screening Error</p>
-                <p className="mt-0.5">{singleError}</p>
-              </div>
-            </div>
-          )}
-
-          {isScreeningSingle && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Skeleton className="h-32 w-full rounded-xl" />
-              <Skeleton className="h-32 w-full rounded-xl" />
-              <Skeleton className="h-32 w-full rounded-xl" />
-            </div>
-          )}
-
-          {singleReport && !isScreeningSingle && (
-            <div className="space-y-4">
-              {/* Upstream Coverage Warning Banner */}
-              {singleReport.provenance.hasDegradedUpstream && (
-                <div
-                  role="alert"
-                  className="p-4 rounded-xl border border-state-warning/40 bg-state-warning/10 text-fg-primary text-xs space-y-1"
-                >
-                  <p className="font-bold text-state-warning flex items-center gap-1.5">
-                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    Upstream Spatial Coverage Warning — Review Before Exporting Dossier
-                  </p>
-                  <ul className="list-disc pl-5 space-y-0.5 text-fg-secondary">
-                    {singleReport.provenance.degradedWarnings.map((w, idx) => (
-                      <li key={idx}>{w}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Summary Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-elevated border border-border-default rounded-xl p-4 space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
-                    Area of Control
-                  </p>
-                  <span
-                    className={cn(
-                      'inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold border',
-                      getControlAreaBadgeClass(singleReport.controlArea)
-                    )}
-                  >
-                    {formatControlAreaLabel(singleReport.controlArea)}
-                  </span>
-                  <p className="text-xs text-fg-secondary leading-relaxed">
-                    {singleReport.controlAreaRationale}
-                  </p>
-                </div>
-
-                <div className="bg-elevated border border-border-default rounded-xl p-4 space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
-                    Sign-Area Envelope (DMS Height Aligned)
-                  </p>
-                  {singleReport.signAreaEnvelope.status === 'DATA_NOT_RELEASED' ? (
-                    <p className="text-xs font-semibold text-state-warning">
-                      DATA_NOT_RELEASED — Height parameters unavailable.
-                    </p>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <div className="p-2.5 rounded-lg bg-surface-50 border border-border-default">
-                        <p className="text-[11px] text-fg-secondary">Max Rooftop</p>
-                        <p className="text-base font-bold font-mono text-fg-primary">
-                          {singleReport.signAreaEnvelope.rooftopMaxAreaM2 ?? 0} m²
-                        </p>
-                      </div>
-                      <div className="p-2.5 rounded-lg bg-surface-50 border border-border-default">
-                        <p className="text-[11px] text-fg-secondary">Max Facade</p>
-                        <p className="text-base font-bold font-mono text-fg-primary">
-                          {singleReport.signAreaEnvelope.facadeMaxAreaM2 ?? 0} m²
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                  <p className="text-[11px] text-fg-secondary">
-                    {singleReport.signAreaEnvelope.rationale}
-                  </p>
-                </div>
-
-                <div className="bg-elevated border border-border-default rounded-xl p-4 space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-fg-secondary">
-                    Indicative Lease Yield (Fail-Closed)
-                  </p>
-                  {singleReport.indicativeLeaseYield.available ? (
-                    <div className="space-y-1">
-                      <p className="text-lg font-bold font-mono text-state-success">
-                        R {singleReport.indicativeLeaseYield.monthlyNetIndicativeZar?.toLocaleString('en-ZA')}/mo
-                      </p>
-                      <p className="text-xs font-mono text-fg-secondary">
-                        Annual Net: R {singleReport.indicativeLeaseYield.annualNetIndicativeZar?.toLocaleString('en-ZA')}
-                      </p>
-                      <p className="text-[11px] text-fg-secondary">
-                        Based on {singleReport.indicativeLeaseYield.effectiveSignAreaM2} m² at R{' '}
-                        {singleReport.indicativeLeaseYield.appliedRatePerSqmZar}/m² (
-                        {singleReport.indicativeLeaseYield.appliedOccupancyPct}% occ.,{' '}
-                        {singleReport.indicativeLeaseYield.appliedOpexPct}% opex).
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="p-2.5 rounded-lg border border-state-warning/30 bg-state-warning/10 text-xs text-fg-primary">
-                      {singleReport.indicativeLeaseYield.warningBanner}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Gates & Checks */}
-              <div className="bg-elevated border border-border-default rounded-xl p-5 space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
-                  Prohibition Gates, Road Frontage &amp; Spatial Buffers
-                </h3>
-
-                {singleReport.gates.length === 0 ? (
-                  <div className="flex items-center gap-2 text-xs text-state-success font-semibold">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    No statutory prohibition gates triggered in pre-screening layers.
-                  </div>
-                ) : (
-                  <ul className="space-y-2">
-                    {singleReport.gates.map((gate, i) => (
-                      <li
-                        key={`${gate.code}-${i}`}
-                        className={cn(
-                          'p-3 rounded-lg border text-xs space-y-1',
-                          gate.severity === 'PROHIBITION'
-                            ? 'border-state-error/30 bg-state-error/10'
-                            : 'border-state-warning/30 bg-state-warning/10'
-                        )}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-fg-primary">{gate.title}</span>
-                          <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-surface-100 text-fg-secondary">
-                            {gate.severity}
-                          </span>
-                        </div>
-                        <p className="text-fg-secondary">{gate.detail}</p>
-                        <p className="text-[11px] font-mono text-fg-secondary">
-                          Authority: {gate.statutoryReference}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-border-default text-xs">
-                  <div className="p-3 rounded-lg bg-surface-50 border border-border-default space-y-1">
-                    <p className="font-bold text-fg-primary">Intersection &amp; Sign Spacing</p>
-                    <p className="text-fg-secondary">{singleReport.spacing.advisoryNote}</p>
-                  </div>
-                  <div className="p-3 rounded-lg bg-surface-50 border border-border-default space-y-1">
-                    <p className="font-bold text-fg-primary">Residential DOOH LED Light-Trespass</p>
-                    <p className="text-fg-secondary">{singleReport.lightTrespass.advisoryNote}</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </section>
+          }
+        >
+          <OutdoorAdvertisingCorridorPanel
+            selectedGeography={selectedGeography}
+            signFormat={signFormat}
+            rateCard={rateCard}
+            onInspectResult={(selected) => {
+              setResult(selected);
+              setWorkbenchMode('single');
+            }}
+          />
+        </Suspense>
       )}
 
-      {/* CORRIDOR BATCH-SCREENING MODE */}
-      {mode === 'corridor_batch' && (
-        <section aria-labelledby="oa-corridor-heading" className="space-y-5">
-          <div className="bg-elevated border border-border-default rounded-xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 id="oa-corridor-heading" className="text-sm font-bold text-fg-primary flex items-center gap-2">
-                <Filter className="w-4 h-4 text-primary-600" aria-hidden="true" />
-                Arterial Corridor Batch Screening &amp; Site Ranking
-              </h3>
+      {/* Single-Parcel Pre-Screening Mode */}
+      {workbenchMode === 'single' && (
+        <div className="space-y-5">
+          {/* Site Parameters & Explicit Operator Rate Card */}
+          <section
+            aria-label="Site parameters and operator rate card"
+            className="rounded-xl border border-border-default bg-elevated p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-fg-primary">
+                  {activeParcel?.erfNumber
+                    ? `Active Site: Erf ${activeParcel.erfNumber} (${activeParcel.suburb || activeParcel.allotmentArea || selectedGeography})`
+                    : `Screening Coordinates: ${selectedGeography}`}
+                </h3>
+                <p className="text-xs text-fg-secondary font-mono">
+                  WGS84 EPSG:4326 [{effectiveCoords[0].toFixed(5)}, {effectiveCoords[1].toFixed(5)}]
+                  {effectiveAreaM2 ? ` · ${Math.round(effectiveAreaM2).toLocaleString('en-ZA')} m²` : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    void runSingleParcelScreen();
+                  }}
+                  disabled={isScreening}
+                  className="min-h-[44px] text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {isScreening ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" aria-hidden />
+                  )}
+                  <span>{isScreening ? 'Evaluating…' : 'Run Pre-Screen'}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    void handleExportSealedPdf();
+                  }}
+                  disabled={!result || isExportingPdf}
+                  className="min-h-[44px] text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {isExportingPdf ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" aria-hidden />
+                  )}
+                  <span>{isExportingPdf ? 'Sealing PDF…' : 'Export Sealed PDF Dossier'}</span>
+                </Button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-border-default">
               <div className="space-y-1">
-                <label htmlFor="oa-corridor-select" className="block text-xs font-semibold text-fg-primary">
-                  Corridor
+                <label htmlFor="signage-zoning-input" className="block text-xs font-semibold text-fg-primary">
+                  CoCT DMS Base Zoning
+                </label>
+                <input
+                  id="signage-zoning-input"
+                  type="text"
+                  value={zoningOverride}
+                  onChange={(e) => setZoningOverride(e.target.value)}
+                  placeholder="e.g. GB5, MU2, GI1, SR1"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="signage-format-select" className="block text-xs font-semibold text-fg-primary">
+                  Proposed Sign Format
                 </label>
                 <select
-                  id="oa-corridor-select"
-                  value={selectedCorridorId}
-                  onChange={(e) => setSelectedCorridorId(e.target.value as CorridorPresetId)}
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  id="signage-format-select"
+                  value={signFormat}
+                  onChange={(e) => setSignFormat(e.target.value as SignageFormatType)}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
-                  {CORRIDOR_PRESETS.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.label}
+                  {FORMAT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="oa-filter-control" className="block text-xs font-semibold text-fg-primary">
-                  Area of Control Filter
-                </label>
-                <select
-                  id="oa-filter-control"
-                  value={controlAreaFilter}
-                  onChange={(e) => setControlAreaFilter(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  <option value="ALL">All Control Areas</option>
-                  <option value="MINIMUM_CONTROL">Minimum Control</option>
-                  <option value="PARTIAL_CONTROL">Partial Control</option>
-                  <option value="MAXIMUM_CONTROL">Maximum Control</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="oa-filter-road" className="block text-xs font-semibold text-fg-primary">
-                  Road Class Filter
-                </label>
-                <select
-                  id="oa-filter-road"
-                  value={roadClassFilter}
-                  onChange={(e) => setRoadClassFilter(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  <option value="ALL">All Road Classes</option>
-                  <option value="CLASS_1_FREEWAY">Class 1 Freeway</option>
-                  <option value="CLASS_2_PRIMARY_ARTERIAL">Class 2 Primary Arterial</option>
-                  <option value="CLASS_3_SECONDARY_ARTERIAL">Class 3 Secondary Arterial</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="oa-filter-clearance" className="block text-xs font-semibold text-fg-primary">
-                  Min Intersection Clearance (m)
+                <label htmlFor="signage-azimuth-input" className="block text-xs font-semibold text-fg-primary">
+                  Sign Face Azimuth (deg)
                 </label>
                 <input
-                  id="oa-filter-clearance"
+                  id="signage-azimuth-input"
                   type="number"
-                  min="0"
-                  placeholder="e.g. 50"
-                  value={minClearanceInput}
-                  onChange={(e) => setMinClearanceInput(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-lg border border-border-control bg-surface-50 placeholder:text-fg-placeholder text-fg-primary text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  min={0}
+                  max={360}
+                  value={azimuthInput}
+                  onChange={(e) => setAzimuthInput(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs font-mono text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="signage-frontage-input" className="block text-xs font-semibold text-fg-primary">
+                  Street Frontage Width (m)
+                </label>
+                <input
+                  id="signage-frontage-input"
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={frontageWidthInput}
+                  onChange={(e) => setFrontageWidthInput(e.target.value)}
+                  placeholder="Optional (auto from extent)"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="inline-flex items-center gap-2 text-xs text-fg-primary cursor-pointer min-h-[44px]">
+            {/* Operator Rate-Card Inputs (Fail-Closed) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-border-default">
+              <div className="space-y-1">
+                <label htmlFor="signage-rate-input" className="block text-xs font-semibold text-fg-primary">
+                  Operator Rate (ZAR / m² / mo)
+                </label>
                 <input
-                  type="checkbox"
-                  checked={excludeProhibited}
-                  onChange={(e) => setExcludeProhibited(e.target.checked)}
-                  className="w-4 h-4 rounded border-border-control focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  id="signage-rate-input"
+                  type="number"
+                  min={0}
+                  step={50}
+                  value={ratePerSqmInput}
+                  onChange={(e) => setRatePerSqmInput(e.target.value)}
+                  placeholder="Enter explicit rate card"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
-                Hide prohibited sites (HPOZ, scenic drive, LED light-trespass blockers)
-              </label>
+              </div>
 
-              <Button
-                type="button"
-                onClick={() => void runCorridorBatchScreening()}
-                disabled={isScreeningCorridor}
-                className="min-h-[44px] text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring"
-              >
-                {isScreeningCorridor ? (
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" />
-                ) : (
-                  <RefreshCw className="w-4 h-4 mr-2" aria-hidden="true" />
-                )}
-                {isScreeningCorridor ? 'Screening Corridor…' : 'Run Corridor Batch Screen'}
-              </Button>
+              <div className="space-y-1">
+                <label htmlFor="signage-occupancy-input" className="block text-xs font-semibold text-fg-primary">
+                  Occupancy / Sell-Through (%)
+                </label>
+                <input
+                  id="signage-occupancy-input"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={occupancyPctInput}
+                  onChange={(e) => setOccupancyPctInput(e.target.value)}
+                  placeholder="e.g. 75"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="signage-revshare-input" className="block text-xs font-semibold text-fg-primary">
+                  Landlord Revenue Share (%)
+                </label>
+                <input
+                  id="signage-revshare-input"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={revSharePctInput}
+                  onChange={(e) => setRevSharePctInput(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated text-xs font-mono text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                />
+              </div>
+
+              <div className="flex items-end">
+                <label className="inline-flex items-center gap-2 w-full min-h-[44px] px-3 rounded-lg border border-border-default bg-muted/40 text-xs font-medium text-fg-primary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isIlluminatedLed}
+                    onChange={(e) => setIsIlluminatedLed(e.target.checked)}
+                    className="w-4 h-4 accent-primary-600"
+                  />
+                  <span>Illuminated Digital LED (DOOH)</span>
+                </label>
+              </div>
             </div>
-          </div>
+          </section>
 
-          {corridorError && (
+          {screenError && (
             <div
               role="alert"
-              className="p-4 rounded-xl border border-state-error/30 bg-state-error/10 text-state-error text-xs"
+              className="rounded-xl border border-state-error-border bg-state-error-bg p-4 text-xs text-state-error flex items-center gap-2"
             >
-              {corridorError}
+              <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
+              <span>{screenError}</span>
             </div>
           )}
 
-          {isScreeningCorridor && <Skeleton className="h-56 w-full rounded-xl" />}
+          {/* Results Summary & Cards */}
+          {result && controlBadge && complianceBadge && (
+            <div className="space-y-5">
+              {/* Top Classification Banner */}
+              <div className="rounded-xl border border-border-default bg-elevated p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={cn(
+                        'inline-flex items-center px-3 py-1 rounded-full border text-xs font-bold',
+                        controlBadge.className,
+                      )}
+                    >
+                      {controlBadge.label}
+                    </span>
+                    <span
+                      className={cn(
+                        'inline-flex items-center px-3 py-1 rounded-full border text-xs font-semibold',
+                        complianceBadge.className,
+                      )}
+                    >
+                      {complianceBadge.label}
+                    </span>
+                  </div>
+                  <span className="text-xs font-mono text-fg-secondary">
+                    HPOZ source: {result.heritageProvenance.dataSource}
+                  </span>
+                </div>
 
-          {!isScreeningCorridor && rankedCorridorSites.length > 0 && (
-            <div className="bg-elevated border border-border-default rounded-xl overflow-hidden">
-              <div className="overflow-x-auto">
-                <table
-                  aria-label="Ranked corridor outdoor advertising sites"
-                  className="w-full text-left border-collapse text-xs"
+                {result.warnings.length > 0 && (
+                  <div
+                    role="status"
+                    className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs text-state-warning space-y-1"
+                  >
+                    <div className="font-bold flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden />
+                      <span>Coverage &amp; Data Warnings (Fail-Closed)</span>
+                    </div>
+                    <ul className="list-disc pl-5 space-y-0.5 text-fg-primary">
+                      {result.warnings.map((w, idx) => (
+                        <li key={idx}>{w}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {result.roadFrontage.sanralJurisdiction && result.roadFrontage.sanralNotice && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3.5 text-xs text-fg-primary space-y-1"
+                  >
+                    <div className="font-bold text-state-warning flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden />
+                      <span>SANRAL National Road Statutory Notice</span>
+                    </div>
+                    <p>{result.roadFrontage.sanralNotice}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* 4-Card Analytical Grid */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* 1. Prohibition Gates */}
+                <section
+                  aria-label="Statutory prohibition gates"
+                  className="rounded-xl border border-border-default bg-elevated p-5 space-y-3"
                 >
-                  <thead>
-                    <tr className="border-b border-border-default bg-surface-50 text-fg-secondary">
-                      <th scope="col" className="py-3 px-4 font-semibold">Rank</th>
-                      <th scope="col" className="py-3 px-4 font-semibold">Parcel / Suburb</th>
-                      <th scope="col" className="py-3 px-4 font-semibold">Area of Control</th>
-                      <th scope="col" className="py-3 px-4 font-semibold">Road &amp; SANRAL</th>
-                      <th scope="col" className="py-3 px-4 font-semibold">Max Sign Area</th>
-                      <th scope="col" className="py-3 px-4 font-semibold">Annual Yield</th>
-                      <th scope="col" className="py-3 px-4 font-semibold">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border-default">
-                    {rankedCorridorSites.map((item) => (
-                      <tr key={`${item.report.erfNumber}-${item.rank}`} className="hover:bg-surface-50">
-                        <td className="py-3 px-4 font-mono font-bold text-fg-primary">#{item.rank}</td>
-                        <td className="py-3 px-4">
-                          <p className="font-semibold text-fg-primary">Erf {item.report.erfNumber}</p>
-                          <p className="text-[11px] text-fg-secondary">
-                            {item.report.suburb} • {item.report.signAreaEnvelope.zoningCode ?? 'Unmapped'}
-                          </p>
-                        </td>
-                        <td className="py-3 px-4">
+                  <h3 className="text-sm font-bold text-fg-primary flex items-center gap-2">
+                    <ShieldAlert className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden />
+                    Statutory Prohibition Gates
+                  </h3>
+                  <ul className="space-y-2.5 text-xs">
+                    {result.prohibitionGates.map((gate) => (
+                      <li
+                        key={`${gate.gateId}-${gate.title}`}
+                        className="rounded-lg border border-border-default bg-muted/25 p-3 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-fg-primary">{gate.title}</span>
                           <span
                             className={cn(
-                              'inline-flex px-2 py-0.5 rounded text-[11px] font-semibold border',
-                              getControlAreaBadgeClass(item.report.controlArea)
+                              'px-2 py-0.5 rounded font-mono font-semibold border',
+                              gate.status === 'TRIGGERED' && gate.severity === 'HARD_PROHIBITION'
+                                ? 'bg-state-error-bg text-state-error border-state-error-border'
+                                : gate.status === 'UNKNOWN_COVERAGE' || gate.severity === 'REVIEW_REQUIRED'
+                                  ? 'bg-state-warning-bg text-state-warning border-state-warning-border'
+                                  : 'bg-state-success-bg text-state-success border-state-success-border',
                             )}
                           >
-                            {formatControlAreaLabel(item.report.controlArea)}
+                            {gate.status}
                           </span>
-                        </td>
-                        <td className="py-3 px-4 text-fg-secondary">
-                          <p>{formatRoadClassLabel(item.report.nearestRoad?.roadClass ?? 'UNCLASSIFIED')}</p>
-                          {item.report.sanralJurisdiction && (
-                            <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-state-warning/15 text-state-warning">
-                              SANRAL Dual Permit
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 font-mono font-semibold text-fg-primary">
-                          {item.permissibleAreaM2} m²
-                        </td>
-                        <td className="py-3 px-4 font-mono text-fg-primary">
-                          {item.indicativeAnnualYieldZar !== null
-                            ? `R ${item.indicativeAnnualYieldZar.toLocaleString('en-ZA')}/yr`
-                            : 'Rate required'}
-                        </td>
-                        <td className="py-3 px-4">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setSingleReport(item.report);
-                              setErfInput(item.report.erfNumber);
-                              setSuburbInput(item.report.suburb);
-                              setZoningInput(item.report.signAreaEnvelope.zoningCode ?? '');
-                              setMode('single_erf');
-                            }}
-                            className="min-h-[44px] text-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-focus-ring"
-                          >
-                            Inspect &amp; Export
-                          </Button>
-                        </td>
-                      </tr>
+                        </div>
+                        <p className="text-fg-secondary">{gate.detail}</p>
+                        <p className="text-fg-secondary font-mono">
+                          Basis: {gate.statutoryBasis}
+                        </p>
+                      </li>
                     ))}
-                  </tbody>
-                </table>
+                  </ul>
+                </section>
+
+                {/* 2. Road Frontage, Intersection & Sign Spacing */}
+                <section
+                  aria-label="Road frontage and spacing buffers"
+                  className="rounded-xl border border-border-default bg-elevated p-5 space-y-4"
+                >
+                  <h3 className="text-sm font-bold text-fg-primary flex items-center gap-2">
+                    <Route className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden />
+                    Road Frontage &amp; Spacing Buffers
+                  </h3>
+
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-lg border border-border-default bg-muted/25 p-3">
+                      <div className="text-fg-secondary">Primary Road / Route</div>
+                      <div className="font-bold text-fg-primary mt-0.5">
+                        {result.roadFrontage.status === 'UNKNOWN_COVERAGE'
+                          ? 'UNKNOWN_COVERAGE'
+                          : result.roadFrontage.routeNumber ||
+                            result.roadFrontage.primaryRoadName ||
+                            'No nearby centerline'}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-border-default bg-muted/25 p-3">
+                      <div className="text-fg-secondary">Road Authority / Speed</div>
+                      <div className="font-bold text-fg-primary mt-0.5">
+                        {result.roadFrontage.status === 'UNKNOWN_COVERAGE'
+                          ? 'Unverified'
+                          : `${result.roadFrontage.maintenanceAuthority ?? 'Municipal'} · ${result.roadFrontage.speedLimitKmh ? `${result.roadFrontage.speedLimitKmh} km/h` : 'Speed N/A'}`}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-border-default bg-muted/25 p-3">
+                      <div className="text-fg-secondary">Intersection Clearance</div>
+                      <div className="font-mono font-bold text-fg-primary mt-0.5">
+                        {result.spacing.nearestIntersectionDistanceMeters !== null
+                          ? `${result.spacing.nearestIntersectionDistanceMeters}m (min ${result.spacing.intersectionRequiredClearanceMeters}m)`
+                          : `Min ${result.spacing.intersectionRequiredClearanceMeters}m`}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-border-default bg-muted/25 p-3">
+                      <div className="text-fg-secondary">Sign-to-Sign Buffer</div>
+                      <div className="font-mono font-bold text-fg-primary mt-0.5">
+                        {result.spacing.nearestExistingSignDistanceMeters !== null
+                          ? `${result.spacing.nearestExistingSignDistanceMeters}m (min ${result.spacing.signSpacingRequiredMeters}m)`
+                          : `Min ${result.spacing.signSpacingRequiredMeters}m`}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-fg-secondary">{result.spacing.summary}</p>
+                </section>
+
+                {/* 3. Residential DOOH LED Light-Trespass */}
+                <section
+                  aria-label="Residential LED light-trespass evaluation"
+                  className="rounded-xl border border-border-default bg-elevated p-5 space-y-3"
+                >
+                  <h3 className="text-sm font-bold text-fg-primary flex items-center gap-2">
+                    <Sun className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden />
+                    Residential DOOH LED Light-Trespass Setback
+                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-fg-secondary flex items-center gap-1.5">
+                      <Compass className="w-3.5 h-3.5" aria-hidden />
+                      Nearest Residential Parcel:{' '}
+                      <strong className="text-fg-primary font-mono">
+                        {result.ledLightTrespass.nearestResidentialDistanceMeters !== null
+                          ? `${result.ledLightTrespass.nearestResidentialDistanceMeters}m (${result.ledLightTrespass.nearestResidentialZoneCode})`
+                          : result.ledLightTrespass.status === 'UNKNOWN_COVERAGE'
+                            ? 'UNKNOWN_COVERAGE'
+                            : 'None within 100m'}
+                      </strong>
+                    </span>
+                    <span
+                      className={cn(
+                        'px-2 py-0.5 rounded font-mono font-semibold border',
+                        result.ledLightTrespass.status === 'VIOLATION'
+                          ? 'bg-state-error-bg text-state-error border-state-error-border'
+                          : result.ledLightTrespass.status === 'CLEAR'
+                            ? 'bg-state-success-bg text-state-success border-state-success-border'
+                            : 'bg-state-warning-bg text-state-warning border-state-warning-border',
+                      )}
+                    >
+                      {result.ledLightTrespass.status}
+                    </span>
+                  </div>
+                  <p className="text-xs text-fg-secondary">{result.ledLightTrespass.summary}</p>
+                </section>
+
+                {/* 4. Height Envelope Sizing & Indicative Lease Yield */}
+                <section
+                  aria-label="Sign sizing and lease yield"
+                  className="rounded-xl border border-border-default bg-elevated p-5 space-y-3"
+                >
+                  <h3 className="text-sm font-bold text-fg-primary flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden />
+                    Height Envelope Sizing &amp; Lease Yield
+                  </h3>
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-lg border border-border-default bg-muted/25 p-3">
+                      <div className="text-fg-secondary">Permissible Height Envelope</div>
+                      <div className="font-mono font-bold text-fg-primary mt-0.5">
+                        {result.sizingAndYield.envelopeStatus === 'RESOLVED'
+                          ? `Wall ${result.sizingAndYield.wallPlateHeightMeters}m · Roof ${result.sizingAndYield.roofHeightMeters}m`
+                          : 'DATA_NOT_RELEASED'}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-border-default bg-muted/25 p-3">
+                      <div className="text-fg-secondary">Max Rooftop / Facade Area</div>
+                      <div className="font-mono font-bold text-fg-primary mt-0.5">
+                        {result.sizingAndYield.maxRooftopSignAreaM2 !== null
+                          ? `${result.sizingAndYield.maxRooftopSignAreaM2} m² / ${result.sizingAndYield.maxFacadeSignAreaM2} m²`
+                          : 'DATA_NOT_RELEASED'}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-fg-secondary">{result.sizingAndYield.heightEnvelopeBasis}</p>
+
+                  {result.sizingAndYield.estimatedMonthlyLeaseYieldZar !== null &&
+                  result.sizingAndYield.estimatedAnnualLeaseYieldZar !== null ? (
+                    <div className="rounded-lg border border-state-success-border bg-state-success-bg p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-state-success flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4" aria-hidden />
+                        Indicative Operator Lease Yield
+                      </span>
+                      <span className="font-mono font-bold text-fg-primary">
+                        {formatZar(result.sizingAndYield.estimatedMonthlyLeaseYieldZar, {
+                          spaceAfterSymbol: true,
+                        })}
+                        /mo ·{' '}
+                        {formatZar(result.sizingAndYield.estimatedAnnualLeaseYieldZar, {
+                          spaceAfterSymbol: true,
+                        })}
+                        /yr
+                      </span>
+                    </div>
+                  ) : (
+                    <div
+                      role="status"
+                      className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs text-fg-primary flex items-start gap-2"
+                    >
+                      <Info className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden />
+                      <span>
+                        {result.sizingAndYield.missingRateCardWarning ??
+                          'Enter explicit operator rate-card inputs above to compute indicative lease yield.'}
+                      </span>
+                    </div>
+                  )}
+                </section>
               </div>
             </div>
           )}
-        </section>
+        </div>
       )}
 
       {/* Statutory Safe-Harbor Disclaimer */}
-      <footer className="p-4 rounded-xl border border-border-default bg-surface-50 text-xs text-fg-secondary flex items-start gap-2.5">
-        <Info className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
-        <p>{OUTDOOR_ADVERTISING_SAFE_HARBOR_DISCLAIMER}</p>
+      <footer
+        aria-label="Statutory safe-harbor disclaimer"
+        className="rounded-xl border border-border-default bg-muted/30 p-4 text-xs text-fg-secondary flex items-start gap-2.5"
+      >
+        <Scale className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden />
+        <p>{OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER}</p>
       </footer>
     </div>
   );
 };
-
-export default OutdoorAdvertisingWorkbench;
