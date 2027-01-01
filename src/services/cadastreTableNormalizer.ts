@@ -38,7 +38,7 @@
  *   - classifyDatasetProvenance
  *
  * DEPENDENCIES:
- *   - @turf/turf (centroid, area)
+ *   - @turf/area, @turf/centroid (modular Turf subpackages; avoids @turf/turf barrel)
  *   - @/services/cadastreProvenance (CADASTRE_PARCELS_STORE_PROVENANCE,
  *     OfflineCadastreRecordProvenance, isSyntheticFeatureOrRecord)
  *   - @/services/SpatialComputationService (SpatialComputationService.coctFY2025)
@@ -54,6 +54,8 @@
  *   - 2026-12-31: Created to bind CadastreDataTableModal to live viewport,
  *     selection, buffer, and import records with explicit null sentinels
  *     and truthful provenance.
+ *   - 2026-12-31: Switched from @turf/turf barrel to modular @turf/area and
+ *     @turf/centroid imports to satisfy turfImportDiscipline.test.ts.
  *
  * AI AGENT NOTES:
  *   - Strictly EPSG:4326 [lng, lat] order with Null-Island [0, 0] rejection.
@@ -62,7 +64,8 @@
  * ============================================================
  */
 
-import * as turf from '@turf/turf';
+import turfArea from '@turf/area';
+import turfCentroid from '@turf/centroid';
 import {
   CADASTRE_PARCELS_STORE_PROVENANCE,
   OfflineCadastreRecordProvenance,
@@ -224,7 +227,7 @@ function extractCenterFromGeometry(geometry: GeoJSON.Geometry | null | undefined
       const lat = Number(geometry.coordinates[1]);
       return isUsableLngLat(lng, lat) ? { lng, lat } : null;
     }
-    const c = turf.centroid({ type: 'Feature', geometry, properties: {} } as GeoJSON.Feature);
+    const c = turfCentroid({ type: 'Feature', geometry, properties: {} } as GeoJSON.Feature);
     const coords = c.geometry?.coordinates;
     if (Array.isArray(coords) && coords.length >= 2) {
       const lng = Number(coords[0]);
@@ -259,7 +262,7 @@ function computePolygonExtentM2(geometry: GeoJSON.Geometry | null | undefined): 
   if (!geometry) return null;
   if (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon') return null;
   try {
-    const computed = turf.area({ type: 'Feature', geometry, properties: {} } as GeoJSON.Feature);
+    const computed = turfArea({ type: 'Feature', geometry, properties: {} } as GeoJSON.Feature);
     if (Number.isFinite(computed) && computed > 0) {
       return Math.round(computed);
     }
