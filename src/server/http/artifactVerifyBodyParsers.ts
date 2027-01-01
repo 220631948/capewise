@@ -30,6 +30,13 @@ export const ARTIFACT_VERIFY_JSON_LIMIT = '15mb';
 
 const ARTIFACT_VERIFY_PATH_RE = /^\/api\/reports\/verify\/(?:[^/]+\/)?artifact\/?$/;
 
+const RAW_BODY_WEBHOOK_PATHS = new Set([
+  '/api/billing/webhook',
+  '/api/commercial/webhook/payment',
+]);
+
+export type RawBodyRequest = express.Request & { rawBody?: Buffer };
+
 /**
  * Returns true for `/api/reports/verify/artifact` and
  * `/api/reports/verify/:sealId/artifact` (with optional trailing slash).
@@ -39,12 +46,30 @@ export function isArtifactVerificationPath(pathname: string): boolean {
 }
 
 /**
+ * Returns true for payment webhook endpoints that require unmodified raw
+ * request bytes for HMAC signature verification (e.g., Stripe webhooks).
+ */
+export function isRawBodyWebhookPath(pathname: string): boolean {
+  const normalized = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  return RAW_BODY_WEBHOOK_PATHS.has(normalized);
+}
+
+/**
  * Global JSON body parser keeping the default 100 KiB limit across the server,
  * while skipping artifact verification POST routes so their route-scoped
- * rate limiter and 15 MB JSON / 10 MB raw parsers run instead.
+ * rate limiter and 15 MB JSON / 10 MB raw parsers run instead, and capturing
+ * unmodified raw request bytes on payment webhook routes for HMAC verification.
  */
 export function createGlobalJsonParser(): express.RequestHandler {
-  const defaultJsonParser = express.json();
+  const defaultJsonParser = express.json({
+    verify: (req, _res, buf) => {
+      const expressReq = req as RawBodyRequest;
+      const pathname = (expressReq.originalUrl || expressReq.path || expressReq.url || '').split('?')[0];
+      if (isRawBodyWebhookPath(pathname)) {
+        expressReq.rawBody = Buffer.from(buf);
+      }
+    },
+  });
   return (req, res, next) => {
     if (req.method === 'POST' && isArtifactVerificationPath(req.path)) {
       next();

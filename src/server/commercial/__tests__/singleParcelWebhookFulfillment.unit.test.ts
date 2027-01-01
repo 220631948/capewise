@@ -321,4 +321,114 @@ describe('singleParcelWebhookFulfillment', () => {
     assert.equal(timeoutResult.status, 503);
     assert.equal(timeoutResult.body.code, 'SEAL_STORE_UNAVAILABLE');
   });
+
+  test('parses and fulfills Stripe checkout.session.completed single-parcel events idempotently', async () => {
+    const db = makeInMemoryDb();
+    const blobStore = makeInMemoryBlobStore();
+    const gateway = new PaymentGatewayService({
+      provider: new MockPaymentProvider(),
+      db: db as any,
+      secretKey: 'unit-test-hmac-secret',
+    });
+    const dispatchedEmails: DispatchReceiptEmailParams[] = [];
+
+    const stripeEvent = {
+      id: 'evt_stripe_parcel_001',
+      object: 'event',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_parcel_12345678',
+          mode: 'payment',
+          payment_status: 'paid',
+          payment_intent: 'pi_stripe_parcel_001',
+          amount_total: 45000,
+          currency: 'zar',
+          customer_details: { email: 'stripe-buyer@example.com' },
+          metadata: {
+            erfNumber: 'Erf 1029',
+            suburb: 'Camps Bay',
+            profile: 'TIER_2_FEASIBILITY',
+            sg26: 'C01600070000102900000',
+            uid: 'uid_stripe_88',
+          },
+        },
+      },
+    };
+
+    const parsed = parseSingleParcelWebhookPayload(stripeEvent);
+    assert.equal(parsed.normalizedStatus, 'COMPLETE');
+    assert.equal(parsed.pspReference, 'pi_stripe_parcel_001');
+    assert.equal(parsed.sessionId, 'cs_test_parcel_12345678');
+    assert.equal(parsed.amountZar, 450);
+    assert.equal(parsed.buyerEmail, 'stripe-buyer@example.com');
+    assert.equal(parsed.erfNumber, '1029');
+    assert.equal(parsed.suburb, 'Camps Bay');
+    assert.equal(parsed.profile, 'TIER_2_FEASIBILITY');
+    assert.equal(parsed.sg26, 'C01600070000102900000');
+    assert.equal(parsed.uid, 'uid_stripe_88');
+
+    const first = await fulfillSingleParcelWebhookPayment(stripeEvent, {
+      db,
+      gateway,
+      blobStore,
+      lookupCoctErf: async () => ({ status: 'not_found' }) as any,
+      dispatchReceiptEmail: async (params) => {
+        dispatchedEmails.push(params);
+      },
+    });
+    assert.equal(first.status, 200);
+    assert.equal(first.body.received, true);
+    assert.equal(first.body.success, true);
+    assert.equal(first.body.alreadyProcessed, false);
+    assert.ok(typeof first.body.entitlementToken === 'string' && first.body.entitlementToken.length > 0);
+    assert.equal(dispatchedEmails.length, 1);
+
+    const replay = await fulfillSingleParcelWebhookPayment(stripeEvent, {
+      db,
+      gateway,
+      blobStore,
+      lookupCoctErf: async () => ({ status: 'not_found' }) as any,
+      dispatchReceiptEmail: async (params) => {
+        dispatchedEmails.push(params);
+      },
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.alreadyProcessed, true);
+    assert.equal(replay.body.entitlementToken, first.body.entitlementToken);
+    assert.equal(dispatchedEmails.length, 1);
+  });
+
+  test('acknowledges verified non-fulfillment Stripe event types with HTTP 200 without writing', async () => {
+    const db = makeInMemoryDb();
+    const blobStore = makeInMemoryBlobStore();
+    const gateway = new PaymentGatewayService({
+      provider: new MockPaymentProvider(),
+      db: db as any,
+      secretKey: 'unit-test-hmac-secret',
+    });
+
+    const result = await fulfillSingleParcelWebhookPayment(
+      {
+        id: 'evt_stripe_ignored_001',
+        object: 'event',
+        type: 'payment_intent.created',
+        data: { object: { id: 'pi_ignored_001' } },
+      },
+      {
+        db,
+        gateway,
+        blobStore,
+        dispatchReceiptEmail: async () => {
+          throw new Error('must not dispatch receipt email');
+        },
+      }
+    );
+
+    assert.equal(result.status, 200);
+    assert.equal(result.body.received, true);
+    assert.equal(result.body.ignored, true);
+    assert.equal(result.body.eventType, 'payment_intent.created');
+    assert.equal(db.docs.size, 0);
+  });
 });

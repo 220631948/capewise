@@ -13,6 +13,8 @@
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import http from 'node:http';
+import express from 'express';
 import {
   PaymentGatewayService,
   MockPaymentProvider,
@@ -26,6 +28,13 @@ import {
   type CreateCheckoutParams,
   type WebhookPayload,
 } from '../src/services/commercial/PaymentGatewayService.ts';
+import {
+  createGlobalJsonParser,
+  type RawBodyRequest,
+} from '../src/server/http/artifactVerifyBodyParsers.ts';
+import { normalizePaymentWebhookEvent } from '../src/server/commercial/paymentWebhookNormalizer.ts';
+import { CreditBalanceStore } from '../src/services/billing/CreditBalanceStore.ts';
+import { SubscriptionWebhookProcessor } from '../src/services/billing/SubscriptionWebhookProcessor.ts';
 
 describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
   const secretKey = 'test-secret-key-for-commercial-tokens';
@@ -374,7 +383,9 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
 
     // Mock fetch for Stripe API calls
     const originalFetch = globalThis.fetch;
+    let lastCapturedBody: URLSearchParams | null = null;
     beforeEach(() => {
+      lastCapturedBody = null;
       globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.includes('/v1/checkout/sessions')) {
@@ -385,10 +396,15 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
               { status: 401, headers: { 'Content-Type': 'application/json' } }
             );
           }
+          if (init?.body instanceof URLSearchParams) {
+            lastCapturedBody = new URLSearchParams(init.body.toString());
+          } else if (typeof init?.body === 'string') {
+            lastCapturedBody = new URLSearchParams(init.body);
+          }
           return new Response(
             JSON.stringify({
-              id: 'cs_test_mock_session',
-              url: 'https://checkout.stripe.com/c/pay/cs_test_mock_session',
+              id: 'cs_test_mock_session_12345678',
+              url: 'https://checkout.stripe.com/c/pay/cs_test_mock_session_12345678',
               status: 'open',
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -402,7 +418,7 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       globalThis.fetch = originalFetch;
     });
 
-    test('11. Stripe Checkout: generates valid checkout session URL', async () => {
+    test('11. Stripe Checkout: generates valid checkout session URL with form-encoded metadata[key] fields', async () => {
       const session = await stripeProvider.createSession({
         amountZar: 199,
         reference: 'ord_stripe_test_1',
@@ -415,6 +431,121 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.ok(session.sessionId.startsWith('cs_'), 'sessionId should start with cs_');
       assert.match(session.checkoutUrl, /^https:\/\/checkout\.stripe\.com\/c\//, 'checkoutUrl should be a Stripe Checkout URL');
       assert.equal(session.checkoutUrl.includes('checkout.stripe.com'), true);
+
+      assert.ok(lastCapturedBody, 'fetch should receive URLSearchParams form body');
+      assert.equal(lastCapturedBody.has('metadata'), false, 'must never send JSON-stringified metadata');
+      assert.equal(lastCapturedBody.get('mode'), 'payment');
+      assert.equal(lastCapturedBody.get('line_items[0][price_data][currency]'), 'zar');
+      assert.equal(lastCapturedBody.get('line_items[0][price_data][unit_amount]'), '19900');
+      assert.equal(lastCapturedBody.get('customer_email'), 'buyer@example.com');
+      assert.equal(lastCapturedBody.get('metadata[reference]'), 'ord_stripe_test_1');
+      assert.equal(lastCapturedBody.get('metadata[buyer_email]'), 'buyer@example.com');
+      assert.equal(lastCapturedBody.has('line_items[0][price_data][recurring][interval]'), false);
+    });
+
+    test('11a. Stripe Checkout: forwards single-parcel customFields via PaymentGatewayService.createCheckoutSession', async () => {
+      const stripeGateway = new PaymentGatewayService({
+        provider: stripeProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      await stripeGateway.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '1029',
+        suburb: 'Camps Bay',
+        buyerEmail: 'parcel-buyer@example.com',
+        uid: 'uid_parcel_77',
+        sg26: 'C01600070000102900000',
+        privacyMode: 'standard',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+
+      assert.ok(lastCapturedBody);
+      assert.equal(lastCapturedBody.has('metadata'), false);
+      assert.equal(lastCapturedBody.get('mode'), 'payment');
+      assert.equal(lastCapturedBody.get('line_items[0][price_data][unit_amount]'), '45000');
+      assert.equal(lastCapturedBody.get('customer_email'), 'parcel-buyer@example.com');
+      assert.equal(lastCapturedBody.get('metadata[erfNumber]'), '1029');
+      assert.equal(lastCapturedBody.get('metadata[suburb]'), 'Camps Bay');
+      assert.equal(lastCapturedBody.get('metadata[profile]'), 'TIER_2_FEASIBILITY');
+      assert.equal(lastCapturedBody.get('metadata[sg26]'), 'C01600070000102900000');
+      assert.equal(lastCapturedBody.get('metadata[uid]'), 'uid_parcel_77');
+      assert.equal(lastCapturedBody.get('metadata[privacyMode]'), 'standard');
+    });
+
+    test('11b. Stripe Checkout: sets mode=subscription with month/year interval and forwards customStr1..4 for subscriptions', async () => {
+      const stripeGateway = new PaymentGatewayService({
+        provider: stripeProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      await stripeGateway.createSubscriptionCheckoutSession({
+        planId: 'pro',
+        billingCycle: 'monthly',
+        tenantId: 'tenant_stripe_sub_1',
+        userId: 'user_admin_1',
+        buyerEmail: 'admin@firm.co.za',
+        returnUrl: 'https://capewise.co.za/app/settings',
+        cancelUrl: 'https://capewise.co.za/app/settings',
+      });
+
+      assert.ok(lastCapturedBody);
+      assert.equal(lastCapturedBody.has('metadata'), false);
+      assert.equal(lastCapturedBody.get('mode'), 'subscription');
+      assert.equal(lastCapturedBody.get('line_items[0][price_data][recurring][interval]'), 'month');
+      assert.equal(lastCapturedBody.get('customer_email'), 'admin@firm.co.za');
+      assert.equal(lastCapturedBody.get('metadata[custom_str1]'), 'tenant_stripe_sub_1');
+      assert.equal(lastCapturedBody.get('metadata[custom_str2]'), 'pro');
+      assert.equal(lastCapturedBody.get('metadata[custom_str3]'), 'subscription');
+      assert.equal(lastCapturedBody.get('metadata[custom_str4]'), 'monthly');
+
+      await stripeGateway.createSubscriptionCheckoutSession({
+        planId: 'pro',
+        billingCycle: 'annual',
+        tenantId: 'tenant_stripe_sub_2',
+        userId: 'user_admin_2',
+        buyerEmail: 'annual@firm.co.za',
+        returnUrl: 'https://capewise.co.za/app/settings',
+        cancelUrl: 'https://capewise.co.za/app/settings',
+      });
+
+      assert.ok(lastCapturedBody);
+      assert.equal(lastCapturedBody.get('mode'), 'subscription');
+      assert.equal(lastCapturedBody.get('line_items[0][price_data][recurring][interval]'), 'year');
+      assert.equal(lastCapturedBody.get('metadata[custom_str1]'), 'tenant_stripe_sub_2');
+      assert.equal(lastCapturedBody.get('metadata[custom_str2]'), 'pro');
+      assert.equal(lastCapturedBody.get('metadata[custom_str3]'), 'subscription');
+      assert.equal(lastCapturedBody.get('metadata[custom_str4]'), 'annual');
+    });
+
+    test('11c. Stripe Checkout: keeps mode=payment and forwards customStr1..4 for credit packs', async () => {
+      const stripeGateway = new PaymentGatewayService({
+        provider: stripeProvider,
+        db: mockDb as any,
+        secretKey,
+      });
+
+      await stripeGateway.createCreditPackCheckoutSession({
+        packId: 'pack_5',
+        tenantId: 'tenant_stripe_cpk_1',
+        userId: 'user_admin_3',
+        buyerEmail: 'credits@firm.co.za',
+        returnUrl: 'https://capewise.co.za/app/settings',
+        cancelUrl: 'https://capewise.co.za/app/settings',
+      });
+
+      assert.ok(lastCapturedBody);
+      assert.equal(lastCapturedBody.has('metadata'), false);
+      assert.equal(lastCapturedBody.get('mode'), 'payment');
+      assert.equal(lastCapturedBody.has('line_items[0][price_data][recurring][interval]'), false);
+      assert.equal(lastCapturedBody.get('customer_email'), 'credits@firm.co.za');
+      assert.equal(lastCapturedBody.get('metadata[custom_str1]'), 'tenant_stripe_cpk_1');
+      assert.equal(lastCapturedBody.get('metadata[custom_str2]'), 'pack_5');
+      assert.equal(lastCapturedBody.get('metadata[custom_str3]'), 'credit_pack');
+      assert.equal(lastCapturedBody.get('metadata[custom_str4]'), '5');
     });
 
     test('12. Stripe Webhook Signature: verifies valid v1 signature with webhookSecret and rejects API-key signature', async () => {
@@ -500,6 +631,251 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         false,
         'Non-numeric timestamp must be rejected'
       );
+    });
+
+    test('12c. Stripe Webhook Signature: verifies pretty-printed raw Buffer, supports multiple v1 key-rotation signatures, and rejects parsed objects', async () => {
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      const prettyRawJson = '{\n  "type": "checkout.session.completed",\n  "id": "evt_pretty_123",\n  "data": {\n    "object": {\n      "amount_total": 45000,\n      "id": "cs_test_pretty_12345678"\n    }\n  }\n}\n';
+      const rawBuf = Buffer.from(prettyRawJson, 'utf-8');
+      const validSig = crypto
+        .createHmac('sha256', stripeWebhookSecret)
+        .update(Buffer.concat([Buffer.from(`${timestamp}.`, 'utf-8'), rawBuf]))
+        .digest('hex');
+
+      // Single v1 over raw Buffer with whitespace and arbitrary key order
+      assert.equal(
+        await stripeProvider.verifyWebhook({ 'stripe-signature': `t=${timestamp},v1=${validSig}` }, rawBuf),
+        true,
+        'Pretty-printed raw Buffer should verify'
+      );
+
+      // Multiple v1 signatures (Stripe webhook secret rotation)
+      const rotatedHeader = `t=${timestamp},v1=${'0'.repeat(64)},v1=${validSig},v0=legacy`;
+      assert.equal(
+        await stripeProvider.verifyWebhook({ 'stripe-signature': rotatedHeader }, rawBuf),
+        true,
+        'Multiple v1 signatures should verify when any v1 matches'
+      );
+
+      // Parsed JS object must fail closed (never fall back to JSON.stringify)
+      const parsedObj = JSON.parse(prettyRawJson);
+      assert.equal(
+        await stripeProvider.verifyWebhook({ 'stripe-signature': `t=${timestamp},v1=${validSig}` }, parsedObj),
+        false,
+        'Parsed object without raw bytes must fail closed'
+      );
+      assert.equal(
+        await stripeProvider.verifyWebhook({ 'stripe-signature': `t=${timestamp},v1=${validSig}` }, undefined),
+        false,
+        'Missing rawBody must fail closed'
+      );
+    });
+
+    test('12d. Express raw-body capture verifies pretty-printed Stripe webhooks on /api/billing/webhook and /api/commercial/webhook/payment', async () => {
+      const app = express();
+      app.use(createGlobalJsonParser());
+
+      const handleRoute = async (req: express.Request, res: express.Response) => {
+        const rawBody = (req as RawBodyRequest).rawBody;
+        const verified = await stripeProvider.verifyWebhook(req.headers, rawBody);
+        if (!verified) {
+          return res.status(401).json({ verified: false });
+        }
+        const normalized = normalizePaymentWebhookEvent(req.body, 'stripe');
+        return res.status(200).json({ verified: true, kind: normalized.kind, amountZar: normalized.amountZar });
+      };
+
+      app.post('/api/billing/webhook', handleRoute);
+      app.post('/api/commercial/webhook/payment', handleRoute);
+
+      const server = await new Promise<http.Server>((resolve) => {
+        const srv = app.listen(0, '127.0.0.1', () => resolve(srv));
+      });
+
+      try {
+        const addr = server.address();
+        assert.ok(addr && typeof addr !== 'string');
+        const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+        const prettyPayload = JSON.stringify(
+          {
+            id: 'evt_http_raw_001',
+            object: 'event',
+            type: 'checkout.session.completed',
+            data: {
+              object: {
+                id: 'cs_test_http_raw_0001',
+                mode: 'payment',
+                payment_status: 'paid',
+                payment_intent: 'pi_test_http_raw_0001',
+                amount_total: 19900,
+                currency: 'zar',
+                customer_email: 'raw@example.com',
+                metadata: { erfNumber: '1029', suburb: 'Camps Bay', profile: 'TIER_1_FACTUAL' },
+              },
+            },
+          },
+          null,
+          2
+        );
+
+        const ts = Math.floor(Date.now() / 1000).toString();
+        const sig = crypto
+          .createHmac('sha256', stripeWebhookSecret)
+          .update(`${ts}.${prettyPayload}`)
+          .digest('hex');
+
+        for (const routePath of ['/api/billing/webhook', '/api/commercial/webhook/payment']) {
+          const resp = await originalFetch(`${baseUrl}${routePath}`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'stripe-signature': `t=${ts},v1=${sig}`,
+            },
+            body: prettyPayload,
+          });
+          assert.equal(resp.status, 200, `${routePath} should verify pretty-printed raw JSON`);
+          const data = (await resp.json()) as { verified: boolean; kind: string; amountZar: number };
+          assert.equal(data.verified, true);
+          assert.equal(data.kind, 'single_parcel');
+          assert.equal(data.amountZar, 199);
+        }
+      } finally {
+        await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+      }
+    });
+
+    test('12e. Normalized Stripe webhook fulfillment handles credit packs, subscriptions, and non-fulfillment events idempotently', async () => {
+      // 1. Non-fulfillment event -> ignored
+      const nonFulfillment = normalizePaymentWebhookEvent(
+        {
+          id: 'evt_pi_created_1',
+          object: 'event',
+          type: 'payment_intent.created',
+          data: { object: { id: 'pi_12345' } },
+        },
+        'stripe'
+      );
+      assert.equal(nonFulfillment.kind, 'ignored');
+      assert.equal(nonFulfillment.eventType, 'payment_intent.created');
+
+      // 2. Credit pack checkout.session.completed -> grants credits idempotently
+      const creditEvent = normalizePaymentWebhookEvent(
+        {
+          id: 'evt_stripe_cpk_1',
+          object: 'event',
+          type: 'checkout.session.completed',
+          data: {
+            object: {
+              id: 'cs_test_cpk_12345678',
+              mode: 'payment',
+              payment_status: 'paid',
+              payment_intent: 'pi_stripe_cpk_001',
+              amount_total: 150000,
+              currency: 'zar',
+              customer_details: { email: 'credits@firm.co.za' },
+              metadata: {
+                custom_str1: 'tenant_stripe_cpk_99',
+                custom_str2: 'pack_5',
+                custom_str3: 'credit_pack',
+                custom_str4: '5',
+              },
+            },
+          },
+        },
+        'stripe'
+      );
+      assert.equal(creditEvent.kind, 'credit_pack');
+      assert.equal(creditEvent.amountZar, 1500);
+      assert.equal(creditEvent.tenantId, 'tenant_stripe_cpk_99');
+      assert.equal(creditEvent.packId, 'pack_5');
+      assert.equal(creditEvent.pspReference, 'pi_stripe_cpk_001');
+
+      const creditStore = new CreditBalanceStore({ db: mockDb as any });
+      const grant1 = await creditStore.grantCreditsFromPayment({
+        tenantId: creditEvent.tenantId,
+        packId: creditEvent.packId as any,
+        gatewayPaymentId: creditEvent.pspReference,
+        gatewayId: 'stripe',
+        status: 'COMPLETE',
+        correlationId: creditEvent.pspReference,
+      });
+      assert.equal(grant1.success, true);
+      assert.equal(grant1.alreadyProcessed, false);
+      assert.equal(grant1.creditsGranted, 5);
+
+      const grant2 = await creditStore.grantCreditsFromPayment({
+        tenantId: creditEvent.tenantId,
+        packId: creditEvent.packId as any,
+        gatewayPaymentId: creditEvent.pspReference,
+        gatewayId: 'stripe',
+        status: 'COMPLETE',
+        correlationId: creditEvent.pspReference,
+      });
+      assert.equal(grant2.success, true);
+      assert.equal(grant2.alreadyProcessed, true);
+
+      // 3. Subscription checkout.session.completed -> activates workspace subscription idempotently
+      const subEvent = normalizePaymentWebhookEvent(
+        {
+          id: 'evt_stripe_sub_1',
+          object: 'event',
+          type: 'checkout.session.completed',
+          data: {
+            object: {
+              id: 'cs_test_sub_12345678',
+              mode: 'subscription',
+              payment_status: 'paid',
+              subscription: 'sub_stripe_live_001',
+              amount_total: 299900,
+              currency: 'zar',
+              customer_email: 'admin@firm.co.za',
+              metadata: {
+                custom_str1: 'tenant_stripe_sub_99',
+                custom_str2: 'pro',
+                custom_str3: 'subscription',
+                custom_str4: 'annual',
+              },
+            },
+          },
+        },
+        'stripe'
+      );
+      assert.equal(subEvent.kind, 'subscription');
+      assert.equal(subEvent.amountZar, 2999);
+      assert.equal(subEvent.tenantId, 'tenant_stripe_sub_99');
+      assert.equal(subEvent.planId, 'pro');
+      assert.equal(subEvent.billingCycle, 'annual');
+      assert.equal(subEvent.subscriptionToken, 'sub_stripe_live_001');
+
+      const subProcessor = new SubscriptionWebhookProcessor({ db: mockDb as any });
+      const subRes1 = await subProcessor.process({
+        tenantId: subEvent.tenantId,
+        planId: subEvent.planId as any,
+        billingCycle: subEvent.billingCycle,
+        gatewayPaymentId: subEvent.pspReference,
+        gatewayId: 'stripe',
+        status: 'COMPLETE',
+        amountZar: subEvent.amountZar,
+        subscriptionToken: subEvent.subscriptionToken,
+      });
+      assert.equal(subRes1.success, true);
+      assert.equal(subRes1.alreadyProcessed, false);
+      assert.equal(subRes1.subscription?.planId, 'pro');
+      assert.equal(subRes1.subscription?.billingCycle, 'annual');
+
+      const subRes2 = await subProcessor.process({
+        tenantId: subEvent.tenantId,
+        planId: subEvent.planId as any,
+        billingCycle: subEvent.billingCycle,
+        gatewayPaymentId: subEvent.pspReference,
+        gatewayId: 'stripe',
+        status: 'COMPLETE',
+        amountZar: subEvent.amountZar,
+        subscriptionToken: subEvent.subscriptionToken,
+      });
+      assert.equal(subRes2.success, true);
+      assert.equal(subRes2.alreadyProcessed, true);
     });
 
     test('13. Stripe Webhook Signature: rejects invalid signature', async () => {
