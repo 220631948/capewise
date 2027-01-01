@@ -28,7 +28,6 @@ import { db } from '@/lib/firebase';
 import { AuthContext } from '@/contexts/AuthContext';
 import { CompareProvider } from '@/contexts/CompareContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
-import { ToastProvider } from '@/components/ui/Toast';
 import { ProvincialFarmComplianceCard } from '@/components/property/ProvincialFarmComplianceCard';
 import {
   setProvincialFarmSeedLoaderForTest,
@@ -62,11 +61,13 @@ async function withDom(
     'NodeFilter',
     'Element',
     'HTMLElement',
+    'HTMLButtonElement',
     'HTMLInputElement',
     'HTMLFormElement',
     'DocumentFragment',
     'SVGElement',
     'Document',
+    'MutationObserver',
     'getComputedStyle',
   ] as const;
 
@@ -430,10 +431,13 @@ describe('ParcelDetailPage provincial farm seal API routing & 401/402 handling',
     }) as typeof fetch;
 
     try {
-      const { ParcelDetailPage } = await import('@/pages/app/ParcelDetailPage');
       await withDom(
         'http://localhost:3000/app/parcel/wcgp-W053C009000000000162000440',
         async ({ container, render }) => {
+          const [{ ParcelDetailPage }, { ToastProvider }] = await Promise.all([
+            import('@/pages/app/ParcelDetailPage'),
+            import('@/components/ui/Toast'),
+          ]);
           await render(
             React.createElement(
               AuthContext.Provider,

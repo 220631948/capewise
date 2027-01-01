@@ -59,6 +59,7 @@ import { XMLParser } from 'fast-xml-parser';
 import ts from 'typescript';
 import { APP_ROUTE_TABLE } from '../../src/config/appRouteTable.ts';
 import {
+  getReadyPublicExplorerRoutes,
   PUBLIC_EXPLORER_ROUTES,
   PUBLIC_TOOL_ROUTES,
 } from '../../src/config/publicNavCatalog.ts';
@@ -447,6 +448,13 @@ describe('Public SEO, crawler, header, and landing-link parity drift guard', () 
     }
     if (footerSection.includes('PUBLIC_EXPLORER_ROUTES.map')) {
       for (const entry of PUBLIC_EXPLORER_ROUTES) {
+        footerTargets.add(entry.canonicalTarget);
+      }
+    } else if (
+      publicLayoutSrc.includes('getReadyPublicExplorerRoutes') &&
+      footerSection.includes('readyExplorerRoutes.map')
+    ) {
+      for (const entry of getReadyPublicExplorerRoutes({ municipalArrearsReady: false })) {
         footerTargets.add(entry.canonicalTarget);
       }
     }
