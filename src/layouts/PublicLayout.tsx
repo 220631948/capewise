@@ -355,6 +355,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               )}
             </div>
             <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
+            <Link to="/developers" className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Developers</Link>
           </nav>
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <MotionToggle surface="public" />
@@ -472,6 +473,13 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 >
                   Catalog
                 </Link>
+                <Link
+                  to="/developers"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  Developers
+                </Link>
                 {!user ? (
                   <Link
                     to={signInLinkTo}
@@ -561,6 +569,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               <Link to="/cad-preview" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">CAD Preview</Link>
               <Link to="/sell-ready" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Sell Ready</Link>
               <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
+              <Link to="/developers" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Developers</Link>
             </div>
             <div className="flex flex-col gap-1" role="group" aria-label="Legal and Support">
               <span className="px-2.5 pb-1 text-[11px] text-fg-secondary tracking-widest">
