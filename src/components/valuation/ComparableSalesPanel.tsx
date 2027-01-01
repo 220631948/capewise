@@ -540,7 +540,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                 'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 sameZoningOnly
                   ? 'bg-primary-600 text-surface-50 border-primary-700'
-                  : 'bg-elevated border-border-default text-fg-secondary hover:bg-muted'
+                  : 'bg-elevated border-border-control text-fg-secondary hover:bg-muted'
               )}
               aria-pressed={sameZoningOnly}
             >
@@ -646,7 +646,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
                 type="button"
                 role="listitem"
                 onClick={() => handleSelectComparable(comp)}
-                className="w-full p-3 rounded-lg bg-muted/70 border border-border-default flex flex-col gap-2 text-left text-xs hover:border-primary-500/50 hover:bg-muted/40 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full p-3 rounded-lg bg-muted/70 border border-border-control flex flex-col gap-2 text-left text-xs hover:border-primary-500/50 hover:bg-muted/40 transition-colors cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <div className="flex items-start justify-between gap-2 w-full">
                   <div className="space-y-0.5 min-w-0 flex-1">

@@ -175,7 +175,8 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20">
+      <div role="status" aria-live="polite" className="p-8 max-w-4xl mx-auto flex justify-center py-20">
+        <h1 className="sr-only">{isNewRole ? 'Loading new role form' : 'Loading role settings'}</h1>
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
       </div>
     );

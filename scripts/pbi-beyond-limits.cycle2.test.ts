@@ -203,7 +203,7 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
     clearLiveHpozCache();
   });
 
-  it('registers all 26 tools and keeps LLM_PLANNER_SYSTEM_PROMPT 100% synced', () => {
+  it('registers all 27 tools and keeps LLM_PLANNER_SYSTEM_PROMPT 100% synced', () => {
     assert.ok(REGISTERED_TOOL_NAMES.has('development_precedent'));
     assert.ok(REGISTERED_TOOL_NAMES.has('heritage_lookup'));
     assert.ok(REGISTERED_TOOL_NAMES.has('development_pipeline'));
@@ -213,7 +213,8 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
     assert.ok(REGISTERED_TOOL_NAMES.has('valuation_estimate'));
     assert.ok(REGISTERED_TOOL_NAMES.has('site_assembly_evaluate'));
     assert.ok(REGISTERED_TOOL_NAMES.has('parcel_mcda_compare'));
-    assert.equal(REGISTERED_TOOL_NAMES.size, 26);
+    assert.ok(REGISTERED_TOOL_NAMES.has('spatial_corridor_buffer'));
+    assert.equal(REGISTERED_TOOL_NAMES.size, 27);
 
     for (const toolName of REGISTERED_TOOL_NAMES) {
       assert.ok(
@@ -413,6 +414,92 @@ describe('Beyond Limits Cycle 2 — Licence-Gate <-> mapLayerRegistry Parity', (
       );
       assert.equal(res.status, 1, 'Expected licence-gate to fail on unmapped layer');
       assert.match(res.stderr, /without licenceDatasetId/);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails with exit 1 when positiveControlExpectedExit is 1 but the fixture passes', () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'cw-licence-selfcheck-pass-'));
+    try {
+      const passingFixturePath = join(tmpDir, 'passing-fixture.json');
+      writeFileSync(
+        passingFixturePath,
+        JSON.stringify({
+          datasets: {
+            'FIXTURE-OPEN-001': { status: 'open', licence: 'open', reviewRequired: false },
+          },
+        }),
+        'utf8'
+      );
+      const registryPath = join(tmpDir, 'registry.json');
+      writeFileSync(
+        registryPath,
+        JSON.stringify({
+          datasets: {
+            'DATA-TEST-001': { status: 'open', licence: 'open', reviewRequired: false },
+          },
+          gateRules: {
+            positiveControlFixture: passingFixturePath,
+            positiveControlExpectedExit: 1,
+          },
+        }),
+        'utf8'
+      );
+      const res = spawnSync(
+        'node',
+        ['scripts/quality/licence-gate.mjs', '--fixture', registryPath],
+        { cwd: process.cwd(), encoding: 'utf8' }
+      );
+      assert.equal(
+        res.status,
+        1,
+        `Expected exit 1 on positive-control mismatch:\n${res.stdout}\n${res.stderr}`
+      );
+      assert.match(res.stderr, /did not trigger a gate failure/);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails with exit 1 when positiveControlExpectedExit is 0 but the fixture fails', () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'cw-licence-selfcheck-fail-'));
+    try {
+      const failingFixturePath = join(tmpDir, 'failing-fixture.json');
+      writeFileSync(
+        failingFixturePath,
+        JSON.stringify({
+          datasets: {
+            'FIXTURE-BLOCKED-001': { status: 'UNKNOWN', licence: 'UNKNOWN', reviewRequired: true },
+          },
+        }),
+        'utf8'
+      );
+      const registryPath = join(tmpDir, 'registry.json');
+      writeFileSync(
+        registryPath,
+        JSON.stringify({
+          datasets: {
+            'DATA-TEST-001': { status: 'open', licence: 'open', reviewRequired: false },
+          },
+          gateRules: {
+            positiveControlFixture: failingFixturePath,
+            positiveControlExpectedExit: 0,
+          },
+        }),
+        'utf8'
+      );
+      const res = spawnSync(
+        'node',
+        ['scripts/quality/licence-gate.mjs', '--fixture', registryPath],
+        { cwd: process.cwd(), encoding: 'utf8' }
+      );
+      assert.equal(
+        res.status,
+        1,
+        `Expected exit 1 on positive-control mismatch:\n${res.stdout}\n${res.stderr}`
+      );
+      assert.match(res.stderr, /triggered an unexpected gate failure/);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
