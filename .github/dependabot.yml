@@ -12,7 +12,7 @@ updates:
       include: "scope"
     labels:
       - "dependencies"
-      - "security"
+      - "area:deps"
     groups:
       patch-and-minor:
         patterns:
@@ -31,5 +31,5 @@ updates:
       prefix: "chore"
       include: "scope"
     labels:
-      - "actions"
-      - "security"
+      - "dependencies"
+      - "area:ci"
