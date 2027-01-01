@@ -20,7 +20,7 @@
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
- *   - express + node:http (real server on an ephemeral port)
+ *   - express, express-rate-limit, node:http (real server on an ephemeral port)
  *   - ./planningDossierRoutes.ts, ../text/sanitizeAgentText.ts,
  *     ../../services/SpatialComputationService.ts
  *
@@ -38,6 +38,8 @@
  *     bypass (role and isSuperAdmin), and fail-closed Firestore errors (HTTP 503).
  *   - 2026-11-17: Created with the S3 extraction, following contextRoutes.test.ts.
  *   - The ledger is injected because the verify routes in server.ts share it.
+ *   - 2026-12-30: Mounted express-rate-limit before requireAuth on the permitwise
+ *     dossier compile test route to mirror server.ts and satisfy CodeQL.
  *
  * AI AGENT NOTES:
  *   - Never assert a hardcoded rate: call coctFY2025() in the expectation.
@@ -60,6 +62,7 @@ import {
   type PlanningDossierDependencies,
 } from './planningDossierRoutes.ts';
 import type { LiquorSensitiveScreeningResult } from '../../services/permitwise/LiquorSensitiveSiteScreener.ts';
+import { createRequireAuth } from '../authGuard.ts';
 import {
   DossierVerificationLedger,
   resolveDossierVerificationRecord,
@@ -936,6 +939,102 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
     assert.equal(persistedSub.planId, 'free');
     assert.equal(persistedSub.exportsUsed, 5);
     assert.equal(persistedSub.exportQuota, 5);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('permitwise dossier compile rejects unauthenticated requests with 401 structured error and allows authenticated bearer requests', async () => {
+  const authedApp = express();
+  authedApp.use(express.json());
+  const verifyToken = async (token: string) => {
+    if (token !== 'valid-test-token') {
+      throw new Error('invalid token');
+    }
+    return { uid: 'user-compile-1', email: 'buyer@capewise.co.za' } as any;
+  };
+  const requireAuth = createRequireAuth(
+    {
+      verifyToken,
+      resolveIdentity: async (decoded) => ({
+        uid: decoded.uid,
+        email: decoded.email ?? null,
+        role: 'standard_user',
+        isSuperAdmin: false,
+        tenantId: 'tenant-compile-1',
+      }),
+    },
+    { structuredErrors: true }
+  );
+
+  const compileTestLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
+
+  authedApp.post(
+    '/api/permitwise/parcels/:sg26/dossier/compile',
+    compileTestLimiter,
+    requireAuth,
+    createPermitwiseDossierCompileHandler({
+      planningError: (res, err) => {
+        res.status(err?.status || 500).json({
+          success: false,
+          error: 'Failed to compile feasibility dossier.',
+          code: err?.code || 'PLANNING_ERROR',
+        });
+      },
+      verifyAuthToken: verifyToken,
+    })
+  );
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = authedApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  const url = `http://127.0.0.1:${addr.port}/api/permitwise/parcels/C016000000000000102900000/dossier/compile`;
+  const payloadBody = JSON.stringify({
+    profile: 'TIER_1_FACTUAL',
+    feature: {
+      id: 'erf-1029-claremont',
+      propertyId: 'C016000000000000102900000',
+      erfNumber: '1029',
+      suburb: 'Claremont',
+      zoning: 'SR1',
+      areaSqm: 850,
+      lastValuation: 3_500_000,
+      center: { lng: 18.465, lat: -33.985 },
+    },
+  });
+
+  try {
+    const unauthRes = await realFetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: payloadBody,
+    });
+    assert.equal(unauthRes.status, 401, 'unauthenticated compile request must fail closed with HTTP 401');
+    const unauthJson: any = await unauthRes.json();
+    assert.equal(unauthJson.code, 'UNAUTHENTICATED', '401 response must include structured UNAUTHENTICATED code');
+    assert.equal(typeof unauthJson.error, 'string', '401 response must include error message');
+
+    const authRes = await realFetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer valid-test-token',
+      },
+      body: payloadBody,
+    });
+    assert.equal(authRes.status, 200, 'authenticated compile request must succeed with HTTP 200');
+    const compiled: any = await authRes.json();
+    assert.equal(compiled.dossierProfile, 'TIER_1_FACTUAL');
+    assert.equal(compiled.property.erfNumber, '1029');
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
