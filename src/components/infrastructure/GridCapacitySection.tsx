@@ -152,7 +152,6 @@ function buildGridTeaserMetrics(
     },
   ];
 }
-
 export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
   feature,
   onSignIn,
@@ -160,8 +159,10 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
   onExportDossier,
   clientDeps,
 }) => {
-  const authCtx = useContext(AuthContext);
-  const authUid = authCtx?.user?.uid ?? null;
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
+  const authLoading = Boolean(authContext?.loading);
   const identity = useMemo(() => extractGridIdentity(feature), [feature]);
   const parcelLabels = useMemo(() => extractParcelLabels(feature), [feature]);
   const sg26 = identity.sg26;
@@ -193,6 +194,10 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
       return;
     }
 
+    if (authLoading && !clientDeps?.getToken) {
+      setState({ kind: 'loading', slow: false });
+      return;
+    }
     const requestIdentity = { sg26, center: [lng, lat] as [number, number] };
     const runId = ++runIdRef.current;
     const controller = new AbortController();
@@ -203,7 +208,17 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
       }
     }, SLOW_NETWORK_MS);
 
-    fetchGridCapacity(requestIdentity, { ...clientDeps, signal: controller.signal })
+    const resolvedGetToken =
+      clientDeps?.getToken ??
+      (authContext
+        ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
+        : undefined);
+
+    fetchGridCapacity(requestIdentity, {
+      ...clientDeps,
+      signal: controller.signal,
+      getToken: resolvedGetToken,
+    })
       .then(async (outcome) => {
         if (controller.signal.aborted || runIdRef.current !== runId) return;
         if (outcome.kind === 'unauthorized') {
@@ -259,7 +274,7 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [sg26, lng, lat, reloadTick, authUid, clientDeps]);
+  }, [sg26, lng, lat, reloadTick, authContext, authUser, authUid, authLoading, clientDeps]);
 
   if (state.kind === 'ready') {
     const featureZoning =
@@ -366,7 +381,10 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
   }
   if (state.kind === 'forbidden') {
     return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
+      <div
+        className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3"
+        data-testid="grid-capacity-forbidden"
+      >
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
           Your account does not have access to electrical grid capacity data.
