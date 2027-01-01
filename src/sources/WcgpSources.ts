@@ -61,6 +61,7 @@
  * ============================================================
  */
 import { MapSourceContract } from '../contracts/MapSourceContract';
+import { WCG_SERVICES } from '../registry/gisEndpoints';
 import { resolveApiUrl } from '../utils/apiConfig';
 
 export const WcgpCadastreSource: MapSourceContract = {
@@ -181,7 +182,7 @@ export const WcgpZoningSource: MapSourceContract = {
   mapLibreSource: {
     type: 'raster',
     tiles: [
-      'https://gis.westerncape.gov.za/server2/rest/services/DEADP/WC_Provincial_Spatial_Development_Frameworks/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:0&size=256,256&format=png32&transparent=true&f=image'
+      `${WCG_SERVICES.provincialSpatialDevelopmentFrameworksMapServer}/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:26,28&size=256,256&format=png32&transparent=true&f=image`
     ],
     tileSize: 256
   },
@@ -223,7 +224,7 @@ export const WcgpAdminBoundariesSource: MapSourceContract = {
   mapLibreSource: {
     type: 'raster',
     tiles: [
-      'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/AfriGIS_MainAdminBoundaries/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:13,17&size=256,256&format=png32&transparent=true&f=image'
+      `${WCG_SERVICES.adminBoundariesMapServer}/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:16,18&size=256,256&format=png32&transparent=true&f=image`
     ],
     tileSize: 256,
     attribution: 'Western Cape Government'
@@ -249,7 +250,7 @@ export const WcgpAdminBoundariesSource: MapSourceContract = {
   userMessages: [
     {
       type: 'info',
-      text: 'Verified Western Cape provincial district councils and local municipalities.'
+      text: 'Verified Western Cape provincial boundary and magisterial districts.'
     }
   ]
 };

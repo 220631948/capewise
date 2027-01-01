@@ -3,20 +3,27 @@
  * FILE: scripts/verify-open-data-catalog.ts
  * PURPOSE:
  *   Standalone live drift-verification script for CapeWise's curated
- *   Open Data catalog, WesternCapeProvider health endpoint, and landing
- *   page STORY_CHAPTERS deep links.
+ *   Open Data catalog, WesternCapeProvider health endpoint, WCG MapServer
+ *   sources, COCT_ODP_LAYERS / mapLayerRegistry geometry contracts, and
+ *   landing page STORY_CHAPTER_DATA deep links.
  *
  * RESPONSIBILITIES:
  *   - Probe all CURATED_OPEN_DATASETS metadata (?f=json) and query
  *     (?f=geojson&resultRecordCount=1) endpoints against live upstream servers
  *   - Validate HTTP 200 status, non-error ArcGIS JSON, expected geometryType
- *     contract (point/line/polygon/table), non-empty responses, and EPSG:4326
- *     spatial sanity (no Null-Island [0,0])
+ *     contract (point/line/polygon/table), exact-case keyFields existence
+ *     against live meta.fields, non-empty responses, and EPSG:4326 spatial
+ *     sanity (no Null-Island [0,0])
  *   - Probe WesternCapeProvider health URL (WCG_SERVICES.healthProbeUrl)
+ *   - Parse layers=show:... IDs from WCG MapServer sources in WcgpSources.ts
+ *     and verify each ID exists in live MapServer layers metadata (failing
+ *     live sources with missing IDs)
+ *   - Probe every endpoint in COCT_ODP_LAYERS and verify its live ArcGIS
+ *     geometryType matches every registered entry in mapLayerRegistry.ts
  *   - Probe non-null COCT_HUB_ITEM_IDS against ArcGIS Online item metadata
  *   - Probe CoCT AGOL services catalog (COCT_AGOL_SERVICES_CATALOG_URL) and
  *     verify all 5 date-stamped dataset matchers resolve expected FeatureServer roots
- *   - Verify every STORY_CHAPTERS deep link resolves to a passing spatial
+ *   - Verify every STORY_CHAPTER_DATA deep link resolves to a passing spatial
  *     dataset in CURATED_OPEN_DATASETS
  *   - Validate every registered connector `outFields` projection from
  *     `CCT_CONNECTOR_FIELD_PROJECTIONS` against live ArcGIS `?f=json` layer metadata
@@ -29,10 +36,14 @@
  *
  * KEY ELEMENTS:
  *   - mapArcGisMetadataToGeometryType()
+ *   - mapArcGisGeometryToRegistryType()
+ *   - parseMapServerExportLayerIds()
  *   - probeCuratedDataset()
  *   - validateConnectorFieldsAgainstMetadata()
  *   - probeConnectorFieldProjection()
  *   - probeWcgHealth()
+ *   - probeWcgMapServerSource() / probeWcgMapServerSources()
+ *   - probeOdpRegistryGeometries()
  *   - probeCoctHubItems()
  *   - probeCoctCatalogDiscovery()
  *   - verifyStoryChapters()
@@ -40,9 +51,11 @@
  *
  * DEPENDENCIES:
  *   - ../src/services/openDataCatalogService (CURATED_OPEN_DATASETS)
+ *   - ../src/registry/gisEndpoints (COCT_HUB_ITEM_IDS, COCT_ODP_LAYERS, WCG_SERVICES, COCT_AGOL_SERVICES_CATALOG_URL, COCT_AGOL_CATALOG_MATCHERS, COCT_AGOL_SERVICES, selectCoctCatalogServices)
+ *   - ../src/registry/mapLayerRegistry (MAP_LAYERS)
+ *   - ../src/sources/WcgpSources (WcgpAdminBoundariesSource, WcgpZoningSource)
+ *   - ../src/data/storyChapters (STORY_CHAPTER_DATA)
  *   - ../src/source_connectors/cctOpenDataClient (CCT_CONNECTOR_FIELD_PROJECTIONS)
- *   - ../src/registry/gisEndpoints (COCT_HUB_ITEM_IDS, WCG_SERVICES, COCT_AGOL_SERVICES_CATALOG_URL, COCT_AGOL_CATALOG_MATCHERS, COCT_AGOL_SERVICES, selectCoctCatalogServices)
- *   - ../src/components/landing/SpatialStorySection (STORY_CHAPTERS)
  *   - ../src/types/openData (OpenDatasetGeometryType, OpenDatasetItem)
  *
  * DATA FLOW:
@@ -54,6 +67,11 @@
  *     daily via `.github/workflows/open-data-drift-check.yml`.
  *   - 2026-12-31: Added live CoCT AGOL catalog discovery probe (`probeCoctCatalogDiscovery`)
  *     validating all 5 date-stamped dataset matchers in text and `--json` reports.
+ *   - 2026-12-30: Decoupled from SpatialStorySection.tsx (imports zero-React
+ *     src/data/storyChapters.ts), added exact-case keyFields validation against
+ *     meta.fields, added WcgpSources.ts MapServer layer-ID checks, added
+ *     COCT_ODP_LAYERS vs mapLayerRegistry.ts geometryType contract checks, and
+ *     injected fetchFn for offline unit testing.
  *   - 2026-12-30: Extended to audit every registered connector `outFields`
  *     projection in `CCT_CONNECTOR_FIELD_PROJECTIONS` against live ArcGIS
  *     layer metadata (`?f=json`) and fail when any projected field is missing.
@@ -63,8 +81,8 @@
  *     resolve to valid services6.arcgis.com URLs without json.error.
  *
  * AI AGENT NOTES:
- *   - Run manually via `npm run smoke:open-data` (supports `-- --json` and
- *     `-- --timeout=<ms>`)
+ *   - Run manually via `npm run smoke:open-data` or `npm run verify:gis-catalog`
+ *     (supports `-- --json` and `-- --timeout=<ms>`)
  *   - Do NOT rename to `*.test.ts` — live network probes must stay out of
  *     blocking offline PR unit test suites.
  * ============================================================
@@ -72,21 +90,30 @@
 
 import { CURATED_OPEN_DATASETS } from '../src/services/openDataCatalogService';
 import {
-  CCT_CONNECTOR_FIELD_PROJECTIONS,
-  type ConnectorFieldProjectionSpec,
-} from '../src/source_connectors/cctOpenDataClient';
-import {
   COCT_AGOL_CATALOG_MATCHERS,
   COCT_AGOL_ORG_BASE,
   COCT_AGOL_SERVICES,
   COCT_AGOL_SERVICES_CATALOG_URL,
   COCT_HUB_ITEM_IDS,
+  COCT_ODP_LAYERS,
   WCG_SERVICES,
   selectCoctCatalogServices,
+  type ArcGisLayerEndpoint,
   type CoctCatalogDatasetKey,
   type CoctCatalogServiceEntry,
 } from '../src/registry/gisEndpoints';
-import { STORY_CHAPTERS } from '../src/components/landing/SpatialStorySection';
+import {
+  MAP_LAYERS,
+  type CanonicalLayerDefinition,
+  type RegistryGeometryType,
+} from '../src/registry/mapLayerRegistry';
+import { WcgpAdminBoundariesSource, WcgpZoningSource } from '../src/sources/WcgpSources';
+import { STORY_CHAPTER_DATA } from '../src/data/storyChapters';
+import {
+  CCT_CONNECTOR_FIELD_PROJECTIONS,
+  type ConnectorFieldProjectionSpec,
+} from '../src/source_connectors/cctOpenDataClient';
+import type { MapSourceContract } from '../src/contracts/MapSourceContract';
 import type { OpenDatasetGeometryType, OpenDatasetItem } from '../src/types/openData';
 
 export interface DatasetProbeResult {
@@ -98,6 +125,8 @@ export interface DatasetProbeResult {
   queryHttpStatus: number | null;
   declaredGeometryType: OpenDatasetGeometryType;
   actualGeometryType: OpenDatasetGeometryType | 'unknown';
+  declaredKeyFields: string[];
+  missingKeyFields: string[];
   featureCount: number;
   passed: boolean;
   errors: string[];
@@ -109,6 +138,41 @@ export interface WcgHealthProbeResult {
   httpStatus: number | null;
   foldersCount: number;
   servicesCount: number;
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
+export interface WcgMapServerProbeResult {
+  sourceId: string;
+  label: string;
+  status: MapSourceContract['status'];
+  mapServerUrl: string;
+  httpStatus: number | null;
+  requestedLayerIds: number[];
+  availableLayerIds: number[];
+  missingLayerIds: number[];
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
+export interface OdpRegistryGeometryMismatch {
+  registryLayerId: string;
+  registryLayerName: string;
+  registeredGeometryType: RegistryGeometryType;
+  liveGeometryType: RegistryGeometryType | 'unknown';
+}
+
+export interface OdpRegistryGeometryProbeResult {
+  endpointKey: string;
+  url: string;
+  httpStatus: number | null;
+  actualName: string | null;
+  liveArcGisGeometryType: string | null;
+  liveGeometryType: RegistryGeometryType | 'unknown';
+  registeredLayerIds: string[];
+  mismatches: OdpRegistryGeometryMismatch[];
   passed: boolean;
   errors: string[];
   latencyMs: number;
@@ -176,9 +240,16 @@ export interface DriftVerificationReport {
   summary: {
     datasetsTotal: number;
     datasetsPassed: number;
+    missingKeyFieldsTotal: number;
     connectorProjectionsTotal: number;
     connectorProjectionsPassed: number;
     wcgHealthPassed: boolean;
+    wcgMapServersTotal: number;
+    wcgMapServersPassed: number;
+    missingWcgLiveLayerIdsTotal: number;
+    odpLayersTotal: number;
+    odpLayersPassed: number;
+    odpGeometryMismatchesTotal: number;
     hubItemsTotal: number;
     hubItemsPassed: number;
     coctCatalogDiscoveryPassed: boolean;
@@ -189,6 +260,8 @@ export interface DriftVerificationReport {
     allPassed: boolean;
   };
   wcgHealth: WcgHealthProbeResult;
+  wcgMapServers: WcgMapServerProbeResult[];
+  odpRegistryGeometries: OdpRegistryGeometryProbeResult[];
   hubItems: CoctHubItemProbeResult[];
   coctCatalogDiscovery: CoctCatalogDiscoveryProbeResult;
   datasets: DatasetProbeResult[];
@@ -216,11 +289,61 @@ export function mapArcGisMetadataToGeometryType(meta: {
   }
 }
 
+export function mapArcGisGeometryToRegistryType(
+  geometryType?: string | null,
+): RegistryGeometryType | 'unknown' {
+  switch (geometryType) {
+    case 'esriGeometryPoint':
+    case 'esriGeometryMultipoint':
+      return 'Point';
+    case 'esriGeometryPolyline':
+      return 'LineString';
+    case 'esriGeometryPolygon':
+      return 'Polygon';
+    default:
+      return 'unknown';
+  }
+}
+
+export function parseMapServerExportLayerIds(tileUrl: string): {
+  mapServerUrl: string | null;
+  layerIds: number[];
+} {
+  const exportIdx = tileUrl.indexOf('/MapServer/export');
+  const mapServerUrl =
+    exportIdx >= 0 ? tileUrl.slice(0, exportIdx + '/MapServer'.length) : null;
+
+  const queryIdx = tileUrl.indexOf('?');
+  if (queryIdx < 0) {
+    return { mapServerUrl, layerIds: [] };
+  }
+
+  const params = new URLSearchParams(tileUrl.slice(queryIdx + 1));
+  const layersParam = params.get('layers');
+  if (!layersParam) {
+    return { mapServerUrl, layerIds: [] };
+  }
+
+  const match = /^show:(.+)$/i.exec(layersParam.trim());
+  if (!match) {
+    return { mapServerUrl, layerIds: [] };
+  }
+
+  const layerIds = match[1]
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => /^\d+$/.test(part))
+    .map((part) => Number.parseInt(part, 10));
+
+  return { mapServerUrl, layerIds };
+}
+
 async function fetchJsonWithTimeout(
   url: string,
   timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
 ): Promise<{ status: number; ok: boolean; body: unknown }> {
-  const res = await fetch(url, {
+  const res = await fetchFn(url, {
     signal: AbortSignal.timeout(timeoutMs),
     headers: { Accept: 'application/json' },
   });
@@ -236,6 +359,7 @@ async function fetchJsonWithTimeout(
 export async function probeCuratedDataset(
   dataset: OpenDatasetItem,
   timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
 ): Promise<DatasetProbeResult> {
   const start = Date.now();
   const layerRoot = `${dataset.serviceUrl}/${dataset.layerId}`;
@@ -248,11 +372,13 @@ export async function probeCuratedDataset(
   let actualTitle: string | null = null;
   let actualGeometryType: OpenDatasetGeometryType | 'unknown' = 'unknown';
   let featureCount = 0;
+  const declaredKeyFields = [...dataset.keyFields];
+  let missingKeyFields: string[] = [];
 
   try {
     const [metaRes, queryRes] = await Promise.all([
-      fetchJsonWithTimeout(metaUrl, timeoutMs),
-      fetchJsonWithTimeout(queryUrl, timeoutMs),
+      fetchJsonWithTimeout(metaUrl, timeoutMs, fetchFn),
+      fetchJsonWithTimeout(queryUrl, timeoutMs, fetchFn),
     ]);
 
     metaHttpStatus = metaRes.status;
@@ -267,6 +393,7 @@ export async function probeCuratedDataset(
         name?: string;
         type?: string;
         geometryType?: string | null;
+        fields?: Array<{ name?: string }>;
         error?: { code?: number; message?: string };
       };
       if (meta.error) {
@@ -281,6 +408,26 @@ export async function probeCuratedDataset(
           errors.push(
             `Geometry mismatch: declared "${dataset.geometryType}", upstream reported "${actualGeometryType}" (type=${meta.type ?? 'n/a'}, geometryType=${meta.geometryType ?? 'null'})`,
           );
+        }
+        if (declaredKeyFields.length > 0) {
+          if (!Array.isArray(meta.fields)) {
+            missingKeyFields = [...declaredKeyFields];
+            errors.push(
+              `Metadata response missing fields array; unable to verify keyFields: ${missingKeyFields.join(', ')}`,
+            );
+          } else {
+            const liveFieldNames = new Set(
+              meta.fields
+                .map((f) => (typeof f?.name === 'string' ? f.name : ''))
+                .filter(Boolean),
+            );
+            missingKeyFields = declaredKeyFields.filter((field) => !liveFieldNames.has(field));
+            if (missingKeyFields.length > 0) {
+              errors.push(
+                `Missing keyFields in upstream meta.fields (exact-case): ${missingKeyFields.join(', ')}`,
+              );
+            }
+          }
         }
       }
     }
@@ -334,6 +481,8 @@ export async function probeCuratedDataset(
     queryHttpStatus,
     declaredGeometryType: dataset.geometryType,
     actualGeometryType,
+    declaredKeyFields,
+    missingKeyFields,
     featureCount,
     passed: errors.length === 0,
     errors,
@@ -341,7 +490,10 @@ export async function probeCuratedDataset(
   };
 }
 
-export async function probeWcgHealth(timeoutMs: number): Promise<WcgHealthProbeResult> {
+export async function probeWcgHealth(
+  timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<WcgHealthProbeResult> {
   const start = Date.now();
   const url = WCG_SERVICES.healthProbeUrl;
   const errors: string[] = [];
@@ -350,7 +502,7 @@ export async function probeWcgHealth(timeoutMs: number): Promise<WcgHealthProbeR
   let servicesCount = 0;
 
   try {
-    const res = await fetchJsonWithTimeout(url, timeoutMs);
+    const res = await fetchJsonWithTimeout(url, timeoutMs, fetchFn);
     httpStatus = res.status;
     if (!res.ok) {
       errors.push(`WCG health endpoint returned HTTP ${res.status}`);
@@ -387,13 +539,200 @@ export async function probeWcgHealth(timeoutMs: number): Promise<WcgHealthProbeR
   };
 }
 
+export const WCG_MAPSERVER_SOURCES: readonly MapSourceContract[] = [
+  WcgpAdminBoundariesSource,
+  WcgpZoningSource,
+];
+
+export async function probeWcgMapServerSource(
+  source: MapSourceContract,
+  timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<WcgMapServerProbeResult> {
+  const start = Date.now();
+  const tiles =
+    source.mapLibreSource &&
+    typeof source.mapLibreSource === 'object' &&
+    'tiles' in source.mapLibreSource &&
+    Array.isArray(source.mapLibreSource.tiles)
+      ? (source.mapLibreSource.tiles as string[])
+      : [];
+  const tileUrl = tiles[0] ?? '';
+  const { mapServerUrl, layerIds: requestedLayerIds } = parseMapServerExportLayerIds(tileUrl);
+
+  const errors: string[] = [];
+  let httpStatus: number | null = null;
+  let availableLayerIds: number[] = [];
+  let missingLayerIds: number[] = [];
+
+  if (!mapServerUrl) {
+    errors.push(`Source "${source.id}" tile URL does not contain a /MapServer/export endpoint`);
+  } else {
+    try {
+      const res = await fetchJsonWithTimeout(`${mapServerUrl}?f=json`, timeoutMs, fetchFn);
+      httpStatus = res.status;
+      if (!res.ok) {
+        errors.push(`MapServer metadata returned HTTP ${res.status}`);
+      } else if (!res.body || typeof res.body !== 'object') {
+        errors.push('MapServer metadata returned non-JSON payload');
+      } else {
+        const meta = res.body as {
+          layers?: Array<{ id?: number; name?: string }>;
+          error?: { code?: number; message?: string };
+        };
+        if (meta.error) {
+          errors.push(
+            `MapServer ArcGIS error ${meta.error.code ?? ''}: ${meta.error.message ?? 'unknown'}`,
+          );
+        } else if (!Array.isArray(meta.layers)) {
+          errors.push('MapServer metadata missing layers array');
+        } else {
+          availableLayerIds = meta.layers
+            .map((layer) => layer.id)
+            .filter((id): id is number => typeof id === 'number' && Number.isInteger(id));
+          const availableSet = new Set(availableLayerIds);
+          missingLayerIds = requestedLayerIds.filter((id) => !availableSet.has(id));
+          if (missingLayerIds.length > 0) {
+            errors.push(
+              `Requested layers=show:${requestedLayerIds.join(',')} includes missing MapServer layer IDs: ${missingLayerIds.join(', ')} (available: ${availableLayerIds.join(', ')})`,
+            );
+          }
+        }
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // Live sources must pass strictly; explicitly offline sources fail only if
+  // reachable metadata contradicts declared layers=show:... IDs.
+  const passed =
+    source.status === 'live'
+      ? errors.length === 0
+      : missingLayerIds.length === 0;
+
+  return {
+    sourceId: source.id,
+    label: source.label,
+    status: source.status,
+    mapServerUrl: mapServerUrl ?? tileUrl,
+    httpStatus,
+    requestedLayerIds,
+    availableLayerIds,
+    missingLayerIds,
+    passed,
+    errors,
+    latencyMs: Date.now() - start,
+  };
+}
+
+export async function probeWcgMapServerSources(
+  sources: readonly MapSourceContract[] = WCG_MAPSERVER_SOURCES,
+  timeoutMs = 20000,
+  fetchFn: typeof fetch = fetch,
+): Promise<WcgMapServerProbeResult[]> {
+  return Promise.all(
+    sources.map((source) => probeWcgMapServerSource(source, timeoutMs, fetchFn)),
+  );
+}
+
+export async function probeOdpRegistryGeometries(
+  odpLayers: Readonly<Record<string, ArcGisLayerEndpoint>> = COCT_ODP_LAYERS,
+  registryLayers: readonly CanonicalLayerDefinition[] = MAP_LAYERS,
+  timeoutMs = 20000,
+  fetchFn: typeof fetch = fetch,
+): Promise<OdpRegistryGeometryProbeResult[]> {
+  const registryByUrl = new Map<string, CanonicalLayerDefinition[]>();
+  for (const layer of registryLayers) {
+    if (!layer.url) continue;
+    const list = registryByUrl.get(layer.url) ?? [];
+    list.push(layer);
+    registryByUrl.set(layer.url, list);
+  }
+
+  return Promise.all(
+    Object.entries(odpLayers).map(async ([endpointKey, endpoint]) => {
+      const start = Date.now();
+      const errors: string[] = [];
+      let httpStatus: number | null = null;
+      let actualName: string | null = null;
+      let liveArcGisGeometryType: string | null = null;
+      let liveGeometryType: RegistryGeometryType | 'unknown' = 'unknown';
+      const registeredLayers = registryByUrl.get(endpoint.url) ?? [];
+      const mismatches: OdpRegistryGeometryMismatch[] = [];
+
+      try {
+        const res = await fetchJsonWithTimeout(`${endpoint.url}?f=json`, timeoutMs, fetchFn);
+        httpStatus = res.status;
+        if (!res.ok) {
+          errors.push(`Endpoint metadata returned HTTP ${res.status}`);
+        } else if (!res.body || typeof res.body !== 'object') {
+          errors.push('Endpoint metadata returned non-JSON payload');
+        } else {
+          const meta = res.body as {
+            name?: string;
+            geometryType?: string | null;
+            error?: { code?: number; message?: string };
+          };
+          if (meta.error) {
+            errors.push(
+              `ArcGIS error ${meta.error.code ?? ''}: ${meta.error.message ?? 'unknown'}`,
+            );
+          } else {
+            actualName =
+              typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : null;
+            liveArcGisGeometryType =
+              typeof meta.geometryType === 'string' ? meta.geometryType : null;
+            liveGeometryType = mapArcGisGeometryToRegistryType(liveArcGisGeometryType);
+            if (liveGeometryType === 'unknown') {
+              errors.push(
+                `Upstream endpoint reported unsupported or missing geometryType "${liveArcGisGeometryType ?? 'null'}"`,
+              );
+            } else {
+              for (const reg of registeredLayers) {
+                if (reg.geometryType !== liveGeometryType) {
+                  mismatches.push({
+                    registryLayerId: reg.id,
+                    registryLayerName: reg.name,
+                    registeredGeometryType: reg.geometryType,
+                    liveGeometryType,
+                  });
+                  errors.push(
+                    `Registry layer "${reg.id}" declares geometryType "${reg.geometryType}" but upstream "${endpointKey}" serves "${liveGeometryType}" (${liveArcGisGeometryType})`,
+                  );
+                }
+              }
+            }
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+
+      return {
+        endpointKey,
+        url: endpoint.url,
+        httpStatus,
+        actualName,
+        liveArcGisGeometryType,
+        liveGeometryType,
+        registeredLayerIds: registeredLayers.map((layer) => layer.id),
+        mismatches,
+        passed: errors.length === 0,
+        errors,
+        latencyMs: Date.now() - start,
+      };
+    }),
+  );
+}
+
 export function verifyStoryChapters(
   datasetResults: DatasetProbeResult[],
 ): StoryChapterCheckResult[] {
   const datasetMap = new Map(CURATED_OPEN_DATASETS.map((d) => [d.id, d]));
   const probeMap = new Map(datasetResults.map((r) => [r.id, r]));
 
-  return STORY_CHAPTERS.map((chapter) => {
+  return STORY_CHAPTER_DATA.map((chapter) => {
     const errors: string[] = [];
     const dataset = datasetMap.get(chapter.datasetId);
     const probe = probeMap.get(chapter.datasetId);
@@ -423,7 +762,10 @@ export function verifyStoryChapters(
   });
 }
 
-export async function probeCoctHubItems(timeoutMs: number): Promise<CoctHubItemProbeResult[]> {
+export async function probeCoctHubItems(
+  timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<CoctHubItemProbeResult[]> {
   return Promise.all(
     Object.entries(COCT_HUB_ITEM_IDS).map(async ([key, itemId]): Promise<CoctHubItemProbeResult> => {
       if (!itemId) {
@@ -447,7 +789,7 @@ export async function probeCoctHubItems(timeoutMs: number): Promise<CoctHubItemP
       let resolvedServiceUrl: string | null = null;
 
       try {
-        const res = await fetchJsonWithTimeout(url, timeoutMs);
+        const res = await fetchJsonWithTimeout(url, timeoutMs, fetchFn);
         httpStatus = res.status;
         if (!res.ok) {
           errors.push(`Hub item endpoint returned HTTP ${res.status}`);
@@ -550,6 +892,7 @@ export async function probeConnectorFieldProjection(
   spec: ConnectorFieldProjectionSpec,
   timeoutMs: number,
   sharedMetadataCache?: Map<string, Promise<{ status: number | null; ok: boolean; body: unknown }>>,
+  fetchFn: typeof fetch = fetch,
 ): Promise<ConnectorProjectionProbeResult> {
   const start = Date.now();
   const normalizedEndpoint = spec.endpoint.replace(/\/+$/, '');
@@ -558,7 +901,7 @@ export async function probeConnectorFieldProjection(
   try {
     let metaPromise = sharedMetadataCache?.get(normalizedEndpoint);
     if (!metaPromise) {
-      metaPromise = fetchJsonWithTimeout(metaUrl, timeoutMs);
+      metaPromise = fetchJsonWithTimeout(metaUrl, timeoutMs, fetchFn);
       sharedMetadataCache?.set(normalizedEndpoint, metaPromise);
     }
     const metaRes = await metaPromise;
@@ -581,6 +924,7 @@ export async function probeConnectorFieldProjection(
 
 export async function probeCoctCatalogDiscovery(
   timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
 ): Promise<CoctCatalogDiscoveryProbeResult> {
   const start = Date.now();
   const keys = Object.keys(COCT_AGOL_CATALOG_MATCHERS) as CoctCatalogDatasetKey[];
@@ -590,7 +934,7 @@ export async function probeCoctCatalogDiscovery(
   let selected = new Map<CoctCatalogDatasetKey, { name: string; url: string }>();
 
   try {
-    const res = await fetchJsonWithTimeout(COCT_AGOL_SERVICES_CATALOG_URL, timeoutMs);
+    const res = await fetchJsonWithTimeout(COCT_AGOL_SERVICES_CATALOG_URL, timeoutMs, fetchFn);
     httpStatus = res.status;
     if (!res.ok) {
       errors.push(`CoCT AGOL catalog returned HTTP ${res.status}`);
@@ -668,27 +1012,58 @@ export async function probeCoctCatalogDiscovery(
   };
 }
 
-export async function runVerification(timeoutMs = 20000): Promise<DriftVerificationReport> {
-  const metadataCache = new Map<string, Promise<{ status: number | null; ok: boolean; body: unknown }>>();
-  const [wcgHealth, hubItems, coctCatalogDiscovery, datasets, connectorProjections] = await Promise.all([
-    probeWcgHealth(timeoutMs),
-    probeCoctHubItems(timeoutMs),
-    probeCoctCatalogDiscovery(timeoutMs),
-    Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs))),
+export async function runVerification(
+  timeoutMs = 20000,
+  fetchFn: typeof fetch = fetch,
+): Promise<DriftVerificationReport> {
+  const metadataCache = new Map<
+    string,
+    Promise<{ status: number | null; ok: boolean; body: unknown }>
+  >();
+  const [
+    wcgHealth,
+    wcgMapServers,
+    odpRegistryGeometries,
+    hubItems,
+    coctCatalogDiscovery,
+    datasets,
+    connectorProjections,
+  ] = await Promise.all([
+    probeWcgHealth(timeoutMs, fetchFn),
+    probeWcgMapServerSources(WCG_MAPSERVER_SOURCES, timeoutMs, fetchFn),
+    probeOdpRegistryGeometries(COCT_ODP_LAYERS, MAP_LAYERS, timeoutMs, fetchFn),
+    probeCoctHubItems(timeoutMs, fetchFn),
+    probeCoctCatalogDiscovery(timeoutMs, fetchFn),
+    Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs, fetchFn))),
     Promise.all(
       CCT_CONNECTOR_FIELD_PROJECTIONS.map((spec) =>
-        probeConnectorFieldProjection(spec, timeoutMs, metadataCache),
+        probeConnectorFieldProjection(spec, timeoutMs, metadataCache, fetchFn),
       ),
     ),
   ]);
 
   const storyChapters = verifyStoryChapters(datasets);
   const datasetsPassed = datasets.filter((d) => d.passed).length;
+  const missingKeyFieldsTotal = datasets.reduce(
+    (sum, d) => sum + d.missingKeyFields.length,
+    0,
+  );
+  const wcgMapServersPassed = wcgMapServers.filter((s) => s.passed).length;
+  const missingWcgLiveLayerIdsTotal = wcgMapServers
+    .filter((s) => s.status === 'live')
+    .reduce((sum, s) => sum + s.missingLayerIds.length, 0);
+  const odpLayersPassed = odpRegistryGeometries.filter((o) => o.passed).length;
+  const odpGeometryMismatchesTotal = odpRegistryGeometries.reduce(
+    (sum, o) => sum + o.mismatches.length,
+    0,
+  );
   const hubItemsPassed = hubItems.filter((h) => h.passed).length;
   const connectorProjectionsPassed = connectorProjections.filter((p) => p.passed).length;
   const storyChaptersPassed = storyChapters.filter((c) => c.passed).length;
   const allPassed =
     wcgHealth.passed &&
+    wcgMapServersPassed === wcgMapServers.length &&
+    odpLayersPassed === odpRegistryGeometries.length &&
     hubItemsPassed === hubItems.length &&
     coctCatalogDiscovery.passed &&
     datasetsPassed === datasets.length &&
@@ -700,9 +1075,16 @@ export async function runVerification(timeoutMs = 20000): Promise<DriftVerificat
     summary: {
       datasetsTotal: datasets.length,
       datasetsPassed,
+      missingKeyFieldsTotal,
       connectorProjectionsTotal: connectorProjections.length,
       connectorProjectionsPassed,
       wcgHealthPassed: wcgHealth.passed,
+      wcgMapServersTotal: wcgMapServers.length,
+      wcgMapServersPassed,
+      missingWcgLiveLayerIdsTotal,
+      odpLayersTotal: odpRegistryGeometries.length,
+      odpLayersPassed,
+      odpGeometryMismatchesTotal,
       hubItemsTotal: hubItems.length,
       hubItemsPassed,
       coctCatalogDiscoveryPassed: coctCatalogDiscovery.passed,
@@ -713,6 +1095,8 @@ export async function runVerification(timeoutMs = 20000): Promise<DriftVerificat
       allPassed,
     },
     wcgHealth,
+    wcgMapServers,
+    odpRegistryGeometries,
     hubItems,
     coctCatalogDiscovery,
     datasets,
@@ -734,6 +1118,20 @@ function formatTextReport(report: DriftVerificationReport): string {
 
   lines.push('');
   lines.push(
+    `WCG MapServer Sources (${report.summary.wcgMapServersPassed}/${report.summary.wcgMapServersTotal} passed, missing live IDs=${report.summary.missingWcgLiveLayerIdsTotal}):`,
+  );
+  for (const svc of report.wcgMapServers) {
+    const status = svc.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${svc.sourceId.padEnd(26)} | status=${svc.status.padEnd(7)} | HTTP ${String(svc.httpStatus ?? 'ERR').padEnd(3)} | requested=[${svc.requestedLayerIds.join(',')}] missing=[${svc.missingLayerIds.join(',')}] (${svc.latencyMs}ms)`,
+    );
+    if (svc.errors.length > 0) {
+      lines.push(`         Errors: ${svc.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
     `CoCT AGOL Catalog Discovery (${report.coctCatalogDiscovery.datasetsPassed}/${report.coctCatalogDiscovery.datasetsTotal} passed | HTTP ${report.coctCatalogDiscovery.httpStatus ?? 'ERR'} | services=${report.coctCatalogDiscovery.servicesCount} | ${report.coctCatalogDiscovery.latencyMs}ms):`,
   );
   if (report.coctCatalogDiscovery.errors.length > 0) {
@@ -746,6 +1144,20 @@ function formatTextReport(report: DriftVerificationReport): string {
     );
     if (ds.errors.length > 0) {
       lines.push(`         Errors: ${ds.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `COCT_ODP_LAYERS Registry Geometries (${report.summary.odpLayersPassed}/${report.summary.odpLayersTotal} passed, mismatches=${report.summary.odpGeometryMismatchesTotal}):`,
+  );
+  for (const odp of report.odpRegistryGeometries) {
+    const status = odp.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${odp.endpointKey.padEnd(24)} | HTTP ${String(odp.httpStatus ?? 'ERR').padEnd(3)} | live=${odp.liveGeometryType.padEnd(10)} | registered=[${odp.registeredLayerIds.join(',')}] | name="${odp.actualName ?? 'n/a'}" (${odp.latencyMs}ms)`,
+    );
+    if (odp.errors.length > 0) {
+      lines.push(`         Errors: ${odp.errors.join('; ')}`);
     }
   }
 
@@ -766,12 +1178,12 @@ function formatTextReport(report: DriftVerificationReport): string {
 
   lines.push('');
   lines.push(
-    `Curated Datasets (${report.summary.datasetsPassed}/${report.summary.datasetsTotal} passed):`,
+    `Curated Datasets (${report.summary.datasetsPassed}/${report.summary.datasetsTotal} passed, missing keyFields=${report.summary.missingKeyFieldsTotal}):`,
   );
   for (const ds of report.datasets) {
     const status = ds.passed ? 'PASS' : 'FAIL';
     lines.push(
-      `  [${status}] ${ds.id.padEnd(26)} | meta=${String(ds.metaHttpStatus ?? 'ERR').padEnd(3)} query=${String(ds.queryHttpStatus ?? 'ERR').padEnd(3)} | geom=${ds.declaredGeometryType}/${ds.actualGeometryType} | rows=${ds.featureCount} | title="${ds.actualTitle ?? 'n/a'}" (${ds.latencyMs}ms)`,
+      `  [${status}] ${ds.id.padEnd(26)} | meta=${String(ds.metaHttpStatus ?? 'ERR').padEnd(3)} query=${String(ds.queryHttpStatus ?? 'ERR').padEnd(3)} | geom=${ds.declaredGeometryType}/${ds.actualGeometryType} | missingFields=${ds.missingKeyFields.length} | rows=${ds.featureCount} | title="${ds.actualTitle ?? 'n/a'}" (${ds.latencyMs}ms)`,
     );
     if (ds.errors.length > 0) {
       lines.push(`         Errors: ${ds.errors.join('; ')}`);

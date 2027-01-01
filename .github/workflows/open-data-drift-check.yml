@@ -115,6 +115,8 @@ jobs:
               lines.push("| --- | ---: | ---: | --- |");
               lines.push(`| Curated datasets | ${s.datasetsPassed ?? 0} | ${s.datasetsTotal ?? 0} | ${s.datasetsPassed === s.datasetsTotal ? "PASS" : "FAIL"} |`);
               lines.push(`| WCG health probe | ${s.wcgHealthPassed ? 1 : 0} | 1 | ${s.wcgHealthPassed ? "PASS" : "FAIL"} |`);
+              lines.push(`| WCG MapServer sources | ${s.wcgMapServersPassed ?? 0} | ${s.wcgMapServersTotal ?? 0} | ${s.wcgMapServersPassed === s.wcgMapServersTotal ? "PASS" : "FAIL"} |`);
+              lines.push(`| CoCT ODP registry geometries | ${s.odpLayersPassed ?? 0} | ${s.odpLayersTotal ?? 0} | ${s.odpLayersPassed === s.odpLayersTotal ? "PASS" : "FAIL"} |`);
               lines.push(`| CoCT Hub items | ${s.hubItemsPassed ?? 0} | ${s.hubItemsTotal ?? 0} | ${s.hubItemsPassed === s.hubItemsTotal ? "PASS" : "FAIL"} |`);
               lines.push(`| CoCT AGOL catalog discovery | ${s.coctCatalogDatasetsPassed ?? 0} | ${s.coctCatalogDatasetsTotal ?? 0} | ${s.coctCatalogDiscoveryPassed ? "PASS" : "FAIL"} |`);
               lines.push(`| Story chapters | ${s.storyChaptersPassed ?? 0} | ${s.storyChaptersTotal ?? 0} | ${s.storyChaptersPassed === s.storyChaptersTotal ? "PASS" : "FAIL"} |`);
@@ -123,6 +125,12 @@ jobs:
               const failures = [];
               if (report.wcgHealth && !report.wcgHealth.passed) {
                 failures.push(`- **wcg-health**: ${(report.wcgHealth.errors || []).join("; ") || "failed"}`);
+              }
+              for (const svc of report.wcgMapServers || []) {
+                if (!svc.passed) failures.push(`- **wcg-mapserver:${svc.sourceId}**: ${(svc.errors || []).join("; ") || "failed"}`);
+              }
+              for (const odp of report.odpRegistryGeometries || []) {
+                if (!odp.passed) failures.push(`- **odp-geometry:${odp.endpointKey}**: ${(odp.errors || []).join("; ") || "failed"}`);
               }
               for (const h of report.hubItems || []) {
                 if (!h.passed) failures.push(`- **hub-item:${h.key}**: ${(h.errors || []).join("; ") || "failed"}`);
