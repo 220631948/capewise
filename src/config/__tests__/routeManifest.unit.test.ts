@@ -349,6 +349,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
           '/str-screener',
           '/hospitality-screener',
           '/semigration-screener',
+          '/wayleave-screener',
           '/verify',
         ],
       );
@@ -358,6 +359,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(searchManifestRoutes('str', access)[0]?.fullPath, '/str-screener');
       assert.strictEqual(searchManifestRoutes('hospitality', access)[0]?.fullPath, '/hospitality-screener');
       assert.strictEqual(searchManifestRoutes('semigration', access)[0]?.fullPath, '/semigration-screener');
+      assert.strictEqual(searchManifestRoutes('wayleave', access)[0]?.fullPath, '/wayleave-screener');
       assert.strictEqual(searchManifestRoutes('verify', access)[0]?.fullPath, '/verify');
     }
 
@@ -413,6 +415,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/semigration-screener',
         '/str-screener',
         '/verify',
+        '/wayleave-screener',
       ],
       'Guest Cmd+K search must expose public-first spatial, municipal service, and public tool routes while hiding unready arrears',
     );
@@ -580,6 +583,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/str-screener',
         '/hospitality-screener',
         '/semigration-screener',
+        '/wayleave-screener',
         '/verify',
       ],
     );
