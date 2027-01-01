@@ -251,10 +251,10 @@ describe('PropertySpatialContextService — registry-managed fire station and sp
     assert.equal(dossier.environmentalContext.seasonalSpectralDelta?.recentNdvi, 0.51);
 
     const fireStationProv = dossier.provenanceTrail.find(
-      (p) => p.layer === 'CoCT Fire Stations Proximity',
+      (p) => p.layer === 'Nearest Fire Station Proximity',
     );
     const spectralProv = dossier.provenanceTrail.find(
-      (p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta',
+      (p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta (COG)',
     );
     assert.ok(fireStationProv, 'CoCT Fire Stations provenance entry must be appended');
     assert.equal(fireStationProv.lifecycleState, 'LIVE');
@@ -281,10 +281,10 @@ describe('PropertySpatialContextService — registry-managed fire station and sp
     assert.equal(dossier.environmentalContext.nearestFireStation, null);
     assert.equal(dossier.environmentalContext.seasonalSpectralDelta, null);
     const fireStationProv = dossier.provenanceTrail.find(
-      (p) => p.layer === 'CoCT Fire Stations Proximity',
+      (p) => p.layer === 'Nearest Fire Station Proximity',
     );
     const spectralProv = dossier.provenanceTrail.find(
-      (p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta',
+      (p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta (COG)',
     );
     assert.equal(fireStationProv?.lifecycleState, 'UNAVAILABLE');
     assert.equal(spectralProv?.lifecycleState, 'UNAVAILABLE');

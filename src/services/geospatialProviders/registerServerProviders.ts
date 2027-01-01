@@ -59,3 +59,7 @@ export {
   NEAREST_FIRE_STATION_PROVIDER_ID,
   SEASONAL_SPECTRAL_DELTA_PROVIDER_ID,
 };
+export {
+  createServerDossierEnrichmentHooks,
+  type ServerDossierEnrichmentHooksDeps,
+} from '../../server/services/dossierEnrichmentHooks.ts';
