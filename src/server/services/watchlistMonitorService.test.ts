@@ -256,7 +256,7 @@ function createStubArcGisFetch(options?: {
 
       const delay = isBp
         ? (options?.bpDelayMs ?? options?.delayMs ?? 0)
-        : isZoning || isParcels
+        : isZoning
           ? (options?.zoningDelayMs ?? options?.delayMs ?? 0)
           : (options?.delayMs ?? 0);
 
@@ -299,7 +299,7 @@ function createStubArcGisFetch(options?: {
               {
                 type: 'Feature',
                 id: 77,
-                geometry: null,
+                geometry: { type: 'Point', coordinates: [18.38, -33.95] },
                 properties: {
                   OBJECTID: 77,
                   SL_LAND_PRCL_KEY: 'PRCL-99',
@@ -321,10 +321,10 @@ function createStubArcGisFetch(options?: {
               {
                 type: 'Feature',
                 id: 1,
-                geometry: null,
+                geometry: { type: 'Point', coordinates: [18.38, -33.95] },
                 properties: {
                   SL_LAND_PRCL_KEY: 'PRCL-99',
-                  PRTY_NMBR: '5678',
+                  PRTY_NMBR: '1234',
                   OFC_SBRB_NAME: 'CAMPS BAY',
                   ZONING: 'GR4',
                 },

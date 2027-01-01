@@ -35,6 +35,11 @@
  *   Output: Verified MonitoringRunSummary, persisted snapshots, and match_logs entries
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated Building_Plan_Approvals fixtures to realistic geometryless
+ *     ArcGIS Table rows and added tests for two-stage cadastre spatial join,
+ *     sanitized ERF batching, mixed-suburb/distinct-AOI filtering, parcel reuse,
+ *     bounded resultOffset pagination with truncation metadata, fail-closed
+ *     geometry checks, and citymaps/esapqa HPOZ failover.
  *   - 2026-12-30: Added tests for watchlist_monitor_state sync, paginated dispatcher,
  *     parallel Cloud Tasks worker, deterministic match_logs IDs + legacy rollout
  *     dedup, (tenantId, spatialBuckets) erfs queries + cached fallback, and backfill.
@@ -51,6 +56,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as functionsIndex from '../functions/src/index.js';
 import {
+  BUILDING_PLANS_ORDER_BY_FIELDS,
+  COCT_MONITORING_ENDPOINTS,
   ERF_VALUATION_SELECT_FIELDS,
   WATCHLIST_MONITORING_SELECT_FIELDS,
   assertAllowedOutboundHost,
@@ -60,9 +67,16 @@ import {
   compactAndBoundSnapshotRecords,
   createSpatialMonitoringFirestoreAdapter,
   dispatchDueWatchlists,
+  evaluateWatchlistMonitoring,
   handleWatchlistWritten,
+  MAX_BUILDING_PLAN_ERF_BATCH_SIZE,
   MAX_SNAPSHOT_BYTES,
   MAX_SNAPSHOT_RECORDS,
+  normalizeErfNumber,
+  normalizeSuburbLabel,
+  pollBuildingPlans,
+  pollCoctPropertyAndZoning,
+  pollHpozRegister,
   runScheduledSpatialMonitoring,
   runWatchlistMonitoringWorker,
   type MonitorSnapshotDoc,
@@ -235,6 +249,11 @@ test('assertAllowedOutboundHost allows only verified CoCT HTTPS hosts', () => {
   );
   assert.doesNotThrow(() =>
     assertAllowedOutboundHost(
+      'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query'
+    )
+  );
+  assert.doesNotThrow(() =>
+    assertAllowedOutboundHost(
       'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query'
     )
   );
@@ -284,19 +303,34 @@ test('detects new CoCT Building Plan Approval, HPOZ change, zoning change, and e
     requestedUrls.push(urlStr);
 
     if (urlStr.includes('Building_Plan_Approvals')) {
+      const parsed = new URL(urlStr);
+      assert.equal(parsed.searchParams.get('returnGeometry'), 'false');
+      assert.equal(parsed.searchParams.get('orderByFields'), BUILDING_PLANS_ORDER_BY_FIELDS);
+      assert.equal(parsed.searchParams.get('geometry'), null);
+      assert.equal(parsed.searchParams.get('geometryType'), null);
+      assert.equal(parsed.searchParams.get('where'), 'ERF_Number IN (1234)');
       return new Response(
         JSON.stringify({
           features: [
             {
               attributes: {
                 Case_ID: 'BP-2026-001',
-                ERF_Number: '1234',
+                ERF_Number: 1234,
                 Suburb: 'CAMPS BAY',
                 Case_Type: 'Additions',
                 Type_of_Work_Description: 'Second dwelling',
                 Approval_Date: '2026-12-20',
               },
-              geometry: { x: 18.378, y: -33.952 },
+            },
+            {
+              attributes: {
+                Case_ID: 'BP-OUT-OF-SUBURB',
+                ERF_Number: 1234,
+                Suburb: 'NYANGA (CAPE)',
+                Case_Type: 'New Building',
+                Type_of_Work_Description: 'Same ERF in different suburb must be rejected',
+                Approval_Date: '2026-12-21',
+              },
             },
           ],
         }),
@@ -792,8 +826,7 @@ test('runScheduledSpatialMonitoring executes legacy filters.bbox watchlists with
         JSON.stringify({
           features: [
             {
-              attributes: { Case_ID: 'BP-LEGACY-1', ERF_Number: '444', Suburb: 'CAMPS BAY' },
-              geometry: { x: 18.38, y: -33.95 },
+              attributes: { Case_ID: 'BP-LEGACY-1', ERF_Number: 444, Suburb: 'CAMPS BAY' },
             },
           ],
         }),
@@ -1115,13 +1148,31 @@ test('runWatchlistMonitoringWorker polls registers in parallel, uses determinist
     await new Promise((r) => setTimeout(r, 25));
     inFlight -= 1;
 
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: {
+                SL_LAND_PRCL_KEY: 'PAR-1234',
+                PRTY_NMBR: '1234',
+                OFC_SBRB_NAME: 'CAMPS BAY',
+              },
+              geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
     if (urlStr.includes('Building_Plan_Approvals')) {
       return new Response(
         JSON.stringify({
           features: [
             {
               attributes: { Case_ID: 'BP-100', ERF_Number: '1234', Suburb: 'CAMPS BAY' },
-              geometry: { x: 18.378, y: -33.952 },
             },
           ],
         }),
@@ -1562,24 +1613,45 @@ test('commitMatchLogs runs before saveSnapshot so a commit failure leaves snapsh
     },
   };
 
-  const fetchImpl = (async () =>
-    new Response(
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: {
+                SL_LAND_PRCL_KEY: 'PRCL-4400',
+                PRTY_NMBR: '4400',
+                OFC_SBRB_NAME: 'CAMPS BAY',
+                ZONING: 'SR1',
+              },
+              geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response(
       JSON.stringify({
         features: [
           {
             attributes: {
               Case_ID: 'BP-ORDER-1',
-              ERF_Number: '4400',
+              ERF_Number: 4400,
               Suburb: 'CAMPS BAY',
               Type_of_Work_Description: 'New garage',
               Approval_Date: '2026-12-20',
             },
-            geometry: { x: 18.378, y: -33.952 },
           },
         ],
       }),
       { status: 200 }
-    )) as typeof fetch;
+    );
+  }) as typeof fetch;
 
   const snapId = buildSnapshotId('wl-order', 'building_plans');
   const now = () => new Date('2026-12-30T08:00:00.000Z');
@@ -1715,7 +1787,7 @@ test('catch-block saveSnapshot failure logs error without aborting sibling watch
 
   const fetchImpl = (async (input: RequestInfo | URL) => {
     const urlStr = String(input);
-    if (urlStr.includes('Building_Plan_Approvals')) {
+    if (urlStr.includes('/Property/FeatureServer/0') || urlStr.includes('Building_Plan_Approvals')) {
       return new Response('Upstream 502', { status: 502 });
     }
     return new Response(
@@ -1984,11 +2056,10 @@ test('polls configured HTTP registers in parallel and isolates per-register fail
               {
                 attributes: {
                   Case_ID: 'BP-PAR-1',
-                  ERF_Number: '1234',
+                  ERF_Number: 1234,
                   Suburb: 'CAMPS BAY',
                   Case_Type: 'New Building',
                 },
-                geometry: { x: 18.378, y: -33.952 },
               },
             ],
           }),
@@ -2069,8 +2140,8 @@ test('polls configured HTTP registers in parallel and isolates per-register fail
     `Expected >= 3 concurrent HTTP requests across registers, observed maxInFlight=${maxInFlight}`
   );
   assert.ok(
-    elapsedMs < 110,
-    `Expected parallel 40ms register polls to complete well under serial 120ms, took ${elapsedMs.toFixed(1)}ms`
+    elapsedMs < 150,
+    `Expected parallel 40ms two-stage register polls to complete under serial 160ms, took ${elapsedMs.toFixed(1)}ms`
   );
 
   // Partial failure isolation: building_plans returns 504 while hpoz_gazette succeeds
@@ -2117,7 +2188,7 @@ test('polls configured HTTP registers in parallel and isolates per-register fail
     now: () => new Date('2026-12-30T12:00:00.000Z'),
     fetchImpl: (async (input: RequestInfo | URL) => {
       const urlStr = String(input);
-      if (urlStr.includes('Building_Plan_Approvals')) {
+      if (urlStr.includes('/Property/FeatureServer/0') || urlStr.includes('Building_Plan_Approvals')) {
         return new Response('Gateway Timeout', { status: 504 });
       }
       return new Response(
@@ -2207,4 +2278,513 @@ test('Firestore adapter projects only required fields via .select() on watchlist
   assert.deepEqual(selectCalls.watchlists, [[...WATCHLIST_MONITORING_SELECT_FIELDS]]);
   assert.deepEqual(selectCalls.erfs, [[...ERF_VALUATION_SELECT_FIELDS]]);
   assert.deepEqual(selectCalls.match_logs, [['changeHash']]);
+});
+
+test('normalizeErfNumber and normalizeSuburbLabel sanitize ERF predicates and normalize suburb qualifiers', () => {
+  assert.equal(normalizeErfNumber('1234'), '1234');
+  assert.equal(normalizeErfNumber(20459), '20459');
+  assert.equal(normalizeErfNumber('20459-RE'), '20459');
+  assert.equal(normalizeErfNumber('001234 - re'), '1234');
+  assert.equal(normalizeErfNumber('1234 OR 1=1'), null, 'SQL injection payload must be rejected');
+  assert.equal(normalizeErfNumber('0'), null);
+  assert.equal(normalizeErfNumber('-5'), null);
+  assert.equal(normalizeErfNumber('ABC'), null);
+
+  assert.equal(normalizeSuburbLabel('NYANGA (CAPE)'), 'NYANGA');
+  assert.equal(normalizeSuburbLabel('  Camps   Bay  (Cape Town) '), 'CAMPS BAY');
+  assert.equal(normalizeSuburbLabel('Somerset West'), 'SOMERSET WEST');
+});
+
+test('two-stage cadastre join isolates distinct AOIs (CBD vs Somerset West), batches ERFs, and reuses Stage 1 parcels with coct_property_zoning', async () => {
+  const CBD_AOI: SpatialAoi = { type: 'bbox', bbox: [18.41, -33.93, 18.43, -33.91] };
+  const SOMERSET_WEST_AOI: SpatialAoi = { type: 'bbox', bbox: [18.84, -34.09, 18.86, -34.07] };
+
+  let propertyCalls = 0;
+  const buildingPlanUrls: string[] = [];
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    const parsed = new URL(urlStr);
+
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      propertyCalls += 1;
+      const geomStr = parsed.searchParams.get('geometry') ?? '';
+      if (geomStr.includes('18.41')) {
+        // CBD AOI parcels (including a -RE remainder and an untrusted SQL-injection string)
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  SL_LAND_PRCL_KEY: 'CBD-1',
+                  PRTY_NMBR: '100-RE',
+                  OFC_SBRB_NAME: 'CAPE TOWN CITY CENTRE',
+                  ZONING: 'GB7',
+                },
+                geometry: { type: 'Point', coordinates: [18.42, -33.92] },
+              },
+              {
+                type: 'Feature',
+                properties: {
+                  SL_LAND_PRCL_KEY: 'CBD-INJ',
+                  PRTY_NMBR: '100 OR 1=1',
+                  OFC_SBRB_NAME: 'CAPE TOWN CITY CENTRE',
+                  ZONING: 'GB7',
+                },
+                geometry: { type: 'Point', coordinates: [18.42, -33.92] },
+              },
+              {
+                type: 'Feature',
+                properties: {
+                  SL_LAND_PRCL_KEY: 'CBD-NOGEOM',
+                  PRTY_NMBR: '999',
+                  OFC_SBRB_NAME: 'NYANGA',
+                  ZONING: 'SR1',
+                },
+                geometry: null,
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+
+      // Somerset West AOI parcels (same ERF number 100, different suburb!)
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: {
+                SL_LAND_PRCL_KEY: 'SW-1',
+                PRTY_NMBR: '100',
+                OFC_SBRB_NAME: 'SOMERSET WEST',
+                ZONING: 'SR1',
+              },
+              geometry: { type: 'Point', coordinates: [18.85, -34.08] },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (urlStr.includes('Building_Plan_Approvals')) {
+      buildingPlanUrls.push(urlStr);
+      assert.equal(parsed.searchParams.get('returnGeometry'), 'false');
+      assert.equal(parsed.searchParams.get('orderByFields'), BUILDING_PLANS_ORDER_BY_FIELDS);
+      assert.equal(parsed.searchParams.get('geometry'), null);
+      assert.equal(parsed.searchParams.get('geometryType'), null);
+      assert.equal(parsed.searchParams.get('spatialRel'), null);
+      assert.equal(parsed.searchParams.get('where'), 'ERF_Number IN (100)');
+
+      // Non-spatial table returns geometryless rows for ERF 100 across multiple suburbs
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: {
+                Case_ID: 'BP-CBD-100',
+                ERF_Number: 100,
+                Suburb: 'CAPE TOWN CITY CENTRE (CAPE)',
+                Case_Type: 'Commercial',
+                Approval_Date: '2026-11-15',
+              },
+            },
+            {
+              attributes: {
+                Case_ID: 'BP-SW-100',
+                ERF_Number: 100,
+                Suburb: 'SOMERSET WEST',
+                Case_Type: 'Residential',
+                Approval_Date: '2026-11-20',
+              },
+            },
+            {
+              attributes: {
+                Case_ID: 'BP-NYANGA-100',
+                ERF_Number: 100,
+                Suburb: 'NYANGA (CAPE)',
+                Case_Type: 'Residential',
+                Approval_Date: '2026-11-22',
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (urlStr.includes('/Zoning/FeatureServer/0')) {
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+    }
+
+    throw new Error(`Unexpected URL: ${urlStr}`);
+  }) as typeof fetch;
+
+  const { adapter, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-cbd',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans', 'coct_property_zoning'],
+          spatialAoi: CBD_AOI,
+        },
+      },
+      {
+        id: 'wl-somerset-west',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: SOMERSET_WEST_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+
+  await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl,
+    now: () => new Date('2027-01-01T08:00:00.000Z'),
+  });
+
+  // Property/FeatureServer/0 queried once for CBD (shared by building_plans + coct_property_zoning)
+  // and once for Somerset West -> 2 total calls instead of 3.
+  assert.equal(propertyCalls, 2, 'Stage 1 parcel query must be reused between building_plans and coct_property_zoning');
+  assert.equal(buildingPlanUrls.length, 2);
+
+  const cbdBpLogs = matchLogs.filter(
+    (l) => l.watchlistId === 'wl-cbd' && l.sourceRegister === 'building_plans'
+  );
+  const swBpLogs = matchLogs.filter(
+    (l) => l.watchlistId === 'wl-somerset-west' && l.sourceRegister === 'building_plans'
+  );
+
+  assert.equal(cbdBpLogs.length, 1);
+  assert.ok(String(cbdBpLogs[0].changeSummary).includes('BP-CBD-100'));
+  assert.equal(swBpLogs.length, 1);
+  assert.ok(String(swBpLogs[0].changeSummary).includes('BP-SW-100'));
+  assert.ok(
+    matchLogs.every((l) => !String(l.changeSummary).includes('BP-NYANGA-100')),
+    'Out-of-area NYANGA row must never leak into CBD or Somerset West watchlists'
+  );
+});
+
+test('pollBuildingPlans batches ERF_Number IN (...) clauses at MAX_BUILDING_PLAN_ERF_BATCH_SIZE and paginates exceededTransferLimit with truncation metadata', async () => {
+  const erfToSuburbs = new Map<string, Set<string>>();
+  for (let i = 1; i <= MAX_BUILDING_PLAN_ERF_BATCH_SIZE + 5; i += 1) {
+    erfToSuburbs.set(String(i), new Set(['CAMPS BAY']));
+  }
+
+  const capturedWheres: string[] = [];
+  const capturedOffsets: Array<string | null> = [];
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const parsed = new URL(String(input));
+    const where = parsed.searchParams.get('where') ?? '';
+    const offset = parsed.searchParams.get('resultOffset');
+    capturedWheres.push(where);
+    capturedOffsets.push(offset);
+
+    if (where.includes('(1,') && !offset) {
+      return new Response(
+        JSON.stringify({
+          exceededTransferLimit: true,
+          features: [
+            { attributes: { Case_ID: 'BP-P1', ERF_Number: 1, Suburb: 'CAMPS BAY' } },
+            { attributes: { Case_ID: 'BP-P1B', ERF_Number: 2, Suburb: 'CAMPS BAY' } },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (where.includes('(1,') && offset === '2') {
+      return new Response(
+        JSON.stringify({
+          exceededTransferLimit: false,
+          features: [
+            { attributes: { Case_ID: 'BP-P2', ERF_Number: 3, Suburb: 'CAMPS BAY' } },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    // Second batch hits exceededTransferLimit on final allowed page
+    return new Response(
+      JSON.stringify({
+        exceededTransferLimit: true,
+        features: [
+          { attributes: { Case_ID: 'BP-BATCH2', ERF_Number: 101, Suburb: 'CAMPS BAY' } },
+        ],
+      }),
+      { status: 200 }
+    );
+  }) as typeof fetch;
+
+  const meta = { truncated: false };
+  const records = await pollBuildingPlans(CAMPS_BAY_POLYGON_AOI, {
+    fetchImpl,
+    timeoutMs: 8_000,
+    maxRecordCount: 200,
+    maxPages: 3,
+    endpoint: COCT_MONITORING_ENDPOINTS.buildingPlans,
+    preloadedParcels: { features: [], erfToSuburbs, truncated: false },
+    meta,
+  });
+
+  assert.equal(capturedWheres.length, 3, 'Should execute 2 pages for batch 1 + 1 page for batch 2');
+  assert.deepEqual(capturedOffsets, [null, '2', null]);
+  assert.ok('bp:BP-P1' in records);
+  assert.ok('bp:BP-P2' in records);
+  assert.ok('bp:BP-BATCH2' in records);
+  assert.equal(meta.truncated, true, 'Must record truncated=true when page cap stops pagination early');
+});
+
+test('pollHpozRegister paginates exceededTransferLimit and fails over sequentially between citymaps and esapqa in both directions', async () => {
+  const attemptedHostsForward: string[] = [];
+  const fetchCitymapsFails = (async (input: RequestInfo | URL) => {
+    const parsed = new URL(String(input));
+    attemptedHostsForward.push(parsed.hostname);
+    if (parsed.hostname === 'citymaps.capetown.gov.za') {
+      return new Response('Gateway Timeout', { status: 504 });
+    }
+    const offset = parsed.searchParams.get('resultOffset');
+    if (!offset) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: [
+            {
+              type: 'Feature',
+              properties: { OBJECTID: 1, CNSR_AREA: 'Camps Bay HPOZ Page 1', STTS: 'Gazetted' },
+              geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        type: 'FeatureCollection',
+        exceededTransferLimit: false,
+        features: [
+          {
+            type: 'Feature',
+            properties: { OBJECTID: 2, CNSR_AREA: 'Camps Bay HPOZ Page 2', STTS: 'Gazetted' },
+            geometry: { type: 'Point', coordinates: [18.379, -33.953] },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  }) as typeof fetch;
+
+  const forwardMeta = { truncated: false };
+  const forwardRecords = await pollHpozRegister(CAMPS_BAY_POLYGON_AOI, {
+    fetchImpl: fetchCitymapsFails,
+    timeoutMs: 8_000,
+    maxRecordCount: 200,
+    endpoint: COCT_MONITORING_ENDPOINTS.hpoz,
+    meta: forwardMeta,
+  });
+
+  assert.equal(attemptedHostsForward[0], 'citymaps.capetown.gov.za', 'Primary host must be citymaps.capetown.gov.za');
+  assert.equal(attemptedHostsForward[1], 'esapqa.capetown.gov.za', 'Fallback host must be esapqa.capetown.gov.za');
+  assert.ok('hpoz:1' in forwardRecords);
+  assert.ok('hpoz:2' in forwardRecords);
+  assert.equal(forwardMeta.truncated, false);
+
+  // Reverse direction: esapqa fails, citymaps responds
+  const attemptedHostsReverse: string[] = [];
+  const fetchEsapqaFails = (async (input: RequestInfo | URL) => {
+    const parsed = new URL(String(input));
+    attemptedHostsReverse.push(parsed.hostname);
+    if (parsed.hostname === 'esapqa.capetown.gov.za') {
+      throw new Error('ECONNREFUSED');
+    }
+    return new Response(
+      JSON.stringify({
+        type: 'FeatureCollection',
+        exceededTransferLimit: true,
+        features: [
+          {
+            type: 'Feature',
+            properties: { OBJECTID: 9, CNSR_AREA: 'Camps Bay HPOZ Fallback', STTS: 'Gazetted' },
+            geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  }) as typeof fetch;
+
+  const reverseMeta = { truncated: false };
+  const reverseRecords = await pollHpozRegister(CAMPS_BAY_POLYGON_AOI, {
+    fetchImpl: fetchEsapqaFails,
+    timeoutMs: 8_000,
+    maxRecordCount: 200,
+    maxPages: 1,
+    endpoint: [COCT_MONITORING_ENDPOINTS.hpoz[1], COCT_MONITORING_ENDPOINTS.hpoz[0]],
+    meta: reverseMeta,
+  });
+
+  assert.deepEqual(attemptedHostsReverse, ['esapqa.capetown.gov.za', 'citymaps.capetown.gov.za']);
+  assert.ok('hpoz:9' in reverseRecords);
+  assert.equal(reverseMeta.truncated, true, 'Must set truncated=true when maxPages stops HPOZ pagination');
+});
+
+test('pollCoctPropertyAndZoning fails closed on missing geometry and paginates exceededTransferLimit with truncation metadata', async () => {
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    const parsed = new URL(urlStr);
+    const offset = parsed.searchParams.get('resultOffset');
+
+    if (urlStr.includes('/Property/FeatureServer/0')) {
+      if (!offset) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            exceededTransferLimit: true,
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  SL_LAND_PRCL_KEY: 'P-VALID',
+                  PRTY_NMBR: '101',
+                  OFC_SBRB_NAME: 'CAMPS BAY',
+                  ZONING: 'SR1',
+                },
+                geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+              },
+              {
+                type: 'Feature',
+                properties: {
+                  SL_LAND_PRCL_KEY: 'P-MISSING-GEOM',
+                  PRTY_NMBR: '102',
+                  OFC_SBRB_NAME: 'CAMPS BAY',
+                  ZONING: 'SR1',
+                },
+                geometry: null,
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: [
+            {
+              type: 'Feature',
+              properties: {
+                SL_LAND_PRCL_KEY: 'P-PAGE2',
+                PRTY_NMBR: '103',
+                OFC_SBRB_NAME: 'CAMPS BAY',
+                ZONING: 'GR2',
+              },
+              geometry: { type: 'Point', coordinates: [18.379, -33.953] },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    if (urlStr.includes('/Zoning/FeatureServer/0')) {
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          exceededTransferLimit: false,
+          features: [
+            {
+              type: 'Feature',
+              id: 501,
+              properties: {
+                OBJECTID: 501,
+                PRTY_NMBR: '201',
+                OFC_SBRB_NAME: 'CAMPS BAY',
+                ZONING: 'GR4',
+              },
+              geometry: null,
+            },
+            {
+              type: 'Feature',
+              id: 502,
+              properties: {
+                OBJECTID: 502,
+                PRTY_NMBR: '202',
+                OFC_SBRB_NAME: 'CAMPS BAY',
+                ZONING: 'GR4',
+              },
+              geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+
+    throw new Error(`Unexpected URL: ${urlStr}`);
+  }) as typeof fetch;
+
+  const meta = { truncated: false };
+  const records = await pollCoctPropertyAndZoning(CAMPS_BAY_POLYGON_AOI, {
+    fetchImpl,
+    timeoutMs: 8_000,
+    maxRecordCount: 200,
+    maxPages: 2,
+    propertyEndpoint: COCT_MONITORING_ENDPOINTS.property,
+    zoningEndpoint: COCT_MONITORING_ENDPOINTS.zoning,
+    meta,
+  });
+
+  assert.ok('parcel:P-VALID' in records);
+  assert.ok('parcel:P-PAGE2' in records);
+  assert.equal('parcel:P-MISSING-GEOM' in records, false, 'Property feature without geometry must be rejected');
+  assert.equal('zoning:501' in records, false, 'Zoning feature without geometry must be rejected');
+  assert.ok('zoning:502' in records);
+  assert.equal(meta.truncated, true, 'Must set truncated=true when Property pagination hits maxPages cap');
+
+  // Verify evaluateWatchlistMonitoring persists truncated flag on snapshot and result
+  const { adapter, snapshots } = createInMemoryAdapter({
+    watchlists: [],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+  const evalResult = await evaluateWatchlistMonitoring(
+    'wl-trunc',
+    {
+      ownerUid: 'user-1',
+      alertsEnabled: true,
+      monitoringCadence: 'daily',
+      monitoredRegisters: ['coct_property_zoning'],
+      spatialAoi: CAMPS_BAY_POLYGON_AOI,
+    },
+    {
+      mode: 'manual',
+      adapter,
+      fetchImpl,
+      nowDate: new Date('2027-01-01T08:00:00.000Z'),
+      timeoutMs: 8_000,
+      maxRecordCount: 200,
+      maxPages: 2,
+      endpoints: COCT_MONITORING_ENDPOINTS,
+    }
+  );
+  assert.deepEqual(evalResult.truncatedRegisters, ['coct_property_zoning']);
+  assert.equal(snapshots.get(buildSnapshotId('wl-trunc', 'coct_property_zoning'))?.truncated, true);
 });

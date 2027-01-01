@@ -66,6 +66,8 @@
  *     - Updated `watchlist_monitor_state/{watchlistId}` schedule metadata
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Re-exported two-stage cadastre lookup helpers/constants and
+ *     updated endpoint override typing for multi-host HPOZ failover.
  *   - 2027-01-01: Unified PR #1954 (server-managed `watchlist_monitor_state`,
  *     Cloud Tasks fan-out, keyed `match_logs`, spatial-bucketed `erfs` queries)
  *     onto master's `./spatialMonitoringCore` unified engine (#1999).
@@ -108,6 +110,7 @@ import {
   evaluateWatchlistMonitoring,
   extractWatchlistMonitoringConfig,
   mapWithConcurrency,
+  type CoctMonitoringEndpoints,
   type MonitorSnapshotDoc,
   type SpatialErfDoc,
   type SpatialMonitoringDbAdapter,
@@ -119,14 +122,18 @@ import { validateSpatialAoi, type MonitoringCadence } from './spatialMonitoringG
 
 export {
   ALLOWED_MONITORING_HOSTS,
+  BUILDING_PLANS_ORDER_BY_FIELDS,
   CCT_PARCEL_OUT_FIELDS,
   COCT_MONITORING_ENDPOINTS,
   DEFAULT_ERFS_PAGE_SIZE,
   DEFAULT_EXISTING_HASHES_PAGE_SIZE,
+  DEFAULT_MAX_REGISTER_PAGES,
+  DEFAULT_MAX_REGISTER_RECORDS,
   DEFAULT_UPSTREAM_TIMEOUT_MS,
   DEFAULT_WATCHLISTS_PAGE_SIZE,
   ERF_VALUATION_SELECT_FIELDS,
   FIRESTORE_ARRAY_CONTAINS_ANY_LIMIT,
+  MAX_BUILDING_PLAN_ERF_BATCH_SIZE,
   MAX_CONCURRENT_WATCHLISTS,
   MAX_RESULT_RECORD_COUNT,
   MAX_SNAPSHOT_BYTES,
@@ -139,6 +146,7 @@ export {
   buildDeterministicMatchLogId,
   buildMatchLogDocId,
   buildSnapshotId,
+  clampMaxPages,
   clampRecordCount,
   clampTimeoutMs,
   compactAndBoundSnapshotRecords,
@@ -149,17 +157,22 @@ export {
   evaluateWatchlistMonitoring,
   extractWatchlistMonitoringConfig,
   isWatchlistDue,
+  normalizeErfNumber,
   normalizeMatchLogRegisterKey,
+  normalizeSuburbLabel,
   pollBuildingPlans,
   pollCoctPropertyAndZoning,
   pollErfValuations,
   pollHpozRegister,
+  resolveIntersectingParcels,
+  type CoctMonitoringEndpoints,
   type MonitorSnapshotDoc,
   type NormalizedRegisterRecord,
   type PaginatedDocsResult,
   type PollErfValuationsOptions,
   type PollErfValuationsPreloaded,
   type RegisterDiffItem,
+  type ResolvedParcelQueryResult,
   type SpatialErfDoc,
   type SpatialMonitoringDbAdapter,
   type SpatialMonitoringOwnerInfo,
@@ -206,13 +219,13 @@ export interface SpatialMonitoringDeps {
   now?: () => Date;
   timeoutMs?: number;
   maxResultRecordCount?: number;
+  maxPages?: number;
   maxConcurrentWatchlists?: number;
   watchlistPageSize?: number;
   erfPageSize?: number;
   pageSize?: number;
-  maxPages?: number;
   enqueueWatchlistTask?: (payload: WatchlistTaskPayload) => Promise<void>;
-  endpoints?: Partial<typeof COCT_MONITORING_ENDPOINTS>;
+  endpoints?: Partial<CoctMonitoringEndpoints>;
 }
 
 export interface MonitoringRunSummary {
@@ -674,7 +687,7 @@ export async function runWatchlistMonitoringWorker(
   const timeoutMs = clampTimeoutMs(deps.timeoutMs);
   const maxRecordCount = clampRecordCount(deps.maxResultRecordCount);
   const erfPageSize = Math.max(1, Math.floor(deps.erfPageSize ?? DEFAULT_ERFS_PAGE_SIZE));
-  const endpoints = {
+  const endpoints: CoctMonitoringEndpoints = {
     ...COCT_MONITORING_ENDPOINTS,
     ...(deps.endpoints ?? {}),
   };
@@ -724,6 +737,7 @@ export async function runWatchlistMonitoringWorker(
     nowDate,
     timeoutMs,
     maxRecordCount,
+    maxPages: deps.maxPages,
     erfPageSize,
     endpoints,
     runCache,
@@ -882,7 +896,7 @@ export async function runScheduledSpatialMonitoring(
     Math.floor(deps.watchlistPageSize ?? DEFAULT_WATCHLISTS_PAGE_SIZE)
   );
   const erfPageSize = Math.max(1, Math.floor(deps.erfPageSize ?? DEFAULT_ERFS_PAGE_SIZE));
-  const endpoints = {
+  const endpoints: CoctMonitoringEndpoints = {
     ...COCT_MONITORING_ENDPOINTS,
     ...(deps.endpoints ?? {}),
   };
@@ -907,6 +921,7 @@ export async function runScheduledSpatialMonitoring(
         nowDate,
         timeoutMs,
         maxRecordCount,
+        maxPages: deps.maxPages,
         erfPageSize,
         endpoints,
         runCache,

@@ -54,6 +54,8 @@
  *           `match_logs` documents, and structured WatchlistMonitorRunSummary
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Surfaced `truncatedRegisters` on `WatchlistCheckResult`,
+ *     accepted `maxPages`, and updated endpoint override typing for HPOZ failover.
  *   - 2027-01-01: Merged PR #1929 bulk Firestore prefetch (`db.getAll` for
  *     `users` and `watchlist_monitor_snapshots`) and chunked `WriteBatch` wave
  *     commits with in-flight `tenantCache` coalescing & rejection eviction on
@@ -88,6 +90,7 @@ import {
   clampTimeoutMs,
   createSpatialMonitoringRunCache,
   evaluateWatchlistMonitoring,
+  type CoctMonitoringEndpoints,
   extractWatchlistMonitoringConfig,
   type MonitorSnapshotDoc,
   type PaginatedDocsResult,
@@ -229,8 +232,9 @@ export interface WatchlistMonitorDeps {
   now?: () => Date;
   timeoutMs?: number;
   maxResultRecordCount?: number;
+  maxPages?: number;
   erfPageSize?: number;
-  endpoints?: Partial<typeof COCT_MONITORING_ENDPOINTS>;
+  endpoints?: Partial<CoctMonitoringEndpoints>;
   concurrency?: number;
   batchConcurrency?: number;
   batchBudgetMs?: number;
@@ -243,6 +247,7 @@ export interface WatchlistCheckResult {
   skipReason?: string;
   baselineInitialized: boolean;
   registersChecked: MonitoredRegister[];
+  truncatedRegisters?: MonitoredRegister[];
   createdMatchLogs: number;
   upstreamErrors: string[];
 }
@@ -549,7 +554,7 @@ async function executeWatchlistWaves(options: {
   const timeoutMs = clampTimeoutMs(deps.timeoutMs ?? WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS);
   const maxRecordCount = deps.maxResultRecordCount ?? MAX_RESULT_RECORD_COUNT;
   const erfPageSize = deps.erfPageSize ?? DEFAULT_ERFS_PAGE_SIZE;
-  const endpoints = {
+  const endpoints: CoctMonitoringEndpoints = {
     ...COCT_MONITORING_ENDPOINTS,
     ...(deps.endpoints ?? {}),
   };
@@ -599,6 +604,7 @@ async function executeWatchlistWaves(options: {
             nowDate: now(),
             timeoutMs,
             maxRecordCount,
+            maxPages: deps.maxPages,
             erfPageSize,
             endpoints,
             overrides,
@@ -618,6 +624,9 @@ async function executeWatchlistWaves(options: {
             ...(evalResult.skipReason ? { skipReason: evalResult.skipReason } : {}),
             baselineInitialized: evalResult.baselineInitialized,
             registersChecked: evalResult.registersChecked,
+            ...(evalResult.truncatedRegisters && evalResult.truncatedRegisters.length > 0
+              ? { truncatedRegisters: evalResult.truncatedRegisters }
+              : {}),
             createdMatchLogs: evalResult.createdMatchLogs,
             upstreamErrors: evalResult.upstreamErrors,
           };
