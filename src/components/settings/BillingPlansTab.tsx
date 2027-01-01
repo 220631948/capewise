@@ -12,7 +12,7 @@
  *   - Fetch tenant-scoped VAT invoices from GET /api/billing/invoices
  *   - Initiate signed PayFast recurring checkout via POST /api/billing/create-checkout-session
  *   - Schedule period-end cancellation via POST /api/billing/subscription/cancel
- *   - Generate downloadable VAT-ready text receipts from TransactionLedger records
+ *   - Download server-generated SARS PDF tax invoices from GET /api/billing/invoices/:invoiceId/pdf
  *   - Gate all controls behind the manage_billing permission
  *
  * ARCHITECTURE ROLE:
@@ -179,33 +179,8 @@ export function buildCancelConfirmationDescription(
   return `Recurring PayFast billing will stop immediately so you will not be billed again. Your ${planName} paid access continues until ${formatDate(currentPeriodEnd)}. Reactivating your subscription later requires starting a new PayFast checkout.`;
 }
 
-function downloadVatReceipt(invoice: InvoiceRecord, tenantName: string): void {
-  const lines = [
-    'CAPEWISE URBAN PROPERTY INTELLIGENCE — TAX INVOICE / PAYMENT RECEIPT',
-    '====================================================================',
-    `Invoice Number : ${invoice.invoiceNumber}`,
-    `Date           : ${formatDate(invoice.createdAt)}`,
-    `Workspace      : ${tenantName || invoice.tenantId}`,
-    `Tenant ID      : ${invoice.tenantId}`,
-    `Payment Ref    : ${invoice.gatewayPaymentId}`,
-    `Gateway        : ${invoice.gatewayId.toUpperCase()}`,
-    `Status         : ${invoice.status.toUpperCase()}`,
-    '--------------------------------------------------------------------',
-    `Description    : ${invoice.description}`,
-    `Subtotal (Excl): ${formatZar(invoice.subtotalZar, BILLING_ZAR_OPTIONS)}`,
-    `VAT (15%)      : ${formatZar(invoice.vatZar, BILLING_ZAR_OPTIONS)}`,
-    `Total (ZAR)    : ${formatZar(invoice.amountZar, BILLING_ZAR_OPTIONS)}`,
-    '====================================================================',
-    'Thank you for subscribing to CapeWise.',
-  ].join('\n');
-
-  const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
-  downloadBlob(blob, `${invoice.invoiceNumber}.txt`);
-}
-
 export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   tenantId,
-  tenantName,
   canManageBilling,
   billingReturnStatus,
   highlightedPlanId = null,
@@ -251,6 +226,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [canceling, setCanceling] = useState(false);
   const [resubscribing, setResubscribing] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
   const [cancelIsDowngradeToFree, setCancelIsDowngradeToFree] = useState(false);
   const [showPaymentMethodConfirm, setShowPaymentMethodConfirm] = useState(false);
 
@@ -283,8 +259,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         throw new Error(invPayload?.error || `Failed to load payment history (HTTP ${invRes.status}).`);
       }
       setInvoices(Array.isArray(invPayload.invoices) ? invPayload.invoices : []);
-    } catch (err: any) {
-      setInvoicesError(err?.message || 'Unable to load payment history.');
+    } catch (err: unknown) {
+      setInvoicesError(err instanceof Error ? err.message : 'Unable to load payment history.');
     } finally {
       setInvoicesLoading(false);
     }
@@ -371,8 +347,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         setInvoices([]);
         setPortalCapabilities(null);
       }
-    } catch (err: any) {
-      setError(err?.message || 'Unable to retrieve billing information.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to retrieve billing information.');
     } finally {
       setLoading(false);
       setInvoicesLoading(false);
@@ -382,6 +358,46 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   useEffect(() => {
     loadBillingData();
   }, [loadBillingData]);
+
+  const handleDownloadInvoicePdf = useCallback(
+    async (invoice: InvoiceRecord) => {
+      setDownloadingInvoiceId(invoice.id);
+      try {
+        const authHeaders = await resolveAuthHeaders();
+        const response = await fetch(
+          `/api/billing/invoices/${encodeURIComponent(invoice.id)}/pdf`,
+          {
+            method: 'GET',
+            headers: {
+              ...authHeaders,
+              Accept: 'application/pdf, application/json',
+            },
+          }
+        );
+
+        if (!response.ok) {
+          const payload = await response.json().catch(() => ({}));
+          throw new Error(
+            payload?.error || `Failed to download tax invoice PDF (HTTP ${response.status}).`
+          );
+        }
+
+        const blob = await response.blob();
+        downloadBlob(blob, `${invoice.invoiceNumber}.pdf`);
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to download PDF tax invoice.';
+        toast({
+          title: 'Tax invoice download failed',
+          description: message,
+          variant: 'destructive',
+        });
+      } finally {
+        setDownloadingInvoiceId(null);
+      }
+    },
+    [resolveAuthHeaders, toast]
+  );
 
   const handleConfirmPlanChange = async () => {
     if (!pendingPlanChange) return;
@@ -454,8 +470,10 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       } else {
         throw new Error('Checkout session did not return a redirect URL.');
       }
-    } catch (err: any) {
-      setCheckoutError(err?.message || 'Failed to update subscription plan.');
+    } catch (err: unknown) {
+      setCheckoutError(
+        err instanceof Error ? err.message : 'Failed to update subscription plan.'
+      );
     } finally {
       setUpgradingPlan(null);
     }
@@ -504,8 +522,10 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       } else {
         throw new Error('Checkout session did not return a redirect URL.');
       }
-    } catch (err: any) {
-      setCheckoutError(err?.message || 'Unable to start a new checkout session.');
+    } catch (err: unknown) {
+      setCheckoutError(
+        err instanceof Error ? err.message : 'Unable to start a new checkout session.'
+      );
     } finally {
       setResubscribing(false);
     }
@@ -551,8 +571,10 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       } else {
         throw new Error('Checkout session did not return a redirect URL.');
       }
-    } catch (err: any) {
-      setCheckoutError(err?.message || 'Unable to start credit pack checkout.');
+    } catch (err: unknown) {
+      setCheckoutError(
+        err instanceof Error ? err.message : 'Unable to start credit pack checkout.'
+      );
     } finally {
       setBuyingPackId(null);
     }
@@ -603,8 +625,12 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
       } else {
         throw new Error('Checkout session did not return a redirect URL.');
       }
-    } catch (err: any) {
-      setCheckoutError(err?.message || 'Unable to start payment method replacement checkout.');
+    } catch (err: unknown) {
+      setCheckoutError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to start payment method replacement checkout.'
+      );
     } finally {
       setUpdatingPaymentMethod(false);
     }
@@ -640,8 +666,8 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         variant: 'info',
       });
       onSubscriptionChanged?.();
-    } catch (err: any) {
-      setCheckoutError(err?.message || 'Unable to cancel auto-renewal.');
+    } catch (err: unknown) {
+      setCheckoutError(err instanceof Error ? err.message : 'Unable to cancel auto-renewal.');
     } finally {
       setCanceling(false);
       setShowCancelConfirm(false);
@@ -1466,11 +1492,12 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => downloadVatReceipt(inv, tenantName || tenantId)}
-                        aria-label={`Download receipt ${inv.invoiceNumber}`}
+                        disabled={downloadingInvoiceId === inv.id}
+                        onClick={() => void handleDownloadInvoicePdf(inv)}
+                        aria-label={`Download tax invoice PDF ${inv.invoiceNumber}`}
                       >
                         <Download className="w-3.5 h-3.5 mr-1" />
-                        Download
+                        {downloadingInvoiceId === inv.id ? 'Downloading…' : 'Download PDF'}
                       </Button>
                     </td>
                   </tr>
