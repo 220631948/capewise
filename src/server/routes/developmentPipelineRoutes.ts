@@ -18,7 +18,7 @@
  *   - createDevelopmentPipelineRouter()
  *
  * DEPENDENCIES:
- *   - express, ../authGuard, ../../services/planning/developmentPipelineService
+ *   - express, ./municipalArcgisRouteAdapter, ../../services/planning/developmentPipelineService
  *
  * DATA FLOW:
  *   Input: authenticated GET with :sg26, lng, lat, optional parcelKey & radiusMeters.
@@ -26,11 +26,11 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3.
+ *   - 2026-12-30: Delegated shared auth guard, error mapping, and GET router setup to municipalArcgisRouteAdapter.ts.
  * ============================================================
  */
 
-import { Router, type Request, type RequestHandler, type Response } from 'express';
-import type { AuthedRequest } from '../authGuard.ts';
+import type { Request, RequestHandler, Response, Router } from 'express';
 import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags.ts';
 import type {
   DevelopmentPipelineNearbyBand,
@@ -43,6 +43,10 @@ import {
   queryDevelopmentPipeline,
   type DevelopmentPipelineDependencies,
 } from '../../services/planning/developmentPipelineService.ts';
+import {
+  createMunicipalArcgisRouter,
+  handleMunicipalArcgisRequest,
+} from './municipalArcgisRouteAdapter.ts';
 
 const SUMMARY_CACHE_TTL_MS = 5 * 60 * 1000;
 const SUMMARY_CACHE_MAX_ENTRIES = 256;
@@ -184,58 +188,40 @@ export async function handleDevelopmentPipelineRequest(
   res: Response,
   deps: DevelopmentPipelineDependencies = {},
 ): Promise<Response> {
-  const authed = req as AuthedRequest;
-  if (!authed.auth && !(req as Request & { user?: unknown }).user) {
-    return res.status(401).json({
-      code: 'UNAUTHENTICATED',
-      message: 'Authentication required.',
-    });
-  }
+  return handleMunicipalArcgisRequest(req, res, {
+    parseQuery: (request) => {
+      const parseStrictCoord = (raw: unknown): number => {
+        if (typeof raw !== 'string' || raw.trim() === '') return Number.NaN;
+        return Number(raw.trim());
+      };
 
-  const parseStrictCoord = (raw: unknown): number => {
-    if (typeof raw !== 'string' || raw.trim() === '') return Number.NaN;
-    return Number(raw.trim());
-  };
+      const parcelSg26 = String(request.params?.sg26 ?? '').trim();
+      const lng = parseStrictCoord(request.query?.lng);
+      const lat = parseStrictCoord(request.query?.lat);
+      const radiusRaw = request.query?.radiusMeters;
+      const radiusMeters =
+        radiusRaw !== undefined && radiusRaw !== '' ? Number(radiusRaw) : undefined;
+      const parcelKeyRaw = request.query?.parcelKey;
+      const parcelKey =
+        typeof parcelKeyRaw === 'string' && parcelKeyRaw.trim() !== ''
+          ? parcelKeyRaw.trim()
+          : null;
 
-  const parcelSg26 = String(req.params?.sg26 ?? '').trim();
-  const lng = parseStrictCoord(req.query?.lng);
-  const lat = parseStrictCoord(req.query?.lat);
-  const radiusRaw = req.query?.radiusMeters;
-  const radiusMeters = radiusRaw !== undefined && radiusRaw !== '' ? Number(radiusRaw) : undefined;
-  const parcelKeyRaw = req.query?.parcelKey;
-  const parcelKey =
-    typeof parcelKeyRaw === 'string' && parcelKeyRaw.trim() !== '' ? parcelKeyRaw.trim() : null;
-
-  try {
-    const result = await queryDevelopmentPipeline(
-      {
+      return {
         parcelSg26: parcelSg26 || null,
-        center: [lng, lat],
+        center: [lng, lat] as [number, number],
         parcelKey,
         radiusMeters,
-      },
-      deps,
-    );
-
-    if (result.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
-      const status = result.unavailableReason === 'timeout' ? 504 : 502;
-      return res.status(status).json({
-        code: result.unavailableReason === 'timeout' ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
-        message: 'The municipal development pipeline register is currently unavailable.',
-        data: result,
-      });
-    }
-
-    return res.status(200).json({ data: result });
-  } catch (error) {
-    if (error instanceof DevelopmentPipelineInputError) {
-      return res.status(400).json({ code: error.code, message: error.message });
-    }
-    return res.status(500).json({
-      code: 'DEVELOPMENT_PIPELINE_ERROR',
-      message: 'Development pipeline could not be resolved.',
-    });
-  }
+      };
+    },
+    execute: (query) => queryDevelopmentPipeline(query, deps),
+    isInputError: (error): error is DevelopmentPipelineInputError =>
+      error instanceof DevelopmentPipelineInputError,
+    upstreamUnavailableMessage:
+      'The municipal development pipeline register is currently unavailable.',
+    unexpectedErrorCode: 'DEVELOPMENT_PIPELINE_ERROR',
+    unexpectedErrorMessage: 'Development pipeline could not be resolved.',
+  });
 }
 
 export function createDevelopmentPipelineRouter(
@@ -243,7 +229,11 @@ export function createDevelopmentPipelineRouter(
   deps: DevelopmentPipelineDependencies = {},
   summaryLimiter?: RequestHandler,
 ): Router {
-  const router = Router();
+  const router = createMunicipalArcgisRouter(
+    '/api/planning/parcels/:sg26/development-pipeline',
+    requireAuthMiddleware,
+    (req, res) => handleDevelopmentPipelineRequest(req, res, deps),
+  );
   const summaryHandler: RequestHandler = (req, res) => {
     void handleDevelopmentPipelineSummaryRequest(req, res, deps);
   };
@@ -252,12 +242,5 @@ export function createDevelopmentPipelineRouter(
   } else {
     router.get('/api/planning/parcels/:sg26/development-pipeline/summary', summaryHandler);
   }
-  router.get(
-    '/api/planning/parcels/:sg26/development-pipeline',
-    requireAuthMiddleware,
-    (req, res) => {
-      void handleDevelopmentPipelineRequest(req, res, deps);
-    },
-  );
   return router;
 }
