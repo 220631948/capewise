@@ -47,7 +47,7 @@
  * ============================================================
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useInRouterContext, useLocation, useNavigate } from 'react-router';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -83,19 +83,24 @@ const RouterWiredSpectralSection: React.FC<
 > = (props) => {
   const navigate = useNavigate();
   const location = useLocation();
+
+  const handleSignIn = useCallback(() => {
+    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
+      state: { from: location },
+    });
+  }, [location, navigate]);
+
+  const handleSignUp = useCallback(() => {
+    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location }), {
+      state: { from: location },
+    });
+  }, [location, navigate]);
+
   return (
     <SpectralVegetationSection
       {...props}
-      onSignIn={() =>
-        navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
-          state: { from: location },
-        })
-      }
-      onSignUp={() =>
-        navigate(buildAuthRouteUrl('/sign-up', { returnTo: location }), {
-          state: { from: location },
-        })
-      }
+      onSignIn={handleSignIn}
+      onSignUp={handleSignUp}
     />
   );
 };
