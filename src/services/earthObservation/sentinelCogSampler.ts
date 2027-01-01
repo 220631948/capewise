@@ -41,8 +41,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (real zero-cost COG engine).
- *   - 2026-12-31: Added shared deadline budgets, refcounted in-flight cancellation,
- *     optional-band degradation telemetry (skipping cache on degraded reads), and normalized lookback windows.
+ *   - 2026-12-31: Added shared wall-clock deadline budgets, refcounted in-flight cancellation
+ *     with deterministic AbortSignal listener cleanup, optional green/swir22 degradation telemetry
+ *     (skipping cache on partial optional band failure), and deduplicated lookback windows.
  *
  * AI AGENT NOTES:
  *   - Never instantiate geotiff Pool (breaks monolithic CJS dist/server.cjs).
@@ -414,7 +415,15 @@ async function waitOnInFlightEntry(
   }
 
   return new Promise<SpectralSampleResult>((resolve, reject) => {
+    let listenerAttached = false;
+    const cleanupListener = () => {
+      if (!listenerAttached) return;
+      listenerAttached = false;
+      signal.removeEventListener('abort', onAbort);
+    };
+
     const onAbort = () => {
+      cleanupListener();
       release(true);
       reject(createAbortError('aborted'));
     };
@@ -424,18 +433,19 @@ async function waitOnInFlightEntry(
       return;
     }
 
+    listenerAttached = true;
     signal.addEventListener('abort', onAbort, { once: true });
 
     entry.promise.then(
       (result) => {
-        signal.removeEventListener('abort', onAbort);
+        cleanupListener();
         if (!released) {
           release(false);
           resolve(result);
         }
       },
       (err) => {
-        signal.removeEventListener('abort', onAbort);
+        cleanupListener();
         if (!released) {
           release(false);
           reject(err);
@@ -531,6 +541,22 @@ export async function sampleSentinelCogParcel(
   if (cached && cached.expiresAt > nowDate.getTime()) {
     return cached.value;
   }
+  const buildTimeoutResult = (): SpectralSampleResult => ({
+    status: 'upstream_unavailable',
+    indexComputed: false,
+    indexUnavailableReason: 'Sentinel-2 COG read timed out.',
+    bbox: input.bbox,
+    sceneId: input.scene.id,
+    acquisitionDate: input.scene.acquisitionDate,
+    cloudCoverPercent: input.scene.cloudCoverPercent,
+    ndvi: null,
+    ndwi: null,
+    nbr: null,
+    scl: null,
+    provenance: baseProvenance,
+    unavailableReason: 'timeout',
+  });
+
   const existing = inFlight.get(key);
   if (existing) {
     return waitOnInFlightEntry(key, existing, deps.signal);
@@ -539,23 +565,9 @@ export async function sampleSentinelCogParcel(
   const reader = deps.readBandWindow ?? buildDefaultReader(deps.fetchImpl ?? fetch);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (timeoutMs <= 0) {
-    return {
-      status: 'upstream_unavailable',
-      indexComputed: false,
-      indexUnavailableReason: 'Sentinel-2 COG read timed out.',
-      bbox: input.bbox,
-      sceneId: input.scene.id,
-      acquisitionDate: input.scene.acquisitionDate,
-      cloudCoverPercent: input.scene.cloudCoverPercent,
-      ndvi: null,
-      ndwi: null,
-      nbr: null,
-      scl: null,
-      provenance: baseProvenance,
-      unavailableReason: 'timeout',
-    };
+    return buildTimeoutResult();
   }
-
+  const effectiveTimeoutMs = Math.max(1, Math.floor(timeoutMs));
   const fallbackOffset = defaultOffsetForBaseline(input.scene.processingBaseline);
   const controller = new AbortController();
   const entry: InFlightEntry = {
@@ -566,7 +578,7 @@ export async function sampleSentinelCogParcel(
   };
 
   entry.promise = (async (): Promise<SpectralSampleResult> => {
-    const timer = setTimeout(() => controller.abort(createAbortError('timeout')), timeoutMs);
+    const timer = setTimeout(() => controller.abort(createAbortError('timeout')), effectiveTimeoutMs);
     try {
       const read10Opts = {
         alignTo: 2,
@@ -851,16 +863,19 @@ export async function sampleSentinelCogParcel(
       if (!controller.signal.aborted) {
         controller.abort(err);
       }
-      const isAbort = err instanceof Error && err.name === 'AbortError';
+      const isAbort =
+        (err instanceof Error && err.name === 'AbortError') ||
+        controller.signal.aborted;
       if (!isAbort) {
         console.warn('[sentinelCogSampler] COG read error:', err instanceof Error ? err.message : String(err));
+      }
+      if (isAbort) {
+        return buildTimeoutResult();
       }
       return {
         status: 'upstream_unavailable',
         indexComputed: false,
-        indexUnavailableReason: isAbort
-          ? 'Sentinel-2 COG read timed out.'
-          : 'Sentinel-2 COG imagery could not be read for this parcel.',
+        indexUnavailableReason: 'Sentinel-2 COG imagery could not be read for this parcel.',
         bbox: input.bbox,
         sceneId: input.scene.id,
         acquisitionDate: input.scene.acquisitionDate,
@@ -870,7 +885,7 @@ export async function sampleSentinelCogParcel(
         nbr: null,
         scl: null,
         provenance: baseProvenance,
-        unavailableReason: isAbort ? 'timeout' : 'upstream_error',
+        unavailableReason: 'upstream_error',
       };
     } finally {
       entry.settled = true;
@@ -968,6 +983,11 @@ export async function searchAndSampleSentinelCog(
       if (budget.isExpired() || budget.signal.aborted) {
         sawTimeout = true;
         lastReason = 'timeout';
+        if (deps.throwOnStacError) {
+          const timeoutErr = new Error('STAC Sentinel-2 search timed out');
+          timeoutErr.name = 'AbortError';
+          throw timeoutErr;
+        }
         break;
       }
 

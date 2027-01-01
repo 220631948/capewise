@@ -350,7 +350,7 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       let drawRecords: readonly any[] = [];
       const result = await generateDossierPdf(dossier, {
         tier: 'SEALED',
-        tenantId: 'tenant-pilot-1',
+        tenantId: 'pilot-tenant-1',
         systemCapexZar: 125_000,
         mainCircuitBreakerRatingKva: 10,
         onDrawRecords: (recs) => {
@@ -359,11 +359,11 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       });
       assert.equal(result.tier, 'SEALED');
       assert.ok(result.sealRecord, 'seal record must be produced for SEALED tier');
+      assert.equal(result.sealRecord.tenantId, 'pilot-tenant-1');
       assert.equal(typeof result.sealRecord.shortCode, 'string');
       assert.equal(result.sealRecord.shortCode.startsWith('CW-'), true);
       assert.equal(typeof result.sealRecord.id, 'string');
       assert.equal(result.sealRecord.id.length, 64);
-      assert.equal(result.sealRecord.tenantId, 'tenant-pilot-1');
       assert.ok(result.sealRecord.pdfBinarySha256, 'artefact digest must be bound');
       assert.ok(
         drawRecords.some((r) => typeof r.text === 'string' && r.text.includes(`Seal Short Code: ${result.sealRecord?.shortCode}`)),
@@ -399,14 +399,14 @@ describe('PBI-050: Solar Evidence Manifest & Sealed Screening Report', () => {
       };
       const result = await generateDossierPdf(dossier, {
         tier: 'SEALED',
-        tenantId: 'tenant-pilot-2',
-        sealStoreDb: fakeDb,
+        tenantId: 'pilot-tenant-2',
+        sealStoreDb: fakeDb as any,
         generatedByUserId: 'user-1',
         systemCapexZar: 150_000,
         mainCircuitBreakerRatingKva: 15,
       });
       assert.equal(saved.length, 1, 'seal record must be saved to store');
-      assert.equal(saved[0].tenantId, 'tenant-pilot-2');
+      assert.equal(saved[0].tenantId, 'pilot-tenant-2');
       assert.equal(saved[0].shortCode, result.sealRecord?.shortCode);
       assert.equal(saved[0].pdfBinarySha256, result.sealRecord?.pdfBinarySha256);
     });
