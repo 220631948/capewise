@@ -43,6 +43,28 @@ interface ScriptMock {
   src: string;
 }
 
+interface MockBrowserGlobals {
+  window?: {
+    dataLayer?: unknown[];
+    gtag?: (...args: unknown[]) => void;
+  };
+  document?: unknown;
+  localStorage?: {
+    getItem: (key: string) => string | null;
+    setItem: (key: string, val: string) => void;
+    removeItem?: (key: string) => void;
+    clear?: () => void;
+  };
+}
+
+function asPayload(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object'
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+const mockGlobal = globalThis as unknown as MockBrowserGlobals;
+
 // Global browser environment setup
 let mockScripts: ScriptMock[] = [];
 let mockStorage: Record<string, string> = {};
@@ -110,9 +132,9 @@ function setupMockBrowserEnvironment() {
     },
   };
 
-  (globalThis as any).window = windowMock;
-  (globalThis as any).document = documentMock;
-  (globalThis as any).localStorage = localStorageMock;
+  mockGlobal.window = windowMock;
+  mockGlobal.document = documentMock;
+  mockGlobal.localStorage = localStorageMock;
 }
 
 function restoreOriginalEnv() {
@@ -178,8 +200,8 @@ test('initAnalytics() bootstraps GA4 successfully with valid measurement ID', ()
         call[0] === 'consent' &&
         call[1] === 'default' &&
         typeof call[2] === 'object' &&
-        (call[2] as any).analytics_storage === 'denied' &&
-        (call[2] as any).ad_storage === 'denied'
+        asPayload(call[2])?.analytics_storage === 'denied' &&
+        asPayload(call[2])?.ad_storage === 'denied'
     ),
     'must emit default denied consent on bootstrap'
   );
@@ -191,7 +213,7 @@ test('initAnalytics() bootstraps GA4 successfully with valid measurement ID', ()
         call[0] === 'config' &&
         call[1] === testId &&
         typeof call[2] === 'object' &&
-        (call[2] as any).allow_google_signals === false
+        asPayload(call[2])?.allow_google_signals === false
     ),
     'must emit config with disabled google signals'
   );
@@ -226,7 +248,7 @@ test('initAnalytics() restores prior granted consent from localStorage', () => {
         call[0] === 'consent' &&
         call[1] === 'update' &&
         typeof call[2] === 'object' &&
-        (call[2] as any).analytics_storage === 'granted'
+        asPayload(call[2])?.analytics_storage === 'granted'
     ),
     'must emit consent update granted when prior grant exists in storage'
   );
@@ -271,7 +293,7 @@ test('setAnalyticsConsent(true) enables analytics and updates gtag immediately',
       (call) =>
         call[0] === 'consent' &&
         call[1] === 'update' &&
-        (call[2] as any)?.analytics_storage === 'granted'
+        asPayload(call[2])?.analytics_storage === 'granted'
     )
   );
 });
@@ -295,13 +317,13 @@ test('setAnalyticsConsent(false) disables analytics and updates gtag immediately
       (call) =>
         call[0] === 'consent' &&
         call[1] === 'update' &&
-        (call[2] as any)?.analytics_storage === 'denied'
+        asPayload(call[2])?.analytics_storage === 'denied'
     )
   );
 });
 
 test('setAnalyticsConsent() handles localStorage exception gracefully', () => {
-  (globalThis as any).localStorage = {
+  mockGlobal.localStorage = {
     getItem: () => null,
     setItem: () => {
       throw new Error('QuotaExceededError');
@@ -325,7 +347,7 @@ test('isAnalyticsEnabled() returns false if window.gtag is missing', () => {
   initAnalytics();
 
   // Remove window.gtag
-  delete (globalThis as any).window.gtag;
+  delete mockGlobal.window?.gtag;
 
   assert.equal(isAnalyticsEnabled(), false);
 });
@@ -353,7 +375,7 @@ test('emit() emits valid registered event when analytics is enabled and consente
       (call) =>
         call[0] === 'event' &&
         call[1] === 'app_open' &&
-        (call[2] as any)?.entry_point === 'direct'
+        asPayload(call[2])?.entry_point === 'direct'
     )
   );
 });
@@ -365,7 +387,7 @@ test('emit() rejects unregistered events or off-catalog parameters', () => {
   initAnalytics();
 
   // Unregistered event
-  assert.equal(emit('unregistered_custom_event' as any), false);
+  assert.equal(emit('unregistered_custom_event' as unknown as Parameters<typeof emit>[0]), false);
 
   // Off-catalog parameter
   assert.equal(
@@ -380,7 +402,10 @@ test('emit() rejects payloads containing PII parameters', () => {
   mockStorage[ANALYTICS_CONSENT_CACHE_KEY] = 'granted';
   initAnalytics();
 
-  assert.equal(emit('app_open', { email: 'user@example.com' } as any), false);
+  assert.equal(
+    emit('app_open', { email: 'user@example.com' } as unknown as Parameters<typeof emit>[1]),
+    false
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -402,7 +427,7 @@ test('emitParcelEvent() emits parcel_linked: false on salt outage fallback', asy
       (call) =>
         call[0] === 'event' &&
         call[1] === 'parcel_inspect' &&
-        (call[2] as any)?.parcel_linked === false
+        asPayload(call[2])?.parcel_linked === false
     ),
     'must emit with parcel_linked: false on salt outage'
   );
@@ -435,8 +460,8 @@ test('emitParcelEvent() emits parcel_hash and salt_quarter when cached salt is p
       (call) =>
         call[0] === 'event' &&
         call[1] === 'parcel_inspect' &&
-        typeof (call[2] as any)?.parcel_hash === 'string' &&
-        (call[2] as any)?.salt_quarter === quarterStr
+        typeof asPayload(call[2])?.parcel_hash === 'string' &&
+        asPayload(call[2])?.salt_quarter === quarterStr
     ),
     'must emit with computed parcel_hash and salt_quarter'
   );
@@ -459,7 +484,7 @@ test('setAnalyticsUser() binds user_id and user_properties when enabled', () => 
       (call) =>
         call[0] === 'config' &&
         call[1] === testId &&
-        (call[2] as any)?.user_id === 'user-123'
+        asPayload(call[2])?.user_id === 'user-123'
     )
   );
 
@@ -468,7 +493,7 @@ test('setAnalyticsUser() binds user_id and user_properties when enabled', () => 
       (call) =>
         call[0] === 'set' &&
         call[1] === 'user_properties' &&
-        (call[2] as any)?.role === 'tenant_admin'
+        asPayload(call[2])?.role === 'tenant_admin'
     )
   );
 });

@@ -3,6 +3,9 @@
  * PURPOSE: Central API base URL resolver and fetch/XHR interceptor for dev/prod routing.
  * LAST-VERIFIED: 2026-10-31
  * CHANGE NOTES:
+ *   - 2026-12-30: Exported resolveBrowserProxyUrl(upstreamUrl) so browser geospatial
+ *     adapters route external requests through /api/proxy on the active API origin
+ *     while Node/server-side callers continue fetching upstream directly.
  *   - 2026-12-28: Exported shared isAbortError(err: unknown) helper so frontend hooks and
  *     workspace components reuse one canonical AbortError check without extra top-level imports.
  *   - 2026-12-21: installApiFetchInterceptor now wraps window.fetch even when apiBase is empty
@@ -68,6 +71,34 @@ export function resolveApiUrl(path: string): string {
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
   if (path.startsWith('/')) return `${base}${path}`;
   return `${base}/${path}`;
+}
+
+/**
+ * Routes an external upstream URL through the backend `/api/proxy` endpoint
+ * when executing in a browser context so requests stay within the strict
+ * production Content-Security-Policy `connect-src` contract.
+ *
+ * When executing in Node / server-side contexts (`typeof window === 'undefined'`),
+ * returns `upstreamUrl` unchanged to avoid self-proxy loops.
+ */
+export function resolveBrowserProxyUrl(upstreamUrl: string): string {
+  if (typeof window === 'undefined') {
+    return upstreamUrl;
+  }
+  if (upstreamUrl.startsWith('/')) {
+    return upstreamUrl;
+  }
+  const base =
+    getApiBaseUrl() ||
+    (window.location?.origin && window.location.origin !== 'null'
+      ? window.location.origin
+      : '');
+  if (base) {
+    const proxyUrl = new URL('/api/proxy', base);
+    proxyUrl.searchParams.set('url', upstreamUrl);
+    return proxyUrl.toString();
+  }
+  return `/api/proxy?url=${encodeURIComponent(upstreamUrl)}`;
 }
 
 // PERF-035: Hoist base URL and cache for hot path optimization
