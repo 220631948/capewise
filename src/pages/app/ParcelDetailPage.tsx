@@ -42,6 +42,11 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Mounted lazy-loaded SignageEligibilityCard in the Zoning tab
  *     for parcel-level CoCT Outdoor Advertising & Signage By-law screening.
+ *   - 2026-12-30: Lazy-loaded and mounted CommercialSnapshotCheckoutModal on
+ *     /app/parcel/:parcelId; replaced guest banner R199/R450 sign-in links with
+ *     direct checkout triggers; updated header controls to show paid dossier
+ *     checkout for guests and persistent Order Dossier for signed-in users;
+ *     guarded client-side PDF download and print handlers against signed-out calls.
  *   - 2026-12-30: Wired client-side Sentinel-2 NDVI and NASA FIRMS wildfire
  *     telemetry prefetch for provincial farm exports, routing authenticated
  *     requests through POST /api/planning/dossier/generate with registered seal
@@ -125,6 +130,7 @@ import {
   ProvincialFarmExportError,
 } from '@/services/provincialFarmDossierClient';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
+import type { DossierProfile } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { ParcelDetailProvider, useParcelDetail } from '@/contexts/ParcelDetailContext';
@@ -143,7 +149,6 @@ import { useAppTitleOverride } from '@/hooks/useAppRouteTitle';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { isProvincialFarmProperties } from '@/services/provincialFarmService';
-import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
 import {
   prefetchProvincialFarmTelemetry,
   type PrefetchedProvincialFarmTelemetry,
@@ -365,9 +370,8 @@ const ParcelDetailPageContent = () => {
     message: string;
     upgradeUrl: string;
   } | null>(null);
-  const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
-  const [checkoutInitialProfile, setCheckoutInitialProfile] =
-    useState<DossierProfile>('TIER_1_FACTUAL');
+  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
+  const [checkoutProfile, setCheckoutProfile] = useState<DossierProfile>('TIER_1_FACTUAL');
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
   const [isDownloadingDraft, setIsDownloadingDraft] = useState(false);
   const [farmExportChoice, setFarmExportChoice] = useState<FarmExportChoiceState | null>(null);
@@ -393,6 +397,12 @@ const ParcelDetailPageContent = () => {
 
   const handleExportPdfDossier = () => {
     if (isParcelActionDisabled || isPreparingPrint) return;
+    if (!isAuthenticated) {
+      setGuestAuthPrompt(
+        'Sign in to print a workspace parcel report, or order a verified commercial dossier.'
+      );
+      return;
+    }
     setIsPreparingPrint(true);
     setPrintRequestId((prev) => prev + 1);
   };
@@ -408,9 +418,10 @@ const ParcelDetailPageContent = () => {
   };
 
   useEffect(() => {
-    // Reset any pending print or farm export dialog state when navigating to a different parcel
+    // Reset any pending print, checkout modal, or farm export dialog state when navigating to a different parcel
     setIsPreparingPrint(false);
     setPrintRequestId(0);
+    setCheckoutModalOpen(false);
     setFarmExportChoice(null);
   }, [parcelId]);
 
@@ -481,8 +492,8 @@ const ParcelDetailPageContent = () => {
 
   const openCheckoutModal = (profile: DossierProfile) => {
     if (isParcelActionDisabled) return;
-    setCheckoutInitialProfile(profile);
-    setIsCheckoutModalOpen(true);
+    setCheckoutProfile(profile);
+    setCheckoutModalOpen(true);
   };
 
   const openLinkDialog = (mode: LinkProjectMode, navigateOnCreate: boolean) => {
@@ -575,6 +586,12 @@ const ParcelDetailPageContent = () => {
 
   const handleDownloadFeasibilityDossier = async () => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
+    if (!isAuthenticated) {
+      setGuestAuthPrompt(
+        'Sign in to download a workspace feasibility dossier, or order a verified commercial dossier.'
+      );
+      return;
+    }
     setIsDownloadingDossier(true);
     setDossierExportNotice(null);
     try {
@@ -929,21 +946,18 @@ const ParcelDetailPageContent = () => {
             
             <div className="flex items-center gap-2 flex-wrap">
               {!isLoading && parcelData && (
-                <>
-                  {isAuthenticated && (
+                isAuthenticated ? (
+                  <>
                     <Button
-                      variant="default"
+                      variant="primary"
                       size="sm"
                       onClick={() => openCheckoutModal('TIER_1_FACTUAL')}
                       disabled={isParcelActionDisabled}
-                      className="bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover font-semibold"
                     >
                       <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
-                      Order Sealed Dossier
+                      Order Dossier
                     </Button>
-                  )}
-                  <div className="inline-flex items-center" role="group" aria-label="PDF dossier export">
-                    {isAuthenticated ? (
+                    <div className="inline-flex items-center" role="group" aria-label="PDF dossier export">
                       <Button
                         variant="outline"
                         size="sm"
@@ -958,55 +972,74 @@ const ParcelDetailPageContent = () => {
                         )}
                         {isDownloadingDossier ? 'Generating PDF...' : 'Download Feasibility Dossier'}
                       </Button>
-                    ) : (
-                      <Button
-                        variant="default"
-                        size="sm"
-                        onClick={() => openCheckoutModal('TIER_1_FACTUAL')}
-                        disabled={isParcelActionDisabled}
-                        className="rounded-r-none border-r-0 bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover font-semibold"
-                      >
-                        <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
-                        Order Dossier
-                      </Button>
-                    )}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isParcelActionDisabled || isDownloadingDossier || isPreparingPrint}
+                            aria-label="More PDF export options"
+                            className="rounded-l-none px-2 border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15"
+                          >
+                            <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            disabled={isDownloadingDossier}
+                            onSelect={() => { void handleDownloadFeasibilityDossier(); }}
+                          >
+                            <Download className="w-4 h-4 mr-2" aria-hidden="true" />
+                            Download Feasibility Dossier (PDF)
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={isPreparingPrint}
+                            onSelect={handleExportPdfDossier}
+                          >
+                            <Printer className="w-4 h-4 mr-2" aria-hidden="true" />
+                            {isPreparingPrint ? 'Preparing Print View...' : 'Print Parcel Report'}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </>
+                ) : (
+                  <div className="inline-flex items-center" role="group" aria-label="Paid dossier checkout">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => openCheckoutModal('TIER_1_FACTUAL')}
+                      disabled={isParcelActionDisabled}
+                      className="rounded-r-none border-r border-primary-700/40"
+                    >
+                      <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                      Order Dossier
+                    </Button>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
-                          variant={isAuthenticated ? 'outline' : 'default'}
+                          variant="primary"
                           size="sm"
-                          disabled={isParcelActionDisabled || isDownloadingDossier || isPreparingPrint}
-                          aria-label="More PDF export options"
-                          className={
-                            isAuthenticated
-                              ? 'rounded-l-none px-2 border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15'
-                              : 'rounded-l-none px-2 bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover border-l border-primary-700'
-                          }
+                          disabled={isParcelActionDisabled}
+                          aria-label="Choose paid dossier tier"
+                          className="rounded-l-none px-2"
                         >
                           <ChevronDown className="w-4 h-4" aria-hidden="true" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          disabled={isDownloadingDossier}
-                          onSelect={() => { void handleDownloadFeasibilityDossier(); }}
-                        >
-                          <Download className="w-4 h-4 mr-2" aria-hidden="true" />
-                          {isAuthenticated
-                            ? 'Download Feasibility Dossier (PDF)'
-                            : 'Download Watermarked Sample'}
+                        <DropdownMenuItem onSelect={() => openCheckoutModal('TIER_1_FACTUAL')}>
+                          <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                          R199 Snapshot Dossier
                         </DropdownMenuItem>
-                        <DropdownMenuItem
-                          disabled={isPreparingPrint}
-                          onSelect={handleExportPdfDossier}
-                        >
-                          <Printer className="w-4 h-4 mr-2" aria-hidden="true" />
-                          {isPreparingPrint ? 'Preparing Print View...' : 'Print Parcel Report'}
+                        <DropdownMenuItem onSelect={() => openCheckoutModal('TIER_2_FEASIBILITY')}>
+                          <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                          R450 Feasibility Dossier
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
-                </>
+                )
               )}
               <Button
                 variant="outline"
@@ -1150,26 +1183,24 @@ const ParcelDetailPageContent = () => {
                   <LogIn className="w-4 h-4" aria-hidden="true" />
                   Sign in
                 </Link>
-                <Button
+                <button
                   type="button"
-                  variant="outline"
                   onClick={() => openCheckoutModal('TIER_1_FACTUAL')}
                   disabled={isParcelActionDisabled}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R199 Snapshot Dossier
-                </Button>
-                <Button
+                </button>
+                <button
                   type="button"
-                  variant="outline"
                   onClick={() => openCheckoutModal('TIER_2_FEASIBILITY')}
                   disabled={isParcelActionDisabled}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R450 Feasibility Dossier
-                </Button>
+                </button>
               </div>
             </div>
           )}
@@ -2131,7 +2162,7 @@ const ParcelDetailPageContent = () => {
         </DialogContent>
       </Dialog>
 
-      {parcelData && printRequestId > 0 && (
+      {isAuthenticated && parcelData && printRequestId > 0 && (
         <PrintReportErrorBoundary key={printRequestId} onError={handlePrintError}>
           <Suspense fallback={null}>
             <ParcelPrintReportController
@@ -2147,21 +2178,21 @@ const ParcelDetailPageContent = () => {
         </PrintReportErrorBoundary>
       )}
 
-      {isCheckoutModalOpen && parcelData && (
+      {checkoutModalOpen && parcelData && (
         <Suspense fallback={null}>
           <CommercialSnapshotCheckoutModal
-            isOpen={isCheckoutModalOpen}
-            onClose={() => setIsCheckoutModalOpen(false)}
-            user={user}
+            isOpen={checkoutModalOpen}
+            onClose={() => setCheckoutModalOpen(false)}
             erfNumber={String(parcelData.erfNumber || parcelId || '')}
             suburb={String(
               parcelData.allotmentArea ||
                 parcelData.suburb ||
                 (isProvincialFarm ? 'Western Cape Province' : 'Cape Town')
             )}
-            initialProfile={checkoutInitialProfile}
+            initialProfile={checkoutProfile}
+            user={user ? { email: user.email } : undefined}
             onComplete={(result) => {
-              setIsCheckoutModalOpen(false);
+              setCheckoutModalOpen(false);
               toast({
                 title: 'Sealed Dossier Ready',
                 description: `Verification Seal #${result.sealId.slice(0, 8)} issued. Vector PDF download ready.`,
