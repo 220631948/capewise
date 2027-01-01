@@ -75,6 +75,12 @@ const STRIPE_FULFILLMENT_EVENT_TYPES = new Set([
   'checkout.session.async_payment_succeeded',
 ]);
 
+function normalizeDossierProfile(rawProfile: string): DossierProfile {
+  if (rawProfile === 'TIER_3_LIQUOR_SITING') return 'TIER_3_LIQUOR_SITING';
+  if (rawProfile === 'TIER_2_FEASIBILITY') return 'TIER_2_FEASIBILITY';
+  return 'TIER_1_FACTUAL';
+}
+
 export function normalizeSingleParcelErfNumber(raw: unknown): string {
   return String(raw ?? '')
     .trim()
@@ -227,8 +233,7 @@ function normalizeStripeEvent(rawBody: Record<string, unknown>): NormalizedPayme
   );
   const suburb = String(metadata.suburb ?? customStr2 ?? 'Cape Town').trim() || 'Cape Town';
   const rawProfile = String(metadata.profile ?? customStr3 ?? 'TIER_1_FACTUAL').trim();
-  const profile: DossierProfile =
-    rawProfile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL';
+  const profile = normalizeDossierProfile(rawProfile);
   const rawSg26 = String(metadata.sg26 ?? customStr4 ?? '').trim();
   const sg26 = rawSg26 || undefined;
   const rawUid = String(metadata.uid ?? metadata.anonymous_uid ?? customStr5 ?? '').trim();
@@ -301,8 +306,7 @@ function normalizePayFastEvent(rawBody: Record<string, unknown>): NormalizedPaym
   const erfNumber = normalizeSingleParcelErfNumber(rawBody.custom_str1 ?? rawBody.erfNumber ?? '');
   const suburb = String(rawBody.custom_str2 ?? rawBody.suburb ?? 'Cape Town').trim() || 'Cape Town';
   const rawProfile = String(rawBody.custom_str3 ?? rawBody.profile ?? 'TIER_1_FACTUAL').trim();
-  const profile: DossierProfile =
-    rawProfile === 'TIER_2_FEASIBILITY' ? 'TIER_2_FEASIBILITY' : 'TIER_1_FACTUAL';
+  const profile = normalizeDossierProfile(rawProfile);
   const rawSg26 = String(rawBody.custom_str4 ?? rawBody.sg26 ?? '').trim();
   const sg26 = rawSg26 || undefined;
   const rawUid = String(rawBody.custom_str5 ?? rawBody.uid ?? '').trim();

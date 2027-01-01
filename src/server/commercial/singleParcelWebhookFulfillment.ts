@@ -57,7 +57,12 @@ import {
   type ArtifactBlobStore,
   type FulfillSealedDossierParams,
   type FulfillSealedDossierResult,
+  type LiquorDossierFulfillmentConfig,
 } from './commercialArtifactService.ts';
+import type {
+  LiquorLicenceType,
+  LiquorVenueSubtype,
+} from '../../services/permitwise/LiquorComplianceService.ts';
 import { lookupLiveCoctErf } from './coctErfLookupService.ts';
 import type {
   DossierProfile,
@@ -270,6 +275,73 @@ export async function fulfillSingleParcelWebhookPayment(
     const resolvedSuburb = (matchedParcel?.suburb || parsed.suburb || 'Cape Town').trim();
     const resolvedSg26 = parsed.sg26 || matchedParcel?.sg26Code || undefined;
 
+    const allowedSubtypes = new Set<LiquorVenueSubtype>([
+      'restaurant_bar',
+      'hotel_lounge',
+      'place_of_entertainment',
+      'tavern',
+      'liquor_shop',
+      'micro_manufacturer_taproom',
+    ]);
+
+    let resolvedMetadata: Record<string, unknown> | undefined = parsed.metadata;
+    const hasLiquorMetadata =
+      resolvedMetadata !== undefined &&
+      (resolvedMetadata.licenceType !== undefined ||
+        resolvedMetadata.venueSubtype !== undefined ||
+        resolvedMetadata.closingHour24 !== undefined ||
+        resolvedMetadata.sundayTradingRequested !== undefined);
+    if (
+      parsed.profile === 'TIER_3_LIQUOR_SITING' &&
+      !hasLiquorMetadata &&
+      parsed.sessionId &&
+      deps.db
+    ) {
+      try {
+        const sessionDoc = await withTimeout<{
+          exists?: boolean;
+          data: () => Record<string, unknown> | undefined;
+        }>(
+          deps.db.collection('commercial_checkout_sessions').doc(parsed.sessionId).get(),
+          timeoutMs
+        );
+        const sessionData = sessionDoc?.exists ? sessionDoc.data() : undefined;
+        if (
+          sessionData?.metadata &&
+          typeof sessionData.metadata === 'object' &&
+          !Array.isArray(sessionData.metadata)
+        ) {
+          resolvedMetadata = {
+            ...(resolvedMetadata ?? {}),
+            ...(sessionData.metadata as Record<string, unknown>),
+          };
+        }
+      } catch {
+        // Non-fatal: fall back to default WCLA screening configuration.
+      }
+    }
+
+    const liquorConfig: LiquorDossierFulfillmentConfig | undefined =
+      parsed.profile === 'TIER_3_LIQUOR_SITING'
+        ? {
+            licenceType:
+              resolvedMetadata?.licenceType === 'off_consumption'
+                ? ('off_consumption' as LiquorLicenceType)
+                : ('on_consumption' as LiquorLicenceType),
+            venueSubtype:
+              typeof resolvedMetadata?.venueSubtype === 'string' &&
+              allowedSubtypes.has(resolvedMetadata.venueSubtype as LiquorVenueSubtype)
+                ? (resolvedMetadata.venueSubtype as LiquorVenueSubtype)
+                : undefined,
+            closingHour24:
+              typeof resolvedMetadata?.closingHour24 === 'number' &&
+              Number.isFinite(resolvedMetadata.closingHour24)
+                ? resolvedMetadata.closingHour24
+                : undefined,
+            sundayTradingRequested: Boolean(resolvedMetadata?.sundayTradingRequested),
+          }
+        : undefined;
+
     const sealStore = new ReportSealStore({ db: deps.db });
     const fulfillDossier = deps.fulfillDossier ?? fulfillAndStoreSealedDossier;
     const fulfilled = await withTimeout(
@@ -285,6 +357,7 @@ export async function fulfillSingleParcelWebhookPayment(
           coordinates: matchedParcel?.coordinates,
           tenantId: parsed.uid ? `tenant_${parsed.uid}` : 'public',
           generatedByUserId: parsed.uid,
+          ...(liquorConfig ? { liquorConfig } : {}),
         },
         { sealStore, blobStore: deps.blobStore }
       ),
