@@ -66,14 +66,14 @@
  * ============================================================
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 // Modular @turf imports (tree-shaken): same v7 functions the @turf/turf barrel
 // re-exports; keeps the monolith out of the initial MapPage bundle (TBT).
 import { feature } from '@turf/helpers';
 import centroid from '@turf/centroid';
 
 const turf = { feature, centroid };
-import { queryIntersectingFeatures } from '@/services/spatialAnalysisBus';
+import { loadSpatialAnalysisBus } from '@/services/spatialAnalysisBusLoader';
 import { deriveFeatureId } from '@/utils/featureId';
 
 export type SelectionMode = 'single' | 'multi' | 'lasso' | 'box';
@@ -119,6 +119,7 @@ export function useSpatialSelection() {
   const [mode, setMode] = useState<SelectionMode>('single');
   const [selected, setSelected] = useState<Map<string, SelectedFeature>>(new Map());
   const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
+  const polygonSelectSeqRef = useRef(0);
 
   const selectedIds = useMemo(() => new Set(selected.keys()), [selected]);
   const selectedFeatures = useMemo(() => Array.from(selected.values()), [selected]);
@@ -231,22 +232,26 @@ export function useSpatialSelection() {
   }, [lastSelectedId]);
 
   const clear = useCallback(() => {
+    polygonSelectSeqRef.current += 1;
     setSelected(new Map());
     setLastSelectedId(null);
   }, []);
 
   /**
    * Lasso/polygon selection: given a polygon geometry/feature and a seam-collected
-   * feature array, compute intersecting features via the bus and replace or add.
-   * Caller decides additive vs replace based on modifier keys.
+   * feature array, compute intersecting features via the lazily loaded bus and
+   * replace or add. Caller decides additive vs replace based on modifier keys.
    */
   const selectByPolygon = useCallback(
-    (polygon: GeoJSON.Geometry | GeoJSON.Feature, allFeatures: unknown[], additive = false) => {
+    async (polygon: GeoJSON.Geometry | GeoJSON.Feature, allFeatures: unknown[], additive = false) => {
       if (!polygon) return;
+      const reqId = ++polygonSelectSeqRef.current;
       const polygonFeature: GeoJSON.Feature =
         (polygon as GeoJSON.Feature).type === 'Feature'
           ? (polygon as GeoJSON.Feature)
           : turf.feature(polygon as GeoJSON.Geometry);
+      const { queryIntersectingFeatures } = await loadSpatialAnalysisBus();
+      if (reqId !== polygonSelectSeqRef.current) return;
       const { flat } = queryIntersectingFeatures(polygonFeature, allFeatures);
       if (additive) addMany(flat as unknown[]);
       else replaceWithMany(flat as unknown[]);
