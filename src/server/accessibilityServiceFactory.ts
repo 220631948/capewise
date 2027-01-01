@@ -44,7 +44,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   AccessibilityScorecardService,
-  DEFAULT_TIMEOUT_MS
+  DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS
 } from '../services/urban/AccessibilityScorecardService';
 import {
   CachedAccessibilityScorecardService,
@@ -65,11 +65,22 @@ import {
   type AccessibilityHealthMonitorOptions
 } from './accessibilityHealthMonitor';
 
+export interface AccessibilityStartupMetadata {
+  routingConfigured: boolean;
+  routingConfigError: string | null;
+  networkVersion: string;
+  timeoutMs: number;
+  catalogSnapshotConfigured: boolean;
+  catalogSnapshotLoaded: boolean;
+  catalogLoadError: string | null;
+}
+
 export interface ConfiguredAccessibilityServices {
   service: CachedAccessibilityScorecardService;
   rawService: AccessibilityScorecardService;
   routingProvider: ValhallaNetworkProvider | null;
   amenityCatalog: LocalAmenityCatalog;
+  metadata: AccessibilityStartupMetadata;
   healthMonitor: AccessibilityHealthMonitor;
 }
 
@@ -120,7 +131,7 @@ function loadCatalogSnapshotFromDisk(catalogPath: string): CatalogLoadResult {
   }
 }
 
-export const DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS = DEFAULT_TIMEOUT_MS;
+export { DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS };
 
 export function createConfiguredAccessibilityScorecardService(
   options: AccessibilityServiceFactoryOptions = {}
@@ -136,6 +147,7 @@ export function createConfiguredAccessibilityScorecardService(
       ? parsedTimeout
       : DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS;
 
+  const routingConfigured = Boolean(routingUrl);
   let routingProvider: ValhallaNetworkProvider | null = null;
   let routingConfigError: string | null = null;
   if (routingUrl) {
@@ -151,23 +163,26 @@ export function createConfiguredAccessibilityScorecardService(
       if (strictStartup) {
         logger.error('[ACCESSIBILITY_STARTUP]', {
           event: 'invalid_routing_url',
+          setting: 'VALHALLA_ROUTING_URL',
           strictStartup: true,
           reason
         });
         throw new Error(`Accessibility strict startup failed: ${reason}`, { cause: err });
       }
+      // Fail closed: leave routingProvider null so scorecard returns status: 'unavailable'.
       logger.warn('[ACCESSIBILITY_STARTUP]', {
         event: 'invalid_routing_url',
+        setting: 'VALHALLA_ROUTING_URL',
         strictStartup: false,
         reason,
         fallback: 'routingProvider=null'
       });
-      // Fail closed: leave routingProvider null so scorecard returns status: 'unavailable'.
       routingProvider = null;
     }
   }
 
   const catalogPath = env.ACCESSIBILITY_AMENITY_CATALOG_PATH?.trim();
+  const catalogSnapshotConfigured = Boolean(catalogPath);
   let snapshot: LocalAmenityCatalogSnapshot | undefined;
   let catalogConfigError: string | null = null;
   if (catalogPath) {
@@ -177,6 +192,7 @@ export function createConfiguredAccessibilityScorecardService(
       if (strictStartup) {
         logger.error('[ACCESSIBILITY_STARTUP]', {
           event: 'invalid_catalog_snapshot',
+          setting: 'ACCESSIBILITY_AMENITY_CATALOG_PATH',
           strictStartup: true,
           catalogPath: path.resolve(catalogPath),
           reason: loadResult.error
@@ -185,6 +201,7 @@ export function createConfiguredAccessibilityScorecardService(
       }
       logger.warn('[ACCESSIBILITY_STARTUP]', {
         event: 'invalid_catalog_snapshot',
+        setting: 'ACCESSIBILITY_AMENITY_CATALOG_PATH',
         strictStartup: false,
         catalogPath: path.resolve(catalogPath),
         reason: loadResult.error,
@@ -197,7 +214,7 @@ export function createConfiguredAccessibilityScorecardService(
 
   const transportProvider = new OsmTransportProvider();
   const amenityCatalog = new LocalAmenityCatalog({
-    snapshot,
+    ...(snapshot ? { snapshot } : {}),
     transportProvider
   });
 
@@ -245,6 +262,15 @@ export function createConfiguredAccessibilityScorecardService(
     rawService,
     routingProvider,
     amenityCatalog,
+    metadata: {
+      routingConfigured,
+      routingConfigError,
+      networkVersion,
+      timeoutMs,
+      catalogSnapshotConfigured,
+      catalogSnapshotLoaded: Boolean(snapshot),
+      catalogLoadError: catalogConfigError
+    },
     healthMonitor
   };
 }

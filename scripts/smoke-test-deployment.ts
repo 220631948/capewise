@@ -177,6 +177,16 @@ async function probeWithRetry(
         return { ok: false, status: response.status, durationMs, data };
       }
 
+      if (attempt === maxRetries) {
+        return {
+          ok: false,
+          status: response.status,
+          durationMs,
+          data,
+          error: `Server returned HTTP ${response.status} after ${maxRetries} attempts`,
+        };
+      }
+
       console.warn(`    [RETRY ${attempt}/${maxRetries}] Server returned HTTP ${response.status}. Retrying in ${delay}ms...`);
     } catch (err: any) {
       const durationMs = Date.now() - startTime;
@@ -288,6 +298,38 @@ async function runSmokeTests() {
   );
   if (routingEval.ok) {
     console.log(`    ${routingEval.detail}`);
+  }
+
+  // --- 1c. Accessibility Routing & Amenity Catalog Readiness Probe ---
+  console.log('\n--- 1c. Accessibility Routing & Catalog Readiness Probe ---');
+  const accessibilityHealthUrl = `${AZURE_API_HOST}/api/accessibility/health`;
+  const requireAccessibilityRouting = process.env.REQUIRE_ACCESSIBILITY_ROUTING === 'true';
+  const accessibilityHealthRes = await probeWithRetry(accessibilityHealthUrl, {}, 2, 1500);
+  const routingInfo = accessibilityHealthRes.data?.routing;
+  const catalogInfo = accessibilityHealthRes.data?.catalog;
+  console.log(
+    `    Routing: configured=${Boolean(routingInfo?.configured)} healthy=${Boolean(routingInfo?.healthy)} version=${routingInfo?.networkVersion ?? 'unknown'} engine=${routingInfo?.engineVersion ?? 'none'} latencyMs=${routingInfo?.latencyMs ?? 'n/a'}${routingInfo?.reason ? ` reason=${routingInfo.reason}` : ''}`
+  );
+  console.log(
+    `    Catalog: version=${catalogInfo?.version ?? 'unknown'} amenities=${catalogInfo?.amenityCount ?? 0} snapshotLoaded=${Boolean(catalogInfo?.snapshotLoaded)} refreshedAt=${catalogInfo?.refreshedAt ?? 'unknown'}`
+  );
+  assert(
+    Boolean(routingInfo && catalogInfo),
+    `GET ${accessibilityHealthUrl} returned structured routing and catalog readiness metadata`,
+    `got HTTP ${accessibilityHealthRes.status} body=${JSON.stringify(accessibilityHealthRes.data)}`
+  );
+  if (routingInfo?.configured || requireAccessibilityRouting) {
+    assert(
+      accessibilityHealthRes.ok && routingInfo?.healthy === true,
+      `Accessibility routing is healthy when configured/required`,
+      `HTTP ${accessibilityHealthRes.status} reason=${routingInfo?.reason ?? accessibilityHealthRes.error ?? 'unhealthy'}`
+    );
+  } else {
+    assert(
+      accessibilityHealthRes.ok,
+      `GET ${accessibilityHealthUrl} returned HTTP 200 (routing unconfigured fail-closed)`,
+      `got HTTP ${accessibilityHealthRes.status}`
+    );
   }
 
   // --- 2. Firebase Hosting SPA Probe ---
