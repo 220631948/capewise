@@ -41,6 +41,11 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Removed silent synthetic parcel defaults (Erf 1042, GB1, 750 m2, R3.5M).
+ *     Enforced HTTP 400 MISSING_PARCEL_ATTRIBUTES validation before credit reservation,
+ *     included per-field provenance in canonicalObject before SHA-256 hashing, and
+ *     rendered an explicit assumption watermark banner in the PDF and attestation
+ *     certificate whenever any field uses user_override provenance.
  *   - 2026-12-30: Resolved tenant branding via resolveServerTenantBranding,
  *     validated/bounded client-supplied ndvi and wildfire telemetry fields,
  *     hydrated missing Sentinel-2 NDVI and NASA FIRMS wildfire telemetry in
@@ -70,7 +75,7 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '../../services/planning/HousingSuitabilityService.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.ts';
@@ -84,7 +89,7 @@ import {
   wrapTextLines,
 } from '../../services/pdf/pdfTextLayout.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
-import { CreditBalanceStore } from '../../services/billing/CreditBalanceStore.ts';
+import { CreditBalanceStore, type CreditBalanceStoreDeps } from '../../services/billing/CreditBalanceStore.ts';
 import {
   dossierSealService,
   DossierSealTenantError,
@@ -125,6 +130,12 @@ import {
   isWithinWgs84Bounds,
   NULL_ISLAND_EPSILON_EXACT,
 } from '../../utils/coordinateGuards.ts';
+import {
+  extractValidatedCoordinates,
+  validateParcelSuitabilityInput,
+  type ValidatedParcelSuitabilityInput,
+} from '../../services/planning/parcelInputValidation.ts';
+import type { DossierOverridableField } from '../../types/dossier.ts';
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
 
@@ -209,12 +220,35 @@ export function sanitizeProvincialFarmWildfireInput(raw: unknown): ProvincialFar
   };
 }
 
+export type PlanningDossierError = Error & { status?: number; code?: string };
+
+interface PlanningDossierRequest extends Request {
+  auth?: {
+    identity?: {
+      uid?: string;
+      role?: string;
+      isSuperAdmin?: boolean;
+    };
+  };
+  isTokenEntitled?: boolean;
+  entitlementSource?: string;
+}
+
+function hasTransactionalDb(db: unknown): db is CreditBalanceStoreDeps['db'] {
+  return (
+    Boolean(db) &&
+    typeof db === 'object' &&
+    typeof (db as { collection?: unknown }).collection === 'function' &&
+    typeof (db as { runTransaction?: unknown }).runTransaction === 'function'
+  );
+}
+
 export interface PlanningDossierDependencies {
-  getDb: () => any;
+  getDb: () => unknown;
   sanitizeAgentText: (value: string, max?: number) => string;
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
-  planningError: (res: any, err: any) => void;
-  resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
+  planningError: (res: Response, err: PlanningDossierError) => void;
+  resolvePlanningTenant: (req: Request) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
   provincialFarmTelemetry?: ProvincialFarmTelemetryDeps;
 }
@@ -559,7 +593,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
     provincialFarmTelemetry?.telemetryTimeoutMs ?? DEFAULT_TELEMETRY_TIMEOUT_MS;
   return async (req, res) => {
     let activeCreditReservation: {
-      db: any;
+      db: CreditBalanceStoreDeps['db'];
       tenantId: string;
       operationId: string;
       actorId?: string;
@@ -569,34 +603,57 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
-      const erfNumber = String(raw.erfNumber || raw.parcelId || '1042').replace(/^erf\s*/i, '').trim();
-      const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
-      const zoningCode = String(raw.zoningCode || 'GB1').toUpperCase();
-      const extentM2 = clampInt(raw.extentM2, 750, 10, 5000000);
-      const valuationZar = clampInt(raw.valuationZar, 3500000, 10000, 1000000000);
-      
-      let coordLng = 18.4241;
-      let coordLat = -33.9249;
-      if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
-        coordLng = Number(raw.coordinates[0]);
-        coordLat = Number(raw.coordinates[1]);
-      } else if (raw.coordinates && typeof raw.coordinates === 'object') {
-        coordLng = Number(raw.coordinates.lng ?? raw.coordinates.lon ?? 18.4241);
-        coordLat = Number(raw.coordinates.lat ?? -33.9249);
-      }
 
-      if (coordLng === 0 && coordLat === 0) {
-        return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
+      // Check Null Island [0,0] first to preserve existing HTTP 400 NULL_ISLAND contract
+      const coordCheck = extractValidatedCoordinates(raw.coordinates);
+      if (coordCheck.ok === false && coordCheck.code === 'NULL_ISLAND') {
+        return res.status(400).json({
+          success: false,
+          error: 'Spatial operations cannot be anchored on Null Island [0,0]',
+          code: 'NULL_ISLAND',
+        });
       }
 
       isProvincialFarmRequest =
         raw.jurisdictionMode === 'provincial_farm' ||
         raw.isProvincialFarm === true ||
         Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
+      const isLiquorSitingRequest = raw.reportType === 'liquor_siting_dossier';
+
+      let coordLng = 0;
+      let coordLat = 0;
+      let erfNumber = '';
+      let suburb = '';
+      let zoningCode = '';
+      let extentM2 = 0;
+      let valuationZar = 0;
+      let validatedUrbanParcel: ValidatedParcelSuitabilityInput | null = null;
 
       let validatedProvincialFarmNdvi: ProvincialFarmNdviSnapshot | null = null;
       let validatedProvincialFarmWildfire: ProvincialFarmWildfireSnapshot | null = null;
+
       if (isProvincialFarmRequest) {
+        if (coordCheck.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: coordCheck.error,
+            code: 'MISSING_PARCEL_ATTRIBUTES',
+            missingFields: ['coordinates'],
+          });
+        }
+        [coordLng, coordLat] = coordCheck.coordinates;
+        erfNumber = String(raw.erfNumber || raw.PORTION_NO || raw.portionNo || raw.PRCL_KEY || raw.prclKey || '')
+          .replace(/^erf\s*/i, '')
+          .trim();
+        suburb = sanitizeAgentText(raw.suburb || raw.MUNICNAME || raw.municipality || '', 80);
+        zoningCode = raw.zoningCode ? String(raw.zoningCode).toUpperCase() : '';
+        extentM2 = raw.AREA_M2 ?? raw.areaM2 ?? raw.extentM2
+          ? clampInt(raw.AREA_M2 ?? raw.areaM2 ?? raw.extentM2, 0, 10, 50_000_000)
+          : 0;
+        valuationZar = raw.valuationZar
+          ? clampInt(raw.valuationZar, 0, 0, 1_000_000_000)
+          : 0;
+
         const ndviValidation = validateProvincialFarmNdviPayload(raw.ndvi);
         if (ndviValidation.ok === false) {
           return res.status(400).json({
@@ -616,27 +673,72 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           });
         }
         validatedProvincialFarmWildfire = wildfireValidation.value;
+      } else if (isLiquorSitingRequest) {
+        const missingLiquorFields: string[] = [];
+        const rawErf = String(raw.erfNumber || raw.parcelId || '').replace(/^erf\s*/i, '').trim();
+        const rawSuburb = sanitizeAgentText(raw.suburb || '', 80).trim();
+        const rawZoning = typeof raw.zoningCode === 'string' ? raw.zoningCode.trim().toUpperCase() : '';
+        if (!rawErf) missingLiquorFields.push('erfNumber');
+        if (!rawSuburb) missingLiquorFields.push('suburb');
+        if (!rawZoning) missingLiquorFields.push('zoningCode');
+        if (coordCheck.ok === false) missingLiquorFields.push('coordinates');
+
+        if (missingLiquorFields.length > 0 || coordCheck.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: `Missing or invalid required parcel attributes: ${missingLiquorFields.join(', ')}.`,
+            code: 'MISSING_PARCEL_ATTRIBUTES',
+            missingFields: missingLiquorFields,
+          });
+        }
+        [coordLng, coordLat] = coordCheck.coordinates;
+        erfNumber = rawErf;
+        suburb = rawSuburb;
+        zoningCode = rawZoning;
+        valuationZar = raw.valuationZar !== undefined && raw.valuationZar !== null
+          ? clampInt(raw.valuationZar, 0, 0, 1_000_000_000)
+          : 0;
+      } else {
+        const parcelValidation = validateParcelSuitabilityInput(raw, {
+          sanitizeSuburb: sanitizeAgentText,
+        });
+        if (parcelValidation.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: parcelValidation.error,
+            code: parcelValidation.code,
+            missingFields: parcelValidation.missingFields,
+          });
+        }
+        validatedUrbanParcel = parcelValidation.value;
+        erfNumber = validatedUrbanParcel.erfNumber;
+        suburb = validatedUrbanParcel.suburb;
+        zoningCode = validatedUrbanParcel.zoningCode;
+        extentM2 = validatedUrbanParcel.extentM2;
+        valuationZar = validatedUrbanParcel.valuationZar;
+        [coordLng, coordLat] = validatedUrbanParcel.coordinates;
       }
 
       const db = getDb();
+      const transactionalDb = hasTransactionalDb(db) ? db : null;
+      const authReq = req as PlanningDossierRequest;
       const isSuperAdmin =
-        (req as any).auth?.identity?.role === 'super_admin' ||
-        Boolean((req as any).auth?.identity?.isSuperAdmin);
-      const isTokenEntitled = Boolean((req as any).isTokenEntitled);
-      const actorId = (req as any).auth?.identity?.uid
-        ? String((req as any).auth.identity.uid)
+        authReq.auth?.identity?.role === 'super_admin' ||
+        Boolean(authReq.auth?.identity?.isSuperAdmin);
+      const isTokenEntitled = Boolean(authReq.isTokenEntitled);
+      const actorId = authReq.auth?.identity?.uid
+        ? String(authReq.auth.identity.uid)
         : undefined;
       const writableSealDb = hasWritableSealStoreDb(db) ? db : null;
 
       // Atomically reserve 1 prepaid credit BEFORE generating the dossier when using credit_pack entitlement
       if (
-        db &&
+        transactionalDb &&
         !isSuperAdmin &&
         !isTokenEntitled &&
-        (req as any).entitlementSource === 'credit_pack' &&
-        typeof db.runTransaction === 'function'
+        authReq.entitlementSource === 'credit_pack'
       ) {
-        const creditStore = new CreditBalanceStore({ db });
+        const creditStore = new CreditBalanceStore({ db: transactionalDb });
         const operationId = `dossier_${tenantId}_${crypto.randomUUID()}`;
         let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
         try {
@@ -664,7 +766,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           });
         }
         activeCreditReservation = {
-          db,
+          db: transactionalDb,
           tenantId,
           operationId,
           actorId,
@@ -672,8 +774,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       }
 
       const quotaOptions =
-        db && !isSuperAdmin && !isTokenEntitled && !activeCreditReservation && typeof db.runTransaction === 'function'
-          ? { subscriptionStore: new SubscriptionStore({ db }) }
+        transactionalDb && !isSuperAdmin && !isTokenEntitled && !activeCreditReservation
+          ? { subscriptionStore: new SubscriptionStore({ db: transactionalDb }) }
           : null;
 
       const runWithCreditFallback = async <T>(
@@ -684,14 +786,13 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         } catch (err) {
           if (
             err instanceof ExportQuotaExhaustedError &&
-            db &&
+            transactionalDb &&
             !isSuperAdmin &&
             !isTokenEntitled &&
-            !activeCreditReservation &&
-            typeof db.runTransaction === 'function'
+            !activeCreditReservation
           ) {
             // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
-            const creditStore = new CreditBalanceStore({ db });
+            const creditStore = new CreditBalanceStore({ db: transactionalDb });
             const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
             let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
             try {
@@ -711,7 +812,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
               throw err;
             }
             activeCreditReservation = {
-              db,
+              db: transactionalDb,
               tenantId,
               operationId: fallbackOpId,
               actorId,
@@ -788,7 +889,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             },
             {
               tenantId,
-              generatedByUserId: (req as any).auth?.identity?.uid,
+              generatedByUserId: authReq.auth?.identity?.uid,
               sealStoreDb: writableSealDb,
               quota,
             },
@@ -887,11 +988,6 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             ? raw.sensitiveScreening
             : await screenLiquorSensitiveSites([coordLng, coordLat], { timeoutMs: 4000 });
 
-        const authReq = req as {
-          auth?: { identity?: { uid?: string; role?: string } };
-          isTokenEntitled?: boolean;
-        };
-
         const sealed = await runWithCreditFallback((quota) =>
           buildAndSealLiquorSitingDossier(
             {
@@ -983,7 +1079,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         ...(raw.weights || {})
       };
 
-      const parcelRecord: any = {
+      const parcelRecord: ErfRecord & { valuation: number; coordinates: unknown[] } = {
         id: raw.parcelId || `erf-${erfNumber}`,
         erfNumber,
         suburb,
@@ -1005,6 +1101,9 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       const dossierId = `dossier-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
       const timestamp = new Date().toISOString().split('.')[0] + 'Z';
+      const provenance = validatedUrbanParcel!.provenance;
+      const overriddenFields = validatedUrbanParcel!.overriddenFields;
+      const hasUserOverrides = validatedUrbanParcel!.hasUserOverrides;
 
       const canonicalObject = {
         dossierId,
@@ -1016,7 +1115,10 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         monthlyRatesZar,
         suitabilityScore: score.compositeScore,
         suitabilityTier: score.tier,
-        coordinates: [coordLng, coordLat],
+        coordinates: [coordLng, coordLat] as [number, number],
+        provenance,
+        hasUserOverrides,
+        overriddenFields,
         tenantId,
         timestamp
       };
@@ -1035,6 +1137,9 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           extentM2,
           suitabilityScore: score.compositeScore,
           suitabilityTier: score.tier,
+          provenance,
+          hasUserOverrides,
+          overriddenFields,
         },
       };
 
@@ -1046,7 +1151,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           payload: canonicalPayload,
           parcelId: String(raw.parcelId || erfNumber),
           reportType: 'due_diligence_dossier',
-          generatedByUserId: (req as any).auth?.identity?.uid,
+          generatedByUserId: authReq.auth?.identity?.uid,
           expiresAt: null,
           sealStoreDb: writableSealDb,
           quota,
@@ -1125,12 +1230,60 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           };
 
           // Cryptographic Attestation Block (prints exact shortCode and full sealId)
-          page.drawRectangle({ x: margin, y: cursorY - 58, width: contentWidth, height: 58, color: cardBg, borderColor: border, borderWidth: 1 });
+          const sealBlockHeight = hasUserOverrides ? 68 : 58;
+          page.drawRectangle({ x: margin, y: cursorY - sealBlockHeight, width: contentWidth, height: sealBlockHeight, color: cardBg, borderColor: border, borderWidth: 1 });
           drawText('IMMUTABLE CRYPTOGRAPHIC VERIFICATION SEAL (SHA-256)', margin + 12, cursorY - 14, 7.5, cardAccentInk, fontBold);
           drawText(`DIGEST: ${sealId}`, margin + 12, cursorY - 27, 6.5, surface900, fontMono);
           drawText(`SHORT CODE: ${shortCode} · ATTESTATION: VERIFIED AUTHENTIC · ISSUED AT: ${timestamp} · TENANT: ${tenantId}`, margin + 12, cursorY - 40, 6, successColor, fontBold);
           drawText(`Verify integrity: /api/planning/dossier/verify/${shortCode} (${sealId.slice(0, 16)}...)`, margin + 12, cursorY - 50, 5.5, surface500, fontMono);
-          cursorY -= 72;
+          if (hasUserOverrides) {
+            drawText(
+              `PROVENANCE NOTICE: USER-SUPPLIED ASSUMPTIONS (${overriddenFields.join(', ')})`,
+              margin + 12,
+              cursorY - 61,
+              6,
+              rgb(0.45, 0.22, 0.02),
+              fontBold
+            );
+          }
+          cursorY -= sealBlockHeight + 14;
+
+          // Assumption Watermark Banner when any field uses user_override provenance
+          if (hasUserOverrides) {
+            const formatOverrideEntry = (field: DossierOverridableField): string => {
+              if (field === 'zoningCode') return `Zoning Code: ${zoningCode} (user_override)`;
+              if (field === 'extentM2') return `Parcel Extent: ${extentM2.toLocaleString()} m2 (user_override)`;
+              return `Valuation: R ${valuationZar.toLocaleString()} (user_override)`;
+            };
+            const overrideSummary = `User-supplied fields: ${overriddenFields.map(formatOverrideEntry).join('; ')}. Unverified against City of Cape Town cadastral/valuation rolls.`;
+            const bannerLines = wrapTextLines(overrideSummary, font, 6.5, contentWidth - 24);
+            const bannerHeight = 24 + bannerLines.length * 9;
+            ensurePageSpace(bannerHeight + 12);
+            const warningBg = rgb(0.99, 0.95, 0.85);
+            const warningBorder = rgb(0.75, 0.45, 0.05);
+            const warningInk = rgb(0.45, 0.22, 0.02);
+            page.drawRectangle({
+              x: margin,
+              y: cursorY - bannerHeight,
+              width: contentWidth,
+              height: bannerHeight,
+              color: warningBg,
+              borderColor: warningBorder,
+              borderWidth: 1.25,
+            });
+            drawText(
+              'ASSUMPTION WATERMARK - CONTAINS USER-SUPPLIED OVERRIDES',
+              margin + 12,
+              cursorY - 13,
+              7.5,
+              warningInk,
+              fontBold
+            );
+            bannerLines.forEach((line, idx) => {
+              drawText(line, margin + 12, cursorY - 24 - idx * 9, 6.5, warningInk, font);
+            });
+            cursorY -= bannerHeight + 12;
+          }
 
           // Section 1: Cadastral & Statutory Property Profile
           drawText('1. CADASTRAL & STATUTORY PROFILE', margin, cursorY, 9, surface900, fontBold);
@@ -1141,9 +1294,18 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           const cadastreGrid = [
             { label: 'ERF NUMBER', val: `Erf ${erfNumber}` },
             { label: 'SUBURB / METRO', val: suburb },
-            { label: 'PARCEL EXTENT', val: `${extentM2.toLocaleString()} m² (${(extentM2 / 10000).toFixed(2)} ha)` },
-            { label: 'ZONING CODE', val: zoningCode },
-            { label: 'VALUATION (GV2025)', val: `R ${valuationZar.toLocaleString()}` },
+            {
+              label: provenance.extentM2 === 'user_override' ? 'PARCEL EXTENT [USER OVERRIDE]' : 'PARCEL EXTENT',
+              val: `${extentM2.toLocaleString()} m² (${(extentM2 / 10000).toFixed(2)} ha)`,
+            },
+            {
+              label: provenance.zoningCode === 'user_override' ? 'ZONING CODE [USER OVERRIDE]' : 'ZONING CODE',
+              val: zoningCode,
+            },
+            {
+              label: provenance.valuationZar === 'user_override' ? 'VALUATION (GV2025) [USER OVERRIDE]' : 'VALUATION (GV2025)',
+              val: `R ${valuationZar.toLocaleString()}`,
+            },
             { label: 'EST. RATES / MO', val: `R ${monthlyRatesZar.toLocaleString()}` },
             { label: 'EST. UTILITIES / MO', val: `R ${utilityEstimateZar.toLocaleString()}` },
             { label: 'COORDINATES', val: `[${coordLng.toFixed(4)}, ${coordLat.toFixed(4)}] EPSG:4326` },
@@ -1214,8 +1376,9 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           const pages = pdfDoc.getPages();
           pages.forEach((pg, idx) => {
             pg.drawRectangle({ x: 0, y: 0, width: 595, height: footerBandHeight, color: surface900 });
+            const watermarkTag = hasUserOverrides ? '  ·  ASSUMPTION WATERMARK (USER OVERRIDES)' : '';
             const footerText = sanitizePdfText(
-              `${agencyDisplayName.toUpperCase()}  ·  VERIFIED BY CAPEWISE TRUST LEDGER (${shortCode} · SHA-256: ${sealId.slice(0, 16)}...)  ·  PAGE ${idx + 1} OF ${pages.length}`
+              `${agencyDisplayName.toUpperCase()}  ·  VERIFIED BY CAPEWISE TRUST LEDGER (${shortCode} · SHA-256: ${sealId.slice(0, 16)}...)${watermarkTag}  ·  PAGE ${idx + 1} OF ${pages.length}`
             );
             pg.drawText(footerText, { x: margin, y: 10, size: 6, font: fontMono, color: rgb(0.8, 0.84, 0.88) });
           });
@@ -1261,6 +1424,10 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         activeCreditReservation = null;
       }
 
+      const attestationText = hasUserOverrides
+        ? `Cryptographically registered with user-supplied assumptions (${overriddenFields.join(', ')})`
+        : 'Cryptographically registered and verified in CapeWise Ledger';
+
       res.json({
         success: true,
         dossierId,
@@ -1276,13 +1443,16 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           status: 'valid',
           verifiedAt: new Date().toISOString(),
           payloadFingerprint: sha256Digest.slice(0, 16),
-          attestationText: 'Cryptographically registered and verified in CapeWise Ledger'
+          attestationText,
+          hasUserOverrides,
+          overriddenFields,
+          provenance,
         },
         metadata: canonicalObject,
         suitabilityScore: score,
         pdfBase64
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (activeCreditReservation) {
         try {
           const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
@@ -1333,13 +1503,15 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           code: err.code,
         });
       }
-      planningError(res, err);
+      const normalizedErr =
+        err && typeof err === 'object' ? (err as PlanningDossierError) : new Error(String(err));
+      planningError(res, normalizedErr);
     }
   };
 }
 
 export interface PermitwiseDossierCompileDependencies {
-  planningError: (res: any, err: any) => void;
+  planningError: (res: Response, err: PlanningDossierError) => void;
 }
 
 const VALID_DOSSIER_PROFILES = new Set<DossierProfile>(['TIER_1_FACTUAL', 'TIER_2_FEASIBILITY']);
@@ -1572,8 +1744,10 @@ export function createPermitwiseDossierCompileHandler(
       });
 
       return res.json(payload);
-    } catch (err: any) {
-      planningError(res, err);
+    } catch (err: unknown) {
+      const normalizedErr =
+        err && typeof err === 'object' ? (err as PlanningDossierError) : new Error(String(err));
+      planningError(res, normalizedErr);
     }
   };
 }
