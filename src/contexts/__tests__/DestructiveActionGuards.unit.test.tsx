@@ -37,7 +37,7 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import type { SiteAssemblyProject } from '@/types/siteAssembly';
+import type { SiteAssemblySummary } from '@/types/siteAssembly';
 import type { SavedProject } from '@/hooks/useProjects';
 
 after(async () => {
@@ -249,61 +249,17 @@ describe('DestructiveActionProvider guards across all eight audited controls', (
       ]);
 
       const deletedIds: string[] = [];
-      const scenarios: SiteAssemblyProject[] = [
+      const scenarios: SiteAssemblySummary[] = [
         {
           id: 'scen-1',
           tenantId: 'tenant-1',
           ownerUid: 'user-1',
           projectId: null,
           title: 'Sea Point Consolidation',
-          parcels: [],
+          parcelCount: 0,
           combinedAreaSqm: 1400,
-          combinedPerimeterMeters: 160,
-          mergedGeometry: null,
-          asIsScenario: {
-            id: 'as-is',
-            name: 'As-Is',
-            zoningCode: 'GR2',
-            zoningName: 'General Residential 2',
-            far: 1,
-            maxCoveragePercent: 60,
-            maxHeightMeters: 15,
-            permissibleGlaSqm: 1400,
-            groundFloorFootprintSqm: 840,
-            estimatedStoreys: 2,
-            estimatedResidentialUnits: 14,
-            requiredParkingBays: 14,
-            estimatedGdvZar: 20_000_000,
-            monthlyRatesZar: 8_000,
-            primaryUses: ['Residential'],
-            setbacks: { street: '4.5m', side: '3m', rear: '3m' },
-          },
-          proposedScenario: {
-            id: 'proposed',
-            name: 'Proposed MU2',
-            zoningCode: 'MU2',
-            zoningName: 'Mixed Use 2',
-            far: 4,
-            maxCoveragePercent: 100,
-            maxHeightMeters: 25,
-            permissibleGlaSqm: 5600,
-            groundFloorFootprintSqm: 1400,
-            estimatedStoreys: 4,
-            estimatedResidentialUnits: 56,
-            requiredParkingBays: 42,
-            estimatedGdvZar: 80_000_000,
-            monthlyRatesZar: 24_000,
-            primaryUses: ['Mixed Use'],
-            setbacks: { street: '0m', side: '0m', rear: '0m' },
-          },
-          comparison: {
-            glaDeltaSqm: 4200,
-            glaPercentageLift: 300,
-            unitsDelta: 42,
-            gdvDeltaZar: 60_000_000,
-            ratesDeltaZar: 16_000,
-            parkingDeltaBays: 28,
-          },
+          asIsZoningCode: 'GR2',
+          proposedZoningCode: 'MU2',
           createdAt: '2026-12-01T00:00:00.000Z',
           updatedAt: '2026-12-01T00:00:00.000Z',
           createdByUid: 'user-1',
@@ -314,6 +270,9 @@ describe('DestructiveActionProvider guards across all eight audited controls', (
         assemblies: scenarios,
         isLoading: false,
         error: null,
+        loadAssemblyDetail: async () => {
+          throw new Error('Not needed for delete test');
+        },
         createAssembly: async () => 'new-id',
         updateAssembly: async () => {},
         deleteAssembly: async (id: string) => {
