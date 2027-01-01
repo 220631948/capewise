@@ -115,7 +115,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '900,000+ parcels',
     featured: true,
     tags: ['cadastre', 'erf', 'parcels', 'property', 'boundary'],
-    keyFields: ['STR_NAME', 'ERF_NUMBER', 'SUB_COUNC_NAME', 'ALLOTMENT_AREA'],
+    keyFields: ['STR_NAME', 'PRTY_NMBR', 'OFC_SBRB_NAME', 'ALT_NAME', 'SUB_CNCL_NMBR'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -133,7 +133,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '850,000+ zones',
     featured: true,
     tags: ['zoning', 'dms', 'planning', 'land-use', 'density'],
-    keyFields: ['ZONING', 'INT_ZONING', 'SUB_COUNCIL', 'USE_DESC'],
+    keyFields: ['INT_ZONE_CODE', 'INT_ZONE_VALUE', 'INT_ZONE_DESC', 'SG26_CODE'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -169,7 +169,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '450,000 canopy features',
     featured: true,
     tags: ['trees', 'environmental', 'canopy', 'climate', 'greenery'],
-    keyFields: ['OBJECTID', 'SHAPE_Area', 'SHAPE_Length'],
+    keyFields: ['OBJECTID', 'Shape__Area', 'Shape__Length'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -187,7 +187,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '12,500 wetland zones',
     featured: true,
     tags: ['wetlands', 'biodiversity', 'water', 'conservation', 'buffer'],
-    keyFields: ['WETLAND_TYPE', 'ECOLOGICAL_CONDITION', 'CATCHMENT'],
+    keyFields: ['WETLAND_TY', 'ATTRIBUTE', 'ACRES'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -205,7 +205,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '180,000 approval records',
     featured: false,
     tags: ['building-plans', 'approvals', 'development', 'construction'],
-    keyFields: ['PLAN_TYPE', 'SUB_COUNCIL', 'VALUATION_ESTIMATE', 'APPROVAL_DATE'],
+    keyFields: ['Plan_Category__', 'Sub_council', 'Building_Work_Value', 'Approval_Date'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -223,7 +223,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '320,000 notifications',
     featured: true,
     tags: ['c3', 'maintenance', 'service-requests', 'civic', 'infrastructure'],
-    keyFields: ['NOTIFICATION_TYPE', 'SUBURB', 'CREATION_DATE', 'STATUS'],
+    keyFields: ['Notification_type', 'Suburb', 'Created_On_Date', 'C3_Complaint_Type'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -241,7 +241,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '750 suburbs',
     featured: false,
     tags: ['water', 'billing', 'utilities', 'consumption', 'suburb'],
-    keyFields: ['SUBURB', 'CONSUMPTION_KL', 'BILLING_ZAR', 'BILLING_MONTH'],
+    keyFields: ['Suburb', 'Quantity', 'Amount', 'Date'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -259,7 +259,12 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '18 monitoring stations',
     featured: false,
     tags: ['air-quality', 'pollution', 'pm10', 'health', 'environment'],
-    keyFields: ['STATION_NAME', 'PM10_UG_M3', 'EXCEEDANCE_COUNT'],
+    keyFields: [
+      'Date___Time',
+      'Foreshore_AQM_Site_PM10_ug_m3_S_',
+      'Goodwood_AQM_Station_PM10_ug_m3_S_',
+      'Tableview_AQM_Site_PM10_ug_m3_S_',
+    ],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -277,7 +282,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '1,450 stops',
     featured: true,
     tags: ['myciti', 'transit', 'bus', 'transport', 'stations', 'mobility'],
-    keyFields: ['STOP_NAME', 'ROUTE_CODE', 'ACCESSIBLE'],
+    keyFields: ['STOP_NAME', 'STOP_TYPE', 'STOP_STS'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -295,7 +300,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '120 parking zones',
     featured: false,
     tags: ['parking', 'transport', 'tariffs', 'cbd'],
-    keyFields: ['ZONE_NAME', 'BAY_COUNT', 'TARIFF_TIER'],
+    keyFields: ['PRK_ZONE', 'ST', 'AREA_HCTR'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -313,7 +318,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '159 healthcare sites',
     featured: false,
     tags: ['health', 'clinics', 'medical', 'civic', 'social-infrastructure'],
-    keyFields: ['FACILITY_NAME', 'SUBURB', 'SERVICES_OFFERED'],
+    keyFields: ['NAME', 'ADR', 'TYPE', 'CLS'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -331,7 +336,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '102 libraries',
     featured: false,
     tags: ['libraries', 'education', 'civic', 'smartcape', 'knowledge'],
-    keyFields: ['LIBRARY_NAME', 'SUBURB', 'WIFI_AVAILABLE'],
+    keyFields: ['NAME', 'CTGY', 'AREA_SQM', 'MBRS'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -349,7 +354,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '5,800 park zones',
     featured: true,
     tags: ['parks', 'recreation', 'greenbelt', 'gardens', 'community'],
-    keyFields: ['PARK_NAME', 'SUBURB', 'CATEGORY'],
+    keyFields: ['PARK_NAME', 'LU_PARK_TYPE', 'SUB_AREA', 'ACS_ADR'],
     sourcePortal: 'City of Cape Town ODP'
   },
   {
@@ -367,7 +372,7 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '1,200,000 features',
     featured: false,
     tags: ['western-cape', 'farms', 'cadastre', 'agriculture'],
-    keyFields: ['FARM_NAME', 'PORTION_NO', 'DISTRICT'],
+    keyFields: ['PRCL_KEY', 'RD_name', 'DISTRICT_N', 'MUNICNAME'],
     sourcePortal: 'Western Cape Government'
   },
   {
@@ -385,7 +390,12 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
     recordCountEstimate: '450 disposal records',
     featured: false,
     tags: ['disposals', 'auctions', 'land-release', 'transactions', 'deals'],
-    keyFields: ['ERF_NO', 'SUBURB', 'DISPOSAL_METHOD', 'RESERVE_PRICE_ZAR'],
+    keyFields: [
+      'ERF_ERVEN_NO',
+      'AREA',
+      'AUCTION___DIRECT___CALL_FOR_ALT_PROP___VESTING',
+      'PURCHASE_PRICE__INCL_ESCALATION_WHERE_APPLICABLE_',
+    ],
     sourcePortal: 'City of Cape Town ODP'
   }
 ];
