@@ -30,6 +30,9 @@
  *     strict 1:1 parity against APP_ROUTE_MANIFEST by routeManifest.unit.test.ts
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Derived PUBLIC_TOOL_ROUTE_TABLE directly from
+ *     PUBLIC_TOOL_CATALOG in src/config/publicNavCatalog.ts to eliminate
+ *     manual duplicate arrays while remaining zero-UI-dependency.
  *   - 2026-12-30: Converted /app/services/arrears to a public redirect alias
  *     targeting /app/services/billing while arrears and prepaid datasets await
  *     publication.
@@ -45,6 +48,8 @@
  *     src/config/routeManifest.ts (enforced by routeManifest.unit.test.ts).
  * ============================================================
  */
+
+import { PUBLIC_TOOL_CATALOG } from './publicNavCatalog.ts';
 
 export type RouteRole = 'tenant_admin' | 'super_admin';
 export type RouteGuard = 'public' | 'auth' | 'role';
@@ -144,19 +149,17 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
 /**
  * Top-level interactive public tools mounted under the guest-compatible
  * adaptive AppLayout shell (preserving their canonical root URLs).
+ * Derived directly from PUBLIC_TOOL_CATALOG to prevent catalog drift.
  */
-export const PUBLIC_TOOL_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
-  { path: 'rates', fullPath: '/rates', canonicalTarget: '/rates', disposition: 'nav', guard: 'public' },
-  { path: 'second-dwelling', fullPath: '/second-dwelling', canonicalTarget: '/second-dwelling', disposition: 'nav', guard: 'public' },
-  { path: 'str-screener', fullPath: '/str-screener', canonicalTarget: '/str-screener', disposition: 'nav', guard: 'public' },
-  { path: 'hospitality-screener', fullPath: '/hospitality-screener', canonicalTarget: '/hospitality-screener', disposition: 'nav', guard: 'public' },
-  { path: 'liquor-screener', fullPath: '/liquor-screener', canonicalTarget: '/liquor-screener', disposition: 'nav', guard: 'public' },
-  { path: 'semigration-screener', fullPath: '/semigration-screener', canonicalTarget: '/semigration-screener', disposition: 'nav', guard: 'public' },
-  { path: 'wayleave-screener', fullPath: '/wayleave-screener', canonicalTarget: '/wayleave-screener', disposition: 'nav', guard: 'public' },
-  { path: 'inclusionary-housing', fullPath: '/inclusionary-housing', canonicalTarget: '/inclusionary-housing', disposition: 'nav', guard: 'public' },
-  { path: 'verify', fullPath: '/verify', canonicalTarget: '/verify', disposition: 'nav', guard: 'public' },
-  { path: 'verify/:sealId', fullPath: '/verify/:sealId', canonicalTarget: '/verify/:sealId', disposition: 'subroute', guard: 'public' },
-] as const;
+export const PUBLIC_TOOL_ROUTE_TABLE: readonly AppRouteTableEntry[] = PUBLIC_TOOL_CATALOG.map(
+  (entry) => ({
+    path: entry.path,
+    fullPath: entry.fullPath,
+    canonicalTarget: entry.canonicalTarget,
+    disposition: entry.disposition,
+    guard: 'public',
+  }),
+);
 
 export const UNIFIED_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   ...APP_ROUTE_TABLE,

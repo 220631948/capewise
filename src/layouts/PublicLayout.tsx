@@ -31,6 +31,9 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Removed hardcoded public tool links and drove desktop Tools menu,
+ *     top-nav tool links, mobile drawer, and footer strictly from PUBLIC_TOOL_ROUTES
+ *     in src/config/publicNavCatalog.ts.
  *   - 2026-12-31: Gated public explorer navigation in desktop dropdown, mobile
  *     drawer, and footer via getReadyPublicExplorerRoutes() + lightweight
  *     getPublicNavReadiness() helper so unreleased datasets are hidden.
@@ -231,6 +234,9 @@ const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
   const ratesHref = buildRatesLink();
   const secondDwellingHref = buildSecondDwellingLink();
   const strScreenerHref = buildStrScreenerLink();
+  const topNavToolRoutes = PUBLIC_TOOL_ROUTES.filter(
+    (tool) => tool.publicNavPlacement === 'top-nav',
+  );
   const resolveToolHref = (canonicalTarget: string): string => {
     switch (canonicalTarget) {
       case '/rates':
@@ -339,7 +345,7 @@ const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
                 <div
                   id="public-tools-menu"
                   aria-label="Public interactive tools"
-                  className="absolute left-0 top-full mt-2 w-72 rounded-xl border border-border-default bg-elevated p-2 shadow-2xl z-50 normal-case tracking-normal font-sans"
+                  className="absolute left-0 top-full mt-2 w-72 max-h-[70vh] overflow-y-auto rounded-xl border border-border-default bg-elevated p-2 shadow-2xl z-50 normal-case tracking-normal font-sans"
                 >
                   <p className="px-3 py-1.5 text-[11px] font-mono font-bold uppercase tracking-widest text-fg-secondary">
                     Public Tools
@@ -360,36 +366,20 @@ const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
                         </span>
                       </Link>
                     ))}
-                    <Link
-                      to="/cad-preview"
-                      onClick={() => setOpenMenu(null)}
-                      className="flex min-h-[44px] flex-col justify-center rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                    >
-                      <span className="text-xs font-bold text-fg-primary">
-                        CAD Preview
-                      </span>
-                      <span className="text-[11px] font-normal text-fg-secondary line-clamp-1">
-                        Preview 2D parcel setbacks and export AutoCAD DXF massing envelopes
-                      </span>
-                    </Link>
-                    <Link
-                      to="/sell-ready"
-                      onClick={() => setOpenMenu(null)}
-                      className="flex min-h-[44px] flex-col justify-center rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                    >
-                      <span className="text-xs font-bold text-fg-primary">
-                        Sell Ready
-                      </span>
-                      <span className="text-[11px] font-normal text-fg-secondary line-clamp-1">
-                        Estimate Section 118 clearance buffer and screen transfer CoCs
-                      </span>
-                    </Link>
                   </div>
                 </div>
               )}
             </div>
             <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Catalog</Link>
-            <Link to="/developers" className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Developers</Link>
+            {topNavToolRoutes.map((tool) => (
+              <Link
+                key={tool.fullPath}
+                to={resolveToolHref(tool.canonicalTarget)}
+                className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors"
+              >
+                {tool.shortLabel}
+              </Link>
+            ))}
           </nav>
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <MotionToggle surface="public" />
@@ -505,20 +495,6 @@ const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
                     {tool.label}
                   </Link>
                 ))}
-                <Link
-                  to="/cad-preview"
-                  onClick={() => setMobileNavOpen(false)}
-                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  CAD Preview
-                </Link>
-                <Link
-                  to="/sell-ready"
-                  onClick={() => setMobileNavOpen(false)}
-                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  Sell Ready
-                </Link>
               </div>
               <div className="mt-2 pt-2 border-t border-border-subtle flex flex-col gap-1">
                 <Link
@@ -527,13 +503,6 @@ const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
                   className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Catalog
-                </Link>
-                <Link
-                  to="/developers"
-                  onClick={() => setMobileNavOpen(false)}
-                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  Developers
                 </Link>
                 {!user ? (
                   <Link
@@ -627,10 +596,7 @@ const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
                   {tool.label}
                 </Link>
               ))}
-              <Link to="/cad-preview" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">CAD Preview</Link>
-              <Link to="/sell-ready" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Sell Ready</Link>
               <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
-              <Link to="/developers" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Developers</Link>
             </div>
             <div className="flex flex-col gap-1" role="group" aria-label="Legal and Support">
               <span className="px-2.5 pb-1 text-[11px] text-fg-secondary tracking-widest">

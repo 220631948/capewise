@@ -103,7 +103,11 @@ import { AuthProvider, ensureAuthInitialized, isAuthRequiredPath } from '@/conte
 import { MotionPreferenceProvider } from '@/contexts/MotionPreferenceContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
-import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
+import {
+  APP_ROUTE_TABLE,
+  PUBLIC_TOOL_ROUTE_TABLE,
+  type AppRouteTableEntry,
+} from '@/config/appRouteTable';
 import { PreserveRouteRedirect } from '@/components/routing/PreserveRouteRedirect';
 import { PageLoadingState } from '@/components/ui/PageLoadingState';
 
@@ -266,6 +270,32 @@ const SolarPage = lazy(() => import('@/pages/app/SolarPage').then(m => ({ defaul
 const EnergyWheelingPage = lazy(() => import('@/pages/app/EnergyWheelingPage').then(m => ({ default: m.EnergyWheelingPage })));
 const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
 const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
+
+const PUBLIC_TOOL_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
+  rates: RatesCalculatorPage,
+  'second-dwelling': SecondDwellingScreenerPage,
+  'micro-developer': MicroDeveloperScreenerPage,
+  'str-screener': StrScreenerPage,
+  'hospitality-screener': HospitalityScreenerPage,
+  'liquor-screener': LiquorScreenerPage,
+  'water-resilience': WaterResilienceScreenerPage,
+  'semigration-screener': SemigrationScreenerPage,
+  'cad-preview': CadPreviewPage,
+  'sell-ready': SellReadyPage,
+  developers: DevelopersPage,
+  'wayleave-screener': WayleaveScreenerPage,
+  'inclusionary-housing': InclusionaryScreenerPage,
+  verify: VerifyReportPage,
+  'verify/:sealId': VerifyReportPage,
+};
+
+function renderPublicToolRouteElement(route: AppRouteTableEntry): React.ReactElement {
+  const Component = PUBLIC_TOOL_COMPONENTS[route.path];
+  if (!Component) {
+    return <NotFoundPage />;
+  }
+  return <Component />;
+}
 
 const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   map: MapPage,
@@ -452,9 +482,6 @@ export default function App() {
                     </Route>
                     <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
                     <Route path="/grid-capacity" element={<GridCapacityScreenerPage />} />
-                    <Route path="/developers" element={<DevelopersPage />} />
-                    <Route path="/cad-preview" element={<CadPreviewPage />} />
-                    <Route path="/sell-ready" element={<SellReadyPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />
@@ -468,21 +495,15 @@ export default function App() {
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>
 
-                  {/* Interactive Public Tools - Guest-compatible adaptive AppLayout shell */}
+                  {/* Interactive Public Tools - Declaratively driven by PUBLIC_TOOL_ROUTE_TABLE under guest-compatible AppRouteShell */}
                   <Route element={<AppRouteShell />}>
-                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
-                    <Route path="/verify" element={<VerifyReportPage />} />
-                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
-                    <Route path="/rates" element={<RatesCalculatorPage />} />
-                    <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
-                    <Route path="/micro-developer" element={<MicroDeveloperScreenerPage />} />
-                    <Route path="/str-screener" element={<StrScreenerPage />} />
-                    <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
-                    <Route path="/liquor-screener" element={<LiquorScreenerPage />} />
-                    <Route path="/water-resilience" element={<WaterResilienceScreenerPage />} />
-                    <Route path="/semigration-screener" element={<SemigrationScreenerPage />} />
-                    <Route path="/wayleave-screener" element={<WayleaveScreenerPage />} />
-                    <Route path="/inclusionary-housing" element={<InclusionaryScreenerPage />} />
+                    {PUBLIC_TOOL_ROUTE_TABLE.map((route) => (
+                      <Route
+                        key={route.path}
+                        path={route.fullPath}
+                        element={renderPublicToolRouteElement(route)}
+                      />
+                    ))}
                   </Route>
 
                   {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}

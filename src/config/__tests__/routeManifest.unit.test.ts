@@ -50,6 +50,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { APP_ROUTE_TABLE, PUBLIC_TOOL_ROUTE_TABLE } from '../appRouteTable';
 import {
+  PUBLIC_TOOL_CATALOG,
+  PUBLIC_TOOL_ROUTES,
+  getReadyPublicExplorerRoutes,
+} from '../publicNavCatalog';
+import {
   APP_ROUTE_MANIFEST,
   APP_ROUTE_MANIFEST_BY_PATH,
   BOTTOM_UTILITY_NAV_ITEMS,
@@ -61,7 +66,6 @@ import {
   isMunicipalArrearsServiceReady,
   searchManifestRoutes,
 } from '../routeManifest';
-import { getReadyPublicExplorerRoutes } from '../publicNavCatalog';
 import { getPublicNavReadiness, isPublicMunicipalArrearsReady } from '../publicNavReadiness';
 import { CCT_OPEN_DATA_CONFIG } from '../cctOpenDataConfig';
 import { layerDataRights } from '@/registry/mapLayerRegistry';
@@ -75,6 +79,23 @@ const PREVIOUSLY_ORPHANED_DEFAULT_NAV_ROUTES = [
   '/app/workspaces',
   '/app/heritage',
   '/app/suburbs',
+] as const;
+
+const ALL_PUBLIC_TOOLS = [
+  '/rates',
+  '/second-dwelling',
+  '/micro-developer',
+  '/str-screener',
+  '/hospitality-screener',
+  '/liquor-screener',
+  '/water-resilience',
+  '/semigration-screener',
+  '/cad-preview',
+  '/sell-ready',
+  '/developers',
+  '/wayleave-screener',
+  '/inclusionary-housing',
+  '/verify',
 ] as const;
 
 describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
@@ -392,25 +413,20 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(publicTools.label, 'Public Tools');
       assert.deepStrictEqual(
         publicTools.items.map((i) => i.fullPath),
-        [
-          '/rates',
-          '/second-dwelling',
-          '/str-screener',
-          '/hospitality-screener',
-          '/liquor-screener',
-          '/semigration-screener',
-          '/wayleave-screener',
-          '/inclusionary-housing',
-          '/verify',
-        ],
+        [...ALL_PUBLIC_TOOLS],
       );
 
       assert.strictEqual(searchManifestRoutes('rates', access)[0]?.fullPath, '/rates');
       assert.strictEqual(searchManifestRoutes('second dwelling', access)[0]?.fullPath, '/second-dwelling');
+      assert.strictEqual(searchManifestRoutes('micro-developer', access)[0]?.fullPath, '/micro-developer');
       assert.strictEqual(searchManifestRoutes('str', access)[0]?.fullPath, '/str-screener');
       assert.strictEqual(searchManifestRoutes('hospitality', access)[0]?.fullPath, '/hospitality-screener');
       assert.strictEqual(searchManifestRoutes('liquor', access)[0]?.fullPath, '/liquor-screener');
+      assert.strictEqual(searchManifestRoutes('water resilience', access)[0]?.fullPath, '/water-resilience');
       assert.strictEqual(searchManifestRoutes('semigration', access)[0]?.fullPath, '/semigration-screener');
+      assert.strictEqual(searchManifestRoutes('cad', access)[0]?.fullPath, '/cad-preview');
+      assert.strictEqual(searchManifestRoutes('sell ready', access)[0]?.fullPath, '/sell-ready');
+      assert.strictEqual(searchManifestRoutes('developers', access)[0]?.fullPath, '/developers');
       assert.strictEqual(searchManifestRoutes('wayleave', access)[0]?.fullPath, '/wayleave-screener');
       assert.strictEqual(searchManifestRoutes('inclusionary', access)[0]?.fullPath, '/inclusionary-housing');
       assert.strictEqual(searchManifestRoutes('verify', access)[0]?.fullPath, '/verify');
@@ -424,6 +440,20 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.ok(
       !/^\s*import\s+/m.test(catalogSource),
       'src/config/publicNavCatalog.ts must have zero runtime imports',
+    );
+
+    // Verify appRouteTable.ts only imports from ./publicNavCatalog (no React, Lucide, Radix, or routeManifest)
+    const routeTableSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/config/appRouteTable.ts'),
+      'utf8',
+    );
+    const routeTableImports = [...routeTableSource.matchAll(/^\s*import\s+[\s\S]*?from\s+['"]([^'"]+)['"]/gm)].map(
+      (m) => m[1],
+    );
+    assert.deepStrictEqual(
+      routeTableImports,
+      ['./publicNavCatalog.ts'],
+      'src/config/appRouteTable.ts must only import from ./publicNavCatalog.ts to keep landing bundle free of UI/icon dependencies',
     );
   });
 
@@ -462,17 +492,22 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/billing',
         '/app/services/valuations',
         '/app/suburbs',
+        '/cad-preview',
+        '/developers',
         '/hospitality-screener',
         '/inclusionary-housing',
         '/liquor-screener',
+        '/micro-developer',
         '/rates',
         '/second-dwelling',
+        '/sell-ready',
         '/semigration-screener',
         '/str-screener',
         '/verify',
+        '/water-resilience',
         '/wayleave-screener',
       ],
-      'Guest Cmd+K search must expose public-first spatial, municipal service, and public tool routes while hiding unready arrears',
+      'Guest Cmd+K search must expose public-first spatial, municipal service, and all fourteen public tool routes while hiding unready arrears',
     );
     const guestServicesGroup = getSidebarGroups({ isAuthenticated: false }, 'general').find(
       (g) => g.key === 'services',
@@ -632,24 +667,19 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.ok(tools, 'Public Tools group must exist');
     assert.deepStrictEqual(
       tools.items.map((i) => i.fullPath),
-      [
-        '/rates',
-        '/second-dwelling',
-        '/str-screener',
-        '/hospitality-screener',
-        '/liquor-screener',
-        '/semigration-screener',
-        '/wayleave-screener',
-        '/inclusionary-housing',
-        '/verify',
-      ],
+      [...ALL_PUBLIC_TOOLS],
     );
 
     // Keyword search resolves top-level public tools for both guests and signed-in users
     assert.strictEqual(searchManifestRoutes('Rates Calculator', { isAuthenticated: false })[0]?.fullPath, '/rates');
     assert.strictEqual(searchManifestRoutes('Airbnb', { isAuthenticated: false })[0]?.fullPath, '/str-screener');
     assert.strictEqual(searchManifestRoutes('MPBL 35', { isAuthenticated: false })[0]?.fullPath, '/second-dwelling');
+    assert.strictEqual(searchManifestRoutes('SSRU', { isAuthenticated: false })[0]?.fullPath, '/micro-developer');
     assert.strictEqual(searchManifestRoutes('WCLA', { isAuthenticated: false })[0]?.fullPath, '/liquor-screener');
+    assert.strictEqual(searchManifestRoutes('borehole', { isAuthenticated: false })[0]?.fullPath, '/water-resilience');
+    assert.strictEqual(searchManifestRoutes('DXF', { isAuthenticated: false })[0]?.fullPath, '/cad-preview');
+    assert.strictEqual(searchManifestRoutes('Section 118', { isAuthenticated: false })[0]?.fullPath, '/sell-ready');
+    assert.strictEqual(searchManifestRoutes('MCP', { isAuthenticated: false })[0]?.fullPath, '/developers');
     assert.strictEqual(searchManifestRoutes('SHA-256', { isAuthenticated: false })[0]?.fullPath, '/verify');
 
     // Map discovery rail quick jumps adapt to authentication state
@@ -688,6 +718,123 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       [...inventoryAppPaths].sort(),
       [...manifestPaths].sort(),
       'route_inventory.json /app/* routes must match APP_ROUTE_MANIFEST exactly',
+    );
+  });
+
+  it('enforces single-catalog public tool parity across App.tsx, PublicLayout.tsx, and AppRouteShell', () => {
+    const appSource = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
+    const publicLayoutSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/layouts/PublicLayout.tsx'),
+      'utf8',
+    );
+
+    // 1. PUBLIC_TOOL_ROUTES, PUBLIC_TOOL_ROUTE_TABLE, and PUBLIC_TOOL_MANIFEST derive 1:1 from PUBLIC_TOOL_CATALOG
+    const navCatalogEntries = PUBLIC_TOOL_CATALOG.filter((entry) => entry.disposition === 'nav');
+    assert.strictEqual(
+      navCatalogEntries.length,
+      14,
+      `Expected 14 interactive public tools in PUBLIC_TOOL_CATALOG, found ${navCatalogEntries.length}`,
+    );
+    assert.deepStrictEqual(
+      PUBLIC_TOOL_ROUTES.map((r) => r.fullPath),
+      navCatalogEntries.map((r) => r.fullPath),
+      'PUBLIC_TOOL_ROUTES must match all nav entries in PUBLIC_TOOL_CATALOG',
+    );
+    assert.deepStrictEqual(
+      PUBLIC_TOOL_ROUTE_TABLE.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+      })),
+      PUBLIC_TOOL_CATALOG.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+      })),
+      'PUBLIC_TOOL_ROUTE_TABLE must derive 1:1 from PUBLIC_TOOL_CATALOG',
+    );
+    assert.deepStrictEqual(
+      PUBLIC_TOOL_MANIFEST.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+        iconName: r.iconName,
+      })),
+      PUBLIC_TOOL_CATALOG.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+        iconName: r.iconName,
+      })),
+      'PUBLIC_TOOL_MANIFEST must derive 1:1 from PUBLIC_TOOL_CATALOG',
+    );
+
+    // 2. App.tsx mounts PUBLIC_TOOL_ROUTE_TABLE declaratively under <Route element={<AppRouteShell />}>
+    const publicToolsShellBlock = appSource.match(
+      /<Route element=\{<AppRouteShell \/>\}>([\s\S]*?)<\/Route>/,
+    );
+    assert.ok(
+      publicToolsShellBlock,
+      'src/App.tsx must mount public tools inside <Route element={<AppRouteShell />}>',
+    );
+    assert.ok(
+      publicToolsShellBlock[1].includes('PUBLIC_TOOL_ROUTE_TABLE.map'),
+      'src/App.tsx must declaratively map PUBLIC_TOOL_ROUTE_TABLE under AppRouteShell',
+    );
+
+    // Extract keys in PUBLIC_TOOL_COMPONENTS from src/App.tsx
+    const publicComponentsBlock = appSource.match(
+      /const PUBLIC_TOOL_COMPONENTS:[\s\S]*?=\s*\{([\s\S]*?)\};/,
+    );
+    assert.ok(publicComponentsBlock, 'PUBLIC_TOOL_COMPONENTS map must exist in src/App.tsx');
+    const publicComponentKeys = new Set<string>();
+    for (const m of publicComponentsBlock[1].matchAll(/(?:['"]([^'"]+)['"]|([a-zA-Z0-9_]+))\s*:/g)) {
+      const key = m[1] || m[2];
+      if (key) publicComponentKeys.add(key);
+    }
+
+    const catalogPaths = new Set(PUBLIC_TOOL_CATALOG.map((entry) => entry.path));
+    for (const entry of PUBLIC_TOOL_CATALOG) {
+      assert.ok(
+        publicComponentKeys.has(entry.path),
+        `Public tool "${entry.path}" (${entry.fullPath}) is missing from PUBLIC_TOOL_COMPONENTS in src/App.tsx`,
+      );
+    }
+    for (const key of publicComponentKeys) {
+      assert.ok(
+        catalogPaths.has(key),
+        `Mounted public tool key "${key}" in PUBLIC_TOOL_COMPONENTS is missing from PUBLIC_TOOL_CATALOG`,
+      );
+    }
+
+    // 3. Zero public tools may be mounted inside <Route element={<PublicLayout />}>
+    const publicLayoutBlock = appSource.match(
+      /<Route element=\{<PublicLayout \/>\}>([\s\S]*?)<\/Route>\s*\n\s*\{\/\* Interactive Public Tools/,
+    );
+    assert.ok(publicLayoutBlock, 'src/App.tsx must contain <Route element={<PublicLayout />}> block');
+    for (const entry of PUBLIC_TOOL_CATALOG) {
+      assert.ok(
+        !publicLayoutBlock[1].includes(`path="${entry.fullPath}"`) &&
+          !publicLayoutBlock[1].includes(`path='${entry.fullPath}'`),
+        `Public tool ${entry.fullPath} must be mounted under AppRouteShell, not PublicLayout`,
+      );
+    }
+
+    // 4. PublicLayout.tsx must contain zero hardcoded /cad-preview, /sell-ready, or /developers links
+    for (const forbiddenHardcodedPath of ['/cad-preview', '/sell-ready', '/developers']) {
+      assert.ok(
+        !publicLayoutSource.includes(`to="${forbiddenHardcodedPath}"`) &&
+          !publicLayoutSource.includes(`to='${forbiddenHardcodedPath}'`),
+        `src/layouts/PublicLayout.tsx must not hardcode links to ${forbiddenHardcodedPath}; drive all tools from PUBLIC_TOOL_ROUTES`,
+      );
+    }
+    assert.ok(
+      publicLayoutSource.includes('PUBLIC_TOOL_ROUTES.map'),
+      'src/layouts/PublicLayout.tsx must render all public tools from PUBLIC_TOOL_ROUTES',
     );
   });
 

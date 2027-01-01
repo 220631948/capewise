@@ -22,16 +22,30 @@ const FIVE_PUBLIC_EXPLORERS = [
   '/app/services/valuations',
 ] as const;
 
-const FOUR_PUBLIC_TOOLS = [
+const PUBLIC_TOOL_PATHS = [
   '/rates',
   '/second-dwelling',
+  '/micro-developer',
   '/str-screener',
+  '/hospitality-screener',
+  '/liquor-screener',
+  '/water-resilience',
+  '/semigration-screener',
+  '/cad-preview',
+  '/sell-ready',
+  '/developers',
+  '/wayleave-screener',
+  '/inclusionary-housing',
   '/verify',
 ] as const;
 
 describe('Unified interactive tools shell and public navigation contracts', () => {
-  it('mounts all four public interactive tools under AppRouteShell without forcing auth hydration', () => {
+  it('mounts all fourteen public interactive tools under AppRouteShell without forcing auth hydration', () => {
     const appSource = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
+    const publicNavCatalogSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/config/publicNavCatalog.ts'),
+      'utf8',
+    );
     const appRouteShellSource = fs.readFileSync(path.join(REPO_ROOT, 'src/layouts/AppRouteShell.tsx'), 'utf8');
     const appLayoutSource = fs.readFileSync(path.join(REPO_ROOT, 'src/layouts/AppLayout.tsx'), 'utf8');
 
@@ -39,12 +53,26 @@ describe('Unified interactive tools shell and public navigation contracts', () =
       /<Route element=\{<AppRouteShell \/>\}>([\s\S]*?)<\/Route>/,
     );
     assert.ok(publicToolsShellBlock, 'src/App.tsx must mount top-level public tools inside <Route element={<AppRouteShell />}>');
-    const blockBody = publicToolsShellBlock[1];
+    assert.ok(
+      publicToolsShellBlock[1].includes('PUBLIC_TOOL_ROUTE_TABLE.map'),
+      'src/App.tsx must declaratively mount PUBLIC_TOOL_ROUTE_TABLE inside <Route element={<AppRouteShell />}>',
+    );
 
-    for (const routePath of [...FOUR_PUBLIC_TOOLS, '/verify/:sealId']) {
+    const publicComponentsBlock = appSource.match(
+      /const PUBLIC_TOOL_COMPONENTS:[\s\S]*?=\s*\{([\s\S]*?)\};/,
+    );
+    assert.ok(publicComponentsBlock, 'src/App.tsx must define PUBLIC_TOOL_COMPONENTS');
+
+    for (const routePath of [...PUBLIC_TOOL_PATHS, '/verify/:sealId']) {
+      const routeKey = routePath.replace(/^\//, '');
       assert.ok(
-        blockBody.includes(`path="${routePath}"`),
-        `Expected ${routePath} to be mounted inside <Route element={<AppRouteShell />}>`,
+        publicNavCatalogSource.includes(`'${routePath}'`),
+        `Expected ${routePath} to be declared in PUBLIC_TOOL_CATALOG`,
+      );
+      assert.ok(
+        publicComponentsBlock[1].includes(`'${routeKey}':`) ||
+          publicComponentsBlock[1].includes(`${routeKey}:`),
+        `Expected ${routeKey} to be mapped in PUBLIC_TOOL_COMPONENTS`,
       );
     }
 
@@ -78,7 +106,7 @@ describe('Unified interactive tools shell and public navigation contracts', () =
       );
     }
 
-    for (const toolPath of FOUR_PUBLIC_TOOLS) {
+    for (const toolPath of PUBLIC_TOOL_PATHS) {
       assert.ok(
         publicLayoutSource.includes(`'${toolPath}'`) || publicNavCatalogSource.includes(`'${toolPath}'`),
         `PublicLayout (or publicNavCatalog) must expose public tool ${toolPath}`,
@@ -139,12 +167,15 @@ describe('Unified interactive tools shell and public navigation contracts', () =
     );
   });
 
-  it('removes dark-pinned public-editorial wrappers from all four migrated public tool pages', () => {
+  it('removes dark-pinned public-editorial wrappers from migrated public tool pages', () => {
     const migratedPages = [
       'src/pages/RatesCalculatorPage.tsx',
       'src/pages/SecondDwellingScreenerPage.tsx',
       'src/pages/StrScreenerPage.tsx',
       'src/pages/VerifyReportPage.tsx',
+      'src/pages/CadPreviewPage.tsx',
+      'src/pages/SellReadyPage.tsx',
+      'src/pages/DevelopersPage.tsx',
     ];
 
     for (const relPath of migratedPages) {

@@ -144,8 +144,23 @@ function extractMountedPageComponents(appSource: string): {
     }
   }
 
+  const publicPages = extractFromSection(publicSection);
+
+  // Declaratively mounted public interactive tools live in PUBLIC_TOOL_COMPONENTS
+  const publicToolMapMatch = appSource.match(
+    /const\s+PUBLIC_TOOL_COMPONENTS\b[^=]*=\s*\{([\s\S]*?)\};/,
+  );
+  if (publicToolMapMatch) {
+    const entryRe = /:\s*([A-Z][A-Za-z0-9]*)\b/g;
+    for (const m of publicToolMapMatch[1].matchAll(entryRe)) {
+      if (!NON_PAGE_COMPONENTS.has(m[1])) {
+        publicPages.add(m[1]);
+      }
+    }
+  }
+
   return {
-    publicPages: extractFromSection(publicSection),
+    publicPages,
     appPages,
   };
 }

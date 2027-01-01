@@ -223,8 +223,9 @@ describe('WayleaveScreenerPage — routing, compliance flags & validation', () =
     );
     assert.ok(publicToolsBlock, 'App.tsx must define the public tools <Route element={<AppRouteShell />}> block');
     assert.ok(
-      publicToolsBlock[1].includes('path="/wayleave-screener"'),
-      'App.tsx must mount /wayleave-screener under AppRouteShell',
+      publicToolsBlock[1].includes('PUBLIC_TOOL_ROUTE_TABLE.map') &&
+        appSource.includes("'wayleave-screener': WayleaveScreenerPage"),
+      'App.tsx must mount /wayleave-screener under AppRouteShell via PUBLIC_TOOL_ROUTE_TABLE and PUBLIC_TOOL_COMPONENTS',
     );
 
     const tableEntry = PUBLIC_TOOL_ROUTE_TABLE.find((entry) => entry.fullPath === '/wayleave-screener');

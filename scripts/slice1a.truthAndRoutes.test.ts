@@ -137,12 +137,17 @@ describe('Slice 1A Truth Purge, Security Hardening & Route Contracts', () => {
     assert.strictEqual(COCT_COMMERCIAL_CLEARANCE_APPROVED, false);
 
     const appSrc = readRepoFile('src/App.tsx');
+    const publicNavCatalogSrc = readRepoFile('src/config/publicNavCatalog.ts');
     for (const routePath of ['/rates', '/paia', '/terms']) {
-      assert.ok(appSrc.includes(`"${routePath}"`) || appSrc.includes(`'${routePath}'`), `App.tsx missing route ${routePath}`);
+      assert.ok(
+        appSrc.includes(`"${routePath}"`) ||
+          appSrc.includes(`'${routePath}'`) ||
+          (appSrc.includes('PUBLIC_TOOL_ROUTE_TABLE') && publicNavCatalogSrc.includes(`'${routePath}'`)),
+        `App.tsx (or PUBLIC_TOOL_CATALOG) missing route ${routePath}`
+      );
     }
 
     const publicLayoutSrc = readRepoFile('src/layouts/PublicLayout.tsx');
-    const publicNavCatalogSrc = readRepoFile('src/config/publicNavCatalog.ts');
     const hasResponsiveMobileNav =
       publicLayoutSrc.includes('flex-wrap') ||
       (publicLayoutSrc.includes('id="public-mobile-nav"') && publicLayoutSrc.includes('flex-col'));

@@ -103,13 +103,18 @@ describe('microDeveloperScreenerUrl pure helpers', () => {
 describe('MicroDeveloperScreenerPage SSR & conversion routing', () => {
   it('mounts /micro-developer under AppRouteShell in src/App.tsx', () => {
     const appSource = readFileSync(join(REPO_ROOT, 'src/App.tsx'), 'utf8');
+    const catalogSource = readFileSync(join(REPO_ROOT, 'src/config/publicNavCatalog.ts'), 'utf8');
     const publicToolsBlock = appSource.match(
       /<Route element=\{<AppRouteShell \/>\}>([\s\S]*?)<\/Route>/
     );
     assert.ok(publicToolsBlock, 'App.tsx must contain <Route element={<AppRouteShell />}> block');
     assert.ok(
-      publicToolsBlock[1].includes('path="/micro-developer"'),
-      'App.tsx must mount /micro-developer under AppRouteShell'
+      publicToolsBlock[1].includes('PUBLIC_TOOL_ROUTE_TABLE.map'),
+      'App.tsx must declaratively mount PUBLIC_TOOL_ROUTE_TABLE under AppRouteShell'
+    );
+    assert.ok(
+      catalogSource.includes("'/micro-developer'") && appSource.includes("'micro-developer': MicroDeveloperScreenerPage"),
+      'App.tsx and PUBLIC_TOOL_CATALOG must mount /micro-developer under AppRouteShell'
     );
   });
 
