@@ -5,11 +5,13 @@
  *   Quiet, semantic-token Architect CAD / DXF export card mounted in the
  *   Planning drawer. Renders a live inline SVG 2D setback schematic preview,
  *   coordinate-system selector (Local Metric / Lo19 EPSG:2048 / UTM 34S),
- *   public 2D DXF preview download, and authenticated 3D Massing DXF download.
+ *   separate 2D DXF download from cached preview, and authenticated 3D Massing DXF download.
  *
  * RESPONSIBILITIES:
  *   - Extract a valid EPSG:4326 polygon ring from ErfRecord.
- *   - Fetch POST /api/cad/dxf/preview and trigger Blob downloads cleanly.
+ *   - Fetch POST /api/cad/dxf/preview to render schematic preview without unsolicited downloads.
+ *   - Download cached 2D DXF or authenticated 3D Massing DXF with coordinate projection slug in filename.
+ *   - Reset stale preview state and abort/ignore late responses on projection, geometry, or height changes.
  *   - Gate 3D massing DXF download behind paid subscription or parcel-bound Site Pack token.
  *   - Handle HTTP 401 (auth_required) and HTTP 402 (TIER_UPGRADE_REQUIRED, QUOTA_EXHAUSTED,
  *     SUBSCRIPTION_REQUIRED) with actionable sign-in, Pro/Team upgrade, and R199/R450 Site Pack
@@ -43,15 +45,15 @@
  *   - 2026-12-30: Replaced static auth_required warning with actionable Sign In, Pro/Team upgrade,
  *     and R199/R450 Site Pack checkout CTAs with automatic 3D DXF download on completion.
  *   - 2026-12-30: Created for Beyond Limits v4 Pillar 2A.
- *   - 2026-12-31: Split pure 2D preview from 2D DXF download, reset stale
- *     previews on mode/parcel change, added Lo19 axis orientation selector, and
- *     removed silent SR1 zoning fallback.
+ *   - 2026-12-31: Split pure 2D preview from 2D DXF download, add projection slug to
+ *     filenames, reset stale preview state with request abort/guard on mode/Lo19/geometry/
+ *     height/zoning changes, add Lo19 axis orientation selector, and enforce strict DMS zoning.
  *   - 2026-12-31: Fixed stale `zoningCode` reference in progressive auth gate
  *     teaser metrics to use `resolvedZoningCode`.
  * ============================================================
  */
 
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   Download,
@@ -211,10 +213,10 @@ function triggerDxfDownload(content: string, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const MODE_LABELS: ReadonlyArray<{ id: CoordinateMode; label: string }> = [
-  { id: 'local_metric', label: 'Local (m)' },
-  { id: 'georeferenced_lo19', label: 'Lo19' },
-  { id: 'utm_34s', label: 'UTM 34S' },
+const MODE_LABELS: ReadonlyArray<{ id: CoordinateMode; label: string; slug: string }> = [
+  { id: 'local_metric', label: 'Local (m)', slug: 'local-metric' },
+  { id: 'georeferenced_lo19', label: 'Lo19', slug: 'lo19' },
+  { id: 'utm_34s', label: 'UTM 34S', slug: 'utm-34s' },
 ];
 
 const LO19_ORIENTATION_LABELS: ReadonlyArray<{ id: Lo19AxisOrientation; label: string }> = [
@@ -242,6 +244,8 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   const [activeAction, setActiveAction] = useState<'preview2d' | 'download2d' | '3d' | null>(null);
   const [gateState, setGateState] = useState<MassingGateState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const previewAbortRef = useRef<AbortController | null>(null);
+  const previewRequestIdRef = useRef<number>(0);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutProfile, setCheckoutProfile] = useState<DossierProfile>('TIER_1_FACTUAL');
   const [sessionEntitlementVersion, setSessionEntitlementVersion] = useState(0);
@@ -252,6 +256,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   const [redeemValidationError, setRedeemValidationError] = useState<string | null>(null);
 
   const { ring, hasExtraRingsOrParts } = useMemo(() => extractParcelRing(feature), [feature]);
+  const ringKey = useMemo(() => (ring ? JSON.stringify(ring) : ''), [ring]);
   const rawZoning = typeof feature.zoning === 'string' ? feature.zoning.trim() : '';
   const resolvedZoningCode = useMemo(() => {
     if (!rawZoning) return null;
@@ -271,16 +276,31 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sg26Code, feature.erfNumber, feature.suburb, sessionEntitlementVersion],
   );
+  const activeMode = useMemo(
+    () => MODE_LABELS.find((item) => item.id === mode) ?? MODE_LABELS[0],
+    [mode],
+  );
 
-  const featureKey = `${feature.id ?? ''}|${feature.erfNumber ?? ''}|${rawZoning}|${ring?.length ?? 0}`;
-
+  // Reset stale preview state and cancel in-flight preview requests when projection, geometry, height, zoning, or parcel identity changes
   useEffect(() => {
+    previewRequestIdRef.current += 1;
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
     setPreview(null);
-    setErrorMsg(null);
     setGateState(null);
     setStatus('idle');
+    setErrorMsg(null);
     setActiveAction(null);
-  }, [mode, lo19AxisOrientation, featureKey, proposedHeightM]);
+  }, [mode, lo19AxisOrientation, ringKey, proposedHeightM, resolvedZoningCode, rawZoning, feature.id, feature.erfNumber]);
+
+  // Abort any in-flight preview request on unmount
+  useEffect(() => {
+    return () => {
+      previewRequestIdRef.current += 1;
+      previewAbortRef.current?.abort();
+      previewAbortRef.current = null;
+    };
+  }, []);
 
   const requestBody = useMemo(
     () => ({
@@ -298,6 +318,10 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 
   const fetchPreview2D = useCallback(async (action: 'preview2d' | 'download2d' = 'preview2d'): Promise<PreviewPayload | null> => {
     if (!ring || !resolvedZoningCode) return null;
+    previewAbortRef.current?.abort();
+    const controller = new AbortController();
+    previewAbortRef.current = controller;
+    const requestId = ++previewRequestIdRef.current;
     setStatus('loading');
     setActiveAction(action);
     setErrorMsg(null);
@@ -309,8 +333,12 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
+        signal: controller.signal,
       });
       const json = (await res.json()) as { data?: PreviewPayload; message?: string };
+      if (requestId !== previewRequestIdRef.current || controller.signal.aborted) {
+        return null;
+      }
       if (!res.ok || !json.data) {
         setStatus('error');
         setActiveAction(null);
@@ -321,7 +349,14 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setStatus('idle');
       setActiveAction(null);
       return json.data;
-    } catch {
+    } catch (err) {
+      if (
+        requestId !== previewRequestIdRef.current ||
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return null;
+      }
       setStatus('error');
       setActiveAction(null);
       setErrorMsg('Network error while generating 2D DXF preview.');
@@ -336,14 +371,14 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   const handleDownload2D = useCallback(async () => {
     if (!ring || !resolvedZoningCode) return;
     if (preview) {
-      triggerDxfDownload(preview.dxf, `capewise-erf-${erfSlug}-2d-preview.dxf`);
+      triggerDxfDownload(preview.dxf, `capewise-erf-${erfSlug}-${activeMode.slug}-2d-preview.dxf`);
       return;
     }
     const data = await fetchPreview2D('download2d');
     if (data) {
-      triggerDxfDownload(data.dxf, `capewise-erf-${erfSlug}-2d-preview.dxf`);
+      triggerDxfDownload(data.dxf, `capewise-erf-${erfSlug}-${activeMode.slug}-2d-preview.dxf`);
     }
-  }, [erfSlug, fetchPreview2D, preview, resolvedZoningCode, ring]);
+  }, [activeMode.slug, erfSlug, fetchPreview2D, preview, resolvedZoningCode, ring]);
 
   const executeExport3D = useCallback(
     async (sitePackOverride?: {
@@ -505,7 +540,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         }
         setStatus('idle');
         setGateState(null);
-        triggerDxfDownload(dxfText, `capewise-erf-${erfSlug}-3d-massing.dxf`);
+        triggerDxfDownload(dxfText, `capewise-erf-${erfSlug}-${activeMode.slug}-3d-massing.dxf`);
       } catch {
         setStatus('error');
         setErrorMsg('Network error while exporting 3D massing DXF.');
@@ -513,7 +548,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         setActiveAction(null);
       }
     },
-    [erfSlug, feature.erfNumber, feature.suburb, fetchImpl, getCurrentUser, requestBody, resolvedZoningCode, ring, sg26Code],
+    [activeMode.slug, erfSlug, feature.erfNumber, feature.suburb, fetchImpl, getCurrentUser, requestBody, resolvedZoningCode, ring, sg26Code],
   );
 
   const handleRedeemSubmit = useCallback(
@@ -675,7 +710,21 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 
       {/* Inline 2D Setback Schematic Preview */}
       {preview ? (
-        <div className="rounded-lg border border-border-default bg-canvas p-2 space-y-2">
+        <div
+          data-testid="cad-dxf-preview-panel"
+          className="rounded-lg border border-border-default bg-canvas p-2.5 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-border-default pb-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-secondary">
+              2D Setback Schematic
+            </span>
+            <span
+              data-testid="cad-dxf-preview-projection"
+              className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-muted text-fg-primary border border-border-control"
+            >
+              {activeMode.label}
+            </span>
+          </div>
           <svg
             viewBox={preview.previewSvgPaths.viewBox}
             className="w-full h-32 block"
