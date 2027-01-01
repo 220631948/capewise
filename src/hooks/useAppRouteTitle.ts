@@ -117,16 +117,18 @@ export function useAppRouteTitle(): UseAppRouteTitleResult {
     setOverride((prev) => (prev && prev.pathname !== pathname ? null : prev));
   }, [pathname]);
 
+  const isAppPath = pathname === '/app' || pathname.startsWith('/app/');
   const baseTitle = resolveAppRouteTitle(pathname);
   const activeOverride = override && override.pathname === pathname ? override.title : null;
   const pageTitle = activeOverride ?? baseTitle;
   const documentTitle = formatAppTitle(pageTitle);
 
-  // Sync document.title only; <meta name="description"> is intentionally untouched.
+  // Sync document.title only for /app/* routes; top-level public tools own their
+  // SEO title and description via useRouteMeta. <meta name="description"> is untouched.
   useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || !isAppPath) return;
     document.title = documentTitle;
-  }, [documentTitle]);
+  }, [documentTitle, isAppPath]);
 
   // Announce client-side route transitions in a polite live region, skipping initial mount.
   useEffect(() => {
@@ -147,13 +149,17 @@ export function useAppRouteTitle(): UseAppRouteTitleResult {
     }
 
     const timer = setTimeout(() => {
-      setAnnouncement(documentTitle);
+      const announcedTitle =
+        !isAppPath && typeof document !== 'undefined' && document.title
+          ? document.title
+          : documentTitle;
+      setAnnouncement(announcedTitle);
     }, ANNOUNCEMENT_DEBOUNCE_MS);
 
     return () => {
       clearTimeout(timer);
     };
-  }, [pathname, documentTitle]);
+  }, [pathname, documentTitle, isAppPath]);
 
   const contextValue = useMemo<AppTitleContextValue>(
     () => ({ setTitleOverride }),

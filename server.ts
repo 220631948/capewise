@@ -64,6 +64,12 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (Nominatim gateway): removed nominatim.openstreetmap.org from /api/proxy
+ *     allowedDomains and wired Firestore persistent cache backing into the shared Nominatim gateway.
+ *   - 2026-12-30 (self-serve POPIA export & account deletion): mounted
+ *     GET /api/account/export and DELETE /api/account behind accountLimiter and
+ *     requireAuth() via src/server/routes/accountRoutes.ts; accepted optional
+ *     privacyMode ('no_pi' | 'standard') on POST /api/commercial/checkout/snapshot.
  *   - 2026-12-28 (bounded trust proxy + limiter checks): configured Express `trust proxy`
  *     immediately after `express()` via `resolveTrustProxySetting(process.env)` (default `1` in
  *     production, `false` outside production, fail-fast on permissive/invalid values) and removed
@@ -341,6 +347,7 @@ import {
   fulfillAndStoreSealedDossier,
   fetchVerifiedSealedPdf,
 } from './src/server/commercial/commercialArtifactService.ts';
+import { fulfillSingleParcelWebhookPayment } from './src/server/commercial/singleParcelWebhookFulfillment.ts';
 import {
   listAllAuthUsers,
   syncAdminUserRoles,
@@ -386,20 +393,26 @@ import {
   getAdminApp,
   getAdminAuth,
   getAdminDb,
+  getAdminStorage,
 } from './src/server/firebaseAdmin.ts';
-import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
 import {
-  invalidateLayerTileCache,
-  buildLayerTileCacheKey,
-  setTileCacheEntry,
-} from './src/server/http/tileCache.ts';
+  createAccountExportHandler,
+  createAccountDeleteHandler,
+  type AccountBlobItem,
+  type FirestoreDbLike,
+} from './src/server/routes/accountRoutes.ts';
+import {
+  createRequireAuthOrApiKey,
+  extractApiKey,
+  isApiKeyToken,
+  verifyTenantApiKey,
+  type ApiKeyVerifyResult,
+} from './src/server/apiKeyAuth.ts';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
-import geojsonvt from 'geojson-vt';
-import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
@@ -484,6 +497,7 @@ import {
   startTenantOverlayWorker,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
+import { createImportedLayerTileService } from './src/server/tiles/importedLayerTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -513,10 +527,9 @@ import {
 import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
-import {
-  PermitWiseScreeningOrchestrator,
-  createStoreParcelEvidenceAdapter,
-} from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { PermitWiseScreeningOrchestrator } from './src/services/permitwise/PermitWiseScreeningOrchestrator.ts';
+import { FirestoreSpatialEvidenceLedgerStore } from './src/services/permitwise/SpatialEvidenceLedger.ts';
+import { createPersistedParcelEvidenceAdapter } from './src/services/permitwise/PersistedParcelEvidenceAdapter.ts';
 import { handleAssemblyEvaluationRequest } from './src/services/permitwise/CadastralAssemblyService.ts';
 import { handleConsolidationYieldRequest } from './src/services/permitwise/ConsolidationYieldService.ts';
 import {
@@ -526,6 +539,7 @@ import {
 import { handleDossierReassessmentRequest } from './src/services/permitwise/DossierReassessmentService.ts';
 import {
   handleReportVerification,
+  handleArtifactLookup,
   handleArtifactVerification,
   type ReportVerificationDeps,
 } from './src/services/reports/ReportVerificationService.ts';
@@ -543,13 +557,18 @@ import {
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
 import { TransactionLedger } from './src/services/billing/TransactionLedger.ts';
+import { CreditBalanceStore } from './src/services/billing/CreditBalanceStore.ts';
 import {
   PLAN_CATALOG,
+  getPlanPriceZar,
+  isBillingCycle,
+  isCreditPackId,
   isPaidPlanTier,
+  listCreditPacks,
   listPublicPlans,
   calculateVatBreakdownZar,
 } from './src/services/billing/planCatalog.ts';
-import { isPlanTier } from './src/services/billing/types.ts';
+import { isPlanTier, type BillingCycle } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
@@ -614,7 +633,7 @@ async function dispatchCommercialReceiptEmailSafely(params: {
     );
   }
 }
-import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
+import { canManageBilling } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
@@ -656,6 +675,7 @@ import {
   TenantInviteService,
   FirestoreTenantInviteStore,
   TenantInviteError,
+  createFirestoreCustomRoleResolver,
 } from './src/services/tenancy/TenantInviteService.ts';
 import {
   buildInvitePreviewResponse,
@@ -677,10 +697,13 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
+import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
-import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
-import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
-import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
+import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
+import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
+import { createServerDossierEnrichmentHooks } from './src/server/services/dossierEnrichmentHooks.ts';
+import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
+import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
@@ -690,6 +713,11 @@ import { createConfiguredAccessibilityScorecardService } from './src/server/acce
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
+import {
+  configureDefaultNominatimPersistentCache,
+  createFirestoreNominatimCache,
+  type FirestoreLike,
+} from './src/services/geocoding/nominatimGateway.ts';
 import { createImportRouter } from './src/server/routes/importRoutes.ts';
 import {
   createWeatherHandler,
@@ -885,6 +913,16 @@ const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
+});
+
+// Baseline API rate limiter applied to /api/* ahead of route-level auth and
+// stricter per-route limiters so authorization handlers are always bounded.
+const apiBaselineLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 1200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { code: "RATE_LIMITED", message: "Too many API requests, try again later." },
 });
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
@@ -1116,7 +1154,7 @@ async function startServer() {
   // in the handler on (req as AuthedRequest).auth.identity.
   const requireAuth = (options: { structuredErrors?: boolean; allowApiKey?: boolean } = {}): express.RequestHandler => {
     return (req, res, next) => {
-      if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && req.headers['x-api-key'])) {
+      if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && extractApiKey(req))) {
         res.status(401).json({ error: 'missing bearer token', code: 'UNAUTHENTICATED' });
         return;
       }
@@ -1149,8 +1187,18 @@ async function startServer() {
     return new AuditLogService(new FirestoreAuditLogStore(getDb()));
   };
 
+  const CANONICAL_ROLE_DISPLAY_NAMES: Record<string, string> = {
+    super_admin: 'Super Admin',
+    tenant_admin: 'Tenant Admin',
+    standard_user: 'Standard User',
+  };
+
   const getTenantInviteService = (): TenantInviteService => {
-    return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
+    const db = getDb();
+    return new TenantInviteService(
+      new FirestoreTenantInviteStore(db),
+      createFirestoreCustomRoleResolver(db)
+    );
   };
 
   // PBI-032/PBI-039: Commercial payment gateway instance.
@@ -1222,6 +1270,7 @@ async function startServer() {
     port: PORT,
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
+  app.use('/api', apiBaselineLimiter);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
@@ -1232,7 +1281,7 @@ async function startServer() {
     'services6.arcgis.com',
     'esapqa.capetown.gov.za',
     'opendata.arcgis.com',
-    'nominatim.openstreetmap.org',
+    'www.arcgis.com',
     'overpass-api.de',
     'overpass.kumi.systems',
     'api.opencagedata.com',
@@ -1247,6 +1296,9 @@ async function startServer() {
     'demotiles.maplibre.org',
     'basemaps.cartocdn.com',
   ]);
+  const domainPathPrefixes = new Map<string, readonly string[]>([
+    ['www.arcgis.com', ['/sharing/rest/content/items/']],
+  ]);
   const proxyLruCache = new ProxyLruCache({
     maxEntries: DEFAULT_PROXY_CACHE_MAX_ENTRIES,
     maxTotalBytes: DEFAULT_PROXY_CACHE_MAX_TOTAL_BYTES,
@@ -1255,6 +1307,7 @@ async function startServer() {
   });
   const { preLimiterMiddleware: proxyPreLimiter, proxyHandler } = createProxyHandlers({
     allowedDomains,
+    domainPathPrefixes,
     cache: proxyLruCache,
   });
 
@@ -1847,8 +1900,18 @@ async function startServer() {
     max: 60,
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
   });
+  configureDefaultNominatimPersistentCache(
+    createFirestoreNominatimCache(() => getDb() as unknown as FirestoreLike | null),
+  );
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
+
+  const importedLayerTileService = createImportedLayerTileService({
+    referenceProviders: {
+      provincial_cadastre: () => getProvincialCadastreGeoJson() as GeoJSON.FeatureCollection,
+      coct_udz: () => COCT_UDZ_GEOJSON as GeoJSON.FeatureCollection,
+    },
+  });
 
   // CSV import — authenticated, rate-limited.
   const importLimiter = rateLimit({
@@ -1857,7 +1920,13 @@ async function startServer() {
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
   });
   app.use('/api/import', importLimiter, requireAuth());
-  app.use(createImportRouter({ getDb, getAdminApp }));
+  app.use(createImportRouter({
+    getDb,
+    getAdminApp,
+    invalidateLayerTileCache: (layerIds) => {
+      importedLayerTileService.invalidateLayers(layerIds);
+    },
+  }));
 
   app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
@@ -2202,6 +2271,7 @@ async function startServer() {
           resourceId: invite.code,
           metadata: {
             role: invite.role,
+            ...(invite.customRoleId ? { customRoleId: invite.customRoleId, customRoleName: invite.customRoleName ?? null } : {}),
             maxUses: invite.maxUses,
             targetEmail: invite.targetEmail || null,
           },
@@ -2211,6 +2281,7 @@ async function startServer() {
       }
 
       const inviteUrl = `/join?invite=${encodeURIComponent(invite.code)}`;
+      const roleName = invite.customRoleName || CANONICAL_ROLE_DISPLAY_NAMES[invite.role] || invite.role;
       return res.status(201).json({
         success: true,
         invite,
@@ -2219,6 +2290,9 @@ async function startServer() {
         expiresAt: invite.expiresAt,
         maxUses: invite.maxUses,
         role: invite.role,
+        roleName,
+        customRoleId: invite.customRoleId ?? null,
+        customRoleName: invite.customRoleName ?? null,
         tenantId: invite.tenantId,
       });
     } catch (err) {
@@ -2349,11 +2423,13 @@ async function startServer() {
       const db = getDb()!;
       const { decodedToken, identity } = (req as AuthedRequest).auth;
       const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-      const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
+      const requestedRoleRaw =
+        typeof req.body?.role === 'string' && req.body.role.trim() !== ''
+          ? req.body.role.trim()
+          : 'standard_user';
       const resolvedTenantId = getAuthorizedTenantId(res);
 
-    const normalizedRequestedRole = normalizeRole(requestedRoleRaw);
-    if (normalizedRequestedRole === 'super_admin' && !identity.isSuperAdmin) {
+    if (requestedRoleRaw === 'super_admin' && !identity.isSuperAdmin) {
       return res.status(403).json({ error: 'Cannot invite super_admin role', code: 'ROLE_ESCALATION_FORBIDDEN' });
     }
 
@@ -2390,12 +2466,13 @@ async function startServer() {
       const invite = await inviteService.createInvite(requester, {
         tenantId: resolvedTenantId,
         tenantName: typeof tenantData.name === 'string' && tenantData.name ? tenantData.name : resolvedTenantId,
-        role: normalizedRequestedRole,
+        role: requestedRoleRaw,
         maxUses: 1,
         expiresInHours: 72,
         targetEmail: emailRaw,
       });
 
+      const roleName = invite.customRoleName || CANONICAL_ROLE_DISPLAY_NAMES[invite.role] || invite.role;
       const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
         ? req.headers.origin
         : (process.env.APP_BASE_URL || 'https://capewise.co.za');
@@ -2408,7 +2485,7 @@ async function startServer() {
         toEmail: emailRaw,
         tenantId: resolvedTenantId,
         tenantName: invite.tenantName,
-        role: invite.role,
+        role: roleName,
         claimUrl,
         invitedByEmail: decodedToken.email ?? null,
         expiresAt: invite.expiresAt,
@@ -2430,6 +2507,7 @@ async function startServer() {
           metadata: {
             targetEmail: emailRaw,
             role: invite.role,
+            ...(invite.customRoleId ? { customRoleId: invite.customRoleId, customRoleName: invite.customRoleName ?? null } : {}),
             deliveryChannel: dispatch.channel,
           },
         });
@@ -2443,6 +2521,10 @@ async function startServer() {
         code: invite.code,
         inviteUrl,
         claimUrl,
+        role: invite.role,
+        roleName,
+        customRoleId: invite.customRoleId ?? null,
+        customRoleName: invite.customRoleName ?? null,
         emailDispatched: dispatch.dispatched,
         deliveryChannel: dispatch.channel,
         expiresAt: invite.expiresAt,
@@ -2953,7 +3035,7 @@ async function startServer() {
   });
 
   const requireSubscriptionCheckoutTenant: express.RequestHandler = (req, res, next) => {
-    if (req.body?.planId === undefined) {
+    if (req.body?.planId === undefined && req.body?.packId === undefined) {
       next();
       return;
     }
@@ -2977,6 +3059,77 @@ async function startServer() {
       const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
       const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
 
+      // One-off prepaid dossier credit-pack checkout flow (packId: 'pack_5' | 'pack_15' | 'pack_50')
+      if (body.packId !== undefined) {
+        const tenantId = getAuthorizedTenantId(res);
+
+        if (!isCreditPackId(body.packId)) {
+          return res.status(400).json({
+            error: "Invalid credit pack. Choose pack_5, pack_15, or pack_50.",
+            code: "INVALID_CREDIT_PACK",
+          });
+        }
+
+        const provider = resolvePaymentProvider(process.env);
+        if (!provider) {
+          return res.status(503).json({
+            error: "Payment gateway not configured",
+            code: "PSP_NOT_CONFIGURED",
+          });
+        }
+
+        const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+        const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+          body.returnUrl,
+          '/app/settings?tab=billing&billing=success',
+          checkoutUrlConfig,
+        );
+        if (!validatedReturnUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+          body.cancelUrl,
+          '/app/settings?tab=billing&billing=cancelled',
+          checkoutUrlConfig,
+        );
+        if (!validatedCancelUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
+
+        try {
+          const paymentService = getPaymentGatewayService(db);
+          if (!paymentService) {
+            return res.status(503).json({
+              error: 'Payment gateway not configured',
+              code: 'PSP_NOT_CONFIGURED',
+            });
+          }
+          const session = await paymentService.createCreditPackCheckoutSession({
+            packId: body.packId,
+            tenantId,
+            userId: String(uid || ''),
+            buyerEmail: String(buyerEmail),
+            returnUrl: validatedReturnUrl.url,
+            cancelUrl: validatedCancelUrl.url,
+            notifyUrl,
+          });
+          return res.json(session);
+        } catch (err: any) {
+          if (err?.message === 'PSP_NOT_CONFIGURED') {
+            return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
+          }
+          console.error('[Billing] Failed to create credit pack checkout session:', err);
+          return sendSafeError(res, err, { message: "Failed to create credit pack checkout session" });
+        }
+      }
+
       // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
       if (body.planId !== undefined) {
         const tenantId = getAuthorizedTenantId(res);
@@ -2988,6 +3141,10 @@ async function startServer() {
         });
       }
 
+      const billingCycle: BillingCycle = isBillingCycle(body.billingCycle)
+        ? body.billingCycle
+        : 'monthly';
+
       const provider = resolvePaymentProvider(process.env);
       if (!provider) {
         return res.status(503).json({
@@ -2997,9 +3154,12 @@ async function startServer() {
       }
 
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+      const defaultSuccessPath = body.paymentMethodUpdate
+        ? '/app/settings?tab=billing&billing=card_updated'
+        : '/app/settings?tab=billing&billing=success';
       const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
         body.returnUrl,
-        '/app/settings?tab=billing&billing=success',
+        defaultSuccessPath,
         checkoutUrlConfig,
       );
       if (!validatedReturnUrl.ok) {
@@ -3037,11 +3197,13 @@ async function startServer() {
           await subStore.recordPendingPlanReplacement(
             tenantId,
             body.planId,
-            existingSub.gatewaySubscriptionToken
+            existingSub.gatewaySubscriptionToken,
+            billingCycle
           );
         }
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: body.planId,
+          billingCycle,
           tenantId,
           userId: String(uid || ''),
           buyerEmail: String(buyerEmail),
@@ -3093,7 +3255,7 @@ async function startServer() {
         code: INVALID_REDIRECT_URL_CODE,
       });
     }
-    const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
+    const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
     try {
       const paymentService = getPaymentGatewayService(db);
@@ -3137,7 +3299,7 @@ async function startServer() {
   app.post("/api/billing/webhook", async (req, res) => {
     const db = getDb();
     if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
+      return res.status(503).json({ error: "Seal ledger is unreachable", code: "SEAL_STORE_UNAVAILABLE" });
     }
 
     const payload = req.body;
@@ -3169,6 +3331,45 @@ async function startServer() {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
 
+      const isCreditPackWebhook = payload.custom_str3 === 'credit_pack';
+
+      if (isCreditPackWebhook) {
+        const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
+        const packId = payload.custom_str2 || payload.packId;
+        const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
+        const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
+        const normalizedStatus =
+          rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+
+        const creditStore = new CreditBalanceStore({ db });
+        const grantResult = await Promise.race([
+          creditStore.grantCreditsFromPayment({
+            tenantId,
+            packId,
+            gatewayPaymentId,
+            gatewayId: provider.name || 'payfast',
+            status: normalizedStatus,
+            correlationId: gatewayPaymentId,
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
+          ),
+        ]);
+
+        if (!grantResult.success && grantResult.message === 'INVALID_CREDIT_PACK') {
+          return res.status(400).json({ error: 'Invalid credit pack', code: 'INVALID_CREDIT_PACK' });
+        }
+
+        return res.status(200).json({
+          received: true,
+          success: grantResult.success,
+          alreadyProcessed: grantResult.alreadyProcessed,
+          creditsGranted: grantResult.creditsGranted ?? 0,
+          creditBalance: grantResult.creditBalance,
+          invoiceNumber: grantResult.transaction?.invoiceNumber,
+        });
+      }
+
       const isSubscriptionWebhook =
         payload.custom_str3 === 'subscription' ||
         String(payload.subscription_type || '') === '1' ||
@@ -3177,6 +3378,12 @@ async function startServer() {
       if (isSubscriptionWebhook) {
         const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
         const planId = payload.custom_str2 || payload.planId;
+        const billingCycle: BillingCycle =
+          payload.custom_str4 === 'annual' ||
+          payload.billingCycle === 'annual' ||
+          String(payload.frequency || '') === '6'
+            ? 'annual'
+            : 'monthly';
         const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
         const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
         const normalizedStatus =
@@ -3193,6 +3400,7 @@ async function startServer() {
           processor.process({
             tenantId,
             planId,
+            billingCycle,
             gatewayPaymentId,
             gatewayId: provider.name || 'payfast',
             status: normalizedStatus,
@@ -3217,63 +3425,18 @@ async function startServer() {
         });
       }
 
-      const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
-      const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
-      const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
-      const rawBuyerEmail = String(payload.email_address || payload.buyerEmail || '').trim();
-      const buyerEmail = rawBuyerEmail || 'buyer@example.com';
-      const custom_str1 = payload.custom_str1 || payload.uid;
-      const custom_str2 = payload.custom_str2 || payload.sg26;
-      const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
-
-      // A Firestore transaction never rejects when the backend is unreachable — it
-      // never settles, so the webhook would hang with no response at all. Bound
-      // the dependency call and answer 503 instead of hanging.
-      const result = await Promise.race([
-        paymentService.processWebhookPayment({
-          pspReference,
-          sessionId: payload.sessionId || pspReference,
-          amountZar,
-          status: status as any,
-          buyerEmail,
-          uid: custom_str1,
-          sg26: custom_str2,
-          erfNumber: payload.item_name || 'Parcel',
-          suburb: 'Cape Town',
-          profile: custom_str3 as DossierProfile,
-        }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
-        ),
-      ]);
-
-      if (
-        result.success &&
-        !result.alreadyProcessed &&
-        result.sealId &&
-        result.entitlementToken &&
-        rawBuyerEmail
-      ) {
-        await dispatchCommercialReceiptEmailSafely({
-          db,
-          transactionId: result.orderId || pspReference,
-          buyerEmail: rawBuyerEmail,
-          sealId: result.sealId,
-          entitlementToken: result.entitlementToken,
-          erfNumber: typeof payload.item_name === 'string' ? payload.item_name : undefined,
-          suburb: 'Cape Town',
-          orderId: result.orderId || pspReference,
-          amountZar,
-          alreadyProcessed: result.alreadyProcessed,
-        });
-      }
-
-      return res.status(200).json({
-        received: true,
-        success: result.success,
-        alreadyProcessed: result.alreadyProcessed,
-        entitlementToken: result.entitlementToken,
+      const fulfillment = await fulfillSingleParcelWebhookPayment(payload, {
+        db,
+        gateway: paymentService,
+        blobStore: getCommercialBlobStore(),
+        dispatchReceiptEmail: (emailParams) =>
+          dispatchCommercialReceiptEmailSafely({
+            db,
+            ...emailParams,
+          }),
       });
+
+      return res.status(fulfillment.status).json(fulfillment.body);
     } catch (err) {
       console.error('[Billing] Webhook error:', err);
       return sendSafeError(res, err, { message: "Failed to process webhook" });
@@ -3313,6 +3476,7 @@ async function startServer() {
       const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.query.token;
       const token = typeof rawToken === 'string' ? rawToken.trim() : '';
       const subStore = new SubscriptionStore({ db });
+      const creditStore = new CreditBalanceStore({ db });
 
       const withFirestoreTimeout = <T>(promise: Promise<T>): Promise<T> => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -3330,6 +3494,10 @@ async function startServer() {
         verifyEntitlementToken: (t) => paymentService.verifyEntitlementToken(t),
         checkCommercialTransaction: (params) => withFirestoreTimeout(paymentService.checkEntitlement(params)),
         getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+        getCreditBalance: async (tId) => {
+          const rec = await withFirestoreTimeout(creditStore.getBalance(tId));
+          return rec.balance;
+        },
       });
 
       const result = await resolver.resolve({
@@ -3381,9 +3549,18 @@ async function startServer() {
 
     try {
       const subStore = new SubscriptionStore({ db });
-      const [storedSub, tenantSnap] = await Promise.all([
+      const creditStore = new CreditBalanceStore({ db });
+      const [storedSub, tenantSnap, creditBalance] = await Promise.all([
         subStore.getSubscription(tenantId),
         db.collection('tenants').doc(tenantId).get(),
+        creditStore.getBalance(tenantId).catch(() => ({
+          tenantId,
+          balance: 0,
+          reserved: 0,
+          lifetimeGranted: 0,
+          lifetimeConsumed: 0,
+          updatedAt: null,
+        })),
       ]);
 
       const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
@@ -3398,10 +3575,12 @@ async function startServer() {
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
+            billingCycle: storedSub.billingCycle || (planId === 'free' ? undefined : 'monthly'),
             exportsUsed: isFreeRolledOver ? 0 : Number(storedSub.exportsUsed || 0),
             exportQuota: storedSub.exportQuota ?? plan.exportQuota,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
+            annualPriceZar: storedSub.annualPriceZar ?? plan.annualPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
           })
         : {
@@ -3414,6 +3593,7 @@ async function startServer() {
             exportsUsed: 0,
             maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
             monthlyPriceZar: 0,
+            annualPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
             hasGatewayMandate: false,
@@ -3428,7 +3608,9 @@ async function startServer() {
       res.json({
         subscription,
         seatUsage,
+        creditBalance,
         plans: listPublicPlans(),
+        creditPacks: listCreditPacks(),
         pspConfigured: resolvePaymentProvider(process.env) !== null,
       });
     } catch (err) {
@@ -3487,12 +3669,32 @@ async function startServer() {
 
       try {
         const subStore = new SubscriptionStore({ db });
-        const existing = await subStore.getSubscription(tenantId);
+        const [existing, tenantSnap] = await Promise.all([
+          subStore.getSubscription(tenantId),
+          db.collection('tenants').doc(tenantId).get(),
+        ]);
         if (!existing || existing.planId === 'free') {
           return res.status(400).json({
             error: "No active paid subscription to cancel.",
             code: "NO_ACTIVE_PAID_SUBSCRIPTION",
           });
+        }
+
+        // Enforce Free tier seat limit when downgrading to Free
+        if (req.body?.downgradeToFree === true) {
+          const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
+          const currentUsers = Number(tenantData.currentUsers ?? 1);
+          const freeMaxUsers = PLAN_CATALOG.free.maxUsers;
+          if (currentUsers > freeMaxUsers) {
+            const seatsToFree = currentUsers - freeMaxUsers;
+            return res.status(409).json({
+              error: `Cannot downgrade to ${PLAN_CATALOG.free.name} (${freeMaxUsers} seats max) while ${currentUsers} workspace seats are active. Remove at least ${seatsToFree} member${seatsToFree === 1 ? '' : 's'} first.`,
+              code: "SEAT_LIMIT_EXCEEDED",
+              currentUsers,
+              targetMaxUsers: freeMaxUsers,
+              seatsToFree,
+            });
+          }
         }
 
         const token = existing.gatewaySubscriptionToken?.trim() || '';
@@ -3694,14 +3896,24 @@ async function startServer() {
         ]);
 
         const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
-        if (currentPlanId === targetPlan.id && existing?.status === 'active') {
+        const currentBillingCycle: BillingCycle = existing?.billingCycle === 'annual' ? 'annual' : 'monthly';
+        const targetBillingCycle: BillingCycle = isBillingCycle(body.billingCycle)
+          ? body.billingCycle
+          : currentBillingCycle;
+        if (
+          currentPlanId === targetPlan.id &&
+          currentBillingCycle === targetBillingCycle &&
+          existing?.status === 'active'
+        ) {
           return res.status(400).json({
-            error: `Workspace is already on the ${targetPlan.name} plan.`,
+            error: `Workspace is already on the ${targetPlan.name} (${targetBillingCycle}) plan.`,
             code: "SAME_PLAN",
           });
         }
 
         const currentPlan = PLAN_CATALOG[currentPlanId];
+        const targetAmountZar = getPlanPriceZar(targetPlan.id, targetBillingCycle);
+        const targetFrequency = targetBillingCycle === 'annual' ? 6 : 3;
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
@@ -3731,18 +3943,22 @@ async function startServer() {
         const existingToken = existing?.gatewaySubscriptionToken?.trim() || '';
 
         // Path A: In-place PayFast recurring mandate update when an active paid mandate token exists
+        // Note: switching between monthly and annual cycles routes through replacement checkout
+        // so PayFast issues a fresh mandate with the new frequency without unsupported mid-cycle proration.
         if (
           existing &&
           existing.planId !== 'free' &&
           existing.status === 'active' &&
           existingToken &&
+          currentBillingCycle === targetBillingCycle &&
           typeof provider.updateSubscriptionAmount === 'function'
         ) {
           let pspRes;
           try {
             pspRes = await provider.updateSubscriptionAmount({
               token: existingToken,
-              amountZar: targetPlan.monthlyPriceZar,
+              amountZar: targetAmountZar,
+              frequency: targetFrequency,
             });
           } catch (pspErr) {
             if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
@@ -3765,7 +3981,11 @@ async function startServer() {
             });
           }
 
-          const updated = await subStore.updateSubscriptionPlan(tenantId, targetPlan.id);
+          const updated = await subStore.updateSubscriptionPlan(
+            tenantId,
+            targetPlan.id,
+            targetBillingCycle
+          );
 
           try {
             await getAuditLogService().logEvent({
@@ -3783,8 +4003,10 @@ async function startServer() {
               metadata: {
                 fromPlanId: currentPlanId,
                 toPlanId: targetPlan.id,
+                billingCycle: targetBillingCycle,
                 direction,
                 mode: 'in_place',
+                amountZar: targetAmountZar,
                 monthlyPriceZar: targetPlan.monthlyPriceZar,
                 maxUsers: targetPlan.maxUsers,
                 exportQuota: targetPlan.exportQuota,
@@ -3799,7 +4021,7 @@ async function startServer() {
             mode: 'in_place',
             direction,
             subscription: sanitizeSubscriptionForClient(updated),
-            message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/mo).`,
+            message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetAmountZar}/${targetBillingCycle === 'annual' ? 'yr' : 'mo'}).`,
           });
         }
 
@@ -3837,7 +4059,12 @@ async function startServer() {
         }
 
         if (existing) {
-          await subStore.recordPendingPlanReplacement(tenantId, targetPlan.id, existingToken || null);
+          await subStore.recordPendingPlanReplacement(
+            tenantId,
+            targetPlan.id,
+            existingToken || null,
+            targetBillingCycle
+          );
         }
 
         const returnUrl = validatedReturnUrl.url;
@@ -3846,6 +4073,7 @@ async function startServer() {
 
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: targetPlan.id,
+          billingCycle: targetBillingCycle,
           tenantId,
           userId: String(decodedToken.uid || ''),
           buyerEmail: String(decodedToken.email || body.buyerEmail || 'buyer@capewise.co.za'),
@@ -3909,19 +4137,44 @@ async function startServer() {
       try {
         const subStore = new SubscriptionStore({ db });
         const ledger = new TransactionLedger({ db });
-        const [subscription, invoices] = await Promise.all([
+        const creditStore = new CreditBalanceStore({ db });
+        const [subscription, invoices, creditBalance] = await Promise.all([
           subStore.getSubscription(tenantId),
           ledger.listByTenant(tenantId, 20),
+          creditStore.getBalance(tenantId).catch(() => ({
+            tenantId,
+            balance: 0,
+            reserved: 0,
+            lifetimeGranted: 0,
+            lifetimeConsumed: 0,
+            updatedAt: null,
+          })),
         ]);
+
+        const isPaidActive = Boolean(
+          subscription &&
+            subscription.planId !== 'free' &&
+            subscription.status === 'active' &&
+            !subscription.cancelAtPeriodEnd
+        );
 
         return res.json({
           portalUrl: "/app/settings?tab=billing",
           subscription: sanitizeSubscriptionForClient(subscription),
+          creditBalance,
           invoicesCount: invoices.length,
           capabilities: {
             canUpgrade: true,
             canCancel: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
+            canDowngradeToFree: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
             canDownloadInvoices: true,
+            canUpdatePaymentMethod: isPaidActive,
+            canPurchaseCreditPacks: true,
+          },
+          actions: {
+            paymentMethodUpdateEndpoint: "/api/billing/create-checkout-session",
+            cancelEndpoint: "/api/billing/subscription/cancel",
+            invoicesEndpoint: "/api/billing/invoices",
           },
         });
       } catch (err) {
@@ -3974,56 +4227,7 @@ async function startServer() {
           zoningCode: zoningCode ?? null,
           marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
         },
-        {
-          resolveNearestFireStation: (coords) => findNearestFireStation(coords),
-          resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
-            const dLat = 40 / 111_320;
-            const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
-            const bbox: [number, number, number, number] = [
-              coords[0] - dLng,
-              coords[1] - dLat,
-              coords[0] + dLng,
-              coords[1] + dLat,
-            ];
-            const now = new Date();
-            const recent = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => now },
-            );
-            const priorDate = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
-            const prior = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => priorDate },
-            );
-            const recentNdvi = recent.indexComputed ? recent.ndvi?.mean ?? null : null;
-            const priorNdvi = prior.indexComputed ? prior.ndvi?.mean ?? null : null;
-            const recentNdwi = recent.indexComputed ? recent.ndwi?.mean ?? null : null;
-            const priorNdwi = prior.indexComputed ? prior.ndwi?.mean ?? null : null;
-            const recentNbr = recent.indexComputed ? recent.nbr?.mean ?? null : null;
-            const priorNbr = prior.indexComputed ? prior.nbr?.mean ?? null : null;
-            const delta = (a: number | null, b: number | null): number | null =>
-              a !== null && b !== null ? Number((a - b).toFixed(4)) : null;
-            const anyMeasured = recentNdvi !== null || priorNdvi !== null;
-            return {
-              status: anyMeasured ? 'measured' : 'unavailable',
-              recentNdvi,
-              recentNdwi,
-              recentNbr,
-              recentSceneDate: recent.acquisitionDate ?? null,
-              priorNdvi,
-              priorNdwi,
-              priorNbr,
-              priorSceneDate: prior.acquisitionDate ?? null,
-              ndviDelta: delta(recentNdvi, priorNdvi),
-              ndwiDelta: delta(recentNdwi, priorNdwi),
-              nbrDelta: delta(recentNbr, priorNbr),
-              attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
-              unavailableReason: anyMeasured
-                ? null
-                : (recent.indexUnavailableReason ?? 'No clear Sentinel-2 pixels available for seasonal comparison.'),
-            };
-          },
-        },
+        createServerDossierEnrichmentHooks(),
       );
 
       res.setHeader('content-type', 'application/json');
@@ -4757,7 +4961,6 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(TRANSPARENT_PNG);
   });
-  const tileCache: Record<string, any> = {};
   const propertyTileService = createPropertyTileService({
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
   });
@@ -4825,7 +5028,7 @@ async function startServer() {
             f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
           }
           cachedProvincialCadastreGeoJson = data;
-          invalidateLayerTileCache(tileCache, [
+          importedLayerTileService.invalidateLayers([
             'wcg-provincial-cadastre',
             'provincial_cadastre',
             'wcg_cadastre',
@@ -4849,68 +5052,42 @@ async function startServer() {
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;
 
-    // Set cache headers
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    res.setHeader('Content-Type', 'application/x-protobuf');
-    
-    // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
-    // non-admin buckets and one tenant never renders another tenant's layer tiles.
-    const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
-    
     try {
-      let tileIndex = tileCache[cacheKey];
-      if (!tileIndex) {
-        let geojson: unknown = null;
-        const db = getDb();
-        if (db) {
-          try {
-            const doc = await db.collection('imported_geojson').doc(layerId).get();
-            if (doc.exists) {
-              const data = doc.data();
-              // Tenant ownership check: only the owning tenant (or super_admin)
-              // can render an imported layer's vector tiles.
-              if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {
-                return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });
-              }
-              geojson = data?.geojson;
-              if (!geojson && data?.features) {
-                geojson = { type: 'FeatureCollection', features: data.features };
-              }
-            }
-          } catch (e) {
-            console.warn('[Vector Tiles] Firestore lookup error for', layerId, e);
-          }
-        }
+      const result = await importedLayerTileService.getTilePbf({
+        db: getDb() as any,
+        layerId,
+        z,
+        x,
+        y,
+        callerTenant,
+        isSuper,
+      });
 
-        // Fallback for Western Cape provincial cadastre & regional farms
-        if (!geojson && (layerId === 'wcg-provincial-cadastre' || layerId === 'provincial_cadastre' || layerId === 'wcg_cadastre')) {
-          geojson = getProvincialCadastreGeoJson();
-        }
-
-        // Fallback for CoCT Urban Development Zone (UDZ) boundaries
-        if (!geojson && (layerId === 'cct-udz-boundary' || layerId === 'udz')) {
-          geojson = COCT_UDZ_GEOJSON;
-        }
-
-        if (!geojson) {
-          // Return 204 No Content for unpopulated layers so MapLibre does not record 404 network errors
-          return res.status(204).end();
-        }
-        
-        tileIndex = new geojsonvt(geojson as GeoJSON.FeatureCollection, { maxZoom: 20, indexMaxZoom: 7 });
-        setTileCacheEntry(tileCache, cacheKey, tileIndex);
+      if (result.status === 'invalid_coords') {
+        return res.status(400).json({
+          error: result.error,
+          code: 'INVALID_TILE_COORDINATES',
+        });
       }
-      
-      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
-      if (!tile) {
-         return res.status(204).end();
+
+      if (result.status === 'forbidden') {
+        return res.status(403).json({
+          error: result.error,
+          code: result.code,
+        });
       }
-      
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
-      res.send(pbfBuffer);
+
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('Content-Type', 'application/x-protobuf');
+
+      if (result.status === 'empty') {
+        return res.status(204).end();
+      }
+
+      return res.send(result.pbf);
     } catch (err) {
       console.error('Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
+      return res.status(500).send('Tile generation failed');
     }
   });
 
@@ -5211,9 +5388,18 @@ async function startServer() {
     return crypto.timingSafeEqual(providedBuf, expectedBuf);
   };
 
-  const authenticateMcp = async (req: express.Request, res: express.Response): Promise<{ authed: boolean; decoded?: unknown }> => {
+  type VerifiedTenantApiKey = Extract<ApiKeyVerifyResult, { valid: true }>;
+
+  const authenticateMcp = async (
+    req: express.Request,
+    res: express.Response
+  ): Promise<{ authed: boolean; decoded?: unknown; tenantApiKey?: VerifiedTenantApiKey }> => {
     const apiKey = extractMcpApiKeyHeader(req);
     const authHeader = req.headers.authorization;
+    const token =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : undefined;
 
     // In dev / test environments, accept developer test key
     if (process.env.NODE_ENV !== 'production') {
@@ -5225,24 +5411,66 @@ async function startServer() {
       return { authed: true };
     }
 
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.slice(7);
-      const adminAuth = getAdminAuth();
-      if (adminAuth) {
-        try {
-          const decoded = await adminAuth.verifyIdToken(token);
-          return { authed: true, decoded };
-        } catch {
-          res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
-          return { authed: false };
-        }
-      }
+    // Tenant-scoped B2B API keys (cw_live_*) via X-CapeWise-API-Key or Bearer token
+    const candidateTenantKey = isApiKeyToken(apiKey)
+      ? apiKey
+      : isApiKeyToken(token)
+        ? token
+        : '';
+    const verification = await verifyTenantApiKey(candidateTenantKey, { getDb });
+    if (verification.valid) {
+      return {
+        authed: true,
+        tenantApiKey: verification,
+        decoded: {
+          uid: `apikey:${verification.keyId}`,
+          tenantId: verification.tenantId,
+          role: 'api_key',
+          apiKeyId: verification.keyId,
+        },
+      };
     }
 
-    res.status(401).json({
-      error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
-      code: 'UNAUTHORIZED_MCP',
-    });
+    if (candidateTenantKey) {
+      const failure = verification as Extract<ApiKeyVerifyResult, { valid: false }>;
+      if (failure.reason === 'unavailable') {
+        res.status(503).json({
+          error: 'API key verification service unavailable',
+          code: 'AUTH_PROVIDER_UNAVAILABLE',
+        });
+      } else {
+        res.status(401).json({
+          error: 'Unauthorized: Invalid or revoked tenant API key',
+          code: 'UNAUTHORIZED_MCP',
+        });
+      }
+      return { authed: false };
+    }
+
+    if (!token) {
+      res.status(401).json({
+        error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
+        code: 'UNAUTHORIZED_MCP',
+      });
+      return { authed: false };
+    }
+
+    const adminAuth = getAdminAuth();
+    if (!adminAuth) {
+      res.status(401).json({
+        error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
+        code: 'UNAUTHORIZED_MCP',
+      });
+      return { authed: false };
+    }
+
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      return { authed: true, decoded };
+    } catch {
+      res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
+    }
+
     return { authed: false };
   };
 
@@ -5300,7 +5528,15 @@ async function startServer() {
       // Resolve principal/tenant/session context from the verified token so
       // tool calls are tagged with the actor and tenant-scoped data is filtered.
       let actorContext: McpActorContext | null = null;
-      if (result.decoded && getAdminApp()) {
+      if (result.tenantApiKey) {
+        actorContext = {
+          userId: `apikey:${result.tenantApiKey.keyId}`,
+          tenantId: result.tenantApiKey.tenantId,
+          role: 'api_key',
+          isSuperAdmin: false,
+          sessionId: generatedSessionId,
+        };
+      } else if (result.decoded && getAdminApp()) {
         try {
           const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });
           actorContext = {
@@ -5678,7 +5914,7 @@ async function startServer() {
   app.post('/api/db/property-leads/:propertyId', requireAuth(), createSavePropertyLeadHandler(propertyLeadsDeps));
 
   // Mount QField Offline Survey & Ground-Truthing Routes
-  app.use(createSurveyRouter(requireAuth(), adminRequireRole));
+  app.use(createSurveyRouter(requireAuth(), adminRequireRole, { getAuditLogService }));
   app.use('/api/environmental/risk', mapsLimiter);
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);
@@ -5686,7 +5922,57 @@ async function startServer() {
   app.use(createDevelopmentPipelineRouter(requireAuth()));
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
-  app.use(createCadDxfRouter(requireAuth(), mapsLimiter));
+  app.use(
+    createCadDxfRouter(requireAuth(), mapsLimiter, {
+      massingLimiter: mapsLimiter,
+      getSubscription: async (tenantId: string) => {
+        const db = getDb();
+        if (!db) {
+          throw new Error('SUBSCRIPTION_STORE_UNAVAILABLE');
+        }
+        const subStore = new SubscriptionStore({ db });
+        return subStore.getSubscription(tenantId);
+      },
+      recordExportUsage: async (tenantId: string) => {
+        const db = getDb();
+        if (!db) {
+          throw new Error('SUBSCRIPTION_STORE_UNAVAILABLE');
+        }
+        const subStore = new SubscriptionStore({ db });
+        return subStore.recordExportUsage(tenantId);
+      },
+      verifyEntitlementToken: (token: string) => {
+        const db = getDb();
+        const paymentService = buildPaymentGatewayService(db as any);
+        if (!paymentService) return null;
+        return paymentService.verifyEntitlementToken(token);
+      },
+      resolveOptionalAuth: async (req) => {
+        const authMiddleware = requireAuth();
+        await new Promise<void>((resolve) => {
+          const noopRes = {
+            status: () => noopRes,
+            json: () => {
+              resolve();
+              return noopRes;
+            },
+            send: () => {
+              resolve();
+              return noopRes;
+            },
+            headersSent: false,
+            writableEnded: false,
+          } as unknown as express.Response;
+          Promise.resolve(authMiddleware(req, noopRes, () => resolve())).then(
+            () => resolve(),
+            () => resolve(),
+          );
+        });
+      },
+    }),
+  );
+  app.use(createSuburbStressRouter(mapsLimiter));
+  app.use(createAcquisitionRadarRouter(requireAuth(), mapsLimiter));
   app.use(
     createWatchlistMonitorRouter({
       getStore: () => {
@@ -5795,6 +6081,82 @@ async function startServer() {
 
   // Handler lives in src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
   app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
+
+  // Self-serve POPIA data export & re-authenticated account deletion.
+  const accountLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: {
+      success: false,
+      error: 'Too many account requests. Please wait a few minutes and try again.',
+      code: 'RATE_LIMITED',
+    },
+  });
+
+  const accountRouteDeps = {
+    getDb: () => getDb() as unknown as FirestoreDbLike | null,
+    getAdminAuth,
+    listUserBlobs: async (uid: string): Promise<AccountBlobItem[]> => {
+      const cfg = getAzureStorageConfig();
+      if (!cfg) return [];
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) return [];
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const container = service.getContainerClient(cfg.container);
+      const prefix = `users/${uid}/`;
+      const items: AccountBlobItem[] = [];
+      for await (const blob of container.listBlobsFlat({ prefix })) {
+        items.push({
+          name: blob.name,
+          sizeBytes: typeof blob.properties?.contentLength === 'number' ? blob.properties.contentLength : null,
+          contentType: blob.properties?.contentType ?? null,
+          lastModified: blob.properties?.lastModified ? blob.properties.lastModified.toISOString() : null,
+        });
+      }
+      return items;
+    },
+    purgeUserBlobs: async (uid: string): Promise<{ deletedCount: number; configured: boolean }> => {
+      const cfg = getAzureStorageConfig();
+      if (!cfg) return { deletedCount: 0, configured: false };
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) return { deletedCount: 0, configured: false };
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const container = service.getContainerClient(cfg.container);
+      const prefix = `users/${uid}/`;
+      let deletedCount = 0;
+      for await (const blob of container.listBlobsFlat({ prefix })) {
+        const result = await container.getBlockBlobClient(blob.name).deleteIfExists();
+        if (result.succeeded) deletedCount += 1;
+      }
+      return { deletedCount, configured: true };
+    },
+    purgeUserAvatars: async (uid: string): Promise<{ deletedCount: number; configured: boolean }> => {
+      const adminStorage = getAdminStorage();
+      const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.VITE_FIREBASE_STORAGE_BUCKET || '';
+      if (!adminStorage || !bucketName) {
+        return { deletedCount: 0, configured: false };
+      }
+      try {
+        const bucket = adminStorage.bucket(bucketName);
+        const [files] = await bucket.getFiles({ prefix: `avatars/${uid}/` });
+        let deletedCount = 0;
+        for (const file of files) {
+          await file.delete({ ignoreNotFound: true });
+          deletedCount += 1;
+        }
+        return { deletedCount, configured: true };
+      } catch (err: unknown) {
+        const code = typeof err === 'object' && err !== null && 'code' in err ? Number((err as { code?: unknown }).code) : 0;
+        if (code === 404 || /bucket.*does not exist|not found/i.test(String(err))) {
+          return { deletedCount: 0, configured: false };
+        }
+        throw err;
+      }
+    },
+  };
+
+  app.get('/api/account/export', accountLimiter, requireAuth(), createAccountExportHandler(accountRouteDeps));
+  app.delete('/api/account', accountLimiter, requireAuth(), createAccountDeleteHandler(accountRouteDeps));
 
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
@@ -6069,7 +6431,7 @@ async function startServer() {
   });
 
   // 2. Parcel Urban Development Potential Profile API (Feature 8)
-  app.get('/api/planning/parcel/:id/potential', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/parcel/:id/potential', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -6088,11 +6450,11 @@ async function startServer() {
   });
 
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
-  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
-  app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/heritage', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
@@ -6104,13 +6466,13 @@ async function startServer() {
   app.get(
     '/api/projects/:projectId/statutory-dossiers',
     planningLimiter,
-    requireAuth(),
+    requireAuth({ allowApiKey: true }),
     createListStatutoryDossiersHandler(statutoryDossiersDeps)
   );
   app.get(
     '/api/projects/:projectId/statutory-dossiers/:dossierId',
     planningLimiter,
-    requireAuth(),
+    requireAuth({ allowApiKey: true }),
     createGetStatutoryDossierHandler(statutoryDossiersDeps)
   );
   app.post(
@@ -6125,7 +6487,7 @@ async function startServer() {
     await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
-  app.get('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
@@ -6529,6 +6891,12 @@ async function startServer() {
     DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
     DEFAULT_DOSSIER_LEDGER_TTL_MS
   );
+  app.use('/api/infrastructure/energy-wheeling', mapsLimiter);
+  app.use(
+    createEnergyWheelingRouter(requireAuth(), {
+      verificationLedger: DOSSIER_VERIFICATION_LEDGER,
+    }),
+  );
 
   // 11. Spatial Multi-Criteria Suitability Evaluation API
   app.post('/api/planning/suitability/evaluate', planningLimiter, requireAuth(), async (req, res) => {
@@ -6627,6 +6995,7 @@ async function startServer() {
 
     const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
+    const creditStore = new CreditBalanceStore({ db });
 
     const withFirestoreTimeout = <T>(promise: Promise<T>): Promise<T> => {
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -6648,6 +7017,10 @@ async function startServer() {
         ? (params) => withFirestoreTimeout(paymentService.checkEntitlement(params))
         : undefined,
       getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+      getCreditBalance: async (tId) => {
+        const rec = await withFirestoreTimeout(creditStore.getBalance(tId));
+        return rec.balance;
+      },
     });
 
     try {
@@ -6723,6 +7096,41 @@ async function startServer() {
   );
 
   // 13. Public Cryptographic Report Seal Verification API (PBI-006 / PBI-033 / FEAT-REP-002 / FEAT-PERM-004)
+  const ledgerRecordToReportSealRecord = (memMatch: {
+    sha256Digest: string;
+    canonicalPayload: string;
+    metadata?: {
+      shortCode?: string;
+      parcelId?: string;
+      sg26Code?: string;
+      erfNumber?: string;
+      suburb?: string;
+      valuationZar?: number;
+      monthlyRatesZar?: number;
+      zoningCode?: string;
+      coordinates?: [number, number];
+      pdfBinarySha256?: string;
+    };
+    createdAt: string;
+    tenantId: string;
+  }): ReportSealRecord => ({
+    id: memMatch.sha256Digest,
+    shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
+    parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
+    erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
+    allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
+    valuationZar: memMatch.metadata?.valuationZar || 0,
+    monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
+    zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
+    coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
+    tenantId: memMatch.tenantId,
+    generatedAt: memMatch.createdAt,
+    expiresAt: null,
+    reportType: 'due_diligence_dossier',
+    canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
+    pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
+  });
+
   const reportSealVerificationDeps: ReportVerificationDeps = {
     getSeal: async (sealIdOrShortCode: string) => {
       const db = getDb();
@@ -6740,23 +7148,26 @@ async function startServer() {
       const memMatch = DOSSIER_VERIFICATION_LEDGER.findByIdOrShortCode(sealIdOrShortCode);
 
       if (memMatch) {
-        return {
-          id: memMatch.sha256Digest,
-          shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
-          parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
-          erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
-          allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
-          valuationZar: memMatch.metadata?.valuationZar || 0,
-          monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
-          zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
-          coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
-          tenantId: memMatch.tenantId,
-          generatedAt: memMatch.createdAt,
-          expiresAt: null,
-          reportType: 'due_diligence_dossier',
-          canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
-          pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
-        } as ReportSealRecord;
+        return ledgerRecordToReportSealRecord(memMatch);
+      }
+
+      return null;
+    },
+    getSealByPdfBinarySha256: async (pdfBinarySha256: string) => {
+      const db = getDb();
+      if (db) {
+        try {
+          const sealStore = new ReportSealStore({ db });
+          const record = await sealStore.getSealByPdfBinarySha256(pdfBinarySha256);
+          if (record) return record;
+        } catch {
+          // Fall through to memory ledger on db error
+        }
+      }
+
+      const memMatch = DOSSIER_VERIFICATION_LEDGER.findByPdfBinarySha256(pdfBinarySha256);
+      if (memMatch) {
+        return ledgerRecordToReportSealRecord(memMatch);
       }
 
       return null;
@@ -6765,6 +7176,11 @@ async function startServer() {
 
   app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
     await handleReportVerification(req, res, reportSealVerificationDeps);
+  });
+
+  // 13A. Public Direct PDF Digest Lookup API
+  app.post("/api/reports/verify/artifact", planningLimiter, async (req, res) => {
+    await handleArtifactLookup(req, res, reportSealVerificationDeps);
   });
 
   // 13B. Public Cryptographic Artifact Byte Verification API (PBI-033 / FEAT-PERM-004)
@@ -6854,10 +7270,27 @@ async function startServer() {
 
   // ---------------------------------------------------------------------------
   // PermitWise Unified Spatial Screening Orchestrator
-  // Resolves parcel evidence with fail-closed provenance and live sub-screeners
+  // Resolves parcel evidence via persisted spatial evidence ledger with live
+  // CoCT SG26 hydration, fail-closed provenance, and background TTL refresh.
   // ---------------------------------------------------------------------------
-  const permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
-    adapter: createStoreParcelEvidenceAdapter(CADASTRE_PARCELS_STORE),
+  const spatialEvidenceLedger = new FirestoreSpatialEvidenceLedgerStore({
+    getDb: () => getDb() as any,
+  });
+  let permitWiseScreeningOrchestrator!: PermitWiseScreeningOrchestrator;
+  const persistedParcelEvidenceAdapter = createPersistedParcelEvidenceAdapter({
+    ledger: spatialEvidenceLedger,
+    onScheduleRefresh: (sg26) => {
+      void PermitwiseJobService.enqueueParcelEvidenceRefresh(sg26, {
+        parcelRefreshHandler: async (targetSg26) => {
+          await permitWiseScreeningOrchestrator.screenParcel(targetSg26, {
+            forceRefresh: true,
+          });
+        },
+      }).catch(() => {});
+    },
+  });
+  permitWiseScreeningOrchestrator = new PermitWiseScreeningOrchestrator({
+    adapter: persistedParcelEvidenceAdapter,
   });
 
   // ---------------------------------------------------------------------------
@@ -6889,7 +7322,7 @@ async function startServer() {
     await handleGetScreeningMetricsRequest(req, res);
   });
 
-  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await handleListSolarSitesRequest(req, res, solarSiteService);
   });
 
@@ -6897,7 +7330,7 @@ async function startServer() {
     await handleCreateSolarSiteRequest(req, res, solarSiteService);
   });
 
-  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await handleGetSolarSiteRequest(req, res, solarSiteService);
   });
 
@@ -6957,7 +7390,7 @@ async function startServer() {
     await PermitwiseJobService.handleEnqueueAssessmentJob(req, res);
   });
 
-  app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
@@ -7175,7 +7608,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
 
   // 1. Resolve Sectional Scheme for parent cadastral parcel (SG21 / PRCL_KEY)
-  app.get('/api/parcels/:parcelId/sectional-scheme', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/parcels/:parcelId/sectional-scheme', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const parcelId = String(req.params.parcelId);
       const { lng, lat } = req.query;
@@ -7225,7 +7658,7 @@ async function startServer() {
   // verificationStatus, limitation. allowFallback=false so synthetic demo data
   // is never returned as authoritative — a missing parcel yields 404.
   // ---------------------------------------------------------------------------
-  app.get('/api/parcels/detail/:identifier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/parcels/detail/:identifier', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const identifier = String(req.params.identifier || '').trim();
       if (!identifier) {
@@ -7320,7 +7753,7 @@ async function startServer() {
   });
 
   // 3. Retrieve Sectional Scheme Metadata (PostgreSQL-backed)
-  app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
       const auth = (req as any).auth;
@@ -7341,7 +7774,7 @@ async function startServer() {
   });
 
   // 4. Retrieve Scheme Unit Roster & Verified CoCT GV2025 Rates (Entitlement Gated: Pro Tier)
-  app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
       const auth = (req as any).auth;
@@ -7585,6 +8018,7 @@ async function startServer() {
         zoning: parcel.zoning,
         address: parcel.address,
         coordinates: parcel.coordinates,
+        ring: parcel.ring ?? null,
         source: parcel.source,
       });
     } catch (err) {
@@ -7624,16 +8058,49 @@ async function startServer() {
     }
   });
 
+  // 4a-iii. Public hospitality 500m sensitive-use proximity & nearest fire-station screen.
+  // Queries live CoCT ODP schools, health facilities, and fire stations with failover;
+  // rejects invalid or [0, 0] coordinates and fails closed per layer on upstream outages.
+  app.get('/api/commercial/hospitality/proximity', planningLimiter, async (req, res) => {
+    try {
+      const rawLng = req.query.lng ?? req.query.lon;
+      const rawLat = req.query.lat;
+      const lng = typeof rawLng === 'string' && rawLng.trim() !== '' ? Number(rawLng) : Number.NaN;
+      const lat = typeof rawLat === 'string' && rawLat.trim() !== '' ? Number(rawLat) : Number.NaN;
+
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 longitude and latitude coordinates are required.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const rawRadius =
+        typeof req.query.radiusMeters === 'string' && req.query.radiusMeters.trim() !== ''
+          ? Number(req.query.radiusMeters)
+          : undefined;
+
+      const result = await screenHospitalityProximity([lng, lat], {
+        radiusMeters: Number.isFinite(rawRadius) ? rawRadius : undefined,
+      });
+      return res.json(result);
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
+      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, privacyMode } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
         });
       }
+      const normalizedPrivacyMode: 'no_pi' | 'standard' =
+        privacyMode === 'standard' ? 'standard' : 'no_pi';
 
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
       const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
@@ -7667,6 +8134,7 @@ async function startServer() {
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
+        privacyMode: normalizedPrivacyMode,
       });
 
       res.json(session);
@@ -7743,159 +8211,25 @@ async function startServer() {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
-      // Normalize both PayFast ITN form payloads and JSON webhook payloads
-      const normalizedStatus = String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
-      const pspReference = String(rawBody.pf_payment_id || rawBody.pspReference || rawBody.m_payment_id || '').trim();
-      const sessionId = String(
-        rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
-      ).trim();
-      const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
-      const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
-      const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
-      const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
-      const profile = (
-        String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim() === 'TIER_2_FEASIBILITY'
-          ? 'TIER_2_FEASIBILITY'
-          : 'TIER_1_FACTUAL'
-      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
-      const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
-
       // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
       if (!signatureValid) {
         return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
       }
 
-      if (normalizedStatus !== 'COMPLETE') {
-        return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
-      }
-
       const db = getDb();
-      if (!db) {
-        return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
-      }
-
-      // Idempotency fast-path: if already processed, return existing entitlement without rebuilding PDF
-      if (pspReference) {
-        const existingTx = await db.collection('commercial_transactions').doc(pspReference).get();
-        if (existingTx.exists) {
-          const existingData = existingTx.data() as Record<string, any>;
-          if (existingData?.status === 'PAID' || existingData?.status === 'PROCESSING') {
-            return res.json({
-              success: true,
-              alreadyProcessed: true,
-              message: 'Transaction already processed',
-              entitlementToken: existingData.entitlementToken,
-              sealId: existingData.sealId,
-              orderId: existingData.orderId || existingData.pspReference,
-              downloadUrl: existingData.sealId
-                ? `/api/commercial/artifacts/${existingData.sealId}/download`
-                : undefined,
-            });
-          }
-        }
-      }
-
-      const blobStore = getCommercialBlobStore();
-      if (!blobStore) {
-        return res.status(503).json({
-          error: 'Artifact storage is not configured on this server',
-          code: 'ARTIFACT_STORAGE_UNAVAILABLE',
-        });
-      }
-
-      // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
-      let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
-      if (erfNumber) {
-        try {
-          liveParcel = await lookupLiveCoctErf(erfNumber, suburb);
-        } catch {
-          liveParcel = null;
-        }
-      }
-      const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
-
-      const sealStore = new ReportSealStore({ db });
-      const fulfilled = await fulfillAndStoreSealedDossier(
-        {
-          erfNumber: matchedParcel?.erfNumber || erfNumber,
-          suburb: matchedParcel?.suburb || suburb,
-          profile,
-          sg26Code: matchedParcel?.sg26Code || sg26,
-          extentM2: matchedParcel?.extentM2,
-          zoningCode: matchedParcel?.zoning,
-          address: matchedParcel?.address,
-          coordinates: matchedParcel?.coordinates,
-          tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
-        },
-        { sealStore, blobStore }
-      );
-
-      const payload = {
-        pspReference,
-        sessionId,
-        amountZar,
-        status: 'COMPLETE',
-        buyerEmail,
-        erfNumber: fulfilled.sealRecord.erfNumber,
-        suburb: fulfilled.sealRecord.allotmentArea,
-        profile,
-        uid: rawBody.uid,
-        sg26: fulfilled.sealRecord.parcelId,
-        sealId: fulfilled.sealRecord.id,
-        metadata: rawBody?.metadata,
-      };
-
-      const result = await gateway.processWebhookPayment(payload as any);
-
-      // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
-      try {
-        const ledger = new TransactionLedger({ db });
-        await ledger.recordTransaction({
-          id: `tx_${payload.pspReference}`,
-          gatewayPaymentId: payload.pspReference,
-          tenantId: payload.uid ? `tenant_${payload.uid}` : 'unknown',
-          amountZar: payload.amountZar,
-          currency: 'ZAR',
-          status: payload.status,
-          buyerEmail: payload.buyerEmail,
-          erfNumber: payload.erfNumber,
-          suburb: payload.suburb,
-          profile: payload.profile,
-          sealId: fulfilled.sealRecord.id,
-          createdAt: new Date().toISOString(),
-        } as any);
-      } catch (ledgerErr) {
-        // Ledger write failure must not fail the webhook response
-        console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
-      }
-
-      if (result.success && !result.alreadyProcessed && result.entitlementToken) {
-        await dispatchCommercialReceiptEmailSafely({
-          db,
-          transactionId: result.orderId || pspReference,
-          buyerEmail,
-          sealId: fulfilled.sealRecord.id,
-          shortCode: fulfilled.sealRecord.shortCode,
-          entitlementToken: result.entitlementToken,
-          erfNumber: fulfilled.sealRecord.erfNumber,
-          suburb: fulfilled.sealRecord.allotmentArea,
-          orderId: result.orderId || pspReference,
-          amountZar,
-          alreadyProcessed: result.alreadyProcessed,
-        });
-      }
-
-      res.json({
-        success: result.success,
-        alreadyProcessed: result.alreadyProcessed,
-        message: result.message,
-        entitlementToken: result.entitlementToken,
-        sealId: fulfilled.sealRecord.id,
-        shortCode: fulfilled.sealRecord.shortCode,
-        orderId: result.orderId,
-        downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
+      const fulfillment = await fulfillSingleParcelWebhookPayment(rawBody, {
+        db,
+        gateway,
+        blobStore: getCommercialBlobStore(),
+        dispatchReceiptEmail: (emailParams) =>
+          dispatchCommercialReceiptEmailSafely({
+            db,
+            ...emailParams,
+          }),
       });
+
+      return res.status(fulfillment.status).json(fulfillment.body);
     } catch (err) {
       planningError(res, err);
     }
@@ -8252,13 +8586,20 @@ async function startServer() {
         }
 
         if (matchedTx && typeof matchedTx.sealId === 'string') {
-          resolvedSealId = matchedTx.sealId.trim();
-          const seal = await sealStore.getSealById(resolvedSealId);
-          resolvedShortCode =
-            seal?.shortCode || `CW-${resolvedSealId.slice(0, 8).toUpperCase()}`;
-          resolvedParcelId =
-            seal?.parcelId ||
-            (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
+          const candidateSealId = matchedTx.sealId.trim();
+          const seal = candidateSealId ? await sealStore.getSealById(candidateSealId) : null;
+          if (seal) {
+            resolvedSealId = seal.id;
+            resolvedShortCode =
+              seal.shortCode || `CW-${seal.id.slice(0, 8).toUpperCase()}`;
+            resolvedParcelId =
+              seal.parcelId ||
+              (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
+          } else {
+            console.warn(
+              `[Commercial Recovery] Skipping recovery link for tx=${String(matchedTx.pspReference || 'unknown')}: backing seal ${candidateSealId || 'missing'} not found in /report_seals`
+            );
+          }
         }
       }
 
@@ -8673,8 +9014,45 @@ async function startServer() {
       });
 
       const { tenantId, tenantName, role } = invite;
+      let resolvedCustomRoleId: string | null = null;
+      let resolvedCustomRoleName: string | null = null;
+      let resolvedCrudPermissions: string[] | null = null;
+      let customRoleFallbackNotice: string | null = null;
 
-      console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
+      if (typeof invite.customRoleId === 'string' && invite.customRoleId.trim()) {
+        const requestedCustomRoleId = invite.customRoleId.trim();
+        try {
+          const customRoleSnap = await db
+            .collection('tenants')
+            .doc(tenantId)
+            .collection('roles')
+            .doc(requestedCustomRoleId)
+            .get();
+          if (customRoleSnap.exists) {
+            const customRoleData = customRoleSnap.data() || {};
+            resolvedCustomRoleId = requestedCustomRoleId;
+            resolvedCustomRoleName =
+              typeof customRoleData.name === 'string' && customRoleData.name.trim()
+                ? customRoleData.name.trim()
+                : (invite.customRoleName || requestedCustomRoleId);
+            resolvedCrudPermissions = Array.isArray(customRoleData.permissions)
+              ? customRoleData.permissions.filter((p: unknown): p is string => typeof p === 'string')
+              : [];
+          } else {
+            customRoleFallbackNotice =
+              'The custom role assigned to this invitation is no longer active. You have been assigned the Standard User role.';
+            console.warn(
+              `[API Invite] Custom role "${requestedCustomRoleId}" missing in tenant "${tenantId}" during redemption for UID ${uid}; falling back to standard_user.`
+            );
+          }
+        } catch (customRoleErr) {
+          customRoleFallbackNotice =
+            'The custom role assigned to this invitation could not be loaded. You have been assigned the Standard User role.';
+          console.warn('[API Invite] Failed to resolve custom role during redemption:', customRoleErr);
+        }
+      }
+
+      console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}${resolvedCustomRoleId ? ` (customRoleId: ${resolvedCustomRoleId})` : ''}`);
 
       // Perform atomic server-side provisioning of all user and tenant documents
       const batch = db.batch();
@@ -8697,6 +9075,9 @@ async function startServer() {
         photoURL: decodedToken.picture || null,
         role,
         roles: [role],
+        customRoleId: resolvedCustomRoleId,
+        customRoleName: resolvedCustomRoleName,
+        ...(resolvedCrudPermissions !== null ? { crudPermissions: resolvedCrudPermissions } : {}),
         tenantId,
         workspaceType: 'organization',
         status: 'active',
@@ -8710,6 +9091,8 @@ async function startServer() {
         uid,
         fullName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
         role,
+        customRoleId: resolvedCustomRoleId,
+        customRoleName: resolvedCustomRoleName,
         tenantId,
         tenantName,
         workspaceType: 'organization',
@@ -8801,6 +9184,11 @@ async function startServer() {
         tenantId,
         tenantName,
         role,
+        customRoleId: resolvedCustomRoleId,
+        customRoleName: resolvedCustomRoleName,
+        ...(customRoleFallbackNotice
+          ? { customRoleFallback: true, notice: customRoleFallbackNotice }
+          : {}),
         upgradedFromPersonalWorkspace: isPersonalWorkspaceUpgrade,
         customToken
       });

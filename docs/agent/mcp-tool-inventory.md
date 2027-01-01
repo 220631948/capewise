@@ -30,6 +30,7 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `cct_service_requests` | `/api/proxy` | POST | `suburb, type?` | C3 notification records | "What complaints in this area?" |
 | `cct_water_billing` | `/api/proxy` | POST | `suburb` | Consumption + billing data | "Water usage for this suburb?" |
 | `spatial_buffer` | `/api/spatial-analyze` | POST | `geometry, radiusM, units` | Turf.js buffer polygon | Buffer analysis |
+| `spatial_corridor_buffer` | local (agent-core, zero egress) | — | `coordinates \| lineString, halfWidthMeters` | Corridor buffer polygon + geodesic trench length | Linear trench corridor & wayleave screening |
 | `spatial_nearby` | `/api/places/nearby` | GET | `lat, lng, type, radiusM` | Google Places results | POI proximity |
 | `parcels_in_buffer` | New (agent-core) | — | `center, radiusM` | Intersected parcels | Core spatial query |
 | `osm_query` | Overpass (direct) | POST | `query (QL), timeoutSeconds?, maxElements?` | OSM elements (nodes/ways/relations) | "What amenities/facilities are here?" |

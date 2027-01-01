@@ -13,6 +13,9 @@
  * CHANGE NOTES:
  *   - Uses real guest route, not legacy localStorage auth injection.
  *   - Browser-local theme selection is the only seeded preference.
+ *   - 2026-12-30: Added 320x568 reflow regression check for PropertyComparisonModal
+ *     (vertical card stacking, zero horizontal overflow, visible remove buttons,
+ *     and single-item placeholder card).
  *   - 2026-12-26: Added 320x568 reflow clipping check for /sources (ConnectionDashboard,
  *     ProvenanceCard, and spotlight actions) under default and WCAG SC 1.4.12 text spacing.
  * AI AGENT NOTES:
@@ -251,4 +254,143 @@ test('public /sources 320x568: ConnectionDashboard and ProvenanceCard reflow wit
   expect(spacedResult.clippedBadges).toEqual([]);
   expect(spacedResult.clippedSpotlightButtons).toEqual([]);
   expect(spacedResult.clippedCoverageValues).toEqual([]);
+});
+
+test('guest /app/map 320x568: PropertyComparisonModal reflows vertically without horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'capewise_compare_items_v1',
+      JSON.stringify({
+        schemaVersion: 1,
+        items: [
+          {
+            id: 'erf-101',
+            type: 'parcel',
+            title: 'ERF 101 — Sea Point Mixed-Use Corner Parcel',
+            subtitle: 'Sea Point Atlantic Seaboard',
+            projectId: null,
+            data: {
+              erfNumber: '101',
+              suburb: 'Sea Point Atlantic Seaboard',
+              municipality: 'City of Cape Town Metropolitan Municipality',
+              zoning: 'GR4',
+              zoningName: 'General Residential Subzone 4',
+              zoningCategory: 'General Residential Subzone 4 (High-Density)',
+              areaSqm: 840,
+              valuationZar: 6500000,
+              monthlyRatesZar: 4120,
+              dmsRules: {
+                maxFloorFactor: 1.5,
+                maxCoveragePct: 60,
+                maxHeightM: 24,
+              },
+              center: { lng: 18.38512, lat: -33.91845 },
+            },
+          },
+          {
+            id: 'erf-102',
+            type: 'parcel',
+            title: 'ERF 102 — Green Point Residential Plot',
+            subtitle: 'Green Point',
+            projectId: null,
+            data: {
+              erfNumber: '102',
+              suburb: 'Green Point',
+              municipality: 'City of Cape Town',
+              zoning: 'SR1',
+              zoningName: 'Single Residential 1',
+              zoningCategory: 'Conventional Housing',
+              areaSqm: 520,
+              valuationZar: 5100000,
+              monthlyRatesZar: 3180,
+              center: { lng: 18.40721, lat: -33.90833 },
+            },
+          },
+        ],
+      }),
+    );
+  });
+
+  await page.goto('/app/map', { waitUntil: 'domcontentloaded' });
+  const quickPeekBtn = page.getByRole('button', { name: /Quick Peek/i });
+  await expect(quickPeekBtn).toBeVisible({ timeout: 30000 });
+  await quickPeekBtn.click();
+
+  const dialog = page.getByRole('dialog', { name: /Property Parity Comparison/i });
+  await expect(dialog).toBeVisible({ timeout: 15000 });
+  await dialog.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(anim => anim.finished.catch(() => undefined)));
+  });
+
+  const auditModalReflow = async () =>
+    page.evaluate(() => {
+      const tolerance = 1;
+      const dialogEl = document.querySelector('[role="dialog"]') as HTMLElement | null;
+      const bodyEl = dialogEl?.querySelector('[data-testid="property-comparison-body"]') as HTMLElement | null;
+      const cards = Array.from(
+        dialogEl?.querySelectorAll('[data-testid="property-comparison-card"]') ?? [],
+      ) as HTMLElement[];
+      const addCard = dialogEl?.querySelector('[data-testid="property-comparison-add-card"]') as HTMLElement | null;
+
+      const dialogRect = dialogEl?.getBoundingClientRect();
+      const bodyRect = bodyEl?.getBoundingClientRect();
+
+      const cardBoxes = cards.map(card => {
+        const rect = card.getBoundingClientRect();
+        const removeBtn = card.querySelector('button[aria-label^="Remove "]') as HTMLElement | null;
+        const removeRect = removeBtn?.getBoundingClientRect() ?? null;
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          overflowsBody: bodyRect ? rect.right > bodyRect.right + tolerance : true,
+          removeVisible:
+            !!removeRect &&
+            !!dialogRect &&
+            removeRect.width >= 24 &&
+            removeRect.left >= dialogRect.left - tolerance &&
+            removeRect.right <= dialogRect.right + tolerance &&
+            removeRect.right <= window.innerWidth + tolerance,
+        };
+      });
+
+      const addCardRect = addCard?.getBoundingClientRect() ?? null;
+
+      return {
+        docHorizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + tolerance,
+        bodyHorizontalOverflow: bodyEl ? bodyEl.scrollWidth > bodyEl.clientWidth + tolerance : true,
+        dialogRightWithinViewport: dialogRect ? dialogRect.right <= window.innerWidth + tolerance : false,
+        cardCount: cards.length,
+        cardBoxes,
+        addCardPresent: !!addCardRect,
+        addCardOverflowsBody:
+          addCardRect && bodyRect ? addCardRect.right > bodyRect.right + tolerance : false,
+      };
+    });
+
+  const twoCardAudit = await auditModalReflow();
+  expect(twoCardAudit.docHorizontalOverflow).toBe(false);
+  expect(twoCardAudit.bodyHorizontalOverflow).toBe(false);
+  expect(twoCardAudit.dialogRightWithinViewport).toBe(true);
+  expect(twoCardAudit.cardCount).toBe(2);
+  expect(twoCardAudit.cardBoxes[0].overflowsBody).toBe(false);
+  expect(twoCardAudit.cardBoxes[1].overflowsBody).toBe(false);
+  expect(twoCardAudit.cardBoxes[0].removeVisible).toBe(true);
+  expect(twoCardAudit.cardBoxes[1].removeVisible).toBe(true);
+  expect(twoCardAudit.cardBoxes[1].top).toBeGreaterThanOrEqual(twoCardAudit.cardBoxes[0].bottom - 1);
+
+  // Remove the first card to exercise the 1-item "Add another property" placeholder card at 320px
+  await dialog.locator('button[aria-label^="Remove "]').first().click();
+  await expect(dialog.getByText('Add another property')).toBeVisible();
+
+  const oneCardAudit = await auditModalReflow();
+  expect(oneCardAudit.docHorizontalOverflow).toBe(false);
+  expect(oneCardAudit.bodyHorizontalOverflow).toBe(false);
+  expect(oneCardAudit.cardCount).toBe(1);
+  expect(oneCardAudit.cardBoxes[0].overflowsBody).toBe(false);
+  expect(oneCardAudit.cardBoxes[0].removeVisible).toBe(true);
+  expect(oneCardAudit.addCardPresent).toBe(true);
+  expect(oneCardAudit.addCardOverflowsBody).toBe(false);
 });

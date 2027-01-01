@@ -197,7 +197,7 @@ const SortableTaskItem = ({
         badgeContent = <Badge variant="secondary" className="bg-surface-100 text-surface-600 border-none px-2 py-0">To Do</Badge>;
         break;
       case 'in_progress':
-        badgeContent = <Badge variant="default" className="bg-primary-100 text-primary-700 hover:bg-primary-100 border-none px-2 py-0">In Progress</Badge>;
+        badgeContent = <Badge variant="default" className="bg-primary-tint-strong text-fg-primary-tint hover:bg-primary-tint-strong border-none px-2 py-0">In Progress</Badge>;
         break;
       case 'done':
         badgeContent = <Badge variant="success" className="bg-state-success-bg text-state-success hover:bg-state-success/15 border-none px-2 py-0">Done</Badge>;
@@ -223,7 +223,7 @@ const SortableTaskItem = ({
     const colors = {
       high: "bg-state-error-bg text-state-error border-state-error-border",
       medium: "bg-state-warning-bg text-state-warning border-state-warning-border",
-      low: "bg-primary-50 text-primary-600 border-primary-100"
+      low: "bg-primary-tint text-fg-primary-tint border-primary-tint"
     };
     return (
       <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 border capitalize font-normal", colors[task.priority || 'medium'])}>
@@ -239,7 +239,7 @@ const SortableTaskItem = ({
     const isOverdue = !isDone && date < new Date() && date.toDateString() !== new Date().toDateString();
     
     return (
-      <div className={cn("flex items-center gap-1 text-[10px]", isOverdue ? "text-state-error font-medium" : "text-surface-400")}>
+      <div className={cn("flex items-center gap-1 text-[10px]", isOverdue ? "text-state-error font-medium" : "text-fg-secondary")}>
         {isOverdue && <AlertTriangle className="w-3 h-3 text-state-error" />}
         <Calendar className="w-3 h-3" />
         {date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
@@ -355,7 +355,7 @@ const SortableTaskItem = ({
             icon={isExpanded ? ChevronDown : ChevronRight}
             label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
             onClick={onToggleExpand}
-            className="mt-1 hover:bg-surface-100 rounded text-surface-400 hover:text-primary-600"
+            className="mt-1 hover:bg-surface-100 rounded text-fg-secondary hover:text-primary-600"
           />
         )}
         
@@ -363,7 +363,7 @@ const SortableTaskItem = ({
           {...attributes}
           {...listeners}
           aria-label={`Drag to reorder ${task.title}`}
-          className="cursor-grab hover:bg-surface-100 rounded text-surface-400 shrink-0 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="cursor-grab hover:bg-surface-100 rounded text-fg-secondary shrink-0 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </div>
@@ -395,7 +395,7 @@ const SortableTaskItem = ({
         <div className="flex-1 min-w-0">
           <div className="flex items-center flex-wrap gap-2 mb-1">
             <div className="relative inline-block max-w-[280px] sm:max-w-[450px] overflow-hidden truncate">
-              <span className={cn("font-medium text-sm", isDone ? "text-surface-400" : "text-surface-900")}>
+              <span className={cn("font-medium text-sm", isDone ? "text-fg-secondary" : "text-surface-900")}>
                 {task.title}
               </span>
               <AnimatePresence>
@@ -434,14 +434,14 @@ const SortableTaskItem = ({
         <div className="flex flex-wrap items-center gap-1 sm:ml-auto shrink-0 self-center">
           <div className="flex items-center reveal-on-hover-or-focus">
             {!isSubtask && onAddSubtask && (
-               <Button variant="ghost" size="icon" aria-label="Add subtask" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={() => onAddSubtask(task.id)}>
+               <Button variant="ghost" size="icon" aria-label="Add subtask" className="h-8 w-8 text-fg-secondary hover:text-fg-primary-tint hover:bg-primary-tint shrink-0" onClick={() => onAddSubtask(task.id)}>
                  <Plus className="h-3.5 w-3.5" />
                </Button>
             )}
-            <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-surface-400 hover:text-primary-600 hover:bg-primary-50 shrink-0" onClick={handleStartEdit}>
+            <Button variant="ghost" size="icon" aria-label="Edit task" className="h-8 w-8 text-fg-secondary hover:text-fg-primary-tint hover:bg-primary-tint shrink-0" onClick={handleStartEdit}>
               <Edit2 className="h-3.5 w-3.5" />
             </Button>
-            <Button ref={deleteButtonRef} variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15 shrink-0" onClick={() => onDeleteRequest(task.id)}>
+            <Button ref={deleteButtonRef} variant="ghost" size="icon" aria-label="Delete task" className="h-8 w-8 text-fg-secondary hover:text-state-error hover:bg-state-error/15 shrink-0" onClick={() => onDeleteRequest(task.id)}>
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </div>
@@ -720,7 +720,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                   {activeParentId ? 'Add Sub-task' : 'Create New Task'}
                 </h2>
                 {activeParentId && (
-                  <Badge variant="secondary" className="bg-primary-50 text-primary-600 border-none">
+                  <Badge variant="secondary" className="bg-primary-tint text-fg-primary-tint border-none">
                     Adding to: {localTasks.find(t => t.id === activeParentId)?.title}
                   </Badge>
                 )}
@@ -823,7 +823,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     statusFilter === f 
                       ? "bg-surface-50 text-primary-600 shadow-sm ring-1 ring-surface-200" 
-                      : "text-surface-400 hover:text-surface-600"
+                      : "text-fg-secondary hover:text-surface-600"
                   )}
                 >
                   {f === 'all' ? 'All' : f.replace('_', ' ')}
@@ -840,7 +840,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     filterPriority === p 
                       ? "bg-surface-50 text-state-warning shadow-sm ring-1 ring-surface-200" 
-                      : "text-surface-400 hover:text-surface-600"
+                      : "text-fg-secondary hover:text-surface-600"
                   )}
                 >
                   {p}
@@ -850,7 +850,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
           </div>
           
           <div className="flex items-center gap-2 mt-2 lg:mt-0">
-             <span className="text-[10px] font-bold uppercase tracking-widest text-surface-400 whitespace-nowrap">Sort:</span>
+             <span className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary whitespace-nowrap">Sort:</span>
              <select 
                className="text-[11px] font-medium bg-surface-50 border border-border-control rounded-lg py-1.5 pl-2 pr-8 focus:outline-none focus:ring-1 focus:ring-primary-500"
                value={sortBy}

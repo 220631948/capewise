@@ -1,29 +1,39 @@
 /**
+ * ============================================================
  * FILE: scripts/pbi-flood-risk.test.ts
- * PURPOSE: TDD test for the flood_risk agent-core tool.
- *          Covers Null-Island/range guards, quad-state verdicts,
- *          distance thresholds, evidence tiering, and indicative
- *          (non-authoritative) advisory language.
- * STATUS: RED (written before implementation wiring verified)
+ * PURPOSE:
+ *   Unit tests for the flood_risk agent-core tool verifying delegation
+ *   to EnvironmentalHazardService against promulgated CoCT/WCG/DWS
+ *   floodline and coastal setback polygons.
+ *
  * RESPONSIBILITIES:
- *   - Rejects [0,0] Null-Island center
- *   - Rejects out-of-range coordinates
- *   - Coastal proximity (<=2km) -> HAZARD_INTERSECTS / HIGH
- *   - Cape Flats proximity (<=5km) -> BUFFER_PROXIMITY / ELEVATED
- *   - Far from both -> NO_MAPPED_INTERSECTION / MODERATE or LOW
- *   - Tags Tier-0 evidence with 'computed' source
- *   - Declares no egress hosts
- *   - Advisory states indicative pre-screen, not authoritative certificate
- * DEPENDENCIES: node:test, node:assert/strict
+ *   - Rejects [0,0] Null-Island center and out-of-range/non-finite coords
+ *   - Promulgated floodplain/coastal intersection -> HAZARD_INTERSECTS / HIGH
+ *   - 100 m metric buffer proximity -> BUFFER_PROXIMITY / ELEVATED
+ *   - Outside mapped hazards (Mowbray/Constantia/Steenberg) -> NO_MAPPED_INTERSECTION
+ *   - Honors includeCoastalSetback: false
+ *   - Emits Tier-0 evidence with local://coctEnvironmentalHazards source
+ *   - Declares no egress hosts, zero cost, requiresAuth: false
+ *   - Never claims authoritative flood certificate or "clear"/"flood-clear"/"climate-safe"
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict
+ *   - @/agent-core/tools/floodRisk
+ *   - @/types/environmentalHazard
+ *
  * AI AGENT NOTES:
- *   - Pure computation: no network, no fetch, no mocks required.
- *   - Distances use haversine; reference points are approximate Cape Town
- *     geography and are labeled indicative in the tool itself.
+ *   - Pure local computation: no network, no fetch, no mocks required.
+ * ============================================================
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { floodRiskTool } from '@/agent-core/tools/floodRisk';
+import {
+  FLOOD_RISK_DATASET_SOURCE,
+  floodRiskTool,
+  type FloodRiskOutput,
+} from '@/agent-core/tools/floodRisk';
+import { ENVIRONMENTAL_DISCLAIMERS } from '@/types/environmentalHazard';
 
 const ctx = {
   userId: 'test-user',
@@ -33,101 +43,105 @@ const ctx = {
   budgetRemainingCent: 200,
 } as const;
 
-// Table Bay / Woodbridge Island area (~coastline point)
-const COASTAL_CENTER: [number, number] = [18.4160, -33.9130];
-// Cape Flats centroid area
-const CAPE_FLATS_CENTER: [number, number] = [18.5500, -34.0000];
-// Inland, far from coast and flats
-const INLAND_CENTER: [number, number] = [18.4000, -33.8500];
+// Diep River 1:100 Year Floodline Corridor
+const DIEP_RIVER_FLOODPLAIN: [number, number] = [18.4912, -33.9249];
+// False Bay 25-Year Coastal Setback Line
+const FALSE_BAY_COASTAL_SETBACK: [number, number] = [18.475, -34.105];
+// ~45 m east of Diep River 1:100 polygon eastern edge (lon 18.500)
+const DIEP_RIVER_BUFFER_45M: [number, number] = [18.5005, -33.925];
+// Inland Mowbray (previously a false positive under hardcoded COASTLINE_POINTS)
+const INLAND_MOWBRAY: [number, number] = [18.4833, -33.95];
 
 describe('flood_risk — Null-Island / range guards', () => {
   it('rejects Null-Island [0,0] center', async () => {
     await assert.rejects(
-      () => floodRiskTool.handler({ center: [0, 0] } as never, ctx),
+      () => Promise.resolve(floodRiskTool.handler({ center: [0, 0] } as never, ctx)),
       /Null-Island/
     );
   });
 
   it('rejects out-of-range longitude', async () => {
     await assert.rejects(
-      () => floodRiskTool.handler({ center: [200, -33.9] } as never, ctx),
+      () => Promise.resolve(floodRiskTool.handler({ center: [200, -33.9] } as never, ctx)),
       /out of range/
     );
   });
 
   it('rejects out-of-range latitude', async () => {
     await assert.rejects(
-      () => floodRiskTool.handler({ center: [18.4, 100] } as never, ctx),
+      () => Promise.resolve(floodRiskTool.handler({ center: [18.4, 100] } as never, ctx)),
       /out of range/
     );
   });
 
   it('rejects non-finite coordinates', async () => {
     await assert.rejects(
-      () => floodRiskTool.handler({ center: [NaN, -33.9] } as never, ctx),
+      () => Promise.resolve(floodRiskTool.handler({ center: [NaN, -33.9] } as never, ctx)),
       /finite/
     );
   });
 });
 
 describe('flood_risk — quad-state verdicts', () => {
-  it('coastal proximity (<=2km) yields HAZARD_INTERSECTS / HIGH', async () => {
+  it('promulgated coastal setback intersection yields HAZARD_INTERSECTS / HIGH', async () => {
     const result = await floodRiskTool.handler(
-      { center: COASTAL_CENTER, includeCoastalSetback: true },
+      { center: FALSE_BAY_COASTAL_SETBACK, includeCoastalSetback: true },
       ctx
     );
     const json = result.content.find((c) => c.type === 'json');
-    const data = json?.data as Record<string, unknown>;
+    const data = json?.data as FloodRiskOutput;
     assert.equal(data.verdict, 'HAZARD_INTERSECTS');
     assert.equal(data.floodVulnerabilityIndex, 'HIGH');
+    assert.equal(data.nearestDistanceMeters, 0);
+    assert.equal(data.primaryHazard?.category, 'COASTAL_SETBACK');
     assert.ok(
-      typeof data.distanceToCoastKm === 'number' &&
-        data.distanceToCoastKm! <= 2
-    );
-    assert.ok(
-      data.advisory.includes('indicative') ||
+      data.advisory.includes('Indicative') ||
         data.advisory.includes('pre-screen')
     );
   });
 
-  it('Cape Flats proximity (<=5km) yields BUFFER_PROXIMITY / ELEVATED', async () => {
+  it('within 100 m of promulgated floodplain yields BUFFER_PROXIMITY / ELEVATED', async () => {
     const result = await floodRiskTool.handler(
-      { center: CAPE_FLATS_CENTER, includeCoastalSetback: false },
+      { center: DIEP_RIVER_BUFFER_45M, includeCoastalSetback: false },
       ctx
     );
     const json = result.content.find((c) => c.type === 'json');
-    const data = json?.data as Record<string, unknown>;
+    const data = json?.data as FloodRiskOutput;
     assert.equal(data.verdict, 'BUFFER_PROXIMITY');
     assert.equal(data.floodVulnerabilityIndex, 'ELEVATED');
     assert.ok(
-      typeof data.distanceToCapeFlatsKm === 'number' &&
-        data.distanceToCapeFlatsKm! <= 5
+      data.nearestDistanceMeters > 0 && data.nearestDistanceMeters <= 100
     );
   });
 
-  it('inland far from both yields NO_MAPPED_INTERSECTION', async () => {
+  it('inland Mowbray outside mapped polygons yields NO_MAPPED_INTERSECTION with caveat', async () => {
     const result = await floodRiskTool.handler(
-      { center: INLAND_CENTER, includeCoastalSetback: false },
+      { center: INLAND_MOWBRAY, includeCoastalSetback: true },
       ctx
     );
     const json = result.content.find((c) => c.type === 'json');
-    const data = json?.data as Record<string, unknown>;
+    const data = json?.data as FloodRiskOutput;
     assert.equal(data.verdict, 'NO_MAPPED_INTERSECTION');
     assert.equal(data.floodVulnerabilityIndex, 'MODERATE');
+    assert.equal(
+      data.statutoryNotice,
+      ENVIRONMENTAL_DISCLAIMERS.NO_MAPPED_INTERSECTION_CAVEAT
+    );
   });
 });
 
 describe('flood_risk — evidence and advisory', () => {
-  it('tags Tier-0 evidence with computed source and low confidence', async () => {
+  it('tags Tier-0 evidence with local://coctEnvironmentalHazards source and statutory citations', async () => {
     const result = await floodRiskTool.handler(
-      { center: COASTAL_CENTER },
+      { center: DIEP_RIVER_FLOODPLAIN },
       ctx
     );
     const ev = result.evidence[0];
     assert.equal(ev.tier, 0);
-    assert.equal(ev.source, 'computed');
-    assert.equal(ev.confidence, 'low');
-    assert.ok(ev.assertions.some((a) => a.includes('verdict')));
+    assert.equal(ev.source, FLOOD_RISK_DATASET_SOURCE);
+    assert.equal(ev.sourceUrl, FLOOD_RISK_DATASET_SOURCE);
+    assert.ok(ev.assertions.some((a) => a.includes('HAZARD_INTERSECTS')));
+    assert.ok(ev.assertions.some((a) => a.includes('National Water Act')));
     assert.ok(
       ev.assertions.some((a) =>
         a.includes('not an authoritative flood certificate')
@@ -144,7 +158,7 @@ describe('flood_risk — evidence and advisory', () => {
 
   it('advisory never claims authoritative flood certificate', async () => {
     const result = await floodRiskTool.handler(
-      { center: COASTAL_CENTER },
+      { center: DIEP_RIVER_FLOODPLAIN },
       ctx
     );
     const text = result.content.find((c) => c.type === 'text')?.text ?? '';
@@ -152,6 +166,6 @@ describe('flood_risk — evidence and advisory', () => {
       !/authoritative flood certificate/i.test(text) ||
         /not an authoritative/.test(text)
     );
-    assert.ok(/indicative/.test(text) || /pre-screen/.test(text));
+    assert.ok(/indicative/i.test(text) || /pre-screen/i.test(text));
   });
 });

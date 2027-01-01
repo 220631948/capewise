@@ -246,7 +246,7 @@ export const MapCanvasInlineControls: React.FC<{
           onClick={() => handleZoom(1)}
           aria-label="Zoom in"
           title="Zoom in"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-control text-fg-secondary hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <span className="text-lg font-mono leading-none">+</span>
         </button>
@@ -255,7 +255,7 @@ export const MapCanvasInlineControls: React.FC<{
           onClick={() => handleZoom(-1)}
           aria-label="Zoom out"
           title="Zoom out"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-control text-fg-secondary hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <span className="text-lg font-mono leading-none">−</span>
         </button>
@@ -279,7 +279,7 @@ export const MapCanvasInlineControls: React.FC<{
           'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
           isTilted
             ? 'bg-primary-500/15 border-primary-500/40 text-primary-600 dark:text-primary-400 hover:bg-primary-500/20'
-            : 'bg-elevated border-border-default text-fg-secondary hover:bg-muted'
+            : 'bg-elevated border-border-control text-fg-secondary hover:bg-muted'
         )}
       >
         <Compass className="h-4 w-4" style={{ transform: `rotate(${-trackedBearing}deg)` }} />
@@ -289,7 +289,7 @@ export const MapCanvasInlineControls: React.FC<{
           onClick={onLocate}
           aria-label="Locate me"
           title="Locate me"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-control text-fg-secondary hover:bg-muted transition-colors"
         >
           <Crosshair className="h-4 w-4" />
         </button>
@@ -299,7 +299,7 @@ export const MapCanvasInlineControls: React.FC<{
           onClick={onToggleFullscreen}
           aria-label="Toggle fullscreen"
           title="Toggle fullscreen"
-          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-default text-fg-secondary hover:bg-muted transition-colors"
+          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-elevated border border-border-control text-fg-secondary hover:bg-muted transition-colors"
         >
           <Maximize2 className="h-4 w-4" />
         </button>
@@ -504,7 +504,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
               // Nudge map to re-trigger load listeners
               window.dispatchEvent(new Event('map:retry-layer'));
             }}
-            className="shrink-0 gap-1.5 border-border-default text-xs"
+            className="shrink-0 gap-1.5 text-xs"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Retry

@@ -46,6 +46,9 @@
  *   Output: Uint8Array containing deterministic A4 vector PDF bytes
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Resolved reviewed executiveSummary with fallback to
+ *     deal.evidenceDossier?.executiveSummary and deal.executiveSummary when
+ *     options.executiveSummary is omitted.
  *   - 2026-12-29: Extended DealMemoPdfOptions with optional reviewed executiveSummary
  *     and added paginated Executive Summary & Advisory Notice rendering in Section 1.
  *   - 2026-12-27: Created shared pdf-lib pipeline for DealMemoPDFReport to
@@ -428,7 +431,11 @@ export async function buildDealMemoPdfBytes(
   cursor.y = execBottomY - 14;
 
   // Optional Reviewed Underwriting Executive Summary & Advisory Notice
-  const reviewedSummary = options.executiveSummary?.trim();
+  const reviewedSummary = (
+    options.executiveSummary ??
+    deal.evidenceDossier?.executiveSummary ??
+    deal.executiveSummary
+  )?.trim();
   if (reviewedSummary) {
     const summaryParagraphs = reviewedSummary
       .split(/\r?\n/)

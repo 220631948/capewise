@@ -38,6 +38,9 @@
  *   - 2026-11-01 (PERF-005): the `bbox` import now comes from the `@turf/bbox`
  *     subpackage instead of the `@turf/turf` barrel, so only that module is
  *     bundled. Same v7 function, same signature — no call-site change.
+ *   - 2026-12-30: Enriched cct_parcels with modular @turf/area geodesic areaSqm
+ *     per polygon feature and normalized parcel metadata (`parcels`, `primaryAreaSqm`)
+ *     alongside `features`, `featureCount`, and `bbox` for $step underwriting chains.
  *   - 2026-09-06: Initial tool set for POC 6. Verified live schemas on the
  *     CoCT services: the Property layer is "Land Parcels" (erf = PRTY_NMBR,
  *     shared join key SL_LAND_PRCL_KEY, NO valuation columns); outFields now
@@ -53,8 +56,9 @@
  *     FeatureServer rejects them with HTTP 400 and they do not exist upstream.
  * ============================================================
  */
+import area from '@turf/area';
 import bbox from '@turf/bbox';
-import type { FeatureCollection } from 'geojson';
+import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import type {
   AgentToolContext,
   CapeWiseTool,
@@ -109,6 +113,129 @@ export const CCT_PARCEL_OUT_FIELDS = [
   'LU_LGL_STS_DSCR',
 ] as const;
 
+export interface CctNormalizedParcel {
+  id: string;
+  erfNumber: string;
+  sg26Code: string | null;
+  suburb: string;
+  municipality: string;
+  address: string | null;
+  wardName: string | null;
+  areaSqm: number;
+  currentZoning: string;
+  geometry: Feature<Polygon | MultiPolygon> | null;
+}
+
+function isPolygonFeature(
+  feature: Feature
+): feature is Feature<Polygon | MultiPolygon> {
+  return (
+    feature.geometry !== null &&
+    feature.geometry !== undefined &&
+    (feature.geometry.type === 'Polygon' ||
+      feature.geometry.type === 'MultiPolygon')
+  );
+}
+
+function computeFeatureAreaSqm(feature: Feature): number {
+  if (isPolygonFeature(feature)) {
+    try {
+      const computed = Math.round(area(feature));
+      if (Number.isFinite(computed) && computed > 0) {
+        return computed;
+      }
+    } catch {
+      // Fall through to property fallback if geometry coordinates are degenerate.
+    }
+  }
+  const props = (feature.properties ?? {}) as Record<string, unknown>;
+  const raw = props.areaSqm ?? props.Shape__Area ?? props.AREA;
+  const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
+}
+
+function formatParcelAddress(props: Record<string, unknown>): string | null {
+  const adrNo = props.ADR_NO !== undefined && props.ADR_NO !== null ? String(props.ADR_NO).trim() : '';
+  const adrSfx =
+    props.ADR_NO_SFX !== undefined && props.ADR_NO_SFX !== null
+      ? String(props.ADR_NO_SFX).trim()
+      : '';
+  const strName =
+    props.STR_NAME !== undefined && props.STR_NAME !== null ? String(props.STR_NAME).trim() : '';
+  const parts = [`${adrNo}${adrSfx}`.trim(), strName].filter(Boolean);
+  return parts.length > 0 ? parts.join(' ') : null;
+}
+
+function enrichParcelFeatures(fc: FeatureCollection): {
+  features: Feature[];
+  parcels: CctNormalizedParcel[];
+  primaryAreaSqm?: number;
+} {
+  const enrichedFeatures: Feature[] = [];
+  const normalizedParcels: CctNormalizedParcel[] = [];
+
+  for (let idx = 0; idx < fc.features.length; idx++) {
+    const feature = fc.features[idx];
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    const areaSqm = computeFeatureAreaSqm(feature);
+    const enrichedFeature: Feature = {
+      ...feature,
+      properties: {
+        ...props,
+        ...(areaSqm > 0 ? { areaSqm } : {}),
+      },
+    };
+    enrichedFeatures.push(enrichedFeature);
+
+    const rawId = props.SL_LAND_PRCL_KEY ?? props.SG26_CODE ?? props.PRTY_NMBR;
+    const id =
+      rawId !== undefined && rawId !== null && String(rawId).trim()
+        ? String(rawId).trim()
+        : `parcel-${idx + 1}`;
+    const rawErf = props.PRTY_NMBR;
+    const erfNumber =
+      rawErf !== undefined && rawErf !== null && String(rawErf).trim()
+        ? String(rawErf).trim()
+        : `ERF-${idx + 1}`;
+    const rawSuburb = props.OFC_SBRB_NAME;
+    const suburb =
+      rawSuburb !== undefined && rawSuburb !== null && String(rawSuburb).trim()
+        ? String(rawSuburb).trim()
+        : 'Cape Town';
+    const rawZoning = props.ZONING;
+    const currentZoning =
+      rawZoning !== undefined && rawZoning !== null && String(rawZoning).trim()
+        ? String(rawZoning).trim()
+        : 'unknown';
+
+    normalizedParcels.push({
+      id,
+      erfNumber,
+      sg26Code:
+        props.SG26_CODE !== undefined && props.SG26_CODE !== null && String(props.SG26_CODE).trim()
+          ? String(props.SG26_CODE).trim()
+          : null,
+      suburb,
+      municipality: 'City of Cape Town',
+      address: formatParcelAddress(props),
+      wardName:
+        props.WARD_NAME !== undefined && props.WARD_NAME !== null && String(props.WARD_NAME).trim()
+          ? String(props.WARD_NAME).trim()
+          : null,
+      areaSqm,
+      currentZoning,
+      geometry: isPolygonFeature(enrichedFeature) ? enrichedFeature : null,
+    });
+  }
+
+  const firstPositiveArea = normalizedParcels.find((p) => p.areaSqm > 0)?.areaSqm;
+  return {
+    features: enrichedFeatures,
+    parcels: normalizedParcels,
+    ...(firstPositiveArea !== undefined ? { primaryAreaSqm: firstPositiveArea } : {}),
+  };
+}
+
 export interface CctParcelsInput {
   lngLat?: LngLat;
   polygonJson?: unknown;
@@ -158,9 +285,20 @@ export function createCctFeatureTools(
         fetcher
       );
       const summary = summarize(fc);
+      const enriched = enrichParcelFeatures(fc);
       return {
         content: [
-          { type: 'json', data: { features: fc.features, ...summary } },
+          {
+            type: 'json',
+            data: {
+              features: enriched.features,
+              parcels: enriched.parcels,
+              ...(enriched.primaryAreaSqm !== undefined
+                ? { primaryAreaSqm: enriched.primaryAreaSqm }
+                : {}),
+              ...summary,
+            },
+          },
           { type: 'text', text: `Found ${summary.featureCount} parcels` },
         ],
         evidence: [

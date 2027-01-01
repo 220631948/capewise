@@ -64,9 +64,13 @@ function setupDom(): DomEnv {
     document: g.document,
     localStorage: g.localStorage,
     HTMLElement: g.HTMLElement,
+    Element: g.Element,
     Node: g.Node,
     Event: g.Event,
     MouseEvent: g.MouseEvent,
+    SVGElement: g.SVGElement,
+    requestAnimationFrame: g.requestAnimationFrame,
+    cancelAnimationFrame: g.cancelAnimationFrame,
     getComputedStyle: g.getComputedStyle,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
   };
@@ -75,9 +79,14 @@ function setupDom(): DomEnv {
   g.document = dom.window.document;
   g.localStorage = dom.window.localStorage;
   g.HTMLElement = dom.window.HTMLElement;
+  g.Element = dom.window.Element;
   g.Node = dom.window.Node;
   g.Event = dom.window.Event;
   g.MouseEvent = dom.window.MouseEvent;
+  g.SVGElement = dom.window.SVGElement;
+  g.requestAnimationFrame = (cb: FrameRequestCallback) =>
+    setTimeout(() => cb(Date.now()), 0) as unknown as number;
+  g.cancelAnimationFrame = (id: number) => clearTimeout(id);
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -88,9 +97,13 @@ function setupDom(): DomEnv {
       g.document = prev.document;
       g.localStorage = prev.localStorage;
       g.HTMLElement = prev.HTMLElement;
+      g.Element = prev.Element;
       g.Node = prev.Node;
       g.Event = prev.Event;
       g.MouseEvent = prev.MouseEvent;
+      g.SVGElement = prev.SVGElement;
+      g.requestAnimationFrame = prev.requestAnimationFrame;
+      g.cancelAnimationFrame = prev.cancelAnimationFrame;
       g.getComputedStyle = prev.getComputedStyle;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
       dom.window.close();
@@ -288,5 +301,39 @@ describe('CollapsibleSidebar guest sign-in prompts', () => {
     const from = ((signInTarget as { state: { from?: { pathname: string; search: string } } }).state)?.from;
     assert.equal(from?.pathname, '/app/map');
     assert.equal(from?.search, '?layer=zoning');
+  });
+
+  it('renders split Municipal Services and Public Tools groups alongside a focused Spatial & Planning group', async () => {
+    const container = await renderSidebar();
+
+    // Spatial & Planning is expanded by default with <= 6 items (including public + locked)
+    const servicesToggle = container.querySelector('button[aria-label="Toggle Municipal Services section"]') as HTMLButtonElement | null;
+    const publicToolsToggle = container.querySelector('button[aria-label="Toggle Public Tools section"]') as HTMLButtonElement | null;
+    assert.ok(servicesToggle, 'expected Municipal Services section toggle');
+    assert.ok(publicToolsToggle, 'expected Public Tools section toggle');
+
+    await act(async () => {
+      servicesToggle.click();
+      publicToolsToggle.click();
+    });
+
+    const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'));
+    for (const expected of [
+      '/app/services/billing',
+      '/app/services/valuations',
+      '/rates',
+      '/second-dwelling',
+      '/str-screener',
+      '/verify',
+    ]) {
+      assert.ok(
+        hrefs.includes(expected),
+        `expected CollapsibleSidebar to render link to ${expected}`,
+      );
+    }
+    assert.ok(
+      !hrefs.includes('/app/services/arrears'),
+      'expected CollapsibleSidebar to hide /app/services/arrears while datasets are unverified/unconfigured',
+    );
   });
 });
