@@ -101,6 +101,7 @@ import {
   queryCCTZoningByCoords,
   searchCCTParcels,
 } from '../source_connectors/cctOpenDataClient.ts';
+import { createAgentGeocoderAdapter } from '../server/services/geocodingAdapter.ts';
 import {
   DEMO_CADASTRE_PROVENANCE_FIELDS,
   listGatedDemoParcels,
@@ -125,6 +126,10 @@ import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
 } from '../services/ZoningEnvelopeMassingService.ts';
+import {
+  CAD_DXF_STATUTORY_DISCLAIMER,
+  MCP_ADVISORY_DISCLOSURE_SHORT,
+} from '../services/dossierStatutoryConstants.ts';
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
@@ -731,7 +736,7 @@ export function createCapewiseMcpServerWithDeps(
     },
     {
       instructions:
-        'CapeWise Urban Property Intelligence MCP v2. Interchange coordinates are strictly WGS84 EPSG:4326 [longitude, latitude] (reject [0, 0]). Never invent missing valuations, coordinates, or zoning codes — inspect { value, source, retrieved_at, reason } envelopes. All rates, zoning, heritage, and CAD outputs are advisory only (non-PLS / Planning Profession Act Section 41).',
+        `CapeWise Urban Property Intelligence MCP v2. Interchange coordinates are strictly WGS84 EPSG:4326 [longitude, latitude] (reject [0, 0]). Never invent missing valuations, coordinates, or zoning codes — inspect { value, source, retrieved_at, reason } envelopes. All rates, zoning, heritage, and CAD outputs are advisory only (${MCP_ADVISORY_DISCLOSURE_SHORT}).`,
     },
   );
   const activeTier = getActiveMcpTier(
@@ -849,6 +854,7 @@ export function createCapewiseMcpServerWithDeps(
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(resolverDeps),
     bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
+    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
   };
 
   // ==========================================================================
@@ -1368,7 +1374,7 @@ export function createCapewiseMcpServerWithDeps(
         inputSchema: zodShape,
         annotations: {
           readOnlyHint: true,
-          openWorldHint: tool.egress.length > 0,
+          openWorldHint: tool.egress.length > 0 || tool.name === 'osm_geocoder',
         },
         _meta: {
           source: 'agent-core',
@@ -2336,7 +2342,7 @@ export function createCapewiseMcpServerWithDeps(
     'capewise://reference/dms-2015',
     {
       title: 'Cape Town DMS 2015 Reference & Advisory Notice',
-      description: 'Statutory reference summary for Cape Town DMS 2015 zoning envelopes and PPA Section 41 disclaimer.',
+      description: 'Statutory reference summary for Cape Town DMS 2015 zoning envelopes and canonical advisory disclaimer.',
       mimeType: 'application/json',
     },
     async (uri) => ({
@@ -2348,8 +2354,7 @@ export function createCapewiseMcpServerWithDeps(
             {
               scheme: 'City of Cape Town Municipal Planning By-law — DMS 2015',
               disclaimer: DMS_STATUTORY_DISCLAIMER,
-              dxfDisclaimer:
-                'ADVISORY ONLY (Planning Profession Act Section 41): Derived from open cadastral boundaries and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor (PLS).',
+              dxfDisclaimer: CAD_DXF_STATUTORY_DISCLAIMER,
               note: 'Restricted zoning_dms polygons (ODP_SPLIT_5/0) are never redistributed inside exported DXF files.',
             },
             null,
@@ -2384,7 +2389,7 @@ export function createCapewiseMcpServerWithDeps(
               '1. Fetch both via `capewise://parcels/{erf}` (flag missing polygon geometry via `coordinateProvenance.reason`; never invent coordinates).',
               '2. Compare DMS 2015 bulk envelopes using `compute_zoning_envelope` and municipal rates using `calculate_municipal_rates`.',
               '3. Check `development_pipeline`, `grid_capacity`, and `get_satellite_ndvi` when authenticated.',
-              '4. Present a concise side-by-side markdown table citing provenance and Planning Profession Act Section 41 advisory disclaimers.',
+              `4. Present a concise side-by-side markdown table citing provenance and canonical statutory advisory disclaimers (${MCP_ADVISORY_DISCLOSURE_SHORT}).`,
             ].join('\n'),
           },
         },

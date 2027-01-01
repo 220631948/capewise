@@ -439,7 +439,9 @@ import {
   extractGeometryAnchor,
   resolveAnnotationFocusTarget,
 } from "@/components/map/rail/savedWorkGeometry";
-import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
+import { getLiveErfRecord, getLiveErfRecordById } from "@/source_connectors/cctOpenDataClient";
+import { CADASTRE_PARCELS_STORE } from "@/fixtures/cadastreDemoFixtures";
+import { isSyntheticSeedHydrationAllowed } from "@/services/offlineCadastreService";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -1809,9 +1811,9 @@ export const MapPage = () => {
     setSelectedSectionalUnitId(null);
   }, [selectedErf?.id]);
   // Mirror SectionalUnitsTab's tier logic: non-standard roles (tenant_admin,
-  // super_admin) count as Pro; otherwise a purchased per-parcel entitlement
-  // unlocks the roster. Standard users without entitlement see the drawer
-  // teaser and no unit markers.
+  // super_admin) count as Pro; otherwise an active subscription, prepaid
+  // credit pack, or purchased per-parcel entitlement unlocks the roster.
+  // Standard users without entitlement see the drawer teaser and no unit markers.
   const sectionalRosterPro =
     (profile?.role && profile.role !== 'standard_user') || sectionalRosterPurchased;
 
@@ -4018,6 +4020,7 @@ export const MapPage = () => {
                 return { id: docSnap.id, ...docSnap.data() } as ParcelRecord;
               },
               findLocalParcel: (id) => {
+                if (!isSyntheticSeedHydrationAllowed()) return null;
                 const match = CADASTRE_PARCELS_STORE.find(
                   (p) => p.id === id || p.erfNumber === id,
                 );
@@ -4190,7 +4193,7 @@ export const MapPage = () => {
       const target = resolveAnnotationFocusTarget(annotation, {
         drawings,
         isLoadingDrawings,
-        parcels: CADASTRE_PARCELS_STORE,
+        parcels: isSyntheticSeedHydrationAllowed() ? CADASTRE_PARCELS_STORE : [],
       });
 
       if (target.status === 'coordinates') {
@@ -4349,7 +4352,7 @@ export const MapPage = () => {
       ? resolveAnnotationFocusTarget(resolved.focusAnnotation, {
           drawings,
           isLoadingDrawings,
-          parcels: CADASTRE_PARCELS_STORE,
+          parcels: isSyntheticSeedHydrationAllowed() ? CADASTRE_PARCELS_STORE : [],
         })
       : null;
     if (annotationFocusTarget?.status === 'pending') {
@@ -7190,17 +7193,19 @@ export const MapPage = () => {
             data={
               heatmapGeoJSON || {
                 type: 'FeatureCollection',
-                features: CADASTRE_PARCELS_STORE.map((p) => ({
-                  type: 'Feature',
-                  geometry: {
-                    type: 'Point',
-                    coordinates: [p.center.lng, p.center.lat],
-                  },
-                  properties: {
-                    valuation: p.valuationZar,
-                    weight: Math.min(1, Math.max(0.1, p.valuationZar / 10000000)),
-                  },
-                })),
+                features: isSyntheticSeedHydrationAllowed()
+                  ? CADASTRE_PARCELS_STORE.map((p) => ({
+                      type: 'Feature',
+                      geometry: {
+                        type: 'Point',
+                        coordinates: [p.center.lng, p.center.lat],
+                      },
+                      properties: {
+                        valuation: p.valuationZar,
+                        weight: Math.min(1, Math.max(0.1, p.valuationZar / 10000000)),
+                      },
+                    }))
+                  : [],
               }
             }
           >
