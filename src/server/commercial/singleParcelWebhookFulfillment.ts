@@ -316,6 +316,7 @@ export async function fulfillSingleParcelWebhookPayment(
       uid: parsed.uid,
       sg26: persistedSg26,
       sealId: verifiedSealId,
+      shortCode: fulfilled.sealRecord.shortCode,
       metadata: parsed.metadata,
     };
 

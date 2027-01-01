@@ -128,6 +128,7 @@ export interface WebhookPayload {
   uid?: string;
   sg26?: string;
   sealId?: string;
+  shortCode?: string;
   metadata?: Record<string, any>;
 }
 
@@ -773,7 +774,7 @@ export class StripePaymentProvider implements IPaymentProvider {
       suburb: params.customFields?.suburb,
       profile: params.customFields?.profile,
       sg26: params.customFields?.sg26,
-      uid: params.customFields?.uid,
+      uid: params.customFields?.uid ?? params.customStr5,
       privacyMode: params.customFields?.privacyMode,
     };
 
@@ -1260,7 +1261,7 @@ export class PaymentGatewayService {
         pspReference: payload.pspReference,
         sessionId: payload.sessionId,
         amountZar: payload.amountZar,
-        buyerEmail: payload.buyerEmail,
+        buyerEmail: payload.buyerEmail.toLowerCase().trim(),
         uid: payload.uid || null,
         sg26: payload.sg26 || null,
         erfNumber: payload.erfNumber,
@@ -1269,6 +1270,7 @@ export class PaymentGatewayService {
         status: 'PAID',
         entitlementToken,
         sealId: verifiedSealId,
+        shortCode: payload.shortCode || null,
         paidAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };
