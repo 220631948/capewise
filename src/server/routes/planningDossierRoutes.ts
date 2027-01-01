@@ -536,13 +536,23 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       ) {
         const creditStore = new CreditBalanceStore({ db });
         const operationId = `dossier_${tenantId}_${crypto.randomUUID()}`;
-        const reserveRes = await creditStore.reserveCredit({
-          tenantId,
-          operationId,
-          units: 1,
-          actorId,
-          correlationId: operationId,
-        });
+        let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
+        try {
+          reserveRes = await creditStore.reserveCredit({
+            tenantId,
+            operationId,
+            units: 1,
+            actorId,
+            correlationId: operationId,
+          });
+        } catch (creditErr) {
+          console.error('[QUOTA] Failed to reserve prepaid credit for dossier export in Firestore:', creditErr);
+          return res.status(503).json({
+            success: false,
+            error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+            code: 'QUOTA_STORE_UNAVAILABLE',
+          });
+        }
         if (!reserveRes.reserved) {
           return res.status(402).json({
             error: 'Monthly dossier export quota and prepaid dossier credits have been exhausted. Upgrade your plan or purchase a credit pack in Billing & Plans.',
@@ -1157,7 +1167,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           code: err.code,
         });
       }
-      if ((isProvincialFarmRequest || isLiquorSitingRequest) && err instanceof ExportQuotaStoreError) {
+      if (err instanceof ExportQuotaStoreError) {
         console.error('[QUOTA] Failed to verify or deduct dossier export quota in Firestore:', err.cause ?? err);
         return res.status(503).json({
           success: false,
