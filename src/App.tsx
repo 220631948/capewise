@@ -79,6 +79,8 @@
  *   - 2026-09-08: Mounted ProfileProvider inside AuthProvider to consolidate 36 callsites into a single shared onSnapshot listener; decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01.
  *   - 2026-09-14: Added /signin and /signup redirect aliases to /sign-in and /sign-up for URL resilience.
  *   - 2026-10-27: Mounted /app/appeals route with ValuationAppealsPage, remediating DEFECT-M2-001 (orphan LeftDiscoveryRail link).
+ *   - 2026-12-30: Replaced bare <Navigate> aliases for /signin, /login, /signup, and /pricing
+ *     with PreserveRouteRedirect so query parameters and router state survive redirects.
  *   - 2026-11-01: Mounted /verify and /verify/:sealId under PublicLayout with VerifyReportPage
  *     (PBI-033). The page shipped unreferenced; without these routes the public seal
  *     verification surface was unreachable dead code.
@@ -97,6 +99,7 @@ import { MotionPreferenceProvider } from '@/contexts/MotionPreferenceContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
+import { PreserveRouteRedirect } from '@/components/routing/PreserveRouteRedirect';
 
 // Pre-mount Toaster unconditionally at app root so Radix ToastProvider and
 // ToastViewport are in the DOM before any toast is dispatched (WCAG 2.2 SC 4.1.3),
@@ -157,6 +160,12 @@ const SecondDwellingScreenerPage = lazy(() =>
 );
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
+);
+const SellReadyPage = lazy(() =>
+  import('@/pages/SellReadyPage').then(m => ({ default: m.SellReadyPage }))
+);
+const HospitalityScreenerPage = lazy(() =>
+  import('@/pages/HospitalityScreenerPage').then(m => ({ default: m.HospitalityScreenerPage }))
 );
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
@@ -287,7 +296,12 @@ function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactEleme
   if (route.path === 'map3d') {
     return (
       <Suspense fallback={
-        <div className="flex h-screen w-full items-center justify-center bg-surface-900">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex h-screen w-full items-center justify-center bg-surface-900"
+        >
+          <h1 className="sr-only">Loading 3D map workspace</h1>
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
         </div>
       }>
@@ -323,6 +337,7 @@ const LoadingFallback = () => (
     aria-live="polite"
     className="flex items-center justify-center h-full w-full bg-surface-50"
   >
+    <h1 className="sr-only">Loading workspace module</h1>
     <div className="flex flex-col items-center">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-2"></div>
       <p className="text-xs text-surface-500">Loading module...</p>
@@ -389,23 +404,18 @@ export default function App() {
                   <Route element={<PublicLayout />}>
                     <Route path="/" element={<LandingPage />} />
                     <Route path="/sign-in" element={<SignInPage />} />
-                    <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
-                    <Route path="/login" element={<Navigate to="/sign-in" replace />} />
+                    <Route path="/signin" element={<PreserveRouteRedirect to="/sign-in" />} />
+                    <Route path="/login" element={<PreserveRouteRedirect to="/sign-in" />} />
                     <Route path="/sign-up" element={<SignUpPage />} />
-                    <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
+                    <Route path="/signup" element={<PreserveRouteRedirect to="/sign-up" />} />
                     <Route path="/join" element={<JoinPage />} />
                     <Route path="/register-tenant" element={<RegisterTenantPage />} />
                     <Route element={<SourcesHealthLayout />}>
                       <Route path="/sources" element={<SourcesPage />} />
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
                     </Route>
-                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
-                    <Route path="/verify" element={<VerifyReportPage />} />
-                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
-                    <Route path="/rates" element={<RatesCalculatorPage />} />
-                    <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
-                    <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
-                    <Route path="/str-screener" element={<StrScreenerPage />} />
+                    <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
+                    <Route path="/sell-ready" element={<SellReadyPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />
@@ -417,6 +427,17 @@ export default function App() {
                     {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                         404 instead of silently redirecting to the landing page. */}
                     <Route path="*" element={<NotFoundPage />} />
+                  </Route>
+
+                  {/* Interactive Public Tools - Guest-compatible adaptive AppLayout shell */}
+                  <Route element={<AppRouteShell />}>
+                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
+                    <Route path="/verify" element={<VerifyReportPage />} />
+                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                    <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
+                    <Route path="/str-screener" element={<StrScreenerPage />} />
+                    <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
                   </Route>
 
                   {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}

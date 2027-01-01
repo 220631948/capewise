@@ -155,7 +155,7 @@ export const PropertyStreetViewFrame: React.FC<PropertyStreetViewFrameProps> = (
       {address && (
         <div className="flex items-center justify-between gap-4 py-2 px-3 bg-elevated rounded-lg border border-border-default">
           <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="text-caption font-bold text-surface-400 uppercase">Target Address</span>
+            <span className="text-caption font-bold text-fg-secondary uppercase">Target Address</span>
             <span className="text-[10px] font-medium text-fg-secondary truncate">{address}</span>
           </div>
           <a 

@@ -189,4 +189,33 @@ describe('CommercialCancelPage', () => {
       }
     );
   });
+
+  it('links Return to Map to /app/map?erf=<encodedErf> when erfNumber is present and /app/map when absent', async () => {
+    await withCancelPageDom(
+      '/commercial/cancel?erfNumber=1029&suburb=Sea+Point',
+      async ({ body }) => {
+        const returnLink = Array.from(body.querySelectorAll('a')).find((a) =>
+          a.textContent?.includes('Return to Map')
+        ) as HTMLAnchorElement | undefined;
+        assert.ok(returnLink, 'Return to Map link must render');
+        assert.strictEqual(
+          returnLink.getAttribute('href'),
+          '/app/map?erf=1029',
+          'Return to Map must carry the selected erf parameter'
+        );
+      }
+    );
+
+    await withCancelPageDom('/commercial/cancel', async ({ body }) => {
+      const returnLink = Array.from(body.querySelectorAll('a')).find((a) =>
+        a.textContent?.includes('Return to Map')
+      ) as HTMLAnchorElement | undefined;
+      assert.ok(returnLink, 'Return to Map link must render without erfNumber');
+      assert.strictEqual(
+        returnLink.getAttribute('href'),
+        '/app/map',
+        'Return to Map must fall back to /app/map when erfNumber is absent'
+      );
+    });
+  });
 });

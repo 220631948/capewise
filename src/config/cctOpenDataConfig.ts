@@ -32,6 +32,33 @@
  * ============================================================
  */
 
+export interface CctMunicipalTableDatasetConfig {
+  readonly title: string;
+  readonly currency: string;
+  readonly grain: string;
+  readonly rightsLayerId: string;
+  readonly sourceNote: string;
+  readonly queryUrl: string | null;
+}
+
+const MUNICIPAL_ARREARS_DATASET: CctMunicipalTableDatasetConfig = {
+  title: 'Municipal Arrears by Suburb & Service Type',
+  currency: '2025 to September 2026',
+  grain: 'suburb × service type × ageing bucket',
+  rightsLayerId: 'cct_municipal_arrears',
+  sourceNote: 'City of Cape Town Open Data Portal table dataset; ageing buckets; portal currency to Sep 2026.',
+  queryUrl: null,
+};
+
+const PREPAID_ELECTRICITY_DATASET: CctMunicipalTableDatasetConfig = {
+  title: 'Prepaid Electricity Sales by Suburb & Tariff',
+  currency: 'January 2024 to November 2026',
+  grain: 'suburb × tariff × month',
+  rightsLayerId: 'cct_prepaid_electricity',
+  sourceNote: 'City of Cape Town Open Data Portal table dataset; suburb × tariff × month; portal currency to Nov 2026.',
+  queryUrl: null,
+};
+
 export const CCT_OPEN_DATA_CONFIG = {
   parcelsEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0',
   zoningEndpoint: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0',
@@ -68,18 +95,6 @@ export const CCT_OPEN_DATA_CONFIG = {
   // until the per-layer rights audit approves the dataset; consumers degrade
   // to "unavailable" and render no values. No arrears/prepaid figures are
   // fabricated under any circumstance.
-  municipalArrearsDataset: {
-    title: 'Municipal Arrears by Suburb & Service Type',
-    currency: '2025 to September 2026',
-    grain: 'suburb × service type × ageing bucket',
-    rightsLayerId: 'cct_municipal_arrears',
-    sourceNote: 'ArcGIS Hub table dataset; ageing buckets; portal currency to Sep 2026.',
-  },
-  prepaidElectricityDataset: {
-    title: 'Prepaid Electricity Sales by Suburb & Tariff',
-    currency: 'January 2024 to November 2026',
-    grain: 'suburb × tariff × month',
-    rightsLayerId: 'cct_prepaid_electricity',
-    sourceNote: 'ArcGIS Hub table dataset; suburb × tariff × month; portal currency to Nov 2026.',
-  },
+  municipalArrearsDataset: MUNICIPAL_ARREARS_DATASET,
+  prepaidElectricityDataset: PREPAID_ELECTRICITY_DATASET,
 } as const;
