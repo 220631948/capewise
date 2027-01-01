@@ -34,6 +34,8 @@
  *     for WebGL context-loss recovery, classified Sentry error reporting, and
  *     isDegraded-gated retry overlay so transient tile warnings do not tear down
  *     the mini-map canvas.
+ *   - 2026-12-30: Collapse mini-map on suitability-studio exclusive-expand events
+ *     so it yields cleanly when SpatialSuitabilityStudioDrawer opens.
  *   - 2026-12-28: Collapse mini-map on basemap-flyout and viewpoints-3d-flyout
  *     exclusive-expand events.
  *   - 2026-12-27: Accept `isDarkSurface` to select `World_Dark_Gray_Base` tiles
@@ -188,7 +190,8 @@ export const OverviewMiniMap: React.FC<OverviewMiniMapProps> = ({
       source === 'time-series' ||
       source === 'basemap-flyout' ||
       source === 'viewpoints-3d-flyout' ||
-      source === 'camera-pad-flyout'
+      source === 'camera-pad-flyout' ||
+      source === 'suitability-studio'
     ) {
       setIsOpen(false);
     }
