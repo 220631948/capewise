@@ -280,10 +280,10 @@ export async function savePropertyNote(
         })
         .returning();
 
-      return { 
-        id: result[0]?.id, 
-        firestoreId: docId, 
-        ...result[0] 
+      return {
+        ...result[0],
+        id: result[0]?.id,
+        firestoreId: docId,
       };
     } catch (sqlErr) {
       console.error('[DB-SQL-ERROR] Failed to save note to Cloud SQL:', sqlErr);
