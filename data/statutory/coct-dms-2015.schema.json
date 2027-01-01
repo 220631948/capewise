@@ -50,7 +50,7 @@
         "GR1", "GR2", "GR3", "GR4", "GR5", "GR6",
         "GB1", "GB2", "GB3", "GB4", "GB5", "GB6", "GB7",
         "MU1", "MU2", "MU3",
-        "GI1", "GI2",
+        "GI1", "GI2", "RI",
         "LB1", "LB2",
         "OS1", "OS2", "OS3",
         "CO1", "CO2"
@@ -76,6 +76,7 @@
         "MU3": { "$ref": "#/$defs/zoneRules" },
         "GI1": { "$ref": "#/$defs/zoneRules" },
         "GI2": { "$ref": "#/$defs/zoneRules" },
+        "RI": { "$ref": "#/$defs/zoneRules" },
         "LB1": { "$ref": "#/$defs/zoneRules" },
         "LB2": { "$ref": "#/$defs/zoneRules" },
         "OS1": { "$ref": "#/$defs/zoneRules" },
@@ -211,7 +212,7 @@
       "properties": {
         "code": {
           "type": "string",
-          "pattern": "^(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|LB[12]|OS[1-3]|CO[12])$"
+          "pattern": "^(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|RI|LB[12]|OS[1-3]|CO[12])$"
         },
         "name": { "type": "string", "minLength": 3 },
         "category": {

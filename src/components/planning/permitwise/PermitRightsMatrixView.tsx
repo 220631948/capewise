@@ -38,8 +38,8 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Added deterministic DMS Item 137 parking bay readout for Clinic,
  *     Medical consulting rooms, and Place of instruction intent matches.
- *   - 2026-12-30: Updated all three sign-in triggers to navigate to canonical /sign-in
- *     with state.from and a validated returnTo query parameter so active parcel context is preserved.
+ *   - 2026-12-30: Updated all three sign-in triggers to use useAuthRedirect().redirectToSignIn()
+ *     so active parcel context is preserved via sessionStorage, state.from, and validated returnTo.
  *   - 2026-12-29: Wired STR hospitality synonym search (airbnb, short-term rental, holiday let,
  *     serviced apartment, self-catering) to resolve to Bed and breakfast establishment, Guest house,
  *     and Hotel while preserving the guest paywall for additional and consent use schedules.
