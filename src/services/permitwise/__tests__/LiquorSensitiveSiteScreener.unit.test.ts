@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/services/permitwise/__tests__/LiquorSensitiveSiteScreener.unit.test.ts
  * PURPOSE:
- *   Unit tests for 500m WCLA Section 34(e) sensitive-site spatial buffer
+ *   Unit tests for 500m WCLA Section 34(1)(e) sensitive-site spatial buffer
  *   screening, ward-boundary resolution, OsmSensitiveSiteProvider multi-mirror
  *   failover + DataGovernor caching, Null Island rejection, and fail-closed
  *   UNVERIFIED / TIMED_OUT layer attestations in PermitWiseScreeningOrchestrator.
@@ -15,7 +15,10 @@ import {
   classifySensitiveSiteOsmTags,
   OsmSensitiveSiteProvider,
 } from '../../geospatialProviders/OsmSensitiveSiteProvider';
-import { screenLiquorSensitiveSites } from '../LiquorSensitiveSiteScreener';
+import {
+  screenLiquorSensitiveSites,
+  WCLA_SECTION_34_1_E_I_RESIDENTS_CLAUSE,
+} from '../LiquorSensitiveSiteScreener';
 import {
   PermitWiseScreeningOrchestrator,
   type ParcelEvidenceAdapter,
@@ -146,6 +149,20 @@ describe('LiquorSensitiveSiteScreener — 500m spatial buffer, ward resolution &
             lat: -33.9270, // ~236m south
             tags: { healthcare: 'rehabilitation', name: 'Cape Recovery Centre' },
           },
+          {
+            type: 'node',
+            id: 506,
+            lon: 18.4260,
+            lat: -33.9275,
+            tags: { amenity: 'place_of_worship', name: 'St George Cathedral' },
+          },
+          {
+            type: 'node',
+            id: 507,
+            lon: 18.4270,
+            lat: -33.9278,
+            tags: { social_facility: 'nursing_home', name: 'Gardens Aged Care' },
+          },
         ],
       });
     };
@@ -165,12 +182,23 @@ describe('LiquorSensitiveSiteScreener — 500m spatial buffer, ward resolution &
 
     assert.equal(result.wardBoundary?.wardNumber, '115');
     assert.equal(result.wardBoundary?.subcouncil, 'Subcouncil 16');
-    assert.equal(result.summaryCounts.total, 3);
+    assert.equal(result.summaryCounts.total, 5);
     assert.equal(result.summaryCounts.schools, 1);
     assert.equal(result.summaryCounts.healthFacilities, 1);
     assert.equal(result.summaryCounts.rehabilitationCentres, 1);
-    assert.ok(result.sites[0].distanceMeters < result.sites[1].distanceMeters);
-    assert.ok(result.sites[1].distanceMeters < result.sites[2].distanceMeters);
+    assert.equal(result.summaryCounts.placesOfWorship, 1);
+    assert.equal(result.summaryCounts.agedCare, 1);
+    assert.ok(result.sites[0].distanceMeters <= result.sites[1].distanceMeters);
+    assert.ok(result.sites[1].distanceMeters <= result.sites[2].distanceMeters);
+
+    // Verify exact post-2010 WCLA Section 34(1)(e)(i)-(v) and Section 34(1)(a) clauses
+    const byCategory = new Map(result.sites.map((s) => [s.category, s.wclaClause]));
+    assert.match(byCategory.get('aged_care') || '', /Section 34\(1\)\(e\)\(ii\)/);
+    assert.match(byCategory.get('school') || '', /Section 34\(1\)\(e\)\(iii\)/);
+    assert.match(byCategory.get('rehabilitation_centre') || '', /Section 34\(1\)\(e\)\(iv\)/);
+    assert.match(byCategory.get('place_of_worship') || '', /Section 34\(1\)\(e\)\(v\)/);
+    assert.match(byCategory.get('health_facility') || '', /Section 34\(1\)\(a\)/);
+    assert.match(WCLA_SECTION_34_1_E_I_RESIDENTS_CLAUSE, /Section 34\(1\)\(e\)\(i\)/);
   });
 
   it('degrades to PARTIAL_UNVERIFIED and blocks clear approval when Overpass times out or ODP fails', async () => {

@@ -17,7 +17,18 @@
  *     Cache-Control: private, no-store, Vary: Authorization.
  *   - Verify invalid or expired Bearer tokens return HTTP 401 without falling
  *     back to anonymous preview.
- *   - Verify default express-rate-limit enforcement returns HTTP 429 before auth.
+ *   - Verify default and injected rate-limit enforcement returns HTTP 429 before
+ *     auth on both endpoints.
+ *   - Verify dependency injection query forwarding and structured HTTP 500 error
+ *     boundaries on unexpected service failures.
+ *
+ * ARCHITECTURE ROLE:
+ *   Sibling HTTP router test for src/server/routes/acquisitionRadarRoutes.ts.
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, node:http, express, express-rate-limit
+ *   - ./acquisitionRadarRoutes.ts
+ *   - ../../services/planning/acquisitionRadarService.ts
  * ============================================================
  */
 
@@ -30,7 +41,9 @@ import {
   createAcquisitionRadarRouter,
   handleAcquisitionRadarFull,
   handleAcquisitionRadarPreview,
+  type AcquisitionRadarRouteDependencies,
 } from './acquisitionRadarRoutes.ts';
+import type { AcquisitionRadarResult } from '../../services/planning/acquisitionRadarService.ts';
 
 const VALID_BEARER = 'valid-radar-session-credential';
 
@@ -74,9 +87,10 @@ function createMockResponse() {
 async function withServer(
   run: (baseUrl: string) => Promise<void>,
   limiter?: RequestHandler,
+  deps?: AcquisitionRadarRouteDependencies,
 ): Promise<void> {
   const app = express();
-  app.use(createAcquisitionRadarRouter(mockRequireAuth, limiter));
+  app.use(createAcquisitionRadarRouter(mockRequireAuth, limiter, deps));
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
@@ -258,7 +272,10 @@ describe('acquisitionRadarRoutes', () => {
     await withServer(async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/planning/acquisition-radar`);
       assert.equal(res.status, 200);
-      assert.ok(res.headers.get('ratelimit-limit'), 'default limiter should expose RateLimit-Limit header');
+      assert.ok(
+        res.headers.get('ratelimit-limit'),
+        'default limiter should expose RateLimit-Limit header',
+      );
     });
 
     const tightLimiter = rateLimit({
@@ -280,5 +297,111 @@ describe('acquisitionRadarRoutes', () => {
       });
       assert.equal(second.status, 429);
     }, tightLimiter);
+  });
+
+  it('forwards query parameters through injected dependency for preview and authenticated full routes', async () => {
+    const calls: Array<{ suburb?: string; authenticated: boolean; limit?: number }> = [];
+    const fakeResult: AcquisitionRadarResult = {
+      items: [],
+      totalMatched: 0,
+      truncatedForPublic: false,
+      lockedCount: 0,
+      lockedTeasers: [],
+      maxPerSuburb: 3,
+      dataStatus: 'live',
+      disclaimer: 'Live radar snapshot',
+      retrievedAt: '2026-12-31T10:00:00.000Z',
+    };
+
+    await withServer(
+      async (baseUrl) => {
+        const previewRes = await fetch(
+          `${baseUrl}/api/planning/acquisition-radar/preview?suburb=woodstock`,
+        );
+        assert.equal(previewRes.status, 200);
+        assert.equal(previewRes.headers.get('cache-control'), 'public, max-age=300');
+        const previewBody = (await previewRes.json()) as { data: AcquisitionRadarResult };
+        assert.equal(previewBody.data.maxPerSuburb, 3);
+
+        const fullRes = await fetch(
+          `${baseUrl}/api/planning/acquisition-radar?suburb=bellville&limit=15`,
+          {
+            headers: { Authorization: `Bearer ${VALID_BEARER}` },
+          },
+        );
+        assert.equal(fullRes.status, 200);
+        assert.equal(fullRes.headers.get('cache-control'), 'private, no-store');
+        const fullBody = (await fullRes.json()) as { data: AcquisitionRadarResult };
+        assert.equal(fullBody.data.maxPerSuburb, null);
+      },
+      undefined,
+      {
+        getAcquisitionRadar: (opts) => {
+          calls.push(opts);
+          return {
+            ...fakeResult,
+            maxPerSuburb: opts.authenticated ? null : 3,
+          };
+        },
+      },
+    );
+
+    assert.deepEqual(calls, [
+      { suburb: 'woodstock', authenticated: false },
+      { suburb: 'bellville', authenticated: true, limit: 15 },
+    ]);
+  });
+
+  it('invokes injected rate limiter on both preview and dual-mode radar routes and returns 429', async () => {
+    const limitedPaths: string[] = [];
+    const rejectingLimiter: RequestHandler = (req, res) => {
+      limitedPaths.push(req.path);
+      res.status(429).json({ code: 'RATE_LIMITED', message: 'Too many requests.' });
+    };
+
+    await withServer(async (baseUrl) => {
+      const previewRes = await fetch(`${baseUrl}/api/planning/acquisition-radar/preview`);
+      assert.equal(previewRes.status, 429);
+
+      const fullRes = await fetch(`${baseUrl}/api/planning/acquisition-radar`, {
+        headers: { Authorization: `Bearer ${VALID_BEARER}` },
+      });
+      assert.equal(fullRes.status, 429);
+    }, rejectingLimiter);
+
+    assert.deepEqual(limitedPaths, [
+      '/api/planning/acquisition-radar/preview',
+      '/api/planning/acquisition-radar',
+    ]);
+  });
+
+  it('catches unexpected service exceptions with structured HTTP 500 on both routes', async () => {
+    await withServer(
+      async (baseUrl) => {
+        const previewRes = await fetch(`${baseUrl}/api/planning/acquisition-radar/preview`);
+        assert.equal(previewRes.status, 500);
+        assert.equal(previewRes.headers.get('cache-control'), 'no-store');
+        assert.match(previewRes.headers.get('vary') ?? '', /Authorization/i);
+        const previewBody = (await previewRes.json()) as { code: string; message: string };
+        assert.equal(previewBody.code, 'ACQUISITION_RADAR_ERROR');
+        assert.ok(!previewBody.message.includes('internal scoring failure details'));
+
+        const fullRes = await fetch(`${baseUrl}/api/planning/acquisition-radar`, {
+          headers: { Authorization: `Bearer ${VALID_BEARER}` },
+        });
+        assert.equal(fullRes.status, 500);
+        assert.equal(fullRes.headers.get('cache-control'), 'private, no-store');
+        assert.match(fullRes.headers.get('vary') ?? '', /Authorization/i);
+        const fullBody = (await fullRes.json()) as { code: string; message: string };
+        assert.equal(fullBody.code, 'ACQUISITION_RADAR_ERROR');
+        assert.ok(!fullBody.message.includes('internal scoring failure details'));
+      },
+      undefined,
+      {
+        getAcquisitionRadar: () => {
+          throw new Error('internal scoring failure details');
+        },
+      },
+    );
   });
 });
