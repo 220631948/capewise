@@ -526,8 +526,7 @@ import { createEngine, parseCorridorInput } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
 import { ReportSealStore, type ReportSealStoreDeps } from "./src/services/reports/ReportSealStore.ts";
-import type { ReportSealRecord } from './src/services/reports/types.ts';
-import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
+import { createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
   SubscriptionStore,
   countActiveTenantUsers,
@@ -874,7 +873,8 @@ import {
   DossierVerificationLedger,
   DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
   DEFAULT_DOSSIER_LEDGER_TTL_MS,
-  resolveDossierVerificationRecord,
+  createReportSealVerificationDeps,
+  createDossierVerificationHandler,
 } from './src/server/routes/dossierVerificationLedger.ts';
 import {
   createValuationAppealPacketHandler,
@@ -7522,83 +7522,11 @@ async function startServer() {
   );
 
   // 13. Public Cryptographic Report Seal Verification API (PBI-006 / PBI-033 / FEAT-REP-002 / FEAT-PERM-004)
-  const ledgerRecordToReportSealRecord = (memMatch: {
-    sha256Digest: string;
-    canonicalPayload: string;
-    metadata?: {
-      shortCode?: string;
-      parcelId?: string;
-      sg26Code?: string;
-      erfNumber?: string;
-      suburb?: string;
-      valuationZar?: number;
-      monthlyRatesZar?: number;
-      zoningCode?: string;
-      coordinates?: [number, number];
-      pdfBinarySha256?: string;
-    };
-    createdAt: string;
-    tenantId: string;
-  }): ReportSealRecord => ({
-    id: memMatch.sha256Digest,
-    shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
-    parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
-    erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
-    allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
-    valuationZar: memMatch.metadata?.valuationZar || 0,
-    monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
-    zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
-    coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
-    tenantId: memMatch.tenantId,
-    generatedAt: memMatch.createdAt,
-    expiresAt: null,
-    reportType: 'due_diligence_dossier',
-    canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
-    pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
+  const reportSealVerificationDeps: ReportVerificationDeps = createReportSealVerificationDeps({
+    getDb,
+    ledger: DOSSIER_VERIFICATION_LEDGER,
+    captureException: captureServerException,
   });
-
-  const reportSealVerificationDeps: ReportVerificationDeps = {
-    getSeal: async (sealIdOrShortCode: string) => {
-      const db = getDb();
-      if (db) {
-        try {
-          const sealStore = new ReportSealStore({ db });
-          const record = await sealStore.getSealByIdOrShortCode(sealIdOrShortCode);
-          if (record) return record;
-        } catch {
-          // Fall through to memory ledger on db error
-        }
-      }
-
-      // Memory ledger fallback (bounded LRU + O(1) indexed lookup)
-      const memMatch = DOSSIER_VERIFICATION_LEDGER.findByIdOrShortCode(sealIdOrShortCode);
-
-      if (memMatch) {
-        return ledgerRecordToReportSealRecord(memMatch);
-      }
-
-      return null;
-    },
-    getSealByPdfBinarySha256: async (pdfBinarySha256: string) => {
-      const db = getDb();
-      if (db) {
-        try {
-          const sealStore = new ReportSealStore({ db });
-          const record = await sealStore.getSealByPdfBinarySha256(pdfBinarySha256);
-          if (record) return record;
-        } catch {
-          // Fall through to memory ledger on db error
-        }
-      }
-
-      const memMatch = DOSSIER_VERIFICATION_LEDGER.findByPdfBinarySha256(pdfBinarySha256);
-      if (memMatch) {
-        return ledgerRecordToReportSealRecord(memMatch);
-      }
-
-      return null;
-    },
-  };
 
   app.get("/api/reports/verify/:sealId", planningLimiter, async (req, res) => {
     await handleReportVerification(req, res, reportSealVerificationDeps);
@@ -7617,53 +7545,16 @@ async function startServer() {
   });
 
   // 13. Public Cryptographic Dossier Verification API
-  app.get('/api/planning/dossier/verify/:sha256', planningLimiter, async (req, res) => {
-    try {
-      const digest = String(req.params.sha256 || '').toLowerCase().trim();
-      if (!digest || digest.length < 8) {
-        return res.status(400).json({ success: false, error: 'Valid SHA-256 digest parameter required', code: 'INVALID_DIGEST' });
-      }
-
-      // Check bounded O(1) ledger first, then fall back to Firestore ReportSealStore
-      const match = await resolveDossierVerificationRecord(digest, {
-        ledger: DOSSIER_VERIFICATION_LEDGER,
-        getDb,
-      });
-
-      if (!match) {
-        return res.status(404).json({
-          status: 'unregistered',
-          sha256Digest: digest,
-          dossierId: 'unregistered',
-          verifiedAt: new Date().toISOString(),
-          payloadFingerprint: 'none',
-          attestationText: 'Digest not registered in CapeWise cryptographic registry.'
-        });
-      }
-
-      const matchMeta = match.metadata as Record<string, any> | undefined;
-      const hasUserOverrides = Boolean(matchMeta?.hasUserOverrides);
-      const overriddenFields = Array.isArray(matchMeta?.overriddenFields)
-        ? matchMeta.overriddenFields
-        : [];
-      const attestationText = hasUserOverrides
-        ? `Cryptographically verified against immutable ledger (contains user-supplied assumptions: ${overriddenFields.join(', ')})`
-        : 'Cryptographically verified against immutable ledger';
-
-      res.json({
-        status: 'valid',
-        sha256Digest: match.sha256Digest,
-        dossierId: match.dossierId,
-        verifiedAt: new Date().toISOString(),
-        payloadFingerprint: match.sha256Digest.slice(0, 16),
-        attestationText,
-        ...(hasUserOverrides ? { hasUserOverrides: true, overriddenFields, provenance: matchMeta?.provenance } : {}),
-        metadata: match.metadata
-      });
-    } catch (err) {
-      planningError(res, err);
-    }
-  });
+  app.get(
+    '/api/planning/dossier/verify/:sha256',
+    planningLimiter,
+    createDossierVerificationHandler({
+      ledger: DOSSIER_VERIFICATION_LEDGER,
+      getDb,
+      captureException: captureServerException,
+      onError: planningError,
+    })
+  );
 
   // ---------------------------------------------------------------------------
   // PermitWise Statutory Land Use Permitting Rights Matrix (PBI-026 / FEAT-PERM-001)

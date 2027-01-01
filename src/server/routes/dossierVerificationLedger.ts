@@ -33,6 +33,10 @@
  *   Output: Bounded in-memory records or Firestore-hydrated VerificationLedgerRecord matches.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated resolveDossierVerificationRecord to log/report storage outages
+ *     and throw VerificationStoreUnavailableError on null DB or Firestore failures instead
+ *     of returning undefined; exported createReportSealVerificationDeps and
+ *     createDossierVerificationHandler for shared fail-closed verification routing.
  *   - 2026-12-31: Added O(1) pdfBinarySha256 secondary index and findByPdfBinarySha256 lookup.
  *   - 2026-12-24: Created to replace unbounded DOSSIER_VERIFICATION_LEDGER Map and
  *     synchronous O(N) linear scans in server.ts, and add Firestore fallback on
@@ -47,9 +51,17 @@
  */
 
 import crypto from 'crypto';
+import type { Request, Response } from 'express';
 import { ReportSealStore, type ReportSealStoreDeps } from '../../services/reports/ReportSealStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import type { ReportSealRecord } from '../../services/reports/types.ts';
+import {
+  VerificationStoreUnavailableError,
+  sendVerificationStoreUnavailable,
+  type ReportVerificationDeps,
+  type VerificationStoreOutageReason,
+} from '../../services/reports/ReportVerificationService.ts';
+import { captureServerException } from '../sentry.ts';
 
 export const DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES = 1000;
 export const DEFAULT_DOSSIER_LEDGER_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -451,11 +463,160 @@ export function reportSealRecordToLedgerRecord(record: ReportSealRecord): Verifi
 export interface ResolveDossierVerificationDeps {
   ledger: DossierVerificationLedger;
   getDb: () => ReportSealStoreDeps['db'] | undefined | null;
+  captureException?: typeof captureServerException;
+}
+
+function reportVerificationStoreOutage(
+  operation: 'resolveDossierVerificationRecord' | 'getSeal' | 'getSealByPdfBinarySha256',
+  reason: VerificationStoreOutageReason,
+  error: unknown,
+  captureException: typeof captureServerException
+): void {
+  const detail = error instanceof Error ? error.message : String(error);
+  console.error('[VERIFICATION_STORE_UNAVAILABLE]', {
+    operation,
+    reason,
+    detail,
+  });
+  try {
+    captureException(error, {
+      tags: {
+        component: 'verification-store',
+        operation,
+        reason,
+      },
+    });
+  } catch {
+    // Telemetry must never break the verification response path.
+  }
+}
+
+export function ledgerRecordToReportSealRecord(memMatch: {
+  sha256Digest: string;
+  canonicalPayload: string;
+  metadata?: {
+    shortCode?: string;
+    parcelId?: string;
+    sg26Code?: string;
+    erfNumber?: string;
+    suburb?: string;
+    valuationZar?: number;
+    monthlyRatesZar?: number;
+    zoningCode?: string;
+    coordinates?: [number, number];
+    pdfBinarySha256?: string;
+  };
+  createdAt: string;
+  tenantId: string;
+}): ReportSealRecord {
+  return {
+    id: memMatch.sha256Digest,
+    shortCode: memMatch.metadata?.shortCode || deriveShortCode(memMatch.sha256Digest),
+    parcelId: memMatch.metadata?.parcelId || memMatch.metadata?.sg26Code || 'UNKNOWN',
+    erfNumber: memMatch.metadata?.erfNumber || 'UNKNOWN',
+    allotmentArea: memMatch.metadata?.suburb || 'Cape Town Metro',
+    valuationZar: memMatch.metadata?.valuationZar || 0,
+    monthlyRatesZar: memMatch.metadata?.monthlyRatesZar || 0,
+    zoningCode: memMatch.metadata?.zoningCode || 'UNKNOWN',
+    coordinates: memMatch.metadata?.coordinates || [18.4241, -33.9249],
+    tenantId: memMatch.tenantId,
+    generatedAt: memMatch.createdAt,
+    expiresAt: null,
+    reportType: 'due_diligence_dossier',
+    canonicalJson: memMatch.canonicalPayload || JSON.stringify(memMatch.metadata || {}),
+    pdfBinarySha256: memMatch.metadata?.pdfBinarySha256,
+  };
+}
+
+/**
+ * Builds ReportVerificationDeps backed by Firestore ReportSealStore with bounded
+ * DossierVerificationLedger fallback. Logs and reports storage outages to Sentry,
+ * serves warm cache hits during outages, and throws VerificationStoreUnavailableError
+ * on cache misses when storage is unavailable.
+ */
+export function createReportSealVerificationDeps(
+  deps: ResolveDossierVerificationDeps
+): ReportVerificationDeps {
+  const captureException = deps.captureException ?? captureServerException;
+
+  return {
+    getSeal: async (sealIdOrShortCode: string) => {
+      let outageError: VerificationStoreUnavailableError | null = null;
+      const db = deps.getDb();
+
+      if (db) {
+        try {
+          const sealStore = new ReportSealStore({ db });
+          const record = await sealStore.getSealByIdOrShortCode(sealIdOrShortCode);
+          if (record) return record;
+        } catch (err) {
+          outageError = new VerificationStoreUnavailableError('firestore_error', { cause: err });
+          reportVerificationStoreOutage('getSeal', 'firestore_error', err, captureException);
+        }
+      } else {
+        outageError = new VerificationStoreUnavailableError('db_uninitialized');
+        reportVerificationStoreOutage('getSeal', 'db_uninitialized', outageError, captureException);
+      }
+
+      // Memory ledger fallback (bounded LRU + O(1) indexed lookup)
+      const memMatch = deps.ledger.findByIdOrShortCode(sealIdOrShortCode);
+      if (memMatch) {
+        return ledgerRecordToReportSealRecord(memMatch);
+      }
+
+      if (outageError) {
+        throw outageError;
+      }
+
+      return null;
+    },
+    getSealByPdfBinarySha256: async (pdfBinarySha256: string) => {
+      let outageError: VerificationStoreUnavailableError | null = null;
+      const db = deps.getDb();
+
+      if (db) {
+        try {
+          const sealStore = new ReportSealStore({ db });
+          const record = await sealStore.getSealByPdfBinarySha256(pdfBinarySha256);
+          if (record) return record;
+        } catch (err) {
+          outageError = new VerificationStoreUnavailableError('firestore_error', { cause: err });
+          reportVerificationStoreOutage(
+            'getSealByPdfBinarySha256',
+            'firestore_error',
+            err,
+            captureException
+          );
+        }
+      } else {
+        outageError = new VerificationStoreUnavailableError('db_uninitialized');
+        reportVerificationStoreOutage(
+          'getSealByPdfBinarySha256',
+          'db_uninitialized',
+          outageError,
+          captureException
+        );
+      }
+
+      const memMatch = deps.ledger.findByPdfBinarySha256(pdfBinarySha256);
+      if (memMatch) {
+        return ledgerRecordToReportSealRecord(memMatch);
+      }
+
+      if (outageError) {
+        throw outageError;
+      }
+
+      return null;
+    },
+  };
 }
 
 /**
  * Resolves a dossier verification digest/prefix from the bounded in-memory ledger first,
  * falling back to Firestore ReportSealStore on cache miss.
+ * Throws VerificationStoreUnavailableError on cache miss when the database handle is
+ * uninitialized or Firestore fails.
  */
 export async function resolveDossierVerificationRecord(
   digest: string,
@@ -471,9 +632,17 @@ export async function resolveDossierVerificationRecord(
     return cached;
   }
 
+  const captureException = deps.captureException ?? captureServerException;
   const db = deps.getDb();
   if (!db) {
-    return undefined;
+    const outageError = new VerificationStoreUnavailableError('db_uninitialized');
+    reportVerificationStoreOutage(
+      'resolveDossierVerificationRecord',
+      'db_uninitialized',
+      outageError,
+      captureException
+    );
+    throw outageError;
   }
 
   try {
@@ -496,9 +665,92 @@ export async function resolveDossierVerificationRecord(
     const hydrated = reportSealRecordToLedgerRecord(sealRecord);
     deps.ledger.set(hydrated.sha256Digest, hydrated);
     return hydrated;
-  } catch {
-    return undefined;
+  } catch (err) {
+    reportVerificationStoreOutage(
+      'resolveDossierVerificationRecord',
+      'firestore_error',
+      err,
+      captureException
+    );
+    throw new VerificationStoreUnavailableError('firestore_error', { cause: err });
   }
+}
+
+export interface DossierVerificationHandlerDeps extends ResolveDossierVerificationDeps {
+  onError?: (res: Response, err: unknown) => void;
+}
+
+/**
+ * Express route handler factory for GET /api/planning/dossier/verify/:sha256.
+ * Fails closed with HTTP 503 + Cache-Control: no-store on VerificationStoreUnavailableError.
+ */
+export function createDossierVerificationHandler(deps: DossierVerificationHandlerDeps) {
+  return async (req: Request, res: Response): Promise<void> => {
+    try {
+      const digest = String(req.params.sha256 || '').toLowerCase().trim();
+      if (!digest || digest.length < 8) {
+        res
+          .status(400)
+          .json({ success: false, error: 'Valid SHA-256 digest parameter required', code: 'INVALID_DIGEST' });
+        return;
+      }
+
+      // Check bounded O(1) ledger first, then fall back to Firestore ReportSealStore
+      const match = await resolveDossierVerificationRecord(digest, {
+        ledger: deps.ledger,
+        getDb: deps.getDb,
+        captureException: deps.captureException,
+      });
+
+      if (!match) {
+        res.status(404).json({
+          status: 'unregistered',
+          sha256Digest: digest,
+          dossierId: 'unregistered',
+          verifiedAt: new Date().toISOString(),
+          payloadFingerprint: 'none',
+          attestationText: 'Digest not registered in CapeWise cryptographic registry.',
+        });
+        return;
+      }
+
+      const matchMeta = match.metadata as Record<string, unknown> | undefined;
+      const hasUserOverrides = Boolean(matchMeta?.hasUserOverrides);
+      const overriddenFields = Array.isArray(matchMeta?.overriddenFields)
+        ? matchMeta.overriddenFields
+        : [];
+      const attestationText = hasUserOverrides
+        ? `Cryptographically verified against immutable ledger (contains user-supplied assumptions: ${overriddenFields.join(', ')})`
+        : 'Cryptographically verified against immutable ledger';
+
+      res.json({
+        status: 'valid',
+        sha256Digest: match.sha256Digest,
+        dossierId: match.dossierId,
+        verifiedAt: new Date().toISOString(),
+        payloadFingerprint: match.sha256Digest.slice(0, 16),
+        attestationText,
+        ...(hasUserOverrides
+          ? { hasUserOverrides: true, overriddenFields, provenance: matchMeta?.provenance }
+          : {}),
+        metadata: match.metadata,
+      });
+    } catch (err) {
+      if (err instanceof VerificationStoreUnavailableError) {
+        sendVerificationStoreUnavailable(res);
+        return;
+      }
+      if (deps.onError) {
+        deps.onError(res, err);
+        return;
+      }
+      res.status(500).json({
+        status: 'error',
+        error: 'An internal error occurred during dossier verification',
+        code: 'VERIFICATION_ERROR',
+      });
+    }
+  };
 }
 
 export interface WheelingDossierLedgerInput {
