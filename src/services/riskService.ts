@@ -32,8 +32,6 @@
  * DEPENDENCIES:
  *   - ../types/risk (PropertyRiskResult, RiskBand, RiskSubScore,
  *     ConfidenceBand)
- *   - ./catchmentRiskModel (pure Turf-free catchment & water-table evaluator)
- *   - ./spatial/EnvironmentalHazardService (coordinate floodline evaluation)
  *
  * DATA FLOW:
  *   Input:
@@ -45,9 +43,6 @@
  *     FloodAndWaterTableRiskResult with floodRiskTier, waterTableDepthEstimate, warnings, and recommendations.
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted pure catchment/water-table evaluation core to
- *     src/services/catchmentRiskModel.ts so Turf-free public screeners do not
- *     statically pull in EnvironmentalHazardService or vendor-turf.
  *   - 2026-09-22: Added evaluateFloodAndWaterTableRisk and FloodAndWaterTableRiskResult
  *     for unified statutory flood line warnings, Cape Flats water table depth alerts,
  *     and engineering recommendations.
@@ -73,10 +68,10 @@ import { EnvironmentalHazardService } from './spatial/EnvironmentalHazardService
 import {
   CAPE_FLATS_LOW_LYING_SUBURBS,
   isCapeFlatsLowLyingCatchment,
-  evaluateCatchmentWaterTableRisk,
+  evaluateFloodAndWaterTableScreening,
   type FloodAndWaterTableRiskOptions,
   type FloodAndWaterTableRiskResult,
-} from './catchmentRiskModel';
+} from './floodWaterTableScreening';
 
 export {
   CAPE_FLATS_LOW_LYING_SUBURBS,
@@ -214,8 +209,8 @@ function getRiskBand(score: number): RiskBand {
   return 'Low';
 }
 
-// Bounded Map lookup cache for O(1) memoized coordinate-based resolution during
-// high-frequency map feature mousemove hover frames and detail drawer re-renders.
+// Bounded Map lookup cache for O(1) memoized resolution during search autocomplete,
+// high-frequency map feature mousemove hover frames, and detail drawer re-renders.
 const CACHE_LIMIT = 500;
 const floodRiskEvalCache = new Map<string, FloodAndWaterTableRiskResult>();
 
@@ -250,22 +245,22 @@ export function evaluateFloodAndWaterTableRisk(
     if (cached) {
       return {
         ...cached,
-        recommendations: [...cached.recommendations]
+        recommendations: [...cached.recommendations],
       };
     }
   }
 
-  const hazardAssessment = isProvincial
+  const resolvedHazardAssessment = isProvincial
     ? precomputedHazard
-    : precomputedHazard ?? EnvironmentalHazardService.evaluateCoordinate(coordinates);
+    : (precomputedHazard ?? EnvironmentalHazardService.evaluateCoordinate(coordinates));
 
-  const result = evaluateCatchmentWaterTableRisk(
+  const result = evaluateFloodAndWaterTableScreening(
     suburbOrAddress,
     elevationM,
     floodHazardArea,
     {
       ...options,
-      hazardAssessment,
+      hazardAssessment: resolvedHazardAssessment,
     }
   );
 
@@ -276,6 +271,9 @@ export function evaluateFloodAndWaterTableRisk(
     floodRiskEvalCache.set(key, result);
   }
 
-  return result;
+  return {
+    ...result,
+    recommendations: [...result.recommendations],
+  };
 }
 
