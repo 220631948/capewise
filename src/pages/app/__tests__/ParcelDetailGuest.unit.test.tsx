@@ -43,17 +43,18 @@ async function withDom(
     'Event',
     'EventTarget',
     'CustomEvent',
-    'NodeFilter',
-    'MutationObserver',
     'MouseEvent',
     'KeyboardEvent',
     'Node',
+    'NodeFilter',
+    'DocumentFragment',
     'Element',
     'HTMLElement',
     'HTMLInputElement',
     'HTMLFormElement',
     'SVGElement',
     'Document',
+    'MutationObserver',
     'getComputedStyle',
   ] as const;
 
@@ -66,6 +67,14 @@ async function withDom(
       (globalThis as Record<string, unknown>)[key] = (dom.window as unknown as Record<string, unknown>)[key];
     }
   }
+  const prevResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+  class MockResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  (globalThis as Record<string, unknown>).ResizeObserver = MockResizeObserver;
+  (dom.window as unknown as Record<string, unknown>).ResizeObserver = MockResizeObserver;
   const prevRAF = (globalThis as Record<string, unknown>).requestAnimationFrame;
   const prevCAF = (globalThis as Record<string, unknown>).cancelAnimationFrame;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
@@ -94,6 +103,7 @@ async function withDom(
     for (const key of domGlobalKeys) {
       (globalThis as Record<string, unknown>)[key] = prevGlobals.get(key);
     }
+    (globalThis as Record<string, unknown>).ResizeObserver = prevResizeObserver;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRAF;
     (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCAF;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
@@ -221,6 +231,22 @@ describe('ParcelDetailPage guest preview', () => {
           'must render R450 dossier CTA',
         );
 
+        assert.ok(
+          container.textContent?.includes('Order Dossier'),
+          'must render Order Dossier as primary header action for guests',
+        );
+        assert.ok(
+          !container.textContent?.includes('Download Feasibility Dossier'),
+          'must not expose ungated Download Feasibility Dossier primary CTA to guests',
+        );
+
+        // Must NOT call authenticated endpoints on guest load
+        assert.strictEqual(
+          requestedUrls.length,
+          0,
+          `guest parcel load must not fire authenticated fetch calls; saw ${JSON.stringify(requestedUrls)}`,
+        );
+
         // R199 and R450 CTAs must be buttons (not /sign-in links) and open CommercialSnapshotCheckoutModal
         const r199Btn = Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('R199 Snapshot Dossier'),
@@ -237,6 +263,10 @@ describe('ParcelDetailPage guest preview', () => {
         await act(async () => {
           await new Promise((r) => setTimeout(r, 80));
         });
+        assert.ok(
+          !container.textContent?.includes('Sign In Page'),
+          'clicking R199 Snapshot Dossier must not navigate to /sign-in',
+        );
         const r199Dialog = dom.window.document.querySelector('[role="dialog"]');
         assert.ok(r199Dialog, 'clicking R199 Snapshot Dossier must open checkout dialog');
         assert.ok(
@@ -289,13 +319,6 @@ describe('ParcelDetailPage guest preview', () => {
           });
         }
 
-        // Must NOT call authenticated endpoints on guest load
-        assert.strictEqual(
-          requestedUrls.length,
-          0,
-          `guest parcel load must not fire authenticated fetch calls; saw ${JSON.stringify(requestedUrls)}`,
-        );
-
         // Clicking Bookmark Parcel must show inline sign-in prompt instead of opening auth dialog
         const bookmarkBtn = Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Bookmark Parcel'),
@@ -329,7 +352,7 @@ describe('ParcelDetailPage guest preview', () => {
     }
   });
 
-  it('lets signed-in users launch CommercialSnapshotCheckoutModal from the parcel header with account email pre-filled', async () => {
+  it('renders persistent Order Sealed Dossier CTA alongside Download Feasibility Dossier and pre-fills signed-in user email', async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ places: [] }), {
@@ -355,20 +378,19 @@ describe('ParcelDetailPage guest preview', () => {
       },
     };
 
-    const SIGNED_IN_AUTH_VALUE = {
-      ...GUEST_AUTH_VALUE,
-      user: { uid: 'u-123', email: 'analyst@capewise.co.za', displayName: 'Analyst' } as never,
-      role: 'standard_user',
-    };
-
     try {
       await withDom('http://localhost/app/parcel/cct-104958', async ({ dom, container, render }) => {
         const { ParcelDetailPage } = await import('../ParcelDetailPage');
-
         await render(
           React.createElement(
             AuthContext.Provider,
-            { value: SIGNED_IN_AUTH_VALUE },
+            {
+              value: {
+                ...GUEST_AUTH_VALUE,
+                user: { uid: 'buyer-1', email: 'buyer@capewise.io' } as never,
+                role: 'standard_user',
+              },
+            },
             React.createElement(
               ConnectionHealthProvider,
               null,
@@ -399,9 +421,16 @@ describe('ParcelDetailPage guest preview', () => {
         });
 
         const orderBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Order Official Dossier'),
+          b.textContent?.includes('Order Sealed Dossier'),
         );
-        assert.ok(orderBtn, 'signed-in parcel header must render Order Official Dossier button');
+        assert.ok(
+          orderBtn,
+          'signed-in header must include persistent Order Sealed Dossier CTA',
+        );
+        assert.ok(
+          container.textContent?.includes('Download Feasibility Dossier'),
+          'signed-in header must preserve Download Feasibility Dossier CTA',
+        );
 
         await act(async () => {
           orderBtn!.click();
@@ -411,12 +440,12 @@ describe('ParcelDetailPage guest preview', () => {
         });
 
         const dialog = dom.window.document.querySelector('[role="dialog"]');
-        assert.ok(dialog, 'clicking Order Official Dossier must open checkout dialog');
+        assert.ok(dialog, 'clicking Order Sealed Dossier must open checkout dialog');
         const emailInput = dialog!.querySelector('input[type="email"]') as HTMLInputElement | null;
         assert.ok(emailInput, 'checkout dialog must render buyer email input');
         assert.strictEqual(
           emailInput!.value,
-          'analyst@capewise.co.za',
+          'buyer@capewise.io',
           'checkout dialog must pre-fill signed-in user email',
         );
       });

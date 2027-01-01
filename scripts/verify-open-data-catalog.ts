@@ -69,6 +69,8 @@
  *   - ../src/types/openData (OpenDatasetGeometryType, OpenDatasetItem)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired into `package.json` as `smoke:open-data` and scheduled
+ *     daily via `.github/workflows/open-data-drift-check.yml`.
  *   - 2026-12-31: Merged live CoCT AGOL catalog discovery probe (`probeCoctCatalogDiscovery`)
  *     validating all date-stamped dataset matchers in text and `--json` reports.
  *   - 2026-12-31: Added probeCoctHubItems() to verify non-null COCT_HUB_ITEM_IDS
@@ -82,7 +84,8 @@
  *   - 2026-12-29: Initial drift verification script.
  *
  * AI AGENT NOTES:
- *   - Run manually via `npm run verify:gis-catalog` (or with `-- --json`)
+ *   - Run manually via `npm run smoke:open-data` or `npm run verify:gis-catalog`
+ *     (supports `-- --json` and `-- --timeout=<ms>`)
  *   - Do NOT rename to `*.test.ts` — live network probes must stay out of
  *     blocking offline PR unit test suites.
  * ============================================================
