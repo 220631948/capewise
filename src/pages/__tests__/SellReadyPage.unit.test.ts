@@ -266,8 +266,12 @@ describe('SellReadyPage Unit & Interactive Suite', () => {
 
   it('enforces lazy route registration, plain-English citations, and no hardcoded prices', () => {
     const appSrc = readFileSync(join(REPO_ROOT, 'src/App.tsx'), 'utf8');
+    const catalogSrc = readFileSync(join(REPO_ROOT, 'src/config/publicNavCatalog.ts'), 'utf8');
     assert.ok(appSrc.includes("import('@/pages/SellReadyPage')"));
-    assert.ok(appSrc.includes('path="/sell-ready"'));
+    assert.ok(
+      appSrc.includes("'sell-ready': SellReadyPage") && catalogSrc.includes("'/sell-ready'"),
+      'SellReadyPage must be registered in PUBLIC_TOOL_COMPONENTS and PUBLIC_TOOL_CATALOG'
+    );
 
     const pageSrc = readFileSync(join(REPO_ROOT, 'src/pages/SellReadyPage.tsx'), 'utf8');
     assert.ok(pageSrc.includes("import('@/components/commercial/CommercialSnapshotCheckoutModal')"));

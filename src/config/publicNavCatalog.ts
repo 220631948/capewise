@@ -4,23 +4,26 @@
  * PURPOSE:
  *   Zero-dependency shared public navigation catalog bridging the public
  *   marketing/tool shell (PublicLayout) and the /app/* workspace shell
- *   (routeManifest, CollapsibleSidebar, OmniSearchPalette).
+ *   (appRouteTable, routeManifest, CollapsibleSidebar, OmniSearchPalette).
  *
  * RESPONSIBILITIES:
  *   - Export the five public /app/* municipal and suburb explorer routes
- *   - Export the four public screener/verification tool routes mounted
- *     under PublicLayout (/rates, /second-dwelling, /str-screener, /verify)
+ *   - Export the single declarative PUBLIC_TOOL_CATALOG covering all eleven
+ *     public interactive tools plus /verify/:sealId
+ *   - Derive PUBLIC_TOOL_ROUTES directly from PUBLIC_TOOL_CATALOG
  *   - Stay strictly dependency-free so importing this module from
- *     PublicLayout or App.tsx never pulls Lucide workspace icons or
- *     Radix primitives into the eager landing bundle
+ *     PublicLayout, appRouteTable, or App.tsx never pulls Lucide workspace
+ *     icons or Radix primitives into the eager landing bundle
  *
  * ARCHITECTURE ROLE:
- *   Lightweight cross-shell navigation catalog complementing
- *   src/config/appRouteTable.ts.
+ *   Single declarative source of truth for public tool routes, labels,
+ *   descriptions, search keywords, icon identifiers, and public nav placement.
  *
  * KEY ELEMENTS:
  *   - PublicNavCatalogEntry
+ *   - PublicToolCatalogEntry, PublicToolDisposition, PublicNavPlacement, PublicToolIconName
  *   - PUBLIC_EXPLORER_ROUTES
+ *   - PUBLIC_TOOL_CATALOG
  *   - PUBLIC_TOOL_ROUTES
  *
  * DEPENDENCIES:
@@ -28,10 +31,13 @@
  *
  * DATA FLOW:
  *   Input: Static cross-shell public route metadata
- *   Output: Consumed by src/layouts/PublicLayout.tsx and
- *     src/config/routeManifest.ts
+ *   Output: Consumed by src/layouts/PublicLayout.tsx,
+ *     src/config/appRouteTable.ts, and src/config/routeManifest.ts
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Consolidated all eleven public interactive tools and
+ *     /verify/:sealId into PUBLIC_TOOL_CATALOG and derived PUBLIC_TOOL_ROUTES
+ *     from it to eliminate cross-catalog drift.
  *   - 2026-12-30: Created zero-dependency shared public navigation catalog
  *     exposing all five public /app/* explorers and four public tool routes.
  *
@@ -39,6 +45,21 @@
  *   - Never add React, Lucide, Radix, or UI imports to this file.
  * ============================================================
  */
+
+export type PublicToolDisposition = 'nav' | 'subroute';
+export type PublicNavPlacement = 'tools-menu' | 'top-nav' | 'none';
+export type PublicToolIconName =
+  | 'Calculator'
+  | 'Home'
+  | 'Blocks'
+  | 'BedDouble'
+  | 'UtensilsCrossed'
+  | 'Droplets'
+  | 'Compass'
+  | 'DraftingCompass'
+  | 'ClipboardCheck'
+  | 'Terminal'
+  | 'FileCheck2';
 
 export interface PublicNavCatalogEntry {
   /** Route identifier (relative to /app for explorers, or leading-slash path for public tools). */
@@ -55,6 +76,31 @@ export interface PublicNavCatalogEntry {
   description: string;
   /** Search keywords for Cmd+K matching. */
   keywords: readonly string[];
+  /** Optional placement in PublicLayout desktop navigation. */
+  publicNavPlacement?: PublicNavPlacement;
+}
+
+export interface PublicToolCatalogEntry {
+  /** Route path without leading slash (e.g. 'rates', 'verify/:sealId'), matching APP_ROUTE_TABLE. */
+  path: string;
+  /** Full absolute route path (e.g. '/rates', '/verify/:sealId'). */
+  fullPath: string;
+  /** Canonical destination path for SPA navigation. */
+  canonicalTarget: string;
+  /** How this route participates in navigation and routing. */
+  disposition: PublicToolDisposition;
+  /** Primary display label used in menus, sidebar, and search. */
+  label: string;
+  /** Compact label for dense header/footer contexts. */
+  shortLabel: string;
+  /** Concise description shown in dropdowns and Cmd+K search results. */
+  description: string;
+  /** Search keywords for Cmd+K matching. */
+  keywords: readonly string[];
+  /** Canonical Lucide icon identifier mapped in routeManifest.ts. */
+  iconName: PublicToolIconName;
+  /** Placement in PublicLayout navigation ('tools-menu', 'top-nav', or 'none' for subroutes). */
+  publicNavPlacement: PublicNavPlacement;
 }
 
 /**
@@ -109,61 +155,170 @@ export const PUBLIC_EXPLORER_ROUTES: readonly PublicNavCatalogEntry[] = [
 ] as const;
 
 /**
- * The four public screener and verification tools mounted under PublicLayout.
+ * Single declarative catalog for all eleven interactive public tools plus the
+ * /verify/:sealId seal detail subroute. Drives PUBLIC_TOOL_ROUTES,
+ * PUBLIC_TOOL_ROUTE_TABLE, PUBLIC_TOOL_MANIFEST, App.tsx mounting,
+ * PublicLayout menus, CollapsibleSidebar, and OmniSearchPalette.
  */
-export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
+export const PUBLIC_TOOL_CATALOG: readonly PublicToolCatalogEntry[] = [
   {
-    path: '/rates',
+    path: 'rates',
     fullPath: '/rates',
     canonicalTarget: '/rates',
+    disposition: 'nav',
     label: 'Rates Calculator',
     shortLabel: 'Rates',
-    description: 'Estimate City of Cape Town property rates, rebates, and municipal tariff charges',
-    keywords: ['rates', 'calculator', 'municipal', 'property rates', 'tariff', 'rebate', 'gv2025', 'mpra'],
+    description: 'Estimate City of Cape Town FY2026/27 post-SAPOA municipal property rates and utility availability charges',
+    keywords: ['rates', 'calculator', 'municipal', 'property rates', 'sapoa', 'tariff', 'property tax', 'rebate', 'gv2025', 'mpra', 'valuation'],
+    iconName: 'Calculator',
+    publicNavPlacement: 'tools-menu',
   },
   {
-    path: '/second-dwelling',
+    path: 'second-dwelling',
     fullPath: '/second-dwelling',
     canonicalTarget: '/second-dwelling',
-    label: 'Second Dwelling',
+    disposition: 'nav',
+    label: 'Second-Dwelling Screener',
     shortLabel: '2nd Dwelling',
-    description: 'Screen erf eligibility for a second dwelling or granny flat under Cape Town MPBL rules',
-    keywords: ['second dwelling', 'second-dwelling', 'granny flat', 'adu', 'mpbl', 'zoning', 'screener'],
+    description: 'Screen indicative City of Cape Town SR1 and SR2 second-dwelling floor caps, coverage, setbacks, and PT2 parking relief',
+    keywords: ['second dwelling', 'second-dwelling', 'granny flat', 'adu', 'sr1', 'sr2', 'mpbl', 'mpbl 35', 'dms', 'setback', 'coverage', 'pt2', 'zoning', 'screener'],
+    iconName: 'Home',
+    publicNavPlacement: 'tools-menu',
   },
   {
-    path: '/str-screener',
+    path: 'micro-developer',
+    fullPath: '/micro-developer',
+    canonicalTarget: '/micro-developer',
+    disposition: 'nav',
+    label: 'Micro-Developer Screener',
+    shortLabel: 'Micro-Dev',
+    description: 'Screen Cape Town small-scale rental unit (SSRU) yield, GR zoning envelopes, development charges, and PT1/PT2 parking relief',
+    keywords: ['micro-developer', 'micro developer', 'ssru', 'small-scale rental', 'gr1', 'gr2', 'pt1', 'pt2', 'yield', 'development charges', 'infill', 'screener'],
+    iconName: 'Blocks',
+    publicNavPlacement: 'tools-menu',
+  },
+  {
+    path: 'str-screener',
     fullPath: '/str-screener',
     canonicalTarget: '/str-screener',
+    disposition: 'nav',
     label: 'STR Screener',
     shortLabel: 'STR Screener',
-    description: 'Check short-term rental (Airbnb) compliance, zoning, and overlay rules for a Cape Town erf',
-    keywords: ['str', 'str-screener', 'short-term rental', 'airbnb', 'screener', 'zoning'],
+    description: 'Screen indicative DMS 2015 short-term rental zoning pathways and FY2026/27 residential-to-commercial rates shock',
+    keywords: ['str', 'str-screener', 'airbnb', 'short-term rental', 'holiday letting', 'guest house', 'rates shock', 'dms', 'zoning', 'screener'],
+    iconName: 'BedDouble',
+    publicNavPlacement: 'tools-menu',
   },
   {
-    path: '/hospitality-screener',
+    path: 'hospitality-screener',
     fullPath: '/hospitality-screener',
     canonicalTarget: '/hospitality-screener',
+    disposition: 'nav',
     label: 'Hospitality Screener',
     shortLabel: 'Hospitality',
     description: 'Screen commercial retail, restaurant, and liquor hospitality zoning, 500m proximity, and parking',
     keywords: ['hospitality', 'hospitality-screener', 'restaurant', 'liquor', 'retail', 'proximity', 'parking', 'zoning'],
+    iconName: 'UtensilsCrossed',
+    publicNavPlacement: 'tools-menu',
   },
   {
-    path: '/semigration-screener',
+    path: 'water-resilience',
+    fullPath: '/water-resilience',
+    canonicalTarget: '/water-resilience',
+    disposition: 'nav',
+    label: 'Water Resilience Screener',
+    shortLabel: 'Water Resilience',
+    description: 'Model City of Cape Town stepped water tariffs, borehole and rainwater payback, and off-grid resilience metrics',
+    keywords: ['water', 'water-resilience', 'water resilience', 'borehole', 'rainwater', 'tariff', 'payback', 'utility', 'drought', 'screener'],
+    iconName: 'Droplets',
+    publicNavPlacement: 'tools-menu',
+  },
+  {
+    path: 'semigration-screener',
     fullPath: '/semigration-screener',
     canonicalTarget: '/semigration-screener',
+    disposition: 'nav',
     label: 'Semigration Screener',
     shortLabel: 'Semigration',
-    description: 'Screen Cape Town properties for 15-minute walking access to schools, clinics, parks, groceries, MyCiTi, and rail',
-    keywords: ['semigration', 'semigration-screener', 'relocation', 'schools', 'commute', 'myciti', 'transit', 'walkability'],
+    description: 'Screen Cape Town erven for 15-minute walking access to schools, clinics, groceries, parks, MyCiTi buses, and rail stations',
+    keywords: ['semigration', 'semigration-screener', 'relocation', 'schools', 'commute', 'myciti', 'transit', 'walkability', '15-minute'],
+    iconName: 'Compass',
+    publicNavPlacement: 'tools-menu',
   },
   {
-    path: '/verify',
+    path: 'cad-preview',
+    fullPath: '/cad-preview',
+    canonicalTarget: '/cad-preview',
+    disposition: 'nav',
+    label: 'CAD Preview',
+    shortLabel: 'CAD Preview',
+    description: 'Preview 2D parcel setbacks and export AutoCAD DXF massing envelopes under Cape Town DMS 2015 rules',
+    keywords: ['cad', 'cad-preview', 'dxf', 'autocad', 'setbacks', 'massing', 'envelope', '2d', '3d', 'architect'],
+    iconName: 'DraftingCompass',
+    publicNavPlacement: 'tools-menu',
+  },
+  {
+    path: 'sell-ready',
+    fullPath: '/sell-ready',
+    canonicalTarget: '/sell-ready',
+    disposition: 'nav',
+    label: 'Sell Ready',
+    shortLabel: 'Sell Ready',
+    description: 'Estimate Section 118 advance rates clearance buffer and screen the five transfer Compliance Certificates (CoCs)',
+    keywords: ['sell-ready', 'sell ready', 'section 118', 'rates clearance', 'coc', 'compliance certificate', 'transfer', 'conveyancer', 'seller'],
+    iconName: 'ClipboardCheck',
+    publicNavPlacement: 'tools-menu',
+  },
+  {
+    path: 'developers',
+    fullPath: '/developers',
+    canonicalTarget: '/developers',
+    disposition: 'nav',
+    label: 'Developers',
+    shortLabel: 'Developers',
+    description: 'Explore the CapeWise Geospatial MCP v2 tool catalog, client configs, ZAR quotas, and live API sandbox',
+    keywords: ['developers', 'mcp', 'api', 'sandbox', 'claude', 'cursor', 'sdk', 'geospatial', 'integration'],
+    iconName: 'Terminal',
+    publicNavPlacement: 'top-nav',
+  },
+  {
+    path: 'verify',
     fullPath: '/verify',
     canonicalTarget: '/verify',
+    disposition: 'nav',
     label: 'Verify Report',
     shortLabel: 'Verify',
-    description: 'Verify the cryptographic seal and provenance of a CapeWise statutory or property report',
-    keywords: ['verify', 'report', 'seal', 'cryptographic', 'verification', 'certificate', 'audit'],
+    description: 'Cryptographically verify CapeWise feasibility dossiers and due diligence report seals by shortcode or SHA-256 digest',
+    keywords: ['verify', 'report', 'seal', 'cryptographic', 'verification', 'certificate', 'dossier', 'sha-256', 'trust', 'integrity', 'audit'],
+    iconName: 'FileCheck2',
+    publicNavPlacement: 'tools-menu',
+  },
+  {
+    path: 'verify/:sealId',
+    fullPath: '/verify/:sealId',
+    canonicalTarget: '/verify/:sealId',
+    disposition: 'subroute',
+    label: 'Verify Report Seal',
+    shortLabel: 'Verify Seal',
+    description: 'Direct cryptographic seal verification detail route',
+    keywords: ['verify', 'seal', 'certificate'],
+    iconName: 'FileCheck2',
+    publicNavPlacement: 'none',
   },
 ] as const;
+
+/**
+ * Navigation-visible public interactive tools derived directly from PUBLIC_TOOL_CATALOG.
+ */
+export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = PUBLIC_TOOL_CATALOG
+  .filter((entry) => entry.disposition === 'nav')
+  .map((entry) => ({
+    path: entry.fullPath,
+    fullPath: entry.fullPath,
+    canonicalTarget: entry.canonicalTarget,
+    label: entry.label,
+    shortLabel: entry.shortLabel,
+    description: entry.description,
+    keywords: entry.keywords,
+    publicNavPlacement: entry.publicNavPlacement,
+  }));
