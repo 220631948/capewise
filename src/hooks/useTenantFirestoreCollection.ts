@@ -45,6 +45,9 @@
  *   - Removed automatic mount-time getDocs fetch in favor of live onSnapshot
  *     initial delivery; added optional enabled flag for write-only callers while
  *     keeping fetchItems exported for explicit retry handlers.
+ *   - Added optional orderBy and limit query options to buildTenantCollectionQuery
+ *     and useTenantFirestoreCollection so large collections can subscribe to
+ *     bounded pages without breaking existing callers.
  *
  * AI AGENT NOTES:
  *   - Every query always includes where('tenantId', '==', tenantId).
@@ -57,11 +60,12 @@ import {
   collection,
   query,
   where,
-  orderBy,
-  limit,
+  orderBy as firestoreOrderBy,
+  limit as firestoreLimit,
   getDocs,
   type Firestore,
   type Query,
+  type QueryConstraint,
   type DocumentData,
   type OrderByDirection,
 } from 'firebase/firestore';
@@ -142,25 +146,25 @@ export function buildTenantCollectionQuery(
   queryOptions?: TenantCollectionQueryOptions,
 ): Query<DocumentData> {
   const clauses = buildTenantFilterClauses(tenantId, filters);
-  const [tenantClause, ...extraClauses] = clauses;
-  let baseQ = query(
-    collection(firestoreDb, collectionName),
-    where(tenantClause.field, '==', tenantClause.value),
+  const constraints: QueryConstraint[] = clauses.map((clause) =>
+    where(clause.field, '==', clause.value),
   );
-  for (const clause of extraClauses) {
-    baseQ = query(baseQ, where(clause.field, '==', clause.value));
-  }
+
   if (queryOptions?.orderBy?.field) {
-    baseQ = query(baseQ, orderBy(queryOptions.orderBy.field, queryOptions.orderBy.direction));
+    constraints.push(
+      firestoreOrderBy(queryOptions.orderBy.field, queryOptions.orderBy.direction ?? 'asc'),
+    );
   }
+
   if (
     typeof queryOptions?.limit === 'number' &&
     Number.isFinite(queryOptions.limit) &&
     queryOptions.limit > 0
   ) {
-    baseQ = query(baseQ, limit(Math.floor(queryOptions.limit)));
+    constraints.push(firestoreLimit(Math.floor(queryOptions.limit)));
   }
-  return baseQ;
+
+  return query(collection(firestoreDb, collectionName), ...constraints);
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
@@ -184,8 +188,8 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     listenerPrefix,
     errorFallback,
     filters,
-    orderBy: orderByOption,
-    limit: limitCount,
+    orderBy,
+    limit,
     enabled = true,
   } = options;
   const { user = null } = useOptionalAuth() ?? {};
@@ -201,27 +205,18 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     [serializedFilters],
   );
 
-  const orderByField = orderByOption?.field ?? null;
-  const orderByDirection = orderByOption?.direction;
+  const orderByField = orderBy?.field ?? null;
+  const orderByDirection = orderBy?.direction ?? 'asc';
   const normalizedLimit =
-    typeof limitCount === 'number' && Number.isFinite(limitCount) && limitCount > 0
-      ? Math.floor(limitCount)
-      : undefined;
+    typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : null;
 
   const queryOptions = useMemo<TenantCollectionQueryOptions | undefined>(() => {
-    if (!orderByField && normalizedLimit === undefined) {
+    if (!orderByField && normalizedLimit === null) {
       return undefined;
     }
     return {
-      ...(orderByField
-        ? {
-            orderBy: {
-              field: orderByField,
-              ...(orderByDirection ? { direction: orderByDirection } : {}),
-            },
-          }
-        : {}),
-      ...(normalizedLimit !== undefined ? { limit: normalizedLimit } : {}),
+      ...(orderByField ? { orderBy: { field: orderByField, direction: orderByDirection } } : {}),
+      ...(normalizedLimit !== null ? { limit: normalizedLimit } : {}),
     };
   }, [orderByField, orderByDirection, normalizedLimit]);
 
@@ -255,7 +250,7 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     }
     setIsLoading(true);
     setError(null);
-  }, [user, enabled, tenantId, collectionName, serializedFilters, orderByField, orderByDirection, normalizedLimit]);
+  }, [user, enabled, tenantId, collectionName, serializedFilters, orderByField, orderByDirection]);
 
   const q = useMemo(
     () =>
@@ -270,7 +265,7 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
     if (orderByField) {
       baseSegments.push(`${orderByField}:${orderByDirection ?? 'asc'}`);
     }
-    if (normalizedLimit !== undefined) {
+    if (normalizedLimit !== null) {
       baseSegments.push(`limit:${normalizedLimit}`);
     }
     return baseSegments;
@@ -279,8 +274,24 @@ export function useTenantFirestoreCollection<T extends { id: string; updatedAt?:
   const listenerId = enabled ? formatTenantListenerId(listenerPrefix, tenantId, scopeSegments) : '';
 
   const listenerDeps = useMemo(
-    () => [enabled, user?.uid, user?.tenantId, ...scopeSegments],
-    [enabled, user?.uid, user?.tenantId, scopeSegments],
+    () => [
+      enabled,
+      user?.uid,
+      user?.tenantId,
+      ...scopeSegments,
+      orderByField ?? '',
+      orderByDirection,
+      normalizedLimit ?? '',
+    ],
+    [
+      enabled,
+      user?.uid,
+      user?.tenantId,
+      scopeSegments,
+      orderByField,
+      orderByDirection,
+      normalizedLimit,
+    ],
   );
 
   useSafeFirestoreListener(

@@ -35,6 +35,14 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  collection,
+  limit,
+  orderBy,
+  query,
+  queryEqual,
+  where,
+} from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import {
   buildTenantCollectionQuery,
@@ -146,39 +154,62 @@ describe('formatTenantListenerId', () => {
 });
 
 describe('buildTenantCollectionQuery', () => {
-  test('applies optional orderBy and limit constraints without altering base tenant filter', () => {
-    const baseQuery = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha') as unknown as {
-      _query: {
-        filters: Array<{ field: { segments: string[] }; value: { stringValue?: string } }>;
-        explicitOrderBy: Array<{ field: { segments: string[] }; dir: string }>;
-        limit: number | null;
-      };
-    };
+  test('omits orderBy and limit when queryOptions are omitted', () => {
+    const actual = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha');
+    const expected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+    );
+    assert.equal(queryEqual(actual, expected), true);
+  });
 
-    assert.equal(baseQuery._query.filters.length, 1);
-    assert.deepEqual(baseQuery._query.filters[0].field.segments, ['tenantId']);
-    assert.equal(baseQuery._query.explicitOrderBy.length, 0);
-    assert.equal(baseQuery._query.limit, null);
-
-    const boundedQuery = buildTenantCollectionQuery(
+  test('applies orderBy and limit when provided alongside optional equality filters', () => {
+    const actual = buildTenantCollectionQuery(
       db,
       'site_assemblies',
       'tenant-alpha',
-      [{ field: 'projectId', value: 'proj-9' }],
+      [{ field: 'projectId', value: 'proj-42' }],
       { orderBy: { field: 'updatedAt', direction: 'desc' }, limit: 25 },
-    ) as unknown as {
-      _query: {
-        filters: Array<{ field: { segments: string[] }; value: { stringValue?: string } }>;
-        explicitOrderBy: Array<{ field: { segments: string[] }; dir: string }>;
-        limit: number | null;
-      };
-    };
+    );
+    const expected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+      where('projectId', '==', 'proj-42'),
+      orderBy('updatedAt', 'desc'),
+      limit(25),
+    );
+    assert.equal(queryEqual(actual, expected), true);
+  });
 
-    assert.equal(boundedQuery._query.filters.length, 2);
-    assert.deepEqual(boundedQuery._query.filters[1].field.segments, ['projectId']);
-    assert.equal(boundedQuery._query.explicitOrderBy.length, 1);
-    assert.deepEqual(boundedQuery._query.explicitOrderBy[0].field.segments, ['updatedAt']);
-    assert.equal(boundedQuery._query.explicitOrderBy[0].dir, 'desc');
-    assert.equal(boundedQuery._query.limit, 25);
+  test('defaults orderBy direction to asc and ignores non-positive limits', () => {
+    const actual = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [],
+      { orderBy: { field: 'title' }, limit: 0 },
+    );
+    const expected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+      orderBy('title', 'asc'),
+    );
+    assert.equal(queryEqual(actual, expected), true);
+  });
+
+  test('applies limit alone when orderBy is omitted and floors fractional limits', () => {
+    const actual = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [],
+      { limit: 12.9 },
+    );
+    const expected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+      limit(12),
+    );
+    assert.equal(queryEqual(actual, expected), true);
   });
 });
