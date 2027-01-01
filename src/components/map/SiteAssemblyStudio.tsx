@@ -49,6 +49,9 @@
  *     3D envelope state updates, PDF/CSV/GeoJSON downloads
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated saved scenarios list to render lightweight SiteAssemblySummary
+ *     rows, hydrate geometries on demand via hydrateAssembly when clicking Open, and
+ *     display a Load older scenarios pagination button when more scenarios exist.
  *   - 2026-12-28: Replaced single-parcel As-Is baseline with calculateBlendedAsIsBulk
  *     for 2+ parcels, added non-contiguous warning banner, interactive Development
  *     Proforma section, tenant-scoped Firestore scenario save/load/update/delete,
@@ -184,8 +187,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const {
     assemblies: savedScenarios,
     isLoading: isLoadingScenarios,
+    isLoadingMore: isLoadingMoreScenarios,
+    hasMore: hasMoreScenarios,
     error: scenariosError,
     loadAssemblyDetail,
+    loadMoreAssemblies,
     createAssembly,
     updateAssembly,
     deleteAssembly,
@@ -633,6 +639,16 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
             </div>
           );
         })}
+        {hasMoreScenarios && (
+          <button
+            type="button"
+            disabled={isLoadingMoreScenarios}
+            onClick={loadMoreAssemblies}
+            className="w-full inline-flex items-center justify-center gap-1.5 min-h-7 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-muted hover:bg-elevated text-fg-secondary border border-border-control transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <span>{isLoadingMoreScenarios ? 'Loading older scenarios…' : 'Load older scenarios'}</span>
+          </button>
+        )}
       </div>
     );
   };

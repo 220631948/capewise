@@ -26,16 +26,17 @@
  *   named development scenarios across browser sessions.
  *
  * KEY ELEMENTS:
- *   - DEFAULT_SITE_ASSEMBLIES_LIMIT
+ *   - DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE, DEFAULT_SITE_ASSEMBLIES_LIMIT
  *   - NewSiteAssemblyInput, SiteAssemblyUpdateInput, UseSiteAssembliesOptions
  *   - serializeAssemblyForFirestore, deserializeAssemblyFromFirestore
  *   - serializeAssemblySummaryForFirestore, serializeAssemblyDetailForFirestore
  *   - splitAssemblyForFirestore, extractAssemblySummary, hydrateAssemblyDetail
+ *   - hydrateAssemblyWithCache
  *   - assertValidSiteAssemblyId
  *   - useSiteAssemblies(projectId?, options?)
  *
  * DEPENDENCIES:
- *   - react (useMemo, useCallback)
+ *   - react (useCallback, useEffect, useMemo, useRef, useState)
  *   - firebase/firestore (doc, getDoc, serverTimestamp)
  *   - @/lib/safeFirestore (commitBatchOperations, BatchWriteOperation)
  *   - @/lib/firebase (db)
@@ -50,8 +51,9 @@
  *   Input:
  *     Optional projectId filter, hook options, authenticated user tenant context
  *   Output:
- *     assemblies summary list + loadAssemblyDetail, createAssembly,
- *     updateAssembly, deleteAssembly, fetchAssemblies
+ *     lightweight assemblies summaries + loadAssemblyDetail, loadMoreAssemblies,
+ *     hasMore, isLoadingMore, createAssembly, updateAssembly, deleteAssembly,
+ *     fetchAssemblies
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Split scenario summary metadata from on-demand
@@ -60,16 +62,20 @@
  *     snapshots, and legacy monolithic fallback in loadAssemblyDetail.
  *   - 2026-12-28: Created for Site Assembly Studio scenario persistence in
  *     the tenant-isolated `site_assemblies` Firestore collection.
+ *   - 2026-12-30: Bounded listener query by updatedAt desc with default page
+ *     limit (25) and load-more pagination; replaced eager snapshot-wide
+ *     JSON.parse with lightweight summary projection and on-demand cached
+ *     hydration keyed by scenario id and updatedAt.
  *
  * AI AGENT NOTES:
  *   - Always set ownerUid = user.uid and tenantId = user.tenantId || user.uid
  *     so firestore.rules isRequestOwnerMatch() and isRequestTenantMatch() pass.
  *   - Always serialize nested GeoJSON coordinate arrays as JSON strings when
- *     writing to Firestore and deserialize them transparently on read.
+ *     writing to Firestore and deserialize them on demand via hydrateAssembly.
  * ============================================================
  */
 
-import { useMemo, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { doc, getDoc, serverTimestamp } from 'firebase/firestore';
 import type { Feature, Polygon, MultiPolygon } from 'geojson';
 import { commitBatchOperations, type BatchWriteOperation } from '@/lib/safeFirestore';
@@ -85,7 +91,8 @@ import type {
   SiteAssemblySummary,
 } from '@/types/siteAssembly';
 
-export const DEFAULT_SITE_ASSEMBLIES_LIMIT = 25;
+export const DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE = 25;
+export const DEFAULT_SITE_ASSEMBLIES_LIMIT = DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE;
 
 export interface UseSiteAssembliesDeps {
   commitBatchOperations?: typeof commitBatchOperations;
@@ -95,6 +102,7 @@ export interface UseSiteAssembliesDeps {
 export interface UseSiteAssembliesOptions {
   enabled?: boolean;
   limit?: number;
+  pageSize?: number;
   deps?: UseSiteAssembliesDeps;
 }
 
@@ -105,7 +113,7 @@ export type NewSiteAssemblyInput = Omit<
 
 export type SiteAssemblyUpdateInput = Partial<NewSiteAssemblyInput>;
 
-interface SerializedAssembledParcel extends Omit<AssembledParcel, 'geometry'> {
+export interface SerializedAssembledParcel extends Omit<AssembledParcel, 'geometry'> {
   geometry: string | Feature<Polygon | MultiPolygon>;
 }
 
@@ -155,6 +163,30 @@ export interface RawSiteAssemblyDetailDocument {
 export interface SplitSiteAssemblyPayloads {
   summary: Record<string, unknown>;
   detail: Record<string, unknown>;
+}
+
+export interface SiteAssemblyHydrationCacheEntry {
+  updatedAtKey: string;
+  project: SiteAssemblyProject;
+}
+
+function getUpdatedAtCacheKey(updatedAt: unknown): string {
+  if (typeof updatedAt === 'string' || typeof updatedAt === 'number') {
+    return String(updatedAt);
+  }
+  if (updatedAt && typeof updatedAt === 'object') {
+    if (
+      'toMillis' in updatedAt &&
+      typeof (updatedAt as { toMillis?: unknown }).toMillis === 'function'
+    ) {
+      return String((updatedAt as { toMillis: () => number }).toMillis());
+    }
+    if ('seconds' in updatedAt) {
+      const ts = updatedAt as { seconds?: unknown; nanoseconds?: unknown };
+      return `${String(ts.seconds ?? '')}:${String(ts.nanoseconds ?? '')}`;
+    }
+  }
+  return '';
 }
 
 export function assertValidSiteAssemblyId(id: unknown): asserts id is string {
@@ -442,6 +474,25 @@ export function hydrateAssemblyDetail(
   return null;
 }
 
+/**
+ * Deserializes a single `site_assemblies` document on demand and caches the
+ * hydrated result by scenario `id` and `updatedAt` so repeated opens avoid
+ * redundant JSON.parse passes.
+ */
+export function hydrateAssemblyWithCache(
+  rawDoc: RawSiteAssemblyDocument,
+  cache: Map<string, SiteAssemblyHydrationCacheEntry>,
+): SiteAssemblyProject {
+  const updatedAtKey = getUpdatedAtCacheKey(rawDoc.updatedAt);
+  const cached = cache.get(rawDoc.id);
+  if (cached && cached.updatedAtKey === updatedAtKey) {
+    return cached.project;
+  }
+  const hydrated = deserializeAssemblyFromFirestore(rawDoc);
+  cache.set(rawDoc.id, { updatedAtKey, project: hydrated });
+  return hydrated;
+}
+
 function hasDetailFields(updates: SiteAssemblyUpdateInput): boolean {
   return (
     updates.parcels !== undefined ||
@@ -460,9 +511,24 @@ function hasDetailFields(updates: SiteAssemblyUpdateInput): boolean {
 export function useSiteAssemblies(projectId?: string, options?: UseSiteAssembliesOptions) {
   const { user = null } = useOptionalAuth() ?? {};
   const enabled = options?.enabled ?? true;
-  const queryLimit = options?.limit ?? DEFAULT_SITE_ASSEMBLIES_LIMIT;
+  const requestedPageSize = options?.pageSize ?? options?.limit;
+  const pageSize =
+    typeof requestedPageSize === 'number' &&
+    Number.isFinite(requestedPageSize) &&
+    requestedPageSize > 0
+      ? Math.floor(requestedPageSize)
+      : DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE;
   const commitBatchFn = options?.deps?.commitBatchOperations ?? commitBatchOperations;
   const getDocFn = options?.deps?.getDoc ?? getDoc;
+
+  const [pageLimit, setPageLimit] = useState<number>(pageSize);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const hydrationCacheRef = useRef<Map<string, SiteAssemblyHydrationCacheEntry>>(new Map());
+
+  useEffect(() => {
+    setPageLimit(pageSize);
+    setIsLoadingMore(false);
+  }, [projectId, pageSize]);
 
   const {
     items: rawAssemblies,
@@ -476,20 +542,53 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
     errorFallback: 'Failed to load saved site assemblies.',
     filters: [{ field: 'projectId', value: projectId }],
     orderBy: { field: 'updatedAt', direction: 'desc' },
-    limit: queryLimit,
+    limit: pageLimit,
     enabled,
   });
+
+  useEffect(() => {
+    setIsLoadingMore(false);
+    const activeIds = new Set(rawAssemblies.map((item) => item.id));
+    for (const cachedId of hydrationCacheRef.current.keys()) {
+      if (!activeIds.has(cachedId)) {
+        hydrationCacheRef.current.delete(cachedId);
+      }
+    }
+  }, [rawAssemblies, error]);
 
   const assemblies = useMemo<SiteAssemblySummary[]>(
     () => rawAssemblies.map(extractAssemblySummary),
     [rawAssemblies],
   );
 
+  const hasMore = rawAssemblies.length >= pageLimit;
+
+  const loadMoreAssemblies = useCallback(() => {
+    setIsLoadingMore(true);
+    setPageLimit((prev) => prev + pageSize);
+  }, [pageSize]);
+
   const loadAssemblyDetail = useCallback(
     async (id: string): Promise<SiteAssemblyProject> => {
       assertValidSiteAssemblyId(id);
 
       const cachedSummary = rawAssemblies.find((item) => item.id === id) ?? null;
+      const updatedAtKey = cachedSummary ? getUpdatedAtCacheKey(cachedSummary.updatedAt) : '';
+      const cached = hydrationCacheRef.current.get(id);
+      if (cached && updatedAtKey && cached.updatedAtKey === updatedAtKey) {
+        return cached.project;
+      }
+
+      // Untouched legacy monolithic documents already carry inline `parcels` and
+      // omit `parcelCount`; hydrate directly with cache to avoid an extra read.
+      if (
+        cachedSummary &&
+        Array.isArray(cachedSummary.parcels) &&
+        cachedSummary.parcelCount === undefined
+      ) {
+        return hydrateAssemblyWithCache(cachedSummary, hydrationCacheRef.current);
+      }
+
       const detailRef = doc(db, 'site_assemblies', id, 'payload', 'detail');
       const detailSnap = await withFirestoreRetry(() => getDocFn(detailRef));
 
@@ -511,15 +610,17 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
           detailSnap.data() as RawSiteAssemblyDetailDocument,
         );
         if (hydrated) {
-          return { ...hydrated, id };
+          const result: SiteAssemblyProject = { ...hydrated, id };
+          const cacheKey = updatedAtKey || getUpdatedAtCacheKey(result.updatedAt);
+          if (cacheKey) {
+            hydrationCacheRef.current.set(id, { updatedAtKey: cacheKey, project: result });
+          }
+          return result;
         }
       }
 
       if (cachedSummary && Array.isArray(cachedSummary.parcels)) {
-        const legacyHydrated = hydrateAssemblyDetail(cachedSummary, null);
-        if (legacyHydrated) {
-          return legacyHydrated;
-        }
+        return hydrateAssemblyWithCache(cachedSummary, hydrationCacheRef.current);
       }
 
       const parentSnap = await withFirestoreRetry(() =>
@@ -532,6 +633,13 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
         };
         const legacyHydrated = hydrateAssemblyDetail(parentDoc, null);
         if (legacyHydrated) {
+          const cacheKey = getUpdatedAtCacheKey(legacyHydrated.updatedAt);
+          if (cacheKey) {
+            hydrationCacheRef.current.set(id, {
+              updatedAtKey: cacheKey,
+              project: legacyHydrated,
+            });
+          }
           return legacyHydrated;
         }
       }
@@ -540,7 +648,6 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
     },
     [rawAssemblies, getDocFn],
   );
-
   const createAssembly = async (input: NewSiteAssemblyInput): Promise<string> => {
     if (!user) throw new Error('Sign in required to save site assembly scenarios.');
     const trimmedTitle = input.title.trim();
@@ -585,7 +692,6 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-
       const operations: BatchWriteOperation[] = [
         { type: 'set', reference: doc(db, 'site_assemblies', id), data: summary },
         {
@@ -681,6 +787,7 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
           : {}),
         updatedAt: serverTimestamp(),
       });
+      hydrationCacheRef.current.delete(id);
 
       const operations: BatchWriteOperation[] = [
         { type: 'update', reference: doc(db, 'site_assemblies', id), data: summaryUpdate },
@@ -746,6 +853,7 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
     const prevSnapshot = rawAssemblies;
     const removed = prevSnapshot.find((item) => item.id === id);
 
+    hydrationCacheRef.current.delete(id);
     setRawAssemblies((prev) => prev.filter((item) => item.id !== id));
 
     try {
@@ -765,9 +873,13 @@ export function useSiteAssemblies(projectId?: string, options?: UseSiteAssemblie
   return {
     assemblies,
     isLoading,
+    isLoadingMore,
+    hasMore,
+    pageLimit,
     error,
     fetchAssemblies,
     loadAssemblyDetail,
+    loadMoreAssemblies,
     createAssembly,
     updateAssembly,
     deleteAssembly,
