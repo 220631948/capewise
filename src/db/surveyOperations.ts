@@ -433,3 +433,146 @@ export async function updateFieldInspectionQa(
 
   return { success: true, evidenceId };
 }
+
+export interface StoredFieldInspectionSummary {
+  id: string;
+  tenantId: string;
+  parcelId: string;
+  batchId: string;
+}
+
+export interface StoredInspectionPhotoSummary {
+  id: string;
+  inspectionId: string;
+  blobPath: string;
+  sha256Hash: string;
+}
+
+/**
+ * Look up an inspection's ownership metadata by ID so callers can distinguish
+ * not-found (404) from cross-tenant access (403).
+ */
+export async function getFieldInspectionById(
+  inspectionId: string
+): Promise<StoredFieldInspectionSummary | null> {
+  if (!inspectionId) return null;
+
+  if (isSqlActive()) {
+    try {
+      const rows = await sqlDb
+        .select({
+          id: sqlSchema.fieldInspections.id,
+          tenantId: sqlSchema.fieldInspections.tenantId,
+          parcelId: sqlSchema.fieldInspections.parcelId,
+          batchId: sqlSchema.fieldInspections.batchId,
+        })
+        .from(sqlSchema.fieldInspections)
+        .where(eq(sqlSchema.fieldInspections.id, inspectionId))
+        .limit(1);
+      return rows[0] ?? null;
+    } catch (err) {
+      console.error('[SURVEY-DB] Error fetching inspection by ID in PostgreSQL:', err);
+      throw err;
+    }
+  }
+
+  const existing = memInspections.get(inspectionId);
+  if (!existing) return null;
+  return {
+    id: existing.id,
+    tenantId: existing.tenantId,
+    parcelId: existing.parcelId,
+    batchId: existing.batchId,
+  };
+}
+
+/**
+ * Retrieve all persisted photo records for a tenant-owned inspection (bounded LIMIT 500).
+ */
+export async function getInspectionPhotosByInspectionId(
+  inspectionId: string,
+  tenantId: string
+): Promise<StoredInspectionPhotoSummary[]> {
+  if (!inspectionId || !tenantId) return [];
+
+  const owned = await getOwnedInspectionIds([inspectionId], tenantId);
+  if (!owned.has(inspectionId)) {
+    return [];
+  }
+
+  if (isSqlActive()) {
+    try {
+      const rows = await sqlDb
+        .select({
+          id: sqlSchema.inspectionPhotos.id,
+          inspectionId: sqlSchema.inspectionPhotos.inspectionId,
+          blobPath: sqlSchema.inspectionPhotos.blobPath,
+          sha256Hash: sqlSchema.inspectionPhotos.sha256Hash,
+        })
+        .from(sqlSchema.inspectionPhotos)
+        .where(eq(sqlSchema.inspectionPhotos.inspectionId, inspectionId))
+        .limit(500);
+      return rows;
+    } catch (err) {
+      console.error('[SURVEY-DB] Error fetching inspection photos in PostgreSQL:', err);
+      throw err;
+    }
+  }
+
+  const results: StoredInspectionPhotoSummary[] = [];
+  for (const photo of memPhotos.values()) {
+    if (photo.inspectionId === inspectionId && photo.tenantId === tenantId) {
+      results.push({
+        id: photo.id,
+        inspectionId: photo.inspectionId,
+        blobPath: photo.blobPath,
+        sha256Hash: photo.sha256Hash,
+      });
+    }
+  }
+  return results.slice(0, 500);
+}
+
+/**
+ * Permanently delete a tenant-owned field inspection and its cascading photo records.
+ */
+export async function deleteFieldInspection(
+  inspectionId: string,
+  tenantId: string
+): Promise<{ deleted: boolean }> {
+  if (!inspectionId || !tenantId) {
+    return { deleted: false };
+  }
+
+  if (isSqlActive()) {
+    try {
+      const deletedRows = await sqlDb
+        .delete(sqlSchema.fieldInspections)
+        .where(
+          and(
+            eq(sqlSchema.fieldInspections.id, inspectionId),
+            eq(sqlSchema.fieldInspections.tenantId, tenantId)
+          )
+        )
+        .returning({ id: sqlSchema.fieldInspections.id });
+      return { deleted: deletedRows.length > 0 };
+    } catch (err) {
+      console.error('[SURVEY-DB] Error deleting inspection in PostgreSQL:', err);
+      throw err;
+    }
+  }
+
+  const existing = memInspections.get(inspectionId);
+  if (!existing || existing.tenantId !== tenantId) {
+    return { deleted: false };
+  }
+
+  memInspections.delete(inspectionId);
+  for (const [photoId, photo] of memPhotos.entries()) {
+    if (photo.inspectionId === inspectionId && photo.tenantId === tenantId) {
+      memPhotos.delete(photoId);
+    }
+  }
+
+  return { deleted: true };
+}

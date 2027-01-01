@@ -225,8 +225,8 @@ export const PrivacyPage: React.FC = () => {
                 </tr>
                 <tr>
                   <td className="py-3 pr-4 text-surface-200 font-mono">Operational sub-processors</td>
-                  <td className="py-3 pr-4 text-surface-300">Transactional email, payment checkout, geocoding/mapping queries, and user-initiated workspace integrations (see Section 72 register below)</td>
-                  <td className="py-3 text-surface-300">Deliver invites, recovery links, commercial checkout, address/place lookups, and requested meetings. We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
+                  <td className="py-3 pr-4 text-surface-300">Transactional email, payment checkout, geocoding/mapping queries, and incremental user-initiated Google Meet creation (see Section 72 register below)</td>
+                  <td className="py-3 text-surface-300">Deliver invites, recovery links, commercial checkout, address/place lookups, and user-requested Google Meet rooms (no other Google Workspace scopes are requested; Meet OAuth tokens stay in memory and are revoked on sign-out). We do not sell, rent, or share your personal data with advertisers or data brokers.</td>
                 </tr>
               </tbody>
             </Table>
@@ -324,8 +324,8 @@ export const PrivacyPage: React.FC = () => {
                 <tr>
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Meet</td>
                   <td className="py-2.5 pr-3 text-surface-300">Google Cloud global endpoints</td>
-                  <td className="py-2.5 pr-3 text-surface-300">User-initiated Google Workspace OAuth bearer tokens transmitted to create meeting spaces on request</td>
-                  <td className="py-2.5 text-surface-300">User-authorized OAuth scope, Google Cloud DPA &amp; TLS encryption</td>
+                  <td className="py-2.5 pr-3 text-surface-300">Incremental, user-initiated Google Meet-only OAuth bearer tokens (held strictly in memory and revoked on sign-out) transmitted solely to create meeting spaces on request; baseline Google Sign-In requests only profile and email</td>
+                  <td className="py-2.5 text-surface-300">Incremental Meet-only OAuth scope, in-memory token handling with sign-out revocation, Google Cloud DPA &amp; TLS encryption</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 pr-3 text-surface-200 font-mono">Google Maps Platform (Places, Address Validation, and Routes)</td>

@@ -591,7 +591,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             <h2 className="text-sm font-bold text-surface-900 leading-tight">
               Unified Intelligence Rail
             </h2>
-            <p className="text-[11px] text-surface-500 dark:text-surface-400">
+            <p className="text-[11px] text-fg-secondary">
               Autonomous Spatial GIS & Evidence Guardian
             </p>
           </div>
@@ -604,7 +604,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             label="Close Intelligence Rail"
             title="Close Intelligence Rail"
             onClick={onClose}
-            className="text-surface-400 hover:text-surface-700 rounded-lg hover:bg-surface-200/60"
+            className="text-fg-secondary hover:text-surface-700 rounded-lg hover:bg-surface-200/60"
           />
         </div>
       </div>
@@ -666,7 +666,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
         {/* Preset Prompt Chips */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          <span className="text-[10px] uppercase tracking-wider text-surface-400 font-semibold shrink-0">
+          <span className="text-[10px] uppercase tracking-wider text-fg-secondary font-semibold shrink-0">
             Presets:
           </span>
           {PRESET_QUERIES.map((preset, idx) => (
@@ -727,12 +727,12 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                           {step.toolName}
                         </span>
                         {step.durationMs !== undefined && (
-                          <span className="text-[10px] text-surface-400 font-mono">
+                          <span className="text-[10px] text-fg-secondary font-mono">
                             {step.durationMs}ms
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-surface-600 dark:text-surface-400 mt-0.5">
+                      <p className="text-[11px] text-fg-secondary mt-0.5">
                         {step.rationale}
                       </p>
                       {step.error && (
@@ -804,7 +804,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                               {item.toolName}
                             </span>
                           </div>
-                          <span className="text-[10px] text-surface-400 font-mono">
+                          <span className="text-[10px] text-fg-secondary font-mono">
                             {item.confidence}
                           </span>
                         </div>
@@ -818,7 +818,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                         </div>
                       </button>
 
-                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-surface-200/40 text-[10px] text-surface-400">
+                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-surface-200/40 text-[10px] text-fg-secondary">
                         <span className="truncate max-w-[200px]">Source: {item.source}</span>
                         {item.sourceUrl && (
                           <a
@@ -884,7 +884,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
               <h3 className="text-sm font-semibold text-surface-900">
                 Ready for Spatial Inquiry
               </h3>
-              <p className="text-xs text-surface-500 dark:text-surface-400 max-w-xs mx-auto mt-1">
+              <p className="text-xs text-fg-secondary max-w-xs mx-auto mt-1">
                 Enter an urban planning question, buffer inquiry, or vegetation index query to stream autonomous analysis.
               </p>
             </div>
