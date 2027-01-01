@@ -64,17 +64,30 @@ const maplibreWorkerUrl = '/maplibre-gl-worker.mjs';
 let pmtilesProtocol: Protocol | null = null;
 let pmtilesArchiveConfigured = false;
 
+interface MapLibreRuntime {
+  setWorkerUrl?: (url: string) => void;
+  addProtocol?: (name: string, fn: Protocol['tile']) => void;
+}
+
+interface MapLibreWindow extends Window {
+  maplibregl?: typeof maplibregl;
+  maplibreWorkerUrl?: string;
+  pmtilesProtocol?: Protocol | null;
+}
+
 if (typeof window !== 'undefined') {
-  if (typeof (maplibregl as any).setWorkerUrl === 'function') {
-    (maplibregl as any).setWorkerUrl(maplibreWorkerUrl);
+  const maplibreRuntime = maplibregl as unknown as MapLibreRuntime;
+  if (typeof maplibreRuntime.setWorkerUrl === 'function') {
+    maplibreRuntime.setWorkerUrl(maplibreWorkerUrl);
   }
-  if (typeof (maplibregl as any).addProtocol === 'function') {
+  if (typeof maplibreRuntime.addProtocol === 'function') {
     pmtilesProtocol = new Protocol();
-    (maplibregl as any).addProtocol('pmtiles', pmtilesProtocol.tile);
+    maplibreRuntime.addProtocol('pmtiles', pmtilesProtocol.tile);
   }
-  (window as any).maplibregl = maplibregl;
-  (window as any).maplibreWorkerUrl = maplibreWorkerUrl;
-  (window as any).pmtilesProtocol = pmtilesProtocol;
+  const win = window as MapLibreWindow;
+  win.maplibregl = maplibregl;
+  win.maplibreWorkerUrl = maplibreWorkerUrl;
+  win.pmtilesProtocol = pmtilesProtocol;
 }
 
 /**
