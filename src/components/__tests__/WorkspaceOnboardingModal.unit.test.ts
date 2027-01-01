@@ -149,11 +149,12 @@ describe('Public CTA & Auth onboarding routing contracts', () => {
     assert.doesNotMatch(signInSrc, /to=["']\/register-tenant["']/);
   });
 
-  it('RegisterTenantPage preserves state={{ from: location }} and stays mounted in App.tsx', () => {
+  it('RegisterTenantPage preserves returnTo and state.from and stays mounted in App.tsx', () => {
     const regSrc = readRepoFile('src/pages/RegisterTenantPage.tsx');
     const appSrc = readRepoFile('src/App.tsx');
-    assert.match(regSrc, /to="\/sign-up"\s+state=\{\{\s*from:\s*location\s*\}\}/);
-    assert.match(regSrc, /to="\/sign-in"\s+state=\{\{\s*from:\s*location\s*\}\}/);
+    assert.match(regSrc, /buildAuthSwitchPath\('\/sign-up',\s*location\.search,\s*location\.state\?\.from\)/);
+    assert.match(regSrc, /buildAuthSwitchPath\('\/sign-in',\s*location\.search,\s*location\.state\?\.from\)/);
+    assert.match(regSrc, /state=\{\{\s*from:\s*location\.state\?\.from\s*\?\?\s*location\s*\}\}/);
     assert.match(appSrc, /path="\/register-tenant"/);
   });
 
