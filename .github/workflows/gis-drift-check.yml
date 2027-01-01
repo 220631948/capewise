@@ -1,0 +1,79 @@
+# ============================================================
+# FILE: .github/workflows/gis-drift-check.yml
+# PURPOSE:
+#   Weekly scheduled and manual (workflow_dispatch) upstream GIS drift
+#   verification against live City of Cape Town (CoCT) and Western Cape
+#   Government (WCG) ArcGIS REST endpoints. Intentionally decoupled from
+#   blocking PR CI so municipal server outages never block PR merges.
+#
+# RESPONSIBILITIES:
+#   - Run `npm run verify:gis-catalog -- --json` on a weekly schedule
+#   - Capture the structured JSON drift report to gis-drift-report.json
+#   - Upload gis-drift-report.json as a workflow artifact on failure
+#
+# ARCHITECTURE ROLE:
+#   Scheduled drift-detection workflow complementing offline unit tests
+#   in ci.yml (which mock fetch responses for verifier contracts).
+#
+# KEY ELEMENTS:
+#   - jobs.gis-drift-check (weekly schedule + workflow_dispatch)
+#
+# DEPENDENCIES:
+#   - actions/checkout (SHA-pinned, persist-credentials: false)
+#   - ./.github/actions/setup-node-npm (Node 24 LTS via .nvmrc)
+#   - actions/upload-artifact (SHA-pinned, failure-only report upload)
+#   - scripts/verify-open-data-catalog.ts (via npm run verify:gis-catalog)
+#
+# DATA FLOW:
+#   Input:
+#     Weekly cron schedule or manual workflow_dispatch trigger
+#   Output:
+#     Exit 0 when all CoCT/WCG contracts pass; gis-drift-report.json artifact on failure
+#
+# CHANGE NOTES:
+#   - 2026-12-30: Created scheduled GIS drift workflow modeled on security-scan.yml.
+# ============================================================
+name: GIS Drift Check
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gis-drift-check:
+    name: Live GIS Catalog & Registry Drift Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js and install
+        uses: ./.github/actions/setup-node-npm
+
+      - name: Run live GIS catalog drift verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run --silent verify:gis-catalog -- --json > gis-drift-report.json
+
+      - name: Upload GIS drift report on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gis-drift-report
+          path: gis-drift-report.json
+          retention-days: 14
+          if-no-files-found: ignore
