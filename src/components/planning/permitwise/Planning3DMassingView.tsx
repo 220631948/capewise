@@ -20,10 +20,13 @@
  *   - @/types/spatial (ErfRecord)
  *   - @/components/3d/MassingSimulator
  *   - @/services/ZoningEnvelopeMassingService
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Forwarded proposedHeightM and onProposedHeightChange between MassingSimulator and CadDxfExportCard.
  * ============================================================
  */
 
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useInRouterContext, useLocation, useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
 import { buildAuthRouteUrl } from '@/utils/returnPath';
@@ -66,6 +69,7 @@ const RouterBoundCadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 export interface Planning3DMassingViewProps {
   feature: ErfRecord;
   proposedHeightM?: number;
+  onProposedHeightChange?: (heightM: number | undefined) => void;
   proposedGfaM2?: number;
   onNavigateToDepartures?: () => void;
   onNavigateToDossier?: () => void;
@@ -77,6 +81,7 @@ export interface Planning3DMassingViewProps {
 export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   feature,
   proposedHeightM,
+  onProposedHeightChange,
   proposedGfaM2,
   onNavigateToDepartures,
   onNavigateToDossier,
@@ -84,6 +89,9 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   onSignUp,
   onExportDossier,
 }) => {
+  const [localProposedHeightM, setLocalProposedHeightM] = useState<number | undefined>(proposedHeightM);
+  const effectiveProposedHeightM = onProposedHeightChange ? proposedHeightM : localProposedHeightM;
+  const handleProposedHeightChange = onProposedHeightChange ?? setLocalProposedHeightM;
   const inRouterContext = useInRouterContext();
   const parcelAreaM2 = useMemo(() => {
     const props = (feature.properties ?? {}) as Record<string, unknown>;
@@ -106,8 +114,11 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   const baseParams = useMemo(() => getDmsZoningParams(zoningCode), [zoningCode]);
   const statutoryBulk = useMemo(() => calculateStatutoryBulk({ parcelAreaM2, zoningCode }), [parcelAreaM2, zoningCode]);
 
-  const hasHeightDeparture = proposedHeightM !== undefined && proposedHeightM > statutoryBulk.maxPermissibleHeightMeters;
-  const heightDelta = hasHeightDeparture ? (proposedHeightM! - statutoryBulk.maxPermissibleHeightMeters).toFixed(1) : '0';
+  const hasHeightDeparture =
+    effectiveProposedHeightM !== undefined && effectiveProposedHeightM > statutoryBulk.maxPermissibleHeightMeters;
+  const heightDelta = hasHeightDeparture
+    ? (effectiveProposedHeightM - statutoryBulk.maxPermissibleHeightMeters).toFixed(1)
+    : '0';
 
   const hasGfaDeparture = proposedGfaM2 !== undefined && proposedGfaM2 > statutoryBulk.gfaM2;
   const gfaDelta = hasGfaDeparture ? (proposedGfaM2! - statutoryBulk.gfaM2).toFixed(0) : '0';
@@ -142,6 +153,8 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
           parcelAreaM2={parcelAreaM2}
           zoningCode={zoningCode}
           erfNumber={String(feature.erfNumber || feature.id || '1029')}
+          proposedHeightM={effectiveProposedHeightM}
+          onProposedHeightChange={handleProposedHeightChange}
         />
       </div>
 
@@ -210,7 +223,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       {inRouterContext ? (
         <RouterBoundCadDxfExportCard
           feature={feature}
-          proposedHeightM={proposedHeightM}
+          proposedHeightM={effectiveProposedHeightM}
           onSignIn={onSignIn}
           onSignUp={onSignUp}
           onExportDossier={onExportDossier}
@@ -218,7 +231,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       ) : (
         <CadDxfExportCard
           feature={feature}
-          proposedHeightM={proposedHeightM}
+          proposedHeightM={effectiveProposedHeightM}
           onSignIn={onSignIn}
           onSignUp={onSignUp}
           onExportDossier={onExportDossier}
