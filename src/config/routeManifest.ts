@@ -38,6 +38,9 @@
  *     metadata consumed by App.tsx
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Converted /app/services/arrears to a hidden redirect alias
+ *     targeting /app/services/billing (showInSidebar: false, searchable: false)
+ *     while arrears and prepaid datasets await publication.
  *   - 2026-12-30: Split Municipal Services and Public Tools sidebar groups,
  *     added PUBLIC_TOOL_MANIFEST_ENTRIES from publicNavCatalog.ts with unique
  *     Lucide icons, and extended getSidebarGroups and searchManifestRoutes.
@@ -102,6 +105,7 @@ import {
   Network,
   PiggyBank,
   Radar,
+  Route,
   Save,
   Scale,
   ScrollText,
@@ -464,23 +468,6 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     showInSidebar: true,
     searchable: true,
     keywords: ['billing', 'electricity', 'water', 'municipal', 'suburb', 'consumption', 'tariff', 'rates'],
-  },
-  {
-    path: 'services/arrears',
-    fullPath: '/app/services/arrears',
-    canonicalTarget: '/app/services/arrears',
-    disposition: 'nav',
-    label: 'Municipal Arrears & Prepaid',
-    description: 'Suburb-level municipal arrears ageing by service type (2025 to September 2026) and prepaid electricity sales by tariff (January 2024 to November 2026), from City of Cape Town open data',
-    icon: FileText,
-    iconName: 'FileText',
-    navGroup: 'services',
-    guard: 'public',
-    showInSidebar: false,
-    searchable: false,
-    previewFlag: 'arrears',
-    readinessGate: 'municipal_arrears',
-    keywords: ['arrears', 'prepaid', 'electricity', 'municipal', 'suburb', 'ageing', 'tariff', 'rates', 'billing'],
   },
   {
     path: 'services/valuations',
@@ -1070,6 +1057,21 @@ export const APP_ROUTE_MANIFEST: readonly AppRouteManifestEntry[] = [
     redirectTo: '/app/suburbs',
   },
   {
+    path: 'services/arrears',
+    fullPath: '/app/services/arrears',
+    canonicalTarget: '/app/services/billing',
+    disposition: 'redirect',
+    label: 'Municipal Arrears & Prepaid (Redirect)',
+    description: 'Redirect alias to Municipal Billing while arrears and prepaid datasets await publication',
+    icon: FileText,
+    iconName: 'FileText',
+    guard: 'public',
+    showInSidebar: false,
+    searchable: false,
+    keywords: ['arrears', 'prepaid'],
+    redirectTo: '/app/services/billing',
+  },
+  {
     path: 'workspace',
     fullPath: '/app/workspace',
     canonicalTarget: '/app/projects',
@@ -1207,6 +1209,21 @@ export const PUBLIC_TOOL_MANIFEST: readonly AppRouteManifestEntry[] = [
     showInSidebar: true,
     searchable: true,
     keywords: ['semigration', 'semigration-screener', 'relocation', 'schools', 'commute', 'myciti', 'transit', 'walkability', '15-minute'],
+  },
+  {
+    path: 'wayleave-screener',
+    fullPath: '/wayleave-screener',
+    canonicalTarget: '/wayleave-screener',
+    disposition: 'nav',
+    label: 'Wayleave Screener',
+    description: 'Screen linear fibre and civil trench corridors for trench length, homes passed, and CoCT wayleave conflicts',
+    icon: Route,
+    iconName: 'Route',
+    navGroup: 'publictools',
+    guard: 'public',
+    showInSidebar: true,
+    searchable: true,
+    keywords: ['wayleave', 'wayleave-screener', 'corridor', 'fibre', 'trench', 'homes passed', 'civil', 'ducting'],
   },
   {
     path: 'verify',
