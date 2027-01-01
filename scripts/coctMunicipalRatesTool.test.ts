@@ -237,7 +237,7 @@ describe('coct_municipal_rates tool', () => {
       reason: 'MILLIONS_SHORTHAND',
     });
     assert.ok(shorthandText.text.includes('MILLIONS_SHORTHAND'));
-    assert.ok(shorthandText.text.includes('3,500,000'));
+    assert.match(shorthandText.text, /R 3\s500\s000/);
 
     const lowRes = await tool.handler(
       { marketValueZar: 2500, category: 'residential' },
@@ -349,7 +349,7 @@ describe('deterministicPlanner municipal_rates_estimate routing', () => {
           e.toolName === 'coct_municipal_rates'
       )
     );
-    assert.match(run.answer, /R 2,267/);
-    assert.match(run.answer, /R 620,000/);
+    assert.match(run.answer, /R 2\s267/);
+    assert.match(run.answer, /R 620\s000/);
   });
 });
