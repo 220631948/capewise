@@ -467,7 +467,8 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
 
   if (isLoading) {
     return (
-      <div className="p-8 max-w-5xl mx-auto space-y-8">
+      <div role="status" aria-live="polite" className="p-8 max-w-5xl mx-auto space-y-8">
+        <h1 className="sr-only">Loading project details</h1>
         <Skeleton className="h-8 w-48 mb-4" />
         <Skeleton className="h-64 w-full" />
       </div>
@@ -478,6 +479,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
     return (
       <div className="p-8 max-w-2xl mx-auto flex flex-col items-center justify-center h-full">
         <ErrorState
+          headingAs="h1"
           title="Failed to load project"
           error={projectsError}
           onRetry={() => { void fetchProjects(); }}

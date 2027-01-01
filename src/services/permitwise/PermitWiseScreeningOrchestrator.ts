@@ -104,13 +104,29 @@ export type LayerAttestationStatus =
   | 'UNKNOWN_COVERAGE'
   | 'ERROR';
 
+export type LayerAttestationKey =
+  | 'heritage'
+  | 'coastal'
+  | 'flood'
+  | 'schools'
+  | 'health'
+  | 'suburbWards'
+  | 'overpassSensitiveSites';
+
 export interface LayerAttestation {
-  readonly layer: 'heritage' | 'coastal' | 'flood';
+  readonly layer: LayerAttestationKey;
   readonly attested: boolean;
   readonly status: LayerAttestationStatus;
   readonly provenance: BlockerEvidenceStatus;
   readonly source?: string;
   readonly reason?: string;
+}
+
+export interface LiquorLayerAttestations {
+  readonly schools: LayerAttestation;
+  readonly health: LayerAttestation;
+  readonly suburbWards: LayerAttestation;
+  readonly overpassSensitiveSites: LayerAttestation;
 }
 
 export interface AttestedSpatialEvidence {
@@ -122,6 +138,10 @@ export interface AttestedSpatialEvidence {
     readonly heritage: LayerAttestation;
     readonly coastal: LayerAttestation;
     readonly flood: LayerAttestation;
+    readonly schools?: LayerAttestation;
+    readonly health?: LayerAttestation;
+    readonly suburbWards?: LayerAttestation;
+    readonly overpassSensitiveSites?: LayerAttestation;
   };
   readonly spatialContext: Readonly<SpatialBlockerContext>;
   readonly assembledAt: string;
@@ -179,9 +199,15 @@ export interface ScreenParcelOptions {
   matchMode?: PermitwiseParcelMatchMode;
   /** Optional NHRA section 34 heritage check options. */
   heritageOptions?: HeritageCheckOptions;
+  /** When true, invokes the liquor sensitive-site sub-screener if configured. */
+  includeLiquorSensitiveLayers?: boolean;
   /** Bypass any cached ledger snapshot and trigger live hydration/re-screening. */
   forceRefresh?: boolean;
 }
+
+export type LiquorSensitiveSubScreenerFn = (
+  coords: [number, number]
+) => Promise<{ layers: LiquorLayerAttestations }> | { layers: LiquorLayerAttestations };
 
 export type HeritageSubScreenerVerdict = NonNullable<
   NonNullable<SubScreenerAdapters['heritageScreener']>['verdict']
@@ -205,6 +231,7 @@ export interface ScreeningOrchestratorDeps {
   adapter: ParcelEvidenceAdapter;
   screenHeritage?: HeritageSubScreenerFn;
   screenEnvironmental?: EnvironmentalSubScreenerFn;
+  screenLiquorSensitiveSites?: LiquorSensitiveSubScreenerFn;
   subScreenerTimeoutMs?: number;
   now?: () => Date;
 }
@@ -671,6 +698,7 @@ export class PermitWiseScreeningOrchestrator {
   private readonly adapter: ParcelEvidenceAdapter;
   private readonly screenHeritage: HeritageSubScreenerFn;
   private readonly screenEnvironmental: EnvironmentalSubScreenerFn;
+  private readonly screenLiquorSensitiveSites?: LiquorSensitiveSubScreenerFn;
   private readonly subScreenerTimeoutMs: number;
   private readonly now: () => Date;
 
@@ -681,6 +709,7 @@ export class PermitWiseScreeningOrchestrator {
         ? deps.subScreenerTimeoutMs
         : DEFAULT_SUBSCREENER_TIMEOUT_MS;
     this.now = deps.now ?? (() => new Date());
+    this.screenLiquorSensitiveSites = deps.screenLiquorSensitiveSites;
 
     this.screenHeritage =
       deps.screenHeritage ??
@@ -712,6 +741,7 @@ export class PermitWiseScreeningOrchestrator {
       adapter,
       screenHeritage: options?.screenHeritage,
       screenEnvironmental: options?.screenEnvironmental,
+      screenLiquorSensitiveSites: options?.screenLiquorSensitiveSites,
       subScreenerTimeoutMs: options?.subScreenerTimeoutMs,
       now: options?.now,
     });
@@ -1167,6 +1197,96 @@ export class PermitWiseScreeningOrchestrator {
       subScreeners: hasSubScreeners ? deepFreezeSubScreeners(mergedSubScreeners) : undefined,
     };
 
+    let liquorLayers: LiquorLayerAttestations | undefined;
+    if (options?.includeLiquorSensitiveLayers) {
+      if (hasVerifiedGeometry && parcel?.coordinates && this.screenLiquorSensitiveSites) {
+        const coords: [number, number] = [parcel.coordinates[0], parcel.coordinates[1]];
+        const liquorOutcome = await runWithBoundedTimeout(
+          () => this.screenLiquorSensitiveSites!(coords),
+          this.subScreenerTimeoutMs
+        );
+        if (liquorOutcome.status === 'ok') {
+          liquorLayers = {
+            schools: Object.freeze(liquorOutcome.value.layers.schools),
+            health: Object.freeze(liquorOutcome.value.layers.health),
+            suburbWards: Object.freeze(liquorOutcome.value.layers.suburbWards),
+            overpassSensitiveSites: Object.freeze(liquorOutcome.value.layers.overpassSensitiveSites),
+          };
+        } else {
+          const failStatus: LayerAttestationStatus =
+            liquorOutcome.status === 'timed_out' ? 'TIMED_OUT' : 'ERROR';
+          const failReason =
+            liquorOutcome.status === 'timed_out'
+              ? `Liquor sensitive-site sub-screener exceeded ${this.subScreenerTimeoutMs}ms timeout`
+              : liquorOutcome.reason;
+          liquorLayers = {
+            schools: Object.freeze({
+              layer: 'schools',
+              attested: false,
+              status: failStatus,
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              reason: failReason,
+            }),
+            health: Object.freeze({
+              layer: 'health',
+              attested: false,
+              status: failStatus,
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              reason: failReason,
+            }),
+            suburbWards: Object.freeze({
+              layer: 'suburbWards',
+              attested: false,
+              status: failStatus,
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              reason: failReason,
+            }),
+            overpassSensitiveSites: Object.freeze({
+              layer: 'overpassSensitiveSites',
+              attested: false,
+              status: failStatus,
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              reason: failReason,
+            }),
+          };
+        }
+      } else {
+        const reason = !hasVerifiedGeometry
+          ? 'Verified parcel coordinates unavailable for liquor sensitive-site screening'
+          : 'Liquor sensitive-site sub-screener not configured';
+        liquorLayers = {
+          schools: Object.freeze({
+            layer: 'schools',
+            attested: false,
+            status: 'UNVERIFIED',
+            provenance: evidenceProvenance,
+            reason,
+          }),
+          health: Object.freeze({
+            layer: 'health',
+            attested: false,
+            status: 'UNVERIFIED',
+            provenance: evidenceProvenance,
+            reason,
+          }),
+          suburbWards: Object.freeze({
+            layer: 'suburbWards',
+            attested: false,
+            status: 'UNVERIFIED',
+            provenance: evidenceProvenance,
+            reason,
+          }),
+          overpassSensitiveSites: Object.freeze({
+            layer: 'overpassSensitiveSites',
+            attested: false,
+            status: 'UNVERIFIED',
+            provenance: evidenceProvenance,
+            reason,
+          }),
+        };
+      }
+    }
+
     const evidence: AttestedSpatialEvidence = {
       sg26,
       zoningCode: parcel?.zoningCode,
@@ -1176,6 +1296,7 @@ export class PermitWiseScreeningOrchestrator {
         heritage: Object.freeze(heritageLayer),
         coastal: Object.freeze(coastalLayer),
         flood: Object.freeze(floodLayer),
+        ...(liquorLayers ?? {}),
       }),
       spatialContext: Object.freeze(spatialContext),
       assembledAt,
