@@ -80,6 +80,11 @@ import {
   type LiquorSensitiveScreeningResult,
 } from '@/services/permitwise/LiquorSensitiveSiteScreener';
 import type { LayerAttestation } from '@/services/permitwise/PermitWiseScreeningOrchestrator';
+import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
+import {
+  buildBrandedFilename,
+  resolvePdfBranding,
+} from '@/services/branding/pdfBrandingAdapter';
 import { extractValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
 import { downloadBlob } from '@/utils/blobDownload';
 import { cn } from '@/lib/utils';
@@ -274,12 +279,17 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
     setIsExportingPdf(true);
     setExportStatusMessage(null);
     try {
-      const [{ buildLiquorSitingDossierPdf }, { computeCanonicalPayloadDigestAsync, deriveShortCode }] =
-        await Promise.all([
-          import('@/services/reports/liquorSitingDossierPdf'),
-          import('@/services/reports/browserSealDigest'),
-        ]);
+      const [
+        { buildLiquorSitingDossierPdf },
+        { computeCanonicalPayloadDigestAsync, deriveShortCode },
+        activeBranding,
+      ] = await Promise.all([
+        import('@/services/reports/liquorSitingDossierPdf'),
+        import('@/services/reports/browserSealDigest'),
+        fetchActiveTenantBranding().catch(() => null),
+      ]);
 
+      const resolvedBranding = resolvePdfBranding(activeBranding);
       const generatedAt = new Date().toISOString();
       const canonicalPayload = {
         erfNumber: erfNumber || parcelId || 'Unverified',
@@ -312,11 +322,19 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
         generatedAt,
         sealShortCode: shortCode,
         sealDigestHex: digestHex,
+        branding: resolvedBranding,
       });
 
       const safeSlug = (erfNumber || parcelId || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '_');
       const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
-      downloadBlob(blob, `CapeWise_WCLA_Liquor_Siting_Dossier_${safeSlug}_${shortCode}.pdf`);
+      const filename = buildBrandedFilename(
+        resolvedBranding,
+        `WCLA_Liquor_Siting_Dossier_${safeSlug}_${shortCode}.pdf`,
+        {
+          defaultFilename: `CapeWise_WCLA_Liquor_Siting_Dossier_${safeSlug}_${shortCode}.pdf`,
+        },
+      );
+      downloadBlob(blob, filename);
 
       setLastSealShortCode(shortCode);
       setExportStatusMessage(
