@@ -122,7 +122,7 @@ test.describe('Super-admin authenticated pages', () => {
         (await page.locator('nav, [role="navigation"], aside, [role="banner"], header').count()) > 0;
 
       const result = {
-        status: 'PASS' as const,
+        status: 'PASS' as 'PASS' | 'FAIL',
         url: `${BASE}${p.path}`,
         title,
         headerRenders,

@@ -155,7 +155,7 @@ async function signInViaUi(page: Page, role: Role) {
   await page.fill('#password', acct.password);
   const btn = page.getByRole('button', { name: /Initialize Session|Decrypting/i }).first();
   await btn.waitFor({ state: 'visible', timeout: 10000 });
-  await btn.waitFor({ state: 'enabled', timeout: 15000 }).catch(() => {});
+  await expect(btn).toBeEnabled({ timeout: 15000 }).catch(() => {});
   await btn.click();
   await page.waitForURL(/\/app/, { timeout: 30000 });
   await page.waitForTimeout(400);
