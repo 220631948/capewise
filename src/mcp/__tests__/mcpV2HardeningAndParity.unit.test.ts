@@ -40,6 +40,8 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Initial suite covering tier gating, egress SSRF checks, live
  *     suburb_stress_profile aggregation, Express api-catalog headers, and manifest parity.
+ *   - 2027-01-01: Updated tool count assertions (41 total, 26 requiresAuth) for
+ *     infrastructure_siting_screen added in PR #2001.
  *
  * AI AGENT NOTES:
  *   - If you add or remove a tool, resource, prompt, or auth requirement in
@@ -117,7 +119,7 @@ describe('MCP v2 manifest parity (live server vs public/.well-known/mcp.json)', 
         liveToolNames,
         'public/.well-known/mcp.json capabilities.tools must match registered MCP server tools',
       );
-      assert.equal(liveToolNames.length, 40);
+      assert.equal(liveToolNames.length, 41);
 
       const templateRegexes = resourceTemplates.map(
         (rt) =>
@@ -172,7 +174,7 @@ describe('MCP v2 manifest parity (live server vs public/.well-known/mcp.json)', 
         expectedFirebaseOnly,
         'firebaseIdTokenBearerOnly must match bridged agent-core tools with requiresAuth: true',
       );
-      assert.equal(expectedFirebaseOnly.length, 25);
+      assert.equal(expectedFirebaseOnly.length, 26);
       assert.deepEqual(
         [...manifest.auth.toolAuth.apiKeyOrFirebase].sort(),
         expectedApiKeyOrFirebase,
