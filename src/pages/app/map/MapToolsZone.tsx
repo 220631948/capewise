@@ -129,7 +129,7 @@ export interface MapToolsZoneProps {
   onSelectParcelsFromGeoprocessing?: (parcels: any[]) => void;
   activePolygon?: any;
   onBufferGenerated?: (buffer: any) => void;
-  onOpenSpreadsheet?: (parcels: any[]) => void;
+  onOpenSpreadsheet?: (parcels: readonly unknown[]) => void;
   onCreateDeal?: (dealData: any) => Promise<void> | void;
   /** Returns the current vector feature snapshot for attribute/location queries. */
   getSelectionFeatures?: () => GeoJSON.Feature[];
