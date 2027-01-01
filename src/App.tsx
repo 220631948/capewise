@@ -173,6 +173,9 @@ const StrScreenerPage = lazy(() =>
 const SectionalTitleScreenerPage = lazy(() =>
   import('@/pages/SectionalTitleScreenerPage').then(m => ({ default: m.SectionalTitleScreenerPage }))
 );
+const GridCapacityScreenerPage = lazy(() =>
+  import('@/pages/GridCapacityScreenerPage').then(m => ({ default: m.GridCapacityScreenerPage }))
+);
 const DevelopersPage = lazy(() =>
   import('@/pages/DevelopersPage').then(m => ({ default: m.DevelopersPage }))
 );
@@ -452,6 +455,7 @@ export default function App() {
                     </Route>
                     <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
                     <Route path="/sectional-title" element={<SectionalTitleScreenerPage />} />
+                    <Route path="/grid-capacity" element={<GridCapacityScreenerPage />} />
                     <Route path="/developers" element={<DevelopersPage />} />
                     <Route path="/cad-preview" element={<CadPreviewPage />} />
                     <Route path="/sell-ready" element={<SellReadyPage />} />
