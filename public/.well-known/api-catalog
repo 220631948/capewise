@@ -1,43 +1,43 @@
 {
   "linkset": [
     {
-      "anchor": "https://capewise-fd-dev-api.azurewebsites.net/api/health",
+      "anchor": "https://capewise.co.za/api/health",
       "service-desc": [
         {
-          "href": "https://capewise-fd-dev.web.app/.well-known/mcp.json",
+          "href": "https://capewise.co.za/.well-known/mcp.json",
           "type": "application/json",
           "title": "CapeWise MCP v2 Discovery"
         }
       ],
       "describedby": [
         {
-          "href": "https://capewise-fd-dev.web.app/llms.txt",
+          "href": "https://capewise.co.za/llms.txt",
           "type": "text/plain"
         }
       ]
     },
     {
-      "anchor": "https://capewise-fd-dev-api.azurewebsites.net/api/cad/dxf/preview",
+      "anchor": "https://capewise.co.za/api/cad/dxf/preview",
       "describedby": [
         {
-          "href": "https://capewise-fd-dev.web.app/llms.txt",
+          "href": "https://capewise.co.za/llms.txt",
           "type": "text/plain",
           "title": "Single-erf 2D R2000 ASCII DXF boundary and DMS 2015 setback preview"
         }
       ]
     },
     {
-      "anchor": "https://capewise-fd-dev-api.azurewebsites.net/api/mcp",
+      "anchor": "https://capewise.co.za/api/mcp",
       "service-doc": [
         {
-          "href": "https://capewise-fd-dev.web.app/.well-known/mcp.json",
+          "href": "https://capewise.co.za/.well-known/mcp.json",
           "type": "application/json",
           "title": "CapeWise Outbound MCP v2 Streamable HTTP"
         }
       ]
     },
     {
-      "anchor": "https://capewise-fd-dev.web.app/sources",
+      "anchor": "https://capewise.co.za/sources",
       "license": [
         {
           "href": "https://odp-cctegis.opendata.arcgis.com/",

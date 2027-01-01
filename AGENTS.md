@@ -31,7 +31,8 @@ Compact contract for agents working on this repo. Precedence: user instruction >
 - `npm run jargon:gate -- --dir .` — verify user-facing copy under `src/` contains no internal engineering jargon leaks (CI `security-compliance` job)
 - `npm run security:scan` — gitleaks (whole history)
 - `npm run security:gate` — `bash scripts/quality/security-gate.sh` (local/CI secret scan with `.gitleaks.toml` and `--redact`; mirrors `security-compliance` using the pinned Gitleaks CLI)
-- `npm run smoke` — `tsx scripts/smoke-test-deployment.ts`
+- `npm run smoke` — `tsx scripts/smoke-test-deployment.ts` (pass `--require-contracts` or set `REQUIRE_CONNECTOR_PROBES=true` to fail closed on skipped BigQuery/OpenAQ connector probes; default skips cleanly when credentials are unset)
+- `npm run smoke:contracts` — `tsx scripts/probe-connector-contracts.ts` (standalone BigQuery `dryRun: true` + OpenAQ v3 schema probes; supports `--require-contracts` and `REQUIRE_CONNECTOR_PROBES=true`)
 - `npm run test:spatial`, `npm run test:hooks`, `npm run test:health` — focused suites
 - Playwright: `npx playwright test` (specs in `e2e-verification/`)
 - Deploys: `npm run deploy:azure` / `npm run deploy:hosting` / `npm run deploy:functions` / `npm run deploy:all` (API first, then hosting and functions). No bare `deploy` script.
@@ -115,16 +116,16 @@ Before changing a file, read every `AGENTS.md` from repo root down to that direc
 
 ## Quality gates
 
-Run before push/merge; paste output tails. For a unified local sweep of fast blocking checks, run `npm run gates` (runs lint/typecheck, `ui:tokens`, `test:all`, `qa:conflict-markers`, `qa:test-scripts`, `verify-lazy-chunk-boundaries.mjs --if-built`, `qa:reachability`, `security:env-names`, `security:gate`, `compliance:check`, `docs:links`, `citations:gate`, `citations:statutory`, `docs:specs`, `docs:mermaid`, `governance:gate`, `jargon:gate`, `qa:ci-parity`, and `npm --prefix functions run build`).
+Run before push/merge; paste output tails. For a unified local sweep of fast blocking checks, run `npm run gates` (runs lint/typecheck, `ui:tokens`, `test:all`, `qa:conflict-markers`, `qa:test-scripts`, `verify-lazy-chunk-boundaries.mjs --if-built`, `qa:maplibre-worker`, `qa:reachability`, `security:env-names`, `security:gate`, `compliance:check`, `docs:links`, `citations:gate`, `citations:statutory`, `docs:specs`, `docs:mermaid`, `governance:gate`, `jargon:gate`, `qa:ci-parity`, and `npm --prefix functions run build`).
 
 ```bash
 npm run qa:dms-schedule
 npm run typecheck
 npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules
 npm run ui:tokens
+npm run qa:maplibre-worker
 npm run build
 npm run qa:lazy-chunks
-npm run qa:maplibre-worker
 npm run test:discover
 npm run qa:conflict-markers
 npm run qa:test-scripts
