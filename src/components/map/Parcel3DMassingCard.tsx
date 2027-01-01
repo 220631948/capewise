@@ -106,16 +106,22 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
   const [internalApplySetbacks, setInternalApplySetbacks] = useState<boolean>(false);
   const effectiveApplySetbacks = propApplySetbacks ?? internalApplySetbacks;
 
-  // Extract parcel area safely
+  // Extract parcel area safely (unified fallback across Planning drawer views)
   const parcelAreaSqm = useMemo(() => {
     const featAny = feature as unknown as Record<string, unknown>;
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
     const rawArea =
       feature.areaSqm ||
-      (feature.properties as Record<string, unknown>)?.[`SHAPE.STArea()`] ||
-      featAny?.extentSqm ||
+      props['SHAPE.STArea()'] ||
+      props.SHAPE_Area ||
+      props.Shape_Area ||
+      props.AREA_SQM ||
+      props.areaSqm ||
+      featAny.extentSqm ||
+      featAny.extentM2 ||
       500;
     const num = Number(rawArea);
-    return !isNaN(num) && num > 0 ? Math.round(num) : 500;
+    return Number.isFinite(num) && num > 0 ? Math.round(num) : 500;
   }, [feature]);
 
   const zoningCode = useMemo(() => {
