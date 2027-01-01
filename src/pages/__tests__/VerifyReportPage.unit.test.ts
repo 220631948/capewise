@@ -1155,3 +1155,66 @@ test('16. Out-of-order slow seal lookup response does not overwrite newer seal s
     env.restore();
   }
 });
+
+test('17. /verify?code=CW-EPC12345 query parameter resolves seal automatically', async () => {
+  const env = installDomGlobals('http://localhost/verify?code=CW-EPC12345');
+  const prevFetch = globalThis.fetch;
+  const fetchedUrls: string[] = [];
+
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    fetchedUrls.push(url);
+    return {
+      ok: true,
+      status: 200,
+      json: async () =>
+        buildSampleVerification({
+          shortCode: 'CW-EPC12345',
+          erfNumber: '104958',
+          allotmentArea: 'Cape Town',
+          zoningCode: 'GB5',
+        }),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify?code=CW-EPC12345'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify', element: React.createElement(VerifyReportPage) }),
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    assert.ok(
+      fetchedUrls.some((url) => url.includes('/api/reports/verify/CW-EPC12345')),
+      `Expected /api/reports/verify/CW-EPC12345 lookup, got: ${fetchedUrls.join(', ')}`
+    );
+    const searchInput = container.querySelector('#seal-identifier') as HTMLInputElement;
+    assert.strictEqual(searchInput?.value, 'CW-EPC12345');
+    const text = container.textContent || '';
+    assert.ok(text.includes('104958'), 'Verified certificate ERF should render for ?code= query');
+    assert.ok(text.includes('CW-EPC12345'), 'Verified shortcode should render for ?code= query');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
