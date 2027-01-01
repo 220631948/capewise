@@ -83,7 +83,7 @@ import { cn } from '@/lib/utils';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { getApiBaseUrl } from '@/utils/apiConfig';
 import { buildAreaDetailPath, buildAreaMapPath } from '@/utils/areaSlug';
-import { formatZar as formatZarCached } from '@/utils/formatters';
+import { formatZar } from '@/utils/formatters';
 import { buildAuthRouteUrl } from '@/utils/returnPath';
 import {
   buildRadarCsv,
@@ -197,11 +197,6 @@ const SafeRouterLink: React.FC<SafeRouterLinkProps> = ({ to, children, ...rest }
     </a>
   );
 };
-
-function formatZar(val: number | null): string {
-  if (val === null || !Number.isFinite(val)) return '—';
-  return formatZarCached(val);
-}
 
 function pluralize(count: number, singular: string, plural: string): string {
   return `${count.toLocaleString('en-ZA')} ${count === 1 ? singular : plural}`;
