@@ -22,12 +22,19 @@
  *   - createLocationQueryWorkerClient() factory
  *
  * DEPENDENCIES:
- *   - @/services/locationQueryService (dynamically imported fallback index + evaluator)
- *   - ../workers/locationQueryWorker (ES module Web Worker; emitted in main Vite graph in prod)
+ *   - @/services/locationQueryService (type-only at module load; dynamically
+ *     imported only in the non-Worker fallback branch)
+ *   - ../workers/locationQueryWorker (ES module Web Worker)
  *
  * DATA FLOW:
  *   Input:  setSnapshot(features[]) once per refresh; query(params) per Preview/Apply
  *   Output: Promise<LocationQueryWorkerResult> with original Feature[] references
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-30: Replaced static runtime import of `locationQueryService.ts`
+ *     with type-only imports and a dynamic `import('@/services/locationQueryService')`
+ *     in the non-Worker fallback so `SelectionWorkbench` does not statically
+ *     import `vendor-turf` or inline fallback query code.
  * ============================================================
  */
 
@@ -253,10 +260,10 @@ export class LocationQueryWorkerClient implements LocationQueryClient {
     }
 
     // In-process fallback when Web Worker is unavailable (Node tests, SSR).
-    return this.queryInProcessFallback(params);
+    return this.runFallbackQuery(params);
   }
 
-  private async queryInProcessFallback(
+  private async runFallbackQuery(
     params: LocationQueryWorkerRequest
   ): Promise<LocationQueryWorkerResult> {
     if (params.snapshotId !== this.snapshotId) {
