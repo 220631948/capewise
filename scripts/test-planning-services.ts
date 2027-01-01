@@ -52,7 +52,7 @@ import { ParcelPotentialService } from '../src/services/planning/ParcelPotential
 import { CommunityMappingService } from '../src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from '../src/services/planning/UrbanObservatoryService.ts';
 import { DatasetAdapterService } from '../src/services/planning/DatasetAdapterService.ts';
-import { CADASTRE_PARCELS_STORE } from '../src/source_connectors/cctOpenDataClient.ts';
+import { CADASTRE_PARCELS_STORE } from '../src/fixtures/cadastreDemoFixtures.ts';
 
 let passed = 0;
 let failed = 0;
