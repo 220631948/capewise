@@ -7350,11 +7350,10 @@ async function startServer() {
     const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
     const token = typeof rawToken === 'string' ? rawToken.trim() : '';
     const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
-    const requestedProfile = (
-      req.body?.profile ||
-      req.body?.dossierProfile ||
-      (req.body?.reportType === 'liquor_siting_dossier' ? 'TIER_3_LIQUOR_SITING' : 'TIER_1_FACTUAL')
-    ) as DossierProfile;
+    const requestedProfile: DossierProfile =
+      req.body?.reportType === 'liquor_siting_dossier'
+        ? 'TIER_3_LIQUOR_SITING'
+        : ((req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile);
 
     const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
