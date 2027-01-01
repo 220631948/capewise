@@ -293,7 +293,7 @@ describe('Shared PDF Branding Adapter', () => {
 
   it('DealMemoPDFReport renders Enterprise branding and non-Enterprise CapeWise defaults', async () => {
     const { DealMemoPDFReport } = await import('../../../components/deals/dossier/DealMemoPDFReport.tsx');
-    const deal: any = {
+    const deal = {
       id: 'deal-12345678',
       projectName: 'Kloof Street Mixed-Use',
       parcelId: 'ERF-1042',
@@ -302,7 +302,7 @@ describe('Shared PDF Branding Adapter', () => {
       stage: 'underwriting',
       priority: 'high',
       zoning: 'GB1',
-    };
+    } as unknown as Parameters<typeof DealMemoPDFReport>[0]['deal'];
 
     await renderReactToDom(
       React.createElement(DealMemoPDFReport, {
@@ -426,7 +426,7 @@ describe('Shared PDF Branding Adapter', () => {
       heritageProtectionZone: false,
       distributor: comparison.coctBranch.tariffPlan.distributor,
     });
-    const dossier: any = {
+    const dossier = {
       dossierId: 'dossier-solar-brand-1',
       manifest,
       twoBranchComparison: comparison,
@@ -435,7 +435,7 @@ describe('Shared PDF Branding Adapter', () => {
       isSealed: true,
       generatedAt: '2026-12-01T00:00:00.000Z',
       provenance: 'MODELLED',
-    };
+    } as unknown as Parameters<typeof generateDossierPdf>[0];
 
     const branding = {
       agencyName: 'Helios Cape Advisory',
@@ -445,8 +445,16 @@ describe('Shared PDF Branding Adapter', () => {
       customDisclaimer: 'Solar screening prepared by Helios Cape.',
     };
 
-    const run1 = await generateDossierPdf(dossier, { tier: 'SEALED', tenantId: 'tenant-brand-1', branding });
-    const run2 = await generateDossierPdf(dossier, { tier: 'SEALED', tenantId: 'tenant-brand-1', branding });
+    const run1 = await generateDossierPdf(dossier, {
+      tier: 'SEALED',
+      tenantId: 'branding-test-tenant',
+      branding,
+    });
+    const run2 = await generateDossierPdf(dossier, {
+      tier: 'SEALED',
+      tenantId: 'branding-test-tenant',
+      branding,
+    });
 
     assert.ok(run1.pdfBytes.byteLength > 1000);
     assert.ok(run1.sealRecord?.pdfBinarySha256);

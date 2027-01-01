@@ -41,6 +41,9 @@
  *     Auth profile updates; Firestore user doc writes; Storage uploads; UI state
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added GET /api/account/deletion-preflight check on delete dialog
+ *     open, guided offboarding links to /app/services/billing and /app/team, and
+ *     in-dialog HTTP 409 blocker handling without fallback support tickets.
  *   - 2026-12-30: Added AccountSecurityCard (password rotation & MFA), self-serve
  *     POPIA Export My Data (GET /api/account/export), and re-authenticated
  *     DELETE /api/account flow with fallback support ticket only on partial failure.
@@ -113,6 +116,19 @@ export interface ProfilePageProps {
   downloadBlobOverride?: (blob: Blob, filename: string) => void;
 }
 
+interface DeletionPreflightBlocker {
+  code: 'SOLE_WORKSPACE_ADMIN' | 'ACTIVE_PAID_SUBSCRIPTION' | string;
+  title: string;
+  message: string;
+  remediationPath: string;
+  remediationLabel: string;
+  planId?: string;
+  planName?: string;
+  billingCycle?: string;
+}
+
+type DeletionPreflightStatus = 'idle' | 'loading' | 'ready' | 'error';
+
 export const ProfilePage = ({
   layerPreferencesOverride,
   securityActionsOverride,
@@ -159,10 +175,72 @@ export const ProfilePage = ({
   const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
   const [deletionTicketId, setDeletionTicketId] = useState<string | null>(null);
   const [deletionError, setDeletionError] = useState('');
+  const [preflightStatus, setPreflightStatus] = useState<DeletionPreflightStatus>('idle');
+  const [preflightBlockers, setPreflightBlockers] = useState<DeletionPreflightBlocker[]>([]);
+  const [preflightError, setPreflightError] = useState('');
+  const [preflightReloadNonce, setPreflightReloadNonce] = useState(0);
 
   const hasPasswordProvider = isPasswordAuthUser(user);
   const reauthFn = securityActionsOverride?.reauthenticate ?? reauthenticateCurrentUser;
   const triggerBlobDownload = downloadBlobOverride ?? downloadBlob;
+  const hasDeletionBlockers = preflightBlockers.length > 0;
+  const isDeletionSubmitDisabled =
+    isSubmittingDeletion || preflightStatus !== 'ready' || hasDeletionBlockers;
+
+  useEffect(() => {
+    if (!isDeleteDialogOpen || !user) return;
+    let cancelled = false;
+
+    const runPreflight = async () => {
+      setPreflightStatus('loading');
+      setPreflightError('');
+      setPreflightBlockers([]);
+
+      try {
+        const token = typeof user.getIdToken === 'function' ? await user.getIdToken() : '';
+        if (!token) {
+          throw new Error('Could not verify your sign-in session. Please sign in again.');
+        }
+
+        const response = await fetch('/api/account/deletion-preflight', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json',
+          },
+        });
+
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(
+            payload?.error || 'Could not verify billing and workspace requirements right now.',
+          );
+        }
+
+        if (cancelled) return;
+        const blockers = Array.isArray(payload?.blockers)
+          ? (payload.blockers as DeletionPreflightBlocker[])
+          : [];
+        setPreflightBlockers(blockers);
+        setPreflightStatus('ready');
+      } catch (err: unknown) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : '';
+        setPreflightError(
+          msg === 'Failed to fetch'
+            ? 'Could not reach the server to verify billing and workspace requirements. Check your connection and try again.'
+            : msg || 'Could not verify billing and workspace requirements right now.',
+        );
+        setPreflightStatus('error');
+      }
+    };
+
+    void runPreflight();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isDeleteDialogOpen, user, preflightReloadNonce]);
 
   const handleExportMyData = async () => {
     if (!user) return;
@@ -237,7 +315,7 @@ export const ProfilePage = ({
 
   const handleConfirmAccountDeletion = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user || preflightStatus !== 'ready' || hasDeletionBlockers) return;
 
     if (hasPasswordProvider && !deleteReauthPassword) {
       setDeleteDialogError('Enter your current password to confirm account deletion.');
@@ -271,6 +349,22 @@ export const ProfilePage = ({
 
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
+        if (response.status === 409) {
+          const responseBlockers = Array.isArray(payload?.blockers)
+            ? (payload.blockers as DeletionPreflightBlocker[])
+            : [];
+          if (responseBlockers.length > 0) {
+            setPreflightBlockers(responseBlockers);
+            setPreflightStatus('ready');
+          }
+          setDeleteDialogError(
+            payload?.error || 'Resolve the billing or workspace requirements below before deleting your account.',
+          );
+          setDeleteReauthPassword('');
+          setIsSubmittingDeletion(false);
+          return;
+        }
+
         if (response.status === 403 && payload?.code === 'REAUTH_REQUIRED') {
           setDeleteDialogError(payload?.error || 'Recent sign-in required. Please re-authenticate and try again.');
           setIsSubmittingDeletion(false);
@@ -997,6 +1091,9 @@ export const ProfilePage = ({
           if (!open) {
             setDeleteReauthPassword('');
             setDeleteDialogError('');
+            setPreflightStatus('idle');
+            setPreflightBlockers([]);
+            setPreflightError('');
           }
         }}
       >
@@ -1009,32 +1106,92 @@ export const ProfilePage = ({
               </DialogDescription>
             </DialogHeader>
 
+            {preflightStatus === 'loading' && (
+              <div
+                role="status"
+                className="rounded-lg border border-border-default bg-muted p-3 text-xs text-fg-secondary"
+              >
+                Checking active billing and workspace admin status…
+              </div>
+            )}
+
+            {preflightStatus === 'error' && preflightError && (
+              <InlineAlert variant="error" className="text-xs rounded-md">
+                <div className="space-y-2">
+                  <p>{preflightError}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPreflightReloadNonce((n) => n + 1)}
+                    className="min-h-[36px]"
+                  >
+                    Retry Check
+                  </Button>
+                </div>
+              </InlineAlert>
+            )}
+
+            {hasDeletionBlockers && (
+              <div className="space-y-2.5" data-testid="account-deletion-blockers">
+                {preflightBlockers.map((blocker) => (
+                  <InlineAlert
+                    key={blocker.code}
+                    variant="warning"
+                    title={blocker.title}
+                    className="text-xs rounded-md"
+                  >
+                    <div className="space-y-2.5 mt-1">
+                      <p>{blocker.message}</p>
+                      {blocker.planName && (
+                        <p className="font-medium">
+                          Active plan: {blocker.planName}
+                        </p>
+                      )}
+                      <div>
+                        <Link
+                          to={blocker.remediationPath}
+                          onClick={() => setIsDeleteDialogOpen(false)}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-state-warning-border bg-surface-50 px-3 py-2 text-xs font-medium text-fg-primary hover:bg-surface-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                        >
+                          <span>{blocker.remediationLabel}</span>
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        </Link>
+                      </div>
+                    </div>
+                  </InlineAlert>
+                ))}
+              </div>
+            )}
+
             {deleteDialogError && (
               <InlineAlert variant="error" className="text-xs rounded-md">
                 {deleteDialogError}
               </InlineAlert>
             )}
 
-            {hasPasswordProvider ? (
-              <div className="space-y-1.5">
-                <label htmlFor="delete-account-password" className="text-xs font-medium text-fg-primary">
-                  Confirm your current password to continue
-                </label>
-                <Input
-                  id="delete-account-password"
-                  name="deleteAccountPassword"
-                  type="password"
-                  autoComplete="current-password"
-                  value={deleteReauthPassword}
-                  onChange={(e) => setDeleteReauthPassword(e.target.value)}
-                  disabled={isSubmittingDeletion}
-                  required
-                />
-              </div>
-            ) : (
-              <p className="text-xs text-fg-secondary rounded-lg bg-muted border border-border-default p-3">
-                You will be asked to verify your sign-in with Google before your account is permanently deleted.
-              </p>
+            {preflightStatus === 'ready' && !hasDeletionBlockers && (
+              hasPasswordProvider ? (
+                <div className="space-y-1.5">
+                  <label htmlFor="delete-account-password" className="text-xs font-medium text-fg-primary">
+                    Confirm your current password to continue
+                  </label>
+                  <Input
+                    id="delete-account-password"
+                    name="deleteAccountPassword"
+                    type="password"
+                    autoComplete="current-password"
+                    value={deleteReauthPassword}
+                    onChange={(e) => setDeleteReauthPassword(e.target.value)}
+                    disabled={isSubmittingDeletion}
+                    required
+                  />
+                </div>
+              ) : (
+                <p className="text-xs text-fg-secondary rounded-lg bg-muted border border-border-default p-3">
+                  You will be asked to verify your sign-in with Google before your account is permanently deleted.
+                </p>
+              )
             )}
 
             <DialogFooter className="gap-2">
@@ -1050,7 +1207,7 @@ export const ProfilePage = ({
               <Button
                 type="submit"
                 variant="destructive"
-                disabled={isSubmittingDeletion}
+                disabled={isDeletionSubmitDisabled}
                 className="min-h-[44px]"
               >
                 {isSubmittingDeletion ? 'Deleting Account…' : 'Delete Account Permanently'}

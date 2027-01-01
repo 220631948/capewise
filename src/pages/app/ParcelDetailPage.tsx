@@ -154,6 +154,11 @@ const ProvincialFarmComplianceCard = lazy(() =>
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
 );
+const SocialUseCapacityScreenerCard = lazy(() =>
+  import('@/components/property/SocialUseCapacityScreenerCard').then((m) => ({
+    default: m.SocialUseCapacityScreenerCard,
+  }))
+);
 const PriceForecastChart = lazy(() =>
   import('@/components/charts/PriceForecastChart').then((m) => ({ default: m.PriceForecastChart }))
 );
@@ -178,6 +183,11 @@ const UdzTaxSimulatorStudio = lazy(() =>
 const StrHospitalityWorkbenchTab = lazy(() =>
   import('@/components/property/StrHospitalityWorkbenchTab').then((m) => ({
     default: m.StrHospitalityWorkbenchTab,
+  }))
+);
+const EnergyComplianceWorkbenchTab = lazy(() =>
+  import('@/components/property/EnergyComplianceWorkbenchTab').then((m) => ({
+    default: m.EnergyComplianceWorkbenchTab,
   }))
 );
 const PbsaStudentWorkbenchTab = lazy(() =>
@@ -727,6 +737,7 @@ const ParcelDetailPageContent = () => {
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
     { id: 'str_hospitality', label: 'STR Hospitality' },
+    { id: 'energy_compliance', label: 'Energy Compliance' },
     { id: 'pbsa_student', label: 'PBSA Student' },
     { id: 'liquor_siting', label: 'Liquor Siting (WCLA)' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
@@ -1093,8 +1104,8 @@ const ParcelDetailPageContent = () => {
             </TabsContent>
           ) : error ? (
             <TabsContent value={activeTab} className="mt-0">
-              <ErrorState 
-                headingAs="h2"
+              <ErrorState
+                headingLevel={2}
                 title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
                 description={error}
                 onRetry={retry}
@@ -1338,6 +1349,23 @@ const ParcelDetailPageContent = () => {
               </div>
             </div>
 
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-64" />}>
+              <SocialUseCapacityScreenerCard
+                parcelId={parcelData?.id ?? parcelId ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                parcelAreaM2={parcelData?.properties?.SHAPE_Area ?? null}
+                geometry={
+                  parcelData?.geometry &&
+                  (parcelData.geometry.type === 'Polygon' ||
+                    parcelData.geometry.type === 'MultiPolygon')
+                    ? parcelData.geometry
+                    : null
+                }
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+              />
+            </Suspense>
+
             <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
               <AIZoningPanel
                 zoningCode={parcelData?.zoning || 'N/A'}
@@ -1359,6 +1387,40 @@ const ParcelDetailPageContent = () => {
                     ? [parcelData!.center!.lng, parcelData!.center!.lat]
                     : null
                 }
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="energy_compliance" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <EnergyComplianceWorkbenchTab
+                parcelId={parcelId || parcelData?.id || 'unknown'}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                parcelAreaM2={
+                  typeof parcelData?.properties?.SHAPE_Area === 'number'
+                    ? parcelData.properties.SHAPE_Area
+                    : null
+                }
+                coordinates={
+                  parcelData?.center &&
+                  Number.isFinite(parcelData.center.lng) &&
+                  Number.isFinite(parcelData.center.lat)
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : null
+                }
+                roofPolygonCoordinates={
+                  parcelData?.geometry?.type === 'Polygon' &&
+                  Array.isArray(parcelData.geometry.coordinates)
+                    ? (parcelData.geometry.coordinates as [number, number][][])
+                    : parcelData?.geometry?.type === 'MultiPolygon' &&
+                        Array.isArray(parcelData.geometry.coordinates?.[0])
+                      ? (parcelData.geometry.coordinates[0] as [number, number][][])
+                      : undefined
+                }
+                officialRollValue={officialRollValue ?? null}
+                monthlyRatesZar={fy2025Rates?.monthlyPropertyRatesZar ?? null}
+                isAuthenticated={isAuthenticated}
               />
             </Suspense>
           </TabsContent>
