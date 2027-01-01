@@ -10,14 +10,20 @@
 #   - Apply path-based `area:*` labels via actions/labeler on PR events
 #   - Apply informational `manual-review` label when changed files
 #     match `.github/sensitive-paths.txt` (checked via
-#     `.github/scripts/check-sensitive-paths.sh`)
+#     `.github/scripts/check-sensitive-paths.sh`), while carving out a
+#     verified Dependabot lane (`author.is_bot == true` &&
+#     `author.login == "app/dependabot"`) restricted to Dependabot-managed
+#     paths (`package.json`, `package-lock.json`, `.github/workflows/`,
+#     `.github/actions/`) so `dependabot-automerge.yml` is not blocked by
+#     `manual-review`
 #   - Support manual `workflow_dispatch` single-PR or paginated
 #     open-PR backfill (via `.github/scripts/fetch-open-prs.sh`)
 #
 # WHAT IT DOES NOT DO:
 #   - Does NOT enable or disable native GitHub auto-merge
 #     (auto-merge lifecycle is owned solely by
-#     `.github/workflows/auto-rebase-and-merge.yml`)
+#     `.github/workflows/auto-rebase-and-merge.yml` and
+#     `.github/workflows/dependabot-automerge.yml`)
 #   - Does NOT gate or delay auto-merge enablement
 #
 # ARCHITECTURE ROLE:
@@ -43,6 +49,12 @@
 #     workflow triggers; switched `workflow_dispatch` backfill to
 #     paginated `.github/scripts/fetch-open-prs.sh` with per-PR error
 #     isolation.
+#   - 2026-12-31: carved out a verified Dependabot lane (`author.is_bot == true`
+#     and `author.login == "app/dependabot"`) restricted to Dependabot-managed
+#     paths (`package.json`, `package-lock.json`, `.github/workflows/`,
+#     `.github/actions/`) so eligible Dependabot PRs skip `manual-review`
+#     (allowing `dependabot-automerge.yml` to arm patch/minor updates) while
+#     failing closed to `manual-review` on unexpected paths.
 #
 # AI AGENT NOTES:
 #   - When adding repo areas, update .github/labeler.yml
@@ -98,6 +110,35 @@ jobs:
         run: |
           set -euo pipefail
 
+          is_dependabot_managed_paths_only() {
+            local files="$1"
+            local file_count=0
+            local file
+
+            while IFS= read -r file || [[ -n "$file" ]]; do
+              file="${file%$'\r'}"
+              [[ -z "$file" ]] && continue
+              file_count=$((file_count + 1))
+              case "$file" in
+                */../*|../*|*/..|..)
+                  printf 'Path traversal rejected: %s\n' "$file"
+                  return 1
+                  ;;
+                package.json|package-lock.json|.github/workflows/?*|.github/actions/?*)
+                  ;;
+                *)
+                  printf 'Outside Dependabot-managed path allowlist: %s\n' "$file"
+                  return 1
+                  ;;
+              esac
+            done <<< "$files"
+
+            if [[ $file_count -eq 0 ]]; then
+              printf 'No changed files found (fail-closed)\n'
+              return 1
+            fi
+            return 0
+          }
           {
             echo "## PR Informational Risk Labeling — $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo ""
@@ -107,11 +148,11 @@ jobs:
 
           label_pr() {
             local pr_num="$1"
-            local pr_json state is_draft base_ref has_mr changed_files risk_reason risk_exit
+            local pr_json state is_draft base_ref is_verified_dependabot has_mr changed_files risk_reason risk_exit dep_paths_reason dep_paths_exit
 
             if ! pr_json=$(gh pr view "$pr_num" \
               --repo "$REPO" \
-              --json number,state,isDraft,baseRefName,labels \
+              --json number,state,isDraft,baseRefName,labels,author \
               2>&1); then
               echo "::warning::Failed to fetch PR #$pr_num metadata: $pr_json"
               echo "| #$pr_num | - | ⚠️ error | Skipped (metadata fetch failed) |" >> "$GITHUB_STEP_SUMMARY"
@@ -121,6 +162,7 @@ jobs:
             state=$(printf '%s\n' "$pr_json" | jq -r '.state')
             is_draft=$(printf '%s\n' "$pr_json" | jq -r '.isDraft')
             base_ref=$(printf '%s\n' "$pr_json" | jq -r '.baseRefName')
+            is_verified_dependabot=$(printf '%s\n' "$pr_json" | jq -r 'if ((.author // {}) | (.is_bot == true and .login == "app/dependabot")) then "true" else "false" end')
 
             if [[ "$state" != "OPEN" ]]; then
               echo "| #$pr_num | \`$base_ref\` | - | ⏭ Skipped (state: $state) |" >> "$GITHUB_STEP_SUMMARY"
@@ -148,6 +190,30 @@ jobs:
               return 0
             fi
 
+            if [[ "$is_verified_dependabot" == "true" ]]; then
+              dep_paths_exit=0
+              dep_paths_reason=$(is_dependabot_managed_paths_only "$changed_files") || dep_paths_exit=$?
+
+              if [[ $dep_paths_exit -ne 0 ]]; then
+                echo "PR #$pr_num (verified Dependabot) failed managed-path allowlist check: $dep_paths_reason"
+                if [[ "$has_mr" == "false" ]]; then
+                  if gh pr edit "$pr_num" --repo "$REPO" --add-label "manual-review" >/dev/null 2>&1; then
+                    echo "| #$pr_num | \`$base_ref\` | 🟡 matched | Dependabot outside allowlist: added \`manual-review\` |" >> "$GITHUB_STEP_SUMMARY"
+                  else
+                    echo "::warning::PR #$pr_num: failed to add manual-review label."
+                    echo "| #$pr_num | \`$base_ref\` | 🟡 matched | ⚠️ Label add failed |" >> "$GITHUB_STEP_SUMMARY"
+                  fi
+                else
+                  echo "| #$pr_num | \`$base_ref\` | 🟡 matched | Dependabot outside allowlist: ✅ Already labeled \`manual-review\` |" >> "$GITHUB_STEP_SUMMARY"
+                fi
+                return 0
+              fi
+
+              echo "PR #$pr_num: verified Dependabot PR on managed paths; skipping manual-review so dependabot-automerge.yml remains unblocked."
+              echo "| #$pr_num | \`$base_ref\` | 🤖 dependabot | ✅ Verified Dependabot lane (managed by \`dependabot-automerge.yml\`) |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
             if [[ ! -f .github/scripts/check-sensitive-paths.sh ]]; then
               echo "::warning::.github/scripts/check-sensitive-paths.sh not found on default branch; skipping."
               echo "| #$pr_num | \`$base_ref\` | ⚠️ unknown | Skipped (script missing) |" >> "$GITHUB_STEP_SUMMARY"
@@ -156,7 +222,6 @@ jobs:
 
             risk_exit=0
             risk_reason=$(printf '%s\n' "$changed_files" | bash .github/scripts/check-sensitive-paths.sh 2>&1) || risk_exit=$?
-
             if [[ $risk_exit -eq 1 ]]; then
               echo "PR #$pr_num touches sensitive path (informational): $risk_reason"
               if [[ "$has_mr" == "false" ]]; then
