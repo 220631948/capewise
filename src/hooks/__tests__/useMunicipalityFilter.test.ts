@@ -102,13 +102,14 @@ console.log('Running useMunicipalityFilter & mapFilterStore unit tests...');
 // 2. MapLibre Filter Logic Simulation Tests
 // Validates the exact filter generation semantics used in useMunicipalityFilter.ts:75-104
 {
-  const originalFilters = new Map<string, any>();
+  type FilterExpr = unknown[] | null | undefined;
+  const originalFilters = new Map<string, FilterExpr>();
 
   function applyMuniFilter(
     layerId: string,
-    currentLayerFilter: any,
+    currentLayerFilter: FilterExpr,
     selectedMunicipality: string | null
-  ): any {
+  ): FilterExpr {
     if (!originalFilters.has(layerId)) {
       originalFilters.set(layerId, currentLayerFilter);
     }
@@ -119,7 +120,7 @@ console.log('Running useMunicipalityFilter & mapFilterStore unit tests...');
       if (originalFilter) {
         if (Array.isArray(originalFilter) && originalFilter[0] === 'all') {
           const isAlreadyPresent = originalFilter.some(
-            (f: any) => JSON.stringify(f) === JSON.stringify(muniFilter)
+            (f: unknown) => JSON.stringify(f) === JSON.stringify(muniFilter)
           );
           if (!isAlreadyPresent) {
             return [...originalFilter, muniFilter];

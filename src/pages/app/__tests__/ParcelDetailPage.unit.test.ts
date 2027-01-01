@@ -359,6 +359,19 @@ async function runTests() {
       'ParcelDetailPage.tsx must not mount PropertyPDFReport directly'
     );
 
+    // SignageEligibilityCard must be lazy-loaded in the Zoning tab (never statically imported)
+    assert.ok(
+      source.includes("import('@/components/planning/SignageEligibilityCard')"),
+      'Expected SignageEligibilityCard to be lazy-loaded on demand'
+    );
+    assert.strictEqual(
+      staticValueImportLines.find((line) =>
+        /from\s+['"]@\/components\/planning\/SignageEligibilityCard['"]/.test(line)
+      ),
+      undefined,
+      'ParcelDetailPage.tsx must not statically import SignageEligibilityCard'
+    );
+
     console.log('PASS: Static contract — 14 deferred modules excluded from ParcelDetailPage static imports');
   }
 
