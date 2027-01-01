@@ -20,6 +20,10 @@
  *               CHROME_PATH (default /usr/bin/google-chrome — system Chrome by repo convention)
  * DATA FLOW: Input: running dev server. Output: stdout verdicts; exit 1 on any fail.
  * CHANGE NOTES:
+ *   - 2027-01-01: Added Section 6 testing Measure, Buffer, and Corridor tool modes
+ *     at 1280x800 and 1024x768 for zero HUD bounding-box overlap, pointer hit-test
+ *     and click success on Measure and Exit Tool Mode, Buffer-Corridor-Measure
+ *     mutual exclusivity, and Escape dismissal.
  *   - 2026-12-29: Switched studio drawer query from stale aria-label selector to semantic
  *     dialog role (`getByRole('dialog', { name: /Spatial Suitability Studio/i })`) and guarded
  *     rail/studio dismissal checks against vacuous passes by requiring mount count > 0.
@@ -425,6 +429,151 @@ for (const vp of MATRIX_VIEWPORTS) {
   await vpPage.waitForTimeout(400);
   const tipRestored = await vpPage.locator('aside[aria-label="Guest map getting started tip"]').count();
   check(`${vp.label}[3D]: GuestMapTip restores after closing basemap-flyout`, tipRestored > 0, `matches=${tipRestored}`);
+
+  await ctx.close();
+}
+
+// 6. Tool-mode docking, stacking order, clickability, exclusivity & Escape checks at 1280x800 and 1024x768
+const TOOL_MODE_VIEWPORTS = [
+  { label: 'desktop-1280x800', width: 1280, height: 800 },
+  { label: 'compact-1024x768', width: 1024, height: 768 },
+];
+
+const checkPointerHit = async (targetPage, selector, label) => {
+  const loc = targetPage.locator(selector).first();
+  if ((await loc.count()) === 0 || !(await loc.isVisible())) {
+    check(label, false, 'element missing or hidden');
+    return false;
+  }
+  const hitResult = await loc.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const topEl = document.elementFromPoint(cx, cy);
+    const unobstructed = Boolean(topEl && (topEl === el || el.contains(topEl)));
+    return {
+      unobstructed,
+      width: Math.round(r.width),
+      height: Math.round(r.height),
+      topTag: topEl ? `${topEl.tagName.toLowerCase()}[aria-label=${JSON.stringify(topEl.getAttribute('aria-label'))}]` : 'null',
+    };
+  });
+  check(
+    label,
+    hitResult.unobstructed && hitResult.width >= 44 && hitResult.height >= 44,
+    `unobstructed=${hitResult.unobstructed} size=${hitResult.width}x${hitResult.height} top=${hitResult.topTag}`
+  );
+  return hitResult.unobstructed;
+};
+
+const TOOL_HUD_ENTRIES = [
+  ['MapSearchZone', '[data-zone="map-search"]'],
+  ['MapWorkbenchActions', '[data-zone="map-workbench-actions"]'],
+  ['SpatialActionPill', '[role="toolbar"][aria-label="Spatial Action Bar"]'],
+  ['map-empty-state', '[data-overlay-id="map-empty-state"]'],
+  ['UnifiedMapControlStack', '[data-overlay-id="map-controls"]'],
+  ['OverviewMiniMap', 'button[aria-label="Maximize mini-map"], button[aria-label="Minimize mini-map"]', minimapCardResolver],
+  ['MapToolDock', '[data-overlay-id="map-tool-dock"]'],
+];
+
+for (const vp of TOOL_MODE_VIEWPORTS) {
+  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+  const toolPage = await ctx.newPage();
+  await toolPage.goto(`${BASE}/app/map`, { waitUntil: 'domcontentloaded' });
+  await toolPage.waitForTimeout(7000);
+
+  const measureBtnSelector = '[role="toolbar"][aria-label="Spatial Action Bar"] button:has-text("Measure")';
+  const bufferBtnSelector = '[role="toolbar"][aria-label="Spatial Action Bar"] button:has-text("Buffer")';
+  const corridorBtnSelector = '[role="toolbar"][aria-label="Spatial Action Bar"] button:has-text("Corridor")';
+  const exitToolBtnSelector = '[data-zone="map-search"] button[aria-label="Exit Tool Mode"]';
+
+  // 6a. Measure mode: zero overlaps, Measure & Exit Tool Mode unobstructed, clicking Measure toggles off
+  await toolPage.locator(measureBtnSelector).first().click();
+  await toolPage.waitForTimeout(600);
+
+  const measureHudCount = await toolPage.locator('[data-overlay-id="site-measurement-hud"]').count();
+  check(`${vp.label}[Measure]: SiteMeasurementHUD mounts`, measureHudCount > 0, `matches=${measureHudCount}`);
+
+  const measureBoxes = await measureHudBoxes(toolPage, TOOL_HUD_ENTRIES);
+  assertAllVisibleNonOverlapping(`${vp.label}[Measure]`, measureBoxes);
+  await checkPointerHit(toolPage, measureBtnSelector, `${vp.label}[Measure]: Measure button unobstructed (>=44x44)`);
+  await checkPointerHit(toolPage, exitToolBtnSelector, `${vp.label}[Measure]: Exit Tool Mode unobstructed (>=44x44)`);
+
+  // Clicking Measure toggles it off cleanly
+  await toolPage.locator(measureBtnSelector).first().click();
+  await toolPage.waitForTimeout(400);
+  const measureHudAfterToggle = await toolPage.locator('[data-overlay-id="site-measurement-hud"]').count();
+  check(`${vp.label}[Measure]: clicking Measure toggles tool off`, measureHudAfterToggle === 0, `matches=${measureHudAfterToggle}`);
+
+  // Re-open Measure and verify Escape closes it cleanly
+  await toolPage.locator(measureBtnSelector).first().click();
+  await toolPage.waitForTimeout(400);
+  await toolPage.keyboard.press('Escape');
+  await toolPage.waitForTimeout(400);
+  const measureHudAfterEscape = await toolPage.locator('[data-overlay-id="site-measurement-hud"]').count();
+  check(`${vp.label}[Measure]: Escape closes SiteMeasurementHUD`, measureHudAfterEscape === 0, `matches=${measureHudAfterEscape}`);
+
+  // 6b. Buffer mode: Exit Tool Mode clear of Export and clickable; Buffer panel zero overlaps
+  await toolPage.locator(bufferBtnSelector).first().click();
+  await toolPage.waitForTimeout(600);
+
+  const bufferToolsBtn = toolPage.locator('[data-overlay-id="map-tool-dock"] button[aria-label*="parametric buffer tools"]').first();
+  if ((await bufferToolsBtn.count()) > 0 && (await bufferToolsBtn.isVisible())) {
+    await bufferToolsBtn.click();
+    await toolPage.waitForTimeout(600);
+  }
+
+  const bufferPanelCount = await toolPage.locator('[data-overlay-id="parametric-buffer-panel"]').count();
+  check(`${vp.label}[Buffer]: ParametricBufferPanel mounts`, bufferPanelCount > 0, `matches=${bufferPanelCount}`);
+
+  const bufferBoxes = await measureHudBoxes(toolPage, TOOL_HUD_ENTRIES);
+  assertAllVisibleNonOverlapping(`${vp.label}[Buffer]`, bufferBoxes);
+  await checkPointerHit(toolPage, exitToolBtnSelector, `${vp.label}[Buffer]: Exit Tool Mode clear of Export and unobstructed`);
+  await checkPointerHit(toolPage, 'button[aria-label="Export map data, image, or parcel table"]', `${vp.label}[Buffer]: Export button unobstructed`);
+
+  // Clicking Exit Tool Mode exits Buffer cleanly on first click
+  await toolPage.locator(exitToolBtnSelector).first().click();
+  await toolPage.waitForTimeout(400);
+  const bufferAfterExit = await toolPage.locator('[data-overlay-id="parametric-buffer-panel"]').count();
+  const exitBtnAfterExit = await toolPage.locator(exitToolBtnSelector).count();
+  check(
+    `${vp.label}[Buffer]: clicking Exit Tool Mode closes Buffer on first click`,
+    bufferAfterExit === 0 && exitBtnAfterExit === 0,
+    `panel=${bufferAfterExit} exitBtn=${exitBtnAfterExit}`
+  );
+
+  // 6c. Buffer -> Corridor mutual exclusivity, zero overlap with Zoom in / OverviewMiniMap / map-empty-state, and Escape dismissal
+  await toolPage.locator(bufferBtnSelector).first().click();
+  await toolPage.waitForTimeout(400);
+  await toolPage.locator(corridorBtnSelector).first().click();
+  await toolPage.waitForTimeout(600);
+
+  const corridorPanelCount = await toolPage.locator('[data-overlay-id="corridor-wayleave-panel"]').count();
+  const bufferPanelDuringCorridor = await toolPage.locator('[data-overlay-id="parametric-buffer-panel"]').count();
+  const bufferToolsDuringCorridor = await toolPage.locator('[data-overlay-id="map-tool-dock"] button[aria-label*="parametric buffer tools"]').count();
+  const activeToolStripText = (await toolPage.locator('[data-zone="map-search"]').innerText()).toLowerCase();
+
+  check(
+    `${vp.label}[Corridor]: opening Corridor closes Buffer and updates active tool strip`,
+    corridorPanelCount > 0 && bufferPanelDuringCorridor === 0 && bufferToolsDuringCorridor === 0 && activeToolStripText.includes('corridor active'),
+    `corridor=${corridorPanelCount} bufferPanel=${bufferPanelDuringCorridor} bufferToggle=${bufferToolsDuringCorridor} strip=${JSON.stringify(activeToolStripText.trim())}`
+  );
+
+  const corridorBoxes = await measureHudBoxes(toolPage, TOOL_HUD_ENTRIES);
+  assertAllVisibleNonOverlapping(`${vp.label}[Corridor]`, corridorBoxes);
+  await checkPointerHit(toolPage, 'button[aria-label="Zoom in"]', `${vp.label}[Corridor]: Zoom in remains unobstructed`);
+  await checkPointerHit(toolPage, exitToolBtnSelector, `${vp.label}[Corridor]: Exit Tool Mode unobstructed`);
+
+  // Escape closes Corridor cleanly
+  await toolPage.keyboard.press('Escape');
+  await toolPage.waitForTimeout(400);
+  const corridorAfterEscape = await toolPage.locator('[data-overlay-id="corridor-wayleave-panel"]').count();
+  const exitAfterCorridorEscape = await toolPage.locator(exitToolBtnSelector).count();
+  check(
+    `${vp.label}[Corridor]: Escape closes CorridorWayleavePanel cleanly`,
+    corridorAfterEscape === 0 && exitAfterCorridorEscape === 0,
+    `corridor=${corridorAfterEscape} exitBtn=${exitAfterCorridorEscape}`
+  );
 
   await ctx.close();
 }

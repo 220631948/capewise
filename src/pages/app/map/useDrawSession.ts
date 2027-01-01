@@ -34,6 +34,9 @@
  *   Output: the fourteen state slots + setters MapPage consumed inline.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Delegated isMeasuringMode / setIsMeasuringMode to canonical
+ *     useOverlayRegistry so Measure enforces mutual exclusivity and Escape
+ *     dismissal alongside Buffer and Corridor.
  *   - 2026-11-30: Extracted from MapPage.tsx (Slice 1, Stage 1 commit 6).
  *     Defaults preserved: 'select' mode, latch closed, no selection,
  *     no mouse position, all editor flags closed, no context menu/toast,
@@ -50,6 +53,7 @@
 
 import { useState } from 'react';
 import type { DrawMode } from '@/components/map/DrawToolbar';
+import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 
 export function useDrawSession() {
   const [drawEpoch, setDrawEpoch] = useState(0);
@@ -69,7 +73,8 @@ export function useDrawSession() {
   // Right-click context menu & notification states
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; lng: number; lat: number } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [isMeasuringMode, setIsMeasuringMode] = useState(false);
+  const isMeasuringMode = useOverlayRegistry((s) => s.isMeasuringMode);
+  const setIsMeasuringMode = useOverlayRegistry((s) => s.setIsMeasuringMode);
   const [intersectionError, setIntersectionError] = useState<string | null>(null);
   const [lassoFeedback, setLassoFeedback] = useState<string | null>(null);
 

@@ -55,6 +55,10 @@
  *     Escape dismissal (WCAG 2.2 SC 2.1.1) and added active overlay return-focus
  *     coordination so closing via global Escape restores focus synchronously before
  *     React unmounts the overlay (WCAG 2.2 SC 2.4.3).
+ *   - 2027-01-01: Added 'corridor' to PrimaryToolId and ContextualToolId, promoted
+ *     isCorridorPanelOpen and isMeasuringMode into the canonical store, and enforced
+ *     mutual exclusivity and deterministic Escape dismissal across Measure, Buffer,
+ *     and Corridor.
  *
  * AI AGENT NOTES:
  *   - Never bypass invariants by writing raw z-index hacks.
@@ -141,11 +145,13 @@ export type PrimaryToolId =
   | 'draw'
   | 'measure'
   | 'buffer'
+  | 'corridor'
   | 'drag';
 
 export type ContextualToolId =
   | 'none'
   | 'buffer'
+  | 'corridor'
   | 'measurement'
   | 'drawing'
   | 'geoprocessing';
@@ -197,11 +203,17 @@ interface OverlayRegistryStore {
   // Slice 2 — store-backed tool surfaces (Zustand canonical; MapPage locals deleted).
   // showBuffer = parametric buffer layer/tool active (primary tool 'buffer').
   // isBufferPanelOpen = buffer parameter panel expanded (contextual 'buffer').
+  // isCorridorPanelOpen = linear corridor wayleave screener open (primary/contextual 'corridor').
+  // isMeasuringMode = site dimension calculator active (primary 'measure' / contextual 'measurement').
   // showSpatialBuilder = AI Spatial Query builder expanded (search surface).
   showBuffer: boolean;
   setShowBuffer: (open: boolean | ((prev: boolean) => boolean)) => void;
   isBufferPanelOpen: boolean;
   setBufferPanelOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  isCorridorPanelOpen: boolean;
+  setCorridorPanelOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  isMeasuringMode: boolean;
+  setIsMeasuringMode: (open: boolean | ((prev: boolean) => boolean)) => void;
   showSpatialBuilder: boolean;
   setSpatialBuilderOpen: (open: boolean) => void;
 
@@ -307,19 +319,25 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
       // When primary tool activates, coordinate contextual tool
       let contextualTool: ContextualToolId = state.activeContextualTool;
       if (tool === 'buffer') contextualTool = 'buffer';
+      else if (tool === 'corridor') contextualTool = 'corridor';
       else if (tool === 'draw') contextualTool = 'drawing';
       else if (tool === 'measure') contextualTool = 'measurement';
       else if (tool === 'none' || tool === 'drag') contextualTool = 'none';
 
-      // INV-01 (Slice 2): buffer surfaces yield to any other primary tool,
-      // and 'buffer' activation turns the buffer layer on. Keeps showBuffer /
-      // isBufferPanelOpen coherent with the primary-tool slot.
+      // INV-01 / INV-02: Measure, Buffer, and Corridor are mutually exclusive.
+      // Switching to another primary tool or 'none' yields competing tool surfaces.
       const yieldBuffer = tool !== 'buffer' && (state.showBuffer || state.isBufferPanelOpen);
+      const yieldCorridor = tool !== 'corridor' && state.isCorridorPanelOpen;
+      const yieldMeasure = tool !== 'measure' && state.isMeasuringMode;
       return {
         activePrimaryTool: tool,
         activeContextualTool: contextualTool,
         ...(tool === 'buffer' && !state.showBuffer ? { showBuffer: true } : {}),
+        ...(tool === 'corridor' && !state.isCorridorPanelOpen ? { isCorridorPanelOpen: true } : {}),
+        ...(tool === 'measure' && !state.isMeasuringMode ? { isMeasuringMode: true } : {}),
         ...(yieldBuffer ? { showBuffer: false, isBufferPanelOpen: false } : {}),
+        ...(yieldCorridor ? { isCorridorPanelOpen: false } : {}),
+        ...(yieldMeasure ? { isMeasuringMode: false } : {}),
       };
     });
   },
@@ -343,18 +361,19 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
   setShowBuffer: (open) =>
     set((state) => {
       const next = typeof open === 'function' ? open(state.showBuffer) : open;
-      // Contextual 'buffer' is owned by whichever buffer surface stays visible.
-      const ctxBuffer = next || state.isBufferPanelOpen;
       return {
         showBuffer: next,
+        ...(next
+          ? { isCorridorPanelOpen: false, isMeasuringMode: false }
+          : { isBufferPanelOpen: false }),
         // INV-01: activating buffer claims the primary-tool slot (yielding
-        // measure/draw); deactivating releases it only if it still owns it.
+        // measure/corridor/draw); deactivating releases it only if it still owns it.
         activePrimaryTool: next
           ? ('buffer' as PrimaryToolId)
           : state.activePrimaryTool === 'buffer'
             ? ('none' as PrimaryToolId)
             : state.activePrimaryTool,
-        activeContextualTool: ctxBuffer
+        activeContextualTool: next
           ? ('buffer' as ContextualToolId)
           : state.activeContextualTool === 'buffer'
             ? ('none' as ContextualToolId)
@@ -369,9 +388,60 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
       const ctxBuffer = state.showBuffer || next;
       return {
         isBufferPanelOpen: next,
+        ...(next
+          ? {
+              isCorridorPanelOpen: false,
+              isMeasuringMode: false,
+              activePrimaryTool: 'buffer' as PrimaryToolId,
+            }
+          : {}),
         activeContextualTool: ctxBuffer
           ? ('buffer' as ContextualToolId)
           : state.activeContextualTool === 'buffer'
+            ? ('none' as ContextualToolId)
+            : state.activeContextualTool,
+      };
+    }),
+
+  isCorridorPanelOpen: false,
+  setCorridorPanelOpen: (open) =>
+    set((state) => {
+      const next = typeof open === 'function' ? open(state.isCorridorPanelOpen) : open;
+      return {
+        isCorridorPanelOpen: next,
+        ...(next
+          ? { showBuffer: false, isBufferPanelOpen: false, isMeasuringMode: false }
+          : {}),
+        activePrimaryTool: next
+          ? ('corridor' as PrimaryToolId)
+          : state.activePrimaryTool === 'corridor'
+            ? ('none' as PrimaryToolId)
+            : state.activePrimaryTool,
+        activeContextualTool: next
+          ? ('corridor' as ContextualToolId)
+          : state.activeContextualTool === 'corridor'
+            ? ('none' as ContextualToolId)
+            : state.activeContextualTool,
+      };
+    }),
+
+  isMeasuringMode: false,
+  setIsMeasuringMode: (open) =>
+    set((state) => {
+      const next = typeof open === 'function' ? open(state.isMeasuringMode) : open;
+      return {
+        isMeasuringMode: next,
+        ...(next
+          ? { showBuffer: false, isBufferPanelOpen: false, isCorridorPanelOpen: false }
+          : {}),
+        activePrimaryTool: next
+          ? ('measure' as PrimaryToolId)
+          : state.activePrimaryTool === 'measure'
+            ? ('none' as PrimaryToolId)
+            : state.activePrimaryTool,
+        activeContextualTool: next
+          ? ('measurement' as ContextualToolId)
+          : state.activeContextualTool === 'measurement'
             ? ('none' as ContextualToolId)
             : state.activeContextualTool,
       };
@@ -506,13 +576,17 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
       set({ activeContextualTool: 'none' });
       return true;
     }
+    if (s.activeContextualTool === 'corridor') {
+      get().setCorridorPanelOpen(false);
+      return true;
+    }
+    if (s.activeContextualTool === 'measurement') {
+      get().setIsMeasuringMode(false);
+      return true;
+    }
     if (s.activeContextualTool !== 'none') {
       const pairedPrimary: PrimaryToolId | null =
-        s.activeContextualTool === 'measurement'
-          ? 'measure'
-          : s.activeContextualTool === 'drawing'
-            ? 'draw'
-            : null;
+        s.activeContextualTool === 'drawing' ? 'draw' : null;
       if (pairedPrimary && s.activePrimaryTool === pairedPrimary) {
         set({ activePrimaryTool: 'none', activeContextualTool: 'none' });
         return true;
@@ -522,7 +596,7 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
     }
     // 5. Primary Tool
     if (s.activePrimaryTool !== 'none') {
-      set({ activePrimaryTool: 'none' });
+      get().setActivePrimaryTool('none');
       return true;
     }
     // 6. Utility (Legend)
