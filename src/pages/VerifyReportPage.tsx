@@ -28,7 +28,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router';
+import { useParams, useNavigate, useSearchParams } from 'react-router';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   ShieldCheck,
@@ -92,15 +92,18 @@ export function formatVerificationTimestamp(verifiedAt?: string | null): string 
 
 export const VerifyReportPage: React.FC = () => {
   const { sealId: routeSealId } = useParams<{ sealId?: string }>();
+  const [searchParams] = useSearchParams();
+  const queryCode = searchParams.get('code')?.trim() || undefined;
+  const resolvedSealId = routeSealId || queryCode;
   const navigate = useNavigate();
 
   useRouteMeta({
-    title: routeSealId ? `Verify report ${routeSealId} — CapeWise GIS` : 'Verify report — CapeWise GIS',
+    title: resolvedSealId ? `Verify report ${resolvedSealId} — CapeWise GIS` : 'Verify report — CapeWise GIS',
     description:
       'Publicly verify a CapeWise feasibility dossier or due diligence report by seal ID or file digest. Client-side SHA-256 PDF verification with POPIA-safe disclosure.',
   });
 
-  const [searchQuery, setSearchQuery] = useState(routeSealId || '');
+  const [searchQuery, setSearchQuery] = useState(resolvedSealId || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCategory, setErrorCategory] = useState<ErrorCategory>('not_found');
@@ -228,16 +231,16 @@ export const VerifyReportPage: React.FC = () => {
   }, [resetFileVerificationState]);
 
   useEffect(() => {
-    if (routeSealId) {
-      if (skipNextRouteSealLookupRef.current === routeSealId) {
+    if (resolvedSealId) {
+      if (skipNextRouteSealLookupRef.current === resolvedSealId) {
         skipNextRouteSealLookupRef.current = null;
-        setSearchQuery(routeSealId);
+        setSearchQuery(resolvedSealId);
         return;
       }
       skipNextRouteSealLookupRef.current = null;
       resetFileVerificationState();
-      setSearchQuery(routeSealId);
-      fetchVerification(routeSealId);
+      setSearchQuery(resolvedSealId);
+      fetchVerification(resolvedSealId);
     } else {
       skipNextRouteSealLookupRef.current = null;
       requestSeqRef.current += 1;
@@ -247,7 +250,7 @@ export const VerifyReportPage: React.FC = () => {
       setVerification(null);
       resetFileVerificationState();
     }
-  }, [routeSealId, fetchVerification, resetFileVerificationState]);
+  }, [resolvedSealId, fetchVerification, resetFileVerificationState]);
 
   const handleSearchSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();

@@ -184,6 +184,7 @@ test('CSP allows every origin the SPA contacts at runtime', () => {
     'https://*.googleapis.com',
     'https://*.arcgis.com',
     'https://*.arcgisonline.com',
+    'https://gis.westerncape.gov.za',
     'https://*.sentry.io',
     'https://*.open-meteo.com',
     'https://*.blob.core.windows.net',

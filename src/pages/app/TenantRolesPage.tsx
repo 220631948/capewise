@@ -46,6 +46,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router';
 import { ShieldCheck, Info, Plus, Trash2, Edit2, Shield, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { ActionItemContext } from '@/components/ui/ActionItemContext';
 import { useProfile } from '@/contexts/useProfile';
@@ -180,11 +181,14 @@ export const TenantRolesPage: React.FC<TenantRolesPageProps> = ({
 
   if (loading) {
     return (
-      <div id="roles-loading" role="status" aria-live="polite" className="p-8 flex flex-col justify-center items-center py-24 space-y-4">
-        <h1 className="sr-only">Loading roles and custom permissions</h1>
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-        <p className="text-sm font-mono text-surface-500 uppercase tracking-widest animate-pulse">Querying Access Schema Matrix...</p>
-      </div>
+      <PageLoadingState
+        id="roles-loading"
+        heading="Loading workspace roles"
+        message="Querying Access Schema Matrix..."
+        className="p-8 py-24"
+        contentClassName="space-y-4"
+        messageClassName="text-sm font-mono text-surface-500 uppercase tracking-widest animate-pulse mt-0"
+      />
     );
   }
 
