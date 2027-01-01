@@ -470,7 +470,7 @@ test('adminRequireRole routes verification and resolution through the shared res
 });
 
 test('role assignment is allowlisted and cannot be escalated by a tenant admin', () => {
-  for (const route of ['/api/add-member', '/api/admin/create-user', '/api/admin/invite']) {
+  for (const route of ['/api/add-member', '/api/admin/create-user']) {
     const body = stripComments(routeBlock(server, route));
     assert.match(
       body,
@@ -482,6 +482,14 @@ test('role assignment is allowlisted and cannot be escalated by a tenant admin',
       `${route} must forbid a non-super-admin from assigning super_admin`,
     );
   }
+});
+
+test('POST /api/admin/invite is retired behind adminWriteLimiter with no user creation or reset link generation', () => {
+  const inviteLineMatch = serverCode.match(/app\.post\(\s*['"`]\/api\/admin\/invite['"`][^\n]+/);
+  assert.ok(inviteLineMatch, 'server.ts must keep the retired /api/admin/invite route registered');
+  assert.match(inviteLineMatch[0], /adminWriteLimiter/, '/api/admin/invite must be protected by adminWriteLimiter');
+  assert.match(inviteLineMatch[0], /retiredAdminInviteHandler/, '/api/admin/invite must delegate to retiredAdminInviteHandler');
+  assert.doesNotMatch(inviteLineMatch[0], /createUser|setCustomUserClaims|generatePasswordResetLink/);
 });
 
 test('/api/validateAccess ignores body-supplied caller claims', () => {
