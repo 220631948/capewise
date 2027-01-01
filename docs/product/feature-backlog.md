@@ -43,9 +43,9 @@
 - **Major Risk**: POPIA compliance regarding individual private owner names (must remain scrubbed).
 - **Evidence Confidence**: `HIGH` (ValuationTab component structure already has placeholder slot).
 
-### `CW-PLN-004-ENH`: Section 13 Zoning Certificate Application Assistant
+### `CW-PLN-004-ENH`: MPBL Section 137 Zoning Certificate Application Assistant
 - **Feature ID**: `CW-PLN-004`
-- **Why Now**: Every formal property transaction in Cape Town requires a Section 13 zoning certificate from the municipal planning portal.
+- **Why Now**: Every formal property transaction in Cape Town requires an MPBL Section 137 zoning certificate from the municipal planning portal.
 - **Expected Outcome**: One-click generation of the pre-filled City of Cape Town DAMS (Development Application Management System) submission package.
 - **Prerequisites**: DMS 2015 parameter resolver and property metadata.
 - **Smallest Useful Scope**: Exportable one-page PDF/Word document containing official Erf number, SG26 code, registered owner reference, applicable DMS zone, and direct link to City portal.
