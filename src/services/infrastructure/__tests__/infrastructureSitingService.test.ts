@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/services/infrastructure/__tests__/infrastructureSitingService.test.ts
  * PURPOSE:
- *   Unit tests for DMS 2015 telecom/EV/BESS schedule coverage across all 27
+ *   Unit tests for DMS 2015 telecom/EV/BESS schedule coverage across all 28
  *   zones, infrastructureSitingService deterministic scorecards & fail-closed
  *   caveats, and the infrastructure_siting_screen agent-core tool.
  * ============================================================
@@ -97,8 +97,8 @@ function makeMockFetch(opts: {
 }
 
 describe('DMS 2015 telecom, EV, and BESS statutory schedule coverage', () => {
-  it('resolves 5G freestanding mast, rooftop mast, EV charging, and BESS rules across all 27 zones', () => {
-    assert.equal(dmsScheduleRepository.zoneCodes.length, 27);
+  it('resolves 5G freestanding mast, rooftop mast, EV charging, and BESS rules across all 28 zones', () => {
+    assert.equal(dmsScheduleRepository.zoneCodes.length, REQUIRED_DMS_ZONE_CODES.length);
     const queries = [
       '5g mast',
       'rooftop mast',
