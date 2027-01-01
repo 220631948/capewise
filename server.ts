@@ -724,6 +724,7 @@ import {
   type MapsMediaScope,
 } from './src/server/mapsMediaSignature.ts';
 import {
+  createAdminCreateUserHandler,
   createAdminInviteHandler,
   createForcePasswordResetHandler,
   createImpersonateHandler,
@@ -3019,66 +3020,60 @@ async function startServer() {
   }
 
 
-  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res) => {
+  const adminCreateUserHandler = createAdminCreateUserHandler({
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
+    createUser: (input) => getAdminAuth()!.createUser(input),
+    setCustomUserClaims: (uid, claims) => getAdminAuth()!.setCustomUserClaims(uid, claims),
+    recordUserProfile: async (uid, record) => {
+      await getDb()!.collection('user_profiles').doc(uid).set({
+        ...record,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    },
+    recordLegacyUser: async (uid, record) => {
+      await getDb()!.collection('users').doc(uid).set({
+        ...record,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    },
+  });
+
+  app.post('/api/admin/create-user', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, async (req, res, next) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
 
     // Guard-attached auth state (Phase 2): claims-first identity, no inline verify.
     const { identity } = (req as AuthedRequest).auth;
     const isSuper = identity.isSuperAdmin;
-    const callerTenantId = identity.tenantId ?? null;
+    const callerTenantId =
+      typeof identity.tenantId === 'string' && identity.tenantId.trim()
+        ? identity.tenantId.trim()
+        : null;
 
-    const { email, password, displayName, role, tenantId } = req.body;
+    const { role, tenantId: rawTenantId } = (req.body ?? {}) as {
+      role?: string;
+      tenantId?: unknown;
+    };
+    const normalizedTenantId =
+      typeof rawTenantId === 'string' && rawTenantId.trim()
+        ? rawTenantId.trim()
+        : null;
 
-    try {
-      if (!isSuper && callerTenantId !== tenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot create user for a different tenant" });
-      }
-
-      // Role allowlist: unknown roles are rejected outright, and only a
-      // super_admin may mint super_admin (domain-global per AGENTS.md 3).
-      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
-      if (!role || !ASSIGNABLE_ROLES.includes(role)) {
-        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
-      }
-      if (!isSuper && role === 'super_admin') {
-        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
-      }
-
-      // 1. Create user with password
-      const user = await getAdminAuth()!.createUser({
-        email,
-        password,
-        displayName,
-        emailVerified: true, // Auto verify since admin is creating
-      });
-
-      // 2. Set custom claims for tenant isolation
-      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
-
-      // 3. Create user profile in firestore
-      await db.collection('user_profiles').doc(user.uid).set({
-        email,
-        fullName: displayName,
-        role,
-        tenantId,
-        createdAt: FieldValue.serverTimestamp()
-      });
-      
-      // Keep legacy users collection synced just in case
-      await db.collection('users').doc(user.uid).set({
-        email,
-        name: displayName,
-        role,
-        tenantId,
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      res.json({ success: true, uid: user.uid, message: "User created and initialized successfully" });
-    } catch (err) {
-      console.error('Create User Error', err);
-      sendSafeError(res, err);
+    if (!isSuper && (!callerTenantId || !normalizedTenantId || callerTenantId !== normalizedTenantId)) {
+      return res.status(403).json({ error: "Forbidden: Cannot create user for a different tenant" });
     }
+
+    // Role allowlist: unknown roles are rejected outright, and only a
+    // super_admin may mint super_admin (domain-global per AGENTS.md 3).
+    const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+    if (!role || !ASSIGNABLE_ROLES.includes(role)) {
+      return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
+    }
+    if (!isSuper && role === 'super_admin') {
+      return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
+    }
+
+    return adminCreateUserHandler(req, res, next);
   });
 
   const writeAdminInviteAuditEvent = async (entry: AdminInviteAuditEntry) => {

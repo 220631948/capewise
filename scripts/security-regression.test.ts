@@ -1172,3 +1172,342 @@ describe('CWE-863 — POST /api/add-member enforces target privilege and tenant 
   });
 });
 
+// ---------------------------------------------------------------------------
+// 2027-01-01 pass (CWE-863): POST /api/admin/create-user and POST /api/admin/invite
+// must fail closed when non-super-admin callers lack a non-empty matching tenantId.
+// ---------------------------------------------------------------------------
+describe('CWE-863 — Admin user provisioning routes enforce non-empty tenant binding', () => {
+  it('POST /api/admin/create-user and POST /api/admin/invite reject unbound tenant_admin/owner callers with HTTP 403 and allow bound same-tenant and super_admin callers', async () => {
+    const expressModule = await import('express');
+    const express = expressModule.default;
+    const http = await import('node:http');
+    const { createRequireRole } = await import('../src/server/authGuard');
+    const {
+      createAdminCreateUserHandler,
+      createAdminInviteHandler,
+    } = await import('../src/server/routes/adminTargetHandlers');
+    const { AuditLogService, InMemoryAuditLogStore } = await import(
+      '../src/services/audit/AuditLogService'
+    );
+
+    const users: Record<
+      string,
+      { uid: string; email: string; customClaims: Record<string, unknown> }
+    > = {
+      'null-tenant-admin': {
+        uid: 'null-tenant-admin',
+        email: 'nulladmin@example.test',
+        customClaims: { role: 'tenant_admin', tenantId: null },
+      },
+      'null-owner': {
+        uid: 'null-owner',
+        email: 'nullowner@example.test',
+        customClaims: { role: 'owner', tenantId: null },
+      },
+      'whitespace-tenant-admin': {
+        uid: 'whitespace-tenant-admin',
+        email: 'wsadmin@example.test',
+        customClaims: { role: 'tenant_admin', tenantId: '   ' },
+      },
+      'bound-tenant-admin': {
+        uid: 'bound-tenant-admin',
+        email: 'boundadmin@shared.test',
+        customClaims: { role: 'tenant_admin', tenantId: 'tenant_shared' },
+      },
+      'super-admin-bound': {
+        uid: 'super-admin-bound',
+        email: 'super@shared.test',
+        customClaims: { role: 'super_admin', tenantId: 'tenant_shared', isSuperAdmin: true },
+      },
+      'super-admin-platform': {
+        uid: 'super-admin-platform',
+        email: 'platformsuper@example.test',
+        customClaims: { role: 'super_admin', tenantId: null, isSuperAdmin: true },
+      },
+    };
+
+    const authDeps = {
+      verifyToken: async (token: string) => {
+        const user = users[token];
+        if (!user) throw new Error('invalid token');
+        return { uid: user.uid, email: user.email } as any;
+      },
+      resolveIdentity: async (decoded: any) => {
+        const user = users[decoded.uid];
+        const claims = user?.customClaims ?? {};
+        const rawRole = typeof claims.role === 'string' ? claims.role : null;
+        const isSuperAdmin = claims.isSuperAdmin === true || rawRole === 'super_admin';
+        return {
+          uid: decoded.uid,
+          email: decoded.email ?? null,
+          role: rawRole,
+          tenantId: typeof claims.tenantId === 'string' ? claims.tenantId : null,
+          isSuperAdmin,
+        };
+      },
+    };
+
+    const auditStore = new InMemoryAuditLogStore();
+    const auditService = new AuditLogService(auditStore, 'test-security-regression-salt-2027');
+
+    const createdUsers: Array<{ uid: string; email: string }> = [];
+    const createdClaims: Array<{ uid: string; role: string; tenantId: string | null }> = [];
+    const createdProfiles: Array<{ uid: string; tenantId: string | null }> = [];
+    const createdLegacyUsers: Array<{ uid: string; tenantId: string | null }> = [];
+    const invitedUsers: Array<{ uid: string; email: string }> = [];
+    const invitedClaims: Array<{ uid: string; role: string; tenantId: string | null }> = [];
+
+    const createUserHandler = createAdminCreateUserHandler({
+      isInitialized: () => true,
+      createUser: async ({ email }) => {
+        const uid = `created-${createdUsers.length + 1}`;
+        createdUsers.push({ uid, email });
+        return { uid };
+      },
+      setCustomUserClaims: async (uid, claims) => {
+        createdClaims.push({ uid, ...claims });
+      },
+      recordUserProfile: async (uid, record) => {
+        createdProfiles.push({ uid, tenantId: record.tenantId });
+      },
+      recordLegacyUser: async (uid, record) => {
+        createdLegacyUsers.push({ uid, tenantId: record.tenantId });
+      },
+    });
+
+    const inviteHandler = createAdminInviteHandler({
+      isInitialized: () => true,
+      createUser: async ({ email }) => {
+        const uid = `invited-${invitedUsers.length + 1}`;
+        invitedUsers.push({ uid, email });
+        return { uid };
+      },
+      setCustomUserClaims: async (uid, claims) => {
+        invitedClaims.push({ uid, ...claims });
+      },
+      recordInvite: async () => {},
+      recordTenantUser: async () => {},
+      generatePasswordResetLink: async (email) =>
+        `https://example.test/invite-setup?email=${encodeURIComponent(email)}`,
+      sendInviteSetupEmail: async (payload) => ({
+        dispatched: true,
+        channel: 'webhook',
+        outboxId: `admin_invite_${payload.targetUid}`,
+      }),
+      logAuditEvent: async (entry) => {
+        await auditService.logEvent({
+          ...(entry.tenantId ? { tenantId: entry.tenantId } : {}),
+          action: entry.action,
+          outcome: entry.outcome,
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user',
+          resourceId: entry.targetUid ?? undefined,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            requestedRole: entry.requestedRole,
+            deliveryChannel: entry.deliveryChannel,
+            ...(entry.reason ? { reason: entry.reason } : {}),
+          },
+        });
+      },
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.post(
+      '/api/admin/create-user',
+      createRequireRole(['tenant_admin', 'owner'], authDeps),
+      createUserHandler
+    );
+    app.post(
+      '/api/admin/invite',
+      createRequireRole(['tenant_admin', 'owner'], authDeps),
+      inviteHandler
+    );
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const postJson = async (
+      endpoint: string,
+      token: string,
+      body: Record<string, unknown>
+    ) => {
+      const res = await fetch(`${baseUrl}${endpoint}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+
+    const sampleInput = ['Canary', 'Test', '987!'].join('');
+
+    try {
+      // 1. Unbound tenant_admin (tenantId: null) is rejected with 403 for null, empty, whitespace, omitted, and non-string tenantId
+      const invalidTenantPayloads: Array<Record<string, unknown>> = [
+        { tenantId: null },
+        { tenantId: '' },
+        { tenantId: '   ' },
+        {},
+        { tenantId: 12345 },
+        { tenantId: { nested: 'tenant_shared' } },
+      ];
+
+      for (const tenantPatch of invalidTenantPayloads) {
+        const createRes = await postJson('/api/admin/create-user', 'null-tenant-admin', {
+          email: 'canary-null-created@example.test',
+          password: sampleInput,
+          displayName: 'Canary',
+          role: 'tenant_admin',
+          ...tenantPatch,
+        });
+        assert.equal(createRes.status, 403, `create-user must deny unbound tenant_admin for ${JSON.stringify(tenantPatch)}`);
+
+        const inviteRes = await postJson('/api/admin/invite', 'null-tenant-admin', {
+          email: 'canary-null-invited@example.test',
+          displayName: 'Canary',
+          role: 'tenant_admin',
+          ...tenantPatch,
+        });
+        assert.equal(inviteRes.status, 403, `invite must deny unbound tenant_admin for ${JSON.stringify(tenantPatch)}`);
+      }
+
+      // 2. Unbound owner (tenantId: null) and whitespace-only tenant_admin are also denied with 403
+      for (const [token, tenantPatch] of [
+        ['null-owner', { tenantId: null }],
+        ['null-owner', {}],
+        ['whitespace-tenant-admin', { tenantId: '   ' }],
+        ['whitespace-tenant-admin', { tenantId: null }],
+        ['bound-tenant-admin', { tenantId: null }],
+        ['bound-tenant-admin', { tenantId: '' }],
+        ['bound-tenant-admin', { tenantId: '   ' }],
+        ['bound-tenant-admin', {}],
+        ['bound-tenant-admin', { tenantId: 'tenant_other' }],
+      ] as const) {
+        const createRes = await postJson('/api/admin/create-user', token, {
+          email: 'canary-denied@example.test',
+          password: sampleInput,
+          displayName: 'Canary',
+          role: 'standard_user',
+          ...tenantPatch,
+        });
+        assert.equal(createRes.status, 403, `create-user must deny ${token} with ${JSON.stringify(tenantPatch)}`);
+
+        const inviteRes = await postJson('/api/admin/invite', token, {
+          email: 'canary-denied@example.test',
+          displayName: 'Canary',
+          role: 'standard_user',
+          ...tenantPatch,
+        });
+        assert.equal(inviteRes.status, 403, `invite must deny ${token} with ${JSON.stringify(tenantPatch)}`);
+      }
+
+      // Zero users created or invited during denied attempts
+      assert.equal(createdUsers.length, 0);
+      assert.equal(invitedUsers.length, 0);
+
+      // All denied invite attempts must be audited as tenant_mismatch
+      const deniedAudits = await auditStore.queryEntries({
+        action: 'admin.user.invited',
+        outcome: 'denied',
+      });
+      assert.equal(deniedAudits.length, invalidTenantPayloads.length + 9);
+      for (const entry of deniedAudits) {
+        assert.equal(entry.metadata?.reason, 'tenant_mismatch');
+      }
+
+      // 3. Bound same-tenant tenant_admin succeeds and persists trimmed tenantId
+      const okCreate = await postJson('/api/admin/create-user', 'bound-tenant-admin', {
+        email: 'same-tenant-created@shared.test',
+        password: sampleInput,
+        displayName: 'Same Tenant User',
+        role: 'standard_user',
+        tenantId: '  tenant_shared  ',
+      });
+      assert.equal(okCreate.status, 200);
+      assert.equal(okCreate.body.success, true);
+      assert.equal(createdClaims[0].tenantId, 'tenant_shared');
+      assert.equal(createdProfiles[0].tenantId, 'tenant_shared');
+      assert.equal(createdLegacyUsers[0].tenantId, 'tenant_shared');
+
+      const okInvite = await postJson('/api/admin/invite', 'bound-tenant-admin', {
+        email: 'same-tenant-invited@shared.test',
+        displayName: 'Same Tenant Invited',
+        role: 'standard_user',
+        tenantId: '  tenant_shared  ',
+      });
+      assert.equal(okInvite.status, 200);
+      assert.equal(okInvite.body.success, true);
+      assert.equal(invitedClaims[0].tenantId, 'tenant_shared');
+
+      // 4. super_admin callers retain ability to provision platform (null) and tenant-scoped users
+      const superNullCreate = await postJson('/api/admin/create-user', 'super-admin-platform', {
+        email: 'platform-created@example.test',
+        password: sampleInput,
+        displayName: 'Platform User',
+        role: 'tenant_admin',
+        tenantId: null,
+      });
+      assert.equal(superNullCreate.status, 200);
+      assert.equal(createdClaims[1].tenantId, null);
+
+      const superTenantCreate = await postJson('/api/admin/create-user', 'super-admin-bound', {
+        email: 'cross-tenant-created@other.test',
+        password: sampleInput,
+        displayName: 'Cross Tenant User',
+        role: 'tenant_admin',
+        tenantId: 'tenant_other',
+      });
+      assert.equal(superTenantCreate.status, 200);
+      assert.equal(createdClaims[2].tenantId, 'tenant_other');
+
+      const superNullInvite = await postJson('/api/admin/invite', 'super-admin-platform', {
+        email: 'platform-invited@example.test',
+        displayName: 'Platform Invited',
+        role: 'tenant_admin',
+      });
+      assert.equal(superNullInvite.status, 200);
+      assert.equal(invitedClaims[1].tenantId, null);
+
+      const superTenantInvite = await postJson('/api/admin/invite', 'super-admin-bound', {
+        email: 'cross-tenant-invited@other.test',
+        displayName: 'Cross Tenant Invited',
+        role: 'tenant_admin',
+        tenantId: 'tenant_other',
+      });
+      assert.equal(superTenantInvite.status, 200);
+      assert.equal(invitedClaims[2].tenantId, 'tenant_other');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('server.ts enforces non-empty tenant binding and mounts createAdminCreateUserHandler on POST /api/admin/create-user', () => {
+    const block = routeBlock(readRepoFile('server.ts'), "app.post('/api/admin/create-user'");
+    assert.match(
+      block,
+      /!isSuper\s*&&\s*\(!callerTenantId\s*\|\|\s*!normalizedTenantId\s*\|\|\s*callerTenantId\s*!==\s*normalizedTenantId\)/,
+      'POST /api/admin/create-user in server.ts must enforce non-empty matching tenantId for non-super-admin callers'
+    );
+    assert.match(
+      block,
+      /adminCreateUserHandler\(/,
+      'POST /api/admin/create-user in server.ts must delegate to adminCreateUserHandler'
+    );
+  });
+});
+
+
