@@ -841,6 +841,21 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(checkoutUrl.searchParams.get('custom_str4'), 'C01600070005544300000');
       assert.equal(checkoutUrl.searchParams.get('custom_str5'), 'uid_authenticated_buyer_42');
       assert.ok(checkoutUrl.searchParams.get('signature'));
+
+      const anonSession = await pfGateway.createCheckoutSession({
+        profile: 'TIER_1_FACTUAL',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail: 'investor@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      const anonUrl = new URL(anonSession.checkoutUrl);
+      assert.equal(anonUrl.searchParams.get('custom_str1'), '55443');
+      assert.equal(anonUrl.searchParams.get('custom_str2'), 'Claremont');
+      assert.equal(anonUrl.searchParams.get('custom_str3'), 'TIER_1_FACTUAL');
+      assert.equal(anonUrl.searchParams.get('custom_str4'), null);
+      assert.equal(anonUrl.searchParams.get('custom_str5'), null);
     });
 
     test('27. processWebhookPayment rejects COMPLETE writes when verified sealId is missing or blank', async () => {
