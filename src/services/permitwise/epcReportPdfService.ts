@@ -12,10 +12,13 @@
  *     reduction readiness, and verified statutory citations
  *   - Enforce fail-closed advisory disclaimers on every page/export (never
  *     presenting the output as a legal SANAS-accredited EPC)
- *   - For SEALED tier, compute SHA-256 over final PDF bytes via
- *     createReportSealRecordWithArtifact with reportType =
- *     'epc_energy_compliance_pack' and persist via ReportSealStore when a
- *     Firestore-compatible db is supplied
+ *   - For SEALED tier, run unified two-phase sealing via
+ *     DossierSealService.sealDossier so sealId and shortCode are pre-computed
+ *     before PDF rendering, printed in the seal box and footer, bound to final
+ *     PDF bytes with reportType = 'epc_energy_compliance_pack', and persisted
+ *     via ReportSealStore when a Firestore-compatible db is supplied
+ *   - Resolve tenant white-label branding and WCAG 2.1 AA contrast-safe
+ *     foreground ink via resolvePdfBranding and embedBrandingLogoInPdf
  *
  * ARCHITECTURE ROLE:
  *   Server-side PDF generator consumed by epcReportHandlers.ts and unit tests.
@@ -24,13 +27,17 @@
  * DEPENDENCIES:
  *   - pdf-lib (PDFDocument, rgb, StandardFonts)
  *   - @/services/pdf/pdfDocumentEngine
- *   - @/services/reports/ReportSealEngine (createReportSealRecordWithArtifact)
- *   - @/services/reports/ReportSealStore (ReportSealStore)
+ *   - @/services/branding/pdfBrandingAdapter
+ *   - @/services/reports/DossierSealService (dossierSealService)
+ *   - @/services/reports/ReportSealStore (ReportSealStoreDeps)
  *   - @/services/reports/types (CanonicalSealPayload, ReportSealRecord)
  *   - ./epcComplianceScreener (EpcComplianceResult)
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for sealed advisory EPC & SANS 10400-XA PDF packs.
+ *   - 2027-01-01: Adopted resolvePdfBranding (WCAG AA contrast tokens, logo,
+ *     white-label titles, custom disclaimer) and DossierSealService two-phase
+ *     sealing with embedded CW- short code, seal ID prefix, and /verify/ path.
  * ============================================================
  */
 
@@ -39,23 +46,35 @@ import {
   A4_PAGE_HEIGHT,
   A4_PAGE_WIDTH,
   PdfDocumentEngine,
+  type PdfDrawRecord,
+  type SealBoxLine,
 } from '../pdf/pdfDocumentEngine';
-import { createReportSealRecordWithArtifact } from '../reports/ReportSealEngine';
-import { ReportSealStore, type ReportSealStoreDeps } from '../reports/ReportSealStore';
+import {
+  embedBrandingLogoInPdf,
+  resolvePdfBranding,
+  tryFetchLogoPngBytes,
+} from '../branding/pdfBrandingAdapter';
+import type {
+  BrandingResolutionInput,
+  ResolvedPdfBranding,
+} from '../branding/types';
+import {
+  dossierSealService,
+  type DossierSealQuotaOptions,
+} from '../reports/DossierSealService';
+import type { ReportSealStoreDeps } from '../reports/ReportSealStore';
 import type { CanonicalSealPayload, ReportSealRecord } from '../reports/types';
 import type { EpcComplianceResult } from './epcComplianceScreener';
 
 const MARGIN = 44;
 
-const primaryColor = rgb(0.055, 0.596, 0.851); // CapeWise primary-500 (#0e98d9)
-const primaryDark = rgb(0.039, 0.255, 0.388);
-const white = rgb(1, 1, 1);
-const subtitleLight = rgb(0.84, 0.92, 0.98);
 const textDark = rgb(0.10, 0.14, 0.18);
 const textMuted = rgb(0.40, 0.45, 0.51);
 const surfaceLight = rgb(0.96, 0.97, 0.98);
 const dividerColor = rgb(0.84, 0.88, 0.92);
 const alertAmber = rgb(0.68, 0.42, 0.04);
+
+export const EPC_REPORT_DISPLAY_LABEL = 'EPC & SANS 10400-XA Advisory Pack';
 
 export interface EpcReportParcelContext {
   parcelId: string;
@@ -74,6 +93,12 @@ export interface EpcCompliancePdfOptions {
   generatedByUserId?: string;
   advisoryNarrative?: string | null;
   sealStoreDb?: ReportSealStoreDeps['db'];
+  /** Optional transactional quota reservation lifecycle configuration. */
+  quota?: DossierSealQuotaOptions | null;
+  /** Optional tenant white-label branding configuration. */
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  /** Optional layout telemetry callback receiving all PdfDocumentEngine draw records. */
+  onDrawRecords?: (records: readonly PdfDrawRecord[]) => void;
 }
 
 export interface EpcCompliancePdfResult {
@@ -88,22 +113,53 @@ function resolveDeterministicDate(isoString: string): Date {
 }
 
 /**
- * Generates a deterministic A4 advisory EPC & SANS 10400-XA Compliance PDF Pack.
+ * Builds the pdf-lib document exclusively via PdfDocumentEngine. Pure: no I/O, no sealing.
  */
-export async function generateEpcCompliancePdf(
+async function buildEpcCompliancePdfDocument(
   parcel: EpcReportParcelContext,
   screening: EpcComplianceResult,
-  options: EpcCompliancePdfOptions
-): Promise<EpcCompliancePdfResult> {
+  options: EpcCompliancePdfOptions,
+  resolvedBranding: ResolvedPdfBranding,
+  precomputedSeal?: { id: string; shortCode: string } | null
+): Promise<{ pdfDoc: PDFDocument; drawRecords: readonly PdfDrawRecord[] }> {
   const pdfDoc = await PDFDocument.create();
   const fixedDate = resolveDeterministicDate(options.generatedAt);
   pdfDoc.setCreationDate(fixedDate);
   pdfDoc.setModificationDate(fixedDate);
-  pdfDoc.setTitle(`CapeWise Advisory EPC & SANS 10400-XA Pack — ERF ${parcel.erfNumber}`);
+  const titlePrefix = resolvedBranding.isWhiteLabeled
+    ? `${resolvedBranding.displayName} Advisory EPC & SANS 10400-XA Pack`
+    : 'CapeWise Advisory EPC & SANS 10400-XA Pack';
+  pdfDoc.setTitle(`${titlePrefix} — ERF ${parcel.erfNumber}`);
   pdfDoc.setSubject('Indicative Advisory Energy Performance & SANS 10400-XA Compliance Screening');
 
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+  const primaryColor = rgb(
+    resolvedBranding.primaryRgb.r,
+    resolvedBranding.primaryRgb.g,
+    resolvedBranding.primaryRgb.b
+  );
+  const primaryOnColor = rgb(
+    resolvedBranding.primaryOnColorRgb.r,
+    resolvedBranding.primaryOnColorRgb.g,
+    resolvedBranding.primaryOnColorRgb.b
+  );
+  const primaryDark = rgb(
+    resolvedBranding.primaryDarkRgb.r,
+    resolvedBranding.primaryDarkRgb.g,
+    resolvedBranding.primaryDarkRgb.b
+  );
+  const primaryDarkOnColor = rgb(
+    resolvedBranding.primaryDarkOnColorRgb.r,
+    resolvedBranding.primaryDarkOnColorRgb.g,
+    resolvedBranding.primaryDarkOnColorRgb.b
+  );
+  const primaryDarkOnColorMuted = rgb(
+    resolvedBranding.primaryDarkOnColorMutedRgb.r,
+    resolvedBranding.primaryDarkOnColorMutedRgb.g,
+    resolvedBranding.primaryDarkOnColorMutedRgb.b
+  );
 
   const engine = new PdfDocumentEngine({
     pdfDoc,
@@ -117,16 +173,26 @@ export async function generateEpcCompliancePdf(
     continuationTopMargin: 44,
   });
 
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 36,
+    maxHeight: 36,
+  });
+
+  const headerTitle = resolvedBranding.isWhiteLabeled
+    ? `${resolvedBranding.displayNameUpper} — ADVISORY ENERGY COMPLIANCE PACK`
+    : 'CAPEWISE ADVISORY ENERGY COMPLIANCE PACK';
+
   engine.drawHeaderBar({
     backgroundColor: primaryDark,
-    titleColor: white,
-    subtitleColor: subtitleLight,
-    title: 'CAPEWISE ADVISORY ENERGY COMPLIANCE PACK',
+    titleColor: primaryDarkOnColor,
+    subtitleColor: primaryDarkOnColorMuted,
+    title: headerTitle,
     subtitle: `Indicative DMRE EPC (SANS 1544) & SANS 10400-XA / EDGE Screening · ${options.generatedAt.slice(0, 10)}`,
     titleSize: 13,
     subtitleSize: 8.5,
     minHeight: 66,
     bottomGap: 14,
+    logo: embeddedLogo,
     accentStripColor: primaryColor,
     accentStripHeight: 3,
     metaLines: [
@@ -148,7 +214,7 @@ export async function generateEpcCompliancePdf(
   engine.drawHeadingBand({
     text: '1 · Parcel Identification & DMRE EPC Threshold Determination',
     backgroundColor: primaryColor,
-    textColor: white,
+    textColor: primaryOnColor,
     size: 10.5,
     bottomGap: 8,
   });
@@ -203,7 +269,7 @@ export async function generateEpcCompliancePdf(
   engine.drawHeadingBand({
     text: '2 · Indicative SANS 1544 Energy Band (Cape Town Climatic Zone 4)',
     backgroundColor: primaryColor,
-    textColor: white,
+    textColor: primaryOnColor,
     size: 10.5,
     bottomGap: 8,
   });
@@ -239,10 +305,17 @@ export async function generateEpcCompliancePdf(
   engine.drawHeadingBand({
     text: '3 · SANS 10400-XA Rooftop Solar Offset & EDGE 20% Readiness',
     backgroundColor: primaryColor,
-    textColor: white,
+    textColor: primaryOnColor,
     size: 10.5,
     bottomGap: 8,
   });
+
+  const roofAreaLabel =
+    screening.solarOffset.roofAreaSource === 'utm34s_polygon'
+      ? 'Roof Area (UTM 34S)'
+      : screening.solarOffset.roofAreaSource === 'user_override'
+        ? 'Roof Area (User Override)'
+        : 'Roof Area (Statutory Proxy)';
 
   engine.drawStatsGrid({
     columns: 2,
@@ -257,7 +330,7 @@ export async function generateEpcCompliancePdf(
     bottomGap: 12,
     rows: [
       [
-        'Roof Area (UTM 34S)',
+        roofAreaLabel,
         `${screening.solarOffset.roofAreaM2.toLocaleString('en-ZA')} m² (Usable: ${screening.solarOffset.usableRoofAreaM2.toLocaleString('en-ZA')} m²)`,
       ],
       ['Annual GHI', `${screening.solarOffset.annualGhKwhM2.toLocaleString('en-ZA')} kWh/m²/yr`],
@@ -287,7 +360,7 @@ export async function generateEpcCompliancePdf(
     engine.drawHeadingBand({
       text: '4 · Advisory Screening Summary',
       backgroundColor: primaryColor,
-      textColor: white,
+      textColor: primaryOnColor,
       size: 10.5,
       bottomGap: 8,
     });
@@ -302,17 +375,38 @@ export async function generateEpcCompliancePdf(
     ]);
   }
 
+  const sealLeftLines: SealBoxLine[] = [
+    { text: `DMRE EPC: ${screening.citations.sans1544.fullCitation}`, size: 7.5 },
+    { text: `SANS 10400-XA: ${screening.citations.sans10400Xa.fullCitation}`, size: 7.5 },
+    ...(precomputedSeal
+      ? [{ text: `Verify: /verify/${precomputedSeal.shortCode}`, size: 7.5, color: primaryDark }]
+      : []),
+  ];
+
+  const sealRightLines: SealBoxLine[] = [
+    { text: `Tier: ${options.tier}`, bold: true, size: 8 },
+    { text: `Report Type: ${EPC_REPORT_DISPLAY_LABEL}`, size: 7.5 },
+    { text: `Generated: ${options.generatedAt}`, size: 7.5 },
+    ...(precomputedSeal
+      ? [
+          {
+            text: `Seal Short Code: ${precomputedSeal.shortCode}`,
+            bold: true,
+            color: primaryDark,
+            size: 8,
+          },
+          {
+            text: `Seal ID: ${precomputedSeal.id.slice(0, 16)}...`,
+            size: 7.5,
+          },
+        ]
+      : []),
+  ];
+
   engine.drawSealBox({
     title: 'STATUTORY CITATIONS & CRYPTOGRAPHIC SEAL ATTESTATION',
-    leftLines: [
-      { text: `DMRE EPC: ${screening.citations.sans1544.fullCitation}`, size: 7.5 },
-      { text: `SANS 10400-XA: ${screening.citations.sans10400Xa.fullCitation}`, size: 7.5 },
-    ],
-    rightLines: [
-      { text: `Tier: ${options.tier}`, bold: true, size: 8 },
-      { text: 'Report Type: epc_energy_compliance_pack', size: 7.5 },
-      { text: `Generated: ${options.generatedAt}`, size: 7.5 },
-    ],
+    leftLines: sealLeftLines,
+    rightLines: sealRightLines,
     caption:
       'Indicative advisory screening only — NOT a legal Energy Performance Certificate issued by a SANAS-accredited inspection body.',
     backgroundColor: surfaceLight,
@@ -326,14 +420,44 @@ export async function generateEpcCompliancePdf(
 
   engine.finalizeFooters({
     dividerColor,
-    noticeText: `CapeWise Advisory EPC Pack · ERF ${parcel.erfNumber} · Indicative Screening Only`,
+    noticeText: resolvedBranding.isWhiteLabeled
+      ? `${resolvedBranding.displayNameUpper} · Advisory EPC Pack · ERF ${parcel.erfNumber} · Indicative Screening Only`
+      : `CapeWise Advisory EPC Pack · ERF ${parcel.erfNumber} · Indicative Screening Only`,
     noticeColor: textMuted,
-    verificationText: `${parcel.parcelId} · ${options.tier}`,
+    verificationText: precomputedSeal
+      ? `${parcel.parcelId} · SEALED · ${precomputedSeal.shortCode} · /verify/${precomputedSeal.shortCode}`
+      : `${parcel.parcelId} · ${options.tier}`,
     verificationColor: textMuted,
     pageNumberColor: textMuted,
+    customDisclaimer: resolvedBranding.customDisclaimer ?? undefined,
+    disclaimerColor: textMuted,
+    disclaimerSize: 7,
+    disclaimerMaxLines: 4,
   });
 
-  const pdfBytes = await pdfDoc.save();
+  const drawRecords = engine.getDrawRecords();
+  options.onDrawRecords?.(drawRecords);
+
+  return { pdfDoc, drawRecords };
+}
+
+/**
+ * Generates a deterministic A4 advisory EPC & SANS 10400-XA Compliance PDF Pack.
+ */
+export async function generateEpcCompliancePdf(
+  parcel: EpcReportParcelContext,
+  screening: EpcComplianceResult,
+  options: EpcCompliancePdfOptions
+): Promise<EpcCompliancePdfResult> {
+  const baseResolved = resolvePdfBranding(options.branding ?? null);
+  const prefetchedLogoBytes =
+    baseResolved.isWhiteLabeled && !baseResolved.logoPngBytes && baseResolved.logoUrl
+      ? await tryFetchLogoPngBytes(baseResolved.logoUrl)
+      : baseResolved.logoPngBytes ?? null;
+  const resolvedBranding: ResolvedPdfBranding = {
+    ...baseResolved,
+    logoPngBytes: prefetchedLogoBytes,
+  };
 
   if (options.tier === 'SEALED') {
     const payload: CanonicalSealPayload = {
@@ -353,28 +477,40 @@ export async function generateEpcCompliancePdf(
       epcEnergyIntensityKwhM2Yr: screening.energyIntensityKwhM2Yr,
     };
 
-    const sealRecord = createReportSealRecordWithArtifact(
+    const sealed = await dossierSealService.sealDossier({
       payload,
-      {
-        parcelId: parcel.parcelId,
-        reportType: 'epc_energy_compliance_pack',
-        generatedByUserId: options.generatedByUserId,
-        expiresAt: null,
+      parcelId: parcel.parcelId,
+      reportType: 'epc_energy_compliance_pack',
+      generatedByUserId: options.generatedByUserId,
+      expiresAt: null,
+      sealStoreDb: options.sealStoreDb ?? null,
+      quota: options.quota ?? null,
+      renderPdf: async ({ sealId, shortCode }) => {
+        const { pdfDoc } = await buildEpcCompliancePdfDocument(
+          parcel,
+          screening,
+          options,
+          resolvedBranding,
+          { id: sealId, shortCode }
+        );
+        return pdfDoc.save();
       },
-      pdfBytes
-    );
-
-    if (options.sealStoreDb) {
-      const store = new ReportSealStore({ db: options.sealStoreDb });
-      await store.saveSeal(sealRecord);
-    }
+    });
 
     return {
-      pdfBytes,
+      pdfBytes: sealed.pdfBytes,
       tier: 'SEALED',
-      sealRecord,
+      sealRecord: sealed.sealRecord,
     };
   }
+
+  const { pdfDoc } = await buildEpcCompliancePdfDocument(
+    parcel,
+    screening,
+    options,
+    resolvedBranding
+  );
+  const pdfBytes = await pdfDoc.save();
 
   return {
     pdfBytes,

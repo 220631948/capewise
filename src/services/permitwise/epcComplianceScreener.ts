@@ -329,15 +329,12 @@ export function deriveSuburbElectricityBenchmarkKwh(
   const monthsSampled = recentPoints.length;
   const annualizedSuburbTotalKwh = Math.round((sumKwh / monthsSampled) * 12);
 
-  // Derive a conservative building-level advisory proxy anchored to the occupancy Zone 4
-  // benchmark and softly modulated (±15%) by relative suburb electricity intensity.
+  // Use an intensity-neutral Zone 4 occupancy benchmark for building-level advisory estimates.
+  // Aggregate CoCT suburb billing totals are preserved as contextual telemetry only until
+  // per-building or per-area normalization data is available.
   const meta = EPC_OCCUPANCY_CLASSES[occupancyClass];
-  const suburbIntensityFactor = Math.min(
-    1.15,
-    Math.max(0.85, Math.log10(Math.max(10_000, annualizedSuburbTotalKwh)) / 7)
-  );
   const estimatedBuildingAnnualKwh = Math.round(
-    netFloorAreaM2 * meta.indicativeBenchmarkKwhM2Yr * suburbIntensityFactor
+    netFloorAreaM2 * meta.indicativeBenchmarkKwhM2Yr
   );
 
   return {

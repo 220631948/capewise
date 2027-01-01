@@ -144,9 +144,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
   const [netFloorAreaInput, setNetFloorAreaInput] = useState<string>('');
   const [annualKwhInput, setAnnualKwhInput] = useState<string>('');
   const [roofAreaOverrideInput, setRoofAreaOverrideInput] = useState<string>('');
-  const [annualGhiInput, setAnnualGhiInput] = useState<string>(
-    String(CAPE_TOWN_ZONE4_BASELINE_GHI_KWH_M2)
-  );
+  const [annualGhiInput, setAnnualGhiInput] = useState<string>('');
 
   // CoCT suburb electricity billing context (fail-closed)
   const [suburbBilling, setSuburbBilling] = useState<CctSuburbBillingSeries | null>(null);
@@ -275,8 +273,22 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
     }
   };
 
+  const validCoordinates: [number, number] | null =
+    coordinates &&
+    Number.isFinite(coordinates[0]) &&
+    Number.isFinite(coordinates[1]) &&
+    !(coordinates[0] === 0 && coordinates[1] === 0)
+      ? coordinates
+      : null;
+
   const handleExportPack = async (tier: 'PLAIN' | 'SEALED') => {
     if (!screening) return;
+    if (!validCoordinates) {
+      setExportError(
+        'Valid parcel coordinates are required before exporting an EPC compliance pack.'
+      );
+      return;
+    }
     setExportingTier(tier);
     setExportError(null);
     if (tier === 'SEALED') {
@@ -284,14 +296,6 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
     }
 
     try {
-      const resolvedCoords: [number, number] =
-        coordinates &&
-        Number.isFinite(coordinates[0]) &&
-        Number.isFinite(coordinates[1]) &&
-        !(coordinates[0] === 0 && coordinates[1] === 0)
-          ? coordinates
-          : [18.4241, -33.9249];
-
       const response = await fetchWithAuthRetry('/api/epc/reports/pack', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -303,14 +307,17 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
           zoningCode: zoningCode || 'GB1',
           valuationZar: typeof officialRollValue === 'number' ? officialRollValue : 0,
           monthlyRatesZar: typeof monthlyRatesZar === 'number' ? monthlyRatesZar : 0,
-          coordinates: resolvedCoords,
+          coordinates: validCoordinates,
           occupancyClass: screening.occupancyClass,
           ownershipType: screening.ownershipType,
-          netFloorAreaM2: screening.netFloorAreaM2,
+          ...(parsedFloorOverride !== null ? { netFloorAreaM2: parsedFloorOverride } : {}),
           parcelAreaM2: typeof parcelAreaM2 === 'number' ? parcelAreaM2 : undefined,
-          annualElectricityKwh: screening.annualElectricityKwh,
-          roofAreaM2: screening.solarOffset.roofAreaM2,
-          annualGhKwhM2: screening.solarOffset.annualGhKwhM2,
+          ...(parsedAnnualKwh !== null ? { annualElectricityKwh: parsedAnnualKwh } : {}),
+          ...(roofPolygonCoordinates && roofPolygonCoordinates.length > 0
+            ? { roofPolygonCoordinates }
+            : {}),
+          ...(parsedRoofOverride !== null ? { roofAreaM2: parsedRoofOverride } : {}),
+          ...(parsedAnnualGhi !== null ? { annualGhKwhM2: parsedAnnualGhi } : {}),
         }),
       });
 
@@ -565,6 +572,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
               step="10"
               value={annualGhiInput}
               onChange={(e) => setAnnualGhiInput(e.target.value)}
+              placeholder={`Default: ${CAPE_TOWN_ZONE4_BASELINE_GHI_KWH_M2} kWh/m²/yr`}
               className="w-full min-h-[44px] rounded-md border border-border-control bg-canvas px-3 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
           </div>
@@ -768,7 +776,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  disabled={!isAuthenticated || exportingTier !== null}
+                  disabled={!isAuthenticated || !validCoordinates || exportingTier !== null}
                   onClick={() => handleExportPack('PLAIN')}
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-border-control bg-canvas px-4 py-2 text-sm font-semibold text-fg-primary hover:bg-muted disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
@@ -781,7 +789,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                 </button>
                 <button
                   type="button"
-                  disabled={!isAuthenticated || exportingTier !== null}
+                  disabled={!isAuthenticated || !validCoordinates || exportingTier !== null}
                   onClick={() => handleExportPack('SEALED')}
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-fill px-4 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-hover disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
@@ -799,6 +807,16 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
               <p className="text-xs text-fg-secondary">
                 Sign in to export and cryptographically seal an advisory EPC compliance pack.
               </p>
+            )}
+
+            {!validCoordinates && (
+              <div
+                role="alert"
+                className="rounded-md border border-state-error-border bg-state-error-bg p-3 text-sm text-state-error"
+              >
+                Valid parcel coordinates are unavailable for this parcel. Pack export is disabled
+                until verified Cape Town coordinates are loaded.
+              </div>
             )}
 
             {exportError && (
