@@ -75,10 +75,10 @@ const baseCtx: AgentToolContext = {
 };
 
 describe('coct_municipal_rates tool', () => {
-  it('registers in createDefaultRegistry as one of 27 tools with Tier-0 zero-egress metadata', () => {
+  it('registers in createDefaultRegistry as one of 30 tools with Tier-0 zero-egress metadata', () => {
     const registry = createDefaultRegistry(stubDeps);
-    assert.strictEqual(registry.length, 27);
-    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 27);
+    assert.strictEqual(registry.length, 30);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 30);
     assert.ok(REGISTERED_TOOL_NAMES.has('coct_municipal_rates'));
 
     const tool = registry.find((t) => t.name === 'coct_municipal_rates');
@@ -237,7 +237,7 @@ describe('coct_municipal_rates tool', () => {
       reason: 'MILLIONS_SHORTHAND',
     });
     assert.ok(shorthandText.text.includes('MILLIONS_SHORTHAND'));
-    assert.ok(shorthandText.text.includes('3,500,000'));
+    assert.match(shorthandText.text, /R 3\s500\s000/);
 
     const lowRes = await tool.handler(
       { marketValueZar: 2500, category: 'residential' },
@@ -349,7 +349,7 @@ describe('deterministicPlanner municipal_rates_estimate routing', () => {
           e.toolName === 'coct_municipal_rates'
       )
     );
-    assert.match(run.answer, /R 2,267/);
-    assert.match(run.answer, /R 620,000/);
+    assert.match(run.answer, /R 2\s267/);
+    assert.match(run.answer, /R 620\s000/);
   });
 });
