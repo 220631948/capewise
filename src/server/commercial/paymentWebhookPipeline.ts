@@ -104,7 +104,7 @@ export interface NormalizedParcelWebhookPayload {
   profile: DossierProfile;
   uid?: string;
   sg26?: string;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 export type NormalizedWebhookPayload =
@@ -116,7 +116,7 @@ export interface WebhookPreflightSuccess {
   ok: true;
   provider: IPaymentProvider;
   normalized: NormalizedWebhookPayload;
-  rawPayload: Record<string, any>;
+  rawPayload: Record<string, unknown>;
 }
 
 export interface WebhookPreflightFailure {
@@ -196,6 +196,10 @@ export function isFirestoreTimeoutError(err: unknown): boolean {
   return err instanceof Error && err.message === FIRESTORE_TIMEOUT_ERROR;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * Unified error response mapper for both webhook routes.
  * Always maps FIRESTORE_TIMEOUT to HTTP 503 so PSPs can safely retry.
@@ -205,7 +209,7 @@ export function sendWebhookErrorResponse(
   err: unknown,
   options: {
     routeKind: WebhookRouteKind;
-    fallbackHandler?: (res: express.Response, err: any) => void;
+    fallbackHandler?: (res: express.Response, err: Error & { status?: number; code?: string }) => void;
   }
 ): express.Response | void {
   if (isFirestoreTimeoutError(err)) {
@@ -215,23 +219,32 @@ export function sendWebhookErrorResponse(
     });
   }
   if (options.fallbackHandler) {
-    return options.fallbackHandler(res, err);
+    let normalizedErr: Error & { status?: number; code?: string };
+    if (err instanceof Error) {
+      normalizedErr = err as Error & { status?: number; code?: string };
+    } else if (isRecord(err)) {
+      const msg = typeof err.message === 'string' ? err.message : String(err);
+      normalizedErr = Object.assign(new Error(msg), {
+        status: typeof err.status === 'number' ? err.status : undefined,
+        code: typeof err.code === 'string' ? err.code : undefined,
+      });
+    } else {
+      normalizedErr = new Error(String(err));
+    }
+    return options.fallbackHandler(res, normalizedErr);
   }
   return sendSafeError(res, err, { message: 'Failed to process webhook' });
 }
 
-function isStripeEventPayload(payload: Record<string, any>, providerName?: string): boolean {
+function isStripeEventPayload(payload: Record<string, unknown>, providerName?: string): boolean {
+  const hasDataObject = isRecord(payload.data) && isRecord(payload.data.object);
   if (providerName === 'stripe') {
-    return Boolean(payload.data && typeof payload.data === 'object' && payload.data.object && typeof payload.data.object === 'object');
+    return hasDataObject;
   }
-  return (
-    typeof payload.id === 'string' &&
-    payload.id.startsWith('evt_') &&
-    Boolean(payload.data && typeof payload.data === 'object' && payload.data.object && typeof payload.data.object === 'object')
-  );
+  return typeof payload.id === 'string' && payload.id.startsWith('evt_') && hasDataObject;
 }
 
-function normalizeStripeStatus(eventType: string, obj: Record<string, any>): NormalizedWebhookStatus {
+function normalizeStripeStatus(eventType: string, obj: Record<string, unknown>): NormalizedWebhookStatus {
   const normalizedType = eventType.toLowerCase();
   if (
     normalizedType === 'customer.subscription.deleted' ||
@@ -271,7 +284,11 @@ function normalizeStripeStatus(eventType: string, obj: Record<string, any>): Nor
   return 'FAILED';
 }
 
-function normalizeStripeAmountZar(obj: Record<string, any>, metadata: Record<string, any>, defaultAmountZar: number): number {
+function normalizeStripeAmountZar(
+  obj: Record<string, unknown>,
+  metadata: Record<string, unknown>,
+  defaultAmountZar: number
+): number {
   const minorUnits =
     typeof obj.amount_total === 'number'
       ? obj.amount_total
@@ -302,7 +319,7 @@ function normalizeDossierProfile(raw: unknown): DossierProfile {
  * single typed webhook payload structure.
  */
 export function normalizePaymentWebhookPayload(
-  payload: Record<string, any>,
+  payload: Record<string, unknown>,
   options: {
     routeKind: WebhookRouteKind;
     providerName: string;
@@ -312,8 +329,9 @@ export function normalizePaymentWebhookPayload(
 
   if (isStripeEventPayload(payload, providerName)) {
     const eventType = String(payload.type || '').trim();
-    const obj = (payload.data?.object || {}) as Record<string, any>;
-    const metadata = (obj.metadata && typeof obj.metadata === 'object' ? obj.metadata : {}) as Record<string, any>;
+    const obj: Record<string, unknown> =
+      isRecord(payload.data) && isRecord(payload.data.object) ? payload.data.object : {};
+    const metadata: Record<string, unknown> = isRecord(obj.metadata) ? obj.metadata : {};
     const status = normalizeStripeStatus(eventType, obj);
 
     const isCreditPack =
@@ -381,8 +399,9 @@ export function normalizePaymentWebhookPayload(
       obj.payment_intent || payload.id || obj.id || metadata.reference || `stripe_${Date.now()}`
     ).trim();
     const sessionId = String(obj.id || metadata.reference || pspReference).trim();
+    const customerDetails = isRecord(obj.customer_details) ? obj.customer_details : undefined;
     const rawBuyerEmail = String(
-      obj.customer_details?.email ||
+      customerDetails?.email ||
         obj.customer_email ||
         obj.receipt_email ||
         metadata.buyer_email ||
@@ -519,7 +538,7 @@ export function normalizePaymentWebhookPayload(
     profile,
     uid,
     sg26,
-    metadata: payload.metadata,
+    metadata: isRecord(payload.metadata) ? payload.metadata : undefined,
   };
 }
 
@@ -568,7 +587,7 @@ export async function preflightPaymentWebhook(params: {
   }
 
   const payload = req.body;
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).length === 0) {
+  if (!isRecord(payload) || Object.keys(payload).length === 0) {
     return {
       ok: false,
       status: 400,
@@ -580,7 +599,7 @@ export async function preflightPaymentWebhook(params: {
   }
 
   const isValid = await paymentService.verifyWebhookSignature(
-    req.headers as Record<string, any>,
+    req.headers as Record<string, unknown>,
     payload,
     req.rawBody
   );
