@@ -201,7 +201,14 @@ test('dossier generate rejects Null Island with the original error contract', as
 });
 
 test('dossier generate returns an attested PDF and records the ledger entry', async () => {
-  const res = await post({ erfNumber: '1042', suburb: 'Retreat', zoningCode: 'SR1', valuationZar: 3500000 });
+  const res = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    zoningCode: 'SR1',
+    extentM2: 750,
+    valuationZar: 3500000,
+    coordinates: [18.4721, -34.0542],
+  });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
@@ -210,6 +217,8 @@ test('dossier generate returns an attested PDF and records the ledger entry', as
   assert.match(json.filename, /^capewise_dossier_erf_1042_.*\.pdf$/);
   assert.equal(json.certificate.sha256Digest, json.sha256Digest);
   assert.equal(json.certificate.status, 'valid');
+  assert.equal(json.certificate.hasUserOverrides, false);
+  assert.deepEqual(json.certificate.overriddenFields, []);
   assert.equal(json.certificate.payloadFingerprint, json.sha256Digest.slice(0, 16));
   const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'payload must be a real PDF');
@@ -405,7 +414,14 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
     const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ erfNumber: '2048', suburb: 'Camps Bay', zoningCode: 'SR1', valuationZar: 8500000 }),
+      body: JSON.stringify({
+        erfNumber: '2048',
+        suburb: 'Camps Bay',
+        zoningCode: 'SR1',
+        extentM2: 880,
+        valuationZar: 8500000,
+        coordinates: [18.3775, -33.9508],
+      }),
     });
     assert.equal(res.status, 200);
     const json: any = await res.json();
@@ -424,7 +440,9 @@ test('dossier generate sanitizes Unicode WinAnsi inputs like "Sea Point ≥ 400m
     erfNumber: '4012',
     suburb: 'Sea Point ≥ 400m²',
     zoningCode: 'GR4',
+    extentM2: 640,
     valuationZar: 6200000,
+    coordinates: [18.3886, -33.9168],
   });
   assert.equal(res.status, 200);
   const json = (await res.json()) as { success: boolean; pdfBase64: string };
@@ -531,7 +549,9 @@ test('dossier generate meets WCAG 2.1 AA (>= 4.5:1) contrast for default and Ent
           erfNumber: '5100',
           suburb: 'Sea Point ≥ 400m²',
           zoningCode: 'GB1',
+          extentM2: 920,
           valuationZar: 7500000,
+          coordinates: [18.3891, -33.9174],
         }),
       });
       assert.equal(res.status, 200, `${tc.label} must return 200`);
@@ -707,7 +727,9 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
             erfNumber: String(3000 + idx),
             suburb: 'Claremont',
             zoningCode: 'SR1',
+            extentM2: 650,
             valuationZar: 3200000,
+            coordinates: [18.4652, -33.9835],
           }),
         }).then(async (res) => ({ status: res.status, body: (await res.json()) as any }))
       )
@@ -1424,4 +1446,169 @@ test('provincial farm dossier fails closed with HTTP 503 when Firestore quota tr
   } finally {
     await srv.close();
   }
+});
+
+test('dossier generate returns HTTP 400 MISSING_PARCEL_ATTRIBUTES before reserving prepaid credits', async () => {
+  let creditTxCalled = false;
+  const creditDb = {
+    collection: () => ({
+      doc: () => ({
+        get: async () => ({ exists: false, data: () => undefined }),
+      }),
+    }),
+    runTransaction: async () => {
+      creditTxCalled = true;
+      throw new Error('Credit reservation must not execute for incomplete payloads');
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as any).entitlementSource = 'credit_pack';
+    next();
+  });
+  app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => creditDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'credit-guard-tenant' }),
+    verificationLedger: new Map<string, any>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '7777', suburb: 'Observatory' }),
+    });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as any;
+    assert.equal(body.success, false);
+    assert.equal(body.code, 'MISSING_PARCEL_ATTRIBUTES');
+    assert.ok(Array.isArray(body.missingFields));
+    assert.ok(body.missingFields.includes('zoningCode'));
+    assert.ok(body.missingFields.includes('extentM2'));
+    assert.ok(body.missingFields.includes('valuationZar'));
+    assert.ok(body.missingFields.includes('coordinates'));
+    assert.equal(creditTxCalled, false, 'prepaid credit reservation must not run on HTTP 400 validation failure');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('dossier generate rejects user_override provenance on erfNumber or coordinates', async () => {
+  const res = await post({
+    erfNumber: '8080',
+    suburb: 'Woodstock',
+    zoningCode: 'MU2',
+    extentM2: 520,
+    valuationZar: 2800000,
+    coordinates: [18.4481, -33.9274],
+    provenance: {
+      erfNumber: 'user_override',
+    },
+  });
+  assert.equal(res.status, 400);
+  const body = (await res.json()) as any;
+  assert.equal(body.code, 'INVALID_PROVENANCE');
+});
+
+test('dossier generate hashes provenance into canonicalObject and prints assumption watermark only when user_override is present', async () => {
+  const basePayload = {
+    erfNumber: '6123',
+    suburb: 'Rondebosch',
+    zoningCode: 'GR2',
+    extentM2: 810,
+    valuationZar: 4900000,
+    coordinates: [18.4731, -33.9632],
+  };
+
+  // 1. Complete cadastral dossier — no assumption watermark
+  const cadastralRes = await post({
+    ...basePayload,
+    provenance: {
+      zoningCode: 'cadastral',
+      extentM2: 'cadastral',
+      valuationZar: 'cadastral',
+    },
+  });
+  assert.equal(cadastralRes.status, 200);
+  const cadastralJson = (await cadastralRes.json()) as any;
+  assert.equal(cadastralJson.certificate.hasUserOverrides, false);
+  assert.deepEqual(cadastralJson.certificate.overriddenFields, []);
+  assert.equal(cadastralJson.metadata.provenance.valuationZar, 'cadastral');
+
+  const cadastralLedgerEntry = ledger.get(cadastralJson.sha256Digest.toLowerCase());
+  assert.ok(cadastralLedgerEntry);
+  assert.ok(cadastralLedgerEntry.canonicalPayload.includes('"provenance"'));
+  assert.ok(cadastralLedgerEntry.canonicalPayload.includes('"valuationZar":"cadastral"'));
+
+  const cadastralPages = await extractPdfPageTextOps(
+    new Uint8Array(Buffer.from(cadastralJson.pdfBase64, 'base64'))
+  );
+  const cadastralText = cadastralPages.flat().map((o) => o.text).join(' ');
+  assert.ok(
+    !cadastralText.includes('ASSUMPTION WATERMARK'),
+    'Complete cadastral PDF must not include assumption watermark'
+  );
+
+  // 2. Dossier with user_override valuationZar and zoningCode — watermarked and provenance-hashed
+  const overrideRes = await post({
+    ...basePayload,
+    provenance: {
+      zoningCode: 'user_override',
+      extentM2: 'cadastral',
+      valuationZar: 'user_override',
+    },
+  });
+  assert.equal(overrideRes.status, 200);
+  const overrideJson = (await overrideRes.json()) as any;
+  assert.equal(overrideJson.certificate.hasUserOverrides, true);
+  assert.deepEqual(overrideJson.certificate.overriddenFields, ['zoningCode', 'valuationZar']);
+  assert.match(overrideJson.certificate.attestationText, /user-supplied assumptions/i);
+  assert.equal(overrideJson.metadata.provenance.zoningCode, 'user_override');
+  assert.equal(overrideJson.metadata.provenance.valuationZar, 'user_override');
+  assert.equal(overrideJson.metadata.provenance.extentM2, 'cadastral');
+  assert.notEqual(overrideJson.sha256Digest, cadastralJson.sha256Digest);
+
+  const overrideLedgerEntry = ledger.get(overrideJson.sha256Digest.toLowerCase());
+  assert.ok(overrideLedgerEntry);
+  assert.ok(overrideLedgerEntry.canonicalPayload.includes('"zoningCode":"user_override"'));
+  assert.ok(overrideLedgerEntry.canonicalPayload.includes('"valuationZar":"user_override"'));
+
+  const overridePages = await extractPdfPageTextOps(
+    new Uint8Array(Buffer.from(overrideJson.pdfBase64, 'base64'))
+  );
+  const overrideText = overridePages.flat().map((o) => o.text).join(' ');
+  assert.ok(
+    overrideText.includes('ASSUMPTION WATERMARK - CONTAINS USER-SUPPLIED OVERRIDES'),
+    'Overridden PDF must render visible assumption watermark banner'
+  );
+  assert.ok(
+    overrideText.includes('ZONING CODE [USER OVERRIDE]') &&
+      overrideText.includes('VALUATION (GV2025) [USER OVERRIDE]'),
+    'Overridden fields must be badged in Section 1 of the PDF'
+  );
+  assert.ok(
+    !overrideText.includes('PARCEL EXTENT [USER OVERRIDE]'),
+    'Cadastral extent must not be marked as user override'
+  );
 });

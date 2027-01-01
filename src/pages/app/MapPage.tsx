@@ -8149,15 +8149,19 @@ export const MapPage = () => {
                     }
                   }}
                   selectedParcel={suitabilityStudioParcel || (selectedErf ? {
-                    erfNumber: selectedErf.erfNumber || selectedErf.id,
-                    suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
-                    zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'GB1',
-                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
-                    valuationZar: Number(selectedErf.valuation || 0) || undefined,
+                    erfNumber: selectedErf.erfNumber || selectedErf.id || '',
+                    suburb: selectedErf.suburb || selectedErf.allotmentArea || '',
+                    ...(selectedErf.zoning || selectedErf.zoningCategory ? { zoningCode: selectedErf.zoning || selectedErf.zoningCategory } : {}),
+                    ...(Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 0) > 0
+                      ? { extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()']) }
+                      : {}),
+                    ...(Number(selectedErf.valuation || selectedErf.lastValuation || (selectedErf.properties as any)?.currentValuationZar || 0) > 0
+                      ? { valuationZar: Number(selectedErf.valuation || selectedErf.lastValuation || (selectedErf.properties as any)?.currentValuationZar) }
+                      : {}),
                     address: selectedErf.address,
                   } : null)}
                   coordinates={suitabilityStudioCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
-                  tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
+                  tenantId={profile?.tenantId || activeProject?.tenantId}
                 />
               </Suspense>
             )}
