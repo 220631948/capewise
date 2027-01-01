@@ -54,6 +54,8 @@
  *     municipal property rates calculations.
  *   - 2026-12-30: Added valuation_estimate, site_assembly, and parcel_comparison
  *     underwriting intents and exported AGENT_INTENTS as the canonical list.
+ *   - 2026-12-30: Added development_charges_estimate, permitwise_prescreen, and
+ *     parcel_potential_score Tier-0 planning intents to AGENT_INTENTS.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.
@@ -99,6 +101,9 @@ export const AGENT_INTENTS = [
   'valuation_estimate',
   'site_assembly',
   'parcel_comparison',
+  'development_charges_estimate',
+  'permitwise_prescreen',
+  'parcel_potential_score',
   'unknown',
 ] as const;
 

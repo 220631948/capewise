@@ -2,10 +2,12 @@
  * ============================================================
  * FILE: src/components/map/__tests__/PropertySpatialContextCard.unit.test.tsx
  * PURPOSE:
- *   Unit tests verifying PropertySpatialContextCard renders exactly one
- *   Sentinel-2 Earth Observation card (duplicate card removed), applies the
- *   canonical NDVI color scale (>0.5, >=0.3, >=0.1, <0.1), and displays
- *   measured seasonalSpectralDelta when returned by /api/context/property-dossier.
+ *   Unit tests verifying PropertySpatialContextCard:
+ *   - Renders exactly one Sentinel-2 Earth Observation card (duplicate card removed)
+ *     and applies the canonical NDVI color scale (>0.5, >=0.3, >=0.1, <0.1).
+ *   - Renders dedicated Nearest Fire Station and Seasonal Spectral Delta cards
+ *     when POST /api/context/property-dossier supplies server enrichments,
+ *     and displays explicit unavailable states when absent.
  *
  * HARNESS: jsdom + React createRoot (node:test).
  * ============================================================
@@ -82,7 +84,10 @@ async function withDom(
   }
 }
 
-function makeMockDossier(ndvi: number): PropertySpatialDossier {
+function makeMockDossier(
+  ndvi: number,
+  envOverrides: Partial<PropertySpatialDossier['environmentalContext']> = {},
+): PropertySpatialDossier {
   return {
     propertyIdentity: {
       erfNumber: '1029',
@@ -114,7 +119,8 @@ function makeMockDossier(ndvi: number): PropertySpatialDossier {
         reflectanceRed: 0.14,
         reflectanceNir: 0.36,
         indexComputed: true,
-        canopyHealthRating: ndvi > 0.5 ? 'EXCELLENT' : ndvi >= 0.3 ? 'MODERATE' : ndvi >= 0.1 ? 'SPARSE' : 'DEGRADED',
+        canopyHealthRating:
+          ndvi > 0.5 ? 'EXCELLENT' : ndvi >= 0.3 ? 'MODERATE' : ndvi >= 0.1 ? 'SPARSE' : 'DEGRADED',
         canopyHealthDescription: 'Measured Sentinel-2 canopy health.',
         urbanHeatResilienceIndex: 'MODERATE',
         urbanHeatResilienceDescription: 'Moderate evaporative cooling.',
@@ -141,6 +147,7 @@ function makeMockDossier(ndvi: number): PropertySpatialDossier {
         unavailableReason: null,
       },
       floodVulnerabilityIndex: 'LOW',
+      ...envOverrides,
     },
     transportAccessibility: null,
     compositeIntelligence: {
@@ -152,6 +159,15 @@ function makeMockDossier(ndvi: number): PropertySpatialDossier {
   };
 }
 
+const SAMPLE_ERF = {
+  id: 'erf-1029',
+  erfNumber: '1029',
+  address: '10 Kloof St, Gardens',
+  suburb: 'Gardens',
+  zoning: 'SR1',
+  center: [18.412, -33.931],
+} as unknown as ErfRecord;
+
 describe('PropertySpatialContextCard', () => {
   it('renders exactly one Sentinel-2 card, applies canonical NDVI threshold colors, and displays seasonalSpectralDelta', async () => {
     const originalFetch = globalThis.fetch;
@@ -161,19 +177,10 @@ describe('PropertySpatialContextCard', () => {
         headers: { 'Content-Type': 'application/json' },
       })) as typeof fetch;
 
-    const feature = {
-      id: 'erf-1029',
-      erfNumber: '1029',
-      address: '10 Kloof St, Gardens',
-      suburb: 'Gardens',
-      zoning: 'SR1',
-      center: [18.412, -33.931],
-    } as unknown as ErfRecord;
-
     try {
       await withDom(async ({ container, render }) => {
         const { PropertySpatialContextCard } = await import('../PropertySpatialContextCard');
-        await render(<PropertySpatialContextCard feature={feature} />);
+        await render(<PropertySpatialContextCard feature={SAMPLE_ERF} />);
         await act(async () => {
           await new Promise((resolve) => setTimeout(resolve, 25));
         });
@@ -194,6 +201,103 @@ describe('PropertySpatialContextCard', () => {
 
         // 0.44 is in [0.3, 0.5] -> canonical MODERATE (bg-state-info), NOT >= 0.4 success from the removed duplicate card
         assert.ok(container.innerHTML.includes('bg-state-info'), 'NDVI 0.44 should use canonical bg-state-info bar');
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('renders nearest fire station distance and seasonal NDVI/NDWI/NBR deltas when server dossier returns them', async () => {
+    const originalFetch = globalThis.fetch;
+    const dossier = makeMockDossier(0.412, {
+      earthObservation: null,
+      nearestFireStation: {
+        status: 'available',
+        name: 'Wynberg Fire Station',
+        distanceMeters: 1450,
+        coordinates: [18.469, -34.001],
+        source: 'City of Cape Town Open Data Portal',
+        dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+        retrievedAt: '2026-12-30T00:00:00.000Z',
+        unavailableReason: null,
+      },
+      seasonalSpectralDelta: {
+        status: 'measured',
+        recentNdvi: 0.412,
+        recentNdwi: -0.105,
+        recentNbr: 0.281,
+        recentSceneDate: '2026-12-15',
+        priorNdvi: 0.35,
+        priorNdwi: -0.055,
+        priorNbr: 0.301,
+        priorSceneDate: '2026-06-15',
+        ndviDelta: 0.062,
+        ndwiDelta: -0.05,
+        nbrDelta: -0.02,
+        attribution: 'Copernicus Sentinel-2 L2A (Element84 Earth Search STAC)',
+        unavailableReason: null,
+      },
+    });
+
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify(dossier), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    try {
+      await withDom(async ({ container, render }) => {
+        const { PropertySpatialContextCard } = await import('../PropertySpatialContextCard');
+        await render(<PropertySpatialContextCard feature={SAMPLE_ERF} />);
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+
+        const fireCard = container.querySelector('[data-testid="spatial-card-fire-station"]');
+        assert.ok(fireCard, 'fire station card must render');
+        assert.match(fireCard.textContent ?? '', /Wynberg Fire Station/);
+        assert.match(fireCard.textContent ?? '', /1\.45 km/);
+
+        const deltaCard = container.querySelector('[data-testid="spatial-card-spectral-delta"]');
+        assert.ok(deltaCard, 'spectral delta card must render');
+        assert.match(deltaCard.textContent ?? '', /\+0\.062/);
+        assert.match(deltaCard.textContent ?? '', /-0\.050/);
+        assert.match(deltaCard.textContent ?? '', /-0\.020/);
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('renders explicit unavailable messages when server enrichments are absent', async () => {
+    const originalFetch = globalThis.fetch;
+    const dossier = makeMockDossier(0.412, {
+      earthObservation: null,
+      nearestFireStation: null,
+      seasonalSpectralDelta: null,
+    });
+
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify(dossier), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    try {
+      await withDom(async ({ container, render }) => {
+        const { PropertySpatialContextCard } = await import('../PropertySpatialContextCard');
+        await render(<PropertySpatialContextCard feature={SAMPLE_ERF} />);
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+
+        const fireCard = container.querySelector('[data-testid="spatial-card-fire-station"]');
+        assert.ok(fireCard);
+        assert.match(fireCard.textContent ?? '', /Nearest fire station unavailable/i);
+
+        const deltaCard = container.querySelector('[data-testid="spatial-card-spectral-delta"]');
+        assert.ok(deltaCard);
+        assert.match(deltaCard.textContent ?? '', /Seasonal spectral delta unavailable/i);
       });
     } finally {
       globalThis.fetch = originalFetch;
