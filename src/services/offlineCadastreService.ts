@@ -1678,6 +1678,43 @@ export async function getOfflineRecordById(
 }
 
 /**
+ * Returns live-synced, non-stale offline cache records whose centers fall
+ * inside the given EPSG:4326 bounding box [minLng, minLat, maxLng, maxLat].
+ * Strictly enforces LIVE_SYNCED_CACHE provenance and rejects synthetic seeds,
+ * laundered Tier-2 fixtures, and Null-Island coordinates.
+ */
+export function getOfflineRecordsInBBox(
+  bbox: [number, number, number, number] | null | undefined,
+  options: { limit?: number; excludeStale?: boolean } = {}
+): OfflineParcelMetadata[] {
+  if (!Array.isArray(bbox) || bbox.length !== 4) return [];
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  if (![minLng, minLat, maxLng, maxLat].every((v) => typeof v === 'number' && Number.isFinite(v))) {
+    return [];
+  }
+  if (minLng >= maxLng || minLat >= maxLat) return [];
+
+  const limit = options.limit ?? 250;
+  const excludeStale = options.excludeStale !== false;
+  const nowMs = Date.now();
+  const matches: OfflineParcelMetadata[] = [];
+
+  for (const rec of inMemoryRecords.values()) {
+    if (matches.length >= limit) break;
+    if (rec.recordProvenance !== OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE) continue;
+    if (isSyntheticFeatureOrRecord(rec) || isLaunderedTier2FixtureRecord(rec)) continue;
+    if (excludeStale && isOfflineRecordStale(rec, nowMs)) continue;
+    const { lng, lat } = rec.center;
+    if (!validateCapeTownLngLat(lng, lat).valid) continue;
+    if (lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat) {
+      matches.push(rec);
+    }
+  }
+
+  return matches;
+}
+
+/**
  * Returns summary metrics of the offline cache.
  */
 export async function getOfflineCadastreStats(): Promise<{
