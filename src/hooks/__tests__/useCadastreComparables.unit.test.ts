@@ -30,6 +30,8 @@ import {
   extractParcelLngLat,
   scoreAndFilterComparables,
   fetchCoctSpatialNeighbors,
+  computeRadiusBbox,
+  COCT_SPATIAL_NEIGHBOR_MAX_FEATURES,
   dispatchCenterOnComparable,
   useCadastreComparables,
   resetSpatialNeighborCoordinator,
@@ -40,8 +42,12 @@ import {
 import {
   COCT_FEATURE_ENDPOINTS,
   queryFeatureServer,
+  queryFeatureServerWithMeta,
 } from '@/agent-core/tools/arcGisQuery';
-import { createSpatialNeighborCoordinator } from '@/services/spatialNeighborCoordinator';
+import {
+  createSpatialNeighborCoordinator,
+  type SpatialNeighborFetchResponse,
+} from '@/services/spatialNeighborCoordinator';
 import {
   clearOfflineCadastre,
   forceInMemoryFallback,
@@ -302,13 +308,27 @@ describe('useCadastreComparables pure engine', () => {
       } as Response;
     }) as typeof fetch;
 
-    const neighbors = await fetchCoctSpatialNeighbors([18.411, -33.908], 2000, mockFetcher);
+    const { neighbors, complete, completeUpToRadiusMeters } = await fetchCoctSpatialNeighbors(
+      [18.411, -33.908],
+      2000,
+      mockFetcher
+    );
     assert.ok(requestedUrl.includes('outSR=4326'), 'FeatureServer query must request EPSG:4326');
     const parsedUrl = new URL(requestedUrl, 'http://localhost');
     assert.strictEqual(
       parsedUrl.searchParams.get('geometryType'),
       'esriGeometryEnvelope',
       'fetchCoctSpatialNeighbors must use lightweight bbox envelope queries'
+    );
+    assert.strictEqual(
+      parsedUrl.searchParams.get('resultRecordCount'),
+      String(COCT_SPATIAL_NEIGHBOR_MAX_FEATURES),
+      'fetchCoctSpatialNeighbors must request up to 100 features'
+    );
+    assert.strictEqual(
+      parsedUrl.searchParams.get('orderByFields'),
+      'SL_LAND_PRCL_KEY ASC',
+      'fetchCoctSpatialNeighbors must request deterministic ordering'
     );
     const envelope = JSON.parse(parsedUrl.searchParams.get('geometry') || '{}');
     assert.ok(
@@ -325,6 +345,8 @@ describe('useCadastreComparables pure engine', () => {
     const outFields = parsedUrl.searchParams.get('outFields')?.split(',') ?? [];
     assert.ok(outFields.includes('Shape__Area'), 'FeatureServer query must request Shape__Area');
     assert.strictEqual(outFields.includes('SHAPE_Area'), false, 'FeatureServer query must not request nonexistent SHAPE_Area');
+    assert.strictEqual(complete, true, '2 raw features without exceededTransferLimit must be marked complete');
+    assert.strictEqual(completeUpToRadiusMeters, 2000);
     assert.strictEqual(neighbors.length, 1);
     assert.strictEqual(neighbors[0].erfNumber, '77701');
     assert.strictEqual(neighbors[0].areaSqm, 680, 'must parse Shape__Area into areaSqm');
@@ -425,11 +447,21 @@ describe('useCadastreComparables pure engine', () => {
       (async (_input: RequestInfo | URL, init?: RequestInit) => {
         timeoutObservedSignal = init?.signal ?? undefined;
         return await new Promise<Response>((_resolve, reject) => {
-          timeoutObservedSignal?.addEventListener(
-            'abort',
-            () => reject(new DOMException('Timeout', 'TimeoutError')),
-            { once: true }
-          );
+          // Node's AbortSignal.timeout() uses an unref'd timer, so a mock
+          // fetcher with no real socket needs a ref'd keep-alive timer until
+          // the signal aborts (cleared immediately in the abort handler).
+          const keepAlive = setTimeout(() => {
+            reject(new Error('Expected AbortSignal.timeout(25) to abort before safety timer'));
+          }, 2_000);
+          const onAbort = () => {
+            clearTimeout(keepAlive);
+            reject(new DOMException('Timeout', 'TimeoutError'));
+          };
+          if (timeoutObservedSignal?.aborted) {
+            onAbort();
+            return;
+          }
+          timeoutObservedSignal?.addEventListener('abort', onAbort, { once: true });
         });
       }) as typeof fetch
     );
@@ -507,6 +539,65 @@ describe('useCadastreComparables pure engine', () => {
     controller.abort();
     assert.strictEqual(capturedSignal.aborted, true, 'caller AbortSignal must propagate to fetch signal');
   });
+
+  it('fetchCoctSpatialNeighbors marks complete=false on exceededTransferLimit or feature cap hit', async () => {
+    // 1. exceededTransferLimit: true with fewer than 100 features -> complete: false
+    const limitFlagFetcher = (async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => ({
+        type: 'FeatureCollection',
+        exceededTransferLimit: true,
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [18.412, -33.9075] },
+            properties: { SL_LAND_PRCL_KEY: '1', PRTY_NMBR: '1' },
+          },
+        ],
+      }),
+    })) as unknown as typeof fetch;
+
+    const flagged = await fetchCoctSpatialNeighbors([18.411, -33.908], 5000, limitFlagFetcher);
+    assert.strictEqual(flagged.neighbors.length, 1);
+    assert.strictEqual(
+      flagged.complete,
+      false,
+      'exceededTransferLimit=true must mark result incomplete'
+    );
+
+    // 2. Raw feature count === 100 (even if some features are dropped for Null Island) -> complete: false
+    const cappedFeatures = Array.from({ length: COCT_SPATIAL_NEIGHBOR_MAX_FEATURES }, (_, idx) => ({
+      type: 'Feature',
+      geometry: {
+        type: 'Point',
+        coordinates: idx < 5 ? [0, 0] : [18.412 + idx * 0.0001, -33.9075],
+      },
+      properties: {
+        SL_LAND_PRCL_KEY: String(1000 + idx),
+        PRTY_NMBR: String(1000 + idx),
+      },
+    }));
+
+    const capHitFetcher = (async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => ({
+        type: 'FeatureCollection',
+        features: cappedFeatures,
+      }),
+    })) as unknown as typeof fetch;
+
+    const capped = await fetchCoctSpatialNeighbors([18.411, -33.908], 5000, capHitFetcher);
+    assert.strictEqual(capped.neighbors.length, COCT_SPATIAL_NEIGHBOR_MAX_FEATURES - 5);
+    assert.strictEqual(
+      capped.complete,
+      false,
+      'raw feature count === maxFeatures must mark result incomplete even after filtering'
+    );
+  });
 });
 
 describe('useCadastreComparables hook lifecycle & concurrency', () => {
@@ -555,14 +646,14 @@ describe('useCadastreComparables hook lifecycle & concurrency', () => {
     ...overrides,
   });
 
-  it('dragging radiusKm from 0.25 to 2.0 triggers only one CoCT FeatureServer request', async () => {
+  it('dragging radiusKm from 0.25 to 2.0 preserves 250m initial radius and debounces intermediate steps', async () => {
     forceInMemoryFallback(true);
     await clearOfflineCadastre();
     const env = setupDom();
 
-    let remoteCallCount = 0;
-    const mockRemoteFetcher = (async () => {
-      remoteCallCount += 1;
+    const capturedUrls: string[] = [];
+    const mockRemoteFetcher = (async (input: RequestInfo | URL) => {
+      capturedUrls.push(String(input));
       return {
         ok: true,
         status: 200,
@@ -572,7 +663,7 @@ describe('useCadastreComparables hook lifecycle & concurrency', () => {
     }) as typeof fetch;
 
     // Provide 2 local candidates at different distances (300m and 900m) to verify
-    // localWithinRadiusCount changes (0 -> 1 -> 2, still < 5) do NOT re-trigger remote fetch
+    // localWithinRadiusCount changes (0 -> 1 -> 2, still < 5) do NOT fire un-debounced fetches
     const sparseSearcher = (async (query: string): Promise<OfflineParcelMetadata[]> => {
       if (query.toLowerCase() === 'cape town') return [];
       return [
@@ -614,7 +705,19 @@ describe('useCadastreComparables hook lifecycle & concurrency', () => {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 30));
       });
-      assert.strictEqual(remoteCallCount, 1, 'initial mount should fire 1 remote request');
+      assert.strictEqual(
+        capturedUrls.length,
+        1,
+        'initial mount at 0.25 km should fire 1 single-ring remote request'
+      );
+      const firstGeom = JSON.parse(
+        new URL(capturedUrls[0]).searchParams.get('geometry') ?? '{}'
+      ) as { ymax: number; ymin: number };
+      const firstLatSpanDeg = firstGeom.ymax - firstGeom.ymin;
+      assert.ok(
+        firstLatSpanDeg < 0.01,
+        `expected 250m bbox (~0.0045 deg lat span), got ${firstLatSpanDeg}`
+      );
 
       for (const radiusKm of [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]) {
         await act(async () => {
@@ -626,9 +729,76 @@ describe('useCadastreComparables hook lifecycle & concurrency', () => {
       });
 
       assert.strictEqual(
-        remoteCallCount,
-        1,
-        'dragging radiusKm across 0.25..2.0 must not re-fire identical 2000m requests'
+        capturedUrls.length,
+        3,
+        'intermediate drag steps must debounce away so only initial 250m (1 ring) + final 2000m (2 rings) execute'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+      resetOfflineCachePolicy();
+      forceInMemoryFallback(false);
+      await clearOfflineCadastre();
+    }
+  });
+
+  it('passes a 500m radius envelope to fetchCoctSpatialNeighbors instead of clamping up to 2000m', async () => {
+    forceInMemoryFallback(true);
+    await clearOfflineCadastre();
+    const env = setupDom();
+
+    const capturedUrls: string[] = [];
+    const mockRemoteFetcher = (async (input: RequestInfo | URL) => {
+      capturedUrls.push(String(input));
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({ type: 'FeatureCollection', features: [] }),
+      } as Response;
+    }) as typeof fetch;
+
+    const emptySearcher = (async () => []) as typeof import('@/services/offlineCadastreService').searchOfflineCadastre;
+
+    const Probe: React.FC = () => {
+      useCadastreComparables({
+        subject: GREEN_POINT_SUBJECT,
+        radiusKm: 0.5,
+        zoningMatchOnly: false,
+        cadastreSearcher: emptySearcher,
+        remoteFetcher: mockRemoteFetcher,
+      });
+      return null;
+    };
+
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(Probe));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      assert.strictEqual(capturedUrls.length, 1, 'should issue one remote query for 500m');
+      const parsed = new URL(capturedUrls[0]);
+      const geom = JSON.parse(parsed.searchParams.get('geometry') ?? '{}') as {
+        xmin: number;
+        ymin: number;
+        xmax: number;
+        ymax: number;
+      };
+      const expected500m = computeRadiusBbox(GREEN_POINT_SUBJECT.coordinates!, 500);
+      assert.ok(
+        Math.abs(geom.xmin - expected500m[0]) < 1e-6 &&
+          Math.abs(geom.ymin - expected500m[1]) < 1e-6 &&
+          Math.abs(geom.xmax - expected500m[2]) < 1e-6 &&
+          Math.abs(geom.ymax - expected500m[3]) < 1e-6,
+        '500m search must query a 500m envelope rather than clamping up to 2000m'
       );
     } finally {
       await act(async () => {
@@ -953,10 +1123,95 @@ describe('queryFeatureServer AbortSignal propagation', () => {
       (AbortSignal as unknown as { any?: typeof AbortSignal.any }).any = originalAny;
     }
   });
+
+  it('passes orderByFields and throws on HTTP 200 ArcGIS error payloads or non-array features without poisoning coordinator cache', async () => {
+    let capturedUrl = '';
+    const orderByFetcher = (async (input: RequestInfo | URL) => {
+      capturedUrl = String(input);
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({ type: 'FeatureCollection', features: [] }),
+      } as Response;
+    }) as typeof fetch;
+
+    await queryFeatureServer(
+      COCT_FEATURE_ENDPOINTS.parcels,
+      {
+        bbox: [18.40, -33.92, 18.42, -33.90],
+        orderByFields: 'SL_LAND_PRCL_KEY ASC',
+      },
+      orderByFetcher
+    );
+    assert.strictEqual(
+      new URL(capturedUrl).searchParams.get('orderByFields'),
+      'SL_LAND_PRCL_KEY ASC',
+      'queryFeatureServer must pass orderByFields to the query string'
+    );
+
+    const coordinator = createSpatialNeighborCoordinator();
+
+    // 1. HTTP 200 ArcGIS { error: { code, message } } payload must throw with code & message and leave cache empty
+    const arcGisErrorFetcher = (async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => ({
+        error: {
+          code: 400,
+          message: 'Unable to complete operation.',
+        },
+      }),
+    })) as unknown as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        coordinator.query({
+          center: [18.411, -33.908],
+          radiusMeters: 2000,
+          queryFn: (center, radiusM, signal) =>
+            fetchCoctSpatialNeighbors(center, radiusM, arcGisErrorFetcher, signal),
+        }),
+      /400.*Unable to complete operation\./
+    );
+    assert.strictEqual(
+      coordinator.getStats().cacheSize,
+      0,
+      'HTTP 200 ArcGIS error payload must not poison spatialNeighborCoordinator cache'
+    );
+
+    // 2. HTTP 200 response with non-array features must throw and leave cache empty
+    const badFeaturesFetcher = (async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => ({
+        type: 'FeatureCollection',
+        features: null,
+      }),
+    })) as unknown as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        coordinator.query({
+          center: [18.411, -33.908],
+          radiusMeters: 2000,
+          queryFn: (center, radiusM, signal) =>
+            fetchCoctSpatialNeighbors(center, radiusM, badFeaturesFetcher, signal),
+        }),
+      /features/i
+    );
+    assert.strictEqual(
+      coordinator.getStats().cacheSize,
+      0,
+      'HTTP 200 non-array features payload must not poison spatialNeighborCoordinator cache'
+    );
+  });
 });
 
 describe('spatialNeighborCoordinator', () => {
-  it('deduplicates concurrent in-flight requests and serves repeat visits & narrower radii from cache', async () => {
+  it('deduplicates concurrent identical-radius requests and serves repeat visits & narrower radii from complete cache entries', async () => {
     let currentTime = 1_000_000;
     const coordinator = createSpatialNeighborCoordinator({
       maxEntries: 4,
@@ -965,10 +1220,10 @@ describe('spatialNeighborCoordinator', () => {
     });
 
     let callCount = 0;
-    let resolveUpstream!: (items: ComparableCandidateInput[]) => void;
+    let resolveUpstream!: (res: SpatialNeighborFetchResponse<ComparableCandidateInput>) => void;
     const queryFn = () => {
       callCount += 1;
-      return new Promise<ComparableCandidateInput[]>((resolve) => {
+      return new Promise<SpatialNeighborFetchResponse<ComparableCandidateInput>>((resolve) => {
         resolveUpstream = resolve;
       });
     };
@@ -987,10 +1242,11 @@ describe('spatialNeighborCoordinator', () => {
     assert.strictEqual(callCount, 1, 'concurrent identical requests must share one upstream call');
     assert.strictEqual(coordinator.getStats().inFlightCount, 1);
 
-    resolveUpstream([SAMPLE_CANDIDATES[1]]);
+    resolveUpstream({ neighbors: [SAMPLE_CANDIDATES[1]], complete: true });
     const [r1, r2] = await Promise.all([p1, p2]);
     assert.strictEqual(r1.fromCache, false);
     assert.strictEqual(r2.fromCache, false);
+    assert.strictEqual(r1.complete, true);
     assert.strictEqual(r1.neighbors.length, 1);
     assert.strictEqual(r2.neighbors.length, 1);
 
@@ -1003,13 +1259,14 @@ describe('spatialNeighborCoordinator', () => {
     assert.strictEqual(repeat.fromCache, true);
     assert.strictEqual(callCount, 1);
 
-    // Narrower radius on same parcel reuses valid cached 5000m response with zero network requests
+    // Narrower radius on same parcel reuses verified-complete cached 5000m response with zero network requests
     const narrowed = await coordinator.query({
       center: [18.411, -33.908],
       radiusMeters: 2000,
       queryFn,
     });
     assert.strictEqual(narrowed.fromCache, true);
+    assert.strictEqual(narrowed.complete, true);
     assert.strictEqual(narrowed.neighbors.length, 1);
     assert.strictEqual(callCount, 1);
 
@@ -1021,20 +1278,125 @@ describe('spatialNeighborCoordinator', () => {
       queryFn,
     });
     assert.strictEqual(callCount, 2, 'expired cache entry must trigger a fresh upstream request');
-    resolveUpstream([SAMPLE_CANDIDATES[2]]);
+    resolveUpstream({ neighbors: [SAMPLE_CANDIDATES[2]], complete: true });
     const expiredRes = await pExpired;
     assert.strictEqual(expiredRes.fromCache, false);
     assert.strictEqual(expiredRes.neighbors[0].erfNumber, '2050');
   });
 
+  it('does NOT reuse an incomplete 5000m cache entry for narrower 2000m or 500m requests', async () => {
+    const coordinator = createSpatialNeighborCoordinator({
+      maxEntries: 8,
+      ttlMs: 60_000,
+    });
+
+    const requestedRadii: number[] = [];
+    const queryFn = async (
+      _center: [number, number],
+      radiusMeters: number
+    ): Promise<SpatialNeighborFetchResponse<ComparableCandidateInput>> => {
+      requestedRadii.push(radiusMeters);
+      if (radiusMeters === 5000) {
+        return { neighbors: [SAMPLE_CANDIDATES[1]], complete: false };
+      }
+      return { neighbors: [SAMPLE_CANDIDATES[2]], complete: false };
+    };
+
+    // Populate 5000m with complete: false
+    const wide = await coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 5000,
+      queryFn,
+    });
+    assert.strictEqual(wide.fromCache, false);
+    assert.strictEqual(wide.complete, false);
+    assert.deepStrictEqual(requestedRadii, [5000]);
+
+    // Exact 5000m still reuses cache even though complete === false
+    const wideRepeat = await coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 5000,
+      queryFn,
+    });
+    assert.strictEqual(wideRepeat.fromCache, true);
+    assert.deepStrictEqual(requestedRadii, [5000]);
+
+    // Narrowing to 2000m must NOT reuse incomplete 5000m cache
+    const mid = await coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 2000,
+      queryFn,
+    });
+    assert.strictEqual(mid.fromCache, false);
+    assert.strictEqual(mid.neighbors[0].erfNumber, '2050');
+    assert.deepStrictEqual(requestedRadii, [5000, 2000]);
+
+    // Narrowing to 500m must NOT reuse incomplete 5000m or 2000m cache
+    const tight = await coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 500,
+      queryFn,
+    });
+    assert.strictEqual(tight.fromCache, false);
+    assert.deepStrictEqual(requestedRadii, [5000, 2000, 500]);
+  });
+
+  it('does NOT deduplicate concurrent 5000m and 2000m requests onto the same in-flight promise', async () => {
+    const coordinator = createSpatialNeighborCoordinator();
+    const resolvers = new Map<
+      number,
+      (res: SpatialNeighborFetchResponse<ComparableCandidateInput>) => void
+    >();
+    const startedRadii: number[] = [];
+
+    const queryFn = (_center: [number, number], radiusMeters: number) => {
+      startedRadii.push(radiusMeters);
+      return new Promise<SpatialNeighborFetchResponse<ComparableCandidateInput>>((resolve) => {
+        resolvers.set(radiusMeters, resolve);
+      });
+    };
+
+    const p5000 = coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 5000,
+      queryFn,
+    });
+    const p2000 = coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 2000,
+      queryFn,
+    });
+    // Concurrent identical 2000m request MUST still deduplicate with p2000
+    const p2000Dup = coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 2000,
+      queryFn,
+    });
+
+    assert.deepStrictEqual(
+      startedRadii,
+      [5000, 2000],
+      'concurrent 5000m and 2000m requests must run separately while identical 2000m requests deduplicate'
+    );
+    assert.strictEqual(coordinator.getStats().inFlightCount, 2);
+
+    resolvers.get(5000)?.({ neighbors: [SAMPLE_CANDIDATES[1]], complete: false });
+    resolvers.get(2000)?.({ neighbors: [SAMPLE_CANDIDATES[2]], complete: true });
+
+    const [r5000, r2000, r2000Dup] = await Promise.all([p5000, p2000, p2000Dup]);
+    assert.strictEqual(r5000.neighbors[0].erfNumber, '2046');
+    assert.strictEqual(r2000.neighbors[0].erfNumber, '2050');
+    assert.strictEqual(r2000Dup.neighbors[0].erfNumber, '2050');
+  });
+
   it('uses reference-counted cancellation so one cancelling subscriber does not abort another', async () => {
     const coordinator = createSpatialNeighborCoordinator();
     let upstreamSignal: AbortSignal | null = null;
-    let resolveUpstream!: (items: ComparableCandidateInput[]) => void;
+    let resolveUpstream!: (res: SpatialNeighborFetchResponse<ComparableCandidateInput>) => void;
 
     const queryFn = (_center: [number, number], _radiusM: number, signal: AbortSignal) => {
       upstreamSignal = signal;
-      return new Promise<ComparableCandidateInput[]>((resolve, reject) => {
+      return new Promise<SpatialNeighborFetchResponse<ComparableCandidateInput>>((resolve, reject) => {
         resolveUpstream = resolve;
         signal.addEventListener('abort', () => reject(signal.reason ?? new Error('aborted')), {
           once: true,
@@ -1068,7 +1430,7 @@ describe('spatialNeighborCoordinator', () => {
     );
 
     // Subscriber B still receives the resolved result
-    resolveUpstream([SAMPLE_CANDIDATES[1]]);
+    resolveUpstream({ neighbors: [SAMPLE_CANDIDATES[1]], complete: true });
     const resB = await pB;
     assert.strictEqual(resB.neighbors.length, 1);
 
@@ -1084,7 +1446,7 @@ describe('spatialNeighborCoordinator', () => {
       signal: subC.signal,
       queryFn: (_c, _r, sig) => {
         secondUpstreamSignal = sig;
-        return new Promise<ComparableCandidateInput[]>((_res, rej) => {
+        return new Promise<SpatialNeighborFetchResponse<ComparableCandidateInput>>((_res, rej) => {
           sig.addEventListener('abort', () => rej(sig.reason ?? new Error('aborted')), {
             once: true,
           });
@@ -1095,7 +1457,7 @@ describe('spatialNeighborCoordinator', () => {
       center: [18.42, -33.91],
       radiusMeters: 2000,
       signal: subD.signal,
-      queryFn: () => Promise.resolve([]),
+      queryFn: () => Promise.resolve({ neighbors: [], complete: true }),
     });
 
     subC.abort();
@@ -1115,9 +1477,9 @@ describe('spatialNeighborCoordinator', () => {
   it('bounds in-memory cache size using LRU eviction', async () => {
     const coordinator = createSpatialNeighborCoordinator({ maxEntries: 2, ttlMs: 60_000 });
     let calls = 0;
-    const queryFn = async () => {
+    const queryFn = async (): Promise<SpatialNeighborFetchResponse<ComparableCandidateInput>> => {
       calls += 1;
-      return [SAMPLE_CANDIDATES[1]];
+      return { neighbors: [SAMPLE_CANDIDATES[1]], complete: true };
     };
 
     await coordinator.query({ center: [18.41, -33.91], radiusMeters: 2000, queryFn });
@@ -1272,5 +1634,329 @@ describe('useCadastreComparables Phase 1 parallelism and Phase 2 cancellation gu
       (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
       dom.window.close();
     }
+  });
+});
+
+describe('concentric rings, bounded pagination, coverage bounds, and HTTP 200 ArcGIS error validation', () => {
+  const makeFeature = (id: string, lng: number, lat: number) => ({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [lng, lat] },
+    properties: {
+      SL_LAND_PRCL_KEY: id,
+      PRTY_NMBR: id,
+      ZONING: 'GR4',
+      OFC_SBRB_NAME: 'Green Point',
+      Shape__Area: 600,
+    },
+  });
+
+  it('fetchCoctSpatialNeighbors paginates with resultOffset when exceededTransferLimit is true, stops at 3-request cap, deduplicates, and sorts by distance', async () => {
+    const requests: Array<{ resultOffset: string | null; orderByFields: string | null; resultRecordCount: string | null; latSpan: number }> = [];
+
+    const mockFetcher = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const geom = JSON.parse(url.searchParams.get('geometry') ?? '{}') as { ymin: number; ymax: number };
+      const callIdx = requests.length;
+      requests.push({
+        resultOffset: url.searchParams.get('resultOffset'),
+        orderByFields: url.searchParams.get('orderByFields'),
+        resultRecordCount: url.searchParams.get('resultRecordCount'),
+        latSpan: geom.ymax - geom.ymin,
+      });
+
+      // Request 0: inner 500m ring completes in 1 page with 2 parcels (farther listed first)
+      if (callIdx === 0) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          json: async () => ({
+            type: 'FeatureCollection',
+            properties: { exceededTransferLimit: false },
+            features: [
+              makeFeature('P-MID', 18.414, -33.908), // ~277m
+              makeFeature('P-NEAR', 18.4115, -33.908), // ~46m
+            ],
+          }),
+        } as Response;
+      }
+
+      // Request 1: outer 5000m ring page 1 (resultOffset=0) returns duplicate P-NEAR + far parcel, exceededTransferLimit=true
+      if (callIdx === 1) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          json: async () => ({
+            type: 'FeatureCollection',
+            exceededTransferLimit: true,
+            features: [
+              makeFeature('P-NEAR', 18.4115, -33.908), // duplicate of inner ring
+              makeFeature('P-FAR-2', 18.435, -33.908), // ~2.2km
+            ],
+          }),
+        } as Response;
+      }
+
+      // Request 2: outer 5000m ring page 2 (resultOffset=2) still has exceededTransferLimit=true -> hits 3-request cap
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: [
+            makeFeature('P-FAR-1', 18.422, -33.908), // ~1.0km
+          ],
+        }),
+      } as Response;
+    }) as typeof fetch;
+
+    const result = await fetchCoctSpatialNeighbors([18.411, -33.908], 5000, mockFetcher);
+
+    assert.strictEqual(requests.length, 3, 'must stop at the 3-request cap');
+    assert.strictEqual(requests[0].resultOffset, '0');
+    assert.strictEqual(requests[1].resultOffset, '0');
+    assert.strictEqual(requests[2].resultOffset, '2', 'must advance resultOffset by previous page length');
+    assert.ok(requests[0].latSpan < requests[1].latSpan, 'inner 500m ring must precede outer 5000m ring');
+    for (const req of requests) {
+      assert.strictEqual(req.orderByFields, 'SL_LAND_PRCL_KEY ASC');
+      assert.strictEqual(req.resultRecordCount, '100');
+    }
+
+    assert.strictEqual(result.complete, false, 'outer ring truncated at request cap');
+    assert.strictEqual(
+      result.completeUpToRadiusMeters,
+      500,
+      'inner 500m ring completed so completeUpToRadiusMeters must be 500'
+    );
+    assert.deepStrictEqual(
+      result.neighbors.map((n) => n.erfNumber),
+      ['P-NEAR', 'P-MID', 'P-FAR-1', 'P-FAR-2'],
+      'neighbors must be deduplicated and sorted by Haversine distance ascending'
+    );
+  });
+
+  it('SpatialNeighborCoordinator reuses truncated 5000m cache for 500m when completeUpToRadiusMeters >= 500, rejects 2000m, and keeps findInFlight exact', async () => {
+    const coordinator = createSpatialNeighborCoordinator({ maxEntries: 8, ttlMs: 60_000 });
+    let fetchCount = 0;
+
+    // Seed truncated 5000m entry that is complete up to 500m
+    const res5000 = await coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 5000,
+      queryFn: async () => {
+        fetchCount += 1;
+        return {
+          neighbors: [SAMPLE_CANDIDATES[1]],
+          complete: false,
+          completeUpToRadiusMeters: 500,
+        };
+      },
+    });
+    assert.strictEqual(res5000.fromCache, false);
+    assert.strictEqual(res5000.complete, false);
+    assert.strictEqual(res5000.completeUpToRadiusMeters, 500);
+    assert.strictEqual(fetchCount, 1);
+
+    // Narrowing to 500m reuses cached 5000m entry because completeUpToRadiusMeters (500) >= 500
+    const res500 = await coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 500,
+      queryFn: async () => {
+        fetchCount += 1;
+        return { neighbors: [], complete: true, completeUpToRadiusMeters: 500 };
+      },
+    });
+    assert.strictEqual(res500.fromCache, true, '500m request must reuse 5000m cache when completeUpToRadiusMeters >= 500');
+    assert.strictEqual(fetchCount, 1);
+
+    // Narrowing to 2000m MUST reject reuse because complete=false and completeUpToRadiusMeters (500) < 2000
+    const res2000 = await coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 2000,
+      queryFn: async () => {
+        fetchCount += 1;
+        return {
+          neighbors: [SAMPLE_CANDIDATES[1], SAMPLE_CANDIDATES[2]],
+          complete: true,
+          completeUpToRadiusMeters: 2000,
+        };
+      },
+    });
+    assert.strictEqual(res2000.fromCache, false, '2000m request must NOT reuse truncated 5000m entry');
+    assert.strictEqual(res2000.neighbors.length, 2);
+    assert.strictEqual(fetchCount, 2);
+
+    // Exact-radius repeat of truncated 5000m entry still reuses cache anytime
+    const repeat5000 = await coordinator.query({
+      center: [18.411, -33.908],
+      radiusMeters: 5000,
+      queryFn: async () => {
+        fetchCount += 1;
+        return { neighbors: [], complete: true, completeUpToRadiusMeters: 5000 };
+      },
+    });
+    assert.strictEqual(repeat5000.fromCache, true, 'exact-radius match must reuse cache anytime');
+    assert.strictEqual(fetchCount, 2);
+
+    // Verify findInFlight restricts to exact coordKey + radiusMeters (narrower caller does NOT attach to wider in-flight)
+    coordinator.reset();
+    let inFlightCalls = 0;
+    type CoveragePayload = {
+      neighbors: ComparableCandidateInput[];
+      complete: boolean;
+      completeUpToRadiusMeters: number;
+    };
+    let resolveWide!: (r: CoveragePayload) => void;
+    let resolveNarrow!: (r: CoveragePayload) => void;
+
+    const widePromise = coordinator.query({
+      center: [18.42, -33.91],
+      radiusMeters: 5000,
+      queryFn: () => {
+        inFlightCalls += 1;
+        return new Promise<CoveragePayload>((resolve) => {
+          resolveWide = resolve;
+        });
+      },
+    });
+
+    const narrowPromise = coordinator.query({
+      center: [18.42, -33.91],
+      radiusMeters: 500,
+      queryFn: () => {
+        inFlightCalls += 1;
+        return new Promise<CoveragePayload>((resolve) => {
+          resolveNarrow = resolve;
+        });
+      },
+    });
+
+    assert.strictEqual(inFlightCalls, 2, 'narrower in-flight caller must NOT attach to unverified wider in-flight fetch');
+    assert.strictEqual(coordinator.getStats().inFlightCount, 2);
+
+    resolveNarrow({ neighbors: [SAMPLE_CANDIDATES[1]], complete: true, completeUpToRadiusMeters: 500 });
+    resolveWide({ neighbors: [SAMPLE_CANDIDATES[2]], complete: false, completeUpToRadiusMeters: 500 });
+    const [narrowRes, wideRes] = await Promise.all([narrowPromise, widePromise]);
+    assert.strictEqual(narrowRes.neighbors[0].erfNumber, SAMPLE_CANDIDATES[1].erfNumber);
+    assert.strictEqual(wideRes.neighbors[0].erfNumber, SAMPLE_CANDIDATES[2].erfNumber);
+  });
+
+  it('aborting caller AbortSignal cancels remaining ring/page requests without writing partial results to coordinator cache', async () => {
+    const coordinator = createSpatialNeighborCoordinator({ maxEntries: 8, ttlMs: 60_000 });
+    const callerController = new AbortController();
+    let fetchCalls = 0;
+
+    const mockFetcher = (async () => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) {
+        // Abort after inner ring resolves, before outer ring starts
+        callerController.abort(new Error('user-cancelled-mid-pagination'));
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          json: async () => ({
+            type: 'FeatureCollection',
+            exceededTransferLimit: false,
+            features: [makeFeature('P-INNER', 18.4115, -33.908)],
+          }),
+        } as Response;
+      }
+      throw new Error('Second ring should never be fetched after abort');
+    }) as typeof fetch;
+
+    await assert.rejects(
+      coordinator.query({
+        center: [18.411, -33.908],
+        radiusMeters: 5000,
+        signal: callerController.signal,
+        queryFn: (center, radiusMeters, signal) =>
+          fetchCoctSpatialNeighbors(center, radiusMeters, mockFetcher, signal),
+      }),
+      /user-cancelled-mid-pagination|aborted/i
+    );
+
+    assert.strictEqual(fetchCalls, 1, 'remaining rings/pages must not be requested after abort');
+    assert.strictEqual(
+      coordinator.getStats().cacheSize,
+      0,
+      'aborted multi-ring fetch must NOT write partial results into coordinator cache'
+    );
+  });
+
+  it('queryFeatureServer and queryFeatureServerWithMeta throw on HTTP 200 ArcGIS error payloads and non-array features, leaving coordinator cache empty', async () => {
+    const coordinator = createSpatialNeighborCoordinator({ maxEntries: 8, ttlMs: 60_000 });
+
+    const errorPayloadFetcher = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({
+          error: { code: 400, message: 'Unable to complete operation.' },
+        }),
+      }) as Response) as typeof fetch;
+
+    await assert.rejects(
+      queryFeatureServer(
+        COCT_FEATURE_ENDPOINTS.parcels,
+        { bbox: [18.40, -33.92, 18.42, -33.90] },
+        errorPayloadFetcher
+      ),
+      /400.*Unable to complete operation/
+    );
+
+    await assert.rejects(
+      coordinator.query({
+        center: [18.411, -33.908],
+        radiusMeters: 1000,
+        queryFn: (center, radiusMeters, signal) =>
+          fetchCoctSpatialNeighbors(center, radiusMeters, errorPayloadFetcher, signal),
+      }),
+      /400.*Unable to complete operation/
+    );
+    assert.strictEqual(
+      coordinator.getStats().cacheSize,
+      0,
+      'HTTP 200 ArcGIS error must NOT poison coordinator cache'
+    );
+
+    const malformedFeaturesFetcher = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => ({
+          type: 'FeatureCollection',
+          features: null,
+        }),
+      }) as Response) as typeof fetch;
+
+    await assert.rejects(
+      queryFeatureServerWithMeta(
+        COCT_FEATURE_ENDPOINTS.parcels,
+        { bbox: [18.40, -33.92, 18.42, -33.90] },
+        malformedFeaturesFetcher
+      ),
+      /features is not an array/i
+    );
+
+    await assert.rejects(
+      coordinator.query({
+        center: [18.411, -33.908],
+        radiusMeters: 1000,
+        queryFn: (center, radiusMeters, signal) =>
+          fetchCoctSpatialNeighbors(center, radiusMeters, malformedFeaturesFetcher, signal),
+      }),
+      /features is not an array/i
+    );
+    assert.strictEqual(
+      coordinator.getStats().cacheSize,
+      0,
+      'malformed features payload must NOT poison coordinator cache'
+    );
   });
 });

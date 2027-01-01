@@ -275,7 +275,7 @@ export const IntersectionResultsPanel: React.FC<IntersectionResultsPanelProps> =
                         onRowClick?.(row.feature);
                       }
                     }}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-border-default bg-elevated/60 px-3 py-2.5 text-left transition-colors hover:border-primary-500/30 hover:bg-primary-500/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:border-primary-500/30"
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-border-control bg-elevated/60 px-3 py-2.5 text-left transition-colors hover:border-primary-500/30 hover:bg-primary-500/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:border-primary-500/30"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">

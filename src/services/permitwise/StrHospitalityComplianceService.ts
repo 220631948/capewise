@@ -46,6 +46,10 @@
 
 import { getDmsZoningRules } from './dms2015RulesMatrix';
 import {
+  evaluateLiquorScreening,
+  type LiquorScreeningResult,
+} from './liquorScreeningService';
+import {
   DevelopmentRightsService,
   type HospitalityParkingSchedule,
   type HospitalityParkingUseCategory,
@@ -93,6 +97,7 @@ export interface StrComplianceEvaluation {
   summary: string;
   conditions: string[];
   parking: HospitalityParkingSchedule | null;
+  liquorScreening: LiquorScreeningResult;
   statutoryDisclaimer: string;
 }
 
@@ -123,6 +128,7 @@ export function evaluateStrHospitalityCompliance(
     ? Math.max(1, Math.floor(input.payingGuests))
     : 1;
   const parkingZone: StrParkingZone = input.parkingZone ?? 'Standard';
+  const liquorScreening = evaluateLiquorScreening(normalizedCode || null);
 
   if (!normalizedCode) {
     return {
@@ -137,6 +143,7 @@ export function evaluateStrHospitalityCompliance(
         'Parcel base zoning is absent. CapeWise fails closed and cannot confirm transient lodging rights or DMS Item 137 parking bays without a verified zoning designation.',
       conditions: [],
       parking: null,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -154,6 +161,7 @@ export function evaluateStrHospitalityCompliance(
       summary: `Zoning code "${normalizedCode}" is not recognized in the verified CoCT DMS 2015 schedule. No permitted rights or parking bays are fabricated.`,
       conditions: [],
       parking: null,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -203,6 +211,7 @@ export function evaluateStrHospitalityCompliance(
         parking.rationale,
       ],
       parking,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -238,6 +247,7 @@ export function evaluateStrHospitalityCompliance(
         parking.rationale,
       ],
       parking,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -274,6 +284,7 @@ export function evaluateStrHospitalityCompliance(
         parking.rationale,
       ],
       parking,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -298,10 +309,11 @@ export function evaluateStrHospitalityCompliance(
       summary: `Operations exceeding 6 guest rooms (${safeBedrooms} rooms proposed) are classified as a Hotel. Under ${rules.code}, Hotel requires a Section 42(i) Consent Use (${hotelConsent.sectionReference || 'CoCT MPBL Item 41(c)'}).`,
       conditions: [
         'Requires formal Section 42(i) Consent Use application for Hotel',
-        'Traffic impact, liquor/business licensing, and fire compliance apply',
+        'Traffic impact, business licensing, and fire compliance apply',
         parking.rationale,
       ],
       parking,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -330,6 +342,7 @@ export function evaluateStrHospitalityCompliance(
         parking.rationale,
       ],
       parking,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -363,6 +376,7 @@ export function evaluateStrHospitalityCompliance(
       parking.rationale,
     ],
     parking,
+    liquorScreening,
     statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
   };
 }

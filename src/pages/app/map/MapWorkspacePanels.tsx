@@ -272,7 +272,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
         </div>
 
         {/* Collapsible Layer Sections */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-border-default bg-canvas/90 backdrop-blur-md text-sm [&_*]:text-sm">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-border-default bg-canvas/90 backdrop-blur-md text-sm [&_*]:text-sm scroll-pad-sticky-header">
           {/* Accordion 1: Active Layers & Stylers (includes Price Valuation Heatmap) */}
           <div className="border-b border-border-default">
             <button
@@ -309,7 +309,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                     "w-full text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     showPriceHeatmap
                       ? "border-state-warning-border text-state-warning bg-state-warning-bg shadow-xs ring-1 ring-state-warning/30"
-                      : "bg-elevated text-fg-secondary border-border-default hover:bg-muted hover:text-fg-primary"
+                      : "bg-elevated text-fg-secondary border-border-control hover:bg-muted hover:text-fg-primary"
                   )}
                 >
                   <span className="flex items-center gap-2 min-w-0">
@@ -398,7 +398,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         crimeCategory === "burglary"
                           ? "bg-state-error-bg text-state-error border-state-error-border ring-1 ring-state-error/30 shadow-xs"
-                          : "bg-elevated text-fg-secondary border-border-default hover:bg-muted hover:text-fg-primary"
+                          : "bg-elevated text-fg-secondary border-border-control hover:bg-muted hover:text-fg-primary"
                       )}
                     >
                       <span className="flex items-center gap-2">
@@ -416,7 +416,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         crimeCategory === "contact"
                           ? "bg-state-warning-bg text-state-warning border-state-warning-border ring-1 ring-state-warning/30 shadow-xs"
-                          : "bg-elevated text-fg-secondary border-border-default hover:bg-muted hover:text-fg-primary"
+                          : "bg-elevated text-fg-secondary border-border-control hover:bg-muted hover:text-fg-primary"
                       )}
                     >
                       <span className="flex items-center gap-2">
@@ -431,7 +431,7 @@ export const MapWorkspacePanels = React.memo<MapWorkspacePanelsProps>(({
                         "w-full text-left text-xs font-semibold px-3 py-2.5 min-h-[44px] rounded-xl border transition-colors flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                         crimeCategory === "theft"
                           ? "bg-state-success-bg text-state-success border-state-success-border ring-1 ring-state-success/30 shadow-xs"
-                          : "bg-elevated text-fg-secondary border-border-default hover:bg-muted hover:text-fg-primary"
+                          : "bg-elevated text-fg-secondary border-border-control hover:bg-muted hover:text-fg-primary"
                       )}
                     >
                       <span className="flex items-center gap-2">

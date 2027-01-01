@@ -101,9 +101,13 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { cn } from '@/lib/utils';
 import { calculatePropertyValuation } from '@/services/valuationService';
-import { coctFY2025 } from '@/services/SpatialComputationService';
+import { coctFY2025 } from '@/services/municipalRatesService';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
+import {
+  exportProvincialFarmDossierFromServer,
+  ProvincialFarmExportError,
+} from '@/services/provincialFarmDossierClient';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
@@ -158,9 +162,19 @@ const StrHospitalityWorkbenchTab = lazy(() =>
     default: m.StrHospitalityWorkbenchTab,
   }))
 );
+const LiquorSitingWorkbench = lazy(() =>
+  import('@/components/property/LiquorSitingWorkbench').then((m) => ({
+    default: m.LiquorSitingWorkbench,
+  }))
+);
 const BulkServicesDcEstimator = lazy(() =>
   import('@/components/planning/BulkServicesDcEstimator').then((m) => ({
     default: m.BulkServicesDcEstimator,
+  }))
+);
+const InclusionaryIncentiveCalculator = lazy(() =>
+  import('@/components/planning/InclusionaryIncentiveCalculator').then((m) => ({
+    default: m.InclusionaryIncentiveCalculator,
   }))
 );
 const PropertyWorkspacePanel = lazy(() =>
@@ -248,7 +262,31 @@ const ParcelDetailPageContent = () => {
   const isAuthenticated = Boolean(user);
   const signInState = { from: location };
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState('summary');
+  const requestedTab = useMemo(() => {
+    const param = new URLSearchParams(location.search).get('tab');
+    const validTabs = new Set([
+      'summary',
+      'zoning',
+      'str_hospitality',
+      'tax_udz',
+      'bulk_services_dc',
+      'inclusionary',
+      'risk',
+      'market',
+      'future_ml',
+      'context',
+      'provenance',
+      'workspace',
+    ]);
+    return param && validTabs.has(param) ? param : null;
+  }, [location.search]);
+  const [activeTab, setActiveTab] = useState(requestedTab ?? 'summary');
+
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
@@ -411,41 +449,89 @@ const ParcelDetailPageContent = () => {
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
+      if (isProvincialFarm) {
+        const farmProperties: Record<string, unknown> = {
+          ...(parcelData?.properties ?? {}),
+          erfNumber,
+          allotmentArea: suburb,
+          municipality: parcelData?.municipality ?? null,
+          zoning: parcelData?.zoning ?? 'Agricultural',
+          jurisdictionMode: 'provincial_farm',
+          isProvincialFarm: true,
+        };
+        if (parcelData?.prclKey && !farmProperties.PRCL_KEY) {
+          farmProperties.PRCL_KEY = parcelData.prclKey;
+        }
+        if (parcelData?.farmName && !farmProperties.FARM_NAME) {
+          farmProperties.FARM_NAME = parcelData.farmName;
+        }
+        if (parcelData?.portionNo && !farmProperties.PORTION_NO) {
+          farmProperties.PORTION_NO = parcelData.portionNo;
+        }
+        if (parcelData?.rdName && !farmProperties.RD_name) {
+          farmProperties.RD_name = parcelData.rdName;
+        }
+        if (parcelData?.district && !farmProperties.DISTRICT) {
+          farmProperties.DISTRICT = parcelData.district;
+        }
+        if (parcelData?.csgLink && !farmProperties.CSG_link) {
+          farmProperties.CSG_link = parcelData.csgLink;
+        }
+
+        const serverExport = await exportProvincialFarmDossierFromServer({
+          parcelId: String(parcelData?.prclKey || parcelData?.id || parcelId || erfNumber),
+          erfNumber,
+          suburb,
+          coordinates,
+          zoningCode: parcelData?.zoning || 'Agricultural',
+          extentM2:
+            typeof parcelData?.areaSqm === 'number'
+              ? parcelData.areaSqm
+              : typeof parcelData?.properties?.AREA_M2 === 'number'
+                ? parcelData.properties.AREA_M2
+                : typeof parcelData?.properties?.SHAPE_Area === 'number'
+                  ? parcelData.properties.SHAPE_Area
+                  : null,
+          valuationZar:
+            typeof parcelData?.properties?.OFFICIAL_VALUE === 'number'
+              ? parcelData.properties.OFFICIAL_VALUE
+              : null,
+          properties: farmProperties,
+          geometry: (parcelData as { geometry?: import('geojson').Geometry | null })?.geometry ?? null,
+          bbox: (parcelData as { bbox?: [number, number, number, number] | null })?.bbox ?? null,
+        });
+
+        const blob = new Blob([serverExport.pdfBytes], { type: 'application/pdf' });
+        downloadBlob(blob, serverExport.filename);
+
+        toast({
+          title: 'Provincial Farm Dossier Downloaded',
+          description: serverExport.shortCode
+            ? `Generated sealed Western Cape agricultural due-diligence PDF (${serverExport.shortCode}) for ${String(farmProperties.FARM_NAME ?? erfNumber)}.`
+            : `Generated Western Cape agricultural due-diligence PDF for ${String(farmProperties.FARM_NAME ?? erfNumber)}.`,
+        });
+        return;
+      }
+
       const [resolvedBranding, dossierPdfModule] = await Promise.all([
         fetchActiveTenantBranding(),
         import('@/services/dossierPdfService'),
       ]);
 
-      const pdfBytes = isProvincialFarm
-        ? await dossierPdfModule.buildProvincialFarmDossierPdf({
-            properties: {
-              ...(parcelData?.properties ?? {}),
-              erfNumber,
-              allotmentArea: suburb,
-              municipality: parcelData?.municipality,
-              zoning: parcelData?.zoning,
-              jurisdictionMode: 'provincial_farm',
-              isProvincialFarm: true,
-            },
-            coordinates,
-            branding: resolvedBranding,
-          })
-        : await dossierPdfModule.buildDossierPdfDocument({
-            erfNumber,
-            suburb,
-            coordinates,
-            zoningCode: parcelData?.zoning || undefined,
-            extentM2: parcelData?.properties?.SHAPE_Area ?? null,
-            municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
-            marketEstimateZar: valuation?.estimatedValue ?? null,
-            branding: resolvedBranding,
-          });
+      const pdfBytes = await dossierPdfModule.buildDossierPdfDocument({
+        erfNumber,
+        suburb,
+        coordinates,
+        zoningCode: parcelData?.zoning || undefined,
+        extentM2: parcelData?.properties?.SHAPE_Area ?? null,
+        municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
+        marketEstimateZar: valuation?.estimatedValue ?? null,
+        branding: resolvedBranding,
+      });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const baseSlug = isProvincialFarm
-        ? `provincial-farm-dossier-${safeErf}.pdf`
-        : `feasibility-dossier-erf-${safeErf}.pdf`;
+      const baseSlug = `feasibility-dossier-erf-${safeErf}.pdf`;
       const filename = buildBrandedFilename(
         resolvedBranding,
         baseSlug,
@@ -457,14 +543,28 @@ const ParcelDetailPageContent = () => {
       downloadBlob(blob, filename);
 
       toast({
-        title: isProvincialFarm
-          ? 'Provincial Farm Dossier Downloaded'
-          : 'Feasibility Dossier Downloaded',
-        description: isProvincialFarm
-          ? `Generated Western Cape agricultural due-diligence PDF for ${String(parcelData?.properties?.FARM_NAME ?? erfNumber)}.`
-          : `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+        title: 'Feasibility Dossier Downloaded',
+        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
       });
     } catch (err: unknown) {
+      if (err instanceof ProvincialFarmExportError) {
+        if (err.status === 401) {
+          toast({
+            title: 'Sign In Required',
+            description: 'Please sign in to export a verified Provincial Farm Dossier.',
+            variant: 'destructive',
+          });
+          return;
+        }
+        if (err.status === 402) {
+          toast({
+            title: 'Monthly Export Quota Exhausted',
+            description: `${err.message} Visit Billing & Plans (${err.upgradeUrl || '/app/settings?tab=billing'}) to upgrade your workspace.`,
+            variant: 'destructive',
+          });
+          return;
+        }
+      }
       const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';
       toast({
         title: 'Dossier Download Failed',
@@ -504,8 +604,10 @@ const ParcelDetailPageContent = () => {
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
     { id: 'str_hospitality', label: 'STR Hospitality' },
+    { id: 'liquor_siting', label: 'Liquor Siting (WCLA)' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
+    { id: 'inclusionary', label: 'Inclusionary Calculator' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
     { id: 'future_ml', label: '🤖 ML Future Projection' },
@@ -768,10 +870,10 @@ const ParcelDetailPageContent = () => {
             <div
               role="region"
               aria-label="Guest parcel preview options"
-              className="rounded-lg border border-primary-200 bg-primary-50/70 p-4 sm:p-5 flex flex-col gap-3 shadow-sm"
+              className="rounded-lg border border-primary-tint bg-primary-tint p-4 sm:p-5 flex flex-col gap-3 shadow-sm"
             >
               <div className="space-y-1">
-                <p className="text-sm font-semibold text-primary-900">
+                <p className="text-sm font-semibold text-fg-primary-tint">
                   Guest Preview — Public Cadastre &amp; Municipal Rates
                 </p>
                 <p className="text-sm text-surface-700">
@@ -790,7 +892,7 @@ const ParcelDetailPageContent = () => {
                 <Link
                   to="/sign-in"
                   state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R199 Snapshot Dossier
@@ -798,7 +900,7 @@ const ParcelDetailPageContent = () => {
                 <Link
                   to="/sign-in"
                   state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-300 bg-surface-50 px-4 py-2 text-sm font-semibold text-primary-900 hover:bg-primary-100/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R450 Feasibility Dossier
@@ -844,6 +946,7 @@ const ParcelDetailPageContent = () => {
           ) : error ? (
             <TabsContent value={activeTab} className="mt-0">
               <ErrorState 
+                headingAs="h2"
                 title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
                 description={error}
                 onRetry={retry}
@@ -1100,6 +1203,27 @@ const ParcelDetailPageContent = () => {
                 officialRollValue={officialRollValue ?? null}
                 erfNumber={parcelData?.erfNumber ?? null}
                 suburb={parcelData?.allotmentArea ?? null}
+                coordinates={
+                  isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
+                    ? [parcelData!.center!.lng, parcelData!.center!.lat]
+                    : null
+                }
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="liquor_siting" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <LiquorSitingWorkbench
+                parcelId={parcelData?.id ?? parcelId ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                coordinates={
+                  parcelData?.center
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : null
+                }
+                officialRollValue={officialRollValue ?? null}
               />
             </Suspense>
           </TabsContent>
@@ -1154,11 +1278,11 @@ const ParcelDetailPageContent = () => {
                         })}
                       </div>
                       
-                      <div className="mt-8 p-4 rounded-lg border border-primary-100 bg-primary-50/50">
-                        <h3 className="text-xs font-bold text-primary-900 uppercase mb-2 flex items-center gap-1.5">
+                      <div className="mt-8 p-4 rounded-lg border border-primary-tint bg-primary-tint">
+                        <h3 className="text-xs font-bold text-fg-primary-tint uppercase mb-2 flex items-center gap-1.5">
                           <Info className="h-3.5 w-3.5" /> Environmental Outlook
                         </h3>
-                        <p className="text-[11px] text-primary-800 leading-relaxed italic">
+                        <p className="text-[11px] text-fg-secondary leading-relaxed italic">
                            The risk assessment factors in current climate trajectories and topological constraints. Flood hazard classification is based on the 1:100 year flood line projections from municipal datasets. Coastal exposure risk incorporates sea-level rise projections for 2050.
                         </p>
                       </div>
@@ -1423,6 +1547,32 @@ const ParcelDetailPageContent = () => {
                           allotmentArea: parcelData.allotmentArea,
                           zoning: parcelData.zoning,
                           areaSqm: parcelData.properties?.SHAPE_Area,
+                        }
+                      : null
+                  }
+                />
+              </Suspense>
+          </TabsContent>
+          <TabsContent value="inclusionary" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                <InclusionaryIncentiveCalculator
+                  parcel={
+                    parcelData
+                      ? {
+                          erfNumber: parcelData.erfNumber,
+                          suburb: parcelData.suburb,
+                          allotmentArea: parcelData.allotmentArea,
+                          zoning: parcelData.zoning,
+                          areaSqm: parcelData.properties?.SHAPE_Area ?? parcelData.areaSqm ?? null,
+                          coordinates:
+                            parcelData.center &&
+                            typeof parcelData.center.lng === 'number' &&
+                            typeof parcelData.center.lat === 'number'
+                              ? [parcelData.center.lng, parcelData.center.lat]
+                              : typeof parcelData.centroidLng === 'number' &&
+                                  typeof parcelData.centroidLat === 'number'
+                                ? [parcelData.centroidLng, parcelData.centroidLat]
+                                : null,
                         }
                       : null
                   }

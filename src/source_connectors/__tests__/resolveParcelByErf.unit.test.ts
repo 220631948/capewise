@@ -130,18 +130,31 @@ describe('resolveParcelByErf & statutory parcel resolution', () => {
     assert.equal(resolved.isDemoFixture, false);
   });
 
-  it('parses a Tier-2 fixture feature with explicit DEMO_FIXTURE_CADASTRE provenance', async () => {
-    const resolved = await resolveParcelByErf('1029', {
-      searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
-    });
-    assert.ok(resolved, 'Expected Tier-2 fixture Erf 1029 to resolve');
-    assert.equal(resolved.erfNumber, '1029');
-    assert.equal(resolved.suburb, 'Cafda Village, Retreat');
-    assert.equal(resolved.zoningCode, 'SR1');
-    assert.equal(resolved.extentM2, 495);
-    assert.equal(resolved.municipalValuationZar, 1450000);
-    assert.equal(resolved.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
-    assert.equal(resolved.isDemoFixture, true);
+  it('parses a Tier-2 fixture feature with explicit DEMO_FIXTURE_CADASTRE provenance only when demo mode is enabled', async () => {
+    const prevDemoMode = process.env.CAPEWISE_DEMO_MODE;
+    try {
+      delete process.env.CAPEWISE_DEMO_MODE;
+      const prodResolved = await resolveParcelByErf('1029', {
+        searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+      });
+      assert.equal(prodResolved, null, 'Production mode must not fall back to CADASTRE_PARCELS_STORE');
+
+      process.env.CAPEWISE_DEMO_MODE = 'true';
+      const resolved = await resolveParcelByErf('1029', {
+        searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+      });
+      assert.ok(resolved, 'Expected Tier-2 fixture Erf 1029 to resolve in demo mode');
+      assert.equal(resolved.erfNumber, '1029');
+      assert.equal(resolved.suburb, 'Cafda Village, Retreat');
+      assert.equal(resolved.zoningCode, 'SR1');
+      assert.equal(resolved.extentM2, 495);
+      assert.equal(resolved.municipalValuationZar, 1450000);
+      assert.equal(resolved.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
+      assert.equal(resolved.isDemoFixture, true);
+    } finally {
+      if (prevDemoMode === undefined) delete process.env.CAPEWISE_DEMO_MODE;
+      else process.env.CAPEWISE_DEMO_MODE = prevDemoMode;
+    }
   });
 
   it('returns null for empty input or empty FeatureCollection', async () => {
