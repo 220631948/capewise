@@ -51,7 +51,8 @@
  *   - 2026-12-31: Added GR1–GR6 cross-link in non-SR warning panel to /micro-developer
  *     carrying active parcel query parameters forward.
  *   - 2026-12-31: Wired buildAuthRouteUrl and state.from using the live buildSecondDwellingPath
- *     snapshot into both sign-in links so parcel and manual edits survive auth redirects.
+ *     snapshot into both sign-in links alongside useAuthRedirect().captureReturnContext so
+ *     parcel and manual edits survive auth redirects and reloads.
  *   - 2026-12-30: Replaced SG26-only lookup with unified PublicParcelLookupCard
  *     (address autocomplete + Erf/suburb + SG26), wired PublicParcelContext, and
  *     added parcel params + tab=planning on /app/map links.
