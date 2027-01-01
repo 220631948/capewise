@@ -9,22 +9,25 @@
  *
  * RESPONSIBILITIES:
  *   - Fail closed with 500 when Firebase Admin or Firestore is unavailable.
- *   - Enforce tenant and user ownership isolation on every read and write.
+ *   - Enforce strict tenant and solo-owner isolation on every read and write.
+ *   - Enforce write-role allow-list on dossier saves (rejecting viewer/unassigned).
  *   - Validate projectId, dossierId, dossierType, provenance, and payload size.
  *   - Persist versioned JSON records in `statutory_dossiers` without undefined
- *     Firestore fields, incrementing `version` on authorized updates.
+ *     Firestore fields, incrementing `version` and preserving `ownerUid` and
+ *     `tenantId` on authorized updates.
  *
  * ARCHITECTURE ROLE:
- *   Backend route module mounted by server.ts with inline `requireAuth()`
- *   and `planningLimiter`. Uses explicit dependency injection so integration
- *   tests run cleanly without live Firebase credentials.
+ *   Backend route module mounted by server.ts with `planningLimiter`,
+ *   `requireAuth()` for reads, and `adminRequireRole(...)` for writes. Uses
+ *   explicit dependency injection so integration tests run cleanly without
+ *   live Firebase credentials.
  * ============================================================
  */
 
 import crypto from 'node:crypto';
 import type { RequestHandler } from 'express';
 import type { App } from 'firebase-admin/app';
-import type { AuthedRequest } from '../authGuard.ts';
+import { normalizeRoleName, type AuthedRequest } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 import type {
   StatutoryDossierProvenance,
@@ -62,6 +65,14 @@ const VALID_HERITAGE_SOURCES = new Set<StatutoryHeritageSource>([
   'cct-hpoz-static-seed',
 ]);
 
+const STATUTORY_DOSSIER_WRITE_ROLES = new Set<string>([
+  'standard_user',
+  'analyst',
+  'tenant_admin',
+  'owner',
+  'super_admin',
+]);
+
 function canAccessRecord(
   record: { ownerUid?: unknown; tenantId?: unknown } | undefined,
   uid: string,
@@ -70,15 +81,22 @@ function canAccessRecord(
 ): boolean {
   if (isSuperAdmin) return true;
   if (!record) return false;
-  if (typeof record.ownerUid === 'string' && record.ownerUid === uid) return true;
-  if (
-    tenantId &&
-    typeof record.tenantId === 'string' &&
-    record.tenantId.length > 0 &&
-    record.tenantId === tenantId
-  ) {
+
+  const recordTenantId =
+    typeof record.tenantId === 'string' ? record.tenantId.trim() : '';
+
+  if (recordTenantId.length > 0 && recordTenantId !== uid) {
+    return Boolean(tenantId && tenantId === recordTenantId);
+  }
+
+  if (typeof record.ownerUid === 'string' && record.ownerUid === uid) {
     return true;
   }
+
+  if (tenantId && recordTenantId.length > 0 && tenantId === recordTenantId) {
+    return true;
+  }
+
   return false;
 }
 
@@ -361,6 +379,14 @@ export function createSaveStatutoryDossierHandler(
       const uid = decodedToken.uid;
       const tenantId = typeof identity.tenantId === 'string' && identity.tenantId.trim() ? identity.tenantId.trim() : null;
       const isSuperAdmin = Boolean(identity.isSuperAdmin);
+      const normalizedRole = normalizeRoleName(identity.role);
+
+      if (!isSuperAdmin && !STATUTORY_DOSSIER_WRITE_ROLES.has(normalizedRole)) {
+        return res.status(403).json({
+          error: 'Forbidden: Insufficient role to save statutory dossiers.',
+          code: 'FORBIDDEN',
+        });
+      }
 
       const access = await verifyProjectAccess(db, projectId, uid, tenantId, isSuperAdmin);
       if (!access.allowed) {
@@ -371,6 +397,8 @@ export function createSaveStatutoryDossierHandler(
       }
 
       let id = existingIdRaw || (deps.generateId ? deps.generateId() : `sd-${crypto.randomUUID()}`);
+      let ownerUid = uid;
+      let recordTenantId = access.projectTenantId ?? tenantId;
       let version = 1;
       let createdAt = nowIso;
       let statusCode = 201;
@@ -392,6 +420,14 @@ export function createSaveStatutoryDossierHandler(
             });
           }
           id = existingIdRaw;
+          ownerUid =
+            typeof existingData.ownerUid === 'string' && existingData.ownerUid.trim().length > 0
+              ? existingData.ownerUid.trim()
+              : uid;
+          recordTenantId =
+            typeof existingData.tenantId === 'string' && existingData.tenantId.trim().length > 0
+              ? existingData.tenantId.trim()
+              : (access.projectTenantId ?? tenantId);
           version = (typeof existingData.version === 'number' && existingData.version >= 1 ? existingData.version : 1) + 1;
           createdAt = existingData.createdAt || nowIso;
           statusCode = 200;
@@ -401,8 +437,8 @@ export function createSaveStatutoryDossierHandler(
       const record: StatutoryDossierRecord = {
         id,
         projectId,
-        ownerUid: uid,
-        tenantId: access.projectTenantId ?? tenantId,
+        ownerUid,
+        tenantId: recordTenantId,
         dossierType: dossierType as StatutoryDossierType,
         erfNumber,
         parcelId,
