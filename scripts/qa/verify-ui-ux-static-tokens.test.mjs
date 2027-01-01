@@ -1254,4 +1254,119 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(passRes.stdout, /Active button with decorative border-border-default .*:\s*0/);
     });
   });
+
+  test('classifies AppRouteShell public tools as adaptive and blocks light-mode text-primary-300/400 outside explicit dark containers', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const pagesDir = path.join(srcDir, 'pages');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const uiDir = path.join(srcDir, 'components', 'ui');
+      fs.mkdirSync(pagesDir, { recursive: true });
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(uiDir, { recursive: true });
+
+      // Adaptive public tool pages under AppRouteShell must NOT be misclassified as editorial
+      // even when top-level under src/pages/ or mentioning public-editorial in comments.
+      const adaptivePublicTools = [
+        'HospitalityScreenerPage.tsx',
+        'SecondDwellingScreenerPage.tsx',
+        'MicroDeveloperScreenerPage.tsx',
+        'StrScreenerPage.tsx',
+        'RatesCalculatorPage.tsx',
+        'VerifyReportPage.tsx',
+        'SemigrationScreenerPage.tsx',
+      ];
+      for (const fileName of adaptivePublicTools) {
+        fs.writeFileSync(
+          path.join(pagesDir, fileName),
+          [
+            '// Comment mentioning public-editorial must not exempt an adaptive page',
+            `export const ${fileName.replace('.tsx', '')} = () => (`,
+            '  <div className="bg-canvas text-fg-primary">',
+            '    <span className="text-primary-400">Badge</span>',
+            '    <button type="button" className="border border-border-control bg-muted hover:text-primary-400">Action</button>',
+            '  </div>',
+            ');',
+          ].join('\n')
+        );
+      }
+
+      // Config object in adaptive workspace page + translucent dark container must fail
+      fs.writeFileSync(
+        path.join(appDir, 'DealsFixture.tsx'),
+        [
+          "export const STAGES = [{ color: 'text-primary-400', text: 'text-primary-300' }];",
+          'export const DealsFixture = () => (',
+          '  <div className="bg-primary-950/40">',
+          '    <span className="text-primary-300">Low contrast on translucent bg</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      // True PublicLayout editorial page and InlineLink editorial variant must remain allowed
+      fs.writeFileSync(
+        path.join(pagesDir, 'Landing.tsx'),
+        'export const Landing = () => <span className="text-primary-400 hover:text-primary-300">Editorial</span>;\n'
+      );
+      fs.writeFileSync(
+        path.join(uiDir, 'InlineLink.tsx'),
+        [
+          'const TONE_CLASSES = {',
+          "  default: 'text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300',",
+          "  editorial: 'text-primary-400 hover:text-primary-300',",
+          '};',
+          'export const InlineLink = () => <a href="/" className={TONE_CLASSES.default}>Link</a>;',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for light-mode text-primary-300/400 on adaptive files');
+      assert.match(failRes.stdout, /Low-contrast light-mode text-primary-300\/400 on adaptive surface .*:\s*17/);
+      for (const fileName of adaptivePublicTools) {
+        assert.match(failRes.stdout, new RegExp(`${fileName}:4 \\(text-primary-400`));
+        assert.match(failRes.stdout, new RegExp(`${fileName}:5 \\(hover:text-primary-400`));
+      }
+      assert.match(failRes.stdout, /DealsFixture\.tsx:1 \(text-primary-400/);
+      assert.match(failRes.stdout, /DealsFixture\.tsx:1 \(text-primary-300/);
+      assert.match(failRes.stdout, /DealsFixture\.tsx:4 \(text-primary-300/);
+      assert.doesNotMatch(failRes.stdout, /Landing\.tsx/);
+      assert.doesNotMatch(failRes.stdout, /InlineLink\.tsx/);
+
+      // Migrate adaptive files to adaptive pairs, semantic tints, and explicit opaque dark containers
+      for (const fileName of adaptivePublicTools) {
+        fs.writeFileSync(
+          path.join(pagesDir, fileName),
+          [
+            `export const ${fileName.replace('.tsx', '')} = () => (`,
+            '  <div className="bg-canvas text-fg-primary">',
+            '    <span className="bg-primary-tint border border-primary-tint text-fg-primary-tint">Badge</span>',
+            '    <span className="text-primary-600 dark:text-primary-400">KPI</span>',
+            '    <button type="button" className="border border-border-control bg-muted hover:text-primary-600 dark:hover:text-primary-300">Action</button>',
+            '  </div>',
+            ');',
+          ].join('\n')
+        );
+      }
+
+      fs.writeFileSync(
+        path.join(appDir, 'DealsFixture.tsx'),
+        [
+          "export const STAGES = [{ color: 'text-primary-600 dark:text-primary-400', bg: 'bg-primary-tint', text: 'text-fg-primary-tint' }];",
+          'export const DealsFixture = () => (',
+          '  <div>',
+          '    <div className="bg-primary-950 text-primary-100">',
+          '      <span className="text-primary-300">Outcome label on opaque dark container</span>',
+          '    </div>',
+          '    <div className="bg-overlay-scrim/85 text-primary-300">HUD overlay</div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected migrated adaptive files and explicit dark containers to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Low-contrast light-mode text-primary-300\/400 on adaptive surface .*:\s*0/);
+    });
+  });
 });

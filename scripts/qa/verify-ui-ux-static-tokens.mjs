@@ -587,6 +587,7 @@ const findings = {
   textWhiteOnLightSurface: [],
   unDarkPrimaryTint: [],
   lowContrastSurface400Text: [],
+  lowContrastPrimaryText: [],
   unbackedAnimation: [],
   rawOverlayShadow: [],
   undefinedZToken: [],
@@ -604,16 +605,43 @@ function isTestFile(srcRel) {
   return /(?:^|\/)__tests__\//.test(norm) || /\.(?:test|spec)\.[jt]sx?$/.test(norm);
 }
 
+const PUBLIC_EDITORIAL_PAGES = new Set([
+  'pages/Landing.tsx',
+  'pages/LandingPage.tsx',
+  'pages/SignInPage.tsx',
+  'pages/SignUpPage.tsx',
+  'pages/JoinPage.tsx',
+  'pages/RegisterTenantPage.tsx',
+  'pages/SourcesPage.tsx',
+  'pages/SourceDetailPage.tsx',
+  'pages/DevelopersPage.tsx',
+  'pages/CadPreviewPage.tsx',
+  'pages/SellReadyPage.tsx',
+  'pages/PrivacyPage.tsx',
+  'pages/PaiaPage.tsx',
+  'pages/TermsPage.tsx',
+  'pages/SupportPage.tsx',
+  'pages/ReportRecoveryPage.tsx',
+  'pages/CommercialSuccessPage.tsx',
+  'pages/CommercialCancelPage.tsx',
+  'pages/PilotInterestPage.tsx',
+  'pages/NotFoundPage.tsx',
+]);
+
+const PUBLIC_EDITORIAL_CLASS_RE =
+  /className\s*=\s*(?:"[^"]*\bpublic-editorial\b[^"]*"|'[^']*\bpublic-editorial\b[^']*'|\{\s*[`'"][^`'"]*\bpublic-editorial\b)/;
+
 function isPublicEditorialFile(srcRel, content) {
   const norm = srcRel.replace(/\\/g, '/');
   if (
     norm === 'layouts/PublicLayout.tsx' ||
+    norm === 'layouts/SourcesHealthLayout.tsx' ||
     norm.startsWith('components/landing/') ||
-    /^pages\/[^/]+\.[jt]sx?$/.test(norm)
+    PUBLIC_EDITORIAL_PAGES.has(norm)
   ) {
     return true;
   }
-  return /\bpublic-editorial\b/.test(content);
+  return PUBLIC_EDITORIAL_CLASS_RE.test(content);
 }
 
 const files = walk(SRC_DIR);
@@ -714,6 +742,20 @@ const LOW_CONTRAST_SURFACE_400_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])(?:dark:)?text-surface-400(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
 const DARK_TEXT_SURFACE_400_RE =
   /(?<![a-zA-Z0-9_:-])dark:text-surface-400(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
+const EXPLICIT_DARK_CONTAINER_BG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:bg|from)-(?:primary-(?:900|950)|overlay-scrim|inverse)(?:\/(?:8\d|9\d|100))?(?![a-zA-Z0-9_/-])/;
+const LIGHT_MODE_PRIMARY_300_400_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])((?:(?:[a-z0-9-]+|data-\[[^\]]+\]):)*)text-primary-(?:300|400)(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/g;
+
+function findLightModePrimary300400Tokens(classText) {
+  const bad = [];
+  for (const m of classText.matchAll(LIGHT_MODE_PRIMARY_300_400_TEXT_RE)) {
+    const prefix = m[1];
+    if (/(?:^|:)(?:dark|selection):/.test(prefix)) continue;
+    bad.push(m[0]);
+  }
+  return bad;
+}
 const ANY_BG_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])(?:bg-(?:canvas|elevated|muted|inverse|primary|surface|state|overlay|white|black|transparent|linear|radial|conic|\[)|(?:from|via|to)-)/;
 const INTERACTIVE_ANY_BG_CLASS_RE =
@@ -1095,6 +1137,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const inheritedLightSurf = inheritedState?.lightSurf ?? null;
     const inheritedStateContainer = inheritedState?.stateContainer ?? null;
     const inheritedChromaticContainer = Boolean(inheritedState?.chromaticSolidContainer);
+    const inheritedExplicitDarkContainer = Boolean(inheritedState?.explicitDarkContainer);
     const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
     const attrLabel = isPrimaryClassName ? '' : `${attrName} `;
 
@@ -1111,6 +1154,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     let ownLightSurf = null;
     let ownStateContainer = null;
     let ownChromaticContainer = false;
+    let ownExplicitDarkContainer = false;
     let allVariantsLeaveStateContainer = true;
     let allVariantsHaveOwnBg = true;
     if (isPrimaryClassName) {
@@ -1178,7 +1222,22 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
 
     if (isAuthenticatedAppFile) {
       const flaggedPrimaryTints = new Set();
+      const flaggedPrimaryLightText = new Set();
       for (const variantText of variants) {
+        const variantExplicitDark = EXPLICIT_DARK_CONTAINER_BG_RE.test(variantText);
+        if (variantExplicitDark) ownExplicitDarkContainer = true;
+        const onExplicitDark =
+          variantExplicitDark || (!ANY_BG_CLASS_RE.test(variantText) && inheritedExplicitDarkContainer);
+        if (!onExplicitDark) {
+          for (const badPrimaryText of findLightModePrimary300400Tokens(variantText)) {
+            if (!flaggedPrimaryLightText.has(badPrimaryText)) {
+              flaggedPrimaryLightText.add(badPrimaryText);
+              findings.lowContrastPrimaryText.push(
+                `${rel}:${line} (${attrLabel}${badPrimaryText}; use text-primary-600 dark:text-primary-400 or text-fg-primary-tint)`
+              );
+            }
+          }
+        }
         for (const badTint of findUnDarkPrimaryTintTokens(variantText)) {
           if (!flaggedPrimaryTints.has(badTint)) {
             flaggedPrimaryTints.add(badTint);
@@ -1343,12 +1402,18 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
       : allVariantsHaveOwnBg
         ? false
         : inheritedChromaticContainer;
+    const nextExplicitDarkContainer = ownExplicitDarkContainer
+      ? true
+      : allVariantsHaveOwnBg
+        ? false
+        : inheritedExplicitDarkContainer;
     return {
       polarityBg: nextPolarityBg,
       darkSurf: nextDarkSurf,
       lightSurf: nextLightSurf,
       stateContainer: nextStateContainer,
       chromaticSolidContainer: nextChromaticContainer,
+      explicitDarkContainer: nextExplicitDarkContainer,
     };
   };
 
@@ -1453,6 +1518,22 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
           const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
           for (const badTint of new Set(badTints)) {
             findings.unDarkPrimaryTint.push(`${rel}:${line} (${badTint})`);
+          }
+        }
+        const isInlineLinkEditorialVariant =
+          rel.replace(/\\/g, '/').endsWith('components/ui/InlineLink.tsx') &&
+          node.parent &&
+          ts.isPropertyAssignment(node.parent) &&
+          node.parent.name.getText(sourceFile) === 'editorial';
+        if (!isInlineLinkEditorialVariant && !EXPLICIT_DARK_CONTAINER_BG_RE.test(node.text)) {
+          const badPrimaryTexts = findLightModePrimary300400Tokens(node.text);
+          if (badPrimaryTexts.length > 0) {
+            const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+            for (const badPrimaryText of new Set(badPrimaryTexts)) {
+              findings.lowContrastPrimaryText.push(
+                `${rel}:${line} (${badPrimaryText}; use text-primary-600 dark:text-primary-400 or text-fg-primary-tint)`
+              );
+            }
           }
         }
       }
@@ -1592,6 +1673,7 @@ gatesFailed += report('Inline style var(--color-surface-800/900) paired with non
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
 gatesFailed += report('Un-dark-overridden bg-primary-50/100 utility (authenticated app; use semantic bg-primary-tint / bg-primary-tint-strong / border-primary-tint / text-fg-primary-tint or pair with dark:bg-*)', findings.unDarkPrimaryTint, { show: 50 });
 gatesFailed += report('Low-contrast text-surface-400 on authenticated workspace text or control (use text-fg-secondary)', findings.lowContrastSurface400Text, { fail: true, show: 50 });
+gatesFailed += report('Low-contrast light-mode text-primary-300/400 on adaptive surface (use text-primary-600 dark:text-primary-400 or text-fg-primary-tint)', findings.lowContrastPrimaryText, { fail: true, show: 150 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
 gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });

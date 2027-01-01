@@ -60,7 +60,8 @@
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
  *
  * AI AGENT NOTES:
- *   - Keep surface-950 out of this component (reserved for .public-editorial pages).
+ *   - Mounted inside adaptive AppRouteShell; keep surface-950 out of this component
+ *     and pair all light-mode primary accents with dark: variants or semantic tint tokens.
  *   - Keep CommercialSnapshotCheckoutModal lazy-loaded to preserve standalone chunk boundaries.
  *   - Keep advisory/indicative disclaimers and WD_STAT_01_NO_PI_CLEARED-compliant POPIA notice visible.
  * ============================================================
@@ -481,7 +482,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         headerAction={
           <Link
             to={mapPlanningHref}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             Find parcel on Live Map
@@ -508,13 +509,13 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               {guestPreview.requiresAuthForFullMatrix && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-fg-secondary">
                   <span className="inline-flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+                    <Lock className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                     {guestPreview.signUpCtaMessage ||
                       'Sign in to unlock full statutory additional and consent use matrix with departure delta evaluation.'}
                   </span>
                   <Link
                     {...signInLinkProps}
-                    className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="inline-flex min-h-[44px] items-center text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     Sign in for full matrix
                   </Link>
@@ -544,7 +545,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             <button
               type="button"
               onClick={() => void handleCopyShareLink()}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {copyStatus === 'copied'
@@ -557,7 +558,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               type="button"
               onClick={() => void handleExportPdf()}
               disabled={isExportingPdf || parsedErfArea <= 0}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-500/50 bg-primary-600/15 px-3.5 py-2 text-xs font-semibold text-primary-400 hover:bg-primary-600/25 disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-primary-tint bg-primary-tint px-3.5 py-2 text-xs font-semibold text-fg-primary-tint hover:bg-primary-tint-strong disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               {isExportingPdf ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
@@ -714,8 +715,8 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               to={mapPlanningHref}
               className={
                 isGeneralResidential
-                  ? 'inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
-                  : 'inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-sm font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
+                  ? 'inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
+                  : 'inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover px-4 py-2 text-sm font-semibold text-fg-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
               }
             >
               <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -723,7 +724,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             </Link>
             <Link
               {...signInLinkProps}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
               Sign in for full statutory matrix
@@ -750,7 +751,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               </h2>
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-lg border border-border-control bg-muted px-3 py-1.5 text-xs font-mono text-fg-secondary">
-              <Home className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
+              <Home className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
               {evaluation.zoningCode === 'SR2'
                 ? 'Primary Right (Item 26(a))'
                 : 'Additional Use Right (Item 21(b) / MPBL §35)'}
@@ -761,7 +762,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
-                <Maximize2 className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+                <Maximize2 className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                 Max Second-Dwelling Floor Space
               </div>
               <p className="text-2xl font-extrabold font-mono text-fg-primary">
@@ -776,7 +777,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
             <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
-                <Building2 className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+                <Building2 className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                 Site Coverage Ceiling
               </div>
               <p className="text-2xl font-extrabold font-mono text-fg-primary">
@@ -789,7 +790,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
             <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
-                <Ruler className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+                <Ruler className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                 Height Limits
               </div>
               <p className="text-2xl font-extrabold font-mono text-fg-primary">
@@ -803,7 +804,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
             <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
-                <Car className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+                <Car className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                 Parking ({evaluation.parkingStandard.zone})
               </div>
               <p className="text-2xl font-extrabold font-mono text-fg-primary">
@@ -857,7 +858,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                   className="flex items-start gap-2 rounded-lg border border-border-default bg-muted/40 px-3 py-2"
                 >
                   <CheckCircle2
-                    className="w-3.5 h-3.5 text-primary-400 shrink-0 mt-0.5"
+                    className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <span>{cond}</span>
@@ -873,7 +874,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             </p>
             <Link
               to={mapPlanningHref}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               Inspect parcel on Live Map
@@ -895,7 +896,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
       >
         <div className="flex items-start gap-3">
-          <Info className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <Info className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
           <div className="space-y-1">
             <h2 id="dc-advisory-heading" className="text-base font-bold text-fg-primary">
               MPBL Item 139 Development Charges Advisory
@@ -935,7 +936,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
       >
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-primary-500/40 bg-primary-600/20 px-3 py-1 text-xs font-semibold text-primary-400">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-primary-tint bg-primary-tint px-3 py-1 text-xs font-semibold text-fg-primary-tint">
               <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               Before You Pay an Architect · Full Feasibility Pack
             </div>
@@ -986,7 +987,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           <button
             type="button"
             onClick={() => setCheckoutOpen(true)}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-5 py-2.5 text-sm font-bold text-fg-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover px-5 py-2.5 text-sm font-bold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             Get {tier2.shortLabel} PermitWise Pack
             <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -995,7 +996,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
             href={SAMPLE_SEA_POINT_PDF_HREF}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
             View Sample PDF (Sea Point)
@@ -1005,7 +1006,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         {/* POPIA & Advisory Statutory Notice */}
         <div className="rounded-lg border border-border-default bg-muted/50 p-3.5 text-xs text-fg-secondary space-y-2">
           <p className="flex items-start gap-2">
-            <Shield className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <Shield className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{popiaNotice}</span>
           </p>
           <p className="leading-relaxed">

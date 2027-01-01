@@ -721,7 +721,7 @@ export const UnifiedMapControlStack: React.FC<UnifiedMapControlStackProps> = ({
             >
               <div className="flex items-center justify-between text-[11px] text-surface-500 font-mono tabular-nums mb-1.5">
                 <span className="flex items-center gap-1 font-semibold text-fg-secondary">
-                  <Gauge className="w-3 h-3 text-primary-400" /> API requests
+                  <Gauge className="w-3 h-3 text-primary-600 dark:text-primary-400" /> API requests
                 </span>
                 <span>{apiCallsCount} / {quotaLimit}</span>
               </div>

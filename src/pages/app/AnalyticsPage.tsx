@@ -2324,10 +2324,10 @@ print("[SUCCESS] Local geometry frontage and aspect parameters resolved successf
                 )}
 
                 {bqFeedback && (
-                  <div className="p-3 bg-primary-950/40 border border-primary-900/60 text-primary-200 rounded-lg text-xs leading-relaxed flex items-start gap-2.5 font-sans">
-                    <Sparkles className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" />
+                  <div className="p-3 bg-primary-tint border border-primary-tint text-fg-primary-tint rounded-lg text-xs leading-relaxed flex items-start gap-2.5 font-sans">
+                    <Sparkles className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" />
                     <div>
-                      <span className="font-bold text-primary-300 font-sans">Simulator Active: </span>
+                      <span className="font-bold text-fg-primary-tint font-sans">Simulator Active: </span>
                       {bqFeedback.message}
                     </div>
                   </div>

@@ -359,9 +359,7 @@ export const CoctAddressAutocompleteInput: React.FC<CoctAddressAutocompleteInput
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <MapPin
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        isEditorial ? 'text-primary-400' : 'text-primary-600'
-                      }`}
+                      className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-400"
                       aria-hidden="true"
                     />
                     <span className="truncate font-medium">{match.address}</span>

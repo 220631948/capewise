@@ -502,7 +502,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
           <button
             type="button"
             onClick={handleCopyShareLink}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             {copyStatus === 'copied'
@@ -592,7 +592,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
                     setSuburbInput(suburbOption);
                     void handleErfLookup(erfInput, suburbOption);
                   }}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-border-control bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-border-control bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   {suburbOption}
                 </button>
@@ -790,7 +790,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
           </div>
           <Link
             to={mapHref}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             Inspect on Live Map
@@ -800,7 +800,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
-              <Layers className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+              <Layers className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Indicative New SSRUs
             </div>
             <p className="text-2xl font-extrabold font-mono text-fg-primary">
@@ -815,7 +815,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
 
           <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
-              <Maximize2 className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+              <Maximize2 className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Permissible / Available GFA
             </div>
             <p className="text-2xl font-extrabold font-mono text-fg-primary">
@@ -830,7 +830,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
 
           <div className="rounded-lg border border-border-default bg-muted/60 p-4 space-y-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
-              <Car className="w-3.5 h-3.5 text-primary-400 shrink-0" aria-hidden="true" />
+              <Car className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Parking Required ({result.parking.parkingZone})
             </div>
             <p className="text-2xl font-extrabold font-mono text-fg-primary">
@@ -1149,7 +1149,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
         {/* Annexure 6 Exclusion Notice */}
         {!result.compliance.annexure6FixedUtilitiesVerified && (
           <div className="rounded-lg border border-border-default bg-muted/50 p-3.5 text-xs text-fg-secondary flex items-start gap-2">
-            <Info className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <Info className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{result.compliance.annexure6ExclusionNotice}</span>
           </div>
         )}
@@ -1219,7 +1219,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
             href={SAMPLE_SEA_POINT_PDF_HREF}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <FileDown className="w-4 h-4 shrink-0" aria-hidden="true" />
             View Sample PDF (Sea Point)
@@ -1229,7 +1229,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
         {/* POPIA & Indicative Statutory Disclaimer */}
         <div className="rounded-lg border border-border-default bg-muted/50 p-3.5 text-xs text-fg-secondary space-y-2">
           <p className="flex items-start gap-2">
-            <Shield className="w-4 h-4 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <Shield className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{popiaNotice}</span>
           </p>
           <p className="leading-relaxed">{result.compliance.indicativeStatutoryDisclaimer}</p>
@@ -1274,7 +1274,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
                 </div>
                 <Link
                   to={cta.to}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-control bg-elevated px-3 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-control bg-elevated px-3 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   {cta.label}
                   <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
