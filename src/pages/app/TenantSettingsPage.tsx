@@ -78,6 +78,7 @@ import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
+import { Input } from '@/components/ui/Input';
 import {
   isBillingCycle,
   isCreditPackId,
@@ -884,7 +885,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
+      <div role="status" aria-live="polite" className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
+        <h1 className="sr-only">Loading organization settings</h1>
         <div className="flex flex-col items-center space-y-4">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
           <p className="text-sm text-fg-secondary">Retrieving secure organization context...</p>
@@ -919,6 +921,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       {/* Visual Feedback Alerts */}
       {loadError && (
         <ErrorState
+          headingAs="h2"
           title="Failed to load organization settings"
           error={loadError}
           onRetry={() => { void loadTenantData(); }}
@@ -1150,17 +1153,18 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <label htmlFor="tenant-org-name" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Organization Name
                     </label>
-                    <input 
+                    <Input
                       id="tenant-org-name"
                       name="tenantOrgName"
-                      type="text" 
+                      type="text"
+                      purpose="organization"
                       value={orgName}
                       onChange={(e) => setOrgName(e.target.value)}
                       placeholder="e.g. Cape Town Property Analysts"
                       aria-label="Organization Name"
-                      className={`w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors
-                        ${!orgName.trim() ? 'border-state-error bg-state-error/10' : ''}
-                      `}
+                      className={`w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-colors ${
+                        !orgName.trim() ? 'border-state-error bg-state-error/10' : ''
+                      }`}
                     />
                     {!orgName.trim() && (
                        <span className="text-[10px] text-state-error font-semibold block">Organization Name is mandatory.</span>

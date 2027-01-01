@@ -117,6 +117,10 @@ import { calculatePropertyValuation } from '@/services/valuationService';
 import { coctFY2025 } from '@/services/municipalRatesService';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
+import {
+  exportProvincialFarmDossierFromServer,
+  ProvincialFarmExportError,
+} from '@/services/provincialFarmDossierClient';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
@@ -251,15 +255,6 @@ interface FarmExportChoiceState {
   erfNumber: string;
   suburb: string;
   telemetry: PrefetchedProvincialFarmTelemetry;
-}
-
-function decodeBase64ToPdfBlob(base64Data: string): Blob {
-  const binaryString = window.atob(base64Data);
-  const bytes = new Uint8Array(binaryString.length);
-  for (let i = 0; i < binaryString.length; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
-  }
-  return new Blob([bytes], { type: 'application/pdf' });
 }
 
 export interface ParcelDetailPageProps {
@@ -567,81 +562,84 @@ const ParcelDetailPageContent = () => {
           jurisdictionMode: 'provincial_farm',
           isProvincialFarm: true,
         };
+        if ((props.PRCL_KEY ?? parcelData?.prclKey) && !farmProperties.PRCL_KEY) {
+          farmProperties.PRCL_KEY = props.PRCL_KEY ?? parcelData?.prclKey;
+        }
+        if ((props.FARM_NAME ?? parcelData?.farmName) && !farmProperties.FARM_NAME) {
+          farmProperties.FARM_NAME = props.FARM_NAME ?? parcelData?.farmName;
+        }
+        if ((props.PORTION_NO ?? parcelData?.portionNo ?? erfNumber) && !farmProperties.PORTION_NO) {
+          farmProperties.PORTION_NO = props.PORTION_NO ?? parcelData?.portionNo ?? erfNumber;
+        }
+        if ((props.RD_name ?? parcelData?.rdName) && !farmProperties.RD_name) {
+          farmProperties.RD_name = props.RD_name ?? parcelData?.rdName;
+        }
+        if ((props.DISTRICT ?? props.DISTRICT_N ?? parcelData?.district) && !farmProperties.DISTRICT) {
+          farmProperties.DISTRICT = props.DISTRICT ?? props.DISTRICT_N ?? parcelData?.district;
+        }
+        if ((props.MUNICNAME ?? props.MUNICIPALITY ?? parcelData?.municipality ?? suburb) && !farmProperties.MUNICNAME) {
+          farmProperties.MUNICNAME = props.MUNICNAME ?? props.MUNICIPALITY ?? parcelData?.municipality ?? suburb;
+        }
+        if ((props.CSG_link ?? parcelData?.csgLink) && !farmProperties.CSG_link) {
+          farmProperties.CSG_link = props.CSG_link ?? parcelData?.csgLink;
+        }
+        if ((props.AREA_M2 ?? props.GEOM_AREA ?? parcelData?.areaSqm) != null && farmProperties.AREA_M2 == null) {
+          farmProperties.AREA_M2 = props.AREA_M2 ?? props.GEOM_AREA ?? parcelData?.areaSqm;
+        }
 
-        const response = await fetchWithAuthRetry('/api/planning/dossier/generate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            jurisdictionMode: 'provincial_farm',
-            isProvincialFarm: true,
-            parcelId: parcelData?.id ?? parcelId,
+        try {
+          const serverExport = await exportProvincialFarmDossierFromServer({
+            parcelId: String(parcelData?.prclKey || parcelData?.id || parcelId || erfNumber),
             erfNumber,
             suburb,
+            coordinates,
             zoningCode: parcelData?.zoning || 'Agricultural',
-            extentM2: props.AREA_M2 ?? props.SHAPE_Area ?? parcelData?.areaSqm,
-            coordinates,
-            PRCL_KEY: props.PRCL_KEY ?? parcelData?.prclKey,
-            FARM_NAME: props.FARM_NAME ?? parcelData?.farmName,
-            PORTION_NO: props.PORTION_NO ?? parcelData?.portionNo ?? erfNumber,
-            RD_name: props.RD_name ?? parcelData?.rdName,
-            DISTRICT: props.DISTRICT ?? props.DISTRICT_N ?? parcelData?.district,
-            MUNICNAME: props.MUNICNAME ?? props.MUNICIPALITY ?? parcelData?.municipality ?? suburb,
-            CSG_link: props.CSG_link ?? parcelData?.csgLink,
-            AREA_M2: props.AREA_M2 ?? props.GEOM_AREA ?? parcelData?.areaSqm,
+            extentM2:
+              typeof parcelData?.areaSqm === 'number'
+                ? parcelData.areaSqm
+                : typeof props.AREA_M2 === 'number'
+                  ? props.AREA_M2
+                  : typeof props.SHAPE_Area === 'number'
+                    ? props.SHAPE_Area
+                    : null,
+            valuationZar:
+              typeof props.OFFICIAL_VALUE === 'number'
+                ? props.OFFICIAL_VALUE
+                : null,
             properties: farmProperties,
-            ndvi: telemetry.ndvi,
-            wildfire: telemetry.wildfire,
-          }),
-        });
+            geometry: (parcelData as { geometry?: import('geojson').Geometry | null })?.geometry ?? null,
+            bbox: (parcelData as { bbox?: [number, number, number, number] | null })?.bbox ?? null,
+            prefetchedEo: telemetry,
+          });
 
-        if (response.status === 402 || response.status === 401) {
-          const errPayload = (await response.json().catch(() => null)) as {
-            error?: string;
-            upgradeUrl?: string;
-          } | null;
-          setFarmExportChoice({
-            reason: response.status === 401 ? 'unauthenticated' : 'payment_required',
-            message: typeof errPayload?.error === 'string' ? errPayload.error : undefined,
-            upgradeUrl:
-              typeof errPayload?.upgradeUrl === 'string'
-                ? errPayload.upgradeUrl
-                : '/app/settings?tab=billing',
-            coordinates,
-            erfNumber,
-            suburb,
-            telemetry,
+          const blob = new Blob([serverExport.pdfBytes], { type: 'application/pdf' });
+          downloadBlob(blob, serverExport.filename);
+
+          toast({
+            title: 'Certified Provincial Farm Dossier Downloaded',
+            description: serverExport.shortCode
+              ? `Issued sealed due-diligence PDF (${serverExport.shortCode}) for ${String(farmProperties.FARM_NAME ?? erfNumber)}.`
+              : `Issued sealed due-diligence PDF for ${String(farmProperties.FARM_NAME ?? erfNumber)}.`,
           });
           return;
+        } catch (farmErr: unknown) {
+          if (
+            farmErr instanceof ProvincialFarmExportError &&
+            (farmErr.status === 401 || farmErr.status === 402)
+          ) {
+            setFarmExportChoice({
+              reason: farmErr.status === 401 ? 'unauthenticated' : 'payment_required',
+              message: farmErr.message || undefined,
+              upgradeUrl: farmErr.upgradeUrl || '/app/settings?tab=billing',
+              coordinates,
+              erfNumber,
+              suburb,
+              telemetry,
+            });
+            return;
+          }
+          throw farmErr;
         }
-
-        if (!response.ok) {
-          const errPayload = (await response.json().catch(() => null)) as { error?: string } | null;
-          throw new Error(
-            errPayload?.error || `Unable to generate certified provincial farm dossier (HTTP ${response.status}).`
-          );
-        }
-
-        const payload = (await response.json()) as {
-          pdfBase64?: string;
-          filename?: string;
-          shortCode?: string;
-        };
-        if (typeof payload.pdfBase64 !== 'string' || payload.pdfBase64.length === 0) {
-          throw new Error('The certified dossier response did not contain a PDF file.');
-        }
-
-        const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
-        const fallbackFilename = `capewise-provincial-farm-dossier-${safeErf}.pdf`;
-        const blob = decodeBase64ToPdfBlob(payload.pdfBase64);
-        downloadBlob(blob, payload.filename || fallbackFilename);
-
-        toast({
-          title: 'Certified Provincial Farm Dossier Downloaded',
-          description: payload.shortCode
-            ? `Issued sealed due-diligence PDF (${payload.shortCode}) for ${String(props.FARM_NAME ?? erfNumber)}.`
-            : `Issued sealed due-diligence PDF for ${String(props.FARM_NAME ?? erfNumber)}.`,
-        });
-        return;
       }
 
       const [resolvedBranding, dossierPdfModule] = await Promise.all([
@@ -1059,6 +1057,7 @@ const ParcelDetailPageContent = () => {
           ) : error ? (
             <TabsContent value={activeTab} className="mt-0">
               <ErrorState 
+                headingAs="h2"
                 title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
                 description={error}
                 onRetry={retry}
@@ -1315,6 +1314,11 @@ const ParcelDetailPageContent = () => {
                 officialRollValue={officialRollValue ?? null}
                 erfNumber={parcelData?.erfNumber ?? null}
                 suburb={parcelData?.allotmentArea ?? null}
+                coordinates={
+                  isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
+                    ? [parcelData!.center!.lng, parcelData!.center!.lat]
+                    : null
+                }
               />
             </Suspense>
           </TabsContent>
