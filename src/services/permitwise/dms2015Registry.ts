@@ -562,6 +562,68 @@ const INTENT_MAPPINGS: Array<{
     ],
     statutoryUseName: 'House shop',
   },
+  {
+    keywords: [
+      'liquor shop',
+      'liquor store',
+      'bottle store',
+      'liquor outlet',
+      'off-consumption',
+      'off consumption',
+      'wine shop',
+      'alcohol retail',
+      'off-sales',
+      'off sales',
+    ],
+    statutoryUseName: 'Liquor shop',
+  },
+  {
+    keywords: [
+      'place of entertainment',
+      'bar',
+      'pub',
+      'nightclub',
+      'night club',
+      'cocktail bar',
+      'lounge',
+      'live music venue',
+      'entertainment venue',
+    ],
+    statutoryUseName: 'Place of entertainment',
+  },
+  {
+    keywords: [
+      'tavern',
+      'shebeen',
+      'neighbourhood tavern',
+      'neighborhood tavern',
+      'house tavern',
+      'sports bar',
+    ],
+    statutoryUseName: 'Tavern',
+  },
+  {
+    keywords: [
+      'sale of alcoholic beverages',
+      'alcohol',
+      'alcoholic beverages',
+      'liquor',
+      'liquor licence',
+      'liquor license',
+      'on-consumption',
+      'on consumption',
+      'restaurant alcohol',
+      'restaurant alcohol service',
+      'alcohol service',
+      'wine bar',
+      'wine tasting',
+      'taproom',
+      'tasting room',
+      'microbrewery',
+      'micro-brewery',
+    ],
+    statutoryUseName: 'Sale of alcoholic beverages',
+  },
 ];
 
 /**
@@ -595,18 +657,29 @@ export function resolveStatutoryUseName(query: string): string | null {
   }
 
   // 2b. Partial / word-boundary keyword alias match from INTENT_MAPPINGS
-  const matchedMapping = INTENT_MAPPINGS.find((m) =>
-    m.keywords.some((kw) => {
+  // Prefer the longest matching keyword (preserving declaration order on ties)
+  // so specific multi-word intents (e.g. "restaurant alcohol service") outrank
+  // shorter single-word prefixes (e.g. "restaurant").
+  let bestMapping: (typeof INTENT_MAPPINGS)[number] | null = null;
+  let bestKeywordLength = -1;
+  for (const m of INTENT_MAPPINGS) {
+    for (const kw of m.keywords) {
+      let matched = false;
       if (kw.length <= 3) {
         const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const boundaryRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`);
-        return boundaryRe.test(queryLower);
+        matched = boundaryRe.test(queryLower);
+      } else {
+        matched = queryLower.includes(kw) || (queryLower.length >= 4 && kw.includes(queryLower));
       }
-      return queryLower.includes(kw) || (queryLower.length >= 4 && kw.includes(queryLower));
-    }),
-  );
+      if (matched && kw.length > bestKeywordLength) {
+        bestKeywordLength = kw.length;
+        bestMapping = m;
+      }
+    }
+  }
 
-  return matchedMapping ? matchedMapping.statutoryUseName : null;
+  return bestMapping ? bestMapping.statutoryUseName : null;
 }
 
 /**
@@ -703,6 +776,13 @@ export const HOSPITALITY_STATUTORY_USES: readonly string[] = [
   'Hotel',
 ];
 
+export const LIQUOR_STATUTORY_USES: readonly string[] = [
+  'Sale of alcoholic beverages',
+  'Liquor shop',
+  'Place of entertainment',
+  'Tavern',
+];
+
 /**
  * Checks whether a natural-language query targets short-term rental or transient
  * hospitality uses and resolves all matching DMS 2015 hospitality categories for the zone.
@@ -730,6 +810,74 @@ export function matchHospitalityIntents(
   }
   const matches: LandUseIntentMatch[] = [];
   for (const useName of HOSPITALITY_STATUTORY_USES) {
+    const match = matchLandUseIntent(useName, zoneCode);
+    if (match) {
+      matches.push({
+        ...match,
+        query: intentQuery,
+      });
+    }
+  }
+  return matches;
+}
+
+export const LIQUOR_LAND_USE_KEYWORDS: readonly string[] = [
+  'liquor',
+  'liquor shop',
+  'liquor store',
+  'liquor licence',
+  'liquor license',
+  'bottle store',
+  'alcohol',
+  'alcoholic beverages',
+  'sale of alcoholic beverages',
+  'on-consumption',
+  'on consumption',
+  'off-consumption',
+  'off consumption',
+  'place of entertainment',
+  'nightclub',
+  'night club',
+  'tavern',
+  'shebeen',
+  'pub',
+  'cocktail bar',
+  'wine shop',
+  'wine tasting',
+  'taproom',
+  'microbrewery',
+  'micro-brewery',
+];
+
+/**
+ * Checks whether a natural-language query targets alcohol or liquor land uses.
+ */
+export function isLiquorLandUseQuery(query: string): boolean {
+  if (!query || typeof query !== 'string') return false;
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return false;
+  return LIQUOR_LAND_USE_KEYWORDS.some((kw) => {
+    if (kw.length <= 3) {
+      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(normalized);
+    }
+    return normalized.includes(kw) || (normalized.length >= 4 && kw.includes(normalized));
+  });
+}
+
+/**
+ * Resolves a liquor or alcohol search query across all four CoCT DMS 2015
+ * alcohol land-use categories for the given base zone.
+ */
+export function matchLiquorIntents(
+  intentQuery: string,
+  zoneCode: string,
+): LandUseIntentMatch[] {
+  if (!isLiquorLandUseQuery(intentQuery)) {
+    return [];
+  }
+  const matches: LandUseIntentMatch[] = [];
+  for (const useName of LIQUOR_STATUTORY_USES) {
     const match = matchLandUseIntent(useName, zoneCode);
     if (match) {
       matches.push({
