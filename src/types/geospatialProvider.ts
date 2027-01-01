@@ -108,6 +108,9 @@ export interface ActiveInjectedLayer {
   color?: string;
   opacity?: number;
   visible?: boolean;
+  layerKind?: 'vector' | 'raster';
+  loadStatus?: 'loading' | 'active' | 'error';
+  errorMessage?: string;
 }
 
 /**
