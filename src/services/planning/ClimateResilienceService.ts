@@ -37,7 +37,6 @@
  * CHANGE NOTES:
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Integrates CoCT 1:50 / 1:100 flood catchment lines and Table Mountain WUI fire risk.
- *   - 2027-01-01: Re-exported DROUGHT_WATER_STRESS_GUIDANCE from Turf-free floodWaterTableRiskCore.ts.
  *
  * AI AGENT NOTES:
  *   - Transparently communicate statistical return periods (1:50, 1:100) as probabilities.
@@ -48,7 +47,7 @@ import { ParcelClimateResilienceProfile, HazardRiskFactor } from '@/types/planni
 import { ErfRecord } from '@/types/spatial';
 import { DatasetAdapterService } from './DatasetAdapterService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
-import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/floodWaterTableRiskCore';
+import { DROUGHT_WATER_STRESS_GUIDANCE } from './droughtGuidance';
 
 export { DROUGHT_WATER_STRESS_GUIDANCE };
 

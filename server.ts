@@ -752,7 +752,10 @@ import {
   buildInvitePreviewResponse,
   isEligiblePersonalWorkspaceUpgrade,
 } from './src/services/tenancy/inviteClaimHelpers.ts';
-import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewiseMcpServer.ts';
+import {
+  createCapewiseMcpServerWithDeps,
+  type McpActorContext,
+} from './src/mcp/capewiseMcpServer.ts';
 import {
   buildMcpQuotaExceededRpcError,
   checkAndIncrementTenantMcpQuota,
@@ -6025,7 +6028,25 @@ async function startServer() {
         }
       };
 
-      const mcpServer = createCapewiseMcpServer(actorContext);
+      const mcpServer = createCapewiseMcpServerWithDeps(actorContext, {
+        bylawRagSearch: async (ragInput, ragCtx) => {
+          const ragResult = await retrieveBylawsAndNotes(
+            ragInput,
+            {
+              uid: ragCtx.userId,
+              tenantId: ragCtx.tenantId,
+              isSuperAdmin: Boolean(actorContext?.isSuperAdmin),
+            },
+            { firestoreDb: getDb() }
+          );
+          return {
+            clauses: ragResult.clauses,
+            workspaceRecords: ragResult.workspaceRecords,
+            backend: ragResult.backend,
+            latencyMs: ragResult.latencyMs,
+          };
+        },
+      });
       await mcpServer.connect(currentTransport);
       await currentTransport.handleRequest(req, res, req.body);
     } catch (err: unknown) {
@@ -7883,12 +7904,12 @@ async function startServer() {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
-  // Server-side feasibility dossier compilation (rate-limited, dual-mode auth:
-  // authenticated session or verified commercial entitlement token unlocks full
-  // dossiers; unauthenticated guests receive redacted previewOnly summaries).
+  // Server-side feasibility dossier compilation (authenticated, rate-limited,
+  // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
     planningLimiter,
+    requireAuth({ structuredErrors: true }),
     createPermitwiseDossierCompileHandler({
       planningError,
       verifyAuthToken: async (idToken) => {
