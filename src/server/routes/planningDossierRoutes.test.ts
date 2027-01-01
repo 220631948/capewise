@@ -1389,9 +1389,9 @@ test('provincial farm dossier allows super admins (role: super_admin or isSuperA
         body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
       });
       assert.equal(res.status, 200, `${tc.label}: super admin must bypass exhausted quota`);
-      const json: any = await res.json();
+      const json = (await res.json()) as { success?: boolean; certificate?: { status?: string } };
       assert.equal(json.success, true);
-      assert.equal(json.certificate.status, 'valid');
+      assert.equal(json.certificate?.status, 'valid');
       assert.equal(quotaTxCalled, false, `${tc.label}: recordExportUsage must not be called`);
       assert.equal(sealSaveCalled, true, `${tc.label}: seal must still be persisted`);
     } finally {
@@ -1411,7 +1411,7 @@ test('provincial farm dossier fails closed with HTTP 503 when Firestore saveSeal
       body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
     });
     assert.equal(res.status, 503);
-    const json: any = await res.json();
+    const json = (await res.json()) as { success?: boolean; code?: string; certificate?: unknown };
     assert.equal(json.success, false);
     assert.equal(json.code, 'SEAL_PERSISTENCE_UNAVAILABLE');
     assert.equal(json.certificate, undefined, 'must never return certificate.status: valid on seal write failure');
@@ -1438,7 +1438,7 @@ test('provincial farm dossier fails closed with HTTP 503 when Firestore quota tr
       body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
     });
     assert.equal(res.status, 503);
-    const json: any = await res.json();
+    const json = (await res.json()) as { success?: boolean; code?: string };
     assert.equal(json.success, false);
     assert.equal(json.code, 'QUOTA_STORE_UNAVAILABLE');
     assert.equal(sealSaveCalled, false, 'saveSeal must not be called when quota deduction fails');
@@ -1465,7 +1465,7 @@ test('dossier generate returns HTTP 400 MISSING_PARCEL_ATTRIBUTES before reservi
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as any).entitlementSource = 'credit_pack';
+    (req as express.Request & { entitlementSource?: string }).entitlementSource = 'credit_pack';
     next();
   });
   app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
@@ -1484,7 +1484,7 @@ test('dossier generate returns HTTP 400 MISSING_PARCEL_ATTRIBUTES before reservi
       });
     },
     resolvePlanningTenant: async () => ({ tenantId: 'credit-guard-tenant' }),
-    verificationLedger: new Map<string, any>(),
+    verificationLedger: new Map<string, Record<string, unknown>>(),
   }));
 
   const srv = await new Promise<Server>((resolve) => {
@@ -1500,7 +1500,11 @@ test('dossier generate returns HTTP 400 MISSING_PARCEL_ATTRIBUTES before reservi
       body: JSON.stringify({ erfNumber: '7777', suburb: 'Observatory' }),
     });
     assert.equal(res.status, 400);
-    const body = (await res.json()) as any;
+    const body = (await res.json()) as {
+      success?: boolean;
+      code?: string;
+      missingFields?: string[];
+    };
     assert.equal(body.success, false);
     assert.equal(body.code, 'MISSING_PARCEL_ATTRIBUTES');
     assert.ok(Array.isArray(body.missingFields));
@@ -1527,9 +1531,22 @@ test('dossier generate rejects user_override provenance on erfNumber or coordina
     },
   });
   assert.equal(res.status, 400);
-  const body = (await res.json()) as any;
+  const body = (await res.json()) as { code?: string };
   assert.equal(body.code, 'INVALID_PROVENANCE');
 });
+
+interface ProvenanceDossierResponse {
+  sha256Digest: string;
+  pdfBase64: string;
+  certificate: {
+    hasUserOverrides?: boolean;
+    overriddenFields?: string[];
+    attestationText?: string;
+  };
+  metadata: {
+    provenance?: Record<string, string>;
+  };
+}
 
 test('dossier generate hashes provenance into canonicalObject and prints assumption watermark only when user_override is present', async () => {
   const basePayload = {
@@ -1551,10 +1568,10 @@ test('dossier generate hashes provenance into canonicalObject and prints assumpt
     },
   });
   assert.equal(cadastralRes.status, 200);
-  const cadastralJson = (await cadastralRes.json()) as any;
+  const cadastralJson = (await cadastralRes.json()) as ProvenanceDossierResponse;
   assert.equal(cadastralJson.certificate.hasUserOverrides, false);
   assert.deepEqual(cadastralJson.certificate.overriddenFields, []);
-  assert.equal(cadastralJson.metadata.provenance.valuationZar, 'cadastral');
+  assert.equal(cadastralJson.metadata.provenance?.valuationZar, 'cadastral');
 
   const cadastralLedgerEntry = ledger.get(cadastralJson.sha256Digest.toLowerCase());
   assert.ok(cadastralLedgerEntry);
@@ -1580,13 +1597,13 @@ test('dossier generate hashes provenance into canonicalObject and prints assumpt
     },
   });
   assert.equal(overrideRes.status, 200);
-  const overrideJson = (await overrideRes.json()) as any;
+  const overrideJson = (await overrideRes.json()) as ProvenanceDossierResponse;
   assert.equal(overrideJson.certificate.hasUserOverrides, true);
   assert.deepEqual(overrideJson.certificate.overriddenFields, ['zoningCode', 'valuationZar']);
-  assert.match(overrideJson.certificate.attestationText, /user-supplied assumptions/i);
-  assert.equal(overrideJson.metadata.provenance.zoningCode, 'user_override');
-  assert.equal(overrideJson.metadata.provenance.valuationZar, 'user_override');
-  assert.equal(overrideJson.metadata.provenance.extentM2, 'cadastral');
+  assert.match(overrideJson.certificate.attestationText ?? '', /user-supplied assumptions/i);
+  assert.equal(overrideJson.metadata.provenance?.zoningCode, 'user_override');
+  assert.equal(overrideJson.metadata.provenance?.valuationZar, 'user_override');
+  assert.equal(overrideJson.metadata.provenance?.extentM2, 'cadastral');
   assert.notEqual(overrideJson.sha256Digest, cadastralJson.sha256Digest);
 
   const overrideLedgerEntry = ledger.get(overrideJson.sha256Digest.toLowerCase());
