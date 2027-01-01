@@ -62,7 +62,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -79,6 +79,7 @@ import {
   DevelopmentChargesBreakdownPanel,
   DC_LAND_USE_OPTIONS,
 } from '@/components/planning/BulkServicesDcEstimator';
+import { PlanningAgentLauncher } from '@/components/planning/PlanningAgentLauncher';
 import type {
   AutomatedPlanningReport,
   CivicFeedbackCategory,
@@ -86,6 +87,7 @@ import type {
   HousingSuitabilityScore,
   HousingSuitabilityWeights,
   InfrastructureScenarioResult,
+  PlanningAgentActivity,
   StudioProvenance,
 } from '@/types/planning';
 import {
@@ -111,6 +113,7 @@ import {
   ShieldAlert,
   Plus,
   Landmark,
+  Scale,
 } from 'lucide-react';
 import { MunicipalDisposalsPanel } from '@/components/planning/MunicipalDisposalsPanel';
 import { StudioScreeningPanel } from '@/components/planning/StudioScreeningPanel';
@@ -126,6 +129,12 @@ import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+const LiquorSitingWorkbench = lazy(() =>
+  import('@/components/property/LiquorSitingWorkbench').then((m) => ({
+    default: m.LiquorSitingWorkbench,
+  }))
+);
+
 type StudioTab =
   | 'observatory'
   | 'housing'
@@ -138,7 +147,8 @@ type StudioTab =
   | 'screening'
   | 'reports'
   | 'tax_udz'
-  | 'disposals';
+  | 'disposals'
+  | 'liquor_siting';
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
 
@@ -321,7 +331,14 @@ export const PlanningPage: React.FC = () => {
   const communityPosts = workspace?.studios.community.submissions ?? [];
   const accessProfile = workspace?.studios.accessibility.profile ?? null;
   const climateProfile = workspace?.studios.climate.profile ?? null;
-  const agentActivities = workspace?.agentActivities ?? [];
+  const [sessionAgentActivities, setSessionAgentActivities] = useState<PlanningAgentActivity[]>([]);
+  const agentActivities = useMemo(() => {
+    const serverActivities = workspace?.agentActivities ?? [];
+    if (sessionAgentActivities.length === 0) return serverActivities;
+    const seen = new Set(sessionAgentActivities.map((a) => a.id));
+    return [...sessionAgentActivities, ...serverActivities.filter((a) => !seen.has(a.id))];
+  }, [sessionAgentActivities, workspace?.agentActivities]);
+  const agentToolCapabilities = workspace?.agentToolCapabilities;
 
   // Housing MCDA scores: re-weight resolved active parcel locally without synthetic demo store
   const housingScores: HousingSuitabilityScore[] = useMemo(() => {
@@ -705,6 +722,7 @@ export const PlanningPage: React.FC = () => {
           { id: 'reports', label: '10. Automated Reports', icon: FileSpreadsheet },
           { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
           { id: 'disposals', label: '12. Municipal Disposals', icon: Landmark },
+          { id: 'liquor_siting', label: '13. WCLA Liquor Siting', icon: Scale },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -719,7 +737,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -823,26 +841,26 @@ export const PlanningPage: React.FC = () => {
               )}
             </div>
 
-            {/* Bounded agent activity panel */}
-            <section aria-label="Planning agent activity" className="p-4 rounded-xl border border-border-default bg-elevated space-y-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
-                Agent Activity (bounded allowlist, advisory only)
-              </h3>
-              {agentActivities.length === 0 ? (
-                <p role="status" className="text-xs text-surface-500">No agent runs yet in this session.</p>
-              ) : (
-                <ul className="space-y-1.5 text-xs max-h-48 overflow-y-auto">
-                  {agentActivities.slice(0, 10).map((a) => (
-                    <li key={a.id} className="flex flex-wrap items-center gap-2 text-[11px] text-fg-secondary">
-                      <span className="font-mono text-fg-secondary">{a.timestamp}</span>
-                      <span className="font-semibold text-fg-primary">{a.toolInvoked}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-muted font-mono">{a.status}</span>
-                      <span className="truncate max-w-full">{a.message}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            {/* Bounded agent activity & tool launcher panel */}
+            <PlanningAgentLauncher
+              implementedTools={agentToolCapabilities?.implemented}
+              deferredTools={agentToolCapabilities?.deferred}
+              activities={agentActivities}
+              selectedGeography={selectedGeography}
+              activeParcelCenter={
+                activeParcel
+                  ? extractValidLngLat(activeParcel.center)
+                  : CAPE_TOWN_FALLBACK_CENTER
+              }
+              activeErfLabel={
+                activeParcel
+                  ? `Erf ${activeParcel.erfNumber || activeParcel.id} (${selectedGeography})`
+                  : null
+              }
+              onActivityRecorded={(activity) => {
+                setSessionAgentActivities((prev) => [activity, ...prev]);
+              }}
+            />
           </div>
         )}
 
@@ -1832,6 +1850,35 @@ export const PlanningPage: React.FC = () => {
               selectedGeography={selectedGeography}
               housingWeights={housingWeights}
             />
+          </div>
+        )}
+
+        {/* STUDIO 13: WESTERN CAPE LIQUOR LICENSING SITING WORKBENCH (WCLA) */}
+        {activeTab === 'liquor_siting' && (
+          <div id="studio-panel-liquor_siting" role="tabpanel" aria-labelledby="studio-tab-liquor_siting">
+            <Suspense
+              fallback={
+                <div className="bg-elevated rounded-xl border border-border-default p-6 space-y-4">
+                  <Skeleton className="h-6 w-1/3" />
+                  <Skeleton className="h-48 w-full" />
+                </div>
+              }
+            >
+              <LiquorSitingWorkbench
+                parcelId={activeParcel?.id ?? null}
+                erfNumber={activeParcel?.erfNumber ?? null}
+                suburb={activeParcel?.suburb ?? selectedGeography ?? null}
+                zoningCode={
+                  typeof activeParcel?.zoningCode === 'string'
+                    ? activeParcel.zoningCode
+                    : typeof activeParcel?.zoning === 'string'
+                      ? activeParcel.zoning
+                      : null
+                }
+                coordinates={workspaceCenter}
+                officialRollValue={activeParcel?.valuationZar ?? null}
+              />
+            </Suspense>
           </div>
         )}
       </div>
