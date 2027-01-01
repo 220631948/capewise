@@ -127,12 +127,29 @@ export function aggregateWildfireRiskScore(
   return Math.min(100, proximityScore + activeScore + historicalScore);
 }
 
+const NASA_FIRMS_HOSTNAME = 'firms.modaps.eosdis.nasa.gov';
+
 function isNrtOnlyEndpoint(endpoint: string, useHttpOverride: boolean): boolean {
   if (!useHttpOverride) return true;
-  const normalized = endpoint.trim().toLowerCase();
-  if (normalized.includes('/api/context/fires')) return true;
-  if (normalized.includes('nasa-firms:') && normalized.includes('_nrt')) return true;
-  if (normalized.includes('firms.modaps.eosdis.nasa.gov') && normalized.includes('_nrt')) return true;
+  const trimmed = endpoint.trim();
+  const normalized = trimmed.toLowerCase();
+  if (normalized.startsWith('nasa-firms:') && normalized.includes('_nrt')) return true;
+
+  try {
+    const parsed = trimmed.startsWith('/')
+      ? new URL(trimmed, 'https://capewise.invalid')
+      : new URL(trimmed);
+    const pathname = parsed.pathname.toLowerCase();
+    if (pathname === '/api/context/fires' || pathname.startsWith('/api/context/fires/')) {
+      return true;
+    }
+    if (parsed.hostname.toLowerCase() === NASA_FIRMS_HOSTNAME && pathname.includes('_nrt')) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+
   return false;
 }
 

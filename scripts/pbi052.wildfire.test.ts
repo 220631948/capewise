@@ -269,6 +269,28 @@ describe('PBI-052 wildfire environmental risk', () => {
     assert.equal(result.historicalFiresWithin5km, null, 'NRT-only /api/context/fires query must not report 0 historical fires');
     assert.equal(result.historicalBurnStatus, 'unavailable');
     assert.equal(result.provenance.queryWindowHours, 72);
+
+    const directFirmsNrt = await queryWildfireRisk(
+      { parcelSg26: 'C01600070000102900000', coordinates: [18.4, -33.925] },
+      {
+        now: () => NOW,
+        endpoint: 'https://firms.modaps.eosdis.nasa.gov/api/area/csv/KEY/VIIRS_NOAA20_NRT/18.0,-34.6,19.1,-33.4/3',
+        fetchImpl: async () => response(nrtFeed),
+      },
+    );
+    assert.equal(directFirmsNrt.historicalFiresWithin5km, null);
+    assert.equal(directFirmsNrt.historicalBurnStatus, 'unavailable');
+
+    const spoofedHost = await queryWildfireRisk(
+      { parcelSg26: 'C01600070000102900000', coordinates: [18.4, -33.925] },
+      {
+        now: () => NOW,
+        endpoint: 'https://example.invalid/firms.modaps.eosdis.nasa.gov/VIIRS_NOAA20_NRT',
+        fetchImpl: async () => response(fixture),
+      },
+    );
+    assert.equal(spoofedHost.historicalFiresWithin5km, 1);
+    assert.equal(spoofedHost.historicalBurnStatus, 'available');
   });
 
   test('route returns 401 before querying, 400 on Null Island, 200 { data } via in-process loader without API_BASE_URL/FIRMS_API_URL, and 502 when FIRMS_MAP_KEY is unset', async () => {
