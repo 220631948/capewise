@@ -195,3 +195,67 @@ test('Regression guard: zero hardcoded Retreat or Cafda strings remain in Infras
     'POST /api/planning/simulate-infrastructure must not default to Retreat or Cafda Village',
   );
 });
+
+test('DevelopmentChargesService offsets residential charges per service when cross-use conversion credit is enabled', () => {
+  const withCredit = DevelopmentChargesService.estimate({
+    landUseCategory: 'general_residential',
+    baselineUnits: 0,
+    proposedUnits: 60,
+    baselineCommercialFloorAreaM2: 5000,
+    proposedCommercialFloorAreaM2: 0,
+    enableConversionCredit: true,
+    baselineCommercialCategory: 'commercial_office',
+  });
+
+  const withoutCredit = DevelopmentChargesService.estimate({
+    landUseCategory: 'general_residential',
+    baselineUnits: 0,
+    proposedUnits: 60,
+    baselineCommercialFloorAreaM2: 5000,
+    proposedCommercialFloorAreaM2: 0,
+    enableConversionCredit: false,
+  });
+
+  assert.equal(withCredit.conversionCreditEnabled, true);
+  assert.equal(withCredit.surrenderedCommercialFloorAreaM2, 5000);
+  assert.ok(withCredit.conversionCreditTotalZar > 0);
+  assert.ok(withCredit.conversionCreditReason?.includes('5'));
+  assert.equal(withoutCredit.conversionCreditEnabled, false);
+  assert.equal(withoutCredit.conversionCreditTotalZar, 0);
+  assert.equal(withoutCredit.surrenderedCommercialFloorAreaM2, 0);
+
+  // Per-service netting: 5,000 m2 office (50 blocks) vs 60 general residential flats
+  // Roads: 60*16200 = 972,000 vs 50*28500 = 1,425,000 -> floored at 0
+  // Water: 60*4850 = 291,000 vs 50*3400 = 170,000 -> net 121,000
+  // Sewerage: 60*7420 = 445,200 vs 50*5150 = 257,500 -> net 187,700
+  // Solid waste: 60*1740 = 104,400 vs 50*1950 = 97,500 -> net 6,900
+  const byId = new Map(withCredit.items.map((item) => [item.serviceId, item]));
+  assert.equal(byId.get('roads')?.netChargeZar, 0);
+  assert.equal(byId.get('stormwater')?.netChargeZar, 0);
+  assert.equal(byId.get('public_transport_community')?.netChargeZar, 0);
+  assert.equal(byId.get('water')?.netChargeZar, 121000);
+  assert.equal(byId.get('sewerage')?.netChargeZar, 187700);
+  assert.equal(byId.get('solid_waste')?.netChargeZar, 6900);
+
+  assert.equal(withCredit.netPayableZar, 121000 + 187700 + 6900);
+  assert.ok(withCredit.netPayableZar < withoutCredit.netPayableZar);
+
+  // Verify InfrastructureDemandService forwards enableConversionCredit
+  const sim = InfrastructureDemandService.simulateDemand({
+    scenarioName: 'CBD Office to Flats Conversion',
+    targetSuburbOrDistrict: 'Cape Town CBD',
+    projectedNewUnits: 60,
+    projectedNewPopulation: 150,
+    targetDensityUnitsPerHa: 120,
+    baselineUnits: 0,
+    baselineCommercialFloorAreaM2: 5000,
+    commercialFloorAreaM2: 0,
+    landUseCategory: 'general_residential',
+    enableConversionCredit: true,
+    implementationYear: 2026,
+  });
+
+  assert.equal(sim.developmentCharges?.conversionCreditEnabled, true);
+  assert.equal(sim.developmentCharges?.netPayableZar, withCredit.netPayableZar);
+});
+
