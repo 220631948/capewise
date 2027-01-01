@@ -37,8 +37,8 @@
  * DEPENDENCIES:
  *   - @/config/complianceFlags (ANNEXURE6_FIXED_UTILITIES_VERIFIED)
  *   - @/components/property/coctUtilityTariffs (COCT_TARIFF_CONFIG, COCT_ANNEXURE6_2026_27_METER_CHARGES, CoctWaterMeterSizeMm)
- *   - @/services/riskService (evaluateFloodAndWaterTableRisk, FloodAndWaterTableRiskResult)
- *   - @/services/planning/ClimateResilienceService (DROUGHT_WATER_STRESS_GUIDANCE)
+ *   - @/services/floodWaterTableRiskCore (evaluateFloodAndWaterTableRiskCore,
+ *     DROUGHT_WATER_STRESS_GUIDANCE, FloodAndWaterTableRiskResult)
  *   - @/services/permitwise/sellerComplianceScreener (evaluateTransferCocChecklist, SellerWaterSupplyType, TransferCocChecklistItem)
  *   - @/services/agriculturalComplianceService (buildDwsWarmsChecklist, DwsWarmsChecklist)
  *
@@ -68,10 +68,10 @@ import {
   type CoctWaterMeterSizeMm,
 } from '@/components/property/coctUtilityTariffs';
 import {
-  evaluateFloodAndWaterTableRisk,
+  DROUGHT_WATER_STRESS_GUIDANCE,
+  evaluateFloodAndWaterTableRiskCore,
   type FloodAndWaterTableRiskResult,
-} from '@/services/riskService';
-import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/planning/ClimateResilienceService';
+} from '@/services/floodWaterTableRiskCore';
 import {
   evaluateTransferCocChecklist,
   type SellerWaterSupplyType,
@@ -403,7 +403,7 @@ export function screenWaterResilience(
     input.scope === 'provincial' || (input.scope === undefined && autoProvincial);
   const jurisdictionMode: WaterResilienceScope = isProvincial ? 'provincial' : 'coct';
 
-  const aquiferRisk = evaluateFloodAndWaterTableRisk(
+  const aquiferRisk = evaluateFloodAndWaterTableRiskCore(
     trimmedLocation || 'Cape Town Metro',
     input.elevationM ?? null,
     input.floodHazardArea ?? null,
