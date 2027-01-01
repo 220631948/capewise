@@ -24,14 +24,18 @@ import { sendSafeError } from '../http/sendSafeError.ts';
 
 export interface SuburbStressRouteDeps {
   getSnapshot?: (opts: SuburbStressQueryOptions) => Promise<SuburbStressSnapshot>;
+  getSuburbStressSnapshot?: typeof getSuburbStressSnapshot;
 }
+
+export type SuburbStressRouteDependencies = SuburbStressRouteDeps;
 
 export async function handleSuburbStressRequest(
   req: Request,
   res: Response,
   deps: SuburbStressRouteDeps = {},
 ): Promise<Response> {
-  const loadSnapshot = deps.getSnapshot ?? getSuburbStressSnapshot;
+  const loadSnapshot =
+    deps.getSnapshot ?? deps.getSuburbStressSnapshot ?? getSuburbStressSnapshot;
   try {
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const rawMin = req.query.minSample !== undefined ? Number(req.query.minSample) : undefined;
