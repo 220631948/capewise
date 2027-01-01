@@ -189,6 +189,11 @@ const StrHospitalityWorkbenchTab = lazy(() =>
     default: m.StrHospitalityWorkbenchTab,
   }))
 );
+const SocialFacilityWorkbenchTab = lazy(() =>
+  import('@/components/property/SocialFacilityWorkbenchTab').then((m) => ({
+    default: m.SocialFacilityWorkbenchTab,
+  }))
+);
 const EnergyComplianceWorkbenchTab = lazy(() =>
   import('@/components/property/EnergyComplianceWorkbenchTab').then((m) => ({
     default: m.EnergyComplianceWorkbenchTab,
@@ -296,6 +301,7 @@ export type ParcelTopLevelTabId = ParcelPrimaryTabId | typeof WORKBENCHES_TAB_ID
 
 export type ParcelWorkbenchId =
   | 'str_hospitality'
+  | 'social_facility'
   | 'energy_compliance'
   | 'pbsa_student'
   | 'liquor_siting'
@@ -349,7 +355,7 @@ export const PARCEL_TOP_LEVEL_TABS: readonly ParcelTopLevelTabDefinition[] = [
 ];
 
 export const PARCEL_WORKBENCH_CATEGORIES: readonly ParcelWorkbenchCategoryDefinition[] = [
-  { id: 'hospitality_licensing', label: 'Hospitality & Licensing' },
+  { id: 'hospitality_licensing', label: 'Hospitality, Siting & Licensing' },
   { id: 'energy_infrastructure', label: 'Energy & Infrastructure' },
   { id: 'tax_incentives_ml', label: 'Tax, Incentives & Forecasting' },
   { id: 'collaboration', label: 'Collaboration' },
@@ -361,6 +367,12 @@ export const PARCEL_WORKBENCHES: readonly ParcelWorkbenchDefinition[] = [
     label: 'STR Hospitality',
     category: 'hospitality_licensing',
     summary: 'Short-term rental compliance, parking & seasonal yield.',
+  },
+  {
+    id: 'social_facility',
+    label: 'Social Facility Siting',
+    category: 'hospitality_licensing',
+    summary: 'ECD & primary clinic zoning, capacity & ward gap screening.',
   },
   {
     id: 'pbsa_student',
@@ -1925,6 +1937,21 @@ const ParcelDetailPageContent = () => {
                         ? [parcelData!.center!.lng, parcelData!.center!.lat]
                         : null
                     }
+                  />
+                </Suspense>
+              </TabsContent>
+              <TabsContent value="social_facility" className="mt-0 space-y-6">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                  <SocialFacilityWorkbenchTab
+                    zoningCode={parcelData?.zoning ?? null}
+                    parcelAreaM2={parcelData?.properties?.SHAPE_Area ?? null}
+                    coordinates={
+                      isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
+                        ? [parcelData!.center!.lng, parcelData!.center!.lat]
+                        : null
+                    }
+                    erfNumber={parcelData?.erfNumber ?? null}
+                    suburb={parcelData?.allotmentArea ?? null}
                   />
                 </Suspense>
               </TabsContent>

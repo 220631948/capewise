@@ -174,7 +174,7 @@ async function withDom(
 }
 
 describe('ParcelDetailPage tab registry & workbenches hub', () => {
-  it('defines 6 primary tabs, 7 top-level tabs, and 10 specialized workbenches in the shared registry', () => {
+  it('defines 6 primary tabs, 7 top-level tabs, and 11 specialized workbenches in the shared registry', () => {
     assert.deepEqual(
       PARCEL_PRIMARY_TABS.map((t) => t.id),
       ['summary', 'zoning', 'risk', 'market', 'context', 'provenance'],
@@ -192,7 +192,7 @@ describe('ParcelDetailPage tab registry & workbenches hub', () => {
       ],
     );
     assert.equal(PARCEL_TOP_LEVEL_TABS.length, 7);
-    assert.equal(PARCEL_WORKBENCHES.length, 10);
+    assert.equal(PARCEL_WORKBENCHES.length, 11);
 
     // Every primary tab resolves directly
     for (const tab of PARCEL_PRIMARY_TABS) {
@@ -222,7 +222,7 @@ describe('ParcelDetailPage tab registry & workbenches hub', () => {
       })) as typeof fetch;
 
     try {
-      for (const deepLinkTab of ['energy_compliance', 'pbsa_student', 'liquor_siting'] as const) {
+      for (const deepLinkTab of ['energy_compliance', 'pbsa_student', 'liquor_siting', 'social_facility'] as const) {
         await withDom(
           `http://localhost/app/parcel/cct-104958?tab=${deepLinkTab}`,
           async ({ container, render }) => {
