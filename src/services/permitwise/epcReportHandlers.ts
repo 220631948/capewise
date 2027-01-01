@@ -20,39 +20,113 @@
  *     fail-closed statutory disclaimers
  *
  * ARCHITECTURE ROLE:
- *   Mounted by server.ts behind planningLimiter and requireAuth({ structuredErrors: true }).
+ *   Mounted by server.ts behind planningLimiter, requireAuth({ structuredErrors: true }),
+ *   and createEpcCompliancePackEntitlementMiddleware.
  *   Free of Firebase Admin imports; Firestore seal store is injected via deps.
  *
  * DEPENDENCIES:
  *   - node:buffer
  *   - @/types/solar (isWithinCapeTownBounds, Position2D)
+ *   - @/server/requireEntitlement (createRequireEntitlement)
+ *   - @/services/billing/SubscriptionStore (SubscriptionStore)
+ *   - @/services/branding/enterpriseEligibility (resolveServerTenantBranding)
  *   - ./epcComplianceScreener
  *   - ./epcReportPdfService
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for parcel EPC & SANS 10400-XA compliance pack API.
+ *   - 2027-01-01: Added createEpcCompliancePackEntitlementMiddleware, strict
+ *     tenant isolation, transactional export quota reservation/commit/release,
+ *     fail-closed 503 on missing Firestore/runTransaction for SEALED packs,
+ *     server-side generatedAt enforcement on SEALED packs, and server-side
+ *     Enterprise white-label branding resolution via resolveServerTenantBranding.
  * ============================================================
  */
 
 import { Buffer } from 'node:buffer';
+import type { NextFunction, Request, Response as ExpressResponse } from 'express';
 import { isWithinCapeTownBounds, type Position2D } from '../../types/solar';
+import { createRequireEntitlement } from '../../server/requireEntitlement';
+import { SubscriptionStore } from '../billing/SubscriptionStore';
+import type { SubscriptionRecord } from '../billing/types';
+import { resolveServerTenantBranding } from '../branding/enterpriseEligibility';
+import type { ResolvedPdfBranding } from '../branding/types';
 import {
   buildScrubbedEpcAiSummaryPayload,
   screenParcelEpcCompliance,
   type EpcOccupancyClass,
   type EpcOwnershipType,
 } from './epcComplianceScreener';
-import type { Response as ExpressResponse } from 'express';
 import {
   generateEpcCompliancePdf,
   type EpcCompliancePdfOptions,
 } from './epcReportPdfService';
 
+export interface EpcCompliancePackEntitlementDeps {
+  /**
+   * Supplies the Firestore handle for entitlement checks. Returns null when
+   * Firestore is unavailable, causing SEALED requests to fail closed with 503.
+   */
+  getDb: () => any | null;
+  /**
+   * Optional subscription lookup override for unit tests. Defaults to
+   * `new SubscriptionStore({ db }).getSubscription(tenantId)`.
+   */
+  getSubscription?: (tenantId: string) => Promise<SubscriptionRecord | null>;
+}
+
+/**
+ * Conditional Express entitlement middleware for POST /api/epc/reports/pack.
+ * Runs after `requireAuth({ structuredErrors: true })`:
+ * - Non-SEALED requests (e.g. PLAIN) pass through immediately without consuming quota.
+ * - SEALED requests fail closed with HTTP 503 when Firestore is unavailable,
+ *   and delegate to `createRequireEntitlement` with `enforceQuota: true`.
+ */
+export function createEpcCompliancePackEntitlementMiddleware(
+  deps: EpcCompliancePackEntitlementDeps
+): (req: Request & { auth?: any }, res: ExpressResponse, next: NextFunction) => Promise<void> {
+  return async (
+    req: Request & { auth?: any },
+    res: ExpressResponse,
+    next: NextFunction
+  ): Promise<void> => {
+    if (req.body?.tier !== 'SEALED') {
+      next();
+      return;
+    }
+
+    const db = deps.getDb();
+    if (!db && !deps.getSubscription) {
+      res.status(503).json({
+        error: 'Entitlement service unavailable',
+        code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+      });
+      return;
+    }
+
+    const getSubscription = deps.getSubscription
+      ? deps.getSubscription
+      : (tenantId: string) => new SubscriptionStore({ db }).getSubscription(tenantId);
+
+    const requireEntitlement = createRequireEntitlement(
+      { getSubscription },
+      'epc-sealed-compliance-pack',
+      { enforceQuota: true }
+    );
+    await requireEntitlement(req, res, next);
+  };
+}
+
 export interface EpcHandlerRequest {
   body?: Record<string, unknown>;
   auth?: {
     decodedToken?: { uid?: string };
-    identity?: { uid?: string; tenantId?: string };
+    identity?: {
+      uid?: string;
+      tenantId?: string;
+      role?: string;
+      isSuperAdmin?: boolean;
+    };
   };
 }
 
@@ -63,6 +137,12 @@ export interface EpcHandlerResponse {
 
 export interface EpcReportHandlerDeps<TRes extends EpcHandlerResponse = ExpressResponse> {
   getSealStoreDb?: () => EpcCompliancePdfOptions['sealStoreDb'] | null;
+  /** Optional read-only preflight entitlement override for unit tests. */
+  checkExportEntitlement?: (tenantId: string) => Promise<{ allowed: boolean; remaining: number }>;
+  /** Optional post-seal export quota deduction override for unit tests. */
+  recordExportUsage?: (tenantId: string) => Promise<{ allowed: boolean; remaining: number }>;
+  /** Optional server-side tenant branding override for unit tests. */
+  resolveBranding?: (tenantId: string) => Promise<ResolvedPdfBranding | null>;
   /** Optional injected AI narrative drafter (receives ONLY the PII-scrubbed prompt). */
   draftAdvisorySummary?: (scrubbedPrompt: string) => Promise<string | null>;
   errorHandler: (res: TRes, err: Error & { status?: number; code?: string }) => void;
@@ -164,108 +244,216 @@ export function createEpcCompliancePackHandler<
 
       // Attribution and tenant identity come strictly from verified req.auth, never req.body.
       const generatedByUserId = req.auth?.decodedToken?.uid ?? req.auth?.identity?.uid;
-      const tenantId =
+      const rawTenantId =
         typeof req.auth?.identity?.tenantId === 'string' && req.auth.identity.tenantId.trim()
           ? req.auth.identity.tenantId.trim()
-          : 'public-advisory';
+          : '';
+      const isSuperAdmin =
+        req.auth?.identity?.role === 'super_admin' || req.auth?.identity?.isSuperAdmin === true;
 
-      let screening;
-      try {
-        screening = screenParcelEpcCompliance({
-          occupancyClass,
-          ownershipType,
-          netFloorAreaM2Override:
-            typeof body.netFloorAreaM2 === 'number' ? body.netFloorAreaM2 : undefined,
-          parcelAreaM2:
-            typeof body.parcelAreaM2 === 'number' ? body.parcelAreaM2 : undefined,
-          zoningCode: typeof body.zoningCode === 'string' ? body.zoningCode : undefined,
-          annualElectricityKwh:
-            typeof body.annualElectricityKwh === 'number' ? body.annualElectricityKwh : undefined,
-          roofPolygonCoordinates: Array.isArray(body.roofPolygonCoordinates)
-            ? body.roofPolygonCoordinates
-            : undefined,
-          roofAreaM2Override:
-            typeof body.roofAreaM2 === 'number' ? body.roofAreaM2 : undefined,
-          annualGhKwhM2Override:
-            typeof body.annualGhKwhM2 === 'number' ? body.annualGhKwhM2 : undefined,
-        });
-      } catch (validationErr: unknown) {
-        const message =
-          validationErr instanceof Error ? validationErr.message : 'Invalid EPC screening inputs.';
-        res.status(400).json({
-          error: message,
-          code: 'INVALID_EPC_INPUT',
+      if (tier === 'SEALED' && !rawTenantId) {
+        res.status(403).json({
+          error: 'Missing tenant isolation context',
+          code: 'TENANT_REQUIRED',
         });
         return;
       }
 
-      // Scrub any parcel payload via geminiService.scrubParcelData() before optional AI drafting.
-      let advisoryNarrative: string | null = null;
-      if (body.includeAiSummary && deps.draftAdvisorySummary) {
-        const rawParcelContext =
-          body.parcelContext && typeof body.parcelContext === 'object'
-            ? (body.parcelContext as Record<string, unknown>)
-            : {
-                parcelId,
-                erfNumber: String(body.erfNumber || parcelId),
-                allotmentArea: String(body.allotmentArea || 'Cape Town'),
-                zoningCode: String(body.zoningCode || 'GB1'),
-              };
-        const { promptText } = buildScrubbedEpcAiSummaryPayload(rawParcelContext, screening);
-        advisoryNarrative = await deps.draftAdvisorySummary(promptText);
+      const tenantId = rawTenantId || 'public-advisory';
+      const sealDb = deps.getSealStoreDb?.() ?? null;
+
+      // Fail closed on SEALED requests when seal persistence or entitlement store is unavailable.
+      let subscriptionStore: SubscriptionStore | null = null;
+      let reservationId: string | null = null;
+      let reservationCommitted = false;
+      let usedInjectedPreflight = false;
+
+      if (tier === 'SEALED') {
+        if (!sealDb) {
+          res.status(503).json({
+            error: 'Entitlement service unavailable',
+            code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+          });
+          return;
+        }
+
+        if (!isSuperAdmin) {
+          if (typeof (sealDb as { runTransaction?: unknown }).runTransaction === 'function') {
+            subscriptionStore = new SubscriptionStore({ db: sealDb as any });
+            const reservation = await subscriptionStore.reserveExportQuota(rawTenantId);
+            if (!reservation.allowed || !reservation.reservationId) {
+              res.status(402).json({
+                error: 'Monthly export quota exhausted or subscription inactive.',
+                code: 'QUOTA_EXHAUSTED',
+                planId: reservation.planId,
+                exportsUsed: reservation.exportsUsed + reservation.reservedCount,
+                exportQuota: reservation.exportQuota,
+                currentPeriodEnd: reservation.currentPeriodEnd,
+              });
+              return;
+            }
+            reservationId = reservation.reservationId;
+          } else if (deps.checkExportEntitlement && deps.recordExportUsage) {
+            const entitlement = await deps.checkExportEntitlement(rawTenantId);
+            if (!entitlement.allowed) {
+              res.status(402).json({
+                error: 'Monthly export quota exhausted or subscription inactive.',
+                code: 'QUOTA_EXHAUSTED',
+              });
+              return;
+            }
+            usedInjectedPreflight = true;
+          } else if (deps.recordExportUsage) {
+            const usage = await deps.recordExportUsage(rawTenantId);
+            if (!usage.allowed) {
+              res.status(402).json({
+                error: 'Monthly export quota exhausted or subscription inactive.',
+                code: 'QUOTA_EXHAUSTED',
+              });
+              return;
+            }
+          } else {
+            res.status(503).json({
+              error: 'Entitlement service unavailable',
+              code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+            });
+            return;
+          }
+        }
       }
 
-      const generatedAt =
-        typeof body.generatedAt === 'string' && !Number.isNaN(Date.parse(body.generatedAt))
-          ? body.generatedAt
-          : new Date().toISOString();
-
-      const sealDb = deps.getSealStoreDb?.() ?? null;
-      const pdfResult = await generateEpcCompliancePdf(
-        {
-          parcelId,
-          erfNumber: typeof body.erfNumber === 'string' && body.erfNumber.trim() ? body.erfNumber.trim() : parcelId,
-          allotmentArea:
-            typeof body.allotmentArea === 'string' && body.allotmentArea.trim()
-              ? body.allotmentArea.trim()
-              : 'Cape Town',
-          zoningCode:
-            typeof body.zoningCode === 'string' && body.zoningCode.trim() ? body.zoningCode.trim() : 'GB1',
-          valuationZar:
-            typeof body.valuationZar === 'number' && Number.isFinite(body.valuationZar) && body.valuationZar >= 0
-              ? body.valuationZar
-              : 0,
-          monthlyRatesZar:
-            typeof body.monthlyRatesZar === 'number' && Number.isFinite(body.monthlyRatesZar) && body.monthlyRatesZar >= 0
-              ? body.monthlyRatesZar
-              : 0,
-          coordinates: coordCheck.coordinates,
-          tenantId,
-        },
-        screening,
-        {
-          tier,
-          generatedAt,
-          generatedByUserId,
-          advisoryNarrative,
-          ...(sealDb ? { sealStoreDb: sealDb } : {}),
+      try {
+        let screening;
+        try {
+          screening = screenParcelEpcCompliance({
+            occupancyClass,
+            ownershipType,
+            netFloorAreaM2Override:
+              typeof body.netFloorAreaM2 === 'number' ? body.netFloorAreaM2 : undefined,
+            parcelAreaM2:
+              typeof body.parcelAreaM2 === 'number' ? body.parcelAreaM2 : undefined,
+            zoningCode: typeof body.zoningCode === 'string' ? body.zoningCode : undefined,
+            annualElectricityKwh:
+              typeof body.annualElectricityKwh === 'number' ? body.annualElectricityKwh : undefined,
+            roofPolygonCoordinates: Array.isArray(body.roofPolygonCoordinates)
+              ? body.roofPolygonCoordinates
+              : undefined,
+            roofAreaM2Override:
+              typeof body.roofAreaM2 === 'number' ? body.roofAreaM2 : undefined,
+            annualGhKwhM2Override:
+              typeof body.annualGhKwhM2 === 'number' ? body.annualGhKwhM2 : undefined,
+          });
+        } catch (validationErr: unknown) {
+          if (subscriptionStore && reservationId) {
+            try {
+              await subscriptionStore.releaseExportReservation(rawTenantId, reservationId);
+            } catch (releaseErr) {
+              console.warn('[SEAL] Failed to release EPC export quota reservation:', releaseErr);
+            }
+          }
+          const message =
+            validationErr instanceof Error ? validationErr.message : 'Invalid EPC screening inputs.';
+          res.status(400).json({
+            error: message,
+            code: 'INVALID_EPC_INPUT',
+          });
+          return;
         }
-      );
 
-      res.json({
-        status: 'ok',
-        tier: pdfResult.tier,
-        isSealed: pdfResult.tier === 'SEALED',
-        reportType: 'epc_energy_compliance_pack',
-        shortCode: pdfResult.sealRecord?.shortCode ?? null,
-        sha256Digest: pdfResult.sealRecord?.id ?? null,
-        pdfBinarySha256: pdfResult.sealRecord?.pdfBinarySha256 ?? null,
-        sealRecord: pdfResult.sealRecord ?? null,
-        pdfBase64: Buffer.from(pdfResult.pdfBytes).toString('base64'),
-        screening,
-        disclaimers: screening.disclaimers,
-        generatedAt,
-      });
+        // Scrub any parcel payload via geminiService.scrubParcelData() before optional AI drafting.
+        let advisoryNarrative: string | null = null;
+        if (body.includeAiSummary && deps.draftAdvisorySummary) {
+          const rawParcelContext =
+            body.parcelContext && typeof body.parcelContext === 'object'
+              ? (body.parcelContext as Record<string, unknown>)
+              : {
+                  parcelId,
+                  erfNumber: String(body.erfNumber || parcelId),
+                  allotmentArea: String(body.allotmentArea || 'Cape Town'),
+                  zoningCode: String(body.zoningCode || 'GB1'),
+                };
+          const { promptText } = buildScrubbedEpcAiSummaryPayload(rawParcelContext, screening);
+          advisoryNarrative = await deps.draftAdvisorySummary(promptText);
+        }
+
+        // SEALED packs always enforce authoritative server-side timestamps.
+        const generatedAt =
+          tier === 'SEALED'
+            ? new Date().toISOString()
+            : typeof body.generatedAt === 'string' && !Number.isNaN(Date.parse(body.generatedAt))
+              ? body.generatedAt
+              : new Date().toISOString();
+
+        const resolvedBranding =
+          deps.resolveBranding && rawTenantId
+            ? await deps.resolveBranding(rawTenantId)
+            : sealDb && rawTenantId
+              ? await resolveServerTenantBranding(sealDb, rawTenantId)
+              : null;
+
+        const pdfResult = await generateEpcCompliancePdf(
+          {
+            parcelId,
+            erfNumber: typeof body.erfNumber === 'string' && body.erfNumber.trim() ? body.erfNumber.trim() : parcelId,
+            allotmentArea:
+              typeof body.allotmentArea === 'string' && body.allotmentArea.trim()
+                ? body.allotmentArea.trim()
+                : 'Cape Town',
+            zoningCode:
+              typeof body.zoningCode === 'string' && body.zoningCode.trim() ? body.zoningCode.trim() : 'GB1',
+            valuationZar:
+              typeof body.valuationZar === 'number' && Number.isFinite(body.valuationZar) && body.valuationZar >= 0
+                ? body.valuationZar
+                : 0,
+            monthlyRatesZar:
+              typeof body.monthlyRatesZar === 'number' && Number.isFinite(body.monthlyRatesZar) && body.monthlyRatesZar >= 0
+                ? body.monthlyRatesZar
+                : 0,
+            coordinates: coordCheck.coordinates,
+            tenantId,
+          },
+          screening,
+          {
+            tier,
+            generatedAt,
+            generatedByUserId,
+            advisoryNarrative,
+            ...(sealDb ? { sealStoreDb: sealDb } : {}),
+            ...(resolvedBranding ? { branding: resolvedBranding } : {}),
+          }
+        );
+
+        if (subscriptionStore && reservationId && rawTenantId) {
+          await subscriptionStore.commitExportReservation(rawTenantId, reservationId);
+          reservationCommitted = true;
+        } else if (usedInjectedPreflight && deps.recordExportUsage && rawTenantId) {
+          await deps.recordExportUsage(rawTenantId);
+        }
+
+        res.json({
+          status: 'ok',
+          tier: pdfResult.tier,
+          isSealed: pdfResult.tier === 'SEALED',
+          reportType: 'epc_energy_compliance_pack',
+          shortCode: pdfResult.sealRecord?.shortCode ?? null,
+          sha256Digest: pdfResult.sealRecord?.id ?? null,
+          pdfBinarySha256: pdfResult.sealRecord?.pdfBinarySha256 ?? null,
+          sealRecord: pdfResult.sealRecord ?? null,
+          pdfBase64: Buffer.from(pdfResult.pdfBytes).toString('base64'),
+          screening,
+          disclaimers: screening.disclaimers,
+          generatedAt,
+        });
+      } catch (workErr) {
+        if (subscriptionStore && reservationId && rawTenantId && !reservationCommitted) {
+          try {
+            await subscriptionStore.releaseExportReservation(rawTenantId, reservationId);
+          } catch (releaseErr) {
+            console.warn('[SEAL] Failed to release EPC export quota reservation:', releaseErr);
+          }
+        }
+        throw workErr;
+      }
     } catch (err: unknown) {
       const normalizedErr = err instanceof Error ? err : new Error(String(err));
       deps.errorHandler(res, normalizedErr);

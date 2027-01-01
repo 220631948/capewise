@@ -500,7 +500,10 @@ import {
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
-import { createEpcCompliancePackHandler } from './src/services/permitwise/epcReportHandlers.ts';
+import {
+  createEpcCompliancePackEntitlementMiddleware,
+  createEpcCompliancePackHandler,
+} from './src/services/permitwise/epcReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
 import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
 import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnailRoute.ts';
@@ -8145,12 +8148,21 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // Parcel EPC & SANS 10400-XA Advisory Compliance Pack
   // ---------------------------------------------------------------------------
+  const epcCompliancePackEntitlementMiddleware = createEpcCompliancePackEntitlementMiddleware({
+    getDb,
+  });
   const handleEpcCompliancePackRequest = createEpcCompliancePackHandler({
     getSealStoreDb: getDb,
     errorHandler: planningError,
   });
 
-  app.post('/api/epc/reports/pack', planningLimiter, requireAuth({ structuredErrors: true }), handleEpcCompliancePackRequest);
+  app.post(
+    '/api/epc/reports/pack',
+    planningLimiter,
+    requireAuth({ structuredErrors: true }),
+    epcCompliancePackEntitlementMiddleware,
+    handleEpcCompliancePackRequest
+  );
 
   // ---------------------------------------------------------------------------
   // PBI-015 / FEAT-PROP-001: Sectional Title Schemes & Unit Disambiguation

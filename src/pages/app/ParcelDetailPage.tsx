@@ -1628,15 +1628,6 @@ const ParcelDetailPageContent = () => {
                     ? [parcelData.center.lng, parcelData.center.lat]
                     : null
                 }
-                roofPolygonCoordinates={
-                  parcelData?.geometry?.type === 'Polygon' &&
-                  Array.isArray(parcelData.geometry.coordinates)
-                    ? (parcelData.geometry.coordinates as [number, number][][])
-                    : parcelData?.geometry?.type === 'MultiPolygon' &&
-                        Array.isArray(parcelData.geometry.coordinates?.[0])
-                      ? (parcelData.geometry.coordinates[0] as [number, number][][])
-                      : undefined
-                }
                 officialRollValue={officialRollValue ?? null}
                 monthlyRatesZar={fy2025Rates?.monthlyPropertyRatesZar ?? null}
                 isAuthenticated={isAuthenticated}
