@@ -177,10 +177,12 @@ test('remediated user-data inputs declare valid WCAG 2.2 H98 autoComplete tokens
     const inputs = findJsxInputs(file);
     const match = inputs.find((item) => item.attrs.id === id);
     assert.ok(match, `Expected input with id="${id}" in ${file}`);
+    const resolvedAutoComplete =
+      match.attrs.autoComplete ?? (match.tag === 'Input' ? match.attrs.purpose : undefined);
     assert.equal(
-      match.attrs.autoComplete,
+      resolvedAutoComplete,
       expectedAutoComplete,
-      `Expected ${file}:${match.line} (#${id}) to have autoComplete="${expectedAutoComplete}", got ${JSON.stringify(match.attrs.autoComplete)}`
+      `Expected ${file}:${match.line} (#${id}) to resolve autoComplete="${expectedAutoComplete}" (via autoComplete or Input purpose), got ${JSON.stringify(resolvedAutoComplete)}`
     );
   }
 });
@@ -195,7 +197,8 @@ test('non-personal settings inputs do not declare personal autofill tokens', () 
     const inputs = findJsxInputs(file);
     const match = inputs.find((item) => item.attrs.id === id);
     assert.ok(match, `Expected input with id="${id}" in ${file}`);
-    const token = match.attrs.autoComplete;
+    const token =
+      match.attrs.autoComplete ?? (match.tag === 'Input' ? match.attrs.purpose : undefined);
     assert.equal(
       PERSONAL_AUTOFILL_TOKENS.has(token),
       false,
@@ -221,15 +224,16 @@ test('audited admin and third-party forms do not declare personal autofill token
     totalAuditedInputs += inputs.length;
 
     for (const input of inputs) {
-      const rawToken = input.attrs.autoComplete;
-      if (!rawToken) continue;
-      const tokens = rawToken.trim().toLowerCase().split(/\s+/);
-      for (const token of tokens) {
-        assert.equal(
-          PERSONAL_AUTOFILL_TOKENS.has(token),
-          false,
-          `Admin/third-party input ${file}:${input.line} (id=${JSON.stringify(input.attrs.id ?? '')}) must not declare personal autofill token "${token}"`
-        );
+      for (const rawToken of [input.attrs.autoComplete, input.attrs.purpose]) {
+        if (!rawToken) continue;
+        const tokens = rawToken.trim().toLowerCase().split(/\s+/);
+        for (const token of tokens) {
+          assert.equal(
+            PERSONAL_AUTOFILL_TOKENS.has(token),
+            false,
+            `Admin/third-party input ${file}:${input.line} (id=${JSON.stringify(input.attrs.id ?? '')}) must not declare personal autofill token "${token}"`
+          );
+        }
       }
     }
   }
