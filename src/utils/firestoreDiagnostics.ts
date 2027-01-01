@@ -49,7 +49,11 @@ export interface DecodedTokenClaims {
   email_verified?: boolean;
   role?: string;
   tenantId?: string;
-  [key: string]: any;
+  superadmin?: boolean;
+  impersonatorRole?: string;
+  impersonatedBy?: string;
+  impersonatingAdminUid?: string;
+  [key: string]: unknown;
 }
 
 export interface SecurityAuditResult {
@@ -66,7 +70,7 @@ export interface SecurityAuditResult {
       path: string;
       allowedByUserRule: boolean;
       exists?: boolean;
-      data?: any;
+      data?: Record<string, unknown> | null;
       error?: string;
     };
     savedProjectsScan: {
@@ -233,11 +237,11 @@ export async function runFirestoreDiagnostics(): Promise<SecurityAuditResult> {
       data: snap.exists() ? snap.data() : null
     };
     console.log('✅ User profile read successful! Data:', snap.data());
-  } catch (err: any) {
+  } catch (err: unknown) {
     results.checks.userProfile = {
       path: `user_profiles/${currentUser.uid}`,
       allowedByUserRule: false,
-      error: err.message || String(err)
+      error: err instanceof Error ? err.message : String(err)
     };
     console.warn('❌ User profile read denied or failed:', err);
   }
@@ -255,11 +259,11 @@ export async function runFirestoreDiagnostics(): Promise<SecurityAuditResult> {
       totalFetched: snap.size
     };
     console.log(`✅ Saved Projects retrieve successful! Fetched ${snap.size} documents.`);
-  } catch (err: any) {
+  } catch (err: unknown) {
     results.checks.savedProjectsScan = {
       filteredPath: `saved_projects`,
       allowedByRule: false,
-      error: err.message || String(err)
+      error: err instanceof Error ? err.message : String(err)
     };
     console.warn('❌ Saved Projects query denied or failed:', err);
   }
@@ -277,11 +281,11 @@ export async function runFirestoreDiagnostics(): Promise<SecurityAuditResult> {
       totalFetched: snap.size
     };
     console.log(`✅ Drawings retrieve successful! Fetched ${snap.size} documents.`);
-  } catch (err: any) {
+  } catch (err: unknown) {
     results.checks.drawingsScan = {
       filteredPath: `drawings`,
       allowedByRule: false,
-      error: err.message || String(err)
+      error: err instanceof Error ? err.message : String(err)
     };
     console.warn('❌ Drawings query denied or failed:', err);
   }
@@ -300,14 +304,19 @@ export async function runFirestoreDiagnostics(): Promise<SecurityAuditResult> {
 
   // Expose results globally for easy console debugging in browser
   if (typeof window !== 'undefined') {
-    (window as any).lastFirestoreDiagnostic = results;
+    (window as FirestoreDiagnosticsWindow).lastFirestoreDiagnostic = results;
   }
 
   return results;
 }
 
+interface FirestoreDiagnosticsWindow extends Window {
+  lastFirestoreDiagnostic?: SecurityAuditResult;
+  runFirestoreDiagnostics?: typeof runFirestoreDiagnostics;
+}
+
 // Bind diagnostics dynamically to window object on initial module load
 if (typeof window !== 'undefined') {
-  (window as any).runFirestoreDiagnostics = runFirestoreDiagnostics;
+  (window as FirestoreDiagnosticsWindow).runFirestoreDiagnostics = runFirestoreDiagnostics;
   console.log('⚡ [CapeWise] runFirestoreDiagnostics is registered. Run `await runFirestoreDiagnostics()` directly in the browser console to audit permissions.');
 }

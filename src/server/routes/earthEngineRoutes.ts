@@ -18,8 +18,11 @@
  *     Copernicus DEM GLO-30, USGS/NASA Landsat Collection 2) with honest
  *     attribution
  *   - Proxy STAC/COG raster tiles via StacTileFailoverCoordinator with strict
- *     parameter validation, SSRF host allowlisting, bounded timeouts, and
- *     caching headers
+ *     parameter validation, SSRF host allowlisting, bounded timeouts,
+ *     byte-bounded in-memory LRU caching, single-flight request coalescing,
+ *     and caching headers
+ *   - Return clear HTTP 503 errors only when the open tile provider is
+ *     disabled/misconfigured or unreachable
  *
  * ARCHITECTURE ROLE:
  *   Backend route module for the Express host in server.ts. Registration stays
@@ -29,13 +32,15 @@
  * KEY ELEMENTS:
  *   - SUPPORTED_EARTH_ENGINE_LAYERS
  *   - resolveOpenStacTileBackendStatus
+ *   - OPEN_STAC_TILE_CACHE_* defaults, OpenStacTileFetchOutcome
  *   - createEarthEngineStatusHandler, createEarthEngineCatalogHandler,
  *     createEarthEngineTileHandler
  *
  * DEPENDENCIES:
- *   - express (RequestHandler)
+ *   - express (RequestHandler, Response)
  *   - ../googleApiUrl.ts
  *   - ../stacTileAdapters.ts
+ *   - ../http/proxyCoordinator.ts (ProxyLruCache, SingleFlightProxyCoordinator)
  *   - ../http/sendSafeError.ts
  *   - global fetch; optional env OPEN_STAC_TILE_PROVIDER_URL,
  *     OPEN_STAC_TILE_FALLBACK_URL, OPEN_STAC_CATALOG_API_URL,
@@ -45,9 +50,16 @@
  *   Input: unauthenticated HTTP GET; the tile route takes z/x/y params plus a
  *   layerOrYear (or layerId) segment.
  *   Output: JSON status (with per-layer live probes) / catalog, image/png tile
- *   bytes, or a structured 400/502/503 error.
+ *   bytes (with X-Capewise-Cache: HIT|MISS, X-Tile-Provider, X-Tile-Adapter),
+ *   or a structured 400/502/503 error.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Integrated byte-bounded ProxyLruCache and
+ *     SingleFlightProxyCoordinator with StacTileFailoverCoordinator while
+ *     preserving X-Tile-Provider / X-Tile-Adapter headers and abort propagation.
+ *   - 2026-12-30: Wired byte-bounded ProxyLruCache (64 MiB cap, 1000 entries,
+ *     2 MiB max entry, 1h TTL) and SingleFlightProxyCoordinator into
+ *     createEarthEngineTileHandler with per-waiter client disconnect aborts.
  *   - 2026-12-30: Replaced syntax-only status readiness with cached live
  *     per-layer probes and wired tile proxy through StacTileFailoverCoordinator
  *     supporting both Planetary Computer titiler-pgstac and standard TiTiler
@@ -63,6 +75,10 @@
  * ============================================================
  */
 
+import {
+  ProxyLruCache,
+  SingleFlightProxyCoordinator,
+} from '../http/proxyCoordinator.ts';
 import { safeErrorMessage } from '../http/sendSafeError.ts';
 import {
   DEFAULT_OPEN_STAC_TILE_BASE_URL,
@@ -78,11 +94,15 @@ import {
   type LayerProbeResult,
   type StacTileFailoverCoordinator,
 } from '../stacTileAdapters.ts';
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response as ExpressResponse } from 'express';
 
 export const OPEN_STAC_TILE_TIMEOUT_MS = 10_000;
 export const OPEN_STAC_STATUS_PROBE_TTL_MS = 60_000;
 export const OPEN_STAC_TILE_CACHE_CONTROL = 'public, max-age=86400, stale-while-revalidate=604800';
+export const OPEN_STAC_TILE_CACHE_MAX_TOTAL_BYTES = 64 * 1024 * 1024; // 64 MiB
+export const OPEN_STAC_TILE_CACHE_MAX_ENTRIES = 1000;
+export const OPEN_STAC_TILE_CACHE_MAX_ENTRY_BYTES = 2 * 1024 * 1024; // 2 MiB
+export const OPEN_STAC_TILE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 export const SUPPORTED_EARTH_ENGINE_LAYERS = [
   'sentinel2-ndvi',
@@ -103,6 +123,25 @@ export interface OpenStacTileBackendStatus {
   message: string;
 }
 
+export type OpenStacTileFetchOutcome =
+  | {
+      kind: 'ok';
+      body: Buffer;
+      providerHost: string;
+      adapterKind: StacTileAdapterKind;
+    }
+  | {
+      kind: 'upstream_error';
+      status: number;
+      error: string;
+      code: string;
+    }
+  | { kind: 'validation_error'; error: string }
+  | { kind: 'timeout' }
+  | { kind: 'network_error' }
+  | { kind: 'aborted' }
+  | { kind: 'retry' };
+
 export interface EarthEngineStatusHandlerOptions {
   timeoutMs?: number;
   probeCacheTtlMs?: number;
@@ -112,6 +151,8 @@ export interface EarthEngineStatusHandlerOptions {
 export interface EarthEngineTileHandlerOptions {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  cache?: ProxyLruCache;
+  coordinator?: SingleFlightProxyCoordinator<OpenStacTileFetchOutcome>;
 }
 
 /**
@@ -418,6 +459,63 @@ export function createEarthEngineCatalogHandler(): RequestHandler {
   };
 }
 
+function attachClientAbort(res: ExpressResponse): AbortController {
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      controller.abort();
+    }
+  });
+  return controller;
+}
+
+function sendTileOutcome(
+  res: ExpressResponse,
+  outcome: OpenStacTileFetchOutcome,
+  clientSignal: AbortSignal,
+): void {
+  if (clientSignal.aborted || res.writableEnded) return;
+
+  switch (outcome.kind) {
+    case 'aborted':
+    case 'retry':
+      return;
+    case 'ok':
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', OPEN_STAC_TILE_CACHE_CONTROL);
+      res.setHeader('X-Tile-Provider', outcome.providerHost);
+      res.setHeader('X-Tile-Adapter', outcome.adapterKind);
+      res.setHeader('X-Capewise-Cache', 'MISS');
+      res.status(200).send(outcome.body);
+      return;
+    case 'upstream_error':
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(outcome.status).json({
+        error: outcome.error,
+        code: outcome.code,
+      });
+      return;
+    case 'validation_error':
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({ error: outcome.error });
+      return;
+    case 'timeout':
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({
+        error: 'Open STAC tile provider timed out',
+        code: 'UPSTREAM_UNREACHABLE',
+      });
+      return;
+    case 'network_error':
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({
+        error: 'Open STAC tile provider is unreachable',
+        code: 'UPSTREAM_UNREACHABLE',
+      });
+      return;
+  }
+}
+
 /**
  * GET /api/earth-engine/tiles/:layerOrYear/:z/:x/:y
  * (also aliased as :layerId) — Provider-agnostic Open STAC / COG raster tile proxy.
@@ -426,6 +524,25 @@ export function createEarthEngineTileHandler(
   options: EarthEngineTileHandlerOptions = {},
 ): RequestHandler {
   const timeoutMs = options.timeoutMs ?? OPEN_STAC_TILE_TIMEOUT_MS;
+  const cache =
+    options.cache ??
+    new ProxyLruCache({
+      maxEntries: OPEN_STAC_TILE_CACHE_MAX_ENTRIES,
+      maxTotalBytes: OPEN_STAC_TILE_CACHE_MAX_TOTAL_BYTES,
+      maxEntryBytes: OPEN_STAC_TILE_CACHE_MAX_ENTRY_BYTES,
+      ttlMs: OPEN_STAC_TILE_CACHE_TTL_MS,
+    });
+  const tileMeta = new Map<
+    string,
+    { providerHost: string; adapterKind: StacTileAdapterKind }
+  >();
+  const singleFlight =
+    options.coordinator ??
+    new SingleFlightProxyCoordinator<OpenStacTileFetchOutcome>(
+      { kind: 'aborted' },
+      { kind: 'retry' },
+    );
+
   let cachedChainKey: string | null = null;
   let cachedChain: StacTileFailoverCoordinator | null = null;
 
@@ -436,6 +553,91 @@ export function createEarthEngineTileHandler(
       cachedChainKey = key;
     }
     return cachedChain;
+  };
+
+  const executeTileFetch = async (
+    tileCacheKey: string,
+    failoverCoordinator: StacTileFailoverCoordinator,
+    mapId: string,
+    z: number,
+    x: number,
+    y: number,
+    upstreamSignal: AbortSignal,
+  ): Promise<OpenStacTileFetchOutcome> => {
+    const baseFetchImpl = options.fetchImpl ?? globalThis.fetch;
+    const abortAwareFetch: typeof fetch = (input, init) => {
+      const signal = init?.signal
+        ? AbortSignal.any([upstreamSignal, init.signal])
+        : upstreamSignal;
+      return baseFetchImpl(input, { ...init, signal });
+    };
+
+    try {
+      const result = await failoverCoordinator.fetchTile({
+        mapId,
+        z,
+        x,
+        y,
+        fetchImpl: abortAwareFetch,
+        timeoutMs,
+      });
+
+      if (upstreamSignal.aborted) {
+        return { kind: 'aborted' };
+      }
+
+      if (!result.ok || !result.body) {
+        return {
+          kind: 'upstream_error',
+          status: result.status,
+          error: result.error ?? 'Open STAC tile provider error',
+          code: result.code ?? 'UPSTREAM_ERROR',
+        };
+      }
+
+      if (result.status === 200) {
+        if (
+          cache.set(tileCacheKey, {
+            contentType: 'image/png',
+            body: result.body,
+          })
+        ) {
+          tileMeta.set(tileCacheKey, {
+            providerHost: result.providerHost,
+            adapterKind: result.adapterKind,
+          });
+          if (tileMeta.size > cache.size) {
+            const activeKeys = new Set(cache.keys());
+            for (const key of tileMeta.keys()) {
+              if (!activeKeys.has(key)) {
+                tileMeta.delete(key);
+              }
+            }
+          }
+        }
+      }
+
+      return {
+        kind: 'ok',
+        body: result.body,
+        providerHost: result.providerHost,
+        adapterKind: result.adapterKind,
+      };
+    } catch (err: unknown) {
+      if (upstreamSignal.aborted) {
+        return { kind: 'aborted' };
+      }
+      if (err instanceof GoogleApiValidationError) {
+        return {
+          kind: 'validation_error',
+          error: safeErrorMessage(err, { status: 400 }),
+        };
+      }
+      console.error('Open STAC tile proxy error:', err);
+      const isTimeout =
+        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      return isTimeout ? { kind: 'timeout' } : { kind: 'network_error' };
+    }
   };
 
   return async (req, res) => {
@@ -466,9 +668,9 @@ export function createEarthEngineTileHandler(
       });
     }
 
-    let coordinator: StacTileFailoverCoordinator;
+    let failoverCoordinator: StacTileFailoverCoordinator;
     try {
-      coordinator = getChain(readiness.providerBaseUrl);
+      failoverCoordinator = getChain(readiness.providerBaseUrl);
     } catch (err: unknown) {
       res.setHeader('Cache-Control', 'no-store');
       return res.status(503).json({
@@ -478,44 +680,32 @@ export function createEarthEngineTileHandler(
       });
     }
 
-    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    try {
-      const result = await coordinator.fetchTile({
-        mapId,
-        z,
-        x,
-        y,
-        fetchImpl,
-        timeoutMs,
-      });
-
-      if (!result.ok || !result.body) {
-        res.setHeader('Cache-Control', 'no-store');
-        return res.status(result.status).json({
-          error: result.error ?? 'Open STAC tile provider error',
-          code: result.code ?? 'UPSTREAM_ERROR',
-        });
-      }
-
+    const tileCacheKey = `${buildAdapterCacheKey(readiness.providerBaseUrl)}|${mapId}|${z}|${x}|${y}`;
+    const cached = cache.get(tileCacheKey);
+    if (cached) {
+      const meta = tileMeta.get(tileCacheKey);
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', OPEN_STAC_TILE_CACHE_CONTROL);
-      res.setHeader('X-Tile-Provider', result.providerHost);
-      res.setHeader('X-Tile-Adapter', result.adapterKind);
-      return res.send(result.body);
-    } catch (err: unknown) {
-      res.setHeader('Cache-Control', 'no-store');
-      if (err instanceof GoogleApiValidationError) {
-        return res.status(400).json({ error: safeErrorMessage(err, { status: 400 }) });
-      }
-      console.error('Open STAC tile proxy error:', err);
-      const isTimeout =
-        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-      return res.status(503).json({
-        error: isTimeout
-          ? 'Open STAC tile provider timed out'
-          : 'Open STAC tile provider is unreachable',
-        code: 'UPSTREAM_UNREACHABLE',
-      });
+      res.setHeader('X-Tile-Provider', meta?.providerHost ?? failoverCoordinator.primary.providerHost);
+      res.setHeader('X-Tile-Adapter', meta?.adapterKind ?? failoverCoordinator.primary.kind);
+      res.setHeader('X-Capewise-Cache', 'HIT');
+      return res.status(200).send(cached.body);
     }
+
+    const clientAbort = attachClientAbort(res);
+    const reservation = singleFlight.reserveOrJoin(tileCacheKey, clientAbort.signal);
+    if (reservation.role === 'aborted') {
+      return;
+    }
+
+    if (reservation.role === 'leader') {
+      reservation.ticket.start((upstreamSignal) =>
+        executeTileFetch(tileCacheKey, failoverCoordinator, mapId, z, x, y, upstreamSignal),
+      );
+    }
+
+    const outcome = await reservation.promise;
+    sendTileOutcome(res, outcome, clientAbort.signal);
+    return;
   };
 }
