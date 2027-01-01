@@ -23,6 +23,8 @@
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2B.
  *   - 2026-12-31: Switched to per-attempt timeout budgets via fetchWithCoctFailover
  *     and added module-level single-flight coalescing for cold-cache lookups.
+ *   - 2026-12-31: Accept optional caller AbortSignal and timeoutMs budget with
+ *     finally cleanup, and expose optional cached provenance flag.
  * ============================================================
  */
 
@@ -44,6 +46,15 @@ export interface NearestFireStationSummary {
   dataset: string;
   retrievedAt: string;
   unavailableReason: string | null;
+  cached?: boolean;
+}
+
+export interface FindNearestFireStationDeps {
+  fetchImpl?: typeof fetch;
+  nowMs?: number;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  attemptTimeoutMs?: number;
 }
 
 interface FireStationPoint {
@@ -97,7 +108,6 @@ function isTimeoutOrAbortError(err: unknown): boolean {
   }
   return false;
 }
-
 async function loadFireStations(
   fetchImpl: typeof fetch,
   nowMs: number,
@@ -151,13 +161,17 @@ async function loadFireStations(
     }
     return { ok: true, items };
   } catch (err) {
+    const unavailableReason = callerSignal?.aborted
+      ? 'aborted'
+      : isTimeoutOrAbortError(err)
+        ? 'timeout'
+        : 'upstream_error';
     return {
       ok: false,
-      unavailableReason: isTimeoutOrAbortError(err) ? 'timeout' : 'upstream_error',
+      unavailableReason,
     };
   }
 }
-
 function haversineMeters(a: [number, number], b: [number, number]): number {
   const R = 6_371_000;
   const dLat = ((b[1] - a[1]) * Math.PI) / 180;
@@ -172,13 +186,7 @@ function haversineMeters(a: [number, number], b: [number, number]): number {
 
 export async function findNearestFireStation(
   coordinates: [number, number],
-  deps: {
-    fetchImpl?: typeof fetch;
-    nowMs?: number;
-    attemptTimeoutMs?: number;
-    timeoutMs?: number;
-    signal?: AbortSignal;
-  } = {},
+  deps: FindNearestFireStationDeps = {},
 ): Promise<NearestFireStationSummary> {
   const nowMs = deps.nowMs ?? Date.now();
   const retrievedAt = new Date(nowMs).toISOString();
@@ -188,16 +196,32 @@ export async function findNearestFireStation(
     return makeUnavailableSummary(retrievedAt, 'invalid_coordinates');
   }
 
-  const attemptTimeoutMs =
-    deps.attemptTimeoutMs ?? deps.timeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
   const customFetch = deps.fetchImpl;
   const callerSignal = deps.signal;
   let stations =
     !customFetch && cachedStations && cachedStations.expiresAtMs > nowMs
       ? cachedStations.items
       : null;
+  const fromCache = stations !== null;
 
   if (!stations) {
+    if (callerSignal?.aborted) {
+      return makeUnavailableSummary(retrievedAt, 'aborted');
+    }
+
+    let effectiveTimeoutMs: number | undefined;
+    if (deps.timeoutMs !== undefined) {
+      if (!Number.isFinite(deps.timeoutMs) || deps.timeoutMs <= 0) {
+        return makeUnavailableSummary(retrievedAt, 'timeout');
+      }
+      effectiveTimeoutMs = Math.max(1, Math.floor(deps.timeoutMs));
+    }
+
+    const attemptTimeoutMs =
+      effectiveTimeoutMs !== undefined
+        ? Math.min(deps.attemptTimeoutMs ?? effectiveTimeoutMs, effectiveTimeoutMs)
+        : (deps.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS);
+
     let loadResult: StationLoadResult;
     if (!customFetch && !callerSignal) {
       if (inFlightStationsLoad) {
@@ -246,5 +270,6 @@ export async function findNearestFireStation(
     dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
     retrievedAt,
     unavailableReason: null,
+    cached: fromCache,
   };
 }
