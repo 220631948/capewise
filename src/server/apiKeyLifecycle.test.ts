@@ -35,6 +35,7 @@ import {
 } from './authGuard.ts';
 import {
   API_KEY_PREFIX,
+  clearApiKeyAuthCaches,
   createRequireAuthOrApiKey,
   hashApiKey,
   isApiKeyToken,
@@ -783,5 +784,101 @@ describe('Unified tenant API key lifecycle (REST + MCP + Backfill)', () => {
       /app\.get\(\s*['"]\/api\/(admin|billing|keys|view-as)[^'"]*['"][^\n;]*allowApiKey:\s*true/,
       'Admin, billing, API key management, and view-as routes must never opt into allowApiKey: true',
     );
+  });
+
+  test('DELETE /api/keys/:id immediately evicts warm-cached key hash so subsequent requests return 401 without waiting for TTL', async () => {
+    clearApiKeyAuthCaches();
+    const fake = createFakeFirestore();
+    const fixedTime = new Date('2026-12-30T11:00:00.000Z');
+    const token = makeSyntheticToken('cache-eviction-seed');
+    let hashReadCount = 0;
+
+    const trackedDb = {
+      batch: () => fake.db.batch(),
+      collection(colName: string) {
+        const col = fake.db.collection(colName);
+        if (colName !== 'api_key_hashes') return col;
+        return {
+          doc(digest: string) {
+            const ref = (col as { doc: (id: string) => { get: () => Promise<unknown> } }).doc(digest);
+            return {
+              ...ref,
+              async get() {
+                hashReadCount += 1;
+                return ref.get();
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const adminIdentity: RequesterIdentity = {
+      uid: 'uid-admin-evict',
+      email: 'admin-evict@capewise.test',
+      role: 'tenant_admin',
+      isSuperAdmin: false,
+      tenantId: 'tenant-evict',
+    };
+    const authDeps = {
+      verifyToken: async () => ({ uid: adminIdentity.uid } as unknown as DecodedIdToken),
+      resolveIdentity: async () => adminIdentity,
+    };
+
+    const app = express();
+    app.use(express.json());
+    app.use(rateLimit({ windowMs: 60_000, max: 1000 }));
+    const apiKeysDeps = {
+      getDb: () => trackedDb,
+      getAdminApp: () => ({ name: 'fake-admin' }),
+      now: () => fixedTime,
+      generateId: () => 'key-evict-1',
+      generateToken: () => token,
+    };
+    app.post('/api/keys', createRequireAuth(authDeps), createCreateApiKeyHandler(apiKeysDeps));
+    app.delete('/api/keys/:id', createRequireAuth(authDeps), createRevokeApiKeyHandler(apiKeysDeps));
+    app.get(
+      '/api/solar/sites',
+      createRequireAuthOrApiKey(authDeps, { getDb: () => trackedDb, now: () => fixedTime, cacheTtlMs: 60_000 }),
+      (_req, res) => res.json({ ok: true }),
+    );
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+    try {
+      const createRes = await fetch(`${baseUrl}/api/keys`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt-admin', 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Evict Test Key' }),
+      });
+      assert.equal(createRes.status, 201);
+
+      // Cold request reads api_key_hashes once and populates cache
+      const r1 = await fetch(`${baseUrl}/api/solar/sites`, { headers: { 'x-api-key': token } });
+      assert.equal(r1.status, 200);
+      assert.equal(hashReadCount, 1);
+
+      // Warm request hits cache (0 additional api_key_hashes reads)
+      const r2 = await fetch(`${baseUrl}/api/solar/sites`, { headers: { 'x-api-key': token } });
+      assert.equal(r2.status, 200);
+      assert.equal(hashReadCount, 1);
+
+      // Revoke at the exact same timestamp (well within 60s TTL) -> local cache evicted immediately
+      const delRes = await fetch(`${baseUrl}/api/keys/key-evict-1`, {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer jwt-admin' },
+      });
+      assert.equal(delRes.status, 200);
+
+      // Immediate subsequent request must re-read Firestore and return 401
+      const r3 = await fetch(`${baseUrl}/api/solar/sites`, { headers: { 'x-api-key': token } });
+      assert.equal(r3.status, 401);
+      assert.equal(hashReadCount, 2);
+    } finally {
+      clearApiKeyAuthCaches();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

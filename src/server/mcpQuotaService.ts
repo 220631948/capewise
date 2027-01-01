@@ -8,9 +8,10 @@
  *
  * RESPONSIBILITIES:
  *   - Resolve each tenant's authoritative SubscriptionPlanDefinition from
- *     /subscriptions/{tenantId} via PLAN_CATALOG (defaulting to 'free')
- *   - Read and atomically increment monthly MCP call counters under
- *     /tenants/{tenantId}/system_internal/quotaUsage using FieldValue.increment(1)
+ *     /subscriptions/{tenantId} via PLAN_CATALOG (defaulting to 'free') with a
+ *     bounded short-TTL in-memory cache
+ *   - Read (in parallel with plan resolution) and atomically increment monthly MCP call
+ *     counters under /tenants/{tenantId}/system_internal/quotaUsage using FieldValue.increment(1)
  *   - Reject over-quota MCP tool calls with structured HTTP 429 JSON-RPC errors
  *     including current usage, plan limit, and upgrade guidance
  *   - Expose GET /api/mcp/usage for tenant workspace settings
@@ -20,6 +21,8 @@
  *   with dependency injection so unit tests run without live Firestore credentials.
  *
  * KEY ELEMENTS:
+ *   - DEFAULT_MCP_PLAN_CACHE_TTL_MS, DEFAULT_MCP_PLAN_CACHE_MAX_ENTRIES
+ *   - invalidateTenantMcpPlanCache, clearTenantMcpPlanCache
  *   - TenantMcpQuotaStatus, McpQuotaCheckResult, McpQuotaServiceDeps
  *   - getUtcMonthKey, resolveTenantMcpPlan, getTenantMcpQuotaStatus
  *   - checkAndIncrementTenantMcpQuota, buildMcpQuotaExceededRpcError
@@ -36,6 +39,10 @@
  * DATA FLOW:
  *   Input: Verified tenantId + Firestore Admin SDK deps + FieldValue.increment
  *   Output: TenantMcpQuotaStatus or quota-exceeded JSON-RPC 2.0 error payload
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Added bounded short-TTL in-memory cache for resolveTenantMcpPlan and
+ *     parallelized plan resolution with quotaUsage reads via Promise.all.
  * ============================================================
  */
 
@@ -56,11 +63,63 @@ import { sendSafeError } from './http/sendSafeError.ts';
 import { isValidTenantSegment, resolveTenantAccess } from './tenantAuthorization.ts';
 
 export const MCP_QUOTA_UPGRADE_PATH = '/app/settings?tab=billing';
+export const DEFAULT_MCP_PLAN_CACHE_TTL_MS = 30_000;
+export const DEFAULT_MCP_PLAN_CACHE_MAX_ENTRIES = 2_000;
+
+interface CachedTenantPlan {
+  plan: SubscriptionPlanDefinition;
+  expiresAtMs: number;
+}
+
+const tenantPlanCache = new Map<string, CachedTenantPlan>();
+
+function resolvePositiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function setBoundedPlanCacheEntry(
+  tenantId: string,
+  entry: CachedTenantPlan,
+  maxEntries: number,
+): void {
+  if (maxEntries <= 0) return;
+  if (tenantPlanCache.has(tenantId)) {
+    tenantPlanCache.delete(tenantId);
+  } else {
+    while (tenantPlanCache.size >= maxEntries) {
+      const oldestKey = tenantPlanCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      tenantPlanCache.delete(oldestKey);
+    }
+  }
+  tenantPlanCache.set(tenantId, entry);
+}
+
+/**
+ * Evict a single tenant's cached MCP plan entry (e.g. after a subscription change).
+ */
+export function invalidateTenantMcpPlanCache(tenantId: string): void {
+  const normalized = typeof tenantId === 'string' ? tenantId.trim() : '';
+  if (!normalized) return;
+  tenantPlanCache.delete(normalized);
+}
+
+/**
+ * Clear all in-memory cached tenant MCP plan entries.
+ */
+export function clearTenantMcpPlanCache(): void {
+  tenantPlanCache.clear();
+}
 
 export interface McpQuotaServiceDeps {
   getDb: () => any;
   increment: (n: number) => unknown;
   now?: () => Date;
+  planCacheTtlMs?: number;
+  planCacheMaxEntries?: number;
 }
 
 export interface McpUsageRouteDependencies extends McpQuotaServiceDeps {
@@ -114,7 +173,7 @@ export function extractMonthlyMcpUsage(
 
 export async function resolveTenantMcpPlan(
   tenantId: string | null | undefined,
-  deps: Pick<McpQuotaServiceDeps, 'getDb' | 'now'>,
+  deps: Pick<McpQuotaServiceDeps, 'getDb' | 'now' | 'planCacheTtlMs' | 'planCacheMaxEntries'>,
   options: { isSuperAdmin?: boolean } = {},
 ): Promise<SubscriptionPlanDefinition> {
   if (options.isSuperAdmin) {
@@ -130,20 +189,54 @@ export async function resolveTenantMcpPlan(
     return PLAN_CATALOG.free;
   }
 
+  const nowMs = (deps.now ? deps.now() : new Date()).getTime();
+  const planCacheTtlMs =
+    deps.planCacheTtlMs !== undefined
+      ? deps.planCacheTtlMs
+      : resolvePositiveIntEnv('MCP_PLAN_CACHE_TTL_MS', DEFAULT_MCP_PLAN_CACHE_TTL_MS);
+  const planCacheMaxEntries =
+    deps.planCacheMaxEntries !== undefined
+      ? deps.planCacheMaxEntries
+      : resolvePositiveIntEnv('MCP_PLAN_CACHE_MAX_ENTRIES', DEFAULT_MCP_PLAN_CACHE_MAX_ENTRIES);
+
+  if (planCacheTtlMs > 0) {
+    const cached = tenantPlanCache.get(normalizedTenantId);
+    if (cached) {
+      if (nowMs < cached.expiresAtMs) {
+        setBoundedPlanCacheEntry(normalizedTenantId, cached, planCacheMaxEntries);
+        return cached.plan;
+      }
+      tenantPlanCache.delete(normalizedTenantId);
+    }
+  }
+
   try {
     const subSnap = await db.collection('subscriptions').doc(normalizedTenantId).get();
-    if (!subSnap?.exists) {
-      return PLAN_CATALOG.free;
+    let resolvedPlan: SubscriptionPlanDefinition = PLAN_CATALOG.free;
+    let expiresAtMs = nowMs + planCacheTtlMs;
+
+    if (subSnap?.exists) {
+      const subData = subSnap.data?.() as SubscriptionRecord | undefined;
+      if (subData && isPlanTier(subData.planId) && isSubscriptionEntitledForPeriod(subData, nowMs)) {
+        resolvedPlan = PLAN_CATALOG[subData.planId];
+        if (typeof subData.currentPeriodEnd === 'string' || typeof subData.currentPeriodEnd === 'number') {
+          const periodEndMs = new Date(subData.currentPeriodEnd).getTime();
+          if (Number.isFinite(periodEndMs) && periodEndMs > nowMs) {
+            expiresAtMs = Math.min(expiresAtMs, periodEndMs);
+          }
+        }
+      }
     }
-    const subData = subSnap.data?.() as SubscriptionRecord | undefined;
-    if (!subData || !isPlanTier(subData.planId)) {
-      return PLAN_CATALOG.free;
+
+    if (planCacheTtlMs > 0 && planCacheMaxEntries > 0) {
+      setBoundedPlanCacheEntry(
+        normalizedTenantId,
+        { plan: resolvedPlan, expiresAtMs },
+        planCacheMaxEntries,
+      );
     }
-    const nowMs = (deps.now ? deps.now() : new Date()).getTime();
-    if (!isSubscriptionEntitledForPeriod(subData, nowMs)) {
-      return PLAN_CATALOG.free;
-    }
-    return PLAN_CATALOG[subData.planId];
+
+    return resolvedPlan;
   } catch {
     return PLAN_CATALOG.free;
   }
@@ -151,17 +244,17 @@ export async function resolveTenantMcpPlan(
 
 export async function getTenantMcpQuotaStatus(
   tenantId: string,
-  deps: Pick<McpQuotaServiceDeps, 'getDb' | 'now'>,
+  deps: Pick<McpQuotaServiceDeps, 'getDb' | 'now' | 'planCacheTtlMs' | 'planCacheMaxEntries'>,
   options: { isSuperAdmin?: boolean } = {},
 ): Promise<TenantMcpQuotaStatus> {
   const now = deps.now ? deps.now() : new Date();
   const month = getUtcMonthKey(now);
-  const plan = await resolveTenantMcpPlan(tenantId, deps, options);
-  const limit = plan.mcpMonthlyQuota;
-
-  let used = 0;
   const db = deps.getDb();
-  if (db) {
+
+  const readQuotaUsage = async (): Promise<number> => {
+    if (!db) {
+      return 0;
+    }
     try {
       const quotaDocRef = db
         .collection('tenants')
@@ -170,12 +263,19 @@ export async function getTenantMcpQuotaStatus(
         .doc('quotaUsage');
       const snap = await quotaDocRef.get();
       if (snap?.exists) {
-        used = extractMonthlyMcpUsage(snap.data?.() as Record<string, unknown> | undefined, month);
+        return extractMonthlyMcpUsage(snap.data?.() as Record<string, unknown> | undefined, month);
       }
+      return 0;
     } catch {
-      used = 0;
+      return 0;
     }
-  }
+  };
+
+  const [plan, used] = await Promise.all([
+    resolveTenantMcpPlan(tenantId, deps, options),
+    readQuotaUsage(),
+  ]);
+  const limit = plan.mcpMonthlyQuota;
 
   return {
     tenantId,

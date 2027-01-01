@@ -29,17 +29,22 @@
  * DEPENDENCIES:
  *   - node:crypto (randomBytes, randomUUID, createHash)
  *   - express RequestHandler (type only)
+ *   - ../apiKeyAuth.ts (invalidateApiKeyCacheByHash)
  *   - ../authGuard.ts (AuthedRequest, normalizeRoleName)
  *   - ../http/sendSafeError.ts
  *
  * DATA FLOW:
  *   Input: Bearer-authenticated requests with verified req.auth.identity
  *   Output: JSON metadata lists, one-time creation payload, or 400/403/404/500 errors
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Evict revoked key hash from local apiKeyAuth cache immediately after batch.commit().
  * ============================================================
  */
 
 import crypto from 'node:crypto';
 import type { Request, Response, RequestHandler } from 'express';
+import { invalidateApiKeyCacheByHash } from '../apiKeyAuth.ts';
 import { normalizeRoleName, type AuthedRequest, type RequesterIdentity } from '../authGuard.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 import { isValidTenantSegment, resolveTenantAccess } from '../tenantAuthorization.ts';
@@ -335,6 +340,9 @@ export function createRevokeApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
         );
       }
       await batch.commit();
+      if (tokenHash) {
+        invalidateApiKeyCacheByHash(tokenHash);
+      }
 
       return res.json({ success: true, id: rawId });
     } catch (err: unknown) {
