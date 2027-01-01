@@ -19,10 +19,13 @@ import {
   DXF_LAYER_MASSING,
   DXF_LAYER_SETBACKS,
   DXF_LAYER_TRENCH_CENTERLINE,
+  DXF_STATUTORY_DISCLAIMER,
   exportCorridorDxfAlignment,
   exportParcelDxfEnvelope,
   wgs84ToLo19Metric,
 } from '../dxfEnvelopeExporter.ts';
+import { wgs84ToLo19 } from '../../coordinateTransformService.ts';
+import { CAD_DXF_STATUTORY_DISCLAIMER } from '../../dossierStatutoryConstants.ts';
 import {
   handleCadCorridorDxfDownload,
   handleCadCorridorDxfPreview,
@@ -36,6 +39,44 @@ const RETREAT_ERF_RING: ReadonlyArray<readonly [number, number]> = [
   [18.4721, -34.0581],
   [18.4718, -34.0581],
   [18.4718, -34.0578],
+];
+
+// Cape Town CBD parcel anchored at 18.4241E, -33.9249S (~248.92 m2)
+const CAPE_TOWN_249M2_RING: ReadonlyArray<readonly [number, number]> = [
+  [18.4241, -33.9249],
+  [18.424271, -33.9249],
+  [18.424271, -33.925042],
+  [18.4241, -33.925042],
+  [18.4241, -33.9249],
+];
+
+// Compact SR1 parcel <=200 m2 (~150 m2)
+const SMALL_SR1_150M2_RING: ReadonlyArray<readonly [number, number]> = [
+  [18.4241, -33.9249],
+  [18.42423, -33.9249],
+  [18.42423, -33.925012],
+  [18.4241, -33.925012],
+  [18.4241, -33.9249],
+];
+
+// Large SR1 parcel >1000 m2 (~1250 m2)
+const LARGE_SR1_1250M2_RING: ReadonlyArray<readonly [number, number]> = [
+  [18.4241, -33.9249],
+  [18.42448, -33.9249],
+  [18.42448, -33.92522],
+  [18.4241, -33.92522],
+  [18.4241, -33.9249],
+];
+
+// Concave L-shaped parcel ring around Cape Town City Hall (18.4241, -33.9249)
+const CITY_HALL_L_RING: ReadonlyArray<readonly [number, number]> = [
+  [18.4241, -33.9249],
+  [18.4247, -33.9249],
+  [18.4247, -33.9252],
+  [18.4244, -33.9252],
+  [18.4244, -33.9255],
+  [18.4241, -33.9255],
+  [18.4241, -33.9249],
 ];
 
 // Concave L-shaped Cape Town parcel (~60m x 60m with a 30m x 30m notch)
@@ -231,7 +272,7 @@ function createMockRes() {
 }
 
 describe('exportParcelDxfEnvelope', () => {
-  it('emits compliant AutoCAD R2000 2D preview DXF with $INSUNITS=6, handles, sections, and NO massing layer', () => {
+  it('emits compliant AutoCAD R2000 2D preview DXF with $INSUNITS=6, handles, sections, canonical disclaimer, and NO massing layer', () => {
     const out = exportParcelDxfEnvelope({
       ring: RETREAT_ERF_RING,
       zoningCode: 'SR1',
@@ -256,10 +297,13 @@ describe('exportParcelDxfEnvelope', () => {
     assert.ok(out.dxf.includes(DXF_LAYER_DISCLAIMER));
     assert.ok(!out.dxf.includes(DXF_LAYER_MASSING), '2D preview must omit 03_MASSING_ENVELOPE');
     assert.ok(!out.dxf.includes('3DFACE'), '2D preview must omit 3DFACE entities');
-    assert.ok(
-      out.dxf.includes('Planning Profession Act Section 41'),
-      'Disclaimer layer must include Planning Profession Act Section 41 advisory notice',
-    );
+    assert.equal(DXF_STATUTORY_DISCLAIMER, CAD_DXF_STATUTORY_DISCLAIMER);
+    assert.ok(out.dxf.includes(CAD_DXF_STATUTORY_DISCLAIMER), 'Disclaimer layer must include canonical statutory disclaimer');
+    assert.ok(out.dxf.includes('Geomatics Profession Act 19 of 2013'));
+    assert.ok(out.dxf.includes('Land Survey Act 8 of 1997'));
+    assert.ok(out.dxf.includes('Planning Profession Act 36 of 2002 Section 16'));
+    assert.ok(out.dxf.includes('Consumer Protection Act 68 of 2008 Section 41'));
+    assert.ok(!out.dxf.includes('Planning Profession Act Section 41'), 'Must not cite nonexistent Planning Profession Act Section 41');
     assert.equal(out.summary.setbackMethod, 'uniform-conservative-fallback');
     assert.ok(out.summary.parcelAreaM2 > 500 && out.summary.parcelAreaM2 < 1500);
     assert.equal(out.summary.epsg, null);
@@ -268,8 +312,11 @@ describe('exportParcelDxfEnvelope', () => {
     assert.ok(out.previewSvgPaths.boundary.startsWith('M'));
   });
 
-  it('maps Cape Town City Hall (18.4241, -33.9249) to South-Oriented EPSG:2048 [+53251.515, +3755480.588] within 0.01m and discloses right-handed CAD axes', () => {
+  it('maps Cape Town City Hall (18.4241, -33.9249) to South-Oriented EPSG:2048 [+53251.515, +3755480.588] matching wgs84ToLo19 within 0.01m, discloses right-handed CAD axes, and keeps SVG preview upright', () => {
+    const official = wgs84ToLo19(18.4241, -33.9249);
     const [southY, southX] = wgs84ToLo19Metric(18.4241, -33.9249, 'south_oriented');
+    assert.ok(Math.abs(southY - official.y) <= 0.01, `Expected Westing Y near ${official.y}, got ${southY}`);
+    assert.ok(Math.abs(southX - official.x) <= 0.01, `Expected Southing X near ${official.x}, got ${southX}`);
     assert.ok(
       Math.abs(southY - 53251.515) <= 0.01,
       `Expected Westing +53251.515 ±0.01m, got ${southY}`,
@@ -283,16 +330,15 @@ describe('exportParcelDxfEnvelope', () => {
     assert.ok(Math.abs(cadEasting + 53251.515) <= 0.01);
     assert.ok(Math.abs(cadNorthing + 3755480.588) <= 0.01);
 
-    const cityHallRing: ReadonlyArray<readonly [number, number]> = [
-      [18.4241, -33.9249],
-      [18.4245, -33.9249],
-      [18.4245, -33.9253],
-      [18.4241, -33.9253],
-      [18.4241, -33.9249],
-    ];
+    const localOut = exportParcelDxfEnvelope({
+      ring: CITY_HALL_L_RING,
+      zoningCode: 'GB7',
+      coordinateMode: 'local_metric',
+      includeMassing: false,
+    });
 
     const southOut = exportParcelDxfEnvelope({
-      ring: cityHallRing,
+      ring: CITY_HALL_L_RING,
       zoningCode: 'GB7',
       coordinateMode: 'georeferenced_lo19',
       lo19AxisOrientation: 'south_oriented',
@@ -305,9 +351,14 @@ describe('exportParcelDxfEnvelope', () => {
     assert.ok(southOut.dxf.includes('Westing=+Y, Southing=+X'));
     assert.ok(southOut.dxf.includes('53251.5'));
     assert.ok(southOut.dxf.includes('3755480.5'));
+    assert.equal(
+      southOut.previewSvgPaths.boundary,
+      localOut.previewSvgPaths.boundary,
+      'SVG schematic preview must stay upright in Lo19 south-oriented mode',
+    );
 
     const cadOut = exportParcelDxfEnvelope({
-      ring: cityHallRing,
+      ring: CITY_HALL_L_RING,
       zoningCode: 'GB7',
       coordinateMode: 'georeferenced_lo19',
       lo19AxisOrientation: 'cad_right_handed',
@@ -328,6 +379,47 @@ describe('exportParcelDxfEnvelope', () => {
       cadOut.dxf.includes('Lo19 CAD North-Up (EPSG:2048 negated -Y/-X, m)'),
       'Title-block text must explicitly disclose negated -Y/-X axes',
     );
+    assert.equal(
+      cadOut.previewSvgPaths.boundary,
+      localOut.previewSvgPaths.boundary,
+      'SVG schematic preview must stay upright in Lo19 CAD right-handed mode',
+    );
+  });
+
+  it('applies DMS Item 22 SR1 area-band setbacks instead of flat static defaults', () => {
+    const band249 = exportParcelDxfEnvelope({
+      ring: CAPE_TOWN_249M2_RING,
+      zoningCode: 'SR1',
+      coordinateMode: 'local_metric',
+    });
+    assert.ok(
+      band249.summary.parcelAreaM2 > 200 && band249.summary.parcelAreaM2 <= 350,
+      `Expected >200-350 m2 parcel, got ${band249.summary.parcelAreaM2}`,
+    );
+    assert.equal(band249.summary.streetSetbackM, 1.5);
+    assert.equal(band249.summary.commonBoundarySetbackM, 0);
+    assert.equal(band249.summary.rearSetbackM, 0);
+    assert.equal(band249.summary.appliedUniformInsetM, 1.5);
+
+    const bandSmall = exportParcelDxfEnvelope({
+      ring: SMALL_SR1_150M2_RING,
+      zoningCode: 'SR1',
+      coordinateMode: 'local_metric',
+    });
+    assert.ok(bandSmall.summary.parcelAreaM2 <= 200);
+    assert.equal(bandSmall.summary.streetSetbackM, 1.0);
+    assert.equal(bandSmall.summary.commonBoundarySetbackM, 0);
+    assert.equal(bandSmall.summary.rearSetbackM, 0);
+
+    const bandLarge = exportParcelDxfEnvelope({
+      ring: LARGE_SR1_1250M2_RING,
+      zoningCode: 'SR1',
+      coordinateMode: 'local_metric',
+    });
+    assert.ok(bandLarge.summary.parcelAreaM2 > 1000 && bandLarge.summary.parcelAreaM2 <= 2000);
+    assert.equal(bandLarge.summary.streetSetbackM, 4.5);
+    assert.equal(bandLarge.summary.commonBoundarySetbackM, 3.0);
+    assert.equal(bandLarge.summary.rearSetbackM, 3.0);
   });
 
   it('emits closed 3D massing with $EXTMAX Z = maxHeightM and floor/roof cap 3DFACE triangles for convex and concave polygons', () => {
@@ -371,7 +463,7 @@ describe('exportParcelDxfEnvelope', () => {
   });
 
   it('rejects missing or unrecognized zoningCode instead of falling back to SR1', () => {
-    for (const invalidZoning of ['', '   ', 'UNKNOWN', 'N/A', 'NOT_A_ZONE', 'XYZ99']) {
+    for (const invalidZoning of ['', '   ', 'UNKNOWN', 'N/A', 'NOT_A_ZONE', 'XYZ99', 'AG_INVALID_ZONE', 'UNKNOWN_ZONE_99']) {
       assert.throws(
         () =>
           exportParcelDxfEnvelope({
@@ -407,6 +499,22 @@ describe('exportParcelDxfEnvelope', () => {
           zoningCode: 'SR1',
         }),
       /at least 3 vertices/,
+    );
+    assert.throws(
+      () =>
+        exportParcelDxfEnvelope({
+          ring: RETREAT_ERF_RING,
+          zoningCode: 'AG_INVALID_ZONE',
+        }),
+      /Unrecognized DMS 2015 zoning code/i,
+    );
+    assert.throws(
+      () =>
+        exportParcelDxfEnvelope({
+          ring: RETREAT_ERF_RING,
+          zoningCode: '   ',
+        }),
+      /Zoning code is required/i,
     );
   });
 
@@ -653,18 +761,28 @@ describe('cadDxfRoutes handlers', () => {
   });
 
   it('rejects missing or unknown zoningCode with HTTP 400 on both preview and massing routes', () => {
-    for (const zoningCode of [undefined, '', '   ', 'ZZ99', 'Unmapped Special Zone', 'UNKNOWN_ZONE_99']) {
+    for (const zoningCode of [undefined, '', '   ', 'ZZ99', 'AG_INVALID_ZONE', 'Unmapped Special Zone', 'UNKNOWN_ZONE_99']) {
       const body =
         zoningCode === undefined
           ? { ring: RETREAT_ERF_RING, coordinateMode: 'local_metric' }
           : { ring: RETREAT_ERF_RING, zoningCode, coordinateMode: 'local_metric' };
       const previewMock = createMockRes();
       handleCadDxfPreview({ body } as unknown as Request, previewMock.res);
-      assert.equal(previewMock.getStatus(), 400);
+      assert.equal(
+        previewMock.getStatus(),
+        400,
+        `Preview route must return 400 for zoningCode=${String(zoningCode)}`,
+      );
+      assert.equal((previewMock.getBody() as { code: string }).code, 'INVALID_CAD_REQUEST');
 
       const massingMock = createMockRes();
       handleCadDxfMassing({ body } as unknown as Request, massingMock.res);
-      assert.equal(massingMock.getStatus(), 400);
+      assert.equal(
+        massingMock.getStatus(),
+        400,
+        `Massing route must return 400 for zoningCode=${String(zoningCode)}`,
+      );
+      assert.equal((massingMock.getBody() as { code: string }).code, 'INVALID_CAD_REQUEST');
     }
   });
 
