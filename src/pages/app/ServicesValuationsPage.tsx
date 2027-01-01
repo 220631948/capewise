@@ -59,6 +59,9 @@
  * each with KPI strip, rights badge, source attribution
  *
  * CHANGE NOTES:
+ * - 2026-12-30: Migrated both panels to typed CctDatasetResult states
+ *   (LIVE, PARTIAL, UNAVAILABLE) with plain-language outage feedback and
+ *   44px Retry buttons for complete and partial upstream failures.
  * - Initial creation: suburb-level valuation services page
  * - 2026-12-30: Guard zero-approvals notice on available years and add Retry button for partial trend outages
  * - 2026-12-30: Migrated charts to ThemedChartFrame and THEMED_TOOLTIP_PROPS,
@@ -80,10 +83,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { layerDataRights } from '@/registry/mapLayerRegistry';
 import {
- queryCctBuildingPlanApprovalTrend,
- queryCctValuationSuburbs,
- type CctBuildingPlanYearCount,
- type CctValuationSuburbRecord,
+  queryCctBuildingPlanApprovalTrend,
+  queryCctValuationSuburbs,
+  type CctBuildingPlanYearCount,
+  type CctDatasetResult,
+  type CctValuationSuburbRecord,
 } from '@/source_connectors/cctOpenDataClient';
 import { formatNumberZa, formatZar } from '@/utils/formatters';
 import { downloadCsv } from '@/utils/csvExport';
@@ -214,50 +218,49 @@ interface BandRow {
  count: number;
 }
 
-function ValuationBandsPanel({
-  records,
-  error,
+export function ValuationBandsPanel({
+  result,
   isLoading,
   onRetry,
 }: {
-  records: CctValuationSuburbRecord[] | null;
-  error: string | null;
+  result: CctDatasetResult<CctValuationSuburbRecord[]> | null;
   isLoading: boolean;
   onRetry: () => void;
 }): React.ReactElement {
   const rights = layerDataRights('valuations_suburbs');
+  const records = result?.data ?? null;
   const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
   const memo = useMemo(() => {
- const counts = new Map<string, number>();
- for (const band of VALUATION_BANDS) counts.set(band.label, 0);
- let notValued = 0;
- const valued: number[] = [];
- for (const record of records ?? []) {
- if (record.gv2025Val == null || !Number.isFinite(record.gv2025Val)) {
- notValued += 1;
- continue;
+    const counts = new Map<string, number>();
+    for (const band of VALUATION_BANDS) counts.set(band.label, 0);
+    let notValued = 0;
+    const valued: number[] = [];
+    for (const record of records ?? []) {
+      if (record.gv2025Val == null || !Number.isFinite(record.gv2025Val)) {
+        notValued += 1;
+        continue;
       }
- valued.push(record.gv2025Val);
- const band = bandFor(record.gv2025Val);
- counts.set(band.label, (counts.get(band.label) ?? 0) + 1);
+      valued.push(record.gv2025Val);
+      const band = bandFor(record.gv2025Val);
+      counts.set(band.label, (counts.get(band.label) ?? 0) + 1);
     }
- return { counts, notValued, valued, median: medianOf(valued) };
+    return { counts, notValued, valued, median: medianOf(valued) };
   }, [records]);
 
- const bandRows: BandRow[] = VALUATION_BANDS.map((band) => ({
- label: band.label,
- count: memo.counts.get(band.label) ?? 0,
+  const bandRows: BandRow[] = VALUATION_BANDS.map((band) => ({
+    label: band.label,
+    count: memo.counts.get(band.label) ?? 0,
   }));
 
- const total = records?.length ?? 0;
- const notFound = isLoading === false && !error && total === 0;
+  const total = records?.length ?? 0;
+  const notFound = !isLoading && result?.state === 'LIVE' && total === 0;
 
- if (rights !== 'approved') {
- return <RightsClosedPanel layerId="valuations_suburbs" label="GV2025 valuation-roll suburbs" />;
+  if (rights !== 'approved') {
+    return <RightsClosedPanel layerId="valuations_suburbs" label="GV2025 valuation-roll suburbs" />;
   }
 
- if (isLoading && records === null) {
- return (
+  if (isLoading && result === null) {
+    return (
       <Card className="border border-border-default bg-canvas">
         <CardContent className="p-6 text-center">
           <Skeleton className="h-8 w-32 mx-auto mb-3 bg-muted" />
@@ -267,28 +270,38 @@ function ValuationBandsPanel({
     );
   }
 
- if (error) {
- return (
+  if (result?.state === 'UNAVAILABLE') {
+    return (
       <Card className="border border-border-default bg-canvas">
         <CardContent className="p-6 text-center">
           <AlertTriangle className="mx-auto h-5 w-5 text-state-error mb-2" aria-hidden="true" />
-          <h3 className="text-sm font-medium text-state-error">Failed to load valuation-roll data</h3>
-          <p className="text-sm text-fg-secondary mt-1 max-w-full break-words [overflow-wrap:anywhere]">{error}</p>
-          <Button variant="outline" className="mt-4 min-h-[44px]" onClick={onRetry}>
-            Retry
+          <h3 className="text-sm font-medium text-state-error">
+            Municipal valuation data is temporarily unavailable
+          </h3>
+          <p className="text-sm text-fg-secondary mt-1 max-w-full break-words [overflow-wrap:anywhere]">
+            {result.note ??
+              'Municipal valuation-roll data could not be loaded right now. Please try again.'}
+          </p>
+          <Button
+            variant="outline"
+            className="mt-4 min-h-[44px]"
+            onClick={onRetry}
+            disabled={isLoading}
+          >
+            {isLoading ? 'Retrying…' : 'Retry'}
           </Button>
         </CardContent>
       </Card>
     );
   }
 
- if (notFound) {
- return (
+  if (notFound) {
+    return (
       <Card className="border border-border-default bg-canvas">
         <CardContent className="p-6 text-center">
           <EmptyState
- title="No valued suburbs on roll"
- description="The valuation-roll layer returned no suburb records with a GV2025 median valuation."
+            title="No valued suburbs on roll"
+            description="The valuation-roll layer returned no suburb records with a GV2025 median valuation."
           />
         </CardContent>
       </Card>
@@ -459,47 +472,48 @@ interface TrendRow {
  available: boolean;
 }
 
-function BuildingPlanApprovalsTrendPanel({
-  trend,
-  error,
+export function BuildingPlanApprovalsTrendPanel({
+  result,
   isLoading,
   onRetry,
 }: {
-  trend: CctBuildingPlanYearCount[] | null;
-  error: string | null;
+  result: CctDatasetResult<CctBuildingPlanYearCount[]> | null;
   isLoading: boolean;
   onRetry: () => void;
 }): React.ReactElement {
   const rights = layerDataRights('building_plan_approvals');
+  const trend = result?.data ?? null;
   const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
   const available = (trend ?? []).filter((t) => t.available);
- const unavailableYears = (trend ?? [])
+  const unavailableYears = (trend ?? [])
     .filter((t) => !t.available)
     .map((t) => t.year);
- const hasUnavailableYears = unavailableYears.length > 0;
- const total = available.reduce((sum, t) => sum + (t.approvalCount ?? 0), 0);
- const hasZeroRecordedApprovals = available.length > 0 && total === 0 && !hasUnavailableYears;
- const peak = available.reduce(
+  const hasUnavailableYears = unavailableYears.length > 0;
+  const total = available.reduce((sum, t) => sum + (t.approvalCount ?? 0), 0);
+  const hasZeroRecordedApprovals =
+    result?.state === 'LIVE' && available.length > 0 && total === 0 && !hasUnavailableYears;
+  const peak = available.reduce(
     (best, t) => (t.approvalCount ?? 0) > (best?.approvalCount ?? -1) ? t : best,
- null as CctBuildingPlanYearCount | null,
+    null as CctBuildingPlanYearCount | null,
   );
- const firstYear = available[0]?.year ?? null;
- const lastYear = available[available.length - 1]?.year ?? null;
+  const firstYear = available[0]?.year ?? null;
+  const lastYear = available[available.length - 1]?.year ?? null;
 
- const rows: TrendRow[] = useMemo(
+  const rows: TrendRow[] = useMemo(
     () =>
       (trend ?? []).map((t) => ({ year: t.year, count: t.approvalCount, available: t.available })),
     [trend],
   );
 
- const barRows = available.map((t) => ({ year: String(t.year), count: t.approvalCount ?? 0 }));
+  const barRows = available.map((t) => ({ year: String(t.year), count: t.approvalCount ?? 0 }));
+  const isPartial = result?.state === 'PARTIAL' || unavailableYears.length > 0;
 
- if (rights !== 'approved') {
- return <RightsClosedPanel layerId="building_plan_approvals" label="Building-plan approvals register" />;
+  if (rights !== 'approved') {
+    return <RightsClosedPanel layerId="building_plan_approvals" label="Building-plan approvals register" />;
   }
 
- if (isLoading && trend === null) {
- return (
+  if (isLoading && result === null) {
+    return (
       <Card className="border border-border-default bg-canvas">
         <CardContent className="p-6 text-center">
           <Skeleton className="h-8 w-32 mx-auto mb-3 bg-muted" />
@@ -509,28 +523,38 @@ function BuildingPlanApprovalsTrendPanel({
     );
   }
 
- if (error) {
- return (
+  if (result?.state === 'UNAVAILABLE') {
+    return (
       <Card className="border border-border-default bg-canvas">
         <CardContent className="p-6 text-center">
           <AlertTriangle className="mx-auto h-5 w-5 text-state-error mb-2" aria-hidden="true" />
-          <h3 className="text-sm font-medium text-state-error">Failed to load approvals trend</h3>
-          <p className="text-sm text-fg-secondary mt-1 max-w-full break-words [overflow-wrap:anywhere]">{error}</p>
-          <Button variant="outline" className="mt-4 min-h-[44px]" onClick={onRetry}>
-            Retry
+          <h3 className="text-sm font-medium text-state-error">
+            Building-plan approval data is temporarily unavailable
+          </h3>
+          <p className="text-sm text-fg-secondary mt-1 max-w-full break-words [overflow-wrap:anywhere]">
+            {result.note ??
+              'Municipal building-plan approval data could not be loaded right now. Please try again.'}
+          </p>
+          <Button
+            variant="outline"
+            className="mt-4 min-h-[44px]"
+            onClick={onRetry}
+            disabled={isLoading}
+          >
+            {isLoading ? 'Retrying…' : 'Retry'}
           </Button>
         </CardContent>
       </Card>
     );
   }
 
- if (trend != null && trend.length === 0) {
- return (
+  if (!isLoading && result?.state === 'LIVE' && trend !== null && trend.length === 0) {
+    return (
       <Card className="border border-border-default bg-canvas">
         <CardContent className="p-6 text-center">
           <EmptyState
- title="No approval years on record"
- description="The building-plan register returned no yearly counts since 2014."
+            title="No approval years on record"
+            description="The building-plan register returned no yearly counts since 2014."
           />
         </CardContent>
       </Card>
@@ -676,28 +700,35 @@ function BuildingPlanApprovalsTrendPanel({
           </Table>
         </div>
       )}
-      {(hasUnavailableYears || hasZeroRecordedApprovals) && (
+      {(isPartial || hasZeroRecordedApprovals) && (
         <CardFooter className="border-t border-border-default bg-canvas p-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full text-sm text-fg-secondary">
-            <div className="flex items-start gap-3">
-              <Info className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <p className="leading-relaxed">
-                {hasUnavailableYears
-                  ? `Register unavailable for ${unavailableYears.length} year(s) since 2014 (${unavailableYears.join(', ')}). Unavailable years are excluded from the trend — no interpolation.`
-                  : 'No building-plan approvals are recorded by the source since 2014.'}
-              </p>
-            </div>
-            {hasUnavailableYears && (
+          {isPartial ? (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full text-sm text-fg-secondary">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-state-error" aria-hidden="true" />
+                <p className="leading-relaxed">
+                  {unavailableYears.length > 0
+                    ? `Could not load ${unavailableYears.length} year(s) (${unavailableYears.join(', ')}). Available years are shown above without interpolation.`
+                    : (result?.note ?? 'Some yearly approval counts could not be loaded.')}
+                </p>
+              </div>
               <Button
                 variant="outline"
                 className="min-h-[44px] shrink-0 self-start sm:self-center"
                 onClick={onRetry}
                 disabled={isLoading}
               >
-                Retry
+                {isLoading ? 'Retrying…' : 'Retry'}
               </Button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="flex items-start gap-3 text-sm text-fg-secondary">
+              <Info className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="leading-relaxed">
+                No building-plan approvals are recorded by the source since 2014.
+              </p>
+            </div>
+          )}
         </CardFooter>
       )}
     </Card>
@@ -768,39 +799,51 @@ export function ServicesValuationsPage(): React.ReactElement {
  const navigate = useNavigate();
  useRouteMeta({ title: PAGE_TITLE });
 
- const [valuationRecords, setValuationRecords] = useState<CctValuationSuburbRecord[] | null>(null);
- const [isLoadingValuations, setIsLoadingValuations] = useState(true);
- const [valuationError, setValuationError] = useState<string | null>(null);
+  const [valuationResult, setValuationResult] =
+    useState<CctDatasetResult<CctValuationSuburbRecord[]> | null>(null);
+  const [isLoadingValuations, setIsLoadingValuations] = useState(true);
 
- const [trend, setTrend] = useState<CctBuildingPlanYearCount[] | null>(null);
- const [trendError, setTrendError] = useState<string | null>(null);
- const [isLoadingTrend, setIsLoadingTrend] = useState(true);
+  const [trendResult, setTrendResult] =
+    useState<CctDatasetResult<CctBuildingPlanYearCount[]> | null>(null);
+  const [isLoadingTrend, setIsLoadingTrend] = useState(true);
 
- const fetchValuations = useCallback(async () => {
- setIsLoadingValuations(true);
- setValuationError(null);
- try {
- const records = await queryCctValuationSuburbs();
- setValuationRecords(records);
+  const fetchValuations = useCallback(async () => {
+    setIsLoadingValuations(true);
+    try {
+      const next = await queryCctValuationSuburbs();
+      setValuationResult(next);
     } catch (err: unknown) {
- setValuationError(err instanceof Error ? err.message : 'Failed to load valuation-roll data');
- setValuationRecords(null);
+      setValuationResult({
+        data: null,
+        state: 'UNAVAILABLE',
+        retrievedAt: new Date().toISOString(),
+        sourceAttribution:
+          'City of Cape Town Open Data Portal — Valuations Suburbs (GV2022 & GV2025)',
+        note: 'Municipal valuation-roll data could not be loaded right now. Please try again.',
+        error: err instanceof Error ? err.message : 'Failed to load valuation-roll data',
+      });
     } finally {
- setIsLoadingValuations(false);
+      setIsLoadingValuations(false);
     }
   }, []);
 
- const fetchTrend = useCallback(async () => {
- setIsLoadingTrend(true);
- setTrendError(null);
- try {
- const yearly = await queryCctBuildingPlanApprovalTrend(2014);
- setTrend(yearly);
+  const fetchTrend = useCallback(async () => {
+    setIsLoadingTrend(true);
+    try {
+      const next = await queryCctBuildingPlanApprovalTrend(2014);
+      setTrendResult(next);
     } catch (err: unknown) {
- setTrendError(err instanceof Error ? err.message : 'Failed to load building-plan approvals');
- setTrend(null);
+      setTrendResult({
+        data: null,
+        state: 'UNAVAILABLE',
+        retrievedAt: new Date().toISOString(),
+        sourceAttribution:
+          'City of Cape Town Open Data Portal — Building Plan Approvals (2014–2025)',
+        note: 'Municipal building-plan approval data could not be loaded right now. Please try again.',
+        error: err instanceof Error ? err.message : 'Failed to load building-plan approvals',
+      });
     } finally {
- setIsLoadingTrend(false);
+      setIsLoadingTrend(false);
     }
   }, []);
 
@@ -859,8 +902,7 @@ export function ServicesValuationsPage(): React.ReactElement {
               </p>
             </div>
             <ValuationBandsPanel
-              records={valuationRecords}
-              error={valuationError}
+              result={valuationResult}
               isLoading={isLoadingValuations}
               onRetry={() => void fetchValuations()}
             />
@@ -883,8 +925,7 @@ export function ServicesValuationsPage(): React.ReactElement {
               </p>
             </div>
             <BuildingPlanApprovalsTrendPanel
-              trend={trend}
-              error={trendError}
+              result={trendResult}
               isLoading={isLoadingTrend}
               onRetry={() => void fetchTrend()}
             />
