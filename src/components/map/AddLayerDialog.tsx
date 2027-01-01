@@ -193,12 +193,12 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               </Button>
             ) : (
               <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 motion-enter-fade">
-                 <p className="font-bold text-primary-400 border-b border-primary-500/20 pb-2 mb-3 flex justify-between">
+                 <p className="font-bold text-fg-brand border-b border-primary-500/20 pb-2 mb-3 flex justify-between">
                    <span>Protocol Isolated</span>
-                   <span className="text-[11px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-primary-300">{detectedService.type}</span>
+                   <span className="text-[11px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-fg-brand">{detectedService.type}</span>
                  </p>
                  {detectedService.layers && detectedService.layers.length > 0 && (
-                    <p className="text-[10px] font-bold text-primary-400/80 uppercase mb-3 text-center">
+                    <p className="text-[10px] font-bold text-fg-brand uppercase mb-3 text-center">
                       Manifest contains {detectedService.layers.length} sub-layers
                     </p>
                  )}
@@ -340,7 +340,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               <Link
                 to="/app/import"
                 onClick={onClose}
-                className="inline-flex items-center gap-1 font-semibold text-primary-600 hover:text-primary-700 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                className="inline-flex items-center gap-1 font-semibold text-fg-brand hover:text-fg-brand-hover shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
               >
                 <Sparkles className="w-3 h-3" aria-hidden="true" /> Enrich Dataset
               </Link>

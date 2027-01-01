@@ -1254,4 +1254,75 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(passRes.stdout, /Active button with decorative border-border-default .*:\s*0/);
     });
   });
+
+  test('verifies fg-brand and fg-brand-hover contrast pairs in all 3 themes and fails closed on unscoped text-primary-600/400 in authenticated workspace files', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const appDir = path.join(srcDir, 'pages', 'app');
+      const publicDir = path.join(srcDir, 'pages');
+      fs.mkdirSync(appDir, { recursive: true });
+      fs.mkdirSync(publicDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(appDir, 'UnscopedBrandTextFixture.tsx'),
+        [
+          'const PIPELINE_STAGES = [',
+          '  { id: "lead", color: "text-primary-400" },',
+          '];',
+          'export const FailingWorkspaceBrandText = ({ Icon }: any) => (',
+          '  <div className="bg-elevated">',
+          '    <a href="/app/deals" className="text-primary-600 hover:text-primary-700">View deal</a>',
+          '    <button type="button" className="text-fg-secondary hover:text-primary-600">Edit</button>',
+          '    <h2 className="text-fg-primary group-hover:text-primary-600">Saved map</h2>',
+          '    <span className="text-primary-400">Light-failing badge</span>',
+          '    <span className={PIPELINE_STAGES[0].color}>Stage</span>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      // Public editorial file should be exempt from unscopedPrimaryText
+      fs.writeFileSync(
+        path.join(publicDir, 'Landing.tsx'),
+        'export const Landing = () => <div className="public-editorial bg-surface-950"><span className="text-primary-400">Editorial</span></div>;\n'
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for unscoped text-primary-600/400 in authenticated workspace files');
+      assert.match(failRes.stdout, /PASS Light Mode Semantic: Brand text \(fg-brand on bg-canvas\)/);
+      assert.match(failRes.stdout, /PASS Light Mode Semantic: Brand hover text \(fg-brand-hover on bg-muted\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode Semantic: Brand text \(fg-brand on bg-elevated\)/);
+      assert.match(failRes.stdout, /PASS Dark Mode Semantic: Brand hover text \(fg-brand-hover on bg-muted\)/);
+      assert.match(failRes.stdout, /PASS Public Editorial Semantic: Brand text \(fg-brand on bg-canvas\)/);
+      assert.match(failRes.stdout, /PASS Public Editorial Semantic: Brand hover text \(fg-brand-hover on bg-elevated\)/);
+      assert.match(failRes.stdout, /Unscoped text-primary-600\/400 on authenticated workspace text or control .*:\s*5/);
+
+      fs.writeFileSync(
+        path.join(appDir, 'UnscopedBrandTextFixture.tsx'),
+        [
+          'const PIPELINE_STAGES = [',
+          '  { id: "lead", color: "text-fg-brand" },',
+          '];',
+          'export const PassingWorkspaceBrandText = ({ Icon }: any) => (',
+          '  <div className="bg-elevated">',
+          '    <a href="/app/deals" className="text-fg-brand hover:text-fg-brand-hover">View deal</a>',
+          '    <button type="button" className="text-fg-secondary hover:text-fg-brand-hover">Edit</button>',
+          '    <h2 className="text-fg-primary group-hover:text-fg-brand-hover">Saved map</h2>',
+          '    <span className="text-primary-600 dark:text-primary-400">Explicit dual-theme</span>',
+          '    <span className={PIPELINE_STAGES[0].color}>Stage</span>',
+          '    <Icon className="w-4 h-4 text-primary-600" aria-hidden="true" />',
+          '    <input type="checkbox" className="text-primary-600 rounded" aria-label="Select row" />',
+          '    <input type="radio" className="text-primary-600" aria-label="Choose option" />',
+          '    <div className="bg-overlay-scrim"><span className="text-primary-400">Overlay caption</span></div>',
+          '    <div className="bg-primary-950"><span className="text-primary-400">Dark-only card</span></div>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic fg-brand tokens and scoped exclusions to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Unscoped text-primary-600\/400 on authenticated workspace text or control .*:\s*0/);
+    });
+  });
 });

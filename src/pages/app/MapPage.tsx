@@ -6305,7 +6305,7 @@ export const MapPage = () => {
 
           <div className="text-xs text-surface-500 bg-surface-50 dark:bg-surface-100 p-3.5 rounded-lg border border-surface-200 dark:border-surface-300 text-left font-mono leading-relaxed">
             <span className="font-bold text-surface-900 block mb-1">Administrative Guidelines:</span>
-            To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-surface-900">User Directory</b> and trigger an <b className="text-primary-400">Impersonation Session</b> for a tenant administration account.
+            To access client-side map visualizers, custom drawing tools, or Cape Town statutory tariff matrices, go to the <b className="text-surface-900">User Directory</b> and trigger an <b className="text-fg-brand">Impersonation Session</b> for a tenant administration account.
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 pt-2">

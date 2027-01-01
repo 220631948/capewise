@@ -142,7 +142,7 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
       <div className="bg-surface-50 rounded-xl border border-surface-200 p-6 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-primary-600 block">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-fg-brand block">
               Western Cape Provincial Cadastre
             </span>
             <h2 className="text-lg font-bold text-surface-900 mt-0.5">

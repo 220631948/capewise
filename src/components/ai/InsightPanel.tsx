@@ -263,12 +263,12 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
             variant="ghost"
             size="icon"
             aria-label="Regenerate Insight"
-            className="h-6 w-6 text-fg-secondary hover:text-primary-600"
+            className="h-6 w-6 text-fg-secondary hover:text-fg-brand-hover"
             onClick={generateInsight}
             title="Regenerate Insight"
             disabled={loadingContext}
           >
-            <RefreshCw className={`h-3 w-3 ${loadingContext ? 'animate-spin text-primary-400' : ''}`} />
+            <RefreshCw className={`h-3 w-3 ${loadingContext ? 'animate-spin text-fg-brand' : ''}`} />
           </Button>
         </div>
       </div>

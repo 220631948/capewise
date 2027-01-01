@@ -502,7 +502,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                 <button
                   type="button"
                   onClick={handleUseSuburbProxy}
-                  className="inline-flex min-h-6 items-center text-xs font-semibold text-primary-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex min-h-6 items-center text-xs font-semibold text-fg-brand hover:text-fg-brand-hover hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Use {screening.suburbBenchmark.suburb} proxy
                 </button>

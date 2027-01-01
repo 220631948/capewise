@@ -48,8 +48,7 @@ import { cn } from '@/lib/utils';
 export type InlineLinkTone = 'default' | 'editorial';
 
 const TONE_CLASSES: Record<InlineLinkTone, string> = {
-  default:
-    'text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300',
+  default: 'text-fg-brand hover:text-fg-brand-hover',
   editorial: 'text-primary-400 hover:text-primary-300',
 };
 

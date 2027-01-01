@@ -662,7 +662,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                 <Waves className="w-4 h-4 text-primary-500" aria-hidden />
                 Catchment & Climate Hazards (estimate)
               </span>
-              <span className="text-xs font-bold text-primary-600">
+              <span className="text-xs font-bold text-fg-brand">
                 {isLoadingPotential ? '…' : potentialProfile ? `${potentialProfile.scoreBreakdown.climateResilienceScore}/100 resilience` : '—'}
               </span>
             </div>

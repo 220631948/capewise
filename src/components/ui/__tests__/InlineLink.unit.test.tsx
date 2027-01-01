@@ -54,8 +54,8 @@ describe('InlineLink', () => {
     assert.match(html, /\bunderline-offset-4\b/);
     assert.ok(html.includes('focus-visible:ring-2'));
     assert.ok(html.includes('focus-visible:ring-focus-ring'));
-    assert.ok(html.includes('text-primary-600'));
-    assert.ok(html.includes('dark:text-primary-400'));
+    assert.ok(html.includes('text-fg-brand'));
+    assert.ok(html.includes('hover:text-fg-brand-hover'));
     assert.ok(html.includes('font-semibold'));
   });
 

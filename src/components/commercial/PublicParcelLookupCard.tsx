@@ -810,7 +810,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
           <button
             type="submit"
             disabled={isLookingUpSg26}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-control bg-muted hover:border-primary-500 hover:text-primary-400 disabled:opacity-60 px-4 py-2 text-xs font-semibold text-fg-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-border-control bg-muted hover:border-primary-500 hover:text-fg-brand-hover disabled:opacity-60 px-4 py-2 text-xs font-semibold text-fg-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             {isLookingUpSg26 ? (
               <>
@@ -843,7 +843,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
                 key={suburbOption}
                 type="button"
                 onClick={() => handleSelectAmbiguousSuburb(suburbOption)}
-                className="inline-flex min-h-[44px] items-center rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-border-control bg-muted px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-fg-brand-hover transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 {suburbOption}
               </button>

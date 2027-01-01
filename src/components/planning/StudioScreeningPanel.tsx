@@ -707,7 +707,7 @@ export const StudioScreeningPanel: React.FC<StudioScreeningPanelProps> = ({
                     Threshold: {String(rule.thresholdValue)} • Proposed: {String(rule.proposedValue)} • Policy:{' '}
                     {rule.policyReference}
                   </p>
-                  <p className="text-[10px] font-semibold text-primary-600">
+                  <p className="text-[10px] font-semibold text-fg-brand">
                     {rule.recommendedFollowUp}
                   </p>
                 </div>

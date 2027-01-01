@@ -1673,7 +1673,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       <div className="space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-bold text-fg-primary">Monthly MCP API Quota</span>
-                          <span className="text-caption px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-600 font-semibold">
+                          <span className="text-caption px-2 py-0.5 rounded-full bg-primary-500/10 text-fg-brand font-semibold">
                             {mcpUsage.planName}
                           </span>
                           <span className="text-caption px-2 py-0.5 rounded-full bg-elevated border border-border-subtle text-fg-secondary font-mono uppercase">
@@ -1821,7 +1821,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                   onClick={() => { void handleCopyApiKey(key); }}
                                   label={`Copy API Key ${key.name}`}
                                   title="Copy API Key"
-                                  className="text-fg-secondary hover:text-primary-600"
+                                  className="text-fg-secondary hover:text-fg-brand-hover"
                                 />
                                 <IconButton
                                   type="button"
@@ -1832,7 +1832,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                                   label={key.isVisible ? `Hide API Key ${key.name}` : `Reveal API Key ${key.name}`}
                                   aria-pressed={Boolean(key.isVisible)}
                                   title={key.isVisible ? "Hide API Key" : "Reveal API Key"}
-                                  className="text-fg-secondary hover:text-primary-600"
+                                  className="text-fg-secondary hover:text-fg-brand-hover"
                                 />
                               </div>
                             </>

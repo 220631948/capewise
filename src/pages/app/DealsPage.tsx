@@ -182,10 +182,10 @@ export interface PipelineStageConfig {
 }
 
 export const PIPELINE_STAGES: PipelineStageConfig[] = [
-  { id: 'lead', label: 'Discovery / Sourcing', badge: 'Sourcing', color: 'text-primary-400', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-primary-300' },
-  { id: 'qualified', label: 'Qualified Acquisition', badge: 'Qualified', color: 'text-primary-400', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-primary-300' },
-  { id: 'site_analysis', label: 'Site & Zoning Rights', badge: 'DMS Rights', color: 'text-primary-400', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-primary-300' },
-  { id: 'due_diligence', label: 'Due Diligence & Audit', badge: 'Audit / OSINT', color: 'text-primary-400', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-primary-300' },
+  { id: 'lead', label: 'Discovery / Sourcing', badge: 'Sourcing', color: 'text-fg-brand', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-fg-brand' },
+  { id: 'qualified', label: 'Qualified Acquisition', badge: 'Qualified', color: 'text-fg-brand', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-fg-brand' },
+  { id: 'site_analysis', label: 'Site & Zoning Rights', badge: 'DMS Rights', color: 'text-fg-brand', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-fg-brand' },
+  { id: 'due_diligence', label: 'Due Diligence & Audit', badge: 'Audit / OSINT', color: 'text-fg-brand', border: 'border-primary-500/30', bg: 'bg-primary-500/10', text: 'text-fg-brand' },
   { id: 'valuation', label: 'Valuation & Fiscal Review', badge: 'GV2025 Roll', color: 'text-state-warning', border: 'border-state-warning/30', bg: 'bg-state-warning/10', text: 'text-state-warning' },
   { id: 'negotiation', label: 'Commercial Negotiation', badge: 'Negotiating', color: 'text-state-warning', border: 'border-state-warning/30', bg: 'bg-state-warning/10', text: 'text-state-warning' },
   { id: 'offer', label: 'Offer / LOI Execution', badge: 'Offer / LOI', color: 'text-state-error', border: 'border-state-error/30', bg: 'bg-state-error/10', text: 'text-state-error' },
@@ -748,8 +748,8 @@ export default function DealsPage() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-surface-200 pb-6">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className="p-2 rounded-xl bg-primary-500/10 text-primary-400 border border-primary-500/30"><FolderKanban className="h-5 w-5" aria-hidden /></span>
-              <span className="text-xs font-mono font-bold uppercase tracking-widest text-primary-400 bg-primary-500/10 px-2.5 py-0.5 rounded-md">Salesforce-Grade 10-Stage Pipeline</span>
+              <span className="p-2 rounded-xl bg-primary-500/10 text-fg-brand border border-primary-500/30"><FolderKanban className="h-5 w-5" aria-hidden /></span>
+              <span className="text-xs font-mono font-bold uppercase tracking-widest text-fg-brand bg-primary-500/10 px-2.5 py-0.5 rounded-md">Salesforce-Grade 10-Stage Pipeline</span>
               <span className="hidden sm:inline-flex text-[11px] font-mono text-surface-500">Drag cards between columns to move stage · Tenant-isolated</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-surface-900 font-display">Property Deal Pipeline & Acquisition Stages</h1>
@@ -808,7 +808,7 @@ export default function DealsPage() {
         <section aria-label="Pipeline metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Total Pipeline Value</span><DollarSign className="h-4 w-4 text-state-success" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{formatZar(totalPipelineValue)}</div><div className="text-[11px] text-state-success mt-1 font-mono flex items-center gap-1"><Sparkles className="h-3 w-3" aria-hidden /> Indexed to GV2025 Roll</div></div>
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Active Parcels Under Review</span><Building2 className="h-4 w-4 text-primary-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{activeDealsCount} <span className="text-xs sm:text-sm font-normal text-surface-700">Active</span></div><div className="text-[11px] text-surface-500 mt-1 font-mono">Across Western Cape Metro · {filteredDeals.length} filtered</div></div>
-          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Acquisition Extent</span><TrendingUp className="h-4 w-4 text-primary-400" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{formatZar(avgDealValue)}</div><div className="text-[11px] text-primary-400 mt-1 font-mono flex items-center gap-1"><ShieldCheck className="h-3 w-3" aria-hidden /> 100% Provenance Audit Trail</div></div>
+          <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Acquisition Extent</span><TrendingUp className="h-4 w-4 text-fg-brand" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{formatZar(avgDealValue)}</div><div className="text-[11px] text-fg-brand mt-1 font-mono flex items-center gap-1"><ShieldCheck className="h-3 w-3" aria-hidden /> 100% Provenance Audit Trail</div></div>
           <div className="bg-surface-100 border border-surface-200 rounded-2xl p-4 sm:p-5 backdrop-blur-xl shadow-xs"><div className="flex items-center justify-between text-xs text-surface-700 font-mono mb-2"><span>Average Projected Yield</span><Percent className="h-4 w-4 text-state-warning" aria-hidden /></div><div className="text-xl sm:text-2xl lg:text-3xl font-bold font-mono text-surface-900">{avgYield}% <span className="text-xs sm:text-sm font-normal text-surface-700">Net Return</span></div><div className="text-[11px] text-state-warning mt-1 font-mono">Net of CoCT Rates & Services</div></div>
         </section>
 
@@ -962,7 +962,7 @@ export default function DealsPage() {
                             assignee: true,
                             targetDate: true,
                           })}
-                          className="inline-flex items-center min-h-6 text-[10px] text-primary-400 hover:text-primary-300 font-mono"
+                          className="inline-flex items-center min-h-6 text-[10px] text-fg-brand hover:text-fg-brand-hover font-mono"
                         >
                           Reset
                         </button>
@@ -1229,7 +1229,7 @@ export default function DealsPage() {
                           </td>
                           {visibleColumns.address && (
                             <td className={cn(rowPadding, 'text-surface-700 font-mono', fontSize)}>
-                              <span className="text-primary-400">[{deal.parcelId}]</span> {deal.address || 'Cape Town Metro'}
+                              <span className="text-fg-brand">[{deal.parcelId}]</span> {deal.address || 'Cape Town Metro'}
                             </td>
                           )}
                           {visibleColumns.stage && (
@@ -1258,7 +1258,7 @@ export default function DealsPage() {
                             </td>
                           )}
                           {visibleColumns.rates && (
-                            <td className={cn(rowPadding, 'font-mono text-primary-400', fontSize)}>
+                            <td className={cn(rowPadding, 'font-mono text-fg-brand', fontSize)}>
                               {formatZar(deal.monthlyRatesZar)}/mo
                             </td>
                           )}
@@ -1296,7 +1296,7 @@ export default function DealsPage() {
                                 type="button"
                                 onClick={() => handleLocateOnMap(deal)}
                                 aria-labelledby={mapAction.labelledBy}
-                                className="text-[11px] text-primary-400 hover:text-primary-300 inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                className="text-[11px] text-fg-brand hover:text-fg-brand-hover inline-flex items-center gap-1 font-mono font-semibold cursor-pointer min-h-[44px] px-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                               >
                                 <MapIcon className="h-3 w-3" aria-hidden="true" /> <span id={mapAction.labelId}>Map</span>
                                 <ActionItemContext itemName={deal.projectName} />

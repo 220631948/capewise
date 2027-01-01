@@ -419,7 +419,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                 <button 
                   type="button"
                   onClick={() => navigate('/app/roles')}
-                  className="min-h-6 text-xs font-bold tracking-tight text-primary-600 hover:text-primary-700 cursor-pointer flex items-center gap-1 bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 rounded"
+                  className="min-h-6 text-xs font-bold tracking-tight text-fg-brand hover:text-fg-brand-hover cursor-pointer flex items-center gap-1 bg-transparent border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50 rounded"
                 >
                   <Shield className="w-3.5 h-3.5" /> Define Roles & Access Models
                 </button>

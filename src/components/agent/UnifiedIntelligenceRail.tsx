@@ -1009,7 +1009,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                             href={item.sourceUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex items-center gap-0.5 text-primary-600 hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                            className="flex items-center gap-0.5 text-fg-brand hover:text-fg-brand-hover hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                           >
                             <span>Link</span>
                             <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />

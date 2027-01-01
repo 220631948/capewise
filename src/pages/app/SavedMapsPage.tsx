@@ -281,7 +281,7 @@ export const SavedMapsPage = ({
                   <div className="flex justify-between items-start">
                      <div className="flex items-center gap-2">
                         <LayoutDashboard className="h-4 w-4 text-surface-400 shrink-0" />
-                        <h2 id={itemIds.headingId} className="font-semibold text-surface-900 group-hover:text-primary-600 transition-colors line-clamp-1 text-base" title={map.title}>{map.title}</h2>
+                        <h2 id={itemIds.headingId} className="font-semibold text-surface-900 group-hover:text-fg-brand-hover transition-colors line-clamp-1 text-base" title={map.title}>{map.title}</h2>
                      </div>
                   </div>
                   

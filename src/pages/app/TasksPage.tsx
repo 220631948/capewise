@@ -355,7 +355,7 @@ const SortableTaskItem = ({
             icon={isExpanded ? ChevronDown : ChevronRight}
             label={isExpanded ? "Collapse subtasks" : "Expand subtasks"}
             onClick={onToggleExpand}
-            className="mt-1 hover:bg-surface-100 rounded text-fg-secondary hover:text-primary-600"
+            className="mt-1 hover:bg-surface-100 rounded text-fg-secondary hover:text-fg-brand-hover"
           />
         )}
         
@@ -822,7 +822,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
                   className={cn(
                     "text-[10px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-md transition-all", 
                     statusFilter === f 
-                      ? "bg-surface-50 text-primary-600 shadow-sm ring-1 ring-surface-200" 
+                      ? "bg-surface-50 text-fg-brand shadow-sm ring-1 ring-surface-200" 
                       : "text-fg-secondary hover:text-surface-600"
                   )}
                 >
@@ -887,7 +887,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
             <div className="text-center p-12 text-surface-500 bg-surface-50 rounded-xl">
                <Search className="w-8 h-8 text-surface-300 mx-auto mb-2 opacity-50" />
                <p className="text-sm">No tasks match your current filters.</p>
-               <Button variant="link" size="sm" onClick={() => { setStatusFilter('all'); setFilterPriority('all'); setSearchQuery(''); }} className="mt-1 text-primary-600 font-bold uppercase tracking-widest text-[10px]">
+               <Button variant="link" size="sm" onClick={() => { setStatusFilter('all'); setFilterPriority('all'); setSearchQuery(''); }} className="mt-1 text-fg-brand font-bold uppercase tracking-widest text-[10px]">
                  Clear all filters
                </Button>
             </div>

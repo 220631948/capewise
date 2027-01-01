@@ -529,14 +529,14 @@ export const TriPanelDashboard: React.FC<TriPanelDashboardProps> = ({
                       <button
                         type="button"
                         onClick={onCreateProject}
-                        className="min-h-6 text-[11px] font-semibold text-primary-600 hover:text-primary-700 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1.5 py-1"
+                        className="min-h-6 text-[11px] font-semibold text-fg-brand hover:text-fg-brand-hover shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1.5 py-1"
                       >
                         {step.actionLabel}
                       </button>
                     ) : (
                       <Link
                         to={step.to}
-                        className="text-[11px] font-semibold text-primary-600 hover:text-primary-700 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1.5 py-1"
+                        className="text-[11px] font-semibold text-fg-brand hover:text-fg-brand-hover shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded px-1.5 py-1"
                       >
                         {step.actionLabel}
                       </Link>
