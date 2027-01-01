@@ -650,6 +650,28 @@ export function createValuationAppealPacketHandler(
         });
       }
 
+      const db = getDb();
+      const isSuperAdmin =
+        (req as any).auth?.identity?.role === 'super_admin' ||
+        Boolean((req as any).auth?.identity?.isSuperAdmin);
+
+      // Atomically reserve subscription export quota before PDF rendering
+      if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
+        const subStore = new SubscriptionStore({ db });
+        const usage = await subStore.recordExportUsage(tenantId);
+        if (!usage.allowed) {
+          return res.status(402).json({
+            error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
+            code: 'QUOTA_EXHAUSTED',
+            planId: usage.planId,
+            exportsUsed: usage.exportsUsed,
+            exportQuota: usage.exportQuota,
+            currentPeriodEnd: usage.currentPeriodEnd,
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+      }
+
       const currentMatrix = coctFY2025(rollValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
       const proposedMatrix = coctFY2025(proposedValuationZar, isCommercial ? 'Commercial' : 'Single Residential 1');
 
@@ -704,7 +726,7 @@ export function createValuationAppealPacketHandler(
       const objectionNumber = `COCT-OB-2025-${erfNumber}-${Math.floor(100 + Math.random() * 900)}`;
       const timestamp = new Date().toISOString().split('.')[0] + 'Z';
 
-      const resolvedBranding = await resolveServerTenantBranding(getDb(), tenantId);
+      const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
       const rateFactorLabel = isCommercial
         ? `Commercial (Factor ${currentMatrix.band.commercialRateFactor})`
         : `Residential (Factor ${currentMatrix.band.residentialRateFactor})`;
@@ -782,14 +804,10 @@ export function createValuationAppealPacketHandler(
         }
       );
 
-      const db = getDb();
       if (db) {
         try {
           const sealStore = new ReportSealStore({ db });
           await sealStore.saveSeal(sealRecord);
-
-          const subStore = new SubscriptionStore({ db });
-          await subStore.recordExportUsage(tenantId);
         } catch (storageErr) {
           console.warn('[ValuationObjection] Storage warning:', storageErr);
         }
