@@ -102,10 +102,30 @@ type LeadSubmitStatus = 'idle' | 'submitting' | 'success' | 'error';
 
 function LayerStatusBadge({ layer }: { layer: WayleaveLayerCheck }) {
   if (layer.status === 'conflict') {
-    return (
+    const conflictBadge = (
       <span className="inline-flex items-center gap-1 rounded-md border border-state-error/30 bg-state-error/10 px-2.5 py-1 text-xs font-semibold text-state-error">
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        Conflict ({layer.overlapCount})
+        Conflict ({layer.overlapCount}
+        {layer.truncated ? '+' : ''})
+      </span>
+    );
+    if (layer.truncated) {
+      return (
+        <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+          {conflictBadge}
+          <span className="inline-flex items-center gap-1 rounded-md border border-state-warning/40 bg-state-warning/10 px-2 py-0.5 text-[11px] font-semibold text-state-warning">
+            Partial
+          </span>
+        </div>
+      );
+    }
+    return conflictBadge;
+  }
+  if (layer.status === 'truncated') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-state-warning/40 bg-state-warning/10 px-2.5 py-1 text-xs font-semibold text-state-warning">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        Partial (truncated)
       </span>
     );
   }
@@ -552,6 +572,18 @@ export const WayleaveScreenerPage: React.FC = () => {
                         CoCT address points within corridor buffer
                       </div>
                     </>
+                  ) : result.homesPassedStatus === 'truncated' && result.homesPassedCount !== null ? (
+                    <>
+                      <div
+                        data-testid="metric-homes-passed"
+                        className="mt-1 font-mono text-2xl font-bold tabular-nums text-state-warning"
+                      >
+                        {result.homesPassedCount.toLocaleString()}+
+                      </div>
+                      <div className="mt-0.5 text-xs text-state-warning font-semibold">
+                        Partial (truncated) — CoCT record limit reached
+                      </div>
+                    </>
                   ) : (
                     <>
                       <div
@@ -602,7 +634,9 @@ export const WayleaveScreenerPage: React.FC = () => {
                       <div className="text-[11px] text-fg-secondary truncate">
                         {layer.status === 'unverified'
                           ? layer.errorReason || 'Upstream layer unavailable'
-                          : layer.datasetName}
+                          : layer.status === 'truncated'
+                            ? 'Partial (truncated) — record limit reached'
+                            : layer.datasetName}
                       </div>
                     </div>
                     <LayerStatusBadge layer={layer} />
