@@ -17,7 +17,6 @@ import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { InclusionaryScreenerPage } from '@/pages/InclusionaryScreenerPage';
 import {
   DOSSIER_TIERS,
   getPopiaWarrantyNotice,
@@ -87,6 +86,25 @@ function setupJsdom(url: string) {
   return { dom, restore };
 }
 
+let cachedPageModule: typeof import('@/pages/InclusionaryScreenerPage') | null = null;
+
+async function loadInclusionaryScreenerPage() {
+  if (cachedPageModule) return cachedPageModule.InclusionaryScreenerPage;
+  // Ensure @radix-ui/utils/can-use-dom evaluates with a live DOM on first import
+  // so Radix Dialog portals mount in JSDOM interactive tests.
+  if (typeof globalThis.window === 'undefined') {
+    const { restore } = setupJsdom('http://localhost/inclusionary-housing');
+    try {
+      cachedPageModule = await import('@/pages/InclusionaryScreenerPage');
+    } finally {
+      restore();
+    }
+  } else {
+    cachedPageModule = await import('@/pages/InclusionaryScreenerPage');
+  }
+  return cachedPageModule.InclusionaryScreenerPage;
+}
+
 function setNativeInputValue(dom: JSDOM, el: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(
     dom.window.HTMLInputElement.prototype,
@@ -97,7 +115,8 @@ function setNativeInputValue(dom: JSDOM, el: HTMLInputElement, value: string) {
 }
 
 describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
-  it('renders default public screener via SSR with stacked incentives, disclaimers, POPIA notice, and authoritative planCatalog pricing', () => {
+  it('renders default public screener via SSR with stacked incentives, disclaimers, POPIA notice, and authoritative planCatalog pricing', async () => {
+    const InclusionaryScreenerPage = await loadInclusionaryScreenerPage();
     const html = renderToStaticMarkup(
       React.createElement(MemoryRouter, null, React.createElement(InclusionaryScreenerPage))
     );
@@ -116,7 +135,8 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
     assert.ok(html.includes(`R${PLAN_CATALOG.team.monthlyPriceZar}`));
   });
 
-  it('prefills scenario from URL query parameters and fails closed when corridor=none omits coordinates', () => {
+  it('prefills scenario from URL query parameters and fails closed when corridor=none omits coordinates', async () => {
+    const InclusionaryScreenerPage = await loadInclusionaryScreenerPage();
     const availableHtml = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -152,6 +172,7 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
 
   it('handles 409 suburb disambiguation, fail-closed invalid coordinates, and lazy Tier 2 checkout modal handoff', async () => {
     const { dom, restore } = setupJsdom('http://localhost/inclusionary-housing');
+    const InclusionaryScreenerPage = await loadInclusionaryScreenerPage();
     const { createRoot } = await import('react-dom/client');
     const container = dom.window.document.getElementById('app')!;
     const root = createRoot(container);
@@ -279,10 +300,16 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
 
       await act(async () => {
         orderBtn.click();
-        await new Promise((resolve) => setTimeout(resolve, 60));
       });
 
-      const dialog = dom.window.document.querySelector('[role="dialog"]');
+      const dialogDeadline = Date.now() + 5000;
+      let dialog = dom.window.document.querySelector('[role="dialog"]');
+      while (!dialog && Date.now() < dialogDeadline) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+        dialog = dom.window.document.querySelector('[role="dialog"]');
+      }
       assert.ok(dialog, 'Expected lazy-loaded CommercialSnapshotCheckoutModal dialog to open');
       assert.ok(
         dialog.textContent?.includes('4567') ||
