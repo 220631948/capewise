@@ -29,6 +29,10 @@
  *   Output: status codes and JSON bodies asserted against the pre-move shape.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added liquor_siting_dossier regression tests covering concurrent
+ *     quota exhaustion, server-side sensitiveScreening enforcement, fail-closed
+ *     HTTP 503 on quota/seal persistence failures, prepaid credit consumption
+ *     and failure reversal, and super-admin/token bypasses.
  *   - 2026-12-30: Added provincial farm unit tests covering Enterprise branding,
  *     non-Enterprise fallback, atomic quota exhaustion (HTTP 402), super-admin
  *     bypass (role and isSuperAdmin), and fail-closed Firestore errors (HTTP 503).
@@ -52,7 +56,9 @@ import {
   createPermitwiseDossierCompileHandler,
   sanitizeProvincialFarmNdviInput,
   sanitizeProvincialFarmWildfireInput,
+  type PlanningDossierDependencies,
 } from './planningDossierRoutes.ts';
+import type { LiquorSensitiveScreeningResult } from '../../services/permitwise/LiquorSensitiveSiteScreener.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import {
@@ -1501,7 +1507,9 @@ async function startProvincialFarmServer(options: {
   tenantId: string;
   authIdentity?: Record<string, any>;
   isTokenEntitled?: boolean;
+  entitlementSource?: string;
   ledger?: Map<string, any>;
+  screenLiquorSensitiveSites?: PlanningDossierDependencies['screenLiquorSensitiveSites'];
 }) {
   const testLedger = options.ledger ?? new Map<string, any>();
   const app = express();
@@ -1512,6 +1520,9 @@ async function startProvincialFarmServer(options: {
     }
     if (options.isTokenEntitled) {
       (req as any).isTokenEntitled = true;
+    }
+    if (options.entitlementSource) {
+      (req as express.Request & { entitlementSource?: string }).entitlementSource = options.entitlementSource;
     }
     next();
   });
@@ -1532,6 +1543,9 @@ async function startProvincialFarmServer(options: {
     },
     resolvePlanningTenant: async () => ({ tenantId: options.tenantId }),
     verificationLedger: testLedger,
+    ...(options.screenLiquorSensitiveSites
+      ? { screenLiquorSensitiveSites: options.screenLiquorSensitiveSites }
+      : {}),
   }));
 
   const srv = await new Promise<Server>((resolve) => {
@@ -1966,4 +1980,448 @@ test('dossier generate hashes provenance into canonicalObject and prints assumpt
     !overrideText.includes('PARCEL EXTENT [USER OVERRIDE]'),
     'Cadastral extent must not be marked as user override'
   );
+});
+
+const SAMPLE_LIQUOR_SITING_BODY = {
+  reportType: 'liquor_siting_dossier',
+  erfNumber: '9991',
+  suburb: 'Sea Point',
+  zoningCode: 'GB1',
+  licenceType: 'on_consumption',
+  venueSubtype: 'restaurant_bar',
+  coordinates: [18.388, -33.916],
+};
+
+function makeServerLiquorScreening(
+  coords: [number, number] = [18.388, -33.916]
+): LiquorSensitiveScreeningResult {
+  return {
+    coordinates: coords,
+    radiusMeters: 500,
+    completenessStatus: 'PARTIAL_UNVERIFIED',
+    clearApprovalBlocked: true,
+    blockedReason: 'Overpass sensitive-site mirror timed out; manual DLO verification required.',
+    sites: [
+      {
+        id: 'school-1',
+        name: 'Sea Point Primary School',
+        category: 'school',
+        categoryLabel: 'Educational Institution (School)',
+        distanceMeters: 215,
+        coordinates: [18.389, -33.917],
+        sourceLayer: 'schools',
+        sourceAttribution: 'CoCT Open Data Portal',
+        wclaClause: 'WCLA s34(1)(e)(iii)',
+      },
+      {
+        id: 'worship-1',
+        name: 'St James Church',
+        category: 'place_of_worship',
+        categoryLabel: 'Religious Institution (Place of Worship)',
+        distanceMeters: 340,
+        coordinates: [18.387, -33.915],
+        sourceLayer: 'overpassSensitiveSites',
+        sourceAttribution: 'OpenStreetMap',
+        wclaClause: 'WCLA s34(1)(e)(v)',
+      },
+    ],
+    wardBoundary: {
+      wardNumber: '54',
+      wardName: 'Ward 54',
+      subcouncil: '16',
+      suburbName: 'Sea Point',
+      sourceAttribution: 'CoCT Open Data Portal',
+    },
+    layers: {
+      schools: {
+        layer: 'schools',
+        attested: true,
+        status: 'ATTESTED',
+        provenance: 'SERVER_VERIFIED_SPATIAL',
+        source: 'CoCT Open Data Portal',
+      },
+      health: {
+        layer: 'health',
+        attested: true,
+        status: 'ATTESTED',
+        provenance: 'SERVER_VERIFIED_SPATIAL',
+        source: 'CoCT Open Data Portal',
+      },
+      suburbWards: {
+        layer: 'suburbWards',
+        attested: true,
+        status: 'ATTESTED',
+        provenance: 'SERVER_VERIFIED_SPATIAL',
+        source: 'CoCT Open Data Portal',
+      },
+      overpassSensitiveSites: {
+        layer: 'overpassSensitiveSites',
+        attested: false,
+        status: 'TIMED_OUT',
+        provenance: 'SERVER_VERIFIED_SPATIAL',
+        source: 'OpenStreetMap Overpass',
+        reason: 'Timed out after 4000ms',
+      },
+    },
+    summaryCounts: {
+      total: 2,
+      schools: 1,
+      healthFacilities: 0,
+      placesOfWorship: 1,
+      agedCare: 0,
+      rehabilitationCentres: 0,
+    },
+    screenedAt: '2027-01-01T00:00:00.000Z',
+  };
+}
+
+test('liquor siting dossier enforces atomic concurrent quota cap and ignores forged client sensitiveScreening', async () => {
+  const futurePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const store = new Map<string, Record<string, unknown>>([
+    ['subscriptions/liquor-concurrent-tenant', {
+      tenantId: 'liquor-concurrent-tenant',
+      planId: 'free',
+      status: 'active',
+      exportQuota: 5,
+      exportsUsed: 4,
+      currentPeriodEnd: futurePeriodEnd,
+    }],
+  ]);
+  let sealsSaved = 0;
+  let serverScreenerCalls = 0;
+  const { db } = createProvincialFarmTestDb({
+    store,
+    onSealSave: () => {
+      sealsSaved += 1;
+    },
+  });
+  const srv = await startProvincialFarmServer({
+    db,
+    tenantId: 'liquor-concurrent-tenant',
+    screenLiquorSensitiveSites: async (coords) => {
+      serverScreenerCalls += 1;
+      return makeServerLiquorScreening([coords[0], coords[1]]);
+    },
+  });
+
+  try {
+    interface LiquorDossierResponseBody {
+      success?: boolean;
+      code?: string;
+      exportsUsed?: number;
+      exportQuota?: number;
+      sha256Digest?: string;
+    }
+    const responses = await Promise.all(
+      [1, 2, 3].map((idx) =>
+        realFetch(srv.url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            ...SAMPLE_LIQUOR_SITING_BODY,
+            erfNumber: `999${idx}`,
+            // Forged client payload claiming COMPLETE / 0 sites must be ignored
+            sensitiveScreening: {
+              completenessStatus: 'COMPLETE',
+              clearApprovalBlocked: false,
+              summaryCounts: { total: 0, schools: 0, healthFacilities: 0, placesOfWorship: 0, agedCare: 0, rehabilitationCentres: 0 },
+              sites: [],
+              wardBoundary: null,
+            },
+          }),
+        }).then(async (res) => ({ status: res.status, body: (await res.json()) as LiquorDossierResponseBody }))
+      )
+    );
+
+    const succeeded = responses.filter((r) => r.status === 200);
+    const exhausted = responses.filter((r) => r.status === 402);
+
+    assert.equal(succeeded.length, 1, 'exactly 1 concurrent liquor siting export must succeed when 4/5 used');
+    assert.equal(exhausted.length, 2, 'remaining 2 concurrent requests must return HTTP 402');
+    assert.equal(sealsSaved, 1, 'saveSeal must be called only once');
+    assert.equal(srv.ledger.size, 1, 'verificationLedger must contain only the allowed export');
+    assert.ok(serverScreenerCalls >= 1, 'server-side screenLiquorSensitiveSites must be invoked');
+
+    for (const item of exhausted) {
+      assert.equal(item.body.code, 'QUOTA_EXHAUSTED');
+      assert.equal(item.body.exportsUsed, 5);
+      assert.equal(item.body.exportQuota, 5);
+    }
+
+    const winner = succeeded[0].body;
+    const sealId = String(winner.sha256Digest).toLowerCase();
+    const persistedSeal = store.get(`report_seals/${sealId}`);
+    assert.ok(persistedSeal, 'persisted seal must exist in report_seals');
+    const canonical = JSON.parse(String(persistedSeal.canonicalJson));
+    assert.equal(
+      canonical.liquorScreeningCompleteness,
+      'PARTIAL_UNVERIFIED',
+      'canonical seal payload must reflect server screening completeness, not forged COMPLETE'
+    );
+    assert.equal(
+      canonical.liquorSensitiveSiteCount500m,
+      2,
+      'canonical seal payload must reflect server screening site count, not forged 0'
+    );
+
+    const ledgerEntry = srv.ledger.get(sealId);
+    assert.equal(ledgerEntry?.metadata?.completenessStatus, 'PARTIAL_UNVERIFIED');
+    assert.equal(store.get('subscriptions/liquor-concurrent-tenant')?.exportsUsed, 5);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('liquor siting dossier defaults to UNVERIFIED server screening when upstream spatial layers fail', async () => {
+  const { db, store } = createProvincialFarmTestDb();
+  const srv = await startProvincialFarmServer({
+    db,
+    tenantId: 'liquor-unverified-tenant',
+  });
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (urlStr.startsWith('http://127.0.0.1:')) {
+      return originalFetch(input, init);
+    }
+    throw new Error('Simulated offline upstream spatial layer');
+  }) as typeof fetch;
+
+  try {
+    const res = await realFetch(srv.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...SAMPLE_LIQUOR_SITING_BODY,
+        sensitiveScreening: {
+          completenessStatus: 'COMPLETE',
+          clearApprovalBlocked: false,
+          summaryCounts: { total: 0 },
+        },
+      }),
+    });
+    assert.equal(res.status, 200);
+    const json = (await res.json()) as { success?: boolean; sha256Digest?: string };
+    assert.equal(json.success, true);
+    const sealId = String(json.sha256Digest).toLowerCase();
+    const persistedSeal = store.get(`report_seals/${sealId}`);
+    assert.ok(persistedSeal);
+    const canonical = JSON.parse(String(persistedSeal.canonicalJson));
+    assert.equal(
+      canonical.liquorScreeningCompleteness,
+      'UNVERIFIED',
+      'failed upstream screening must seal as UNVERIFIED rather than accepting forged COMPLETE'
+    );
+    assert.equal(srv.ledger.get(sealId)?.metadata?.completenessStatus, 'UNVERIFIED');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await srv.close();
+  }
+});
+
+test('liquor siting dossier consumes prepaid credit pack reservation and handles monthly-to-credit race fallback', async () => {
+  // 1. Direct credit_pack entitlement
+  const storeA = new Map<string, Record<string, unknown>>([
+    ['credit_balances/liquor-credit-tenant', {
+      tenantId: 'liquor-credit-tenant',
+      balance: 2,
+      reserved: 0,
+      lifetimeGranted: 2,
+      lifetimeConsumed: 0,
+      updatedAt: '2027-01-01T00:00:00.000Z',
+    }],
+  ]);
+  const { db: dbA } = createProvincialFarmTestDb({ store: storeA });
+  const srvA = await startProvincialFarmServer({
+    db: dbA,
+    tenantId: 'liquor-credit-tenant',
+    entitlementSource: 'credit_pack',
+    screenLiquorSensitiveSites: async (coords) => makeServerLiquorScreening([coords[0], coords[1]]),
+  });
+
+  try {
+    const res = await realFetch(srvA.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_LIQUOR_SITING_BODY),
+    });
+    assert.equal(res.status, 200);
+    const bal = storeA.get('credit_balances/liquor-credit-tenant');
+    assert.equal(bal?.reserved, 0, 'credit reservation must be consumed (reserved === 0)');
+    assert.equal(bal?.balance, 1, 'credit balance must decrement by 1');
+    assert.equal(bal?.lifetimeConsumed, 1, 'lifetimeConsumed must increment to 1');
+  } finally {
+    await srvA.close();
+  }
+
+  // 2. Race fallback: monthly quota exhausted (5/5), falls back to prepaid credit pack
+  const futurePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const storeB = new Map<string, Record<string, unknown>>([
+    ['subscriptions/liquor-fallback-tenant', {
+      tenantId: 'liquor-fallback-tenant',
+      planId: 'free',
+      status: 'active',
+      exportQuota: 5,
+      exportsUsed: 5,
+      currentPeriodEnd: futurePeriodEnd,
+    }],
+    ['credit_balances/liquor-fallback-tenant', {
+      tenantId: 'liquor-fallback-tenant',
+      balance: 1,
+      reserved: 0,
+      lifetimeGranted: 1,
+      lifetimeConsumed: 0,
+      updatedAt: '2027-01-01T00:00:00.000Z',
+    }],
+  ]);
+  const { db: dbB } = createProvincialFarmTestDb({ store: storeB });
+  const srvB = await startProvincialFarmServer({
+    db: dbB,
+    tenantId: 'liquor-fallback-tenant',
+    screenLiquorSensitiveSites: async (coords) => makeServerLiquorScreening([coords[0], coords[1]]),
+  });
+
+  try {
+    const res = await realFetch(srvB.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_LIQUOR_SITING_BODY),
+    });
+    assert.equal(res.status, 200);
+    const bal = storeB.get('credit_balances/liquor-fallback-tenant');
+    assert.equal(bal?.reserved, 0, 'fallback credit reservation must be consumed (reserved === 0)');
+    assert.equal(bal?.balance, 0, 'fallback credit balance must decrement to 0');
+    assert.equal(bal?.lifetimeConsumed, 1, 'fallback lifetimeConsumed must increment to 1');
+  } finally {
+    await srvB.close();
+  }
+});
+
+test('liquor siting dossier fails closed with HTTP 503 on quota/seal errors and reverses reserved credits', async () => {
+  // 1. Quota store transaction error -> HTTP 503 QUOTA_STORE_UNAVAILABLE
+  let sealSaveCalled = false;
+  const { db: quotaFailDb } = createProvincialFarmTestDb({
+    failQuotaTx: true,
+    onSealSave: () => {
+      sealSaveCalled = true;
+    },
+  });
+  const srvQuotaFail = await startProvincialFarmServer({
+    db: quotaFailDb,
+    tenantId: 'liquor-quota-fail-tenant',
+    screenLiquorSensitiveSites: async (coords) => makeServerLiquorScreening([coords[0], coords[1]]),
+  });
+
+  try {
+    const res = await realFetch(srvQuotaFail.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_LIQUOR_SITING_BODY),
+    });
+    assert.equal(res.status, 503);
+    const json = (await res.json()) as { success?: boolean; code?: string };
+    assert.equal(json.success, false);
+    assert.equal(json.code, 'QUOTA_STORE_UNAVAILABLE');
+    assert.equal(sealSaveCalled, false);
+    assert.equal(srvQuotaFail.ledger.size, 0);
+  } finally {
+    await srvQuotaFail.close();
+  }
+
+  // 2. Seal persistence error with prepaid credit_pack -> HTTP 503 SEAL_PERSISTENCE_UNAVAILABLE + credit reversed
+  const creditStoreMap = new Map<string, Record<string, unknown>>([
+    ['credit_balances/liquor-seal-fail-credit', {
+      tenantId: 'liquor-seal-fail-credit',
+      balance: 2,
+      reserved: 0,
+      lifetimeGranted: 2,
+      lifetimeConsumed: 0,
+      updatedAt: '2027-01-01T00:00:00.000Z',
+    }],
+  ]);
+  const { db: sealFailDb } = createProvincialFarmTestDb({
+    store: creditStoreMap,
+    failSealSave: true,
+  });
+  const srvSealFail = await startProvincialFarmServer({
+    db: sealFailDb,
+    tenantId: 'liquor-seal-fail-credit',
+    entitlementSource: 'credit_pack',
+    screenLiquorSensitiveSites: async (coords) => makeServerLiquorScreening([coords[0], coords[1]]),
+  });
+
+  try {
+    const res = await realFetch(srvSealFail.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(SAMPLE_LIQUOR_SITING_BODY),
+    });
+    assert.equal(res.status, 503);
+    const json = (await res.json()) as { success?: boolean; code?: string; certificate?: unknown };
+    assert.equal(json.success, false);
+    assert.equal(json.code, 'SEAL_PERSISTENCE_UNAVAILABLE');
+    assert.equal(json.certificate, undefined);
+    assert.equal(srvSealFail.ledger.size, 0);
+
+    const bal = creditStoreMap.get('credit_balances/liquor-seal-fail-credit');
+    assert.equal(bal?.reserved, 0, 'reserved credit must be reversed on saveSeal failure');
+    assert.equal(bal?.balance, 2, 'credit balance must be restored on saveSeal failure');
+    assert.equal(bal?.lifetimeConsumed, 0, 'lifetimeConsumed must remain 0 on saveSeal failure');
+  } finally {
+    await srvSealFail.close();
+  }
+});
+
+test('liquor siting dossier preserves super_admin (role and isSuperAdmin) and isTokenEntitled quota bypasses', async () => {
+  const futurePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const cases = [
+    { label: 'role === super_admin', authIdentity: { uid: 'sa-1', role: 'super_admin' }, isTokenEntitled: false },
+    { label: 'isSuperAdmin === true', authIdentity: { uid: 'sa-2', role: 'tenant_admin', isSuperAdmin: true }, isTokenEntitled: false },
+    { label: 'isTokenEntitled === true', authIdentity: { uid: 'u-1', role: 'standard_user' }, isTokenEntitled: true },
+  ];
+
+  for (const tc of cases) {
+    let quotaTxCalled = false;
+    let sealSaveCalled = false;
+    const store = new Map<string, Record<string, unknown>>([
+      ['subscriptions/liquor-bypass-tenant', {
+        tenantId: 'liquor-bypass-tenant',
+        planId: 'free',
+        status: 'active',
+        exportQuota: 5,
+        exportsUsed: 5,
+        currentPeriodEnd: futurePeriodEnd,
+      }],
+    ]);
+    const { db } = createProvincialFarmTestDb({
+      store,
+      onQuotaTx: () => {
+        quotaTxCalled = true;
+      },
+      onSealSave: () => {
+        sealSaveCalled = true;
+      },
+    });
+    const srv = await startProvincialFarmServer({
+      db,
+      tenantId: 'liquor-bypass-tenant',
+      authIdentity: tc.authIdentity,
+      isTokenEntitled: tc.isTokenEntitled,
+      screenLiquorSensitiveSites: async (coords) => makeServerLiquorScreening([coords[0], coords[1]]),
+    });
+
+    try {
+      const res = await realFetch(srv.url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(SAMPLE_LIQUOR_SITING_BODY),
+      });
+      assert.equal(res.status, 200, `${tc.label}: must bypass exhausted monthly quota`);
+      assert.equal(quotaTxCalled, false, `${tc.label}: quota transaction must not be invoked`);
+      assert.equal(sealSaveCalled, true, `${tc.label}: seal must still be persisted`);
+    } finally {
+      await srv.close();
+    }
+  }
 });
