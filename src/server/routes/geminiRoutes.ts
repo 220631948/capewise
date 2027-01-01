@@ -51,6 +51,10 @@
  *     HTTP calls concurrently with AbortSignal.timeout via Promise.allSettled,
  *     and unifies areaSummaries cache reads/updates/writes on `${tenantId}_${evidenceHash}`
  *     with hex `inputHash` matching and Firestore Timestamp `expiresAt`.
+ *   - 2026-12-31: Aligned parseQuery prompt zoning instructions with canonical
+ *     ZONING_OPTIONS labels ('Residential', 'Commercial', 'Industrial',
+ *     'Mixed Use', 'Agricultural', 'Open Space', 'Transport', 'Local Business',
+ *     'Community Use') instead of short codes.
  *   - 2026-12-28: Enforced explicit per-call timeouts around ai.models.generateContent,
  *     replaced invalid hardcoded gemini-3.5-flash with gemini-2.5-flash, mapped
  *     non-429/non-503 upstream errors to HTTP 502/504 with sanitized messages,
@@ -330,7 +334,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           - priceMin (number)
           - priceMax (number)
           - municipality (string)
-          - zoning (array of short strings like 'COM', 'RES', 'IND')
+          - zoning (array of canonical labels from: 'Residential', 'Commercial', 'Industrial', 'Mixed Use', 'Agricultural', 'Open Space', 'Transport', 'Local Business', 'Community Use')
           - propertyExtentsMin (number in square meters)
           - propertyExtentsMax (number in square meters)
           - keyword (string)
@@ -911,7 +915,12 @@ Return JSON only.`;
         err?.message?.includes("429") ||
         err?.status === 429 ||
         serializedErr.includes("RESOURCE_EXHAUSTED");
+      const isConfigOrAuthError =
+        /API_KEY_INVALID|API key not valid|not configured|GEMINI_API_KEY/i.test(serializedErr) ||
+        err?.status === 401 ||
+        err?.status === 403;
       const isUnavailableError =
+        isConfigOrAuthError ||
         err?.message?.includes("503") ||
         err?.status === 503 ||
         serializedErr.includes("UNAVAILABLE");
@@ -922,6 +931,16 @@ Return JSON only.`;
           captureMessage('Gemini upstream quota exceeded (429)', {
             level: 'warning',
             tags: { route: '/api/gemini', action: String(action ?? 'unknown'), status: '429' },
+          });
+        } catch {
+          // Telemetry must never break error responses.
+        }
+      } else if (isConfigOrAuthError) {
+        console.warn("GEMINI_UNAVAILABLE (503): Missing or invalid API key configuration.");
+        try {
+          captureMessage('Gemini API key missing or invalid (503)', {
+            level: 'warning',
+            tags: { route: '/api/gemini', action: String(action ?? 'unknown'), status: '503' },
           });
         } catch {
           // Telemetry must never break error responses.
@@ -954,11 +973,13 @@ Return JSON only.`;
       const statusCode = isQuotaError ? 429 : (isUnavailableError ? 503 : (isTimeout ? 504 : 502));
       const errorMessage = isQuotaError 
         ? "AI Quota Exceeded. The free tier of the Gemini API has a limit of 20 requests per minute. Please try again in 1 minute."
-        : isUnavailableError
-          ? "The AI model is currently experiencing high demand. Please try again later."
-          : isTimeout
-            ? "The AI service timed out. Please try again."
-            : "The AI service is temporarily unavailable. Please try again.";
+        : isConfigOrAuthError
+          ? "The AI service is temporarily unavailable. Please try again later."
+          : isUnavailableError
+            ? "The AI model is currently experiencing high demand. Please try again later."
+            : isTimeout
+              ? "The AI service timed out. Please try again."
+              : "The AI service is temporarily unavailable. Please try again.";
         
       // No raw err.message in the response: on a provider failure it carries
       // the upstream error JSON verbatim, in `error` as well as `details`.

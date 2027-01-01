@@ -100,6 +100,7 @@ import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
 import { PreserveRouteRedirect } from '@/components/routing/PreserveRouteRedirect';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 
 // Pre-mount Toaster unconditionally at app root so Radix ToastProvider and
 // ToastViewport are in the DOM before any toast is dispatched (WCAG 2.2 SC 4.1.3),
@@ -161,6 +162,9 @@ const SecondDwellingScreenerPage = lazy(() =>
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
+const DevelopersPage = lazy(() =>
+  import('@/pages/DevelopersPage').then(m => ({ default: m.DevelopersPage }))
+);
 const CadPreviewPage = lazy(() =>
   import('@/pages/CadPreviewPage').then(m => ({ default: m.CadPreviewPage }))
 );
@@ -169,6 +173,9 @@ const SellReadyPage = lazy(() =>
 );
 const HospitalityScreenerPage = lazy(() =>
   import('@/pages/HospitalityScreenerPage').then(m => ({ default: m.HospitalityScreenerPage }))
+);
+const SemigrationScreenerPage = lazy(() =>
+  import('@/pages/SemigrationScreenerPage').then(m => ({ default: m.SemigrationScreenerPage }))
 );
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
@@ -301,14 +308,11 @@ function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactEleme
   if (route.path === 'map3d') {
     return (
       <Suspense fallback={
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex h-screen w-full items-center justify-center bg-surface-900"
-        >
-          <h1 className="sr-only">Loading 3D map workspace</h1>
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
-        </div>
+        <PageLoadingState
+          heading="Loading 3D map workspace"
+          className="h-screen w-full bg-surface-900"
+          spinnerClassName="border-primary-500"
+        />
       }>
         <Component />
       </Suspense>
@@ -337,17 +341,15 @@ function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactEleme
 }
 
 const LoadingFallback = () => (
-  <div
+  <PageLoadingState
     role="status"
     aria-live="polite"
-    className="flex items-center justify-center h-full w-full bg-surface-50"
-  >
-    <h1 className="sr-only">Loading workspace module</h1>
-    <div className="flex flex-col items-center">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-2"></div>
-      <p className="text-xs text-surface-500">Loading module...</p>
-    </div>
-  </div>
+    heading="Loading CapeWise"
+    message="Loading module..."
+    className="h-full w-full bg-surface-50"
+    spinnerClassName="mb-2"
+    messageClassName="mt-0"
+  />
 );
 
 /**
@@ -420,6 +422,7 @@ export default function App() {
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
                     </Route>
                     <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
+                    <Route path="/developers" element={<DevelopersPage />} />
                     <Route path="/cad-preview" element={<CadPreviewPage />} />
                     <Route path="/sell-ready" element={<SellReadyPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
@@ -444,6 +447,7 @@ export default function App() {
                     <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
+                    <Route path="/semigration-screener" element={<SemigrationScreenerPage />} />
                   </Route>
 
                   {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}
