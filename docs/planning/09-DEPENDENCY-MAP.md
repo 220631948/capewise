@@ -29,10 +29,10 @@ The inherited graph below describes the automated subscription/payment/report pl
 
 ```mermaid
 flowchart TD
-    classDef foundation fill:#ef4444,stroke:#991b1b,color:#ffffff,font-weight:bold;
-    classDef billing fill:#f59e0b,stroke:#b45309,color:#ffffff,font-weight:bold;
-    classDef report fill:#10b981,stroke:#047857,color:#ffffff,font-weight:bold;
-    classDef revenue fill:#6366f1,stroke:#4338ca,color:#ffffff,font-weight:bold;
+    classDef foundation font-weight:bold;
+    classDef billing font-weight:bold;
+    classDef report font-weight:bold;
+    classDef revenue font-weight:bold;
 
     subgraph "Phase 0: Trust & Security Foundation (Wave 0)"
         E001["ENAB-001 Express Route Auth Parity"]:::foundation
@@ -206,10 +206,10 @@ PermitWise capabilities depend on CapeWise's core spatial cadastre (`CAP-001`), 
 
 ```mermaid
 flowchart TD
-    classDef enabler fill:#f59e0b,stroke:#b45309,color:#ffffff,font-weight:bold;
-    classDef feature fill:#10b981,stroke:#047857,color:#ffffff,font-weight:bold;
-    classDef research fill:#8b5cf6,stroke:#6d28d9,color:#ffffff,font-weight:bold;
-    classDef adr fill:#3b82f6,stroke:#1d4ed8,color:#ffffff,font-weight:bold;
+    classDef enabler font-weight:bold;
+    classDef feature font-weight:bold;
+    classDef research font-weight:bold;
+    classDef adr font-weight:bold;
 
     subgraph "Governance & Architecture (Candidate ADRs)"
         ADR017["ADR-0017 Modular Monolith - PROPOSED"]:::adr
