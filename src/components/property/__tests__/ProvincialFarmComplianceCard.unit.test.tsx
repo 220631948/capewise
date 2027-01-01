@@ -3,10 +3,11 @@
  * FILE: src/components/property/__tests__/ProvincialFarmComplianceCard.unit.test.tsx
  * PURPOSE:
  *   JSDOM unit tests verifying:
- *   - ProvincialFarmComplianceCard renders an inline error banner with a
- *     working Retry button when searchProvincialFarms rejects
- *   - ProvincialFarmComplianceCard renders an empty-results state when a
- *     search returns zero matches
+ *   - ProvincialFarmComplianceCard renders an inline error alert (role="alert")
+ *     with a working Retry Search button when farm search rejects (both via
+ *     searchFarms prop and via setProvincialFarmSeedLoaderForTest)
+ *   - ProvincialFarmComplianceCard renders an empty-results status notice when
+ *     a search returns zero matches
  *   - ParcelDetailPage routes provincial farm dossier exports to
  *     POST /api/planning/dossier/generate, decodes pdfBase64 on 200, and
  *     surfaces actionable sign-in (401) or billing (402) guidance without
@@ -16,19 +17,24 @@
  * ============================================================
  */
 
-import { describe, it, after } from 'node:test';
+import { describe, it, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import type { FeatureCollection, Geometry } from 'geojson';
 import { terminate } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { AuthContext } from '@/contexts/AuthContext';
 import { CompareProvider } from '@/contexts/CompareContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { ToastProvider } from '@/components/ui/Toast';
-import { ProvincialFarmComplianceCard } from '../ProvincialFarmComplianceCard';
-import type { ProvincialFarmRecord } from '@/services/provincialFarmService';
+import { ProvincialFarmComplianceCard } from '@/components/property/ProvincialFarmComplianceCard';
+import {
+  setProvincialFarmSeedLoaderForTest,
+  type ProvincialFarmFeatureProperties,
+  type ProvincialFarmRecord,
+} from '@/services/provincialFarmService';
 import type { ParcelDetailRecord } from '@/contexts/ParcelDetailContext';
 
 async function withDom(
@@ -48,12 +54,17 @@ async function withDom(
     'document',
     'localStorage',
     'Event',
+    'EventTarget',
+    'CustomEvent',
     'MouseEvent',
     'KeyboardEvent',
     'Node',
+    'NodeFilter',
     'Element',
     'HTMLElement',
     'HTMLInputElement',
+    'HTMLFormElement',
+    'DocumentFragment',
     'SVGElement',
     'Document',
     'getComputedStyle',
@@ -149,6 +160,26 @@ const SAMPLE_MATCH: ProvincialFarmRecord = {
   rawProperties: {},
 };
 
+const SAMPLE_COLLECTION: FeatureCollection<Geometry, ProvincialFarmFeatureProperties> = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      id: 1,
+      geometry: { type: 'Point', coordinates: [19.44, -33.65] },
+      properties: {
+        PRCL_KEY: 'C08500000000012300001',
+        FARM_NAME: 'HEX VALLEY ESTATE',
+        PORTION_NO: '1/123',
+        RD_name: 'WORCESTER',
+        DISTRICT: 'Cape Winelands',
+        MUNICNAME: 'Breede Valley',
+        AREA_M2: 320_000,
+      },
+    },
+  ],
+};
+
 const AUTHENTICATED_USER_CONTEXT = {
   user: { uid: 'farm-user-1', email: 'analyst@capewise.io' } as any,
   claims: { tenantId: 'tenant-farm', role: 'standard_user' } as any,
@@ -168,8 +199,12 @@ const AUTHENTICATED_USER_CONTEXT = {
   logPermissionDeniedError: () => {},
 };
 
+afterEach(() => {
+  setProvincialFarmSeedLoaderForTest(null);
+});
+
 describe('ProvincialFarmComplianceCard search error, retry & empty states', () => {
-  it('renders an inline error alert with a working Retry button when search fails', async () => {
+  it('renders an inline error alert with a working Retry button when searchFarms rejects', async () => {
     let attempts = 0;
     const mockSearch = async (query: string): Promise<ProvincialFarmRecord[]> => {
       attempts += 1;
@@ -192,7 +227,6 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
       const input = container.querySelector('#provincial-farm-search') as HTMLInputElement;
       assert.ok(input, 'Expected search input');
 
-      // Set query value using native setter so React controlled input updates
       const valueSetter = Object.getOwnPropertyDescriptor(
         dom.window.HTMLInputElement.prototype,
         'value',
@@ -210,18 +244,18 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
       const errorBanner = container.querySelector('[data-testid="provincial-farm-search-error"]');
       assert.ok(errorBanner, 'Expected inline error banner when search rejects');
       assert.equal(errorBanner.getAttribute('role'), 'alert');
-      assert.ok(errorBanner.textContent?.includes('Unable to look up Western Cape farms'));
+      assert.ok(errorBanner.textContent?.includes('Unable to load the Western Cape farm directory'));
 
       const retryButton = Array.from(errorBanner.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Retry'),
+        b.textContent?.includes('Retry Search'),
       );
-      assert.ok(retryButton, 'Expected Retry button in error banner');
+      assert.ok(retryButton, 'Expected Retry Search button in error banner');
 
       await act(async () => {
         retryButton.click();
       });
 
-      assert.equal(attempts, 2, 'Clicking Retry must re-invoke searchFarms');
+      assert.equal(attempts, 2, 'Clicking Retry Search must re-invoke searchFarms');
       assert.equal(
         container.querySelector('[data-testid="provincial-farm-search-error"]'),
         null,
@@ -234,13 +268,78 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
     });
   });
 
-  it('renders an empty-results message when search returns zero matches', async () => {
+  it('shows inline error alert on loadSeedCollection rejection and recovers when clicking Retry Search', async () => {
+    let shouldFail = true;
+    setProvincialFarmSeedLoaderForTest(async () => {
+      if (shouldFail) {
+        throw new Error('Failed to fetch dynamically imported module');
+      }
+      return SAMPLE_COLLECTION;
+    });
+
     await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
       await render(
         React.createElement(ProvincialFarmComplianceCard, {
           parcel: SAMPLE_FARM_PARCEL,
           onSelectFarm: () => {},
-          searchFarms: async () => [],
+        }),
+      );
+
+      const input = container.querySelector('#provincial-farm-search') as HTMLInputElement;
+      const form = input.closest('form') as HTMLFormElement;
+      assert.ok(input && form, 'Search input and form must render');
+
+      const valueSetter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      await act(async () => {
+        valueSetter?.call(input, 'HEX VALLEY');
+        input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      });
+
+      await act(async () => {
+        form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      const errorBanner = container.querySelector('[data-testid="provincial-farm-search-error"]');
+      assert.ok(errorBanner, 'Inline error alert must appear when loadSeedCollection rejects');
+      assert.equal(errorBanner.getAttribute('role'), 'alert');
+      assert.ok(
+        errorBanner.textContent?.includes('Unable to load the Western Cape farm directory'),
+        'Error alert must show plain user-facing error copy',
+      );
+
+      const retryButton = Array.from(errorBanner.querySelectorAll('button')).find((btn) =>
+        btn.textContent?.includes('Retry Search'),
+      );
+      assert.ok(retryButton, 'Retry Search button must be rendered inside error alert');
+
+      shouldFail = false;
+      await act(async () => {
+        retryButton.click();
+      });
+
+      assert.equal(
+        container.querySelector('[data-testid="provincial-farm-search-error"]'),
+        null,
+        'Error alert must clear after successful retry',
+      );
+      assert.ok(
+        container.textContent?.includes('HEX VALLEY ESTATE'),
+        'Matching farm result must render after retry succeeds',
+      );
+    });
+  });
+
+  it('renders an empty-results message when search returns zero matches', async () => {
+    setProvincialFarmSeedLoaderForTest(async () => SAMPLE_COLLECTION);
+
+    await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
+      await render(
+        React.createElement(ProvincialFarmComplianceCard, {
+          parcel: SAMPLE_FARM_PARCEL,
+          onSelectFarm: () => {},
         }),
       );
 
@@ -265,7 +364,7 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
       const emptyBanner = container.querySelector('[data-testid="provincial-farm-search-empty"]');
       assert.ok(emptyBanner, 'Expected empty-results banner after zero-match search');
       assert.equal(emptyBanner.getAttribute('role'), 'status');
-      assert.ok(emptyBanner.textContent?.includes('No matching Western Cape farms found'));
+      assert.ok(emptyBanner.textContent?.includes('No Western Cape farms matched'));
       assert.ok(emptyBanner.textContent?.includes('NONEXISTENT-FARM-999'));
     });
   });

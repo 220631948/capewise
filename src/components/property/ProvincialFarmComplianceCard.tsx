@@ -34,8 +34,8 @@
  *     Provincial farm metadata card, SALA + DWS WARMS checklists, and search results
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Added catch error handling, inline error banner with retry
- *     action, and empty-results search feedback to the provincial farm switcher.
+ *   - 2026-12-30: Added try/catch/finally search error handling with inline retry
+ *     alert, optional searchFarms override for tests, and a zero-results empty state notice.
  *   - 2026-12-29: Created for Western Cape rural farm due diligence.
  *
  * AI AGENT NOTES:
@@ -54,7 +54,9 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  RotateCcw,
 } from 'lucide-react';
+import { InlineAlert } from '@/components/ui/InlineAlert';
 import { evaluateAgriculturalCompliance } from '@/services/agriculturalComplianceService';
 import {
   searchProvincialFarms,
@@ -105,23 +107,23 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<ProvincialFarmRecord[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [hasSearched, setHasSearched] = useState(false);
   const [lastSearchedQuery, setLastSearchedQuery] = useState('');
 
-  const executeSearch = async (searchTerm: string) => {
+  const runSearch = async (searchTerm: string) => {
     setIsSearching(true);
     setSearchError(null);
-    setLastSearchedQuery(searchTerm);
+    setLastSearchedQuery(searchTerm.trim());
     try {
       const matches = await searchFarms(searchTerm, 6);
       setResults(matches);
       setHasSearched(true);
     } catch {
       setResults([]);
-      setHasSearched(true);
+      setHasSearched(false);
       setSearchError(
-        'Unable to look up Western Cape farms right now. Check your connection and try again.'
+        'Unable to load the Western Cape farm directory right now. Please try again.'
       );
     } finally {
       setIsSearching(false);
@@ -130,7 +132,7 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
 
   const handleSearch = async (e: React.SyntheticEvent) => {
     e.preventDefault();
-    await executeSearch(query);
+    await runSearch(query);
   };
 
   return (
@@ -221,40 +223,36 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
               </button>
             </form>
             {searchError && (
-              <div
-                role="alert"
+              <InlineAlert
+                variant="error"
+                title="Farm search unavailable"
                 data-testid="provincial-farm-search-error"
-                className="rounded-lg border border-state-error-border bg-state-error-bg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-state-error"
               >
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  <p className="leading-relaxed">{searchError}</p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <span>{searchError}</span>
+                  <button
+                    type="button"
+                    disabled={isSearching}
+                    onClick={() => {
+                      void runSearch(lastSearchedQuery || query);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-lg border border-state-error-border bg-elevated text-state-error text-xs font-semibold hover:bg-state-error/10 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    Retry Search
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={isSearching}
-                  onClick={() => {
-                    void executeSearch(lastSearchedQuery);
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-state-error-border bg-elevated text-fg-primary hover:bg-muted text-xs font-semibold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  Retry
-                </button>
-              </div>
+              </InlineAlert>
             )}
             {!isSearching && !searchError && hasSearched && results.length === 0 && (
               <div
                 role="status"
                 data-testid="provincial-farm-search-empty"
-                className="rounded-lg border border-border-default bg-muted p-3 text-xs text-fg-secondary space-y-1"
+                className="rounded-lg border border-border-default bg-muted px-3.5 py-3 text-xs text-fg-secondary"
               >
-                <p className="font-semibold text-fg-primary">
-                  No matching Western Cape farms found
-                  {lastSearchedQuery.trim() ? ` for "${lastSearchedQuery.trim()}"` : ''}.
-                </p>
-                <p className="text-fg-muted">
-                  Try searching by 21-digit parcel key, farm name, registration division, or district (for example, Beaufort West or Stellenbosch).
-                </p>
+                {lastSearchedQuery
+                  ? `No Western Cape farms matched "${lastSearchedQuery}". Try another SG21 parcel key, farm name, registration division, or district.`
+                  : 'No Western Cape farms matched your search.'}
               </div>
             )}
             {results.length > 0 && (
