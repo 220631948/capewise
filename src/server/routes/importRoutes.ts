@@ -695,6 +695,117 @@ async function loadImportJobFromFirestore(
   return hydrated;
 }
 
+export async function persistLayerFeaturesChunked(
+  db: import('firebase-admin/firestore').Firestore,
+  layerId: string,
+  features: GeoJSON.Feature[],
+  metadata: {
+    ownerId: string;
+    tenantId: string;
+    title: string;
+    description: string;
+    source: string;
+    jobId: string | null;
+    sourceFormat?: string;
+    sourceCrs?: string;
+    featuresVersion?: number;
+    incrementVersion?: boolean;
+    enrichmentStatus?: 'running' | 'completed' | 'failed';
+  },
+  invalidateLayerTileCache?: (layerIds: string[]) => void,
+): Promise<number> {
+  const layerDocRef = db.collection('imported_geojson').doc(layerId);
+  let nextFeaturesVersion = metadata.featuresVersion ?? 1;
+  let previousFeatureCount = 0;
+  if (metadata.incrementVersion && typeof layerDocRef.get === 'function') {
+    try {
+      const existingSnap = await layerDocRef.get();
+      if (existingSnap?.exists) {
+        const existingData = existingSnap.data();
+        const currentVersion =
+          typeof existingData?.featuresVersion === 'number' &&
+          Number.isFinite(existingData.featuresVersion)
+            ? existingData.featuresVersion
+            : 0;
+        nextFeaturesVersion = Math.max(currentVersion + 1, nextFeaturesVersion);
+        if (
+          typeof existingData?.featureCount === 'number' &&
+          Number.isFinite(existingData.featureCount) &&
+          existingData.featureCount > 0
+        ) {
+          previousFeatureCount = Math.floor(existingData.featureCount);
+        }
+      }
+    } catch {
+      // Fall back to explicit version floor when parent read is unavailable.
+    }
+  }
+
+  for (let start = 0; start < features.length; start += FIRESTORE_BATCH_LIMIT) {
+    const slice = features.slice(start, start + FIRESTORE_BATCH_LIMIT);
+    const batch = db.batch();
+    slice.forEach((f, offset) => {
+      const idx = start + offset;
+      const spatialBuckets = computeDocumentSpatialBuckets({
+        geometry: f.geometry as { type?: unknown; coordinates?: unknown },
+      });
+      batch.set(layerDocRef.collection('features').doc(`f-${idx}`), {
+        id: `f-${idx}`,
+        type: f.type,
+        geometry: f.geometry,
+        properties: f.properties ?? {},
+        feature: f,
+        spatialBuckets,
+        featuresVersion: nextFeaturesVersion,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  }
+
+  // Parent doc last so live snapshot listeners never read a partial layer.
+  await layerDocRef.set({
+    id: layerId,
+    name: metadata.title,
+    ownerId: metadata.ownerId,
+    tenantId: metadata.tenantId,
+    title: metadata.title,
+    description: metadata.description,
+    source: metadata.source,
+    jobId: metadata.jobId,
+    ...(metadata.sourceFormat ? { sourceFormat: metadata.sourceFormat } : {}),
+    ...(metadata.sourceCrs ? { sourceCrs: metadata.sourceCrs } : {}),
+    ...(metadata.enrichmentStatus ? { enrichmentStatus: metadata.enrichmentStatus } : {}),
+    featureCount: features.length,
+    status: 'processed',
+    featuresReady: true,
+    featuresVersion: nextFeaturesVersion,
+    featuresUpdatedAt: FieldValue.serverTimestamp(),
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  // Delete trailing orphaned feature docs after parent metadata points to the new version.
+  if (previousFeatureCount > features.length) {
+    for (
+      let start = features.length;
+      start < previousFeatureCount;
+      start += FIRESTORE_BATCH_LIMIT
+    ) {
+      const end = Math.min(start + FIRESTORE_BATCH_LIMIT, previousFeatureCount);
+      const deleteBatch = db.batch();
+      if (typeof deleteBatch.delete !== 'function') break;
+      for (let idx = start; idx < end; idx += 1) {
+        deleteBatch.delete(layerDocRef.collection('features').doc(`f-${idx}`));
+      }
+      await deleteBatch.commit();
+    }
+  }
+
+  invalidateLayerTileCache?.([layerId]);
+  return nextFeaturesVersion;
+}
+
 export function createImportRouter(deps: ImportRouteDependencies): Router {
   const router = Router();
   const jobTtlMs = deps.jobTtlMs ?? JOB_TTL_MS;
@@ -996,89 +1107,19 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     async: z.boolean().optional(),
   });
 
-  async function persistLayerFeaturesChunked(
+  async function persistLayerFeatures(
     db: import('firebase-admin/firestore').Firestore,
     layerId: string,
     features: GeoJSON.Feature[],
-    metadata: {
-      ownerId: string;
-      tenantId: string;
-      title: string;
-      description: string;
-      source: string;
-      jobId: string | null;
-      sourceFormat?: string;
-      sourceCrs?: string;
-      featuresVersion?: number;
-      incrementVersion?: boolean;
-      enrichmentStatus?: 'running' | 'completed' | 'failed';
-    },
+    metadata: Parameters<typeof persistLayerFeaturesChunked>[3],
   ): Promise<number> {
-    const layerDocRef = db.collection('imported_geojson').doc(layerId);
-    let nextFeaturesVersion = metadata.featuresVersion ?? 1;
-    if (metadata.incrementVersion && typeof layerDocRef.get === 'function') {
-      try {
-        const existingSnap = await layerDocRef.get();
-        if (existingSnap?.exists) {
-          const existingData = existingSnap.data();
-          const currentVersion =
-            typeof existingData?.featuresVersion === 'number' &&
-            Number.isFinite(existingData.featuresVersion)
-              ? existingData.featuresVersion
-              : 0;
-          nextFeaturesVersion = Math.max(currentVersion + 1, nextFeaturesVersion);
-        }
-      } catch {
-        // Fall back to explicit version floor when parent read is unavailable.
-      }
-    }
-
-    for (let start = 0; start < features.length; start += FIRESTORE_BATCH_LIMIT) {
-      const slice = features.slice(start, start + FIRESTORE_BATCH_LIMIT);
-      const batch = db.batch();
-      slice.forEach((f, offset) => {
-        const idx = start + offset;
-        const spatialBuckets = computeDocumentSpatialBuckets({
-          geometry: f.geometry as { type?: unknown; coordinates?: unknown },
-        });
-        batch.set(layerDocRef.collection('features').doc(`f-${idx}`), {
-          id: `f-${idx}`,
-          type: f.type,
-          geometry: f.geometry,
-          properties: f.properties ?? {},
-          feature: f,
-          spatialBuckets,
-          featuresVersion: nextFeaturesVersion,
-          createdAt: FieldValue.serverTimestamp(),
-        });
-      });
-      await batch.commit();
-    }
-
-    // Parent doc last so live snapshot listeners never read a partial layer.
-    await layerDocRef.set({
-      id: layerId,
-      name: metadata.title,
-      ownerId: metadata.ownerId,
-      tenantId: metadata.tenantId,
-      title: metadata.title,
-      description: metadata.description,
-      source: metadata.source,
-      jobId: metadata.jobId,
-      ...(metadata.sourceFormat ? { sourceFormat: metadata.sourceFormat } : {}),
-      ...(metadata.sourceCrs ? { sourceCrs: metadata.sourceCrs } : {}),
-      ...(metadata.enrichmentStatus ? { enrichmentStatus: metadata.enrichmentStatus } : {}),
-      featureCount: features.length,
-      status: 'processed',
-      featuresReady: true,
-      featuresVersion: nextFeaturesVersion,
-      featuresUpdatedAt: FieldValue.serverTimestamp(),
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    deps.invalidateLayerTileCache?.([layerId]);
-    return nextFeaturesVersion;
+    return persistLayerFeaturesChunked(
+      db,
+      layerId,
+      features,
+      metadata,
+      deps.invalidateLayerTileCache,
+    );
   }
 
   async function executeGisImportJob(
@@ -1160,7 +1201,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         options?.layerTitle ||
         staged.fileName.replace(/\.[^/.]+$/, '') ||
         `GIS import ${new Date().toISOString().slice(0, 10)}`;
-      await persistLayerFeaturesChunked(db, layerId, validFeatures, {
+      await persistLayerFeatures(db, layerId, validFeatures, {
         ownerId: job.ownerId,
         tenantId: job.tenantId,
         title: baseTitle,
@@ -1455,7 +1496,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
 
         if (db) {
           layerId = `overlay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-          await persistLayerFeaturesChunked(db, layerId, geoFeatures, {
+          await persistLayerFeatures(db, layerId, geoFeatures, {
             ownerId: callerUid,
             tenantId: callerTenantId,
             title: requestedName,

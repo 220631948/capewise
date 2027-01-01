@@ -131,7 +131,7 @@ test('P0-R2: tile layerId checks imported_geojson tenant ownership', () => {
   assertContains(
     'P0-R2 tile layerId tenant check',
     importedLayerTileServiceContent,
-    'if (!isSuper && meta.tenantId && meta.tenantId !== callerTenant) {'
+    'if (!isSuper && (!meta.tenantId || !normalizedCallerTenant || meta.tenantId !== normalizedCallerTenant)) {'
   );
   assertContains(
     'P0-R2 tile layerId 403 TENANT_MISMATCH on mismatch',

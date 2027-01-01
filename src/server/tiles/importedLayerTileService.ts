@@ -506,8 +506,8 @@ export function createImportedLayerTileService(
 
       const data = snap.data();
       const tenantId =
-        typeof data?.tenantId === 'string' && data.tenantId.length > 0
-          ? data.tenantId
+        typeof data?.tenantId === 'string' && data.tenantId.trim().length > 0
+          ? data.tenantId.trim()
           : null;
       const featuresVersion =
         typeof data?.featuresVersion === 'number' && Number.isFinite(data.featuresVersion)
@@ -580,18 +580,18 @@ export function createImportedLayerTileService(
       }
 
       // Bounded unbucketed subcollection read for legacy layers or missing composite index rollout.
-      const snap = await featuresCol.limit(legacyFallbackLimit).get();
+      let fallbackQuery: ImportedLayerQueryLike = featuresCol;
+      if (featuresVersion > 0) {
+        fallbackQuery = fallbackQuery.where('featuresVersion', '==', featuresVersion);
+      }
+      const snap = await fallbackQuery.limit(legacyFallbackLimit).get();
       const docs = snapshotDocs(snap);
       const featuresByBucket = new Map<string, KeyedFeature[]>();
       const allFeatures: KeyedFeature[] = [];
 
       for (const doc of docs) {
         const data = doc.data();
-        if (
-          featuresVersion > 0 &&
-          typeof data.featuresVersion === 'number' &&
-          data.featuresVersion !== featuresVersion
-        ) {
+        if (featuresVersion > 0 && data.featuresVersion !== featuresVersion) {
           continue;
         }
 
@@ -824,12 +824,13 @@ export function createImportedLayerTileService(
     return promise;
   }
 
+  const PUBLIC_REFERENCE_CACHE_SCOPE = 'public';
+
   async function loadReferenceLayerIndex(
     canonicalLayerId: string,
     provider: Exclude<VectorLayerProvider, 'properties_tile_service' | 'imported_geojson'>,
-    tenantScope: string,
   ): Promise<GeoJsonVtIndexLike | null> {
-    const cacheKey = `${canonicalLayerId}:${tenantScope}`;
+    const cacheKey = `${canonicalLayerId}:${PUBLIC_REFERENCE_CACHE_SCOPE}`;
     if (referenceIndexCache.has(cacheKey)) {
       return referenceIndexCache.get(cacheKey) ?? null;
     }
@@ -881,7 +882,7 @@ export function createImportedLayerTileService(
         return { status: 'empty' };
       }
 
-      const pbfKey = `${canonical.layerId}:${tenantScope}:ref:${z}/${x}/${y}`;
+      const pbfKey = `${canonical.layerId}:${PUBLIC_REFERENCE_CACHE_SCOPE}:ref:${z}/${x}/${y}`;
       if (pbfCache.has(pbfKey)) {
         const cachedPbf = pbfCache.get(pbfKey) ?? null;
         return cachedPbf
@@ -892,7 +893,6 @@ export function createImportedLayerTileService(
       const tileIndex = await loadReferenceLayerIndex(
         canonical.layerId,
         canonical.provider,
-        tenantScope,
       );
       if (!tileIndex) {
         pbfCache.set(pbfKey, null);
@@ -923,7 +923,11 @@ export function createImportedLayerTileService(
       return { status: 'empty' };
     }
 
-    if (!isSuper && meta.tenantId && meta.tenantId !== callerTenant) {
+    const normalizedCallerTenant =
+      typeof callerTenant === 'string' && callerTenant.trim().length > 0
+        ? callerTenant.trim()
+        : null;
+    if (!isSuper && (!meta.tenantId || !normalizedCallerTenant || meta.tenantId !== normalizedCallerTenant)) {
       return {
         status: 'forbidden',
         code: 'TENANT_MISMATCH',

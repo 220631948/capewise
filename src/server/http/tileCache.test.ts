@@ -449,5 +449,93 @@ describe('server.ts tile cache wiring contract', () => {
       serverSource.includes('invalidateLayerTileCache: (layerIds) => {'),
       'createImportRouter must wire invalidateLayerTileCache into importedLayerTileService',
     );
+    assert.ok(
+      serverSource.includes('importedLayerTileService.invalidateLayers([layerId]);'),
+      'POST /api/process-geojson must invalidate cached vector tiles for the updated layer',
+    );
+    assert.ok(
+      serverSource.includes('if (!isSuper && (!existingTenantId || !callerTenantId || existingTenantId !== callerTenantId))'),
+      'POST /api/process-geojson must fail closed when imported_geojson tenantId is missing or mismatched',
+    );
+    assert.ok(
+      serverSource.includes("if (canonical?.provider === 'properties_tile_service')"),
+      'GET /api/tiles/:layerId/:z/:x/:y.pbf must delegate registered properties_tile_service aliases to propertiesTileFallbackHandler',
+    );
+  });
+
+  it('delegates registered properties aliases (erf_boundaries, cadastre, wcgp-cadastre-vector) to propertiesTileFallbackHandler', async () => {
+    const { getCanonicalVectorLayer } = await import('../../registry/vectorLayerRegistry.ts');
+    const { createPropertiesTileFallbackHandler } = await import('../routes/propertiesTileFallbackRoute.ts');
+    const { lonLatToTileXY } = await import('../tiles/spatialBuckets.ts');
+    const tileCoords = lonLatToTileXY(18.425, -33.925, 13);
+
+    const app = express();
+    app.use((req, _res, next) => {
+      (req as unknown as { auth: { identity: { uid: string; tenantId: string; isSuperAdmin: boolean } } }).auth = {
+        identity: { uid: 'user-alias', tenantId: 'tenant-alpha', isSuperAdmin: false },
+      };
+      next();
+    });
+
+    const fallbackHandler = createPropertiesTileFallbackHandler({
+      getDb: () => ({
+        collection: () => ({
+          get: async () => ({ docs: [] }),
+          limit: () => ({
+            get: async () => ({ docs: [] }),
+          }),
+          where: () => ({
+            get: async () => ({ docs: [] }),
+            limit: () => ({
+              get: async () => ({ docs: [] }),
+            }),
+          }),
+        }),
+      }) as never,
+      parcelsStore: [
+        {
+          id: 'parcel-alias-1',
+          erfNumber: 'ERF-ALIAS-1',
+          coordinates: [
+            [
+              [18.42, -33.92],
+              [18.43, -33.92],
+              [18.43, -33.93],
+              [18.42, -33.93],
+              [18.42, -33.92],
+            ],
+          ],
+        },
+      ],
+      env: { PMTILES_CADASTRE_ENABLED: 'false' },
+    });
+
+    app.get('/api/tiles/:layerId/:z/:x/:y.pbf', (req, res, next) => {
+      const { layerId } = req.params as Record<string, string>;
+      const canonical = getCanonicalVectorLayer(layerId);
+      if (canonical?.provider === 'properties_tile_service') {
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        return fallbackHandler(req, res, next);
+      }
+      return res.status(204).end();
+    });
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const { port } = server.address() as { port: number };
+
+    try {
+      for (const alias of ['erf_boundaries', 'cadastre', 'wcgp-cadastre-vector']) {
+        const res = await httpGet(port, `/api/tiles/${alias}/13/${tileCoords.x}/${tileCoords.y}.pbf`, {});
+        assert.equal(res.status, 200, `alias ${alias} must return 200 PBF instead of 204`);
+        assert.equal(res.headers['cache-control'], 'private, max-age=300');
+        assert.ok(
+          res.body.toString('latin1').includes('ERF-ALIAS-1'),
+          `alias ${alias} must return valid properties MVT PBF payload`,
+        );
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
