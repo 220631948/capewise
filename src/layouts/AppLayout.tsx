@@ -38,6 +38,10 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Gated automatic ConnectionHealthContext consumer registration via
+ *     `useConnectionHealth({ active: isAuthRequiredPath(location.pathname) || Boolean(user) })`
+ *     so anonymous visits on public tool routes avoid eager health probes and Firebase downloads
+ *     while preserving manual connectivity checks and offline browser detection.
  *   - 2026-12-31: Wired OmniSearchPalette to shared mapLayerStore (activeLayers
  *     and onToggleLayer) and guarded onSelectResult with extractValidLngLat
  *     without redundant /app/map navigation when already on the map route.
@@ -215,7 +219,9 @@ export const AppLayout = () => {
   const isOnline = useNetworkStatus();
   const { unreadCount } = useNotifications();
   const { isMapFullscreen } = useTheme();
-  const { services, checkAllServices } = useConnectionHealth();
+  const { services, checkAllServices } = useConnectionHealth({
+    active: isAuthRequiredPath(location.pathname) || Boolean(user),
+  });
   const { profile, error: profileError } = useProfile();
   const { toast } = useToast();
   const apiError = useApiErrorStore((s) => s.error);

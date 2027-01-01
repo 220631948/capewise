@@ -58,9 +58,13 @@ import { ImpersonationProvider } from '@/contexts/ImpersonationContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
 import { CompareProvider } from '@/contexts/CompareContext';
 import { WorkspaceContext } from '@/contexts/WorkspaceContext';
+import { useToast } from '@/components/ui/useToast';
 
 interface DomEnv {
   container: HTMLElement;
+  fetchUrls: string[];
+  healthIdleIds: number[];
+  flushIdleCallbacks: () => Promise<void>;
   setDesktopBreakpoint: (matches: boolean) => void;
   cleanup: () => void;
 }
@@ -96,6 +100,25 @@ function setupDom(url = 'http://localhost/app/map', initialDesktop = false): Dom
 
   let desktopMatches = initialDesktop;
   const desktopListeners = new Set<(event: MediaQueryListEvent) => void>();
+  const fetchUrls: string[] = [];
+  const healthIdleIds: number[] = [];
+  const pendingIdle = new Map<number, () => void>();
+  let nextIdleId = 1;
+
+  (dom.window as unknown as Record<string, unknown>).requestIdleCallback = (
+    cb: () => void,
+    opts?: { timeout?: number }
+  ) => {
+    const id = nextIdleId++;
+    if (opts?.timeout === 8000) {
+      healthIdleIds.push(id);
+    }
+    pendingIdle.set(id, cb);
+    return id;
+  };
+  (dom.window as unknown as Record<string, unknown>).cancelIdleCallback = (id: number) => {
+    pendingIdle.delete(id);
+  };
 
   Object.defineProperty(dom.window, 'matchMedia', {
     writable: true,
@@ -143,12 +166,28 @@ function setupDom(url = 'http://localhost/app/map', initialDesktop = false): Dom
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
   g.cancelAnimationFrame = (id: number) => clearTimeout(id);
-  g.fetch = async () => new Response(JSON.stringify({ status: 'ok' }), { status: 200, headers: { 'content-type': 'application/json' } });
+  g.fetch = async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    fetchUrls.push(url);
+    return new Response(JSON.stringify({ status: 'ok' }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
   const container = dom.window.document.getElementById('root')!;
   return {
     container,
+    fetchUrls,
+    healthIdleIds,
+    flushIdleCallbacks: async () => {
+      const callbacks = Array.from(pendingIdle.values());
+      pendingIdle.clear();
+      await act(async () => {
+        for (const cb of callbacks) {
+          cb();
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      });
+    },
     setDesktopBreakpoint: (matches: boolean) => {
       desktopMatches = matches;
       const evt = { matches, media: '(min-width: 768px)' } as MediaQueryListEvent;
@@ -272,6 +311,19 @@ describe('AppLayout guest and authenticated header CTAs', () => {
       return <div>{label}</div>;
     };
 
+    const ToastProbe = () => {
+      const { toasts } = useToast();
+      return (
+        <div data-testid="toast-probe">
+          {toasts.map((t) => (
+            <div key={t.id} data-toast-title={String(t.title ?? '')}>
+              {t.title} — {t.description}
+            </div>
+          ))}
+        </div>
+      );
+    };
+
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={[options.initialPath ?? '/app/map']}>
@@ -292,10 +344,15 @@ describe('AppLayout guest and authenticated header CTAs', () => {
                   >
                   <ConnectionHealthProvider>
                     <CompareProvider>
+                      <ToastProbe />
                       <Routes>
                         <Route path="/app" element={<AppLayout />}>
                           <Route path="map" element={<NavigateBridge label="Map Child" />} />
                           <Route path="deals" element={<NavigateBridge label="Deals Child" />} />
+                        </Route>
+                        <Route element={<AppLayout />}>
+                          <Route path="/rates" element={<NavigateBridge label="Rates Calculator" />} />
+                          <Route path="/verify" element={<NavigateBridge label="Verify Certificate" />} />
                         </Route>
                         <Route path="/sign-in" element={<LocationProbe />} />
                         <Route path="/sign-up" element={<LocationProbe />} />
@@ -602,5 +659,161 @@ describe('AppLayout guest and authenticated header CTAs', () => {
       document.querySelector('[role="dialog"]'),
       'drawer should stay open on desktop map routes'
     );
+  });
+
+  it('does not schedule connection health probes on anonymous public tool routes (/rates, /verify) and preserves offline browser detection', async () => {
+    for (const publicPath of ['/rates', '/verify']) {
+      const container = await renderLayout({
+        user: null,
+        isAuthReady: true,
+        initialPath: publicPath,
+      });
+
+      await env!.flushIdleCallbacks();
+
+      assert.equal(
+        env!.healthIdleIds.length,
+        0,
+        `anonymous load on ${publicPath} must not schedule automatic connection health probes`
+      );
+      const healthFetches = env!.fetchUrls.filter(
+        (url) => url.includes('f=json') || url.includes('/api/health')
+      );
+      assert.equal(
+        healthFetches.length,
+        0,
+        `anonymous load on ${publicPath} must trigger zero health fetch calls (got: ${healthFetches.join(', ')})`
+      );
+
+      // Browser offline detection via useNetworkStatus() must still work immediately
+      const pillBefore = container.querySelector(
+        'header button[title="Click to re-check geospatial gateways"]'
+      );
+      assert.ok(pillBefore?.textContent?.includes('Live sync'), 'pill should start in Live sync when browser is online');
+
+      await act(async () => {
+        Object.defineProperty(window.navigator, 'onLine', {
+          value: false,
+          configurable: true,
+        });
+        window.dispatchEvent(new Event('offline'));
+      });
+
+      const pillOffline = container.querySelector(
+        'header button[title="Click to re-check geospatial gateways"]'
+      );
+      assert.ok(
+        pillOffline?.textContent?.includes('Offline'),
+        `connectivity pill on ${publicPath} should reflect offline browser state immediately`
+      );
+
+      if (unmountRoot) {
+        await unmountRoot();
+        unmountRoot = null;
+      }
+      if (env) {
+        env.cleanup();
+        env = null;
+      }
+    }
+  });
+
+  it('runs checkAllServices() and shows the connectivity status toast when an anonymous guest clicks the connectivity pill on /rates', async () => {
+    const container = await renderLayout({
+      user: null,
+      isAuthReady: true,
+      initialPath: '/rates',
+    });
+
+    assert.equal(env!.healthIdleIds.length, 0, 'no automatic probe should be scheduled on /rates');
+    assert.equal(
+      env!.fetchUrls.filter((url) => url.includes('f=json') || url.includes('/api/health')).length,
+      0,
+      'no health fetches should occur before manual click'
+    );
+
+    const pill = container.querySelector(
+      'header button[title="Click to re-check geospatial gateways"]'
+    ) as HTMLButtonElement | null;
+    assert.ok(pill, 'expected connectivity status pill in header');
+
+    await act(async () => {
+      pill.click();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+
+    assert.equal(
+      env!.fetchUrls.some((url) => url.includes('/api/health')),
+      true,
+      'clicking connectivity pill on /rates must probe /api/health'
+    );
+    assert.equal(
+      env!.fetchUrls.filter((url) => url.includes('f=json')).length,
+      2,
+      'clicking connectivity pill on /rates must probe both CoCT ?f=json endpoints'
+    );
+
+    const toastProbe = container.querySelector('[data-testid="toast-probe"]');
+    assert.ok(
+      toastProbe?.textContent?.includes('Live sync'),
+      'clicking connectivity pill must display the connectivity status toast'
+    );
+  });
+
+  it('schedules automatic connection health probes on /app/map and for authenticated users on public tool routes', async () => {
+    // 1. Auth-required route (/app/map) with user = null still activates consumer
+    await renderLayout({ user: null, isAuthReady: true, initialPath: '/app/map' });
+    assert.equal(
+      env!.healthIdleIds.length,
+      1,
+      '/app/map must register an active consumer and schedule an idle health check'
+    );
+    await env!.flushIdleCallbacks();
+    assert.equal(
+      env!.fetchUrls.some((url) => url.includes('/api/health')),
+      true,
+      '/app/map idle check must probe /api/health'
+    );
+    assert.equal(
+      env!.fetchUrls.filter((url) => url.includes('f=json')).length,
+      2,
+      '/app/map idle check must probe CoCT ?f=json endpoints'
+    );
+
+    await unmountRoot!();
+    unmountRoot = null;
+    env!.cleanup();
+    env = null;
+
+    // 2. Public tool route (/rates) with authenticated user activates consumer
+    const mockUser = {
+      uid: 'u-health-1',
+      displayName: 'Naledi Khumalo',
+      email: 'naledi@capewise.test',
+      photoURL: null,
+    } as unknown as User;
+
+    await renderLayout({ user: mockUser, isAuthReady: true, initialPath: '/rates' });
+    assert.equal(
+      env!.healthIdleIds.length,
+      1,
+      'authenticated user on /rates must register an active consumer and schedule an idle health check'
+    );
+    await env!.flushIdleCallbacks();
+    assert.equal(
+      env!.fetchUrls.some((url) => url.includes('/api/health')),
+      true,
+      'authenticated user idle check on /rates must probe /api/health'
+    );
+    assert.equal(
+      env!.fetchUrls.filter((url) => url.includes('f=json')).length,
+      2,
+      'authenticated user idle check on /rates must probe CoCT ?f=json endpoints'
+    );
+
+    // Allow in-flight Firestore probe to settle before teardown so terminate(db) has no pending work
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
   });
 });
