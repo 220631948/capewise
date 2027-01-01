@@ -55,6 +55,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers } from '@/lib/roles';
 import {
@@ -175,10 +176,10 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
 
   if (loading) {
     return (
-      <div role="status" aria-live="polite" className="p-8 max-w-4xl mx-auto flex justify-center py-20">
-        <h1 className="sr-only">{isNewRole ? 'Loading new role form' : 'Loading role settings'}</h1>
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-      </div>
+      <PageLoadingState
+        heading={isNewRole ? 'Loading new role form' : 'Loading role details'}
+        className="p-8 max-w-4xl mx-auto py-20"
+      />
     );
   }
 

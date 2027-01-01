@@ -60,12 +60,12 @@ flowchart TD
         A["Map Page / Feasibility Studio"] --> B["OpportunityScoreCard.tsx"]
         A --> C["DepartureDeltaSimulator.tsx"]
         A --> D["FeasibilityDossierExportModal.tsx"]
-        B & C & D --> E["StatutoryBlockerAlertCard.tsx<br/>(Shared UI Component)"]
+        B & C & D --> E["StatutoryBlockerAlertCard.tsx\n(Shared UI Component)"]
     end
 
     subgraph API["Express Server API Layer"]
         F["POST /api/permitwise/parcels/:sg26/blockers"] --> G["planningLimiter"]
-        G --> H["requireAuth()<br/>(min standard_user)"]
+        G --> H["requireAuth()\n(min standard_user)"]
         H --> I["handleStatutoryBlockerRequest()"]
     end
 
@@ -82,10 +82,10 @@ flowchart TD
     end
 
     subgraph Verdicts["Tri-Tier Advisory Verdicts (Pattern 2)"]
-        J --> P["AUTHORITATIVE_FATAL_BLOCKER<br/>(Score Cap <= 25, Server Spatial)"]
-        J --> Q["PROVISIONAL_SCENARIO_CAP<br/>(Score Cap <= 25, User/Demo Fixture)"]
-        J --> R["CONDITIONAL_CLEARANCE_REQUIRED<br/>(Deductions + Specialist Notices)"]
-        J --> S["NO_IDENTIFIED_BLOCKERS_ADVISORY<br/>(Advisory Only; No Clear Badges)"]
+        J --> P["AUTHORITATIVE_FATAL_BLOCKER\n(Score Cap <= 25, Server Spatial)"]
+        J --> Q["PROVISIONAL_SCENARIO_CAP\n(Score Cap <= 25, User/Demo Fixture)"]
+        J --> R["CONDITIONAL_CLEARANCE_REQUIRED\n(Deductions + Specialist Notices)"]
+        J --> S["NO_IDENTIFIED_BLOCKERS_ADVISORY\n(Advisory Only; No Clear Badges)"]
     end
 ```
 
