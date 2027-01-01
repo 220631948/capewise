@@ -326,7 +326,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           onClick={handleCopy}
           disabled={!measurement}
           aria-label={copied ? "Copied! Site measurement metrics copied to clipboard" : "Copy Metrics — site measurement summary to clipboard"}
-          className="flex-1 min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-muted hover:bg-muted disabled:opacity-40 text-xs text-fg-secondary font-semibold rounded-xl border border-border-default transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="flex-1 min-h-[44px] px-3 flex items-center justify-center gap-1.5 bg-muted hover:bg-muted disabled:opacity-40 text-xs text-fg-secondary font-semibold rounded-xl border border-border-control transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           {copied ? <Check className="w-3.5 h-3.5 text-state-success" /> : <Copy className="w-3.5 h-3.5 text-surface-400" />}
           {copied ? 'Copied!' : 'Copy Metrics'}

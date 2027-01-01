@@ -280,7 +280,7 @@ export const DataStatusDashboard: React.FC = () => {
           <div className="bg-surface-50 border border-surface-200 rounded-xl overflow-hidden shadow-sm">
              <div className="px-5 py-4 border-b border-surface-200 bg-surface-50 flex items-center justify-between">
                 <h2 className="font-semibold text-surface-900">Background Processing (Cloud Functions)</h2>
-                <span className="text-[10px] bg-primary-100 text-primary-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
+                <span className="text-[10px] bg-primary-tint-strong text-fg-primary-tint px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Simulated</span>
              </div>
              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">

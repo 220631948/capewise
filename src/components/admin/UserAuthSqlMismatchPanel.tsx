@@ -235,7 +235,7 @@ export const UserAuthSqlMismatchPanel: React.FC<UserAuthSqlMismatchPanelProps> =
           <button
             onClick={handleRefresh}
             disabled={loading || fixing}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-elevated border border-border-default text-fg-secondary hover:text-surface-900 dark:hover:text-white text-xs font-semibold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-elevated border border-border-control text-fg-secondary hover:text-surface-900 dark:hover:text-white text-xs font-semibold rounded-lg cursor-pointer transition-all disabled:opacity-50 shadow-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>{loading ? 'Auditing...' : 'Run Auth/SQL Audit'}</span>

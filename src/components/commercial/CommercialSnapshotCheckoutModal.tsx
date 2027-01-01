@@ -40,6 +40,8 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Delegated /api/commercial/lookup/erf execution and 409/404 response
+ *     parsing to shared commercialErfLookupClient while preserving checkout state machine.
  *   - 2026-12-28: Added CoctAddressAutocompleteInput when parcel is not locked so guests can
  *     search by Cape Town street address to auto-fill erfNumber and suburb.
  *   - 2026-12-26: Kept checkout form inputs visible and editable during error states,
@@ -75,11 +77,15 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { lookupCommercialErf } from '@/services/commercial/commercialErfLookupClient';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
   DOSSIER_TIERS,
+  DOSSIER_PRIVACY_MODES,
+  DEFAULT_DOSSIER_PRIVACY_MODE,
   DossierTierComparisonTable,
   type DossierProfile,
+  type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import {
@@ -104,7 +110,10 @@ export interface CommercialSnapshotCheckoutModalProps {
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
+  initialPrivacyMode?: DossierPrivacyMode;
   portalContainer?: HTMLElement | null;
+  /** Optional workflow metadata forwarded to the checkout session endpoint. */
+  metadata?: Record<string, unknown>;
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
@@ -166,7 +175,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   erfNumber: initialErfNumber,
   suburb,
   initialProfile = 'TIER_1_FACTUAL',
+  initialPrivacyMode = DEFAULT_DOSSIER_PRIVACY_MODE,
   portalContainer,
+  metadata,
   onComplete,
 }) => {
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
@@ -175,6 +186,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
+  const [privacyMode, setPrivacyMode] = useState<DossierPrivacyMode>(initialPrivacyMode);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
   const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
   const [session, setSession] = useState<{
@@ -204,14 +216,19 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   useEffect(() => {
     setErfNumber(initialErfNumber);
     setSelectedProfile(initialProfile);
+    setPrivacyMode(initialPrivacyMode);
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
-  }, [initialErfNumber, initialProfile, suburb, isOpen]);
+  }, [initialErfNumber, initialProfile, initialPrivacyMode, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
   const buyerEmailRef = React.useRef(buyerEmail);
   buyerEmailRef.current = buyerEmail;
+  const privacyModeRef = React.useRef(privacyMode);
+  privacyModeRef.current = privacyMode;
+  const metadataRef = React.useRef(metadata);
+  metadataRef.current = metadata;
   useEffect(() => {
     if (!isOpen || !user?.email || buyerEmailRef.current) return;
     setBuyerEmail(user.email);
@@ -230,6 +247,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const handleClose = useCallback(() => {
     setState('idle');
     setSelectedProfile(initialProfile);
+    setPrivacyMode(initialPrivacyMode);
     setBuyerEmail('');
     setParcelUnlockedOnError(false);
     setIsLoading(false);
@@ -237,7 +255,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setEntitlement(null);
     setError(null);
     onClose();
-  }, [initialProfile, onClose]);
+  }, [initialProfile, initialPrivacyMode, onClose]);
 
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
@@ -259,12 +277,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             profile: selectedProfile,
+            privacyMode: privacyModeRef.current,
             erfNumber: resolvedErf,
             suburb: targetSuburb,
             sg26: lookupResult?.sg26Code,
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
+            ...(metadataRef.current ? { metadata: metadataRef.current } : {}),
           }),
         });
 
@@ -319,46 +339,57 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       setError(null);
 
       try {
-        const url = resolveApiUrl(
-          `/api/commercial/lookup/erf?erfNumber=${encodeURIComponent(erfNumber.trim())}&suburb=${encodeURIComponent(targetSuburb.trim())}`
-        );
-        const response = await fetch(url);
+        const result = await lookupCommercialErf({
+          erfNumber,
+          suburb: targetSuburb,
+          useResolvedApiUrl: true,
+        });
 
-        if (response.status === 409) {
-          const data = await response.json();
+        if (result.kind === 'ambiguous') {
           setState('ambiguous');
-          setAmbiguousSuburbs(data.suburbs || []);
+          setAmbiguousSuburbs(result.suburbs);
           setIsLoading(false);
           return;
         }
 
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          if (response.status === 404) {
-            const lookupCode =
-              errorData.code === 'ERF_NOT_FOUND_IN_SUBURB'
-                ? 'ERF_NOT_FOUND_IN_SUBURB'
-                : 'ERF_NOT_FOUND';
-            const lookupMessage =
-              lookupCode === 'ERF_NOT_FOUND_IN_SUBURB'
-                ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb or check the spelling.`
-                : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`;
-            setParcelUnlockedOnError(true);
-            setState('idle');
-            setIsLoading(false);
-            setError({
-              message: lookupMessage,
-              code: lookupCode,
-              retryable: false,
-            });
-            return;
-          }
-          throw new Error(errorData.error || `Lookup failed: ${response.status}`);
+        if (result.kind === 'not_found') {
+          const lookupCode =
+            result.errorCode === 'ERF_NOT_FOUND_IN_SUBURB'
+              ? 'ERF_NOT_FOUND_IN_SUBURB'
+              : 'ERF_NOT_FOUND';
+          const lookupMessage =
+            lookupCode === 'ERF_NOT_FOUND_IN_SUBURB'
+              ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb or check the spelling.`
+              : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`;
+          setParcelUnlockedOnError(true);
+          setState('idle');
+          setIsLoading(false);
+          setError({
+            message: lookupMessage,
+            code: lookupCode,
+            retryable: false,
+          });
+          return;
         }
 
-        const data = await response.json();
-        if (data?.suburb && !targetSuburb) {
-          setSelectedSuburb(data.suburb);
+        if (result.kind === 'unavailable') {
+          throw new Error(result.errorMessage || `Lookup failed: ${result.status}`);
+        }
+
+        if (result.kind === 'network_error') {
+          throw result.error instanceof Error
+            ? result.error
+            : new Error('Lookup failed. Please try again.');
+        }
+
+        if (result.kind === 'fetch_unavailable') {
+          throw new Error('Lookup failed. Please try again.');
+        }
+
+        const data = result.payload;
+        const resolvedSuburb = typeof data.suburb === 'string' ? data.suburb : '';
+        if (resolvedSuburb && !targetSuburb) {
+          setSelectedSuburb(resolvedSuburb);
         }
         // Fail closed before creating a session: the server rejects a falsy
         // buyerEmail with 400, so never spend a request on an invalid address.
@@ -374,7 +405,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           return;
         }
         // Lookup succeeded — proceed to checkout session
-        await handleCreateSession(data, data?.suburb || targetSuburb);
+        await handleCreateSession(data, resolvedSuburb || targetSuburb);
       } catch (err: any) {
         setState('error');
         setError({
@@ -678,6 +709,11 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   setSelectedProfile(profile);
                   if (error) clearError();
                 }}
+                privacyMode={privacyMode}
+                onSelectPrivacyMode={(mode) => {
+                  setPrivacyMode(mode);
+                  if (error) clearError();
+                }}
               />
 
               {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
@@ -838,7 +874,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   data-testid="checkout-selected-tier-price"
                   className="text-sm font-semibold text-fg-primary"
                 >
-                  {selectedTier.shortLabel}
+                  {selectedTier.shortLabel} • {DOSSIER_PRIVACY_MODES[privacyMode].shortLabel}
                 </p>
               </div>
               <Button

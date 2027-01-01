@@ -10,7 +10,7 @@
  * RESPONSIBILITIES:
  *   - Verify Create Video Meeting calls POST https://meet.googleapis.com/v2/spaces and renders meetingUri
  *   - Verify Copy, Join Now, and Copy Invite + Map Link controls work after provisioning
- *   - Verify missing Google Workspace token prompts signInWithGoogle and never generates fake URLs
+ *   - Verify missing Google Meet token triggers incremental requestGoogleMeetAccess consent and never generates fake URLs
  *   - Verify API failure (401, 500, network) shows inline error feedback and Retry recovery
  *   - Verify Share Current Map View copies the canonical map URL and shows confirmation
  *   - Verify unclickable Team Workspace / multiplayer canvas placeholder copy is absent
@@ -51,7 +51,6 @@ import {
   buildSpatialReviewInviteText,
   GOOGLE_MEET_SPACES_ENDPOINT,
 } from '@/services/googleMeetService';
-import { GOOGLE_WORKSPACE_SCOPES } from '@/lib/googleWorkspaceScopes';
 
 interface DomEnv {
   dom: JSDOM;
@@ -152,8 +151,7 @@ function setupDom(options: { clipboardFails?: boolean } = {}): DomEnv {
 function makeAuthValue(overrides: {
   googleAccessToken?: string | null;
   signInWithGoogle?: () => Promise<User>;
-  hasGoogleScopes?: (scopes: readonly string[]) => boolean;
-  requestGoogleScopes?: (scopes: readonly string[]) => Promise<string | null>;
+  requestGoogleMeetAccess?: () => Promise<string | null>;
 } = {}) {
   return {
     user: { uid: 'u-1', email: 'planner@capewise.test' } as User,
@@ -161,9 +159,8 @@ function makeAuthValue(overrides: {
     loading: false,
     isAuthReady: true,
     googleAccessToken: overrides.googleAccessToken ?? null,
-    ...(overrides.hasGoogleScopes ? { hasGoogleScopes: overrides.hasGoogleScopes } : {}),
-    ...(overrides.requestGoogleScopes ? { requestGoogleScopes: overrides.requestGoogleScopes } : {}),
     signInWithGoogle: overrides.signInWithGoogle ?? (async () => ({ uid: 'u-1' } as User)),
+    requestGoogleMeetAccess: overrides.requestGoogleMeetAccess ?? (async () => null),
     signUpWithEmail: async () => {},
     signInWithEmail: async () => {},
     logout: async () => {},
@@ -202,8 +199,7 @@ describe('CollaborationPanel', () => {
   async function mountPanel(options: {
     googleAccessToken?: string | null;
     signInWithGoogle?: () => Promise<User>;
-    hasGoogleScopes?: (scopes: readonly string[]) => boolean;
-    requestGoogleScopes?: (scopes: readonly string[]) => Promise<string | null>;
+    requestGoogleMeetAccess?: () => Promise<string | null>;
     getShareUrl?: () => string;
     onShareMapLink?: () => Promise<boolean | void> | boolean | void;
     onClose?: () => void;
@@ -230,8 +226,7 @@ describe('CollaborationPanel', () => {
             value={makeAuthValue({
               googleAccessToken: token,
               signInWithGoogle: options.signInWithGoogle,
-              hasGoogleScopes: options.hasGoogleScopes,
-              requestGoogleScopes: options.requestGoogleScopes,
+              requestGoogleMeetAccess: options.requestGoogleMeetAccess,
             })}
           >
             <CollaborationPanel
@@ -328,20 +323,27 @@ describe('CollaborationPanel', () => {
     );
   });
 
-  it('prompts user to connect Google Workspace when token is missing and never creates a fake URL', async () => {
-    let fetchCalled = false;
-    let signInCalled = false;
+  it('requests incremental Meet-only consent when token is missing and provisions a room on approval', async () => {
+    let consentCalls = 0;
+    let authHeader = '';
 
-    globalThis.fetch = (async () => {
-      fetchCalled = true;
-      return new Response('{}', { status: 200 });
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      authHeader = (init?.headers as Record<string, string>)?.Authorization ?? '';
+      return new Response(
+        JSON.stringify({
+          name: 'spaces/incremental-1',
+          meetingUri: 'https://meet.google.com/inc-meet-123',
+          meetingCode: 'inc-meet-123',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
     }) as typeof fetch;
 
-    const { container, rerenderWithToken } = await mountPanel({
+    const { container } = await mountPanel({
       googleAccessToken: null,
-      signInWithGoogle: async () => {
-        signInCalled = true;
-        return { uid: 'u-1' } as User;
+      requestGoogleMeetAccess: async () => {
+        consentCalls += 1;
+        return 'incremental-meet-only-session';
       },
     });
 
@@ -352,6 +354,39 @@ describe('CollaborationPanel', () => {
       createBtn.click();
     });
 
+    assert.equal(consentCalls, 1, 'Create Video Meeting should request Meet-only incremental consent');
+    assert.equal(authHeader, 'Bearer incremental-meet-only-session');
+    const meetUrlDisplay = container.querySelector(
+      'span[title="https://meet.google.com/inc-meet-123"]'
+    );
+    assert.equal(meetUrlDisplay?.textContent?.trim(), 'https://meet.google.com/inc-meet-123');
+  });
+
+  it('prompts user to connect Google Meet when incremental consent returns no token and never creates a fake URL', async () => {
+    let fetchCalled = false;
+    let meetConsentCalls = 0;
+
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    const { container, rerenderWithToken } = await mountPanel({
+      googleAccessToken: null,
+      requestGoogleMeetAccess: async () => {
+        meetConsentCalls += 1;
+        return null;
+      },
+    });
+
+    const createBtn = findButtonByText(container, 'Create Video Meeting');
+    assert.ok(createBtn);
+
+    await act(async () => {
+      createBtn.click();
+    });
+
+    assert.equal(meetConsentCalls, 1, 'Create Video Meeting should invoke requestGoogleMeetAccess');
     assert.equal(fetchCalled, false, 'should not call Meet API without a token');
     assert.equal(
       container.querySelector('a[href]'),
@@ -360,20 +395,20 @@ describe('CollaborationPanel', () => {
     );
     const renderedUrls = (container.textContent ?? '').match(/https?:\/\/\S+/g) ?? [];
     assert.deepEqual(renderedUrls, [], 'must never fabricate a fake meet URL');
-    assert.ok(container.textContent?.includes('Google Workspace access required'));
+    assert.ok(container.textContent?.includes('Google Meet access required'));
 
-    const connectBtn = findButtonByText(container, 'Connect Google Workspace');
-    assert.ok(connectBtn, 'Connect Google Workspace button should be shown');
+    const connectBtn = findButtonByText(container, 'Connect Google Meet');
+    assert.ok(connectBtn, 'Connect Google Meet button should be shown');
 
     await act(async () => {
       connectBtn.click();
     });
 
-    assert.equal(signInCalled, true, 'Connect Google Workspace should invoke signInWithGoogle');
+    assert.equal(meetConsentCalls, 2, 'Connect Google Meet should invoke requestGoogleMeetAccess');
 
     // Once AuthContext supplies a token, the warning prompt clears
     await rerenderWithToken('newly-acquired-google-token');
-    assert.equal(container.textContent?.includes('Google Workspace access required'), false);
+    assert.equal(container.textContent?.includes('Google Meet access required'), false);
   });
 
   it('surfaces inline error feedback on API failure and recovers on Retry', async () => {
@@ -427,8 +462,8 @@ describe('CollaborationPanel', () => {
     assert.equal(recoveredUrlDisplay?.textContent?.trim(), 'https://meet.google.com/rec-over-123');
   });
 
-  it('shows Connect Google Workspace prompt when Meet API returns 401 Unauthorized', async () => {
-    let signInCalled = false;
+  it('shows Connect Google Meet prompt when Meet API returns 401 Unauthorized', async () => {
+    let meetConsentCalled = false;
 
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ error: { message: 'Invalid Credentials' } }), {
@@ -439,9 +474,9 @@ describe('CollaborationPanel', () => {
 
     const { container } = await mountPanel({
       googleAccessToken: 'stale-access-token',
-      signInWithGoogle: async () => {
-        signInCalled = true;
-        return { uid: 'u-1' } as User;
+      requestGoogleMeetAccess: async () => {
+        meetConsentCalled = true;
+        return 'refreshed-meet-session';
       },
     });
 
@@ -453,13 +488,13 @@ describe('CollaborationPanel', () => {
     });
 
     assert.ok(container.textContent?.includes('Google Workspace session has expired'));
-    const connectBtn = findButtonByText(container, 'Connect Google Workspace');
+    const connectBtn = findButtonByText(container, 'Connect Google Meet');
     assert.ok(connectBtn);
 
     await act(async () => {
       connectBtn.click();
     });
-    assert.equal(signInCalled, true);
+    assert.equal(meetConsentCalled, true);
   });
 
   it('copies the canonical map share link from Share Current Map View and shows confirmation', async () => {
@@ -561,49 +596,5 @@ describe('CollaborationPanel', () => {
         localRoot.unmount();
       });
     }
-  });
-
-  it('requests only meetings.space.created incrementally when Meet scope is missing, then provisions the room', async () => {
-    const requestedScopeCalls: string[][] = [];
-    let authHeader = '';
-
-    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-      authHeader = (init?.headers as Record<string, string>)?.Authorization ?? '';
-      return new Response(
-        JSON.stringify({
-          name: 'spaces/incremental-1',
-          meetingUri: 'https://meet.google.com/inc-meet-456',
-          meetingCode: 'inc-meet-456',
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
-    }) as typeof fetch;
-
-    const { container } = await mountPanel({
-      googleAccessToken: 'baseline-profile-email-token',
-      hasGoogleScopes: () => false,
-      requestGoogleScopes: async (scopes) => {
-        requestedScopeCalls.push([...scopes]);
-        return 'incremental-meet-access-token';
-      },
-    });
-
-    const createBtn = findButtonByText(container, 'Create Video Meeting');
-    assert.ok(createBtn, 'Create Video Meeting button should render');
-
-    await act(async () => {
-      createBtn.click();
-    });
-
-    assert.deepEqual(requestedScopeCalls, [[...GOOGLE_WORKSPACE_SCOPES.MEET]]);
-    assert.equal(authHeader, 'Bearer incremental-meet-access-token');
-    const meetUrlDisplay = container.querySelector(
-      'span[title="https://meet.google.com/inc-meet-456"]'
-    );
-    assert.equal(
-      meetUrlDisplay?.textContent?.trim(),
-      'https://meet.google.com/inc-meet-456',
-      'Provisioned Meet link should render after incremental scope grant'
-    );
   });
 });

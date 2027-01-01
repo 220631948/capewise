@@ -54,6 +54,9 @@
  *     and status 'warning', separated IMPLEMENTED_PLANNING_TOOLS from
  *     DEFERRED_PLANNING_TOOLS, and upgraded calculate_spatial_buffer to emit a
  *     real GeoJSON buffer polygon via modular @turf/buffer + @turf/helpers.
+ *   - 2026-12-30: Partitioned activity log by tenantId with bounded per-tenant
+ *     retention and LRU tenant eviction, required tenantId on reads, and
+ *     omitted raw tenantId from user-visible success messages.
  *
  * AI AGENT NOTES:
  *   - Agent explanation MUST NOT invent statutory regulations or approve development.
@@ -138,6 +141,8 @@ export const DENIED_AGENT_CAPABILITIES: ReadonlyArray<string> = [
 const MAX_BUFFER_RADIUS_M = 5000;
 const MAX_QUERY_LIMIT = 100;
 const MAX_EVIDENCE_ITEMS = 50;
+export const MAX_ACTIVITY_LOG_PER_TENANT = 50;
+export const MAX_ACTIVITY_LOG_TENANTS = 500;
 
 const DENIED_TOOL_PATTERN = /shell|exec|sql|query_raw|fetch|http|write_unrestricted|role|approve|enforce|private/i;
 
@@ -185,13 +190,66 @@ const STATUTORY_APPROVAL_PATTERNS = [
 ];
 
 export class PlanningAgentRuntime {
-  private static activityLog: PlanningAgentActivity[] = [];
+  public static readonly MAX_ACTIVITY_LOG_PER_TENANT = MAX_ACTIVITY_LOG_PER_TENANT;
+  public static readonly MAX_ACTIVITY_LOG_TENANTS = MAX_ACTIVITY_LOG_TENANTS;
+
+  private static activityLogByTenant = new Map<string, PlanningAgentActivity[]>();
+
+  private static recordActivity(tenantId: string | undefined, entry: PlanningAgentActivity): void {
+    const key = typeof tenantId === 'string' ? tenantId.trim() : '';
+    if (!key) {
+      return;
+    }
+
+    const existing = this.activityLogByTenant.get(key);
+    if (existing) {
+      // Refresh LRU recency by reinserting the key at the tail of Map order.
+      this.activityLogByTenant.delete(key);
+      existing.unshift(entry);
+      if (existing.length > MAX_ACTIVITY_LOG_PER_TENANT) {
+        existing.length = MAX_ACTIVITY_LOG_PER_TENANT;
+      }
+      this.activityLogByTenant.set(key, existing);
+      return;
+    }
+
+    while (this.activityLogByTenant.size >= MAX_ACTIVITY_LOG_TENANTS) {
+      const oldestKey = this.activityLogByTenant.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      this.activityLogByTenant.delete(oldestKey);
+    }
+
+    this.activityLogByTenant.set(key, [entry]);
+  }
 
   /**
-   * Returns recent agent activities for audit and UI activity panels.
+   * Returns recent agent activities for a specific verified tenant.
+   * Returns a fresh shallow copy so callers cannot mutate runtime state.
    */
-  public static getActivityLog(): PlanningAgentActivity[] {
-    return [...this.activityLog];
+  public static getActivityLog(tenantId: string): PlanningAgentActivity[] {
+    const key = typeof tenantId === 'string' ? tenantId.trim() : '';
+    if (!key) {
+      return [];
+    }
+
+    const entries = this.activityLogByTenant.get(key);
+    if (!entries) {
+      return [];
+    }
+
+    // Refresh LRU recency on read.
+    this.activityLogByTenant.delete(key);
+    this.activityLogByTenant.set(key, entries);
+    return [...entries];
+  }
+
+  /**
+   * Clears all in-memory tenant activity logs between test cases.
+   */
+  public static clearActivityLogForTest(): void {
+    this.activityLogByTenant.clear();
   }
 
   /**
@@ -226,7 +284,7 @@ export class PlanningAgentRuntime {
         status: 'rejected_policy',
         message: 'Tool call rejected: tool is outside the authorized planning agent allowlist.'
       };
-      this.activityLog.unshift(denialRecord);
+      this.recordActivity(context?.tenantId, denialRecord);
       return {
         success: false,
         error: `Security Violation: Tool '${toolName}' is forbidden under Planning Agent Security Policy.`
@@ -234,7 +292,7 @@ export class PlanningAgentRuntime {
     }
 
     // 2. Tenant Context Enforcement (role allowlist; never accept privilege from params)
-    if (!context.tenantId || typeof context.tenantId !== 'string') {
+    if (!context.tenantId || typeof context.tenantId !== 'string' || !context.tenantId.trim()) {
       return { success: false, error: 'Tenant isolation violation: missing tenantId in execution context.' };
     }
     if (!['super_admin', 'tenant_admin', 'standard_user'].includes(context.userRole)) {
@@ -299,7 +357,7 @@ export class PlanningAgentRuntime {
 
         default: {
           const notImplementedError = `Tool '${toolName}' is not implemented in PlanningAgentRuntime`;
-          this.activityLog.unshift({
+          this.recordActivity(context.tenantId, {
             id: activityId,
             timestamp: new Date().toISOString(),
             action: `Unimplemented tool invocation ${toolName}`,
@@ -316,20 +374,20 @@ export class PlanningAgentRuntime {
         }
       }
 
-      this.activityLog.unshift({
+      this.recordActivity(context.tenantId, {
         id: activityId,
         timestamp: new Date().toISOString(),
         action: `Executed planning tool ${toolName}`,
         toolInvoked: toolName,
         inputParamsSummary: JSON.stringify(params).slice(0, 100),
         status: 'success',
-        message: `Successfully completed ${toolName} within tenant ${context.tenantId}`
+        message: `Successfully completed ${toolName}`
       });
 
       return { success: true, result };
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
-      this.activityLog.unshift({
+      this.recordActivity(context.tenantId, {
         id: activityId,
         timestamp: new Date().toISOString(),
         action: `Failed tool invocation ${toolName}`,

@@ -40,6 +40,9 @@
  *     Three map-API fetches; streamed insight text; engine/provider state.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Forwarded AbortSignal from useParcelAsyncFetch onSettled
+ *     into geminiService.streamParcelInsights so parcel switches, provider
+ *     changes, and unmounts cancel in-flight /api/gemini requests.
  *   - 2026-12-25: Adopted shared useParcelAsyncFetch hook for abortable
  *     `/api/maps/*` context fetches, included `aiProvider` in regeneration
  *     dependencies, guarded `setStream` with abort and request-sequence checks,
@@ -217,6 +220,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
         engineRef.current === 'gemini'
           ? geminiService.streamParcelInsights(featureRef.current, context, {
               provider: aiProviderRef.current,
+              signal,
             })
           : geminiService.streamLocalParcelInsights(featureRef.current, context);
 

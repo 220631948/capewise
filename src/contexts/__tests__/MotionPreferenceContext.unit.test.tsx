@@ -79,12 +79,6 @@ async function withDom(
       removeEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
         listeners.delete(cb);
       },
-      addListener: (cb: (event: MediaQueryListEvent) => void) => {
-        listeners.add(cb);
-      },
-      removeListener: (cb: (event: MediaQueryListEvent) => void) => {
-        listeners.delete(cb);
-      },
       dispatchEvent: () => false,
     }),
   });
