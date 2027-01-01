@@ -345,6 +345,7 @@ import {
   fulfillAndStoreSealedDossier,
   fetchVerifiedSealedPdf,
 } from './src/server/commercial/commercialArtifactService.ts';
+import { fulfillSingleParcelWebhookPayment } from './src/server/commercial/singleParcelWebhookFulfillment.ts';
 import {
   listAllAuthUsers,
   syncAdminUserRoles,
@@ -694,14 +695,13 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
+import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
-import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
+import { createServerDossierEnrichmentHooks } from './src/server/services/dossierEnrichmentHooks.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
-import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
-import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
@@ -3245,7 +3245,7 @@ async function startServer() {
         code: INVALID_REDIRECT_URL_CODE,
       });
     }
-    const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
+    const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
     try {
       const paymentService = getPaymentGatewayService(db);
@@ -3289,7 +3289,7 @@ async function startServer() {
   app.post("/api/billing/webhook", async (req, res) => {
     const db = getDb();
     if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
+      return res.status(503).json({ error: "Seal ledger is unreachable", code: "SEAL_STORE_UNAVAILABLE" });
     }
 
     const payload = req.body;
@@ -3415,63 +3415,18 @@ async function startServer() {
         });
       }
 
-      const pspReference = payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`;
-      const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
-      const status = (payload.payment_status === 'COMPLETE' || payload.status === 'COMPLETE') ? 'COMPLETE' : (payload.status || 'FAILED');
-      const rawBuyerEmail = String(payload.email_address || payload.buyerEmail || '').trim();
-      const buyerEmail = rawBuyerEmail || 'buyer@example.com';
-      const custom_str1 = payload.custom_str1 || payload.uid;
-      const custom_str2 = payload.custom_str2 || payload.sg26;
-      const custom_str3 = payload.custom_str3 || payload.profile || 'TIER_1_FACTUAL';
-
-      // A Firestore transaction never rejects when the backend is unreachable — it
-      // never settles, so the webhook would hang with no response at all. Bound
-      // the dependency call and answer 503 instead of hanging.
-      const result = await Promise.race([
-        paymentService.processWebhookPayment({
-          pspReference,
-          sessionId: payload.sessionId || pspReference,
-          amountZar,
-          status: status as any,
-          buyerEmail,
-          uid: custom_str1,
-          sg26: custom_str2,
-          erfNumber: payload.item_name || 'Parcel',
-          suburb: 'Cape Town',
-          profile: custom_str3 as DossierProfile,
-        }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
-        ),
-      ]);
-
-      if (
-        result.success &&
-        !result.alreadyProcessed &&
-        result.sealId &&
-        result.entitlementToken &&
-        rawBuyerEmail
-      ) {
-        await dispatchCommercialReceiptEmailSafely({
-          db,
-          transactionId: result.orderId || pspReference,
-          buyerEmail: rawBuyerEmail,
-          sealId: result.sealId,
-          entitlementToken: result.entitlementToken,
-          erfNumber: typeof payload.item_name === 'string' ? payload.item_name : undefined,
-          suburb: 'Cape Town',
-          orderId: result.orderId || pspReference,
-          amountZar,
-          alreadyProcessed: result.alreadyProcessed,
-        });
-      }
-
-      return res.status(200).json({
-        received: true,
-        success: result.success,
-        alreadyProcessed: result.alreadyProcessed,
-        entitlementToken: result.entitlementToken,
+      const fulfillment = await fulfillSingleParcelWebhookPayment(payload, {
+        db,
+        gateway: paymentService,
+        blobStore: getCommercialBlobStore(),
+        dispatchReceiptEmail: (emailParams) =>
+          dispatchCommercialReceiptEmailSafely({
+            db,
+            ...emailParams,
+          }),
       });
+
+      return res.status(fulfillment.status).json(fulfillment.body);
     } catch (err) {
       console.error('[Billing] Webhook error:', err);
       return sendSafeError(res, err, { message: "Failed to process webhook" });
@@ -4262,56 +4217,7 @@ async function startServer() {
           zoningCode: zoningCode ?? null,
           marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
         },
-        {
-          resolveNearestFireStation: (coords) => findNearestFireStation(coords),
-          resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
-            const dLat = 40 / 111_320;
-            const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
-            const bbox: [number, number, number, number] = [
-              coords[0] - dLng,
-              coords[1] - dLat,
-              coords[0] + dLng,
-              coords[1] + dLat,
-            ];
-            const now = new Date();
-            const recent = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => now },
-            );
-            const priorDate = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
-            const prior = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => priorDate },
-            );
-            const recentNdvi = recent.indexComputed ? recent.ndvi?.mean ?? null : null;
-            const priorNdvi = prior.indexComputed ? prior.ndvi?.mean ?? null : null;
-            const recentNdwi = recent.indexComputed ? recent.ndwi?.mean ?? null : null;
-            const priorNdwi = prior.indexComputed ? prior.ndwi?.mean ?? null : null;
-            const recentNbr = recent.indexComputed ? recent.nbr?.mean ?? null : null;
-            const priorNbr = prior.indexComputed ? prior.nbr?.mean ?? null : null;
-            const delta = (a: number | null, b: number | null): number | null =>
-              a !== null && b !== null ? Number((a - b).toFixed(4)) : null;
-            const anyMeasured = recentNdvi !== null || priorNdvi !== null;
-            return {
-              status: anyMeasured ? 'measured' : 'unavailable',
-              recentNdvi,
-              recentNdwi,
-              recentNbr,
-              recentSceneDate: recent.acquisitionDate ?? null,
-              priorNdvi,
-              priorNdwi,
-              priorNbr,
-              priorSceneDate: prior.acquisitionDate ?? null,
-              ndviDelta: delta(recentNdvi, priorNdvi),
-              ndwiDelta: delta(recentNdwi, priorNdwi),
-              nbrDelta: delta(recentNbr, priorNbr),
-              attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
-              unavailableReason: anyMeasured
-                ? null
-                : (recent.indexUnavailableReason ?? 'No clear Sentinel-2 pixels available for seasonal comparison.'),
-            };
-          },
-        },
+        createServerDossierEnrichmentHooks(),
       );
 
       res.setHeader('content-type', 'application/json');
@@ -6007,7 +5913,55 @@ async function startServer() {
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use('/api/public/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth(), {}, mapsLimiter));
-  app.use(createCadDxfRouter(requireAuth(), mapsLimiter));
+  app.use(
+    createCadDxfRouter(requireAuth(), mapsLimiter, {
+      massingLimiter: mapsLimiter,
+      getSubscription: async (tenantId: string) => {
+        const db = getDb();
+        if (!db) {
+          throw new Error('SUBSCRIPTION_STORE_UNAVAILABLE');
+        }
+        const subStore = new SubscriptionStore({ db });
+        return subStore.getSubscription(tenantId);
+      },
+      recordExportUsage: async (tenantId: string) => {
+        const db = getDb();
+        if (!db) {
+          throw new Error('SUBSCRIPTION_STORE_UNAVAILABLE');
+        }
+        const subStore = new SubscriptionStore({ db });
+        return subStore.recordExportUsage(tenantId);
+      },
+      verifyEntitlementToken: (token: string) => {
+        const db = getDb();
+        const paymentService = buildPaymentGatewayService(db as any);
+        if (!paymentService) return null;
+        return paymentService.verifyEntitlementToken(token);
+      },
+      resolveOptionalAuth: async (req) => {
+        const authMiddleware = requireAuth();
+        await new Promise<void>((resolve) => {
+          const noopRes = {
+            status: () => noopRes,
+            json: () => {
+              resolve();
+              return noopRes;
+            },
+            send: () => {
+              resolve();
+              return noopRes;
+            },
+            headersSent: false,
+            writableEnded: false,
+          } as unknown as express.Response;
+          Promise.resolve(authMiddleware(req, noopRes, () => resolve())).then(
+            () => resolve(),
+            () => resolve(),
+          );
+        });
+      },
+    }),
+  );
   app.use(createSuburbStressRouter(mapsLimiter));
   app.use(createAcquisitionRadarRouter(requireAuth(), mapsLimiter));
   app.use(
@@ -6927,6 +6881,12 @@ async function startServer() {
   const DOSSIER_VERIFICATION_LEDGER = new DossierVerificationLedger(
     DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
     DEFAULT_DOSSIER_LEDGER_TTL_MS
+  );
+  app.use('/api/infrastructure/energy-wheeling', mapsLimiter);
+  app.use(
+    createEnergyWheelingRouter(requireAuth(), {
+      verificationLedger: DOSSIER_VERIFICATION_LEDGER,
+    }),
   );
 
   // 11. Spatial Multi-Criteria Suitability Evaluation API
@@ -8049,6 +8009,7 @@ async function startServer() {
         zoning: parcel.zoning,
         address: parcel.address,
         coordinates: parcel.coordinates,
+        ring: parcel.ring ?? null,
         source: parcel.source,
       });
     } catch (err) {
@@ -8241,159 +8202,25 @@ async function startServer() {
         return res.status(503).json({ error: 'Payment gateway not configured', code: 'PSP_NOT_CONFIGURED' });
       }
 
-      // Normalize both PayFast ITN form payloads and JSON webhook payloads
-      const normalizedStatus = String(rawBody.payment_status || rawBody.status || '').trim().toUpperCase();
-      const pspReference = String(rawBody.pf_payment_id || rawBody.pspReference || rawBody.m_payment_id || '').trim();
-      const sessionId = String(
-        rawBody.sessionId || (rawBody.m_payment_id ? `pf_${rawBody.m_payment_id}` : '')
-      ).trim();
-      const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
-      const buyerEmail = String(rawBody.email_address || rawBody.buyerEmail || '').trim();
-      const erfNumber = String(rawBody.custom_str1 || rawBody.erfNumber || '').trim();
-      const suburb = String(rawBody.custom_str2 || rawBody.suburb || 'Cape Town').trim();
-      const profile = (
-        String(rawBody.custom_str3 || rawBody.profile || 'TIER_1_FACTUAL').trim() === 'TIER_2_FEASIBILITY'
-          ? 'TIER_2_FEASIBILITY'
-          : 'TIER_1_FACTUAL'
-      ) as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
-      const sg26 = rawBody.custom_str4 || rawBody.sg26 ? String(rawBody.custom_str4 || rawBody.sg26).trim() : undefined;
-
       // Verify cryptographic signature via the configured payment provider
       const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
       if (!signatureValid) {
         return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
       }
 
-      if (normalizedStatus !== 'COMPLETE') {
-        return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
-      }
-
       const db = getDb();
-      if (!db) {
-        return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
-      }
-
-      // Idempotency fast-path: if already processed, return existing entitlement without rebuilding PDF
-      if (pspReference) {
-        const existingTx = await db.collection('commercial_transactions').doc(pspReference).get();
-        if (existingTx.exists) {
-          const existingData = existingTx.data() as Record<string, any>;
-          if (existingData?.status === 'PAID' || existingData?.status === 'PROCESSING') {
-            return res.json({
-              success: true,
-              alreadyProcessed: true,
-              message: 'Transaction already processed',
-              entitlementToken: existingData.entitlementToken,
-              sealId: existingData.sealId,
-              orderId: existingData.orderId || existingData.pspReference,
-              downloadUrl: existingData.sealId
-                ? `/api/commercial/artifacts/${existingData.sealId}/download`
-                : undefined,
-            });
-          }
-        }
-      }
-
-      const blobStore = getCommercialBlobStore();
-      if (!blobStore) {
-        return res.status(503).json({
-          error: 'Artifact storage is not configured on this server',
-          code: 'ARTIFACT_STORAGE_UNAVAILABLE',
-        });
-      }
-
-      // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
-      let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
-      if (erfNumber) {
-        try {
-          liveParcel = await lookupLiveCoctErf(erfNumber, suburb);
-        } catch {
-          liveParcel = null;
-        }
-      }
-      const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
-
-      const sealStore = new ReportSealStore({ db });
-      const fulfilled = await fulfillAndStoreSealedDossier(
-        {
-          erfNumber: matchedParcel?.erfNumber || erfNumber,
-          suburb: matchedParcel?.suburb || suburb,
-          profile,
-          sg26Code: matchedParcel?.sg26Code || sg26,
-          extentM2: matchedParcel?.extentM2,
-          zoningCode: matchedParcel?.zoning,
-          address: matchedParcel?.address,
-          coordinates: matchedParcel?.coordinates,
-          tenantId: rawBody.uid ? `tenant_${rawBody.uid}` : 'public',
-        },
-        { sealStore, blobStore }
-      );
-
-      const payload = {
-        pspReference,
-        sessionId,
-        amountZar,
-        status: 'COMPLETE',
-        buyerEmail,
-        erfNumber: fulfilled.sealRecord.erfNumber,
-        suburb: fulfilled.sealRecord.allotmentArea,
-        profile,
-        uid: rawBody.uid,
-        sg26: fulfilled.sealRecord.parcelId,
-        sealId: fulfilled.sealRecord.id,
-        metadata: rawBody?.metadata,
-      };
-
-      const result = await gateway.processWebhookPayment(payload as any);
-
-      // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
-      try {
-        const ledger = new TransactionLedger({ db });
-        await ledger.recordTransaction({
-          id: `tx_${payload.pspReference}`,
-          gatewayPaymentId: payload.pspReference,
-          tenantId: payload.uid ? `tenant_${payload.uid}` : 'unknown',
-          amountZar: payload.amountZar,
-          currency: 'ZAR',
-          status: payload.status,
-          buyerEmail: payload.buyerEmail,
-          erfNumber: payload.erfNumber,
-          suburb: payload.suburb,
-          profile: payload.profile,
-          sealId: fulfilled.sealRecord.id,
-          createdAt: new Date().toISOString(),
-        } as any);
-      } catch (ledgerErr) {
-        // Ledger write failure must not fail the webhook response
-        console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
-      }
-
-      if (result.success && !result.alreadyProcessed && result.entitlementToken) {
-        await dispatchCommercialReceiptEmailSafely({
-          db,
-          transactionId: result.orderId || pspReference,
-          buyerEmail,
-          sealId: fulfilled.sealRecord.id,
-          shortCode: fulfilled.sealRecord.shortCode,
-          entitlementToken: result.entitlementToken,
-          erfNumber: fulfilled.sealRecord.erfNumber,
-          suburb: fulfilled.sealRecord.allotmentArea,
-          orderId: result.orderId || pspReference,
-          amountZar,
-          alreadyProcessed: result.alreadyProcessed,
-        });
-      }
-
-      res.json({
-        success: result.success,
-        alreadyProcessed: result.alreadyProcessed,
-        message: result.message,
-        entitlementToken: result.entitlementToken,
-        sealId: fulfilled.sealRecord.id,
-        shortCode: fulfilled.sealRecord.shortCode,
-        orderId: result.orderId,
-        downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
+      const fulfillment = await fulfillSingleParcelWebhookPayment(rawBody, {
+        db,
+        gateway,
+        blobStore: getCommercialBlobStore(),
+        dispatchReceiptEmail: (emailParams) =>
+          dispatchCommercialReceiptEmailSafely({
+            db,
+            ...emailParams,
+          }),
       });
+
+      return res.status(fulfillment.status).json(fulfillment.body);
     } catch (err) {
       planningError(res, err);
     }
@@ -8750,13 +8577,20 @@ async function startServer() {
         }
 
         if (matchedTx && typeof matchedTx.sealId === 'string') {
-          resolvedSealId = matchedTx.sealId.trim();
-          const seal = await sealStore.getSealById(resolvedSealId);
-          resolvedShortCode =
-            seal?.shortCode || `CW-${resolvedSealId.slice(0, 8).toUpperCase()}`;
-          resolvedParcelId =
-            seal?.parcelId ||
-            (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
+          const candidateSealId = matchedTx.sealId.trim();
+          const seal = candidateSealId ? await sealStore.getSealById(candidateSealId) : null;
+          if (seal) {
+            resolvedSealId = seal.id;
+            resolvedShortCode =
+              seal.shortCode || `CW-${seal.id.slice(0, 8).toUpperCase()}`;
+            resolvedParcelId =
+              seal.parcelId ||
+              (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
+          } else {
+            console.warn(
+              `[Commercial Recovery] Skipping recovery link for tx=${String(matchedTx.pspReference || 'unknown')}: backing seal ${candidateSealId || 'missing'} not found in /report_seals`
+            );
+          }
         }
       }
 
