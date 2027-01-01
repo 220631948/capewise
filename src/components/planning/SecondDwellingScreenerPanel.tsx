@@ -51,7 +51,8 @@
  *   - 2026-12-31: Added GR1–GR6 cross-link in non-SR warning panel to /micro-developer
  *     carrying active parcel query parameters forward.
  *   - 2026-12-31: Wired buildAuthRouteUrl and state.from using the live buildSecondDwellingPath
- *     snapshot into both sign-in links so parcel and manual edits survive auth redirects.
+ *     snapshot into both sign-in links alongside useAuthRedirect().captureReturnContext so
+ *     parcel and manual edits survive auth redirects and reloads.
  *   - 2026-12-30: Preserved parcel handoff params on /app/map links, added guest Erf + Suburb
  *     lookup with 409 suburb disambiguation, and added lazy summary PDF export.
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
