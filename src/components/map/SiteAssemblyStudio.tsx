@@ -92,10 +92,12 @@ import {
   computeScenarioComparison,
   calculateDevelopmentProforma,
   createDefaultProformaInputs,
+  estimateAssemblyDevelopmentCharges,
   getDefaultSalesRatePerSqm,
   assertValidAssemblyGeometries,
   generateStatutoryFeasibility,
 } from '@/services/siteAssemblyService';
+import { COCT_DC_TARIFF_META } from '@/services/planning/DevelopmentChargesService';
 import type {
   AssembledParcel,
   BulkScenario,
@@ -159,6 +161,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   );
   const [landCostEdited, setLandCostEdited] = useState<boolean>(false);
   const [salesRateEdited, setSalesRateEdited] = useState<boolean>(false);
+  const [devChargesEdited, setDevChargesEdited] = useState<boolean>(false);
 
   const [scenarioTitle, setScenarioTitle] = useState<string>('');
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
@@ -248,19 +251,10 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     return mergeParcelGeometries(parcels);
   }, [parcels]);
 
-  // Determine base zoning for single-parcel As-Is baseline
-  const baseZoningCode = useMemo(() => {
-    if (parcels.length === 0) return 'SR1';
-    return parcels[0].currentZoning || 'SR1';
-  }, [parcels]);
-
-  // Compute As-Is Bulk Scenario (blended area-weighted baseline for 2+ parcels)
+  // Compute As-Is Bulk Scenario (single or blended area-weighted baseline; empty-safe without SR1 default)
   const asIsScenario = useMemo(() => {
-    if (parcels.length >= 2) {
-      return calculateBlendedAsIsBulk(parcels);
-    }
-    return calculateScenarioBulk(combinedAreaSqm, baseZoningCode);
-  }, [parcels, combinedAreaSqm, baseZoningCode]);
+    return calculateBlendedAsIsBulk(parcels);
+  }, [parcels]);
 
   // Compute Proposed Rezoning Scenario
   const proposedScenario = useMemo(() => {
@@ -270,6 +264,23 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     if (customCoverage !== null) overrides.maxCoveragePercent = customCoverage;
     return calculateScenarioBulk(combinedAreaSqm, proposedZoning, overrides);
   }, [combinedAreaSqm, proposedZoning, customFar, customHeight, customCoverage]);
+
+  // Compute indicative CoCT FY 2025/26 MPBL Item 139 Development Charges from net demand lift
+  const dcEstimate = useMemo(() => {
+    return estimateAssemblyDevelopmentCharges(asIsScenario, proposedScenario);
+  }, [asIsScenario, proposedScenario]);
+
+  // Sync default Development Charges when parcels or target scenario change (unless user customized it)
+  useEffect(() => {
+    if (!devChargesEdited) {
+      const estimatedDcZar = Math.round(dcEstimate.netPayableZar);
+      setProformaInputs((prev) =>
+        prev.developmentChargesZar === estimatedDcZar
+          ? prev
+          : { ...prev, developmentChargesZar: estimatedDcZar },
+      );
+    }
+  }, [dcEstimate.netPayableZar, devChargesEdited]);
 
   // Compute Delta Comparison
   const comparison = useMemo(() => {
@@ -295,13 +306,20 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     const value = parseNumericInput(rawValue);
     if (field === 'landAcquisitionCostZar') setLandCostEdited(true);
     if (field === 'salesRatePerSqmZar') setSalesRateEdited(true);
+    if (field === 'developmentChargesZar') setDevChargesEdited(true);
     setProformaInputs((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleResetProformaDefaults = () => {
     setLandCostEdited(false);
     setSalesRateEdited(false);
-    setProformaInputs(createDefaultProformaInputs(parcels, proposedZoning));
+    setDevChargesEdited(false);
+    setProformaInputs(
+      createDefaultProformaInputs(parcels, proposedZoning, {
+        asIsScenario,
+        proposedScenario,
+      }),
+    );
   };
 
   // Trigger AI evaluation
@@ -394,29 +412,41 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
       if (onLoadParcels && detail.parcels.length > 0) {
         onLoadParcels(detail.parcels);
       }
+      const targetZoningCode = detail.proposedScenario?.zoningCode || 'MU2';
       setActiveScenarioId(detail.id);
       setScenarioTitle(detail.title);
-      setProposedZoning(detail.proposedScenario.zoningCode || 'MU2');
-      setCustomFar(detail.proposedOverrides?.far ?? detail.proposedScenario.far ?? null);
+      setProposedZoning(targetZoningCode);
+      setCustomFar(detail.proposedOverrides?.far ?? detail.proposedScenario?.far ?? null);
       setCustomHeight(
-        detail.proposedOverrides?.maxHeightMeters ?? detail.proposedScenario.maxHeightMeters ?? null,
+        detail.proposedOverrides?.maxHeightMeters ?? detail.proposedScenario?.maxHeightMeters ?? null,
       );
       setCustomCoverage(
         detail.proposedOverrides?.maxCoveragePercent ??
-          detail.proposedScenario.maxCoveragePercent ??
+          detail.proposedScenario?.maxCoveragePercent ??
           null,
+      );
+
+      const fallbackProformaDefaults = createDefaultProformaInputs(
+        detail.parcels,
+        targetZoningCode,
+        detail.asIsScenario && detail.proposedScenario
+          ? { asIsScenario: detail.asIsScenario, proposedScenario: detail.proposedScenario }
+          : undefined,
       );
 
       if (detail.proformaInputs) {
         setLandCostEdited(true);
         setSalesRateEdited(true);
-        setProformaInputs(detail.proformaInputs);
+        setDevChargesEdited(true);
+        setProformaInputs({
+          ...fallbackProformaDefaults,
+          ...detail.proformaInputs,
+        });
       } else {
         setLandCostEdited(false);
         setSalesRateEdited(false);
-        setProformaInputs(
-          createDefaultProformaInputs(detail.parcels, detail.proposedScenario.zoningCode || 'MU2'),
-        );
+        setDevChargesEdited(false);
+        setProformaInputs(fallbackProformaDefaults);
       }
 
       setAiReport(detail.feasibilityReport ?? null);
@@ -905,7 +935,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       type="range"
                       aria-label="Floor Factor (FAR)"
                       min="0.5"
-                      max="6.0"
+                      max="12.0"
                       step="0.1"
                       value={proposedScenario.far}
                       onChange={(e) => setCustomFar(parseFloat(e.target.value))}
@@ -925,7 +955,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       type="range"
                       aria-label="Max Height Envelope"
                       min="8"
-                      max="45"
+                      max="60"
                       step="1"
                       value={proposedScenario.maxHeightMeters}
                       onChange={(e) => setCustomHeight(parseFloat(e.target.value))}
@@ -1056,6 +1086,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       }
                       className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
+                    <p className="text-[10px] text-fg-secondary">
+                      {devChargesEdited
+                        ? 'Manual override (MPBL Item 139)'
+                        : `${COCT_DC_TARIFF_META.financialYear} MPBL Item 139 estimate (excl. VAT)`}
+                    </p>
                   </div>
 
                   <div className="space-y-1">
@@ -1194,7 +1229,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
                 {/* Statutory Advisory Disclaimer */}
                 <p className="text-[10px] leading-relaxed text-surface-500 bg-surface-200/50 rounded-lg p-2.5 border border-surface-200">
-                  {PROFORMA_ESTIMATE_DISCLAIMER}
+                  {PROFORMA_ESTIMATE_DISCLAIMER} {COCT_DC_TARIFF_META.disclaimer}
                 </p>
               </section>
 
@@ -1346,30 +1381,52 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </button>
                 </div>
               ) : (
+                (() => {
+                  const isUnverifiedOffline =
+                    Boolean(aiReport.isOfflineFallback) || aiReport.overallFeasibilityScore === null;
+                  return (
                 <div className="space-y-3">
                   {/* Feasibility Score Card */}
                   <div className="p-3 bg-surface-100/80 rounded-xl border border-surface-200 flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-xl bg-primary-100 dark:bg-primary-950/80 flex items-center justify-center text-primary-500 font-black text-lg border border-primary-200 dark:border-primary-800">
-                        {aiReport.overallFeasibilityScore}
+                      <div
+                        className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-lg border ${
+                          isUnverifiedOffline
+                            ? 'bg-state-warning/15 dark:bg-state-warning/20 text-state-warning border-state-warning/40'
+                            : 'bg-primary-100 dark:bg-primary-950/80 text-primary-500 border-primary-200 dark:border-primary-800'
+                        }`}
+                      >
+                        {aiReport.overallFeasibilityScore !== null
+                          ? aiReport.overallFeasibilityScore
+                          : '—'}
                       </div>
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-xs font-bold">Feasibility Index</span>
-                          {aiReport.isOfflineFallback && (
-                            <span className="text-[10px] px-1.5 py-0.2 bg-state-warning/15 dark:bg-state-warning/20 text-state-warning rounded">
-                              CoCT Heuristic Model
+                          {isUnverifiedOffline && (
+                            <span className="text-[10px] px-1.5 py-0.2 bg-state-warning/15 dark:bg-state-warning/20 text-state-warning rounded font-semibold">
+                              AI Review Unavailable (Unverified)
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-state-success font-semibold">
-                          {aiReport.recommendationRating.replace(/_/g, ' ')}
+                        <p
+                          className={`text-[11px] font-semibold ${
+                            isUnverifiedOffline ? 'text-state-warning' : 'text-state-success'
+                          }`}
+                        >
+                          {isUnverifiedOffline
+                            ? 'UNVERIFIED — AI OFFLINE'
+                            : aiReport.recommendationRating.replace(/_/g, ' ')}
                         </p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1 text-xs text-surface-500">
                       <Clock className="w-3.5 h-3.5" />
-                      <span>~{aiReport.estimatedTimelineMonths} mo</span>
+                      <span>
+                        {aiReport.estimatedTimelineMonths !== null
+                          ? `~${aiReport.estimatedTimelineMonths} mo`
+                          : 'Unverified'}
+                      </span>
                     </div>
                   </div>
 
@@ -1378,30 +1435,55 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     {aiReport.summaryCommentary}
                   </div>
 
-                  {/* Recommended Development Mix */}
-                  <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 space-y-2">
-                    <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
-                      Recommended Space Allocation
-                    </h5>
-                    <div className="space-y-1.5">
-                      {aiReport.recommendedMix.map((mix, idx) => (
-                        <div key={idx} className="space-y-1">
-                          <div className="flex justify-between text-xs">
-                            <span className="text-surface-700">{mix.category}</span>
-                            <span className="font-bold">
-                              {mix.percentage}% ({mix.allocatedGlaSqm.toLocaleString()} m²)
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full bg-surface-200 rounded-full overflow-hidden">
-                            <div
-                              className="h-full bg-primary-500 rounded-full"
-                              style={{ width: `${mix.percentage}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
+                  {/* Engineering Capacity Verification Notice */}
+                  {isUnverifiedOffline && (
+                    <div className="p-3 bg-state-warning/10 rounded-xl border border-state-warning/30 space-y-1.5 text-xs">
+                      <h5 className="text-[11px] font-bold text-state-warning uppercase tracking-wider">
+                        Engineering Capacity — Manual Verification Required
+                      </h5>
+                      <p className="text-fg-primary">
+                        <span className="font-semibold">Water &amp; Sewer: </span>
+                        {aiReport.infrastructureImpact.waterSewerCapacity}
+                      </p>
+                      <p className="text-fg-primary">
+                        <span className="font-semibold">Electrical Grid: </span>
+                        {aiReport.infrastructureImpact.electricalGridSupply}
+                      </p>
+                      <p className="text-fg-primary">
+                        <span className="font-semibold">Traffic &amp; Access Score: </span>
+                        {aiReport.infrastructureImpact.trafficAndAccessScore !== null
+                          ? `${aiReport.infrastructureImpact.trafficAndAccessScore} / 100`
+                          : 'Unverified'}
+                      </p>
                     </div>
-                  </div>
+                  )}
+
+                  {/* Recommended Development Mix */}
+                  {!isUnverifiedOffline && aiReport.recommendedMix.length > 0 && (
+                    <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 space-y-2">
+                      <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
+                        Recommended Space Allocation
+                      </h5>
+                      <div className="space-y-1.5">
+                        {aiReport.recommendedMix.map((mix, idx) => (
+                          <div key={idx} className="space-y-1">
+                            <div className="flex justify-between text-xs">
+                              <span className="text-surface-700">{mix.category}</span>
+                              <span className="font-bold">
+                                {mix.percentage}% ({mix.allocatedGlaSqm.toLocaleString()} m²)
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full bg-surface-200 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-primary-500 rounded-full"
+                                style={{ width: `${mix.percentage}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Statutory By-Law Hurdles */}
                   <div className="space-y-2">
@@ -1446,6 +1528,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     ))}
                   </div>
                 </div>
+                  );
+                })()
               )}
             </div>
           </TabsContent>
