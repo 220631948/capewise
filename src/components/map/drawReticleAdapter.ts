@@ -375,7 +375,7 @@ export function dropReticleVertex(
         coordinates: normalized,
       },
     };
-    let finalFeature: GeoJSON.Feature = pointFeature;
+    let finalFeature: GeoJSON.Feature;
     if (draw) {
       const ids = draw.add(pointFeature);
       const id = ids[0];
@@ -515,7 +515,7 @@ export function finishReticleShape(
     geometry: finalGeometry,
   };
 
-  let finalFeature: GeoJSON.Feature = featureToAdd;
+  let finalFeature: GeoJSON.Feature;
   if (draw) {
     const ids = draw.add(featureToAdd);
     const id = ids[0];
