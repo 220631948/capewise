@@ -19,7 +19,9 @@
  *   - Intersect corridor buffer against COCT_ODP_LAYERS.railway,
  *     COCT_AGOL_LAYERS.wetlands, COCT_ODP_LAYERS.heritage, and
  *     COCT_ODP_LAYERS.electricitySubstations with overlap counts, nearest
- *     distances, conflict markers, and fail-closed 'unverified' status on error.
+ *     boundary distances, conflict markers, bounded ArcGIS pagination,
+ *     esapqa <-> citymaps failover, and fail-closed 'unverified'/'truncated'
+ *     status on error or transfer-limit truncation.
  *   - Scrub corridor payloads via scrubParcelData before any LLM summarization.
  *
  * ARCHITECTURE ROLE:
@@ -35,9 +37,10 @@
  *
  * DEPENDENCIES:
  *   - @turf/length, @turf/buffer, @turf/boolean-intersects, @turf/bbox,
- *     @turf/distance, @turf/point-to-line-distance, @turf/point-on-feature,
- *     @turf/helpers (modular only; never @turf/turf barrel)
- *   - ../../registry/gisEndpoints (COCT_AGOL_LAYERS, COCT_ODP_LAYERS)
+ *     @turf/distance, @turf/point-to-line-distance, @turf/point-to-polygon-distance,
+ *     @turf/polygon-to-line, @turf/point-on-feature, @turf/helpers
+ *     (modular only; never @turf/turf barrel)
+ *   - ../../registry/gisEndpoints (COCT_AGOL_LAYERS, COCT_ODP_LAYERS, fetchWithCoctFailover)
  *   - ../../utils/coordinateGuards (assertValidLngLat, isValidLngLat, NULL_ISLAND_EPSILON_1E4)
  *   - ../../utils/apiConfig (getApiBaseUrl)
  *   - ../geminiService (scrubParcelData)
@@ -48,12 +51,16 @@
  *           conflict checks, conflict markers, timestamps, and disclaimer
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added bounded ArcGIS resultOffset pagination, CoCT failover via
+ *     fetchWithCoctFailover, fail-closed 'truncated' statuses, and true polygon
+ *     boundary distance calculation.
  *   - 2026-12-30: Initial implementation of linear corridor trenching and
  *     wayleave conflict screener.
  *
  * AI AGENT NOTES:
- *   - Never report a failed or timed-out upstream layer as 'clear'; always emit
- *     status: 'unverified' with an explicit errorReason.
+ *   - Never report a failed, timed-out, or truncated upstream layer as 'clear'
+ *     or 'verified'; always emit status: 'unverified' or 'truncated' (or
+ *     'conflict' with truncated: true).
  *   - Never import @turf/turf barrel; keep all Turf imports modular.
  * ============================================================
  */
@@ -66,8 +73,23 @@ import { lineString as turfLineString, point as turfPoint } from '@turf/helpers'
 import turfLength from '@turf/length';
 import turfPointOnFeature from '@turf/point-on-feature';
 import turfPointToLineDistance from '@turf/point-to-line-distance';
-import type { Feature, FeatureCollection, Geometry, LineString, MultiPolygon, Polygon } from 'geojson';
-import { COCT_AGOL_LAYERS, COCT_ODP_LAYERS } from '../../registry/gisEndpoints';
+import turfPointToPolygonDistance from '@turf/point-to-polygon-distance';
+import turfPolygonToLine from '@turf/polygon-to-line';
+import type {
+  Feature,
+  FeatureCollection,
+  Geometry,
+  LineString,
+  MultiLineString,
+  MultiPolygon,
+  Polygon,
+  Position,
+} from 'geojson';
+import {
+  COCT_AGOL_LAYERS,
+  COCT_ODP_LAYERS,
+  fetchWithCoctFailover,
+} from '../../registry/gisEndpoints';
 import { getApiBaseUrl } from '../../utils/apiConfig';
 import {
   NULL_ISLAND_EPSILON_1E4,
@@ -85,7 +107,9 @@ export type WayleaveConflictLayerKey =
   | 'heritage'
   | 'electricitySubstations';
 
-export type WayleaveLayerStatus = 'conflict' | 'clear' | 'unverified';
+export type WayleaveLayerStatus = 'conflict' | 'clear' | 'unverified' | 'truncated';
+
+export type CorridorDensityStatus = 'verified' | 'unverified' | 'truncated';
 
 export interface CorridorConflictMarker {
   layerKey: WayleaveConflictLayerKey;
@@ -101,6 +125,7 @@ export interface WayleaveLayerCheck {
   datasetName: string;
   datasetUrl: string;
   status: WayleaveLayerStatus;
+  truncated: boolean;
   overlapCount: number;
   nearestDistanceMeters: number | null;
   markers: CorridorConflictMarker[];
@@ -129,10 +154,10 @@ export interface CorridorWayleaveScreeningResult {
   geometry: CorridorGeometryResult;
   homesPassedCount: number | null;
   homesPassedPerKm: number | null;
-  homesPassedStatus: 'verified' | 'unverified';
+  homesPassedStatus: CorridorDensityStatus;
   homesPassedError: string | null;
   roadSegmentCount: number | null;
-  roadStatus: 'verified' | 'unverified';
+  roadStatus: CorridorDensityStatus;
   roadError: string | null;
   conflicts: WayleaveLayerCheck[];
   conflictMarkers: CorridorConflictMarker[];
@@ -151,6 +176,7 @@ export interface CorridorScreeningDeps {
 
 export const DEFAULT_CORRIDOR_HALF_WIDTH_METERS = 15;
 export const MAX_CORRIDOR_HALF_WIDTH_METERS = 5_000;
+export const MAX_ARCGIS_PAGES_PER_LAYER = 5;
 const DEFAULT_TIMEOUT_MS = 8_000;
 
 export const CORRIDOR_WAYLEAVE_DISCLAIMER =
@@ -298,6 +324,7 @@ function buildArcGisBboxQueryUrl(
   layerUrl: string,
   bbox: Wgs84Bbox,
   resultRecordCount: number,
+  resultOffset = 0,
 ): string {
   const [minLng, minLat, maxLng, maxLat] = bbox;
   const params = new URLSearchParams({
@@ -312,6 +339,9 @@ function buildArcGisBboxQueryUrl(
     resultRecordCount: String(resultRecordCount),
     f: 'geojson',
   });
+  if (resultOffset > 0) {
+    params.set('resultOffset', String(resultOffset));
+  }
   return `${layerUrl}/query?${params.toString()}`;
 }
 
@@ -322,37 +352,87 @@ function resolveRequestUrl(targetUrl: string, useProxy: boolean): string {
   return base ? `${base}/api/proxy?url=${encoded}` : `/api/proxy?url=${encoded}`;
 }
 
+type ArcGisGeoJsonLayerResult =
+  | { ok: true; features: Feature<Geometry>[]; truncated: boolean }
+  | { ok: false; reason: string };
+
 async function fetchArcGisGeoJsonLayer(
   layerUrl: string,
   bbox: Wgs84Bbox,
   maxRecords: number,
-  deps: { fetchImpl: typeof fetch; useProxy: boolean; timeoutMs: number },
-): Promise<{ ok: true; features: Feature<Geometry>[] } | { ok: false; reason: string }> {
-  const queryUrl = buildArcGisBboxQueryUrl(layerUrl, bbox, maxRecords);
-  const requestUrl = resolveRequestUrl(queryUrl, deps.useProxy);
-
+  deps: { fetchImpl: typeof fetch; useProxy: boolean; timeoutMs: number; nowMs: number },
+): Promise<ArcGisGeoJsonLayerResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs);
+
+  const proxyAwareFetch: typeof fetch = (input, init) => {
+    const rawUrl =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    return deps.fetchImpl(resolveRequestUrl(rawUrl, deps.useProxy), init);
+  };
+
   try {
-    const response = await deps.fetchImpl(requestUrl, { signal: controller.signal });
-    if (!response.ok) {
-      return { ok: false, reason: `Upstream HTTP ${response.status}` };
-    }
-    const payload = (await response.json()) as Partial<FeatureCollection<Geometry>> & {
-      error?: { code?: number; message?: string };
-    };
-    if (payload.error) {
-      return {
-        ok: false,
-        reason: payload.error.message || `ArcGIS error ${payload.error.code ?? 'unknown'}`,
+    const allFeatures: Feature<Geometry>[] = [];
+    let offset = 0;
+    let truncated = false;
+
+    for (let page = 0; page < MAX_ARCGIS_PAGES_PER_LAYER; page += 1) {
+      const queryUrl = buildArcGisBboxQueryUrl(layerUrl, bbox, maxRecords, offset);
+      const response = await fetchWithCoctFailover(queryUrl, {
+        callerSignal: controller.signal,
+        fetchImpl: proxyAwareFetch,
+        nowMs: deps.nowMs,
+      });
+      if (!response.ok) {
+        return { ok: false, reason: `Upstream HTTP ${response.status}` };
+      }
+      const payload = (await response.json()) as Partial<FeatureCollection<Geometry>> & {
+        error?: { code?: number; message?: string };
+        exceededTransferLimit?: boolean;
+        properties?: { exceededTransferLimit?: boolean };
       };
+      if (payload.error) {
+        return {
+          ok: false,
+          reason: payload.error.message || `ArcGIS error ${payload.error.code ?? 'unknown'}`,
+        };
+      }
+
+      const rawFeatures = Array.isArray(payload.features) ? payload.features : [];
+      const validFeatures = rawFeatures.filter((f): f is Feature<Geometry> =>
+        Boolean(f && f.geometry),
+      );
+      allFeatures.push(...validFeatures);
+
+      const exceededTransferLimit =
+        payload.exceededTransferLimit === true ||
+        payload.properties?.exceededTransferLimit === true;
+
+      if (!exceededTransferLimit) {
+        truncated = false;
+        break;
+      }
+
+      // Stop immediately if upstream returns 0 features despite exceededTransferLimit
+      // to prevent infinite pagination loops and fail closed as truncated.
+      if (rawFeatures.length === 0 || page === MAX_ARCGIS_PAGES_PER_LAYER - 1) {
+        truncated = true;
+        break;
+      }
+
+      offset += rawFeatures.length;
     }
-    const features = Array.isArray(payload.features)
-      ? payload.features.filter((f): f is Feature<Geometry> => Boolean(f && f.geometry))
-      : [];
-    return { ok: true, features };
+
+    return { ok: true, features: allFeatures, truncated };
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
+    if (
+      controller.signal.aborted ||
+      (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError'))
+    ) {
       return { ok: false, reason: `Upstream request timed out after ${deps.timeoutMs}ms` };
     }
     return {
@@ -377,6 +457,110 @@ function extractFeatureAnchor(feature: Feature<Geometry>): [number, number] | nu
   return null;
 }
 
+function collectLinePositions(
+  converted:
+    | Feature<LineString | MultiLineString>
+    | FeatureCollection<LineString | MultiLineString>,
+): Position[] {
+  const positions: Position[] = [];
+  const pushGeometry = (geom: LineString | MultiLineString | null | undefined) => {
+    if (!geom) return;
+    if (geom.type === 'LineString') {
+      for (const coord of geom.coordinates) positions.push(coord);
+    } else if (geom.type === 'MultiLineString') {
+      for (const segment of geom.coordinates) {
+        for (const coord of segment) positions.push(coord);
+      }
+    }
+  };
+  if (converted.type === 'FeatureCollection') {
+    for (const item of converted.features) {
+      pushGeometry(item.geometry);
+    }
+  } else {
+    pushGeometry(converted.geometry);
+  }
+  return positions;
+}
+
+function computeLineToLineDistanceMeters(
+  coords: readonly Position[],
+  lineFeature: Feature<LineString>,
+): number | null {
+  let minMeters = Infinity;
+  for (const coord of coords) {
+    const d = turfPointToLineDistance(turfPoint(coord), lineFeature, { units: 'meters' });
+    if (Number.isFinite(d) && d >= 0 && d < minMeters) minMeters = d;
+  }
+  if (coords.length >= 2) {
+    const otherLine = turfLineString(coords as Position[]);
+    for (const vertex of lineFeature.geometry.coordinates) {
+      const d = turfPointToLineDistance(turfPoint(vertex), otherLine, { units: 'meters' });
+      if (Number.isFinite(d) && d >= 0 && d < minMeters) minMeters = d;
+    }
+  }
+  return Number.isFinite(minMeters) ? minMeters : null;
+}
+
+function computeGeometryDistanceMeters(
+  geometry: Geometry,
+  lineFeature: Feature<LineString>,
+): number | null {
+  switch (geometry.type) {
+    case 'Point': {
+      const d = turfPointToLineDistance(turfPoint(geometry.coordinates), lineFeature, {
+        units: 'meters',
+      });
+      return Number.isFinite(d) && d >= 0 ? d : null;
+    }
+    case 'MultiPoint': {
+      let minMeters = Infinity;
+      for (const coord of geometry.coordinates) {
+        const d = turfPointToLineDistance(turfPoint(coord), lineFeature, { units: 'meters' });
+        if (Number.isFinite(d) && d >= 0 && d < minMeters) minMeters = d;
+      }
+      return Number.isFinite(minMeters) ? minMeters : null;
+    }
+    case 'LineString':
+      return computeLineToLineDistanceMeters(geometry.coordinates, lineFeature);
+    case 'MultiLineString': {
+      let minMeters = Infinity;
+      for (const segment of geometry.coordinates) {
+        const d = computeLineToLineDistanceMeters(segment, lineFeature);
+        if (d !== null && d < minMeters) minMeters = d;
+      }
+      return Number.isFinite(minMeters) ? minMeters : null;
+    }
+    case 'Polygon':
+    case 'MultiPolygon': {
+      let minMeters = Infinity;
+      const boundary = turfPolygonToLine(geometry);
+      for (const pos of collectLinePositions(boundary)) {
+        const d = turfPointToLineDistance(turfPoint(pos), lineFeature, { units: 'meters' });
+        if (Number.isFinite(d) && d >= 0 && d < minMeters) minMeters = d;
+      }
+      for (const vertex of lineFeature.geometry.coordinates) {
+        const d = turfPointToPolygonDistance(turfPoint(vertex), geometry, { units: 'meters' });
+        if (Number.isFinite(d)) {
+          const clamped = Math.max(0, d);
+          if (clamped < minMeters) minMeters = clamped;
+        }
+      }
+      return Number.isFinite(minMeters) ? minMeters : null;
+    }
+    case 'GeometryCollection': {
+      let minMeters = Infinity;
+      for (const child of geometry.geometries) {
+        const d = computeGeometryDistanceMeters(child, lineFeature);
+        if (d !== null && d < minMeters) minMeters = d;
+      }
+      return Number.isFinite(minMeters) ? minMeters : null;
+    }
+    default:
+      return null;
+  }
+}
+
 function computeDistanceToCenterlineMeters(
   feature: Feature<Geometry>,
   lineFeature: Feature<LineString>,
@@ -385,13 +569,17 @@ function computeDistanceToCenterlineMeters(
     if (turfBooleanIntersects(feature, lineFeature)) {
       return 0;
     }
+    const exactMeters = computeGeometryDistanceMeters(feature.geometry, lineFeature);
+    if (exactMeters !== null && Number.isFinite(exactMeters) && exactMeters >= 0) {
+      return Math.round(exactMeters);
+    }
     const anchor = extractFeatureAnchor(feature);
     if (!anchor) return null;
-    const distKm = turfPointToLineDistance(turfPoint(anchor), lineFeature, {
-      units: 'kilometers',
+    const distMeters = turfPointToLineDistance(turfPoint(anchor), lineFeature, {
+      units: 'meters',
     });
-    if (Number.isFinite(distKm) && distKm >= 0) {
-      return Math.round(distKm * 1000);
+    if (Number.isFinite(distMeters) && distMeters >= 0) {
+      return Math.round(distMeters);
     }
     // Fallback to nearest vertex distance
     let minKm = Infinity;
@@ -438,7 +626,7 @@ export async function screenCorridorWayleave(
   const fetchImpl = deps.fetchImpl ?? fetch;
   const useProxy = deps.useProxy ?? (typeof window !== 'undefined' && !deps.fetchImpl);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const queryDeps = { fetchImpl, useProxy, timeoutMs };
+  const queryDeps = { fetchImpl, useProxy, timeoutMs, nowMs };
 
   const [addressRes, roadRes, ...conflictResults] = await Promise.all([
     fetchArcGisGeoJsonLayer(COCT_ODP_LAYERS.addressPoints.url, geometry.bbox, 1000, queryDeps),
@@ -451,7 +639,7 @@ export async function screenCorridorWayleave(
   // 1. Homes passed & density per km
   let homesPassedCount: number | null = null;
   let homesPassedPerKm: number | null = null;
-  let homesPassedStatus: 'verified' | 'unverified' = 'unverified';
+  let homesPassedStatus: CorridorDensityStatus = 'unverified';
   let homesPassedError: string | null = null;
 
   if (addressRes.ok) {
@@ -470,14 +658,17 @@ export async function screenCorridorWayleave(
       geometry.trenchLengthKm > 0
         ? Number((intersectingAddresses / geometry.trenchLengthKm).toFixed(1))
         : 0;
-    homesPassedStatus = 'verified';
+    homesPassedStatus = addressRes.truncated ? 'truncated' : 'verified';
+    homesPassedError = addressRes.truncated
+      ? 'Address query exceeded transfer limit; minimum count shown'
+      : null;
   } else {
     homesPassedError = 'reason' in addressRes ? addressRes.reason : 'Address layer request failed';
   }
 
   // 2. Road centerline alignment segments
   let roadSegmentCount: number | null = null;
-  let roadStatus: 'verified' | 'unverified' = 'unverified';
+  let roadStatus: CorridorDensityStatus = 'unverified';
   let roadError: string | null = null;
 
   if (roadRes.ok) {
@@ -492,7 +683,10 @@ export async function screenCorridorWayleave(
       }
     }
     roadSegmentCount = intersectingRoads;
-    roadStatus = 'verified';
+    roadStatus = roadRes.truncated ? 'truncated' : 'verified';
+    roadError = roadRes.truncated
+      ? 'Road centerline query exceeded transfer limit; partial count shown'
+      : null;
   } else {
     roadError = 'reason' in roadRes ? roadRes.reason : 'Road centerline layer request failed';
   }
@@ -512,6 +706,7 @@ export async function screenCorridorWayleave(
         datasetName: spec.datasetName,
         datasetUrl: spec.url,
         status: 'unverified',
+        truncated: false,
         overlapCount: 0,
         nearestDistanceMeters: null,
         markers: [],
@@ -559,17 +754,23 @@ export async function screenCorridorWayleave(
       }
     }
 
+    const layerStatus: WayleaveLayerStatus =
+      overlapCount > 0 ? 'conflict' : layerRes.truncated ? 'truncated' : 'clear';
+
     conflicts.push({
       key: spec.key,
       label: spec.label,
       datasetName: spec.datasetName,
       datasetUrl: spec.url,
-      status: overlapCount > 0 ? 'conflict' : 'clear',
+      status: layerStatus,
+      truncated: layerRes.truncated,
       overlapCount,
       nearestDistanceMeters,
       markers: layerMarkers,
       retrievedAt,
-      errorReason: null,
+      errorReason: layerRes.truncated
+        ? 'Upstream record limit reached; partial coverage'
+        : null,
     });
   }
 
@@ -588,8 +789,12 @@ export async function screenCorridorWayleave(
     hasAnyConflict: conflicts.some((c) => c.status === 'conflict'),
     hasUnverifiedLayers:
       homesPassedStatus === 'unverified' ||
+      homesPassedStatus === 'truncated' ||
       roadStatus === 'unverified' ||
-      conflicts.some((c) => c.status === 'unverified'),
+      roadStatus === 'truncated' ||
+      conflicts.some(
+        (c) => c.status === 'unverified' || c.status === 'truncated' || c.truncated,
+      ),
     retrievedAt,
     disclaimer: CORRIDOR_WAYLEAVE_DISCLAIMER,
   };
@@ -617,6 +822,7 @@ export function scrubCorridorSummaryForLlm(
       layer: c.key,
       label: c.label,
       status: c.status,
+      truncated: c.truncated,
       overlapCount: c.overlapCount,
       nearestDistanceMeters: c.nearestDistanceMeters,
       retrievedAt: c.retrievedAt,
