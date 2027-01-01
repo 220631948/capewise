@@ -40,6 +40,9 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Persisted short-lived checkout context (originPath, erfNumber, suburb,
+ *     sg26, zoningCode, coordinateMode, buyerEmail) into sessionStorage before full-page
+ *     payment redirect so CommercialSuccessPage and CAD surfaces can hand off 3D DXF entitlements.
  *   - 2026-12-30: Delegated /api/commercial/lookup/erf execution and 409/404 response
  *     parsing to shared commercialErfLookupClient while preserving checkout state machine.
  *   - 2026-12-28: Added CoctAddressAutocompleteInput when parcel is not locked so guests can
@@ -79,6 +82,8 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { lookupCommercialErf } from '@/services/commercial/commercialErfLookupClient';
 import { downloadBlob } from '@/utils/blobDownload';
+import { saveSitePackCheckoutContext } from '@/utils/sitePackSessionHandoff';
+import type { CadPreviewCoordinateMode } from '@/utils/cadPreviewUrl';
 import {
   DOSSIER_TIERS,
   DOSSIER_PRIVACY_MODES,
@@ -112,6 +117,14 @@ export interface CommercialSnapshotCheckoutModalProps {
   initialProfile?: DossierProfile;
   initialPrivacyMode?: DossierPrivacyMode;
   portalContainer?: HTMLElement | null;
+  /** Optional parcel SG26 code for session handoff. */
+  sg26?: string | null;
+  /** Optional DMS zoning code selected on the calling CAD surface. */
+  zoningCode?: string | null;
+  /** Optional CAD coordinate projection mode selected before checkout. */
+  coordinateMode?: CadPreviewCoordinateMode;
+  /** Optional originating route path (e.g. '/cad-preview' or '/app/map'). */
+  originPath?: string;
   /** Optional workflow metadata forwarded to the checkout session endpoint. */
   metadata?: Record<string, unknown>;
   onComplete?: (result: {
@@ -178,6 +191,10 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   initialProfile = 'TIER_1_FACTUAL',
   initialPrivacyMode = DEFAULT_DOSSIER_PRIVACY_MODE,
   portalContainer,
+  sg26,
+  zoningCode,
+  coordinateMode = 'local_metric',
+  originPath,
   metadata,
   onComplete,
 }) => {
@@ -207,6 +224,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [acknowledged, setAcknowledged] = useState(false);
   const buyerEmailInputRef = React.useRef<HTMLInputElement>(null);
   const alertRef = React.useRef<HTMLDivElement>(null);
+  const handoffContextRef = React.useRef({
+    originPath,
+    sg26,
+    zoningCode,
+    coordinateMode,
+  });
+  handoffContextRef.current = {
+    originPath,
+    sg26,
+    zoningCode,
+    coordinateMode,
+  };
 
   useEffect(() => {
     if (error && alertRef.current && typeof alertRef.current.scrollIntoView === 'function') {
@@ -314,6 +343,23 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           checkoutUrl: data.checkoutUrl,
           amountZar: data.amountZar,
           profile: data.profile,
+        });
+
+        const handoff = handoffContextRef.current;
+        const resolvedOriginPath =
+          handoff.originPath ||
+          (typeof window !== 'undefined' && window.location?.pathname
+            ? window.location.pathname
+            : '/');
+        saveSitePackCheckoutContext({
+          originPath: resolvedOriginPath,
+          erfNumber: resolvedErf,
+          suburb: targetSuburb || '',
+          sg26: lookupResult?.sg26Code ?? handoff.sg26 ?? null,
+          zoningCode:
+            handoff.zoningCode ?? (typeof lookupResult?.zoning === 'string' ? lookupResult.zoning : null),
+          coordinateMode: handoff.coordinateMode,
+          buyerEmail: buyerEmail.trim(),
         });
 
         // Open checkout URL in same tab (payment provider flow)

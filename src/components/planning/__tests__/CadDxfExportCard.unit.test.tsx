@@ -16,7 +16,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import type { ErfRecord } from '@/types/spatial';
@@ -34,6 +33,8 @@ function setupJsdom() {
     Element: g.Element,
     Node: g.Node,
     SVGElement: g.SVGElement,
+    HTMLInputElement: g.HTMLInputElement,
+    HTMLFormElement: g.HTMLFormElement,
     Event: g.Event,
     CustomEvent: g.CustomEvent,
     EventTarget: g.EventTarget,
@@ -53,6 +54,8 @@ function setupJsdom() {
     configurable: true,
   });
   g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
+  g.HTMLFormElement = dom.window.HTMLFormElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
   g.SVGElement = dom.window.SVGElement;
@@ -138,7 +141,10 @@ describe('CadDxfExportCard', () => {
     const env = setupJsdom();
 
     try {
-      const { CadDxfExportCard } = await import('../CadDxfExportCard');
+      const [{ createRoot }, { CadDxfExportCard }] = await Promise.all([
+        import('react-dom/client'),
+        import('../CadDxfExportCard'),
+      ]);
       const root = createRoot(env.container);
 
       await act(async () => {
@@ -207,7 +213,10 @@ describe('CadDxfExportCard', () => {
     };
 
     try {
-      const { CadDxfExportCard } = await import('../CadDxfExportCard');
+      const [{ createRoot }, { CadDxfExportCard }] = await Promise.all([
+        import('react-dom/client'),
+        import('../CadDxfExportCard'),
+      ]);
       const root = createRoot(env.container);
 
       await act(async () => {
@@ -262,7 +271,10 @@ describe('CadDxfExportCard', () => {
       }) as unknown as Response;
 
     try {
-      const { CadDxfExportCard } = await import('../CadDxfExportCard');
+      const [{ createRoot }, { CadDxfExportCard }] = await Promise.all([
+        import('react-dom/client'),
+        import('../CadDxfExportCard'),
+      ]);
       const root = createRoot(env.container);
 
       await act(async () => {
@@ -336,7 +348,10 @@ describe('CadDxfExportCard', () => {
     };
 
     try {
-      const { CadDxfExportCard } = await import('../CadDxfExportCard');
+      const [{ createRoot }, { CadDxfExportCard }] = await Promise.all([
+        import('react-dom/client'),
+        import('../CadDxfExportCard'),
+      ]);
       const root = createRoot(env.container);
 
       for (const zoning of ['', 'UNKNOWN_ZONE']) {
@@ -369,6 +384,171 @@ describe('CadDxfExportCard', () => {
       }
 
       assert.equal(fetchCalls, 0, 'No API request should be issued when zoning is invalid');
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it('auto-unlocks 3D Massing DXF from sessionStorage entitlement for the matching parcel', async () => {
+    const env = setupJsdom();
+    const capturedHeaders: Array<Record<string, string>> = [];
+    const customFetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      capturedHeaders.push((init?.headers as Record<string, string>) ?? {});
+      return {
+        ok: true,
+        status: 200,
+        text: async () => '0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n',
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    env.dom.window.sessionStorage.setItem(
+      'capewise:sitepack:entitlements:v1',
+      JSON.stringify([
+        {
+          entitlementToken: 'sitepack-session-grant-1029',
+          sealId: 'seal-1029',
+          shortCode: 'CW-1029AA',
+          sg26: 'C01600070000102900000',
+          erfNumber: '1029',
+          suburb: 'Retreat',
+          buyerEmail: 'buyer@studio.co.za',
+          savedAt: Date.now(),
+          expiresAt: Date.now() + 86_400_000,
+        },
+      ]),
+    );
+
+    const prevCreateObjectURL = globalThis.URL.createObjectURL;
+    const prevRevokeObjectURL = globalThis.URL.revokeObjectURL;
+    globalThis.URL.createObjectURL = () => 'blob:mock-3d-dxf';
+    globalThis.URL.revokeObjectURL = () => {};
+
+    try {
+      const [{ createRoot }, { CadDxfExportCard }] = await Promise.all([
+        import('react-dom/client'),
+        import('../CadDxfExportCard'),
+      ]);
+      const root = createRoot(env.container);
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/map'] },
+            React.createElement(CadDxfExportCard, {
+              feature: makeParcel({
+                erfNumber: '1029',
+                suburb: 'Retreat',
+                sg26Code: 'C01600070000102900000',
+              } as Partial<ErfRecord>),
+              getCurrentUser: () => null,
+              fetchImpl: customFetch,
+            }),
+          ),
+        );
+      });
+
+      assert.ok(
+        env.container.querySelector('[data-testid="cad-dxf-active-entitlement-badge"]'),
+        'Active Site Pack 24h unlock badge should render when sessionStorage holds matching parcel token',
+      );
+
+      await act(async () => {
+        findButtonByText(env.container, '3D Massing DXF').click();
+        await Promise.resolve();
+      });
+
+      assert.equal(capturedHeaders.length, 1);
+      assert.equal(capturedHeaders[0]['X-Entitlement-Token'], 'sitepack-session-grant-1029');
+      assert.equal(capturedHeaders[0]['X-Buyer-Email'], 'buyer@studio.co.za');
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      globalThis.URL.createObjectURL = prevCreateObjectURL;
+      globalThis.URL.revokeObjectURL = prevRevokeObjectURL;
+      env.cleanup();
+    }
+  });
+
+  it('allows manual token redemption and links expired tokens to report recovery', async () => {
+    const env = setupJsdom();
+    const customFetch = (async () => {
+      return {
+        ok: false,
+        status: 401,
+        json: async () => ({
+          code: 'TOKEN_EXPIRED',
+          error: 'Your 24-hour Site Pack entitlement token has expired.',
+        }),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    try {
+      const [{ createRoot }, { CadDxfExportCard }] = await Promise.all([
+        import('react-dom/client'),
+        import('../CadDxfExportCard'),
+      ]);
+      const root = createRoot(env.container);
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/map'] },
+            React.createElement(CadDxfExportCard, {
+              feature: makeParcel(),
+              getCurrentUser: () => null,
+              fetchImpl: customFetch,
+            }),
+          ),
+        );
+      });
+
+      const toggleBtn = env.container.querySelector(
+        '[data-testid="cad-dxf-redeem-toggle"]',
+      ) as HTMLButtonElement | null;
+      assert.ok(toggleBtn, 'Redeem Site Pack token toggle must render');
+
+      await act(async () => {
+        toggleBtn.click();
+      });
+
+      const tokenInput = env.container.querySelector('#cad-dxf-redeem-token') as HTMLInputElement;
+      const emailInput = env.container.querySelector('#cad-dxf-redeem-email') as HTMLInputElement;
+      const form = env.container.querySelector('[data-testid="cad-dxf-redeem-form"]') as HTMLFormElement;
+      assert.ok(tokenInput && emailInput && form);
+
+      const setNativeValue = (el: HTMLInputElement, val: string) => {
+        const setter = Object.getOwnPropertyDescriptor(
+          env.dom.window.HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        setter?.call(el, val);
+        el.dispatchEvent(new env.dom.window.Event('input', { bubbles: true }));
+        el.dispatchEvent(new env.dom.window.Event('change', { bubbles: true }));
+      };
+
+      await act(async () => {
+        setNativeValue(tokenInput, 'expired-sitepack-grant');
+        setNativeValue(emailInput, 'buyer@studio.co.za');
+      });
+
+      await act(async () => {
+        form.dispatchEvent(new env.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      assert.ok(
+        env.container.querySelector('a[href="/support/report-recovery?reason=TOKEN_EXPIRED"]'),
+        'Expired redeemed token must display Report Recovery link',
+      );
 
       await act(async () => {
         root.unmount();

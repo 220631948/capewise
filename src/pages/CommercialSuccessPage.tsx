@@ -36,6 +36,9 @@
  *   Output: Verified sealed PDF download, verification links, or checkout retry modal
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added direct 4-layer 3D Massing DXF download with coordinate mode selection
+ *     (Local Metric, Lo19, UTM 34S), sessionStorage entitlement persistence, and Return to CAD
+ *     Preview / Return to Map handoff links without exposing tokens or emails in URLs.
  *   - 2026-12-31: Drove route title, breadcrumb, badge, icon, and heading from live order status,
  *     separated missing/failed/cancelled states from confirmed and transient error states, and
  *     wired failed/cancelled actions to lazy-loaded CommercialSnapshotCheckoutModal with parcel-preserving
@@ -59,7 +62,9 @@ import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 
 import { Link, useSearchParams } from 'react-router';
 import {
   ArrowRight,
+  Box,
   CheckCircle2,
+  Compass,
   CreditCard,
   Download,
   FileSearch,
@@ -80,6 +85,15 @@ import {
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
 import { formatZar } from '@/utils/formatters';
+import {
+  buildCadPreviewPath,
+  type CadPreviewCoordinateMode,
+} from '@/utils/cadPreviewUrl';
+import {
+  readSitePackCheckoutContext,
+  saveSitePackEntitlement,
+  type SitePackCheckoutContext,
+} from '@/utils/sitePackSessionHandoff';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -96,12 +110,39 @@ interface OrderEntitlement {
   shortCode: string;
   entitlementToken: string;
   downloadUrl: string;
+  massingDownloadUrl?: string;
   invoiceDownloadUrl?: string;
   amountZar?: number;
   subtotalZar?: number;
   vatZar?: number;
   erfNumber?: string;
   suburb?: string;
+  sg26?: string;
+  profile?: DossierProfile;
+}
+
+const DXF_COORDINATE_MODE_OPTIONS: ReadonlyArray<{
+  id: CadPreviewCoordinateMode;
+  label: string;
+}> = [
+  { id: 'local_metric', label: 'Local Metric' },
+  { id: 'georeferenced_lo19', label: 'Lo19 (EPSG:2048)' },
+  { id: 'utm_34s', label: 'UTM 34S' },
+];
+
+function sanitizeDownloadSlug(raw: string | undefined, fallback: string): string {
+  const cleaned = (raw || '').trim().replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return cleaned || fallback;
+}
+
+function appendQueryParams(baseUrl: string, extra: Record<string, string | undefined>): string {
+  const [pathPart, queryPart = ''] = baseUrl.split('?');
+  const params = new URLSearchParams(queryPart);
+  for (const [key, val] of Object.entries(extra)) {
+    if (val) params.set(key, val);
+  }
+  const serialized = params.toString();
+  return serialized ? `${pathPart}?${serialized}` : pathPart;
 }
 
 interface OrderCheckoutContext {
@@ -313,6 +354,15 @@ export const CommercialSuccessPage: React.FC = () => {
   const [invoiceError, setInvoiceError] = useState<string>('');
   const [downloadingInvoice, setDownloadingInvoice] = useState(false);
   const [isExpired, setIsExpired] = useState(false);
+  const [pendingCheckoutContext] = useState<SitePackCheckoutContext | null>(() =>
+    readSitePackCheckoutContext()
+  );
+  const [dxfCoordinateMode, setDxfCoordinateMode] = useState<CadPreviewCoordinateMode>(
+    () => pendingCheckoutContext?.coordinateMode ?? 'local_metric'
+  );
+  const [dxfStatus, setDxfStatus] = useState<'idle' | 'downloading' | 'downloaded' | 'error'>('idle');
+  const [dxfError, setDxfError] = useState<string>('');
+  const [dxfExpired, setDxfExpired] = useState(false);
   const pollAttemptsRef = useRef(0);
   const isMountedRef = useRef(true);
 
@@ -378,6 +428,10 @@ export const CommercialSuccessPage: React.FC = () => {
             downloadUrl:
               data.downloadUrl ||
               `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/download?token=${encodeURIComponent(data.entitlementToken)}`,
+            massingDownloadUrl:
+              typeof data.massingDownloadUrl === 'string' && data.massingDownloadUrl
+                ? data.massingDownloadUrl
+                : `/api/commercial/artifacts/${encodeURIComponent(data.sealId)}/massing.dxf?token=${encodeURIComponent(data.entitlementToken)}`,
             invoiceDownloadUrl:
               typeof data.invoiceDownloadUrl === 'string' && data.invoiceDownloadUrl
                 ? data.invoiceDownloadUrl
@@ -387,6 +441,11 @@ export const CommercialSuccessPage: React.FC = () => {
             vatZar: typeof data.vatZar === 'number' ? data.vatZar : undefined,
             erfNumber: data.erfNumber,
             suburb: data.suburb,
+            sg26: typeof data.sg26 === 'string' && data.sg26.trim() ? data.sg26.trim() : undefined,
+            profile:
+              data.profile === 'TIER_1_FACTUAL' || data.profile === 'TIER_2_FEASIBILITY'
+                ? data.profile
+                : undefined,
           });
           setStatus('ready');
         } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
@@ -441,6 +500,7 @@ export const CommercialSuccessPage: React.FC = () => {
         shortCode: directShortCode || `CW-${directSealId.slice(0, 8).toUpperCase()}`,
         entitlementToken: directToken,
         downloadUrl: `/api/commercial/artifacts/${encodeURIComponent(directSealId)}/download?token=${encodeURIComponent(directToken)}`,
+        massingDownloadUrl: `/api/commercial/artifacts/${encodeURIComponent(directSealId)}/massing.dxf?token=${encodeURIComponent(directToken)}`,
       });
       setStatus('ready');
       return;
@@ -461,6 +521,107 @@ export const CommercialSuccessPage: React.FC = () => {
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [status, orderRef, checkOrderStatus]);
+
+  useEffect(() => {
+    if (!entitlement?.entitlementToken) return;
+    const contextMatchesParcel =
+      Boolean(pendingCheckoutContext) &&
+      ((entitlement.sg26 &&
+        pendingCheckoutContext?.sg26 &&
+        entitlement.sg26.trim().toUpperCase() === pendingCheckoutContext.sg26.trim().toUpperCase()) ||
+        (entitlement.erfNumber &&
+          pendingCheckoutContext?.erfNumber &&
+          entitlement.erfNumber.trim().toLowerCase() ===
+            pendingCheckoutContext.erfNumber.trim().toLowerCase()) ||
+        (!entitlement.sg26 && !entitlement.erfNumber));
+
+    saveSitePackEntitlement({
+      entitlementToken: entitlement.entitlementToken,
+      sealId: entitlement.sealId,
+      shortCode: entitlement.shortCode,
+      sg26: entitlement.sg26 ?? (contextMatchesParcel ? pendingCheckoutContext?.sg26 : null) ?? null,
+      erfNumber:
+        entitlement.erfNumber ?? (contextMatchesParcel ? pendingCheckoutContext?.erfNumber : null) ?? null,
+      suburb:
+        entitlement.suburb ?? (contextMatchesParcel ? pendingCheckoutContext?.suburb : null) ?? null,
+      buyerEmail: contextMatchesParcel ? pendingCheckoutContext?.buyerEmail || null : null,
+    });
+  }, [entitlement, pendingCheckoutContext]);
+
+  const handleDownloadDxf = async () => {
+    if (!entitlement) return;
+    setDxfStatus('downloading');
+    setDxfError('');
+    setDxfExpired(false);
+
+    try {
+      const baseDxfUrl =
+        entitlement.massingDownloadUrl ||
+        `/api/commercial/artifacts/${encodeURIComponent(entitlement.sealId)}/massing.dxf?token=${encodeURIComponent(entitlement.entitlementToken)}`;
+      const dxfUrl = appendQueryParams(baseDxfUrl, {
+        coordinateMode: dxfCoordinateMode,
+        mode: dxfCoordinateMode,
+        zone: pendingCheckoutContext?.zoningCode ?? undefined,
+      });
+
+      const response = await fetch(resolveApiUrl(dxfUrl), {
+        headers: { Accept: 'application/dxf, application/json' },
+      });
+
+      if (response.status === 403 || response.status === 401) {
+        const body = await response.json().catch(() => ({}));
+        const expired = body?.code === 'TOKEN_EXPIRED' || body?.reason === 'TOKEN_EXPIRED';
+        setDxfExpired(expired);
+        setDxfStatus('error');
+        setDxfError(
+          expired
+            ? 'Your 24-hour download link has expired. Request a fresh link on the Report Recovery page.'
+            : body?.error || 'Your 3D Massing DXF download token is invalid or expired.'
+        );
+        return;
+      }
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body?.error || `3D Massing DXF download failed (${response.status})`);
+      }
+
+      const blob = await response.blob();
+      const slug = sanitizeDownloadSlug(entitlement.erfNumber, entitlement.shortCode);
+      downloadBlob(blob, `capewise-erf-${slug}-massing.dxf`);
+      setDxfStatus('downloaded');
+    } catch (err: unknown) {
+      setDxfStatus('error');
+      setDxfError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to download your 3D Massing DXF right now. Please try again.'
+      );
+    }
+  };
+
+  const resolvedReturnErf =
+    entitlement?.erfNumber?.trim() || pendingCheckoutContext?.erfNumber?.trim() || '';
+  const resolvedReturnSuburb =
+    entitlement?.suburb?.trim() || pendingCheckoutContext?.suburb?.trim() || '';
+  const resolvedReturnSg26 =
+    entitlement?.sg26?.trim() || pendingCheckoutContext?.sg26?.trim() || '';
+  const resolvedReturnZone = pendingCheckoutContext?.zoningCode?.trim() || '';
+  const startedFromCadPreview = Boolean(
+    pendingCheckoutContext?.originPath?.startsWith('/cad-preview')
+  );
+  const startedFromAppMap = Boolean(pendingCheckoutContext?.originPath?.startsWith('/app'));
+  const showReturnToCadPreview = startedFromCadPreview || Boolean(resolvedReturnErf);
+  const cadPreviewReturnHref = buildCadPreviewPath({
+    erf: resolvedReturnErf || undefined,
+    suburb: resolvedReturnSuburb || undefined,
+    sg26: resolvedReturnSg26 || undefined,
+    zone: resolvedReturnZone || undefined,
+    mode: dxfCoordinateMode,
+  });
+  const paidReturnToMapHref = resolvedReturnErf
+    ? `/app/map?erf=${encodeURIComponent(resolvedReturnErf)}`
+    : '/app/map';
 
   const handleDownload = async () => {
     if (!entitlement) return;
@@ -885,6 +1046,147 @@ export const CommercialSuccessPage: React.FC = () => {
                 <ShieldCheck className="w-4 h-4 text-primary-400" aria-hidden="true" />
                 Verify seal publicly
               </Link>
+            </div>
+
+            {/* Direct 4-layer 3D Massing DXF delivery & CAD handoff */}
+            <div
+              data-testid="commercial-success-dxf-section"
+              className="rounded-xl border border-surface-800 bg-surface-950/60 p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  <Box className="w-5 h-5 text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div>
+                    <h3 className="text-sm font-bold text-surface-50">
+                      4-Layer 3D Massing DXF (AutoCAD R2000)
+                    </h3>
+                    <p className="text-xs text-surface-300 mt-0.5">
+                      Choose your CAD coordinate projection to download the 3D zoning envelope now,
+                      or return to CAD Preview anytime during your 24-hour unlock window.
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-full border border-surface-700 bg-surface-900 px-2.5 py-1 text-[11px] font-mono text-primary-400">
+                  <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                  Included in Pack
+                </span>
+              </div>
+
+              <div
+                className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                role="group"
+                aria-label="3D Massing DXF coordinate projection"
+              >
+                {DXF_COORDINATE_MODE_OPTIONS.map((option) => {
+                  const active = dxfCoordinateMode === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => {
+                        setDxfCoordinateMode(option.id);
+                        if (dxfStatus === 'downloaded') setDxfStatus('idle');
+                      }}
+                      aria-pressed={active}
+                      className={
+                        active
+                          ? 'min-h-[40px] rounded-lg border border-primary-500 bg-primary-600/20 px-3 py-2 text-xs font-semibold text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
+                          : 'min-h-[40px] rounded-lg border border-surface-700 bg-surface-900 px-3 py-2 text-xs font-medium text-surface-300 hover:bg-surface-800 hover:text-surface-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
+                      }
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {dxfStatus === 'error' && dxfError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-state-error/40 bg-state-error/10 p-3.5 space-y-3 text-xs text-surface-100"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle
+                      className="w-4 h-4 text-state-error shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <p className="leading-relaxed">{dxfError}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {dxfExpired ? (
+                      <Link
+                        to={expiredRecoveryPath}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary-600 px-3.5 py-1.5 text-xs font-semibold text-surface-50 hover:bg-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      >
+                        Go to Report Recovery
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadDxf()}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-surface-700 bg-surface-800 px-3.5 py-1.5 text-xs font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        Retry 3D DXF download
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {dxfStatus === 'downloaded' && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-state-success/40 bg-state-success/10 px-3.5 py-2.5 text-xs text-state-success flex items-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>4-layer 3D Massing DXF downloaded.</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadDxf()}
+                  disabled={dxfStatus === 'downloading'}
+                  data-testid="download-3d-massing-dxf-btn"
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-xl bg-primary-600 px-5 py-3 text-sm font-bold text-surface-50 hover:bg-primary-500 disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  {dxfStatus === 'downloading' ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  {dxfStatus === 'downloading'
+                    ? 'Downloading 3D DXF…'
+                    : dxfStatus === 'downloaded'
+                      ? 'Download 3D Massing DXF Again'
+                      : 'Download 3D Massing DXF'}
+                </button>
+
+                {showReturnToCadPreview && (
+                  <Link
+                    to={cadPreviewReturnHref}
+                    data-testid="return-to-cad-preview-link"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-3 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    Return to CAD Preview
+                    <ArrowRight className="w-4 h-4 text-primary-400" aria-hidden="true" />
+                  </Link>
+                )}
+
+                {startedFromAppMap && (
+                  <Link
+                    to={paidReturnToMapHref}
+                    data-testid="return-to-map-link"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-3 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    Return to Map
+                    <ArrowRight className="w-4 h-4 text-primary-400" aria-hidden="true" />
+                  </Link>
+                )}
+              </div>
             </div>
           </section>
         )}

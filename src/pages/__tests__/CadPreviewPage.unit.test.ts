@@ -112,5 +112,6 @@ describe('CadPreviewPage SSR rendering', () => {
     assert.ok(!html.includes('Planning Profession Act Section 41'));
     assert.ok(html.includes('/pricing'));
     assert.ok(html.includes('/sign-in'));
+    assert.ok(html.includes('Redeem Site Pack token'));
   });
 });

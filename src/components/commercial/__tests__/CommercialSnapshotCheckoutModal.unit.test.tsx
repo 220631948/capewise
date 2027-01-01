@@ -671,4 +671,70 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.strictEqual(parsed.searchParams.get('source'), 'commercial_checkout');
     });
   });
+
+  it('persists CAD checkout context in sessionStorage before redirecting to checkoutUrl', async () => {
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            found: true,
+            erfNumber: '1029',
+            suburb: 'Retreat',
+            sg26Code: 'C01600070000102900000',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        return new Response(
+          JSON.stringify({
+            sessionId: 'sess-handoff-1',
+            checkoutUrl: '#payment-redirect',
+            amountZar: 199,
+            profile: 'TIER_1_FACTUAL',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal(
+      {
+        erfNumber: '1029',
+        suburb: 'Retreat',
+        sg26: 'C01600070000102900000',
+        zoningCode: 'SR1',
+        coordinateMode: 'georeferenced_lo19',
+        originPath: '/cad-preview',
+      },
+      mockFetch,
+      async ({ dom, rootNode }) => {
+        const emailInput = rootNode.querySelector('#checkout-buyer-email') as HTMLInputElement;
+        const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+
+        await act(async () => {
+          setInputValue(dom, emailInput, 'architect@studio.co.za');
+          ackCheckbox.click();
+        });
+
+        const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+        await act(async () => {
+          submitBtn.click();
+        });
+
+        const raw = dom.window.sessionStorage.getItem('capewise:sitepack:checkout-context:v1');
+        assert.ok(raw, 'Checkout context must be persisted in sessionStorage before redirect');
+        const saved = JSON.parse(raw) as Record<string, unknown>;
+        assert.strictEqual(saved.originPath, '/cad-preview');
+        assert.strictEqual(saved.erfNumber, '1029');
+        assert.strictEqual(saved.suburb, 'Retreat');
+        assert.strictEqual(saved.sg26, 'C01600070000102900000');
+        assert.strictEqual(saved.zoningCode, 'SR1');
+        assert.strictEqual(saved.coordinateMode, 'georeferenced_lo19');
+        assert.strictEqual(saved.buyerEmail, 'architect@studio.co.za');
+      }
+    );
+  });
 });
