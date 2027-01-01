@@ -91,6 +91,8 @@ import { useToast } from '@/components/ui/useToast';
 import { ObjectorParticularsFieldset } from '@/components/valuation/ObjectorParticularsFieldset';
 import { useObjectorParticularsForm } from '@/components/valuation/useObjectorParticularsForm';
 import { ValuationAppealService } from '@/services/valuationAppealService';
+import type { GroundingCitation } from '@/services/geminiService';
+import { GroundingCitationsBar } from '@/components/ai/GroundingCitationsBar';
 import {
   CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
@@ -198,6 +200,8 @@ export const ValuationAppealsPage: React.FC = () => {
   const [formType, setFormType] = useState<MpraObjectionFormType>('FORM_A_RESIDENTIAL');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isDraftingMotivation, setIsDraftingMotivation] = useState(false);
+  const [motivationCitations, setMotivationCitations] = useState<GroundingCitation[]>([]);
+  const [motivationSource, setMotivationSource] = useState<'gemini' | 'fallback' | 'error-fallback' | null>(null);
 
   useEffect(() => {
     if (!urlProjectId && workspace?.activeProject?.id) {
@@ -219,6 +223,8 @@ export const ValuationAppealsPage: React.FC = () => {
       setManualRollValuationZar(null);
       setProposedValuation(null);
       setPersistenceError(null);
+      setMotivationCitations([]);
+      setMotivationSource(null);
     },
     toasts: {
       success: (resolved) => ({
@@ -404,6 +410,8 @@ export const ValuationAppealsPage: React.FC = () => {
         selectedComparables: analysis.comparableEvidence.slice(0, 3),
       });
       setMotivationText(result.text);
+      setMotivationCitations(result.groundingCitations ?? []);
+      setMotivationSource(result.source);
       if (result.source === 'gemini') {
         toast({
           title: 'Objection Motivation Drafted (Gemini AI)',
@@ -1103,6 +1111,12 @@ export const ValuationAppealsPage: React.FC = () => {
                     onChange={(e) => setMotivationText(e.target.value)}
                     placeholder="Draft or enter MPRA Section 49 objection motivation..."
                     className="w-full rounded-xl border border-border-control bg-surface-50 p-2.5 text-xs text-surface-900 placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  />
+                  <GroundingCitationsBar
+                    citations={motivationCitations}
+                    isFallback={motivationSource === 'fallback' || motivationSource === 'error-fallback'}
+                    fallbackLabel="Deterministic MPRA Section 49 Fallback Mode — Generated from rule-based template"
+                    className="mt-2"
                   />
                 </div>
 

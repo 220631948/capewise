@@ -452,8 +452,16 @@ describe('PropertySpatialContextService.assemblePropertyDossier — hook provena
         },
       },
     );
-    assert.strictEqual(rejectedDossier.environmentalContext.nearestFireStation, null);
-    assert.strictEqual(rejectedDossier.environmentalContext.seasonalSpectralDelta, null);
+    assert.strictEqual(rejectedDossier.environmentalContext.nearestFireStation?.status, 'unavailable');
+    assert.strictEqual(
+      rejectedDossier.environmentalContext.nearestFireStation?.unavailableReason,
+      'CoCT ODP outage',
+    );
+    assert.strictEqual(rejectedDossier.environmentalContext.seasonalSpectralDelta?.status, 'unavailable');
+    assert.strictEqual(
+      rejectedDossier.environmentalContext.seasonalSpectralDelta?.unavailableReason,
+      'STAC outage',
+    );
 
     const rejectedFireProv = rejectedDossier.provenanceTrail.find(
       (p) => p.layer === 'Nearest Fire Station Proximity',

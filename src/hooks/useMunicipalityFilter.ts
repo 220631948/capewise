@@ -44,6 +44,9 @@
  *     diagnostics pushed to mapFilterStore.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added 'mixed use' category tokens ('mixed use', 'mu1', 'mu2',
+ *     'mu3') to ZONING_CATEGORY_TOKENS so Mixed Use filters compile into valid
+ *     Cape Town DMS substring clauses.
  *   - 2026-12-30: Added defensive validation on filters.locations in
  *     compileMapFilterExpression via filterKnownWesternCapeLocations so
  *     malformed deep links or legacy location strings never wipe out parcels.
@@ -82,6 +85,7 @@ const ZONING_CATEGORY_TOKENS: Record<string, string[]> = {
   residential: ['residential', 'sr1', 'sr2', 'gr1', 'gr2', 'gr3', 'gr4', 'gr5', 'gr6', 'single res', 'general res'],
   commercial: ['commercial', 'business', 'gb1', 'gb2', 'gb3', 'gb4', 'gb5', 'gb6', 'gb7', 'mu1', 'mu2', 'mu3', 'mixed use'],
   industrial: ['industrial', 'gi1', 'gi2', 'ri1', 'ri2', 'risk industry', 'general ind'],
+  'mixed use': ['mixed use', 'mu1', 'mu2', 'mu3'],
   agricultural: ['agricultural', 'agriculture', 'ag', 'ru', 'rural', 'farm'],
   'open space': ['open space', 'os1', 'os2', 'os3', 'public open', 'private open'],
   transport: ['transport', 'tr1', 'tr2', 'road', 'rail'],
