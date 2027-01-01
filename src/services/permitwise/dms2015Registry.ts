@@ -452,6 +452,11 @@ const INTENT_MAPPINGS: Array<{
       'day care',
       'crèche',
       'creche',
+      'ecd',
+      'ecd centre',
+      'ecd center',
+      'early childhood development',
+      'early childhood',
       'nursery',
       'preschool',
       'pre-school',
@@ -470,6 +475,7 @@ const INTENT_MAPPINGS: Array<{
       'consulting rooms',
       'consulting room',
       'doctor rooms',
+      'doctors rooms',
       'medical practice',
       'gp practice',
       'dental practice',
@@ -484,9 +490,11 @@ const INTENT_MAPPINGS: Array<{
       'clinic',
       'primary clinic',
       'health clinic',
-      'medical clinic',
-      'day clinic',
       'community clinic',
+      'day clinic',
+      'medical clinic',
+      'primary health care',
+      'primary healthcare',
       'health centre',
       'health center',
     ],
@@ -997,6 +1005,82 @@ export function matchHospitalityIntents(
   }
   const matches: LandUseIntentMatch[] = [];
   for (const useName of HOSPITALITY_STATUTORY_USES) {
+    const match = matchLandUseIntent(useName, zoneCode);
+    if (match) {
+      matches.push({
+        ...match,
+        query: intentQuery,
+      });
+    }
+  }
+  return matches;
+}
+
+export const SOCIAL_FACILITY_KEYWORDS: readonly string[] = [
+  'ecd',
+  'ecd centre',
+  'ecd center',
+  'early childhood development',
+  'early childhood',
+  'partial care',
+  'creche',
+  'crèche',
+  'daycare',
+  'day care',
+  'preschool',
+  'pre-school',
+  'home child care',
+  'clinic',
+  'primary clinic',
+  'health clinic',
+  'community clinic',
+  'day clinic',
+  'medical clinic',
+  'medical consulting rooms',
+  'medical consulting room',
+  'consulting rooms',
+  'consulting room',
+  'doctor rooms',
+  'medical practice',
+];
+
+export const SOCIAL_FACILITY_STATUTORY_USES: readonly string[] = [
+  'Home child care',
+  'Place of instruction',
+  'Clinic',
+  'Medical consulting rooms',
+];
+
+/**
+ * Checks whether a natural-language query targets ECD / child care or primary
+ * clinic / medical consulting rooms social-infrastructure uses.
+ */
+export function isSocialFacilityQuery(query: string): boolean {
+  if (!query || typeof query !== 'string') return false;
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return false;
+  return SOCIAL_FACILITY_KEYWORDS.some((kw) => {
+    if (kw.length <= 3) {
+      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(normalized);
+    }
+    return normalized.includes(kw) || (normalized.length >= 4 && kw.includes(normalized));
+  });
+}
+
+/**
+ * Resolves a social-facility search query across DMS 2015 ECD and primary clinic
+ * statutory use categories for the given base zone.
+ */
+export function matchSocialFacilityIntents(
+  intentQuery: string,
+  zoneCode: string,
+): LandUseIntentMatch[] {
+  if (!isSocialFacilityQuery(intentQuery)) {
+    return [];
+  }
+  const matches: LandUseIntentMatch[] = [];
+  for (const useName of SOCIAL_FACILITY_STATUTORY_USES) {
     const match = matchLandUseIntent(useName, zoneCode);
     if (match) {
       matches.push({
