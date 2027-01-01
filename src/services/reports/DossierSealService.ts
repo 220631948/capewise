@@ -97,6 +97,28 @@ export class ExportQuotaExhaustedError extends Error {
   }
 }
 
+export class ExportQuotaStoreError extends Error {
+  readonly code = 'QUOTA_STORE_UNAVAILABLE';
+  override readonly cause: unknown;
+
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'ExportQuotaStoreError';
+    this.cause = cause;
+  }
+}
+
+export class SealPersistenceError extends Error {
+  readonly code = 'SEAL_PERSISTENCE_UNAVAILABLE';
+  override readonly cause: unknown;
+
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'SealPersistenceError';
+    this.cause = cause;
+  }
+}
+
 export interface DossierSealQuotaOptions {
   subscriptionStore: Pick<
     SubscriptionStore,
@@ -179,10 +201,18 @@ export class DossierSealService {
     let reservationId: string | undefined;
 
     if (quotaOpts) {
-      const reservation = await quotaOpts.subscriptionStore.reserveExportQuota(tenantId, {
-        ...(quotaOpts.now !== undefined ? { now: quotaOpts.now } : {}),
-        ...(quotaOpts.ttlMs !== undefined ? { ttlMs: quotaOpts.ttlMs } : {}),
-      });
+      let reservation: ReserveExportQuotaResult;
+      try {
+        reservation = await quotaOpts.subscriptionStore.reserveExportQuota(tenantId, {
+          ...(quotaOpts.now !== undefined ? { now: quotaOpts.now } : {}),
+          ...(quotaOpts.ttlMs !== undefined ? { ttlMs: quotaOpts.ttlMs } : {}),
+        });
+      } catch (quotaErr) {
+        if (quotaErr instanceof ExportQuotaExhaustedError) {
+          throw quotaErr;
+        }
+        throw new ExportQuotaStoreError(quotaErr);
+      }
       if (!reservation.allowed || !reservation.reservationId) {
         throw new ExportQuotaExhaustedError(reservation);
       }
@@ -215,7 +245,11 @@ export class DossierSealService {
         (params.sealStoreDb ? new ReportSealStore({ db: params.sealStoreDb }) : null);
 
       if (store) {
-        await store.saveSeal(sealRecord);
+        try {
+          await store.saveSeal(sealRecord);
+        } catch (sealErr) {
+          throw new SealPersistenceError(sealErr);
+        }
       }
 
       if (quotaOpts && reservationId) {
