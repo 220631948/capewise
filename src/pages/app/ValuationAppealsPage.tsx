@@ -96,8 +96,8 @@ import { GroundingCitationsBar } from '@/components/ai/GroundingCitationsBar';
 import {
   CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
-  type ResolvedStatutoryParcel,
-} from '@/source_connectors/cctOpenDataClient';
+} from '@/fixtures/cadastreDemoFixtures';
+import type { ResolvedStatutoryParcel } from '@/source_connectors/cctOpenDataClient';
 import type {
   ValuationAnomalyAnalysis,
   MpraObjectionFormType,
