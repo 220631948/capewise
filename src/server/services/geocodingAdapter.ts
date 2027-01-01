@@ -23,9 +23,10 @@
  *   Shared pure-TypeScript server geocoding boundary consumed by:
  *   - src/server/routes/geocodeRoutes.ts
  *   - src/server/services/csvEnrichmentService.ts
- *   - src/agent-core/tools/osmGeocoder.ts
- *   Intentionally free of Express and Firebase imports so agent-core stays
- *   standalone-buildable.
+ *   - server.ts, src/server/routes/agentStreamRoutes.ts, and
+ *     src/mcp/capewiseMcpServer.ts (via createAgentGeocoderAdapter injected
+ *     into AgentEngineDeps.geocoder)
+ *   Intentionally free of Express and Firebase imports.
  *
  * KEY ELEMENTS:
  *   - GeocoderConfigurationError (code, statusCode = 503)
@@ -34,6 +35,7 @@
  *   - getGeocoderUserAgent(env?)
  *   - forwardGeocode(options)
  *   - reverseGeocode(options)
+ *   - createAgentGeocoderAdapter(options?)
  *
  * DEPENDENCIES:
  *   - ../../utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_EXACT)
@@ -65,10 +67,14 @@ import {
   searchNominatim,
   type NominatimPersistentCache,
 } from '../../services/geocoding/nominatimGateway';
+import { readBoundedJson } from '../../agent-core/tools/boundedFetch';
+import type { AgentGeocoderAdapter } from '../../agent-core/types';
 
 export const PUBLIC_NOMINATIM_HOST = 'nominatim.openstreetmap.org';
 export const DEFAULT_OPENCAGE_BASE_URL = 'https://api.opencagedata.com/geocode/v1/json';
 const DEFAULT_TIMEOUT_MS = 8000;
+const AGENT_GEOCODER_TIMEOUT_MS = 15000;
+const DEFAULT_AGENT_GEOCODER_REFERER = 'https://capewise-fd-dev.web.app';
 const DEFAULT_LIMIT = 5;
 
 export type GeocoderProviderKind = 'opencage' | 'nominatim';
@@ -690,4 +696,70 @@ export async function reverseGeocode(
   }
 
   return { results: [], source: lastSource, providerBaseUrl: lastBaseUrl };
+}
+
+export interface AgentGeocoderAdapterOptions {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  referer?: string;
+  userAgent?: string;
+  env?: NodeJS.ProcessEnv;
+  persistentCache?: NominatimPersistentCache | null;
+}
+
+function createNoRedirectFetch(baseFetch: typeof fetch): typeof fetch {
+  return (async (input, init) => {
+    const response = await baseFetch(input, {
+      ...init,
+      redirect: 'manual',
+    });
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error(`Geocoder upstream redirect blocked (HTTP ${response.status})`);
+    }
+    return response;
+  }) as typeof fetch;
+}
+
+/**
+ * Adapts server-side forwardGeocode / reverseGeocode to the pure-TypeScript
+ * AgentEngineDeps.geocoder contract while preserving bounded JSON reading,
+ * 15s timeout, Referer header, AbortSignal propagation, and redirect: 'manual'.
+ */
+export function createAgentGeocoderAdapter(
+  options: AgentGeocoderAdapterOptions = {},
+): AgentGeocoderAdapter {
+  const baseFetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  const noRedirectFetch = createNoRedirectFetch(baseFetch);
+  const timeoutMs = options.timeoutMs ?? AGENT_GEOCODER_TIMEOUT_MS;
+  const referer = options.referer ?? DEFAULT_AGENT_GEOCODER_REFERER;
+  const readJson = <T>(res: Response, label: string) => readBoundedJson<T>(res, { label });
+
+  return {
+    forward: (input, ctx) =>
+      forwardGeocode({
+        query: input.query,
+        limit: input.limit,
+        fetchImpl: noRedirectFetch,
+        signal: ctx.signal,
+        timeoutMs,
+        referer,
+        userAgent: options.userAgent,
+        env: options.env,
+        persistentCache: options.persistentCache,
+        readJson,
+      }),
+    reverse: (input, ctx) =>
+      reverseGeocode({
+        lat: input.lat,
+        lng: input.lng,
+        fetchImpl: noRedirectFetch,
+        signal: ctx.signal,
+        timeoutMs,
+        referer,
+        userAgent: options.userAgent,
+        env: options.env,
+        persistentCache: options.persistentCache,
+        readJson,
+      }),
+  };
 }
