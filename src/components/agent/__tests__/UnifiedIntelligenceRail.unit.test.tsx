@@ -469,4 +469,114 @@ describe('UnifiedIntelligenceRail streaming lifecycle', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('forwards corridorCoordinates and corridorHalfWidthMeters to /api/agent/stream and renders plannerFallback notice', async () => {
+    const originalFetch = globalThis.fetch;
+    const capturedPayloads: Array<Record<string, unknown>> = [];
+    const corridorCoords: [number, number][] = [
+      [18.4241, -33.9249],
+      [18.429, -33.9249],
+    ];
+
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      capturedPayloads.push(body);
+      const ts = new Date().toISOString();
+
+      const stream = makeSseStream([
+        {
+          id: 1,
+          event: {
+            type: 'run_start',
+            runId: String(body.runId),
+            traceId: 'trace-corridor-ui',
+            plan: {
+              intent: 'corridor_screening',
+              query: String(body.query),
+              steps: [
+                {
+                  stepId: '1',
+                  toolName: 'spatial_corridor_buffer',
+                  input: { coordinates: corridorCoords, halfWidthMeters: 25 },
+                  rationale: 'Compute corridor buffer',
+                },
+              ],
+              plannerFallback: {
+                code: 'LLM_REQUEST_FAILED',
+                reason: 'Gemini returned HTTP 400',
+                httpStatus: 400,
+              },
+            },
+            timestamp: ts,
+          },
+        },
+        {
+          id: 2,
+          event: {
+            type: 'done',
+            runId: String(body.runId),
+            result: {
+              traceId: 'trace-corridor-ui',
+              plan: {
+                intent: 'corridor_screening',
+                query: String(body.query),
+                steps: [],
+              },
+              stepResults: [],
+              answer: 'Created a 25m corridor buffer.',
+              evidence: [],
+              totalCostCent: 0,
+              converged: true,
+              badges: [],
+            },
+            timestamp: ts,
+          },
+        },
+      ]);
+
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ container, mount }) => {
+        await mount(
+          React.createElement(UnifiedIntelligenceRail, {
+            isOpen: true,
+            onClose: () => {},
+            viewportCenter: [18.4241, -33.9249],
+            corridorCoordinates: corridorCoords,
+            corridorHalfWidthMeters: 25,
+            initialQuery: 'Buffer this trenching corridor and screen parcels',
+          })
+        );
+
+        const runBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Run')
+        );
+        assert.ok(runBtn, 'Run button should be rendered');
+
+        await act(async () => {
+          runBtn.click();
+          await new Promise((r) => setTimeout(r, 30));
+        });
+
+        assert.equal(capturedPayloads.length, 1);
+        assert.deepEqual(capturedPayloads[0].corridorCoordinates, corridorCoords);
+        assert.equal(capturedPayloads[0].corridorHalfWidthMeters, 25);
+        assert.ok(
+          container.textContent?.includes('Planner Fallback Active'),
+          'Visible planner fallback alert should be rendered'
+        );
+        assert.ok(
+          container.textContent?.includes('LLM_REQUEST_FAILED'),
+          'Fallback code should be surfaced in alert'
+        );
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

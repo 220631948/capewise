@@ -54,9 +54,17 @@ import {
   UNTRUSTED_DATA_CLOSE,
   UNTRUSTED_DATA_OPEN,
   buildPlannerPrompt,
+  buildPlannerResponseSchema,
   planWithLlm,
 } from '../planner/llmPlanner';
+import { planHybrid } from '../planner/hybridPlanner';
+import { classifyIntent, plan as planDeterministic } from '../planner/deterministicPlanner';
+import { spatialCorridorBufferTool } from '../tools/spatialCorridorBuffer';
 import { validateBbox, validateDagPlan } from '../planner/dagValidator';
+import {
+  MAX_STEP_CONTRACT_DEPTH,
+  resolveStepInput,
+} from '../planner/stepContract';
 import { AgentEngine, validateToolInput } from '../loop';
 import { REGISTERED_TOOL_NAMES } from '../tools/registry';
 import {
@@ -135,13 +143,13 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
                   stepId: '1',
                   toolName: 'cct_zoning',
                   rationale: 'Inspect zoning',
-                  input: { lngLat: [18.4241, -33.9249] },
+                  inputJson: JSON.stringify({ lngLat: [18.4241, -33.9249] }),
                 },
                 {
                   stepId: '2',
                   toolName: 'evidence_compile',
                   rationale: 'Compile evidence',
-                  input: { items: [] },
+                  inputJson: JSON.stringify({ items: [] }),
                 },
               ],
             }),
@@ -151,6 +159,8 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
     );
 
     assert.ok(plan, 'valid plan should be returned');
+    assert.deepEqual(plan.steps[0].input, { lngLat: [18.4241, -33.9249] });
+    assert.deepEqual(plan.steps[1].input, { items: [] });
 
     // Verify untrusted-data delimiters wrap the serialized JSON block exactly once
     const openIdx = capturedContents.indexOf(UNTRUSTED_DATA_OPEN);
@@ -172,7 +182,10 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
 
     // Verify responseSchema constrains intent, toolName, and steps.maxItems
     assert.ok(capturedSchema);
-    const props = capturedSchema.properties as Record<string, any>;
+    const props = capturedSchema.properties as {
+      intent: { enum: string[] };
+      steps: { maxItems: string; items: { properties: { toolName: { enum: string[] } } } };
+    };
     assert.deepEqual(props.intent.enum, [...SUPPORTED_PLANNER_INTENTS]);
     assert.equal(props.steps.maxItems, '8');
     assert.deepEqual(
@@ -196,7 +209,7 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
                 stepId: '1',
                 toolName: 'shell_exec',
                 rationale: 'malicious',
-                input: { cmd: 'whoami' },
+                inputJson: JSON.stringify({ cmd: 'whoami' }),
               },
             ],
           }),
@@ -206,11 +219,190 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
     assert.equal(plan, null);
   });
 
-  it('buildPlannerPrompt omits undefined optional hints cleanly', () => {
+  it('buildPlannerPrompt omits undefined optional hints cleanly and includes corridor hints when provided', () => {
     const prompt = buildPlannerPrompt({ query: 'Check zoning' });
     assert.ok(prompt.includes(UNTRUSTED_DATA_OPEN));
     assert.ok(!prompt.includes('Center hint:'));
     assert.ok(!prompt.includes('Radius hint:'));
+    assert.ok(!prompt.includes('Corridor LineString hint:'));
+
+    const corridorPrompt = buildPlannerPrompt({
+      query: 'Screen this fiber trench corridor',
+      corridorCoordinates: [
+        [18.4241, -33.9249],
+        [18.429, -33.9249],
+      ],
+      corridorHalfWidthMeters: 20,
+    });
+    assert.ok(corridorPrompt.includes('Corridor LineString hint: [[18.4241,-33.9249],[18.429,-33.9249]]'));
+    assert.ok(corridorPrompt.includes('Corridor half-width hint: 20m'));
+  });
+
+  it('buildPlannerResponseSchema contains zero empty OBJECT nodes and requires inputJson', () => {
+    const schema = buildPlannerResponseSchema({
+      OBJECT: 'OBJECT',
+      STRING: 'STRING',
+      ARRAY: 'ARRAY',
+    });
+
+    const assertNoEmptyObjects = (node: unknown, path: string): void => {
+      if (!node || typeof node !== 'object') return;
+      const record = node as Record<string, unknown>;
+      if (record.type === 'OBJECT') {
+        assert.ok(
+          record.properties &&
+            typeof record.properties === 'object' &&
+            !Array.isArray(record.properties) &&
+            Object.keys(record.properties as Record<string, unknown>).length > 0,
+          `Schema node at ${path} has type OBJECT with empty or missing properties`
+        );
+      }
+      for (const [k, v] of Object.entries(record)) {
+        if (v && typeof v === 'object') {
+          assertNoEmptyObjects(v, `${path}.${k}`);
+        }
+      }
+    };
+
+    assertNoEmptyObjects(schema, 'root');
+    const stepProps = schema.properties.steps.items.properties;
+    assert.equal(stepProps.inputJson.type, 'STRING');
+    assert.ok(schema.properties.steps.items.required.includes('inputJson'));
+  });
+
+  it('emits structured fallback warnings on HTTP 400 or malformed inputJson and surfaces reason via planHybrid', async () => {
+    const warnings: Array<{ message: string; meta?: Record<string, unknown> }> = [];
+    const logger = {
+      warn: (message: string, meta?: Record<string, unknown>) => {
+        warnings.push({ message, meta });
+      },
+    };
+
+    const http400Plan = await planHybrid(
+      { query: 'Synthesize multi-criteria site suitability across unusual criteria' },
+      'test-key',
+      undefined,
+      {
+        llmOptions: {
+          logger,
+          generateContent: async () => {
+            const err = Object.assign(new Error('Invalid schema: empty properties'), {
+              status: 400,
+            });
+            throw err;
+          },
+        },
+      }
+    );
+
+    assert.equal(http400Plan.intent, 'unknown');
+    assert.ok(http400Plan.plannerFallback, 'planHybrid must attach plannerFallback on failure');
+    assert.equal(http400Plan.plannerFallback.code, 'LLM_REQUEST_FAILED');
+    assert.equal(http400Plan.plannerFallback.httpStatus, 400);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].meta?.code, 'LLM_REQUEST_FAILED');
+    assert.equal(warnings[0].meta?.httpStatus, 400);
+
+    const malformedPlan = await planHybrid(
+      { query: 'Synthesize multi-criteria site suitability across unusual criteria' },
+      'test-key',
+      undefined,
+      {
+        llmOptions: {
+          logger,
+          generateContent: async () => ({
+            text: JSON.stringify({
+              intent: 'unknown',
+              query: 'Synthesize multi-criteria site suitability across unusual criteria',
+              steps: [
+                {
+                  stepId: '1',
+                  toolName: 'evidence_compile',
+                  rationale: 'Compile',
+                  inputJson: '{malformed-json',
+                },
+              ],
+            }),
+          }),
+        },
+      }
+    );
+
+    assert.ok(malformedPlan.plannerFallback);
+    assert.equal(malformedPlan.plannerFallback.code, 'INVALID_STEP_INPUT_JSON');
+    assert.equal(warnings.length, 2);
+    assert.equal(warnings[1].meta?.code, 'INVALID_STEP_INPUT_JSON');
+  });
+
+  it('reconciles spatial_corridor_buffer prompt contract, centerline alias, and deterministic corridor_screening', async () => {
+    assert.ok(
+      LLM_PLANNER_SYSTEM_PROMPT.includes(
+        'Input: { coordinates?: Array<[lng, lat]>, lineString?: { type: "LineString", coordinates: Array<[lng, lat]> }, halfWidthMeters: number }'
+      )
+    );
+
+    const coords: [number, number][] = [
+      [18.4241, -33.9249],
+      [18.429, -33.9249],
+    ];
+
+    const viaCoords = await spatialCorridorBufferTool.handler(
+      { coordinates: coords, halfWidthMeters: 15 },
+      baseCtx
+    );
+    const viaLineString = await spatialCorridorBufferTool.handler(
+      { lineString: { type: 'LineString', coordinates: coords }, halfWidthMeters: 15 },
+      baseCtx
+    );
+    const viaCenterline = await spatialCorridorBufferTool.handler(
+      { centerline: { type: 'LineString', coordinates: coords }, halfWidthMeters: 15 },
+      baseCtx
+    );
+
+    assert.equal(viaCoords.evidence[0].tier, 0);
+    assert.equal(viaLineString.evidence[0].tier, 0);
+    assert.equal(viaCenterline.evidence[0].tier, 0);
+
+    assert.throws(
+      () =>
+        spatialCorridorBufferTool.handler(
+          { centerline: { type: 'LineString', coordinates: [[18.4241, -33.9249]] }, halfWidthMeters: 15 },
+          baseCtx
+        ),
+      /at least 2/i
+    );
+    assert.throws(
+      () =>
+        spatialCorridorBufferTool.handler(
+          {
+            centerline: {
+              type: 'LineString',
+              coordinates: [
+                [18.4241, -33.9249],
+                [0, 0],
+              ],
+            },
+            halfWidthMeters: 15,
+          },
+          baseCtx
+        ),
+      /Null-Island/i
+    );
+
+    assert.equal(
+      classifyIntent('Buffer this fiber trenching corridor by 25m and screen intersecting parcels'),
+      'corridor_screening'
+    );
+    const detPlan = planDeterministic({
+      query: 'Buffer this wayleave corridor by 25m and screen intersecting parcels',
+      corridorCoordinates: coords,
+      corridorHalfWidthMeters: 25,
+    });
+    assert.equal(detPlan.intent, 'corridor_screening');
+    assert.equal(detPlan.steps[0].toolName, 'spatial_corridor_buffer');
+    assert.deepEqual(detPlan.steps[0].input, { coordinates: coords, halfWidthMeters: 25 });
+    assert.equal(detPlan.steps[1].toolName, 'cct_parcels');
+    assert.equal(detPlan.steps[2].toolName, 'evidence_compile');
   });
 });
 
@@ -384,6 +576,396 @@ describe('validateDagPlan bbox validation & AgentEngine.run inputSchema guards',
     );
     assert.equal(handlerCalled, false);
   });
+
+  it('validateDagPlan rejects array step.input, missing required fields, wrong nested types, invalid nested bbox, malformed $step, and missing terminal evidence_compile', () => {
+    const arrayInput = validateDagPlan({
+      query: 'Check zoning',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'cct_zoning',
+          rationale: 'Bad array input',
+          input: [18.4241, -33.9249],
+        },
+        {
+          stepId: '2',
+          toolName: 'evidence_compile',
+          rationale: 'Compile',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(arrayInput.valid, false);
+    assert.match(arrayInput.error ?? '', /expected plain object/i);
+
+    const missingRequired = validateDagPlan({
+      query: 'Check zoning without lngLat',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'cct_zoning',
+          rationale: 'Missing required field',
+          input: {},
+        },
+        {
+          stepId: '2',
+          toolName: 'evidence_compile',
+          rationale: 'Compile',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(missingRequired.valid, false);
+    assert.match(missingRequired.error ?? '', /missing required field "lngLat"/);
+
+    const wrongNestedType = validateDagPlan({
+      query: 'Compare parcels with invalid nested weight',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'parcel_mcda_compare',
+          rationale: 'Nested object property type mismatch',
+          input: {
+            items: [{ id: 'p1' }, { id: 'p2' }],
+            weights: { extent: 'high' },
+          },
+        },
+        {
+          stepId: '2',
+          toolName: 'evidence_compile',
+          rationale: 'Compile',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(wrongNestedType.valid, false);
+    assert.match(wrongNestedType.error ?? '', /weights\.extent.*expected finite number/i);
+
+    const invalidNestedBbox = validateDagPlan({
+      query: 'Check nested bbox',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'parcel_mcda_compare',
+          rationale: 'Nested invalid bbox',
+          input: {
+            items: [{ id: 'p1', bbox: [18.5, -33.9, 18.4, -33.8] }, { id: 'p2' }],
+          },
+        },
+        {
+          stepId: '2',
+          toolName: 'evidence_compile',
+          rationale: 'Compile',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(invalidNestedBbox.valid, false);
+    assert.match(invalidNestedBbox.error ?? '', /minLng < maxLng/);
+
+    const malformedStepRef = validateDagPlan({
+      query: 'Malformed $step ref',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'parcel_lookup',
+          rationale: 'Lookup parcel',
+          input: { lngLat: [18.4241, -33.9249] },
+        },
+        {
+          stepId: '2',
+          toolName: 'cct_zoning',
+          rationale: 'Malformed ref with extra key',
+          input: { lngLat: { $step: '1', field: 'center', extra: true } },
+        },
+        {
+          stepId: '3',
+          toolName: 'evidence_compile',
+          rationale: 'Compile',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(malformedStepRef.valid, false);
+    assert.match(malformedStepRef.error ?? '', /malformed \$step reference/i);
+
+    const missingTerminal = validateDagPlan({
+      query: 'Check zoning without terminal step',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'cct_zoning',
+          rationale: 'Inspect zoning',
+          input: { lngLat: [18.4241, -33.9249] },
+        },
+      ],
+    });
+    assert.equal(missingTerminal.valid, false);
+    assert.match(missingTerminal.error ?? '', /terminal 'evidence_compile'/);
+  });
+
+  it('validateDagPlan accepts valid nested $step placeholders inside objects and arrays', () => {
+    const valid = validateDagPlan({
+      query: 'Chain parcel lookup into nested MCDA weights and items',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'parcel_lookup',
+          rationale: 'Resolve parcel data',
+          input: { lngLat: [18.4241, -33.9249] },
+        },
+        {
+          stepId: '2',
+          toolName: 'parcel_mcda_compare',
+          rationale: 'Compare using nested $step references',
+          input: {
+            items: [{ $step: '1', field: 'parcelA' }, { $step: '1', field: 'parcelB' }],
+            weights: {
+              extent: { $step: '1', field: 'extentWeight' },
+              affordability: 3,
+            },
+          },
+        },
+        {
+          stepId: '3',
+          toolName: 'evidence_compile',
+          rationale: 'Compile evidence',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(valid.valid, true, valid.error);
+  });
+
+  it('resolveStepInput resolves nested $step references recursively and fails fast on non-object, missing, or undefined fields and excessive depth', () => {
+    const step1Data: Record<string, unknown> = {
+      geometry: { type: 'Polygon', coordinates: [] },
+      score: 4.5,
+    };
+    step1Data.emptyVal = undefined;
+
+    const prior = [
+      {
+        stepId: '1',
+        toolName: 'parcel_lookup',
+        ok: true,
+        result: {
+          content: [
+            {
+              type: 'json' as const,
+              data: step1Data,
+            },
+          ],
+          evidence: [],
+        },
+      },
+      {
+        stepId: '2',
+        toolName: 'parcel_lookup',
+        ok: true,
+        result: {
+          content: [{ type: 'json' as const, data: ['not-a-plain-object'] }],
+          evidence: [],
+        },
+      },
+    ];
+
+    const resolved = resolveStepInput(
+      {
+        nested: {
+          geom: { $step: '1', field: 'geometry' },
+          scores: [{ $step: '1', field: 'score' }, 10],
+          optionalMissing: { $step: '1', field: 'absentKey', optional: true },
+        },
+      },
+      prior
+    ) as Record<string, unknown>;
+
+    assert.deepEqual(resolved, {
+      nested: {
+        geom: { type: 'Polygon', coordinates: [] },
+        scores: [4.5, 10],
+      },
+    });
+
+    assert.throws(
+      () => resolveStepInput({ nested: { x: { $step: '2', field: 'geometry' } } }, prior),
+      /not a plain object/
+    );
+    assert.throws(
+      () => resolveStepInput({ nested: { x: { $step: '1', field: 'missingField' } } }, prior),
+      /missing referenced field "missingField"/
+    );
+    assert.throws(
+      () => resolveStepInput({ nested: { x: { $step: '1', field: 'emptyVal' } } }, prior),
+      /field "emptyVal" is undefined/
+    );
+
+    let deep: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i <= MAX_STEP_CONTRACT_DEPTH + 2; i++) {
+      deep = { child: deep };
+    }
+    assert.throws(() => resolveStepInput(deep, prior), /maximum depth/);
+  });
+
+  it('AgentEngine.run fails fast when a prior step omits a referenced $step field before invoking downstream tool.handler', async () => {
+    let parcelsHandlerCalled = false;
+
+    const bufferTool: CapeWiseTool = {
+      name: 'spatial_buffer',
+      description: 'Buffer omitting geometry field',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+          radiusMeters: { type: 'number', minimum: 1 },
+        },
+        required: ['center', 'radiusMeters'],
+      },
+      tier: 'spatial',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => ({
+        content: [{ type: 'json', data: { radiusMeters: 500 } }],
+        evidence: [],
+      }),
+    };
+
+    const parcelsTool: CapeWiseTool = {
+      name: 'cct_parcels',
+      description: 'Parcels tool',
+      inputSchema: {
+        type: 'object',
+        properties: { polygonJson: { type: 'object' } },
+      },
+      tier: 'spatial',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => {
+        parcelsHandlerCalled = true;
+        return { content: [{ type: 'json', data: { features: [] } }], evidence: [] };
+      },
+    };
+
+    const intersectionTool: CapeWiseTool = {
+      name: 'spatial_intersection',
+      description: 'Intersection tool',
+      inputSchema: {
+        type: 'object',
+        properties: { parcels: { type: 'object' }, buffer: { type: 'object' } },
+        required: ['parcels', 'buffer'],
+      },
+      tier: 'spatial',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => ({ content: [], evidence: [] }),
+    };
+
+    const evidenceTool: CapeWiseTool = {
+      name: 'evidence_compile',
+      description: 'Compile evidence',
+      inputSchema: {
+        type: 'object',
+        properties: { items: { type: 'array' } },
+        required: ['items'],
+      },
+      tier: 'evidence',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => ({ content: [], evidence: [] }),
+    };
+
+    const engine = new AgentEngine(
+      [bufferTool, parcelsTool, intersectionTool, evidenceTool],
+      makeDeps(async () => new Response('{}'))
+    );
+
+    const run = await engine.run(
+      { query: '500m buffer around Cape Town with land parcels', center: [18.4241, -33.9249] },
+      baseCtx
+    );
+
+    assert.equal(parcelsHandlerCalled, false, 'downstream handler must not run when referenced field is missing');
+    const parcelsStep = run.stepResults.find((s) => s.toolName === 'cct_parcels');
+    assert.ok(parcelsStep);
+    assert.equal(parcelsStep.ok, false);
+    assert.match(parcelsStep.error ?? '', /missing referenced field "geometry"/);
+  });
+
+  it('validateToolInput validates nested properties and object-array items and rejects unresolved $step at runtime', () => {
+    const nestedTool: CapeWiseTool = {
+      name: 'nested_underwriting_tool',
+      description: 'Tool with nested object and array-of-objects schema',
+      inputSchema: {
+        type: 'object',
+        required: ['config', 'candidates'],
+        properties: {
+          config: {
+            type: 'object',
+            required: ['weight'],
+            properties: {
+              weight: { type: 'number', minimum: 0, maximum: 10 },
+            },
+          },
+          candidates: {
+            type: 'array',
+            minItems: 1,
+            items: {
+              type: 'object',
+              required: ['id', 'areaSqm'],
+              properties: {
+                id: { type: 'string' },
+                areaSqm: { type: 'number', minimum: 1 },
+              },
+            },
+          },
+        },
+      },
+      tier: 'analytics',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => ({ content: [], evidence: [] }),
+    };
+
+    assert.doesNotThrow(() =>
+      validateToolInput(nestedTool, {
+        config: { weight: 5 },
+        candidates: [{ id: 'p1', areaSqm: 500 }],
+      })
+    );
+
+    assert.throws(
+      () =>
+        validateToolInput(nestedTool, {
+          config: { weight: 20 },
+          candidates: [{ id: 'p1', areaSqm: 500 }],
+        }),
+      /config\.weight.*<= 10/
+    );
+
+    assert.throws(
+      () =>
+        validateToolInput(nestedTool, {
+          config: { weight: 5 },
+          candidates: [{ id: 'p1', areaSqm: 'big' }],
+        }),
+      /candidates\[0\]\.areaSqm.*expected finite number/
+    );
+
+    assert.throws(
+      () =>
+        validateToolInput(nestedTool, {
+          config: { weight: { $step: '1', field: 'weight' } },
+          candidates: [{ id: 'p1', areaSqm: 500 }],
+        }),
+      /unresolved \$step reference/
+    );
+  });
 });
 
 describe('boundedFetch shared guard', () => {
@@ -553,7 +1135,9 @@ describe('osm_query guards', () => {
       )
     );
 
-    const schemaProps = (tool.inputSchema as { properties: Record<string, any> }).properties;
+    const schemaProps = (
+      tool.inputSchema as { properties: Record<string, { maximum?: number }> }
+    ).properties;
     assert.equal(schemaProps.timeoutSeconds.maximum, 60);
 
     for (const query of [

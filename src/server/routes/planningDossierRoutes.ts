@@ -41,6 +41,17 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Removed silent synthetic parcel defaults (Erf 1042, GB1, 750 m2, R3.5M).
+ *     Enforced HTTP 400 MISSING_PARCEL_ATTRIBUTES validation before credit reservation,
+ *     included per-field provenance in canonicalObject before SHA-256 hashing, and
+ *     rendered an explicit assumption watermark banner in the PDF and attestation
+ *     certificate whenever any field uses user_override provenance.
+ *   - 2026-12-30: Patched provincial farm branch in createPlanningDossierHandler
+ *     to resolve Enterprise branding, use buildBrandedFilename, enforce atomic
+ *     export quota (with isSuperAdmin check) ahead of seal persistence, and fail
+ *     closed with HTTP 503 on Firestore quota/seal errors.
+ *   - 2026-12-30: Validated and bounded client-supplied ndvi and wildfire
+ *     telemetry fields on provincial farm dossier generation requests.
  *   - 2026-12-29: Hardened PDF generation in createPlanningDossierHandler with
  *     sanitizePdfText, WCAG 2.1 AA banner/card contrast tokens, wrapTextLines
  *     disclaimer wrapping, and multi-page overflow/footer guards.
@@ -64,8 +75,7 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
-import crypto from 'crypto';
+import type { Request, RequestHandler, Response } from 'express';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '../../services/planning/HousingSuitabilityService.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.ts';
@@ -78,10 +88,17 @@ import {
   sanitizePdfText,
   wrapTextLines,
 } from '../../services/pdf/pdfTextLayout.ts';
-import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
-import { CreditBalanceStore } from '../../services/billing/CreditBalanceStore.ts';
-import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
+import { CreditBalanceStore, type CreditBalanceStoreDeps } from '../../services/billing/CreditBalanceStore.ts';
+import {
+  dossierSealService,
+  DossierSealTenantError,
+  ExportQuotaExhaustedError,
+  ExportQuotaStoreError,
+  hasWritableSealStoreDb,
+  SealPersistenceError,
+} from '../../services/reports/DossierSealService.ts';
+import type { CanonicalSealPayload } from '../../services/reports/types.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
 import type {
   ProvincialFarmNdviSnapshot,
@@ -104,15 +121,113 @@ import {
   isWithinWgs84Bounds,
   NULL_ISLAND_EPSILON_EXACT,
 } from '../../utils/coordinateGuards.ts';
+import {
+  extractValidatedCoordinates,
+  validateParcelSuitabilityInput,
+  type ValidatedParcelSuitabilityInput,
+} from '../../services/planning/parcelInputValidation.ts';
+import type { DossierOverridableField } from '../../types/dossier.ts';
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
 
+const SANITIZED_WILDFIRE_RISK_TIERS = new Set(['LOW', 'MODERATE', 'HIGH', 'EXTREME']);
+
+function sanitizeBoundedString(value: unknown, maxLen: number): string | null {
+  if (typeof value !== 'string') return null;
+  let cleaned = '';
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    cleaned += code < 0x20 || code === 0x7f ? ' ' : value[i];
+  }
+  const trimmed = cleaned.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, maxLen);
+}
+
+function sanitizeFiniteRange(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (value < min || value > max) return null;
+  return value;
+}
+
+function sanitizeNonNegativeInt(value: unknown, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  if (rounded < 0 || rounded > max) return null;
+  return rounded;
+}
+
+export function sanitizeProvincialFarmNdviInput(raw: unknown): ProvincialFarmNdviSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const sceneId = sanitizeBoundedString(obj.sceneId, 120);
+  const acquisitionDate = sanitizeBoundedString(obj.acquisitionDate, 40);
+  if (!acquisitionDate && !sceneId) {
+    return null;
+  }
+
+  return {
+    sceneId,
+    acquisitionDate,
+    cloudCoverPercent: sanitizeFiniteRange(obj.cloudCoverPercent, 0, 100),
+    ndviScore: sanitizeFiniteRange(obj.ndviScore, -1, 1),
+    sceneCount: sanitizeNonNegativeInt(obj.sceneCount, 10_000),
+    previousAcquisitionDate: sanitizeBoundedString(obj.previousAcquisitionDate, 40),
+    retrievedAt: sanitizeBoundedString(obj.retrievedAt, 40),
+  };
+}
+
+export function sanitizeProvincialFarmWildfireInput(raw: unknown): ProvincialFarmWildfireSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawTier = sanitizeBoundedString(obj.riskTier, 24)?.toUpperCase() ?? null;
+  if (!rawTier || !SANITIZED_WILDFIRE_RISK_TIERS.has(rawTier)) {
+    return null;
+  }
+
+  return {
+    riskTier: rawTier,
+    activeFiresWithin10km: sanitizeNonNegativeInt(obj.activeFiresWithin10km, 100_000),
+    historicalFiresWithin5km: sanitizeNonNegativeInt(obj.historicalFiresWithin5km, 100_000),
+    nearestFireDistanceMeters: sanitizeFiniteRange(obj.nearestFireDistanceMeters, 0, 5_000_000),
+    wuiDistanceMeters: sanitizeFiniteRange(obj.wuiDistanceMeters, 0, 5_000_000),
+    queriedAt: sanitizeBoundedString(obj.queriedAt, 40),
+  };
+}
+
+export type PlanningDossierError = Error & { status?: number; code?: string };
+
+interface PlanningDossierRequest extends Request {
+  auth?: {
+    identity?: {
+      uid?: string;
+      role?: string;
+      isSuperAdmin?: boolean;
+    };
+  };
+  isTokenEntitled?: boolean;
+  entitlementSource?: string;
+}
+
+function hasTransactionalDb(db: unknown): db is CreditBalanceStoreDeps['db'] {
+  return (
+    Boolean(db) &&
+    typeof db === 'object' &&
+    typeof (db as { collection?: unknown }).collection === 'function' &&
+    typeof (db as { runTransaction?: unknown }).runTransaction === 'function'
+  );
+}
+
 export interface PlanningDossierDependencies {
-  getDb: () => any;
+  getDb: () => unknown;
   sanitizeAgentText: (value: string, max?: number) => string;
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
-  planningError: (res: any, err: any) => void;
-  resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
+  planningError: (res: Response, err: PlanningDossierError) => void;
+  resolvePlanningTenant: (req: Request) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
 }
 
@@ -364,43 +479,67 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
   const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
   return async (req, res) => {
     let activeCreditReservation: {
-      db: any;
+      db: CreditBalanceStoreDeps['db'];
       tenantId: string;
       operationId: string;
       actorId?: string;
     } | null = null;
+    let isProvincialFarmRequest = false;
 
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
-      const erfNumber = String(raw.erfNumber || raw.parcelId || '1042').replace(/^erf\s*/i, '').trim();
-      const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
-      const zoningCode = String(raw.zoningCode || 'GB1').toUpperCase();
-      const extentM2 = clampInt(raw.extentM2, 750, 10, 5000000);
-      const valuationZar = clampInt(raw.valuationZar, 3500000, 10000, 1000000000);
-      
-      let coordLng = 18.4241;
-      let coordLat = -33.9249;
-      if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
-        coordLng = Number(raw.coordinates[0]);
-        coordLat = Number(raw.coordinates[1]);
-      } else if (raw.coordinates && typeof raw.coordinates === 'object') {
-        coordLng = Number(raw.coordinates.lng ?? raw.coordinates.lon ?? 18.4241);
-        coordLat = Number(raw.coordinates.lat ?? -33.9249);
+
+      // Check Null Island [0,0] first to preserve existing HTTP 400 NULL_ISLAND contract
+      const coordCheck = extractValidatedCoordinates(raw.coordinates);
+      if (coordCheck.ok === false && coordCheck.code === 'NULL_ISLAND') {
+        return res.status(400).json({
+          success: false,
+          error: 'Spatial operations cannot be anchored on Null Island [0,0]',
+          code: 'NULL_ISLAND',
+        });
       }
 
-      if (coordLng === 0 && coordLat === 0) {
-        return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
-      }
-
-      const isProvincialFarmRequest =
+      isProvincialFarmRequest =
         raw.jurisdictionMode === 'provincial_farm' ||
         raw.isProvincialFarm === true ||
         Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
+      const isLiquorSitingRequest = raw.reportType === 'liquor_siting_dossier';
+
+      let coordLng = 0;
+      let coordLat = 0;
+      let erfNumber = '';
+      let suburb = '';
+      let zoningCode = '';
+      let extentM2 = 0;
+      let valuationZar = 0;
+      let validatedUrbanParcel: ValidatedParcelSuitabilityInput | null = null;
 
       let validatedProvincialFarmNdvi: ProvincialFarmNdviSnapshot | null = null;
       let validatedProvincialFarmWildfire: ProvincialFarmWildfireSnapshot | null = null;
+
       if (isProvincialFarmRequest) {
+        if (coordCheck.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: coordCheck.error,
+            code: 'MISSING_PARCEL_ATTRIBUTES',
+            missingFields: ['coordinates'],
+          });
+        }
+        [coordLng, coordLat] = coordCheck.coordinates;
+        erfNumber = String(raw.erfNumber || raw.PORTION_NO || raw.portionNo || raw.PRCL_KEY || raw.prclKey || '')
+          .replace(/^erf\s*/i, '')
+          .trim();
+        suburb = sanitizeAgentText(raw.suburb || raw.MUNICNAME || raw.municipality || '', 80);
+        zoningCode = raw.zoningCode ? String(raw.zoningCode).toUpperCase() : '';
+        extentM2 = raw.AREA_M2 ?? raw.areaM2 ?? raw.extentM2
+          ? clampInt(raw.AREA_M2 ?? raw.areaM2 ?? raw.extentM2, 0, 10, 50_000_000)
+          : 0;
+        valuationZar = raw.valuationZar
+          ? clampInt(raw.valuationZar, 0, 0, 1_000_000_000)
+          : 0;
+
         const ndviValidation = validateProvincialFarmNdviPayload(raw.ndvi);
         if (ndviValidation.ok === false) {
           return res.status(400).json({
@@ -420,33 +559,90 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           });
         }
         validatedProvincialFarmWildfire = wildfireValidation.value;
+      } else if (isLiquorSitingRequest) {
+        const missingLiquorFields: string[] = [];
+        const rawErf = String(raw.erfNumber || raw.parcelId || '').replace(/^erf\s*/i, '').trim();
+        const rawSuburb = sanitizeAgentText(raw.suburb || '', 80).trim();
+        const rawZoning = typeof raw.zoningCode === 'string' ? raw.zoningCode.trim().toUpperCase() : '';
+        if (!rawErf) missingLiquorFields.push('erfNumber');
+        if (!rawSuburb) missingLiquorFields.push('suburb');
+        if (!rawZoning) missingLiquorFields.push('zoningCode');
+        if (coordCheck.ok === false) missingLiquorFields.push('coordinates');
+
+        if (missingLiquorFields.length > 0 || coordCheck.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: `Missing or invalid required parcel attributes: ${missingLiquorFields.join(', ')}.`,
+            code: 'MISSING_PARCEL_ATTRIBUTES',
+            missingFields: missingLiquorFields,
+          });
+        }
+        [coordLng, coordLat] = coordCheck.coordinates;
+        erfNumber = rawErf;
+        suburb = rawSuburb;
+        zoningCode = rawZoning;
+        valuationZar = raw.valuationZar !== undefined && raw.valuationZar !== null
+          ? clampInt(raw.valuationZar, 0, 0, 1_000_000_000)
+          : 0;
+      } else {
+        const parcelValidation = validateParcelSuitabilityInput(raw, {
+          sanitizeSuburb: sanitizeAgentText,
+        });
+        if (parcelValidation.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: parcelValidation.error,
+            code: parcelValidation.code,
+            missingFields: parcelValidation.missingFields,
+          });
+        }
+        validatedUrbanParcel = parcelValidation.value;
+        erfNumber = validatedUrbanParcel.erfNumber;
+        suburb = validatedUrbanParcel.suburb;
+        zoningCode = validatedUrbanParcel.zoningCode;
+        extentM2 = validatedUrbanParcel.extentM2;
+        valuationZar = validatedUrbanParcel.valuationZar;
+        [coordLng, coordLat] = validatedUrbanParcel.coordinates;
       }
 
-      const dbForPreReserve = getDb();
-      const isSuperAdminRequester =
-        (req as any).auth?.identity?.role === 'super_admin' ||
-        Boolean((req as any).auth?.identity?.isSuperAdmin);
-      const actorId = (req as any).auth?.identity?.uid
-        ? String((req as any).auth.identity.uid)
+      const db = getDb();
+      const transactionalDb = hasTransactionalDb(db) ? db : null;
+      const authReq = req as PlanningDossierRequest;
+      const isSuperAdmin =
+        authReq.auth?.identity?.role === 'super_admin' ||
+        Boolean(authReq.auth?.identity?.isSuperAdmin);
+      const isTokenEntitled = Boolean(authReq.isTokenEntitled);
+      const actorId = authReq.auth?.identity?.uid
+        ? String(authReq.auth.identity.uid)
         : undefined;
+      const writableSealDb = hasWritableSealStoreDb(db) ? db : null;
 
       // Atomically reserve 1 prepaid credit BEFORE generating the dossier when using credit_pack entitlement
       if (
-        dbForPreReserve &&
-        !isSuperAdminRequester &&
-        !(req as any).isTokenEntitled &&
-        (req as any).entitlementSource === 'credit_pack' &&
-        typeof dbForPreReserve.runTransaction === 'function'
+        transactionalDb &&
+        !isSuperAdmin &&
+        !isTokenEntitled &&
+        authReq.entitlementSource === 'credit_pack'
       ) {
-        const creditStore = new CreditBalanceStore({ db: dbForPreReserve });
+        const creditStore = new CreditBalanceStore({ db: transactionalDb });
         const operationId = `dossier_${tenantId}_${crypto.randomUUID()}`;
-        const reserveRes = await creditStore.reserveCredit({
-          tenantId,
-          operationId,
-          units: 1,
-          actorId,
-          correlationId: operationId,
-        });
+        let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
+        try {
+          reserveRes = await creditStore.reserveCredit({
+            tenantId,
+            operationId,
+            units: 1,
+            actorId,
+            correlationId: operationId,
+          });
+        } catch (creditErr) {
+          console.error('[QUOTA] Failed to reserve prepaid credit for dossier export in Firestore:', creditErr);
+          return res.status(503).json({
+            success: false,
+            error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+            code: 'QUOTA_STORE_UNAVAILABLE',
+          });
+        }
         if (!reserveRes.reserved) {
           return res.status(402).json({
             error: 'Monthly dossier export quota and prepaid dossier credits have been exhausted. Upgrade your plan or purchase a credit pack in Billing & Plans.',
@@ -456,16 +652,65 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           });
         }
         activeCreditReservation = {
-          db: dbForPreReserve,
+          db: transactionalDb,
           tenantId,
           operationId,
           actorId,
         };
       }
 
+      const quotaOptions =
+        transactionalDb && !isSuperAdmin && !isTokenEntitled && !activeCreditReservation
+          ? { subscriptionStore: new SubscriptionStore({ db: transactionalDb }) }
+          : null;
+
+      const runWithCreditFallback = async <T>(
+        runSeal: (quota: typeof quotaOptions) => Promise<T>,
+      ): Promise<T> => {
+        try {
+          return await runSeal(quotaOptions);
+        } catch (err) {
+          if (
+            err instanceof ExportQuotaExhaustedError &&
+            transactionalDb &&
+            !isSuperAdmin &&
+            !isTokenEntitled &&
+            !activeCreditReservation
+          ) {
+            // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
+            const creditStore = new CreditBalanceStore({ db: transactionalDb });
+            const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+            let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
+            try {
+              reserveRes = await creditStore.reserveCredit({
+                tenantId,
+                operationId: fallbackOpId,
+                units: 1,
+                actorId,
+                correlationId: fallbackOpId,
+              });
+            } catch (creditErr) {
+              throw new ExportQuotaStoreError(creditErr);
+            }
+            if (!reserveRes.reserved) {
+              (err as ExportQuotaExhaustedError & { creditBalance?: number }).creditBalance =
+                reserveRes.remainingBalance;
+              throw err;
+            }
+            activeCreditReservation = {
+              db: transactionalDb,
+              tenantId,
+              operationId: fallbackOpId,
+              actorId,
+            };
+            return await runSeal(null);
+          }
+          throw err;
+        }
+      };
+
       if (isProvincialFarmRequest) {
         const timestamp = new Date().toISOString();
-        const db = getDb();
         const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
         const farmProperties: Record<string, unknown> = {
           ...(raw.properties && typeof raw.properties === 'object' ? raw.properties : {}),
@@ -482,77 +727,32 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           jurisdictionMode: 'provincial_farm',
         };
 
-        const sealed = await buildAndSealProvincialFarmDossier(
-          {
-            properties: farmProperties,
-            coordinates: [coordLng, coordLat],
-            ndvi: validatedProvincialFarmNdvi,
-            wildfire: validatedProvincialFarmWildfire,
-            generatedAt: timestamp,
-            branding: resolvedBranding,
-          },
-          {
-            tenantId,
-            generatedByUserId: (req as any).auth?.identity?.uid,
-          },
+        const sealed = await runWithCreditFallback((quota) =>
+          buildAndSealProvincialFarmDossier(
+            {
+              properties: farmProperties,
+              coordinates: [coordLng, coordLat],
+              ndvi: validatedProvincialFarmNdvi,
+              wildfire: validatedProvincialFarmWildfire,
+              generatedAt: timestamp,
+              branding: resolvedBranding,
+            },
+            {
+              tenantId,
+              generatedByUserId: authReq.auth?.identity?.uid,
+              sealStoreDb: writableSealDb,
+              quota,
+            },
+          ),
         );
-
-        // Atomically deduct subscription quota before persisting seal or returning PDF (prepaid credit reservations finalize right before response)
-        if (db && !isSuperAdminRequester && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
-          if (!activeCreditReservation) {
-            const subStore = new SubscriptionStore({ db });
-            const usage = await subStore.recordExportUsage(tenantId);
-            if (!usage.allowed) {
-              // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
-              const creditStore = new CreditBalanceStore({ db });
-              const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
-              const reserveRes = await creditStore.reserveCredit({
-                tenantId,
-                operationId: fallbackOpId,
-                units: 1,
-                actorId,
-                correlationId: fallbackOpId,
-              });
-              if (!reserveRes.reserved) {
-                return res.status(402).json({
-                  error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
-                  code: 'QUOTA_EXHAUSTED',
-                  planId: usage.planId,
-                  exportsUsed: usage.exportsUsed,
-                  exportQuota: usage.exportQuota,
-                  creditBalance: reserveRes.remainingBalance,
-                  currentPeriodEnd: usage.currentPeriodEnd,
-                  upgradeUrl: '/app/settings?tab=billing',
-                });
-              }
-              activeCreditReservation = {
-                db,
-                tenantId,
-                operationId: fallbackOpId,
-                actorId,
-              };
-            }
-          }
-        }
-
-        if (db) {
-          try {
-            const sealStore = new ReportSealStore({ db });
-            await sealStore.saveSeal(sealed.sealRecord);
-          } catch (sealErr) {
-            console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
-          }
-        }
-
         const dossierId = `CW-FARM-${sealed.sealRecord.shortCode}`;
         const safeFarmSlug = (sealed.model.farmMetadata?.prclKey || erfNumber || 'farm')
           .replace(/[^a-zA-Z0-9_-]/g, '_');
         const filename = buildBrandedFilename(
           resolvedBranding,
-          `provincial-farm-dossier-${safeFarmSlug}.pdf`,
+          `Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
           {
             defaultFilename: `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
-            lowercase: resolvedBranding.isWhiteLabeled,
           }
         );
         const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
@@ -637,42 +837,38 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             ? raw.sensitiveScreening
             : await screenLiquorSensitiveSites([coordLng, coordLat], { timeoutMs: 4000 });
 
-        const authReq = req as {
-          auth?: { identity?: { uid?: string; role?: string } };
-          isTokenEntitled?: boolean;
-        };
-
-        const sealed = await buildAndSealLiquorSitingDossier(
-          {
-            parcelId: String(raw.parcelId || `cct-${erfNumber}`),
-            erfNumber,
-            allotmentArea: suburb,
-            zoningCode: compliance.normalizedZoneCode ?? zoningCode,
-            coordinates: [coordLng, coordLat],
-            compliance,
-            sensitiveScreening,
-            generatedAt: timestamp,
-          },
-          {
-            tenantId,
-            valuationZar,
-            monthlyRatesZar: 0,
-            generatedByUserId: authReq.auth?.identity?.uid,
-          },
+        const sealed = await runWithCreditFallback((quota) =>
+          buildAndSealLiquorSitingDossier(
+            {
+              parcelId: String(raw.parcelId || `cct-${erfNumber}`),
+              erfNumber,
+              allotmentArea: suburb,
+              zoningCode: compliance.normalizedZoneCode ?? zoningCode,
+              coordinates: [coordLng, coordLat],
+              compliance,
+              sensitiveScreening,
+              generatedAt: timestamp,
+            },
+            {
+              tenantId,
+              valuationZar,
+              monthlyRatesZar: 0,
+              generatedByUserId: authReq.auth?.identity?.uid,
+              sealStoreDb: writableSealDb,
+              quota,
+            },
+          ),
         );
 
-        const db = getDb();
-        if (db) {
-          try {
-            const sealStore = new ReportSealStore({ db });
-            await sealStore.saveSeal(sealed.sealRecord);
-            if (authReq.auth?.identity?.role !== 'super_admin' && !authReq.isTokenEntitled) {
-              const subStore = new SubscriptionStore({ db });
-              await subStore.recordExportUsage(tenantId);
-            }
-          } catch (sealErr) {
-            console.warn('[SEAL] Failed to persist liquor siting dossier seal to Firestore:', sealErr);
-          }
+        if (activeCreditReservation) {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.consumeReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+          activeCreditReservation = null;
         }
 
         const dossierId = `CW-WCLA-${sealed.sealRecord.shortCode}`;
@@ -693,6 +889,17 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           createdAt: timestamp,
           tenantId,
         });
+
+        if (activeCreditReservation) {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.consumeReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+          activeCreditReservation = null;
+        }
 
         return res.json({
           success: true,
@@ -721,7 +928,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         ...(raw.weights || {})
       };
 
-      const parcelRecord: any = {
+      const parcelRecord: ErfRecord & { valuation: number; coordinates: unknown[] } = {
         id: raw.parcelId || `erf-${erfNumber}`,
         erfNumber,
         suburb,
@@ -743,6 +950,9 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       const dossierId = `dossier-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
       const timestamp = new Date().toISOString().split('.')[0] + 'Z';
+      const provenance = validatedUrbanParcel!.provenance;
+      const overriddenFields = validatedUrbanParcel!.overriddenFields;
+      const hasUserOverrides = validatedUrbanParcel!.hasUserOverrides;
 
       const canonicalObject = {
         dossierId,
@@ -754,186 +964,283 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         monthlyRatesZar,
         suitabilityScore: score.compositeScore,
         suitabilityTier: score.tier,
-        coordinates: [coordLng, coordLat],
+        coordinates: [coordLng, coordLat] as [number, number],
+        provenance,
+        hasUserOverrides,
+        overriddenFields,
         tenantId,
         timestamp
       };
 
-      const canonicalJson = JSON.stringify(canonicalObject, Object.keys(canonicalObject).sort());
-      const sha256Digest = crypto.createHash('sha256').update(canonicalJson).digest('hex');
-
-      // Generate Certified PDF Document via pdf-lib
-      const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
-      const pdfDoc = await PDFDocument.create();
-      let page = pdfDoc.addPage([595, 842]); // A4 portrait
-      const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-      const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
+      const canonicalPayload: CanonicalSealPayload = {
+        erfNumber,
+        allotmentArea: suburb,
+        valuationZar,
+        monthlyRatesZar,
+        zoningCode,
+        coordinates: [coordLng, coordLat],
+        generatedAt: timestamp,
+        tenantId,
+        planningMetrics: {
+          dossierId,
+          extentM2,
+          suitabilityScore: score.compositeScore,
+          suitabilityTier: score.tier,
+          provenance,
+          hasUserOverrides,
+          overriddenFields,
+        },
+      };
 
       // Fetch Tenant White-Label Branding with Enterprise tier enforcement
-      const resolvedBranding = await resolveServerTenantBranding(getDb(), tenantId);
-      const primary = rgb(
-        resolvedBranding.primaryRgb.r,
-        resolvedBranding.primaryRgb.g,
-        resolvedBranding.primaryRgb.b
+      const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
+
+      const sealed = await runWithCreditFallback((quota) =>
+        dossierSealService.sealDossier({
+          payload: canonicalPayload,
+          parcelId: String(raw.parcelId || erfNumber),
+          reportType: 'due_diligence_dossier',
+          generatedByUserId: authReq.auth?.identity?.uid,
+          expiresAt: null,
+          sealStoreDb: writableSealDb,
+          quota,
+          renderPdf: async ({ sealId, shortCode }) => {
+          // Generate Certified PDF Document via pdf-lib with pre-computed sealId & shortCode
+          const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+          const pdfDoc = await PDFDocument.create();
+          let page = pdfDoc.addPage([595, 842]); // A4 portrait
+          const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+          const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+          const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
+
+          const primary = rgb(
+            resolvedBranding.primaryRgb.r,
+            resolvedBranding.primaryRgb.g,
+            resolvedBranding.primaryRgb.b
+          );
+          const bannerPrimaryInk = rgb(
+            resolvedBranding.primaryOnColorRgb.r,
+            resolvedBranding.primaryOnColorRgb.g,
+            resolvedBranding.primaryOnColorRgb.b
+          );
+          const bannerMutedInk = rgb(
+            resolvedBranding.primaryOnColorMutedRgb.r,
+            resolvedBranding.primaryOnColorMutedRgb.g,
+            resolvedBranding.primaryOnColorMutedRgb.b
+          );
+          const agencyDisplayName = resolvedBranding.displayName;
+
+          const surface900 = rgb(0.06, 0.09, 0.16);
+          const surface500 = rgb(0.39, 0.45, 0.55);
+          const border = rgb(0.85, 0.88, 0.92);
+          const cardBgRgb = { r: 0.96, g: 0.97, b: 0.98 };
+          const cardBg = rgb(cardBgRgb.r, cardBgRgb.g, cardBgRgb.b);
+          const cardAccentInk =
+            computeContrastRatio(resolvedBranding.primaryRgb, cardBgRgb) >= 4.5
+              ? primary
+              : surface900;
+          const successColor = rgb(0.02, 0.47, 0.34);
+
+          const margin = 28;
+          const contentWidth = 595 - margin * 2;
+          const footerBandHeight = 26;
+          const minContentY = footerBandHeight + 12;
+          const drawText = (txt: string, x: number, y: number, size = 8, color = surface900, f = font) => {
+            const safeText = sanitizePdfText(txt);
+            if (!safeText) return;
+            page.drawText(safeText, { x, y, size, font: f, color });
+          };
+
+          // Header Banner
+          page.drawRectangle({ x: 0, y: 842 - 56, width: 595, height: 56, color: primary });
+          const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+            maxWidth: 34,
+            maxHeight: 34,
+          });
+          let headerTextX = margin;
+          if (embeddedLogo) {
+            page.drawImage(embeddedLogo.image, {
+              x: margin,
+              y: 842 - 28 - embeddedLogo.height / 2,
+              width: embeddedLogo.width,
+              height: embeddedLogo.height,
+            });
+            headerTextX = margin + embeddedLogo.width + 10;
+          }
+          drawText(agencyDisplayName.toUpperCase(), headerTextX, 842 - 24, 13, bannerPrimaryInk, fontBold);
+          drawText('CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT', headerTextX, 842 - 40, 7.5, bannerMutedInk, fontBold);
+
+          let cursorY = 842 - 76;
+          const ensurePageSpace = (requiredHeight: number) => {
+            if (cursorY - requiredHeight < minContentY) {
+              page = pdfDoc.addPage([595, 842]);
+              cursorY = 842 - margin;
+            }
+          };
+
+          // Cryptographic Attestation Block (prints exact shortCode and full sealId)
+          const sealBlockHeight = hasUserOverrides ? 68 : 58;
+          page.drawRectangle({ x: margin, y: cursorY - sealBlockHeight, width: contentWidth, height: sealBlockHeight, color: cardBg, borderColor: border, borderWidth: 1 });
+          drawText('IMMUTABLE CRYPTOGRAPHIC VERIFICATION SEAL (SHA-256)', margin + 12, cursorY - 14, 7.5, cardAccentInk, fontBold);
+          drawText(`DIGEST: ${sealId}`, margin + 12, cursorY - 27, 6.5, surface900, fontMono);
+          drawText(`SHORT CODE: ${shortCode} · ATTESTATION: VERIFIED AUTHENTIC · ISSUED AT: ${timestamp} · TENANT: ${tenantId}`, margin + 12, cursorY - 40, 6, successColor, fontBold);
+          drawText(`Verify integrity: /api/planning/dossier/verify/${shortCode} (${sealId.slice(0, 16)}...)`, margin + 12, cursorY - 50, 5.5, surface500, fontMono);
+          if (hasUserOverrides) {
+            drawText(
+              `PROVENANCE NOTICE: USER-SUPPLIED ASSUMPTIONS (${overriddenFields.join(', ')})`,
+              margin + 12,
+              cursorY - 61,
+              6,
+              rgb(0.45, 0.22, 0.02),
+              fontBold
+            );
+          }
+          cursorY -= sealBlockHeight + 14;
+
+          // Assumption Watermark Banner when any field uses user_override provenance
+          if (hasUserOverrides) {
+            const formatOverrideEntry = (field: DossierOverridableField): string => {
+              if (field === 'zoningCode') return `Zoning Code: ${zoningCode} (user_override)`;
+              if (field === 'extentM2') return `Parcel Extent: ${extentM2.toLocaleString()} m2 (user_override)`;
+              return `Valuation: R ${valuationZar.toLocaleString()} (user_override)`;
+            };
+            const overrideSummary = `User-supplied fields: ${overriddenFields.map(formatOverrideEntry).join('; ')}. Unverified against City of Cape Town cadastral/valuation rolls.`;
+            const bannerLines = wrapTextLines(overrideSummary, font, 6.5, contentWidth - 24);
+            const bannerHeight = 24 + bannerLines.length * 9;
+            ensurePageSpace(bannerHeight + 12);
+            const warningBg = rgb(0.99, 0.95, 0.85);
+            const warningBorder = rgb(0.75, 0.45, 0.05);
+            const warningInk = rgb(0.45, 0.22, 0.02);
+            page.drawRectangle({
+              x: margin,
+              y: cursorY - bannerHeight,
+              width: contentWidth,
+              height: bannerHeight,
+              color: warningBg,
+              borderColor: warningBorder,
+              borderWidth: 1.25,
+            });
+            drawText(
+              'ASSUMPTION WATERMARK - CONTAINS USER-SUPPLIED OVERRIDES',
+              margin + 12,
+              cursorY - 13,
+              7.5,
+              warningInk,
+              fontBold
+            );
+            bannerLines.forEach((line, idx) => {
+              drawText(line, margin + 12, cursorY - 24 - idx * 9, 6.5, warningInk, font);
+            });
+            cursorY -= bannerHeight + 12;
+          }
+
+          // Section 1: Cadastral & Statutory Property Profile
+          drawText('1. CADASTRAL & STATUTORY PROFILE', margin, cursorY, 9, surface900, fontBold);
+          cursorY -= 8;
+          page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
+          cursorY -= 14;
+
+          const cadastreGrid = [
+            { label: 'ERF NUMBER', val: `Erf ${erfNumber}` },
+            { label: 'SUBURB / METRO', val: suburb },
+            {
+              label: provenance.extentM2 === 'user_override' ? 'PARCEL EXTENT [USER OVERRIDE]' : 'PARCEL EXTENT',
+              val: `${extentM2.toLocaleString()} m² (${(extentM2 / 10000).toFixed(2)} ha)`,
+            },
+            {
+              label: provenance.zoningCode === 'user_override' ? 'ZONING CODE [USER OVERRIDE]' : 'ZONING CODE',
+              val: zoningCode,
+            },
+            {
+              label: provenance.valuationZar === 'user_override' ? 'VALUATION (GV2025) [USER OVERRIDE]' : 'VALUATION (GV2025)',
+              val: `R ${valuationZar.toLocaleString()}`,
+            },
+            { label: 'EST. RATES / MO', val: `R ${monthlyRatesZar.toLocaleString()}` },
+            { label: 'EST. UTILITIES / MO', val: `R ${utilityEstimateZar.toLocaleString()}` },
+            { label: 'COORDINATES', val: `[${coordLng.toFixed(4)}, ${coordLat.toFixed(4)}] EPSG:4326` },
+          ];
+
+          const colW = (595 - margin * 2) / 2;
+          cadastreGrid.forEach((item, idx) => {
+            const cX = margin + (idx % 2) * colW;
+            const cY = cursorY - Math.floor(idx / 2) * 22;
+            drawText(item.label, cX, cY, 6, surface500, fontBold);
+            drawText(item.val, cX, cY - 10, 8, surface900, font);
+          });
+          cursorY -= Math.ceil(cadastreGrid.length / 2) * 22 + 14;
+
+          // Section 2: Multi-Criteria Suitability (MCDA) Scorecard
+          drawText('2. MULTI-CRITERIA DECISION ANALYSIS (MCDA) SUITABILITY', margin, cursorY, 9, surface900, fontBold);
+          cursorY -= 8;
+          page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
+          cursorY -= 18;
+
+          // Score highlight box
+          page.drawRectangle({ x: margin, y: cursorY - 42, width: contentWidth, height: 42, color: cardBg, borderColor: border, borderWidth: 1 });
+          drawText(`COMPOSITE SCORE: ${score.compositeScore}/100`, margin + 12, cursorY - 16, 12, cardAccentInk, fontBold);
+          drawText(`TIER: ${score.tier.toUpperCase()}  ·  PROJECTED YIELD: ${score.estimatedHousingYieldUnits} UNITS`, margin + 12, cursorY - 32, 8, surface900, fontBold);
+          cursorY -= 54;
+
+          // Criteria Breakdown
+          drawText('CRITERIA CONTRIBUTIONS & CONSTRAINT EVALUATION:', margin, cursorY, 7, surface500, fontBold);
+          cursorY -= 12;
+
+          score.breakdown.forEach((b) => {
+            ensurePageSpace(21);
+            page.drawRectangle({ x: margin, y: cursorY - 18, width: contentWidth, height: 18, color: cardBg, borderColor: border, borderWidth: 0.5 });
+            drawText(String(b.criterion).toUpperCase(), margin + 8, cursorY - 12, 6.5, surface900, fontBold);
+            drawText(`Score: ${b.rawScore}/100 (Wt: ${b.weight})`, margin + 180, cursorY - 12, 6.5, surface500);
+            drawText(b.contributionNote.slice(0, 52), margin + 280, cursorY - 12, 6, surface900);
+            cursorY -= 21;
+          });
+
+          cursorY -= 12;
+
+          // Section 3: Statutory Compliance & Legal Disclaimer
+          ensurePageSpace(36);
+          drawText('3. STATUTORY COMPLIANCE & LEGAL NOTICE', margin, cursorY, 9, surface900, fontBold);
+          cursorY -= 8;
+          page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
+          cursorY -= 14;
+
+          const disclaimerLineHeight = 8;
+          const statutoryDisclaimer = 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
+          const statutoryLines = wrapTextLines(statutoryDisclaimer, font, 5.5, contentWidth);
+          for (const line of statutoryLines) {
+            ensurePageSpace(disclaimerLineHeight);
+            drawText(line, margin, cursorY, 5.5, surface500);
+            cursorY -= disclaimerLineHeight;
+          }
+          if (resolvedBranding.customDisclaimer) {
+            cursorY -= 4;
+            const customLines = wrapTextLines(resolvedBranding.customDisclaimer, font, 5.5, contentWidth);
+            for (const line of customLines) {
+              ensurePageSpace(disclaimerLineHeight);
+              drawText(line, margin, cursorY, 5.5, surface900);
+              cursorY -= disclaimerLineHeight;
+            }
+          }
+
+          // Footer with Non-Negotiable Cryptographic Seal Attestation Badge across all pages
+          const pages = pdfDoc.getPages();
+          pages.forEach((pg, idx) => {
+            pg.drawRectangle({ x: 0, y: 0, width: 595, height: footerBandHeight, color: surface900 });
+            const watermarkTag = hasUserOverrides ? '  ·  ASSUMPTION WATERMARK (USER OVERRIDES)' : '';
+            const footerText = sanitizePdfText(
+              `${agencyDisplayName.toUpperCase()}  ·  VERIFIED BY CAPEWISE TRUST LEDGER (${shortCode} · SHA-256: ${sealId.slice(0, 16)}...)${watermarkTag}  ·  PAGE ${idx + 1} OF ${pages.length}`
+            );
+            pg.drawText(footerText, { x: margin, y: 10, size: 6, font: fontMono, color: rgb(0.8, 0.84, 0.88) });
+          });
+
+          return pdfDoc.save();
+        },
+        }),
       );
-      const bannerPrimaryInk = rgb(
-        resolvedBranding.primaryOnColorRgb.r,
-        resolvedBranding.primaryOnColorRgb.g,
-        resolvedBranding.primaryOnColorRgb.b
-      );
-      const bannerMutedInk = rgb(
-        resolvedBranding.primaryOnColorMutedRgb.r,
-        resolvedBranding.primaryOnColorMutedRgb.g,
-        resolvedBranding.primaryOnColorMutedRgb.b
-      );
-      const agencyDisplayName = resolvedBranding.displayName;
 
-      const surface900 = rgb(0.06, 0.09, 0.16);
-      const surface500 = rgb(0.39, 0.45, 0.55);
-      const border = rgb(0.85, 0.88, 0.92);
-      const cardBgRgb = { r: 0.96, g: 0.97, b: 0.98 };
-      const cardBg = rgb(cardBgRgb.r, cardBgRgb.g, cardBgRgb.b);
-      const cardAccentInk =
-        computeContrastRatio(resolvedBranding.primaryRgb, cardBgRgb) >= 4.5
-          ? primary
-          : surface900;
-      const successColor = rgb(0.02, 0.47, 0.34);
-
-      const margin = 28;
-      const contentWidth = 595 - margin * 2;
-      const footerBandHeight = 26;
-      const minContentY = footerBandHeight + 12;
-      const drawText = (txt: string, x: number, y: number, size = 8, color = surface900, f = font) => {
-        const safeText = sanitizePdfText(txt);
-        if (!safeText) return;
-        page.drawText(safeText, { x, y, size, font: f, color });
-      };
-
-      // Header Banner
-      page.drawRectangle({ x: 0, y: 842 - 56, width: 595, height: 56, color: primary });
-      const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
-        maxWidth: 34,
-        maxHeight: 34,
-      });
-      let headerTextX = margin;
-      if (embeddedLogo) {
-        page.drawImage(embeddedLogo.image, {
-          x: margin,
-          y: 842 - 28 - embeddedLogo.height / 2,
-          width: embeddedLogo.width,
-          height: embeddedLogo.height,
-        });
-        headerTextX = margin + embeddedLogo.width + 10;
-      }
-      drawText(agencyDisplayName.toUpperCase(), headerTextX, 842 - 24, 13, bannerPrimaryInk, fontBold);
-      drawText('CRYPTOGRAPHIC DUE DILIGENCE DOSSIER & STATUTORY PLANNING ASSESSMENT', headerTextX, 842 - 40, 7.5, bannerMutedInk, fontBold);
-
-      let cursorY = 842 - 76;
-      const ensurePageSpace = (requiredHeight: number) => {
-        if (cursorY - requiredHeight < minContentY) {
-          page = pdfDoc.addPage([595, 842]);
-          cursorY = 842 - margin;
-        }
-      };
-
-      // Cryptographic Attestation Block
-      page.drawRectangle({ x: margin, y: cursorY - 58, width: contentWidth, height: 58, color: cardBg, borderColor: border, borderWidth: 1 });
-      drawText('IMMUTABLE CRYPTOGRAPHIC VERIFICATION SEAL (SHA-256)', margin + 12, cursorY - 14, 7.5, cardAccentInk, fontBold);
-      drawText(`DIGEST: ${sha256Digest}`, margin + 12, cursorY - 27, 6.5, surface900, fontMono);
-      drawText(`ATTESTATION: VERIFIED AUTHENTIC · ISSUED AT: ${timestamp} · TENANT: ${tenantId}`, margin + 12, cursorY - 40, 6, successColor, fontBold);
-      drawText(`Verify integrity: /api/planning/dossier/verify/${sha256Digest.slice(0, 16)}...`, margin + 12, cursorY - 50, 5.5, surface500, fontMono);
-      cursorY -= 72;
-
-      // Section 1: Cadastral & Statutory Property Profile
-      drawText('1. CADASTRAL & STATUTORY PROFILE', margin, cursorY, 9, surface900, fontBold);
-      cursorY -= 8;
-      page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
-      cursorY -= 14;
-
-      const cadastreGrid = [
-        { label: 'ERF NUMBER', val: `Erf ${erfNumber}` },
-        { label: 'SUBURB / METRO', val: suburb },
-        { label: 'PARCEL EXTENT', val: `${extentM2.toLocaleString()} m² (${(extentM2 / 10000).toFixed(2)} ha)` },
-        { label: 'ZONING CODE', val: zoningCode },
-        { label: 'VALUATION (GV2025)', val: `R ${valuationZar.toLocaleString()}` },
-        { label: 'EST. RATES / MO', val: `R ${monthlyRatesZar.toLocaleString()}` },
-        { label: 'EST. UTILITIES / MO', val: `R ${utilityEstimateZar.toLocaleString()}` },
-        { label: 'COORDINATES', val: `[${coordLng.toFixed(4)}, ${coordLat.toFixed(4)}] EPSG:4326` },
-      ];
-
-      const colW = (595 - margin * 2) / 2;
-      cadastreGrid.forEach((item, idx) => {
-        const cX = margin + (idx % 2) * colW;
-        const cY = cursorY - Math.floor(idx / 2) * 22;
-        drawText(item.label, cX, cY, 6, surface500, fontBold);
-        drawText(item.val, cX, cY - 10, 8, surface900, font);
-      });
-      cursorY -= Math.ceil(cadastreGrid.length / 2) * 22 + 14;
-
-      // Section 2: Multi-Criteria Suitability (MCDA) Scorecard
-      drawText('2. MULTI-CRITERIA DECISION ANALYSIS (MCDA) SUITABILITY', margin, cursorY, 9, surface900, fontBold);
-      cursorY -= 8;
-      page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
-      cursorY -= 18;
-
-      // Score highlight box
-      page.drawRectangle({ x: margin, y: cursorY - 42, width: contentWidth, height: 42, color: cardBg, borderColor: border, borderWidth: 1 });
-      drawText(`COMPOSITE SCORE: ${score.compositeScore}/100`, margin + 12, cursorY - 16, 12, cardAccentInk, fontBold);
-      drawText(`TIER: ${score.tier.toUpperCase()}  ·  PROJECTED YIELD: ${score.estimatedHousingYieldUnits} UNITS`, margin + 12, cursorY - 32, 8, surface900, fontBold);
-      cursorY -= 54;
-
-      // Criteria Breakdown
-      drawText('CRITERIA CONTRIBUTIONS & CONSTRAINT EVALUATION:', margin, cursorY, 7, surface500, fontBold);
-      cursorY -= 12;
-
-      score.breakdown.forEach((b) => {
-        ensurePageSpace(21);
-        page.drawRectangle({ x: margin, y: cursorY - 18, width: contentWidth, height: 18, color: cardBg, borderColor: border, borderWidth: 0.5 });
-        drawText(String(b.criterion).toUpperCase(), margin + 8, cursorY - 12, 6.5, surface900, fontBold);
-        drawText(`Score: ${b.rawScore}/100 (Wt: ${b.weight})`, margin + 180, cursorY - 12, 6.5, surface500);
-        drawText(b.contributionNote.slice(0, 52), margin + 280, cursorY - 12, 6, surface900);
-        cursorY -= 21;
-      });
-
-      cursorY -= 12;
-
-      // Section 3: Statutory Compliance & Legal Disclaimer
-      ensurePageSpace(36);
-      drawText('3. STATUTORY COMPLIANCE & LEGAL NOTICE', margin, cursorY, 9, surface900, fontBold);
-      cursorY -= 8;
-      page.drawLine({ start: { x: margin, y: cursorY }, end: { x: 595 - margin, y: cursorY }, color: border, thickness: 1 });
-      cursorY -= 14;
-
-      const disclaimerLineHeight = 8;
-      const statutoryDisclaimer = 'STATUTORY ADVISORY: This cryptographic dossier compiles statutory municipal data under the City of Cape Town Municipal Planning By-Law (MPBL 2015/2019) and Surveyor-General cadastre records. All calculations reflect City of Cape Town sliding statutory tariff bands. This document constitutes an analytical planning pre-feasibility report and does not substitute for formal statutory council approval.';
-      const statutoryLines = wrapTextLines(statutoryDisclaimer, font, 5.5, contentWidth);
-      for (const line of statutoryLines) {
-        ensurePageSpace(disclaimerLineHeight);
-        drawText(line, margin, cursorY, 5.5, surface500);
-        cursorY -= disclaimerLineHeight;
-      }
-      if (resolvedBranding.customDisclaimer) {
-        cursorY -= 4;
-        const customLines = wrapTextLines(resolvedBranding.customDisclaimer, font, 5.5, contentWidth);
-        for (const line of customLines) {
-          ensurePageSpace(disclaimerLineHeight);
-          drawText(line, margin, cursorY, 5.5, surface900);
-          cursorY -= disclaimerLineHeight;
-        }
-      }
-
-      // Footer with Non-Negotiable Cryptographic Seal Attestation Badge across all pages
-      const pages = pdfDoc.getPages();
-      pages.forEach((pg, idx) => {
-        pg.drawRectangle({ x: 0, y: 0, width: 595, height: footerBandHeight, color: surface900 });
-        const footerText = sanitizePdfText(
-          `${agencyDisplayName.toUpperCase()}  ·  VERIFIED BY CAPEWISE TRUST LEDGER (SHA-256: ${sha256Digest.slice(0, 16)}...)  ·  PAGE ${idx + 1} OF ${pages.length}`
-        );
-        pg.drawText(footerText, { x: margin, y: 10, size: 6, font: fontMono, color: rgb(0.8, 0.84, 0.88) });
-      });
-
-      const pdfBytes = await pdfDoc.save();
+      const { pdfBytes, sealRecord } = sealed;
+      const sha256Digest = sealRecord.id;
+      const shortCode = sealRecord.shortCode;
+      const canonicalJson = sealRecord.canonicalJson;
       const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
       const filename = buildBrandedFilename(
         resolvedBranding,
@@ -943,76 +1250,6 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           lowercase: true,
         }
       );
-
-      // Record in persistent Firestore /report_seals and deduct entitlement quota
-      const db = getDb();
-      const isSuperAdmin =
-        (req as any).auth?.identity?.role === "super_admin" ||
-        Boolean((req as any).auth?.identity?.isSuperAdmin);
-
-      // Atomically deduct subscription quota before persisting seal or returning PDF (prepaid credit reservations finalize right before response)
-      if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
-        if (!activeCreditReservation) {
-          const subStore = new SubscriptionStore({ db });
-          const usage = await subStore.recordExportUsage(tenantId);
-          if (!usage.allowed) {
-            // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
-            const creditStore = new CreditBalanceStore({ db });
-            const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
-            const reserveRes = await creditStore.reserveCredit({
-              tenantId,
-              operationId: fallbackOpId,
-              units: 1,
-              actorId,
-              correlationId: fallbackOpId,
-            });
-            if (!reserveRes.reserved) {
-              return res.status(402).json({
-                error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
-                code: 'QUOTA_EXHAUSTED',
-                planId: usage.planId,
-                exportsUsed: usage.exportsUsed,
-                exportQuota: usage.exportQuota,
-                creditBalance: reserveRes.remainingBalance,
-                currentPeriodEnd: usage.currentPeriodEnd,
-                upgradeUrl: '/app/settings?tab=billing',
-              });
-            }
-            activeCreditReservation = {
-              db,
-              tenantId,
-              operationId: fallbackOpId,
-              actorId,
-            };
-          }
-        }
-      }
-
-      if (db) {
-        try {
-          const sealStore = new ReportSealStore({ db });
-          const shortCode = deriveShortCode(sha256Digest);
-          await sealStore.saveSeal({
-            id: sha256Digest.toLowerCase(),
-            shortCode,
-            parcelId: String(raw.parcelId || erfNumber),
-            erfNumber,
-            allotmentArea: suburb,
-            valuationZar,
-            monthlyRatesZar,
-            zoningCode,
-            coordinates: [coordLng, coordLat],
-            tenantId,
-            generatedByUserId: (req as any).auth?.identity?.uid,
-            generatedAt: timestamp,
-            expiresAt: null,
-            reportType: "due_diligence_dossier",
-            canonicalJson,
-          });
-        } catch (sealErr) {
-          console.warn("[SEAL] Failed to persist report seal to Firestore:", sealErr);
-        }
-      }
 
       // Record in memory ledger for backward compatibility
       const record = {
@@ -1036,24 +1273,35 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         activeCreditReservation = null;
       }
 
+      const attestationText = hasUserOverrides
+        ? `Cryptographically registered with user-supplied assumptions (${overriddenFields.join(', ')})`
+        : 'Cryptographically registered and verified in CapeWise Ledger';
+
       res.json({
         success: true,
         dossierId,
         sha256Digest,
+        pdfBinarySha256: sealRecord.pdfBinarySha256 ?? null,
+        shortCode,
         filename,
         certificate: {
           sha256Digest,
+          pdfBinarySha256: sealRecord.pdfBinarySha256 ?? null,
           dossierId,
+          shortCode,
           status: 'valid',
           verifiedAt: new Date().toISOString(),
           payloadFingerprint: sha256Digest.slice(0, 16),
-          attestationText: 'Cryptographically registered and verified in CapeWise Ledger'
+          attestationText,
+          hasUserOverrides,
+          overriddenFields,
+          provenance,
         },
         metadata: canonicalObject,
         suitabilityScore: score,
         pdfBase64
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (activeCreditReservation) {
         try {
           const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
@@ -1068,13 +1316,51 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           console.error('[Billing] Failed to reverse reserved credit after dossier generation error:', revErr);
         }
       }
-      planningError(res, err);
+      if (err instanceof ExportQuotaExhaustedError) {
+        const creditBalance = (err as ExportQuotaExhaustedError & { creditBalance?: number }).creditBalance;
+        return res.status(402).json({
+          error: err.message,
+          code: err.code,
+          planId: err.planId,
+          exportsUsed: err.effectiveExportsUsed,
+          exportQuota: err.exportQuota,
+          ...(creditBalance !== undefined ? { creditBalance } : {}),
+          currentPeriodEnd: err.currentPeriodEnd,
+          upgradeUrl: '/app/settings?tab=billing',
+        });
+      }
+      if (err instanceof DossierSealTenantError) {
+        return res.status(403).json({
+          success: false,
+          error: err.message,
+          code: err.code,
+        });
+      }
+      if (err instanceof ExportQuotaStoreError) {
+        console.error('[QUOTA] Failed to verify or deduct dossier export quota in Firestore:', err.cause ?? err);
+        return res.status(503).json({
+          success: false,
+          error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+          code: err.code,
+        });
+      }
+      if (isProvincialFarmRequest && err instanceof SealPersistenceError) {
+        console.error('[SEAL] Failed to persist provincial farm report seal to Firestore:', err.cause ?? err);
+        return res.status(503).json({
+          success: false,
+          error: 'Cryptographic seal ledger is temporarily unavailable. Export could not be certified.',
+          code: err.code,
+        });
+      }
+      const normalizedErr =
+        err && typeof err === 'object' ? (err as PlanningDossierError) : new Error(String(err));
+      planningError(res, normalizedErr);
     }
   };
 }
 
 export interface PermitwiseDossierCompileDependencies {
-  planningError: (res: any, err: any) => void;
+  planningError: (res: Response, err: PlanningDossierError) => void;
 }
 
 const VALID_DOSSIER_PROFILES = new Set<DossierProfile>(['TIER_1_FACTUAL', 'TIER_2_FEASIBILITY']);
@@ -1307,8 +1593,10 @@ export function createPermitwiseDossierCompileHandler(
       });
 
       return res.json(payload);
-    } catch (err: any) {
-      planningError(res, err);
+    } catch (err: unknown) {
+      const normalizedErr =
+        err && typeof err === 'object' ? (err as PlanningDossierError) : new Error(String(err));
+      planningError(res, normalizedErr);
     }
   };
 }

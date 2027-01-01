@@ -57,6 +57,9 @@
  *   - 2026-12-29: Added municipal_rates_estimate intent with extractRatesInputs()
  *     and routed rates queries to coct_municipal_rates while keeping parcel
  *     metadata lookups on valuation_lookup (cct_valuations).
+ *   - 2026-12-30: Extended extractRatesCategory() to detect agricultural/farm/
+ *     smallholding and community/PBO keywords so non-spatial queries trigger
+ *     fail-closed CoCT rates gating.
  *   - 2026-12-30: Added deterministic underwriting intents (valuation_estimate,
  *     site_assembly, parcel_comparison), precedence checks, query extractors
  *     (target zoning, ZAR values, parcel area, MCDA weights), and multi-step
@@ -65,6 +68,8 @@
  *     permitwise_prescreen, parcel_potential_score) with query extractors and
  *     deterministic routing to coct_development_charges, permitwise_prescreen,
  *     and parcel_potential_score.
+ *   - 2026-12-31: Added corridor_screening intent, keyword rules, half-width
+ *     extractor, and deterministic plan builder for spatial_corridor_buffer.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -81,7 +86,7 @@ import type {
 } from '../types';
 import type { UdzProjectType } from '../../types/tax';
 import type {
-  CoctRatesCategory,
+  CoctRatesInputCategory,
   CoctWaterMeterSizeMm,
 } from '../../services/municipalRatesService';
 import type { DcLandUseCategory } from '../../types/planning';
@@ -317,6 +322,22 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'multi-parcel comparison',
     'multi parcel comparison',
   ],
+  corridor_screening: [
+    'corridor',
+    'wayleave',
+    'trench',
+    'trenching',
+    'fiber alignment',
+    'fibre alignment',
+    'cable alignment',
+    'utility alignment',
+    'pipeline alignment',
+    'linear corridor',
+    'corridor buffer',
+    'corridor screening',
+    'centerline',
+    'centreline',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
@@ -342,6 +363,7 @@ export function classifyIntent(query: string): AgentIntent {
     valuation_estimate: 0,
     site_assembly: 0,
     parcel_comparison: 0,
+    corridor_screening: 0,
   };
   for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
     Exclude<AgentIntent, 'unknown'>,
@@ -352,6 +374,10 @@ export function classifyIntent(query: string): AgentIntent {
         scores[intent] += 1;
       }
     }
+  }
+  // Linear corridor / wayleave screening outranks generic circular buffer matching.
+  if (scores.corridor_screening > 0) {
+    return 'corridor_screening';
   }
   // Composite due diligence wins when explicitly requested alongside domain words.
   if (scores.parcel_due_diligence > 0) {
@@ -436,6 +462,15 @@ export function extractRadiusMeters(query: string): number | undefined {
   if (!match) return undefined;
   const value = Number(match[1]);
   return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function extractCorridorHalfWidthMeters(query: string): number | undefined {
+  const match = query.match(
+    /(?:half[- ]?width(?:\s+of)?|buffer(?:\s+by|\s+of)?|width(?:\s+of)?|corridor(?:\s+of)?)\s+(\d+(?:\.\d+)?)\s*(?:m|meters|metres)\b|\b(\d+(?:\.\d+)?)\s*(?:m|meters|metres)\s+(?:corridor|buffer|wayleave|trench|half[- ]?width)\b/i
+  );
+  if (!match) return undefined;
+  const value = Number(match[1] ?? match[2]);
+  return Number.isFinite(value) && value > 0 && value <= 5_000 ? value : undefined;
 }
 
 export function extractBylawHints(query: string): {
@@ -548,6 +583,10 @@ const VALID_RATES_METER_SIZES = new Set<number>([15, 20, 25, 32, 40, 50, 80, 100
 const RATES_AMOUNT_PATTERN =
   /(?<![\dA-Za-z])(R\s?)?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/gi;
 
+const RATES_AGRICULTURAL_PATTERN =
+  /\b(?:agricultur(?:al|e)|farm(?:s|ing|land|house)?|small\s?holdings?|rural)\b/i;
+const RATES_COMMUNITY_PATTERN =
+  /\b(?:community|places?\s+of\s+worship|church(?:es)?|mosques?|synagogues?|temples?|public\s+benefit|pbo)\b/i;
 const RATES_INDUSTRIAL_KEYWORDS = ['industrial', 'warehouse', 'factory', 'manufacturing'];
 const RATES_COMMERCIAL_KEYWORDS = [
   'commercial',
@@ -595,7 +634,13 @@ function extractRatesMarketValueZar(query: string): number | undefined {
   return undefined;
 }
 
-function extractRatesCategory(query: string): CoctRatesCategory | undefined {
+function extractRatesCategory(query: string): CoctRatesInputCategory | undefined {
+  if (RATES_AGRICULTURAL_PATTERN.test(query)) {
+    return 'agricultural';
+  }
+  if (RATES_COMMUNITY_PATTERN.test(query)) {
+    return 'community';
+  }
   const norm = query.toLowerCase();
   if (RATES_INDUSTRIAL_KEYWORDS.some((k) => norm.includes(k))) {
     return 'industrial';
@@ -620,7 +665,7 @@ function extractRatesMeterSizeMm(query: string): CoctWaterMeterSizeMm | undefine
 
 export function extractRatesInputs(query: string): {
   marketValueZar?: number;
-  category?: CoctRatesCategory;
+  category?: CoctRatesInputCategory;
   compareFy2025: boolean;
   includeFixedUtilities: boolean;
   meterSizeMm?: CoctWaterMeterSizeMm;
@@ -1377,6 +1422,38 @@ export function plan(request: RunRequest): AgentPlan {
         'valuation_estimate',
         'center coordinates or parcel area / municipal value are required'
       );
+    }
+  } else if (intent === 'corridor_screening') {
+    const corridorCoords =
+      request.corridorCoordinates ?? request.corridorLineString?.coordinates;
+    if (!Array.isArray(corridorCoords) || corridorCoords.length < 2) {
+      return fallback(
+        query,
+        'corridor_screening',
+        'corridor LineString coordinates (>= 2 vertices) are required'
+      );
+    }
+    const halfWidthMeters =
+      request.corridorHalfWidthMeters ?? extractCorridorHalfWidthMeters(query) ?? 15;
+    steps.push({
+      stepId: '1',
+      toolName: 'spatial_corridor_buffer',
+      input: {
+        coordinates: corridorCoords,
+        halfWidthMeters,
+      },
+      rationale: `Compute geodesic trench length and ${halfWidthMeters}m corridor buffer polygon around the drawn alignment.`,
+    });
+    if (/\b(parcel|parcels|erf|erven|intersect|screen|conflict|wayleave)\b/i.test(query)) {
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_parcels',
+        input: {
+          polygonJson: { $step: '1', field: 'geometry' },
+          maxFeatures: 50,
+        },
+        rationale: 'Screen intersecting Cape Town cadastral parcels along the buffered corridor.',
+      });
     }
   } else {
     return fallback(query, intent, undefined);
