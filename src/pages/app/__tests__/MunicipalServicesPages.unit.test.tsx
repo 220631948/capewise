@@ -296,12 +296,16 @@ describe('Municipal services connectors, registry, and pages', () => {
     assert.ok(servicesPaths.includes('/app/services/billing'));
     assert.ok(servicesPaths.includes('/app/services/valuations'));
 
+    const arrearsEntry = APP_ROUTE_MANIFEST_BY_PATH['services/arrears'];
+    assert.strictEqual(arrearsEntry?.disposition, 'redirect');
+    assert.strictEqual(arrearsEntry?.redirectTo, '/app/services/billing');
+
     const readyGroups = getSidebarGroups(
       { isAuthenticated: false, municipalArrearsReady: true },
       'general',
     );
     const readyPaths = readyGroups.find((g) => g.key === 'services')?.items.map((i) => i.fullPath) ?? [];
-    assert.ok(readyPaths.includes('/app/services/arrears'));
+    assert.ok(!readyPaths.includes('/app/services/arrears'));
 
     const billingEntry = APP_ROUTE_MANIFEST_BY_PATH['services/billing'];
     assert.ok(billingEntry?.description.includes('kL'));

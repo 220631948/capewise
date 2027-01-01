@@ -47,8 +47,8 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Replaced duplicated Erf lookup with unified PublicParcelLookupCard
  *     (street-address autocomplete + Erf/suburb fallback), wired PublicParcelContext
- *     with URL-over-storage precedence, and updated /rates links to preserve active
- *     erf, suburb, sg26, and live valuation.
+ *     with URL-over-storage precedence, and updated /rates links via PublicParcelContext
+ *     and publicParcelHandoff to preserve active erf, suburb, sg26, and live valuation.
  *   - 2026-12-30: Added lazy pdf-lib summary PDF export action beside Share Link.
  *   - 2026-12-28: Created dedicated public STR compliance and rates-shock screener.
  *
@@ -99,7 +99,6 @@ import {
   type ResolvedPublicParcel,
 } from '@/components/commercial/PublicParcelLookupCard';
 import { formatZar } from '@/utils/formatters';
-import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
 import {
   buildStrScreenerPath,
   buildStrScreenerSearchParams,
@@ -108,6 +107,7 @@ import {
   parseStrValuation,
   parseStrZone,
 } from '@/utils/strScreenerUrl';
+import { buildRatesHandoffPath } from '@/utils/publicParcelHandoff';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -396,7 +396,7 @@ export const StrScreenerPage: React.FC = () => {
         sg26: activeSg26 || null,
       });
     }
-    return buildRatesCalculatorPath({
+    return buildRatesHandoffPath({
       val,
       erf: activeErfNumber || null,
       suburb: activeSuburb || null,
@@ -441,7 +441,7 @@ export const StrScreenerPage: React.FC = () => {
           idPrefix="str"
           heading="Optional: Look Up Your Parcel's Base Zoning by Street Address or Erf"
           description="Search by Cape Town street address or Erf number to fetch live City of Cape Town base zoning automatically, or skip this step and choose your zone manually below."
-          variant="default"
+          variant="editorial"
           enableErfLookup
           enableSg26Lookup={false}
           erfSubmitLabel="Look Up Zoning"
@@ -946,6 +946,12 @@ export const StrScreenerPage: React.FC = () => {
             of Cape Town zoning certificates, town planning advice, or municipal valuation notices.
           </span>
           <div className="flex flex-wrap items-center gap-4">
+            <Link
+              to="/inclusionary-housing"
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4"
+            >
+              Inclusionary &amp; SHRZ Screener
+            </Link>
             <Link
               to={fullRatesHref}
               className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4"
