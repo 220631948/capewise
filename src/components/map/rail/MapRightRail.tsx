@@ -79,6 +79,10 @@ export interface MapRightRailProps {
   initialQuery?: string;
   /** Viewport center [lng, lat] for agent context */
   viewportCenter?: [number, number];
+  /** Active drawn corridor centerline vertices [lng, lat][] */
+  corridorCoordinates?: readonly (readonly [number, number])[] | null;
+  /** Active corridor buffer half-width in meters */
+  corridorHalfWidthMeters?: number;
   /** Active layer IDs for chat context */
   activeLayers: string[];
   /** Callback to get visible map features for chat context */
@@ -134,6 +138,8 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
   onClose,
   initialQuery,
   viewportCenter,
+  corridorCoordinates,
+  corridorHalfWidthMeters,
   activeLayers,
   getVisibleFeatures,
   viewportStats,
@@ -281,6 +287,8 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
                 onClose={handleClose}
                 initialQuery={initialQuery}
                 viewportCenter={viewportCenter}
+                corridorCoordinates={corridorCoordinates}
+                corridorHalfWidthMeters={corridorHalfWidthMeters}
               />
             </Suspense>
           </div>

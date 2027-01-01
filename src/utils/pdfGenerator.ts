@@ -94,7 +94,7 @@ export interface PropertyPDFData {
   lngLat?: [number, number] | null;
   areaSqm?: number | null;
   layerName?: string;
-  properties?: Record<string, any>;
+  properties?: Record<string, unknown>;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   /** Optional telemetry hook receiving PdfDocumentEngine draw records for layout verification. */
   onDrawRecords?: (records: readonly PdfDrawRecord[]) => void;
