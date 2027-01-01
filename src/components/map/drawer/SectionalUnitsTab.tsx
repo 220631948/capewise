@@ -508,7 +508,7 @@ export const SectionalUnitsTab: React.FC<SectionalUnitsTabProps> = ({
               }),
             );
           }}
-          className="min-h-[44px] w-full min-w-0 text-xs font-semibold bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="min-h-[44px] w-full min-w-0 text-xs font-semibold bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <span>Upgrade to Pro to view roster</span>
         </Button>

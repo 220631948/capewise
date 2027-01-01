@@ -197,7 +197,7 @@ export const TenantAddUserPage: React.FC<TenantAddUserPageProps> = ({
                 <Link
                   to={seatLimitError.upgradeUrl}
                   data-testid="seat-limit-upgrade-link"
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <CreditCard className="w-4 h-4" />
                   Upgrade Plan in Billing &amp; Plans

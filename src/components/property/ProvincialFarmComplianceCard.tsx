@@ -214,7 +214,7 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
               <button
                 type="submit"
                 disabled={isSearching}
-                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-surface-50 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Search className="w-3.5 h-3.5" aria-hidden="true" />
                 {isSearching ? 'Searching...' : 'Find Farm'}

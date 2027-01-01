@@ -1380,7 +1380,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                   Cancel
                 </Button>
               </DialogClose>
-              <Button type="submit" size="sm" className="bg-primary-600 hover:bg-primary-700 text-surface-50" disabled={!customGeoJsonUrl.trim()}>
+              <Button type="submit" size="sm" className="bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary" disabled={!customGeoJsonUrl.trim()}>
                 Import URL
               </Button>
             </DialogFooter>

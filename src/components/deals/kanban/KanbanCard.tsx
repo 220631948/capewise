@@ -273,7 +273,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ deal, stageConfig, isUns
               type="button"
               onClick={onAdvance}
               aria-label={`Advance ${deal.projectName} to next stage`}
-              className="p-1 rounded bg-primary-600 hover:bg-primary-500 text-surface-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
+              className="p-1 rounded bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[44px] min-w-[44px] flex items-center justify-center"
               title="Advance Stage"
             >
               <ChevronRight className="h-3 w-3" aria-hidden />

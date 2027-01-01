@@ -585,6 +585,7 @@ const findings = {
   invertedDarkSurfaceLightText: [],
   invertedInlineStyle: [],
   textWhiteOnLightSurface: [],
+  staticPrimaryPolarityMismatch: [],
   unDarkPrimaryTint: [],
   lowContrastSurface400Text: [],
   unbackedAnimation: [],
@@ -613,7 +614,8 @@ function isPublicEditorialFile(srcRel, content) {
   ) {
     return true;
   }
-  return /\bpublic-editorial\b/.test(content);
+  const withoutComments = stripComments(content).replace(/(^|[^:])\/\/.*$/gm, '$1');
+  return /\bpublic-editorial\b/.test(withoutComments);
 }
 
 const files = walk(SRC_DIR);
@@ -706,6 +708,16 @@ const TEXT_WHITE_RE =
   /(?<![a-zA-Z0-9_:-])text-white(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const INTERACTIVE_TEXT_WHITE_RE =
   /(?<![a-zA-Z0-9_:-])(?:hover|focus|focus-visible|active|group-hover):text-white(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const UNPREFIXED_STATIC_PRIMARY_BG_RE =
+  /(?<![a-zA-Z0-9_:-])bg-primary-(?:600|700|800)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
+const INTERACTIVE_STATIC_PRIMARY_BG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:hover|focus|focus-visible|active|group-hover):bg-primary-(?:600|700|800)(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
+const INVERTING_PRIMARY_FG_RE =
+  /(?<![a-zA-Z0-9_:-])text-(?:surface-50|fg-on-primary|fg-primary)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const INTERACTIVE_INVERTING_PRIMARY_FG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:hover|focus|focus-visible|active|group-hover):text-(?:surface-50|fg-on-primary|fg-primary)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
+const PRIMARY_FILL_BG_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?:hover|focus|focus-visible|active|group-hover):)?bg-primary-fill(?:-hover)?(?:\/(?:[5-9]\d|100))?(?![a-zA-Z0-9_/-])/;
 const LIGHT_SURFACE_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])text-surface-(?:50|100|200)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const DARK_SURFACE_TEXT_RE =
@@ -1106,6 +1118,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const variants = extractClassVariants(classAttr.initializer, sourceFile);
     let directDarkSurfFlagged = false;
     let directWhiteOnLightFlagged = false;
+    let directStaticPrimaryFlagged = false;
     let stateDimmingFlagged = false;
     let ownDarkSurf = null;
     let ownLightSurf = null;
@@ -1222,6 +1235,37 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
               `${rel}:${line} (${attrLabel}${lightBgMatch} + ${interactiveWhiteTextMatch})`
             );
             directWhiteOnLightFlagged = true;
+          }
+        }
+        if (!directStaticPrimaryFlagged) {
+          const staticPrimaryBgMatch = variantText.match(UNPREFIXED_STATIC_PRIMARY_BG_RE)?.[0];
+          const interactiveStaticPrimaryBgMatch = variantText.match(INTERACTIVE_STATIC_PRIMARY_BG_RE)?.[0];
+          const invertingPrimaryFgMatch = variantText.match(INVERTING_PRIMARY_FG_RE)?.[0];
+          const interactiveInvertingPrimaryFgMatch = variantText.match(INTERACTIVE_INVERTING_PRIMARY_FG_RE)?.[0];
+          const primaryFillBgMatch = variantText.match(PRIMARY_FILL_BG_RE)?.[0];
+          if (staticPrimaryBgMatch && invertingPrimaryFgMatch) {
+            findings.staticPrimaryPolarityMismatch.push(
+              `${rel}:${line} (${attrLabel}${staticPrimaryBgMatch} + ${invertingPrimaryFgMatch})`
+            );
+            directStaticPrimaryFlagged = true;
+          } else if (
+            interactiveStaticPrimaryBgMatch &&
+            (interactiveInvertingPrimaryFgMatch || invertingPrimaryFgMatch)
+          ) {
+            findings.staticPrimaryPolarityMismatch.push(
+              `${rel}:${line} (${attrLabel}${interactiveStaticPrimaryBgMatch} + ${interactiveInvertingPrimaryFgMatch ?? invertingPrimaryFgMatch})`
+            );
+            directStaticPrimaryFlagged = true;
+          } else if (staticPrimaryBgMatch && interactiveInvertingPrimaryFgMatch && !hasInteractiveBgOverride) {
+            findings.staticPrimaryPolarityMismatch.push(
+              `${rel}:${line} (${attrLabel}${staticPrimaryBgMatch} + ${interactiveInvertingPrimaryFgMatch})`
+            );
+            directStaticPrimaryFlagged = true;
+          } else if (primaryFillBgMatch && (whiteTextMatch || interactiveWhiteTextMatch)) {
+            findings.staticPrimaryPolarityMismatch.push(
+              `${rel}:${line} (${attrLabel}${primaryFillBgMatch} + ${whiteTextMatch ?? interactiveWhiteTextMatch})`
+            );
+            directStaticPrimaryFlagged = true;
           }
         }
         if ((darkSurfMatch || interactiveDarkSurfMatch) && !ownDarkSurf) {
@@ -1590,6 +1634,7 @@ gatesFailed += report('Conflicting unprefixed bg-* color utilities in a single c
 gatesFailed += report('Unprefixed dark surface-(800|900) paired with non-inverting light text (authenticated app; use semantic bg-elevated/bg-primary-fill or bg-overlay-scrim + text-overlay-fg)', findings.invertedDarkSurfaceLightText, { show: 50 });
 gatesFailed += report('Inline style var(--color-surface-800/900) paired with non-inverting or low-contrast foreground (authenticated app; use CHART_TOOLTIP_* or semantic --bg-elevated / --fg-primary tokens)', findings.invertedInlineStyle, { show: 50 });
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
+gatesFailed += report('Static primary-600/700/800 or bg-primary-fill polarity mismatch (authenticated app; use bg-primary-fill + hover:bg-primary-fill-hover + text-fg-on-primary)', findings.staticPrimaryPolarityMismatch, { show: 100 });
 gatesFailed += report('Un-dark-overridden bg-primary-50/100 utility (authenticated app; use semantic bg-primary-tint / bg-primary-tint-strong / border-primary-tint / text-fg-primary-tint or pair with dark:bg-*)', findings.unDarkPrimaryTint, { show: 50 });
 gatesFailed += report('Low-contrast text-surface-400 on authenticated workspace text or control (use text-fg-secondary)', findings.lowContrastSurface400Text, { fail: true, show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });

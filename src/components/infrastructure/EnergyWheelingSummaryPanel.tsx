@@ -170,7 +170,7 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
           </Button>
           <Link
             to={workbenchUrl}
-            className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-600 px-3.5 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-700 focus-ring transition-colors"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary-fill px-3.5 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover focus-ring transition-colors"
           >
             Open Wheeling Workbench
             <ArrowRight className="h-4 w-4 ml-1.5" aria-hidden="true" />

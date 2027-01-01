@@ -901,7 +901,7 @@ export const SelectionWorkbench: React.FC<SelectionWorkbenchProps> = ({
         <button
           type="button"
           onClick={apply}
-          className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-primary-500 px-2.5 text-xs font-semibold text-surface-50 hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-primary-fill px-2.5 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <Check className="h-3.5 w-3.5" /> Apply
         </button>

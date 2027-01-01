@@ -6692,7 +6692,7 @@ export const MapPage = () => {
                         <button
                           type="button"
                           onClick={handleRemountMapCanvas}
-                          className="min-h-[44px] rounded-lg border border-primary-500 bg-primary-500 px-3.5 py-2 text-xs font-semibold text-surface-50 hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          className="min-h-[44px] rounded-lg border border-primary-500 bg-primary-fill px-3.5 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                         >
                           Reload map
                         </button>

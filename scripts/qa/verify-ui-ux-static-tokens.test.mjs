@@ -1254,4 +1254,76 @@ describe('verify-ui-ux-static-tokens.mjs strict token lockout gate', () => {
       assert.match(passRes.stdout, /Active button with decorative border-border-default .*:\s*0/);
     });
   });
+
+  test('strips comments in isPublicEditorialFile and fails closed on static primary-600/700/800 and bg-primary-fill polarity mismatches', () => {
+    withTempWorkspace((tmpDir) => {
+      const srcDir = path.join(tmpDir, 'src');
+      const pagesDir = path.join(srcDir, 'pages');
+      fs.mkdirSync(pagesDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(srcDir, 'CommentOnlyEditorialFixture.tsx'),
+        [
+          '/*',
+          ' * AI AGENT NOTES:',
+          ' * - Keep surface-950 out of this component (reserved for .public-editorial pages).',
+          ' */',
+          'const note = "adaptive"; // public-editorial comment only',
+          'export const FailingPrimaryButtons = () => (',
+          '  <div>',
+          '    <button type="button" className="bg-primary-600 hover:bg-primary-700 text-surface-50">Save</button>',
+          '    <button type="button" className="bg-primary-700 hover:bg-primary-800 text-surface-50">Snapshot</button>',
+          '    <button type="button" className="bg-primary-800 text-fg-on-primary">Submit</button>',
+          '    <button type="button" className="bg-primary-600 hover:bg-primary-500 text-fg-primary">Checkout</button>',
+          '    <button type="button" className="bg-primary-500 hover:bg-primary-600 text-surface-50">Run</button>',
+          '    <button type="button" className="bg-primary-fill text-white">Selected Tool</button>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      // Actual public-editorial page remains exempt
+      fs.writeFileSync(
+        path.join(pagesDir, 'SignInPage.tsx'),
+        [
+          'export const SignInPage = () => (',
+          '  <div className="public-editorial">',
+          '    <button type="button" className="bg-primary-600 hover:bg-primary-700 text-surface-50">Sign in</button>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const failRes = runGate(srcDir);
+      assert.notStrictEqual(failRes.status, 0, 'Expected non-zero exit for static primary polarity mismatches');
+      assert.match(failRes.stdout, /Static primary-600\/700\/800 or bg-primary-fill polarity mismatch .*:\s*6/);
+      assert.match(failRes.stdout, /CommentOnlyEditorialFixture\.tsx:\d+ \(bg-primary-600 \+ text-surface-50\)/);
+      assert.match(failRes.stdout, /CommentOnlyEditorialFixture\.tsx:\d+ \(bg-primary-700 \+ text-surface-50\)/);
+      assert.match(failRes.stdout, /CommentOnlyEditorialFixture\.tsx:\d+ \(bg-primary-800 \+ text-fg-on-primary\)/);
+      assert.match(failRes.stdout, /CommentOnlyEditorialFixture\.tsx:\d+ \(bg-primary-600 \+ text-fg-primary\)/);
+      assert.match(failRes.stdout, /CommentOnlyEditorialFixture\.tsx:\d+ \(hover:bg-primary-600 \+ text-surface-50\)/);
+      assert.match(failRes.stdout, /CommentOnlyEditorialFixture\.tsx:\d+ \(bg-primary-fill \+ text-white\)/);
+
+      fs.writeFileSync(
+        path.join(srcDir, 'CommentOnlyEditorialFixture.tsx'),
+        [
+          '/*',
+          ' * AI AGENT NOTES:',
+          ' * - Keep surface-950 out of this component (reserved for .public-editorial pages).',
+          ' */',
+          'export const PassingPrimaryButtons = () => (',
+          '  <div>',
+          '    <button type="button" className="bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary">Save</button>',
+          '    <button type="button" className="bg-primary-600/20 text-fg-primary">Selected Tint</button>',
+          '    <button type="button" className="bg-primary-600 text-white">Legacy Static White</button>',
+          '  </div>',
+          ');',
+        ].join('\n')
+      );
+
+      const passRes = runGate(srcDir);
+      assert.strictEqual(passRes.status, 0, `Expected semantic primary buttons, tints, and editorial pages to pass, got:\n${passRes.stdout}\n${passRes.stderr}`);
+      assert.match(passRes.stdout, /Static primary-600\/700\/800 or bg-primary-fill polarity mismatch .*:\s*0/);
+    });
+  });
 });

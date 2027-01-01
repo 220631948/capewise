@@ -689,7 +689,7 @@ export const ValuationAppealsPage: React.FC = () => {
                   onClick={() => handleSelectErf(p.erf)}
                   className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring min-h-[36px] ${
                     activeParcel.erfNumber === p.erf
-                      ? 'bg-primary-600 text-surface-50'
+                      ? 'bg-primary-fill text-fg-on-primary'
                       : 'bg-surface-200 text-surface-700 hover:bg-surface-300'
                   }`}
                 >

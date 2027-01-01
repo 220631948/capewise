@@ -1210,7 +1210,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       type="button"
                       onClick={handleUpgradeToOrganization}
                       disabled={upgrading || !orgName.trim() || Boolean(loadError)}
-                      className="min-h-[44px] shrink-0 bg-primary-600 hover:bg-primary-700 text-fg-on-primary text-xs font-bold px-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="min-h-[44px] shrink-0 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-bold px-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       {upgrading ? 'Upgrading...' : 'Upgrade to Organization'}
                     </Button>
@@ -2163,7 +2163,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 setCreatedTokenDialog(null);
                 setCopiedCreatedToken(false);
               }}
-              className="bg-primary-600 hover:bg-primary-700 text-fg-on-primary text-xs font-semibold"
+              className="bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-semibold"
             >
               Done
             </Button>

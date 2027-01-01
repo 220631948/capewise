@@ -229,7 +229,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleBuffer}
             className={cn(
               showBuffer 
-                ? "bg-primary-600 text-surface-50 shadow-sm"                 : "text-primary-600 hover:bg-primary-500/10 border border-transparent hover:border-primary-500/30"
+                ? "bg-primary-fill text-fg-on-primary shadow-sm"                 : "text-primary-600 hover:bg-primary-500/10 border border-transparent hover:border-primary-500/30"
             )}
           />
         )}
@@ -276,7 +276,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onClick={onToggleGeoprocessing}
             className={cn(
               showGeoprocessing 
-                ? "bg-primary-600 text-surface-50 shadow-sm" 
+                ? "bg-primary-fill text-fg-on-primary shadow-sm" 
                 : "text-primary-600 hover:bg-primary-tint border border-transparent hover:border-primary-tint"
             )}
           />

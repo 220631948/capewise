@@ -398,9 +398,9 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
                 size="sm"
                 variant="ghost"
                 icon={isSaving ? Loader2 : Plus}
-                iconClassName={isSaving ? 'animate-spin text-surface-50' : 'text-surface-50'}
+                iconClassName={isSaving ? 'animate-spin text-fg-on-primary' : 'text-fg-on-primary'}
                 label={isSaving ? 'Saving map preset' : 'Save map preset'}
-                className="bg-primary-600 hover:bg-primary-700 text-surface-50 hover:text-surface-50 rounded-xl"
+                className="bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary hover:text-fg-on-primary rounded-xl"
                 disabled={isSaving || !newPresetName.trim()}
               />
             </form>

@@ -379,7 +379,7 @@ export const LinkToProjectDialog: React.FC<LinkToProjectDialogProps> = ({
             <Button
               type="submit"
               disabled={!canSubmit}
-              className="min-h-[44px] bg-primary-600 text-surface-50 hover:bg-primary-700"
+              className="min-h-[44px] bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
             >
               {isSubmitting ? (
                 <>

@@ -550,7 +550,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               disabled={isExportingMemo}
               aria-busy={isExportingMemo}
               onClick={() => void handleExportIcMemo()}
-              className="bg-primary-600 hover:bg-primary-500 text-surface-50 border-primary-500 font-semibold text-xs gap-1.5 h-8 shadow-sm"
+              className="bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary border-primary-500 font-semibold text-xs gap-1.5 h-8 shadow-sm"
               title="Export 1-Click Investment Committee Deal Memo PDF"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -1058,7 +1058,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                 disabled={isStageBusy}
                 aria-busy={isStageBusy}
                 onClick={handleAdvance}
-                className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs gap-1.5 min-h-[44px] shadow-md shadow-primary-600/20"
+                className="bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-bold text-xs gap-1.5 min-h-[44px] shadow-md shadow-primary-600/20"
               >
                 <span>{isStageBusy ? 'Updating…' : `Advance to ${DEAL_STAGE_LABELS[nextDealStage(deal.stage) || deal.stage]}`}</span>
                 <ChevronRight className="w-4 h-4" />

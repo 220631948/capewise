@@ -188,7 +188,7 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
           {effectiveUnreadCount > 0 && (
             <span
               aria-hidden="true"
-              className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary-600 text-surface-50 text-[10px] font-mono font-bold flex items-center justify-center border border-surface-50"
+              className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-primary-fill text-fg-on-primary text-[10px] font-mono font-bold flex items-center justify-center border border-surface-50"
             >
               {effectiveUnreadCount > 99 ? '99+' : effectiveUnreadCount}
             </span>

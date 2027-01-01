@@ -1670,7 +1670,7 @@ const ParcelDetailPageContent = () => {
                       <p className="text-sm text-primary-700 dark:text-primary-300">Dynamically draw a 50m bounding radius around this parcel to visualize adjacent uses and constraints.</p>
                     </div>
                     <Button 
-                      className="shrink-0 bg-primary-600 hover:bg-primary-500 text-surface-50"
+                      className="shrink-0 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary"
                       disabled={!parcelData?.geometry}
                       onClick={() =>
                         parcelData &&
@@ -1940,7 +1940,7 @@ const ParcelDetailPageContent = () => {
               <Link
                 to={farmExportChoice.upgradeUrl || '/app/settings?tab=billing'}
                 onClick={() => setFarmExportChoice(null)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-fill px-4 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-fill-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                 Upgrade for Certified Copy
@@ -1950,7 +1950,7 @@ const ParcelDetailPageContent = () => {
                 to="/sign-in"
                 state={signInState}
                 onClick={() => setFarmExportChoice(null)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-surface-50 hover:bg-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-fill px-4 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-fill-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <LogIn className="w-4 h-4" aria-hidden="true" />
                 Sign in for Certified Copy

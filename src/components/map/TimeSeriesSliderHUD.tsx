@@ -341,7 +341,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                           onClick={() => onModeChange?.(m)}
                           className={cn(
                             "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            mode === m ? "bg-primary-600 text-surface-50 font-bold shadow-sm" : "text-fg-secondary hover:text-fg-primary"
+                            mode === m ? "bg-primary-fill text-fg-on-primary font-bold shadow-sm" : "text-fg-secondary hover:text-fg-primary"
                           )}
                         >
                           {m === 'all' ? 'All Data' : m === 'transactions' ? 'Transactions' : 'Satellite GIS'}
@@ -360,7 +360,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                           onClick={() => onFilterStrategyChange?.(s)}
                           className={cn(
                             "min-h-[44px] px-2 rounded-lg font-semibold text-xs capitalize transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                            filterStrategy === s ? "bg-primary-600 text-surface-50 font-bold shadow-sm" : "text-fg-secondary hover:text-fg-primary"
+                            filterStrategy === s ? "bg-primary-fill text-fg-on-primary font-bold shadow-sm" : "text-fg-secondary hover:text-fg-primary"
                           )}
                         >
                           {s === 'exact' ? 'Exact Year' : s === 'cumulative' ? 'Up to Year' : '5-Yr Window'}
@@ -458,7 +458,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                     "min-h-[44px] px-3.5 flex items-center justify-center gap-1.5 rounded-xl font-bold text-xs transition-colors shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     isPlaying
                       ? "bg-state-warning-solid text-state-warning-on-solid border border-state-warning-border font-bold"
-                      : "bg-primary-600 text-surface-50 hover:bg-primary-500"
+                      : "bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
                   )}
                   aria-label={isPlaying ? "Pause timeline animation" : "Animate timeline playback"}
                 >

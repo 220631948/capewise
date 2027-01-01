@@ -168,7 +168,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
       <div className="p-4 bg-primary-50 dark:bg-primary-950/30 border border-primary-200/80 dark:border-primary-800/50 rounded-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-600 text-surface-50 tracking-wide uppercase">
+            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-fill text-fg-on-primary tracking-wide uppercase">
               <Layers className="h-3 w-3" />
               <span>City of Cape Town DMS (2015)</span>
             </div>
@@ -212,7 +212,7 @@ export const Parcel3DMassingCard: React.FC<Parcel3DMassingCardProps> = ({
                 className={cn(
                   'px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer min-h-[32px]',
                   is3dEnvelopeActive
-                    ? 'bg-primary-600 text-surface-50 border-primary-600 shadow-xs'
+                    ? 'bg-primary-fill text-fg-on-primary border-primary-600 shadow-xs'
                     : 'bg-surface-100 text-surface-700 border-surface-300 hover:bg-surface-200'
                 )}
               >

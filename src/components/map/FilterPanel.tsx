@@ -364,7 +364,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             />
             <Button
               size="sm"
-              className="shrink-0 bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="shrink-0 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary min-h-[44px] px-3 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={handleAiQuery}
               disabled={aiLoading || !aiQuery.trim()}
             >
@@ -667,7 +667,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
         <div className="p-4 border-t border-border-default/70 bg-elevated/90 backdrop-blur-md shrink-0 space-y-2">
           {onZoomToFit && (
             <Button
-              className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary-600 hover:bg-primary-700 text-surface-50 shadow-sm rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary shadow-sm rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               onClick={onZoomToFit}
             >
               <Maximize2 className="w-4 h-4" aria-hidden="true" />
@@ -717,7 +717,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               <Button
                 type="submit"
                 size="sm"
-                className="bg-primary-600 hover:bg-primary-700 text-surface-50 min-h-[44px] px-3.5 rounded-xl cursor-pointer"
+                className="bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary min-h-[44px] px-3.5 rounded-xl cursor-pointer"
                 disabled={savingWatchlist || !watchlistName.trim()}
               >
                 {savingWatchlist ? 'Saving...' : 'Save Watchlist'}
