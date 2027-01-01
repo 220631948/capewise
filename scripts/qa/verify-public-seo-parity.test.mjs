@@ -37,12 +37,16 @@
  *   - fast-xml-parser, typescript
  *   - src/config/appRouteTable.ts
  *   - src/config/publicNavCatalog.ts
+ *   - src/config/publicNavReadiness.ts
  *
  * DATA FLOW:
  *   Input: Static repository config and source files
  *   Output: Pass/fail drift-guard assertions
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated PublicLayout footer check to resolve readiness-gated
+ *     readyExplorerRoutes via getReadyPublicExplorerRoutes(getPublicNavReadiness())
+ *     after PublicLayout.tsx adopted dataset-readiness filtering.
  *   - 2026-12-31: Updated PublicLayout footer check to resolve catalog-backed
  *     PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from src/config/publicNavCatalog.ts.
  *   - 2026-12-30: Created to prevent sitemap, robots.txt, Firebase Hosting
@@ -61,7 +65,9 @@ import { APP_ROUTE_TABLE } from '../../src/config/appRouteTable.ts';
 import {
   PUBLIC_EXPLORER_ROUTES,
   PUBLIC_TOOL_ROUTES,
+  getReadyPublicExplorerRoutes,
 } from '../../src/config/publicNavCatalog.ts';
+import { getPublicNavReadiness } from '../../src/config/publicNavReadiness.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -447,6 +453,13 @@ describe('Public SEO, crawler, header, and landing-link parity drift guard', () 
     }
     if (footerSection.includes('PUBLIC_EXPLORER_ROUTES.map')) {
       for (const entry of PUBLIC_EXPLORER_ROUTES) {
+        footerTargets.add(entry.canonicalTarget);
+      }
+    } else if (
+      publicLayoutSrc.includes('getReadyPublicExplorerRoutes') &&
+      footerSection.includes('readyExplorerRoutes.map')
+    ) {
+      for (const entry of getReadyPublicExplorerRoutes(getPublicNavReadiness())) {
         footerTargets.add(entry.canonicalTarget);
       }
     }
