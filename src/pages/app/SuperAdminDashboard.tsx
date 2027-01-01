@@ -129,7 +129,7 @@ export const SuperAdminDashboard: React.FC = () => {
             onClick={fetchLogs}
             title="Refresh Analytics: reload recent API diagnostics telemetry"
             aria-label="Refresh Analytics: reload recent API diagnostics telemetry"
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-elevated border border-border-default text-xs font-semibold text-fg-secondary hover:text-surface-900 hover:bg-muted cursor-pointer transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-elevated border border-border-control text-xs font-semibold text-fg-secondary hover:text-surface-900 hover:bg-muted cursor-pointer transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Refresh Analytics</span>

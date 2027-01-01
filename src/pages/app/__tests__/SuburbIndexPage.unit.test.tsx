@@ -18,6 +18,7 @@
  *   - Verify compact attribution footer stays visible before and after banner dismissal
  *   - Verify safe fallback when localStorage.getItem / setItem throw errors
  *   - Verify no legacy `suburb-dashboard-acknowledged` or `#data-status-banner` references remain
+ *   - Verify `src/components/suburb/index.ts` does not re-export or import `SuburbChoroplethLayer` or `maplibre-gl`
  *
  * ARCHITECTURE ROLE:
  *   Automated unit test protecting SuburbIndexPage provenance UX and accessibility.

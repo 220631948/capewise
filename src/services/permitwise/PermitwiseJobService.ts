@@ -167,7 +167,11 @@ export function computeDedupeHash(tenantId: string, sg26: string, proposal?: Rec
 export interface PermitwiseJobServiceDeps {
   store?: IPermitwiseJobStore;
   autoProcessAsync?: boolean;
+  parcelRefreshHandler?: (sg26: string) => Promise<void>;
 }
+
+export const SYSTEM_LEDGER_TENANT_ID = 'system:spatial-evidence-ledger';
+export const SYSTEM_LEDGER_USER_ID = 'system:hydrator';
 
 export class PermitwiseJobService {
   /**
@@ -245,6 +249,25 @@ export class PermitwiseJobService {
   }
 
   /**
+   * Enqueue a system-scoped asynchronous parcel evidence refresh job with
+   * in-flight de-duplication by SG26. Stores no user PII or principal associations.
+   */
+  public static async enqueueParcelEvidenceRefresh(
+    sg26: string,
+    deps: PermitwiseJobServiceDeps = {}
+  ): Promise<EnqueueJobResult> {
+    return PermitwiseJobService.enqueueJob(
+      {
+        tenantId: SYSTEM_LEDGER_TENANT_ID,
+        userId: SYSTEM_LEDGER_USER_ID,
+        sg26,
+        proposal: { jobType: 'SPATIAL_EVIDENCE_REFRESH' },
+      },
+      deps
+    );
+  }
+
+  /**
    * Poll job status with strict tenant confinement.
    * Returns null if job does not exist OR if caller tenantId does not match.
    */
@@ -299,6 +322,34 @@ export class PermitwiseJobService {
     ];
 
     try {
+      const isParcelRefreshJob =
+        job.proposal &&
+        typeof job.proposal === 'object' &&
+        job.proposal.jobType === 'SPATIAL_EVIDENCE_REFRESH';
+
+      if (isParcelRefreshJob && deps.parcelRefreshHandler) {
+        job.currentStage = 'CADASTRE_LOOKUP';
+        job.stageProgressPercent = STAGE_PROGRESS_MAP.CADASTRE_LOOKUP;
+        await store.saveJob(job);
+
+        await deps.parcelRefreshHandler(job.sg26);
+
+        const completedTime = Date.now();
+        job.status = 'COMPLETED';
+        job.currentStage = 'FINISHED';
+        job.stageProgressPercent = 100;
+        job.completedAt = new Date().toISOString();
+        job.executionDurationMs = completedTime - startTime;
+        job.result = {
+          sg26: job.sg26,
+          jobType: 'SPATIAL_EVIDENCE_REFRESH',
+          refreshedAt: job.completedAt,
+          statutoryProvenance: job.versionPinned,
+        };
+        await store.saveJob(job);
+        return job;
+      }
+
       for (const stage of stages) {
         job.currentStage = stage;
         job.stageProgressPercent = STAGE_PROGRESS_MAP[stage];

@@ -38,6 +38,8 @@
  *   Output: selection callbacks, CSV download
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added scroll-pad-sticky-header, data-scroll-padding-container,
+ *     and useScrollPaddingOffset measuring the sticky header row (WCAG 2.2 SC 2.4.11).
  *   - 2026-11-13: Created for Phase 4 (Part C.5). CadastreDataTableModal
  *     stays the parcel workflow table; this one works for any vector layer.
  * ============================================================
@@ -51,6 +53,7 @@ import { downloadBlob } from '@/utils/blobDownload';
 import { AccessibleResizeHandle, ResizePresetMenu } from '@/components/ui/AccessibleResizeHandle';
 import type { SelectionAction } from '@/hooks/useSpatialSelection';
 import { useGeographicScope } from '@/hooks/useGeographicScope';
+import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { deriveFeatureId } from '@/utils/featureId';
 import {
   buildAttributeColumns,
@@ -195,6 +198,17 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const headerRowRef = useRef<HTMLDivElement>(null);
+
+  useScrollPaddingOffset({
+    targetRef: scrollRef,
+    top: {
+      refs: headerRowRef,
+    },
+    enabled: sorted.length > 0,
+    deps: [sorted.length, columns.length],
+  });
+
   const virtualizer = useVirtualizer({
     count: sorted.length,
     getScrollElement: () => scrollRef.current,
@@ -285,7 +299,7 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
             type="button"
             onClick={handleExport}
             disabled={sorted.length === 0}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-border-default px-2 text-xs font-semibold text-fg-secondary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-border-control px-2 text-xs font-semibold text-fg-secondary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Download className="h-3.5 w-3.5" /> CSV
           </button>
@@ -316,9 +330,9 @@ export const FeatureAttributeTable: React.FC<FeatureAttributeTableProps> = ({
           No features match the current search{isCitywide ? '' : ' and geographic scope'}.
         </p>
       ) : (
-        <div ref={scrollRef} className="flex-1 overflow-auto">
+        <div ref={scrollRef} data-scroll-padding-container="true" className="flex-1 overflow-auto scroll-pad-sticky-header">
           <div style={{ width: totalWidth, minWidth: '100%' }} role="grid" aria-rowcount={sorted.length} aria-colcount={columns.length}>
-            <div role="row" className="sticky top-0 z-status flex">
+            <div ref={headerRowRef} role="row" className="sticky top-0 z-status flex">
               {columns.map((column) => (
                 <HeaderCell
                   key={column.name}

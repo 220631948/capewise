@@ -67,6 +67,9 @@
  *   - 2026-12-29: Added optional onErrorStatus callback to generateText so
  *     callers can distinguish 401/auth, 429/quota, and proxy unavailability
  *     while preserving null-return semantics.
+ *   - 2026-12-30: Added buildBoundedParcelInsightsPrompt (<= 7,800 chars with
+ *     PII scrubbing), moved HTTP 429 quota check outside response.ok with safe
+ *     JSON parsing, and plumbed optional AbortSignal into streamParcelInsights.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -84,6 +87,7 @@ import type { ParcelRecord } from '@/types/domain';
 import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
+import { isAbortError } from '@/utils/apiConfig';
 import {
   formatParcelCitation,
   formatSuburbCitation,
@@ -161,6 +165,424 @@ export interface SpatialQueryFilters {
   propertyExtentsMax?: number;
   keyword?: string;
   withinProject?: boolean;
+}
+
+export interface ParcelInsightsContext {
+  valuationResult?: unknown;
+  riskAssessment?: unknown;
+  solarPotential?: unknown;
+  nearbyPlaces?: unknown;
+  elevation?: number | null;
+}
+
+const PARCEL_INSIGHTS_DEFAULT_MAX_CHARS = 7800;
+
+function truncatePromptText(value: unknown, maxLen: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return trimmed.length > maxLen ? `${trimmed.slice(0, Math.max(maxLen - 1, 1))}…` : trimmed;
+}
+
+function toFiniteNumberOrUndefined(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  return undefined;
+}
+
+function summarizeParcelForInsightsPrompt(
+  safeParcel: Record<string, unknown>,
+  minimal = false
+): Record<string, unknown> {
+  const summary: Record<string, unknown> = {};
+
+  const setText = (key: string, value: unknown, maxLen = 160) => {
+    const cleaned = truncatePromptText(value, maxLen);
+    if (cleaned) summary[key] = cleaned;
+  };
+  const setNum = (key: string, value: unknown) => {
+    const num = toFiniteNumberOrUndefined(value);
+    if (num !== undefined) summary[key] = num;
+  };
+
+  const id = truncatePromptText(safeParcel.id, 80) ?? truncatePromptText(extractParcelId(safeParcel), 80);
+  const erfNumber = extractErfNumber(safeParcel, id ?? '');
+  const suburb = extractSuburbName(safeParcel);
+  const valuationZar = extractValuationZar(safeParcel);
+
+  if (id) summary.id = id;
+  if (erfNumber) summary.erfNumber = truncatePromptText(erfNumber, 80);
+  if (suburb) summary.suburb = truncatePromptText(suburb, 100);
+  setText('municipality', safeParcel.municipality, 100);
+  setText('zoning', safeParcel.zoning ?? safeParcel.zoningCode, 100);
+  setNum('areaSqm', safeParcel.areaSqm ?? safeParcel.extentSqm ?? safeParcel.area);
+  if (valuationZar !== null) summary.valuationZar = valuationZar;
+
+  if (minimal) {
+    return summary;
+  }
+
+  setText('sg26Code', safeParcel.sg26Code, 40);
+  setText('allotmentArea', safeParcel.allotmentArea, 100);
+  setText('address', safeParcel.address ?? safeParcel.streetAddress, 180);
+  setText('zoningDescription', safeParcel.zoningDescription, 200);
+  setText('landUse', safeParcel.landUse, 120);
+  setText('ward', safeParcel.ward, 60);
+  setText('province', safeParcel.province, 80);
+  setNum('municipalValuation', safeParcel.municipalValuation);
+  setNum('marketValue', safeParcel.marketValue);
+
+  if (typeof safeParcel.floodHazardArea === 'boolean') {
+    summary.floodHazardArea = safeParcel.floodHazardArea;
+  }
+  if (typeof safeParcel.heritageZone === 'boolean') {
+    summary.heritageZone = safeParcel.heritageZone;
+  }
+  if (Array.isArray(safeParcel.overlayZones) && safeParcel.overlayZones.length > 0) {
+    summary.overlayZones = safeParcel.overlayZones
+      .slice(0, 5)
+      .map((z) => truncatePromptText(String(z), 80))
+      .filter(Boolean);
+  }
+  if (Array.isArray(safeParcel.planningRestrictions) && safeParcel.planningRestrictions.length > 0) {
+    summary.planningRestrictions = safeParcel.planningRestrictions
+      .slice(0, 5)
+      .map((r) => truncatePromptText(String(r), 100))
+      .filter(Boolean);
+  }
+
+  const center = safeParcel.center;
+  if (Array.isArray(center) && center.length >= 2) {
+    const lng = toFiniteNumberOrUndefined(center[0]);
+    const lat = toFiniteNumberOrUndefined(center[1]);
+    if (lng !== undefined && lat !== undefined) {
+      summary.center = [Number(lng.toFixed(5)), Number(lat.toFixed(5))];
+    }
+  } else if (center && typeof center === 'object') {
+    const c = center as { lat?: unknown; lng?: unknown };
+    const lat = toFiniteNumberOrUndefined(c.lat);
+    const lng = toFiniteNumberOrUndefined(c.lng);
+    if (lat !== undefined && lng !== undefined) {
+      summary.center = { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) };
+    }
+  }
+
+  return summary;
+}
+
+function summarizeValuationForPrompt(valuation: unknown): Record<string, unknown> | null {
+  if (!valuation || typeof valuation !== 'object') return null;
+  const v = scrubParcelProperties(valuation as Record<string, unknown>);
+  const summary: Record<string, unknown> = {};
+
+  const numKeys = [
+    'estimatedValue',
+    'market_value_zar',
+    'confidenceScore',
+    'confidence_score',
+    'rentalEstimate',
+    'estimated_yield',
+    'price_per_sqm',
+    'medianPricePerSqm',
+    'municipalValuationZar',
+    'valuationVariancePercent',
+  ];
+  for (const key of numKeys) {
+    const num = toFiniteNumberOrUndefined(v[key]);
+    if (num !== undefined) summary[key] = num;
+  }
+
+  const textKeys = [
+    'valuationMethod',
+    'valuation_method',
+    'confidenceCategory',
+    'confidenceGrade',
+    'marketSegment',
+    'valuationTimestamp',
+  ];
+  for (const key of textKeys) {
+    const txt = truncatePromptText(v[key], 100);
+    if (txt) summary[key] = txt;
+  }
+
+  if (Array.isArray(v.keyDrivers) && v.keyDrivers.length > 0) {
+    summary.keyDrivers = v.keyDrivers
+      .slice(0, 5)
+      .map((d) => truncatePromptText(String(d), 100))
+      .filter(Boolean);
+  }
+
+  if (Object.keys(summary).length === 0) {
+    for (const [k, val] of Object.entries(v)) {
+      if (Object.keys(summary).length >= 6) break;
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        summary[k] = val;
+      } else if (typeof val === 'boolean') {
+        summary[k] = val;
+      } else if (typeof val === 'string') {
+        const txt = truncatePromptText(val, 100);
+        if (txt) summary[k] = txt;
+      }
+    }
+  }
+
+  return Object.keys(summary).length > 0 ? summary : null;
+}
+
+function summarizeRiskForPrompt(risk: unknown): Record<string, unknown> | null {
+  if (!risk || typeof risk !== 'object') return null;
+  const r = scrubParcelProperties(risk as Record<string, unknown>);
+  const summary: Record<string, unknown> = {};
+
+  const numKeys = ['overall_risk_score', 'overallRiskScore', 'score', 'floodScore', 'wildfireScore'];
+  for (const key of numKeys) {
+    const num = toFiniteNumberOrUndefined(r[key]);
+    if (num !== undefined) summary[key] = num;
+  }
+
+  const textKeys = [
+    'risk_level',
+    'riskLevel',
+    'level',
+    'flood_risk',
+    'floodRisk',
+    'wildfire_risk',
+    'wildfireRisk',
+    'heritage_risk',
+    'heritageRisk',
+    'summary',
+  ];
+  for (const key of textKeys) {
+    const txt = truncatePromptText(r[key], 160);
+    if (txt) summary[key] = txt;
+  }
+
+  const rawFactors = Array.isArray(r.risk_factors)
+    ? r.risk_factors
+    : Array.isArray(r.riskFactors)
+      ? r.riskFactors
+      : Array.isArray(r.factors)
+        ? r.factors
+        : null;
+
+  if (rawFactors && rawFactors.length > 0) {
+    summary.riskFactors = rawFactors
+      .slice(0, 6)
+      .map((item) => {
+        if (typeof item === 'string') return truncatePromptText(item, 100);
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          const compactFactor: Record<string, unknown> = {};
+          const factorName = truncatePromptText(obj.factor ?? obj.name ?? obj.category ?? obj.title, 80);
+          const severity = truncatePromptText(obj.severity ?? obj.level, 40);
+          const score = toFiniteNumberOrUndefined(obj.score);
+          if (factorName) compactFactor.factor = factorName;
+          if (severity) compactFactor.severity = severity;
+          if (score !== undefined) compactFactor.score = score;
+          return Object.keys(compactFactor).length > 0 ? compactFactor : null;
+        }
+        return null;
+      })
+      .filter(Boolean);
+  }
+
+  if (Object.keys(summary).length === 0) {
+    for (const [k, val] of Object.entries(r)) {
+      if (Object.keys(summary).length >= 6) break;
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        summary[k] = val;
+      } else if (typeof val === 'boolean') {
+        summary[k] = val;
+      } else if (typeof val === 'string') {
+        const txt = truncatePromptText(val, 120);
+        if (txt) summary[k] = txt;
+      }
+    }
+  }
+
+  return Object.keys(summary).length > 0 ? summary : null;
+}
+
+function summarizeSolarForPrompt(solar: unknown): Record<string, unknown> | null {
+  if (!solar || typeof solar !== 'object') return null;
+  const s = solar as Record<string, unknown>;
+  const summary: Record<string, unknown> = {};
+  const numKeys = [
+    'maxArrayPanelsCount',
+    'maxArrayAreaMeters2',
+    'maxSunshineHoursPerYear',
+    'carbonOffsetFactorKgPerMwh',
+    'yearlyEnergyDcKwh',
+    'annualEnergyKwh',
+  ];
+  for (const key of numKeys) {
+    const num = toFiniteNumberOrUndefined(s[key]);
+    if (num !== undefined) summary[key] = num;
+  }
+  return Object.keys(summary).length > 0 ? summary : null;
+}
+
+function summarizeNearbyPlacesForPrompt(places: unknown): Array<Record<string, string>> | null {
+  if (!Array.isArray(places) || places.length === 0) return null;
+  const compact = places
+    .slice(0, 5)
+    .map((place) => {
+      if (typeof place === 'string') {
+        const name = truncatePromptText(place, 80);
+        return name ? { displayName: name } : null;
+      }
+      if (!place || typeof place !== 'object') return null;
+      const p = place as {
+        displayName?: string | { text?: string };
+        name?: string;
+        type?: string;
+        primaryType?: string;
+      };
+      const rawName = typeof p.displayName === 'string'
+        ? p.displayName
+        : p.displayName?.text ?? p.name;
+      const displayName = truncatePromptText(rawName, 80);
+      const type = truncatePromptText(p.type ?? p.primaryType, 50);
+      const entry: Record<string, string> = {};
+      if (displayName) entry.displayName = displayName;
+      if (type) entry.type = type;
+      return Object.keys(entry).length > 0 ? entry : null;
+    })
+    .filter((entry): entry is Record<string, string> => entry !== null);
+
+  return compact.length > 0 ? compact : null;
+}
+
+/**
+ * Deterministically serializes scrubbed parcel data and summarized context
+ * into a prompt guaranteed to stay within the server's 8000-character limit
+ * (defaulting to a 7,800-character budget).
+ */
+export function buildBoundedParcelInsightsPrompt(
+  parcel: Partial<ParcelRecord>,
+  context?: ParcelInsightsContext,
+  maxChars = PARCEL_INSIGHTS_DEFAULT_MAX_CHARS
+): string {
+  const hardLimit = Math.min(Math.max(maxChars, 500), 8000);
+  const safeData = scrubParcelProperties(
+    (parcel && typeof parcel === 'object' ? parcel : {}) as Record<string, unknown>
+  );
+
+  const fullParcelSummary = summarizeParcelForInsightsPrompt(safeData, false);
+  const minimalParcelSummary = summarizeParcelForInsightsPrompt(safeData, true);
+
+  const valuationSummary = context ? summarizeValuationForPrompt(context.valuationResult) : null;
+  const riskSummary = context ? summarizeRiskForPrompt(context.riskAssessment) : null;
+  const solarSummary = context ? summarizeSolarForPrompt(context.solarPotential) : null;
+  const nearbySummary = context ? summarizeNearbyPlacesForPrompt(context.nearbyPlaces) : null;
+  const elevationMeters =
+    context && typeof context.elevation === 'number' && Number.isFinite(context.elevation)
+      ? Math.round(context.elevation)
+      : null;
+
+  const renderPrompt = (options: {
+    parcelObj: Record<string, unknown>;
+    includeValuation: boolean;
+    includeRisk: boolean;
+    includeSolar: boolean;
+    includeNearby: boolean;
+    includeElevation: boolean;
+  }): string => {
+    const contextLines: string[] = [];
+    if (options.includeValuation && valuationSummary) {
+      contextLines.push(`Calculated Valuation Context: ${JSON.stringify(valuationSummary)}`);
+    }
+    if (options.includeRisk && riskSummary) {
+      contextLines.push(`Risk & Compliance Assessment: ${JSON.stringify(riskSummary)}`);
+    }
+    if (options.includeSolar && solarSummary) {
+      contextLines.push(`Solar Potential: ${JSON.stringify(solarSummary)}`);
+    }
+    if (options.includeNearby && nearbySummary) {
+      contextLines.push(`Nearby Places (500m): ${JSON.stringify(nearbySummary)}`);
+    }
+    if (options.includeElevation && context) {
+      contextLines.push(
+        `Elevation: ${elevationMeters !== null ? `${elevationMeters} meters` : 'Unknown'}`
+      );
+    }
+
+    const contextBlock = contextLines.length > 0 ? `\n${contextLines.join('\n')}\n` : '\n';
+    const elevationFocus =
+      options.includeElevation && elevationMeters !== null ? ` at ${elevationMeters}m` : '';
+
+    return [
+      'Analyze this property for investment potential and market context.',
+      `Property Data: ${JSON.stringify(options.parcelObj)}${contextBlock}`,
+      'Focus on:',
+      '1. Investment Yield Potential.',
+      '2. Local Area Trends & Amenities (highlight the nearby places).',
+      `3. Environmental, Topography & Energy (highlight solar potential and elevation${elevationFocus}).`,
+      '4. Development Constraints or Risks.',
+      '',
+      'Use Markdown formatting with bold headers.',
+    ].join('\n');
+  };
+
+  const candidates = [
+    {
+      parcelObj: fullParcelSummary,
+      includeValuation: true,
+      includeRisk: true,
+      includeSolar: true,
+      includeNearby: true,
+      includeElevation: true,
+    },
+    {
+      parcelObj: fullParcelSummary,
+      includeValuation: true,
+      includeRisk: true,
+      includeSolar: true,
+      includeNearby: false,
+      includeElevation: true,
+    },
+    {
+      parcelObj: fullParcelSummary,
+      includeValuation: true,
+      includeRisk: true,
+      includeSolar: false,
+      includeNearby: false,
+      includeElevation: false,
+    },
+    {
+      parcelObj: fullParcelSummary,
+      includeValuation: true,
+      includeRisk: false,
+      includeSolar: false,
+      includeNearby: false,
+      includeElevation: false,
+    },
+    {
+      parcelObj: fullParcelSummary,
+      includeValuation: false,
+      includeRisk: false,
+      includeSolar: false,
+      includeNearby: false,
+      includeElevation: false,
+    },
+    {
+      parcelObj: minimalParcelSummary,
+      includeValuation: false,
+      includeRisk: false,
+      includeSolar: false,
+      includeNearby: false,
+      includeElevation: false,
+    },
+  ];
+
+  let prompt = '';
+  for (const candidate of candidates) {
+    prompt = renderPrompt(candidate);
+    if (prompt.length <= hardLimit) {
+      return prompt;
+    }
+  }
+
+  return prompt.slice(0, hardLimit);
 }
 
 function formatZarCompact(value: number | null): string {
@@ -819,49 +1241,33 @@ export const geminiService = {
    */
   async *streamParcelInsights(
     parcel: Partial<ParcelRecord>,
-    context?: {
-      valuationResult?: any;
-      riskAssessment?: any;
-      solarPotential?: any;
-      nearbyPlaces?: any;
-      elevation?: number | null;
-    },
-    opts?: { provider?: AiProvider },
+    context?: ParcelInsightsContext,
+    opts?: { provider?: AiProvider; signal?: AbortSignal },
   ) {
-    const safeData = this.scrubParcelData(parcel);
-    const contextPrompt = context ? `
-Calculated Valuation Context: ${JSON.stringify(context.valuationResult)}
-Risk & Compliance Assessment: ${JSON.stringify(context.riskAssessment)}
-Solar Potential: ${JSON.stringify(context.solarPotential)}
-Nearby Places (500m): ${JSON.stringify(context.nearbyPlaces)}
-Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
-` : '';
+    const signal = opts?.signal;
+    if (signal?.aborted) return;
 
-    const prompt = `
-            Analyze this property for investment potential and market context.
-            Property Data: ${JSON.stringify(safeData)}
-            ${contextPrompt}
-
-            Focus on:
-            1. Investment Yield Potential.
-            2. Local Area Trends & Amenities (highlight the nearby places).
-            3. Environmental, Topography & Energy (highlight solar potential and elevation ${context?.elevation ? `at ${context.elevation}m` : ''}).
-            4. Development Constraints or Risks.
-
-            Use Markdown formatting with bold headers.
-            `;
+    const prompt = buildBoundedParcelInsightsPrompt(parcel, context);
 
     // PATH A — Firebase AI Logic SDK (on-device preferred)
     if (opts?.provider === 'firebase-ai') {
       try {
+        if (signal?.aborted) return;
         console.log('[GeminiService] Routing parcel insights via Firebase AI Logic SDK...');
-        yield* firebaseAi.streamContent(prompt, {
+        for await (const chunk of firebaseAi.streamContent(prompt, {
           provider: 'firebase-ai',
           systemInstruction: SYSTEM_INSTRUCTION,
-        });
+        })) {
+          if (signal?.aborted) return;
+          yield chunk;
+        }
         return;
-      } catch (sdkErr: any) {
-        console.warn(`[GeminiService] Firebase AI SDK stream failed (${sdkErr?.message}). Falling back to proxy...`);
+      } catch (sdkErr: unknown) {
+        if (signal?.aborted || isAbortError(sdkErr)) {
+          return;
+        }
+        const message = sdkErr instanceof Error ? sdkErr.message : String(sdkErr);
+        console.warn(`[GeminiService] Firebase AI SDK stream failed (${message}). Falling back to proxy...`);
         // falls through to proxy
       }
     }
@@ -869,40 +1275,51 @@ Elevation: ${context.elevation ? `${context.elevation} meters` : 'Unknown'}
     // PATH B — /api/gemini server proxy (with graceful local heuristic fallback)
     try {
       const idToken = await resolveIdToken();
+      if (signal?.aborted) return;
+
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
+        signal,
         body: JSON.stringify({
           action: 'insights',
           payload: { prompt, systemInstruction: SYSTEM_INSTRUCTION },
         }),
       });
 
+      if (signal?.aborted) return;
+
       // HTTP 401 (guest/expired token) routes to the local fallback below,
       // never an error yield — guests keep working parcel insights.
       if (response.status === 401) {
         console.info("[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine.");
+        if (signal?.aborted) return;
         yield* this.streamLocalParcelInsights(parcel, context);
         return;
       }
 
-      if (response.ok) {
-        const data = await response.json();
-        if (data.isQuotaExceeded || response.status === 429) {
-          yield "### ⚠️ Quota Limit Reached\nThe urban intelligence engine has exceeded its current request limit (20 RPM for the free tier). Regular analysis will resume in approximately 60 seconds.";
-          return;
-        }
-        if (data.text) {
-          yield data.text;
-          return;
-        }
+      const data = await response.json().catch(() => null);
+      if (signal?.aborted) return;
+
+      if (response.status === 429 || Boolean(data?.isQuotaExceeded)) {
+        yield "### ⚠️ Quota Limit Reached\nThe urban intelligence engine has exceeded its current request limit (20 RPM for the free tier). Regular analysis will resume in approximately 60 seconds.";
+        return;
       }
-      
+
+      if (response.ok && data?.text) {
+        yield data.text;
+        return;
+      }
+
       // If proxy response was not ok or returned empty text, trigger deterministic local engine
       console.info("[GeminiService] Upstream proxy unavailable, falling back to local deterministic spatial intelligence engine.");
+      if (signal?.aborted) return;
       yield* this.streamLocalParcelInsights(parcel, context);
-    } catch (e: any) {
-      console.warn("[GeminiService] Network failure reaching AI proxy, using local engine fallback:", e?.message);
+    } catch (e: unknown) {
+      if (signal?.aborted || isAbortError(e)) {
+        return;
+      }
+      console.warn("[GeminiService] Network failure reaching AI proxy, using local engine fallback:", e instanceof Error ? e.message : String(e));
       yield* this.streamLocalParcelInsights(parcel, context);
     }
   }

@@ -1,92 +1,66 @@
 # ============================================================
 # FILE: .github/workflows/jules-pr-reconcile.yml
 # PURPOSE:
-#   Persistent, lightweight PR reconciliation loop.
-#   Runs on a schedule and on PR events to process the open
-#   PR backlog, detect stale/duplicate situations, manage
-#   safe branch updates, and surface actionable blockers.
+#   Scheduled lightweight PR health, conflict-triage, and
+#   CI-coverage reconciliation loop. Runs on a schedule and
+#   manual dispatch to classify conflicting PRs, sync conflict
+#   wave labels, detect `action_required` CI deadlocks, verify
+#   repository settings, and ensure `master` HEAD has CI coverage.
 #
 # RESPONSIBILITIES:
-#   1. Enumerate all open PRs against master
-#   2. Identify `auto-merge` labeled PRs and their CI status
-#   3. Detect PRs with resolved CI that have not yet had
-#      auto-merge enabled — trigger auto-merge-jules.yml
-#   4. Detect PRs that are CONFLICTING — notify maintainer
-#   5. Detect PRs where CI has been failing for multiple
-#      consecutive runs — flag as BLOCKED (Jules CI Fixer
-#      should have intervened; notify if it hasn't)
-#   6. Log all findings to a workflow summary
-#   7. NEVER merge PRs directly — delegates to native auto-merge
-#      via auto-merge-jules.yml workflow dispatch
+#   1. Enumerate open PRs against `master` using paginated
+#      GraphQL queries (20 PRs/page via `.github/scripts/fetch-open-prs.sh`)
+#   2. Classify `CONFLICTING` PRs via bare `git merge-tree --write-tree`
+#      into hot-file tags and merge waves (`conflict-wave:1`..`4`)
+#   3. Sync `conflict:*` and `conflict-wave:*` labels and maintain
+#      idempotent conflict triage comments
+#   4. Report auto-merge status, CI status, and `action_required`
+#      deadlocks to `$GITHUB_STEP_SUMMARY`
+#   5. Verify repository settings (`allow_auto_merge`,
+#      `allow_squash_merge`, ruleset, optional GitHub App secrets)
+#   6. Verify `master` HEAD CI coverage and dispatch `ci.yml` at
+#      most once per untested SHA
 #
 # WHAT IT DOES NOT DO:
-#   - It does not duplicate Jules CI Fixer (code-level fixes)
-#   - It does not create or approve Jules sessions
-#   - It does not delete branches or close PRs
-#   - It does not use admin bypass or override protections
+#   - Does NOT enable/disable auto-merge or update PR branches
+#     (owned solely by `.github/workflows/auto-rebase-and-merge.yml`)
+#   - Does NOT trigger on `pull_request` events (avoids runner
+#     saturation on label/close bursts)
+#   - Does NOT fan out `gh workflow run auto-merge-jules.yml` per PR
+#   - Does NOT check out or execute untrusted PR code
+#   - Does NOT use `--admin` bypass
 #
 # SCHEDULING:
-#   - Every 30 minutes: lightweight CI status sweep
-#   - PR events: immediate re-evaluation on label changes
+#   - Every 2 hours at :30 (`30 */2 * * *`), offset from
+#     `auto-rebase-and-merge.yml` (`0 */2 * * *`)
 #   - Manual dispatch: full sweep on demand
 #
-# ALERT POLICY:
-#   Only posts comments / creates notifications when:
-#   - A PR has conflicting changes blocking auto-merge
-#   - A PR has been failing CI for 5+ consecutive runs
-#     without Jules CI Fixer resolving it
-#   - Required GitHub settings are missing
-#
 # DEPENDENCIES:
-#   - auto-merge-jules.yml (dispatched for eligible PRs)
-#   - GitHub CLI (preinstalled on ubuntu-latest)
-#   - Labels: auto-merge, do-not-merge, manual-review
+#   - `.github/scripts/fetch-open-prs.sh` (checked out from default branch)
+#   - GitHub CLI and `jq` (preinstalled on `ubuntu-latest`)
 #
 # CHANGE NOTES:
-#   - 2026-10-26: the settings health-check step ran every `gh api` lookup under
-#     bash -e, so a 403 on /rulesets (the job token has no `administration`
-#     scope) aborted the reconcile job instead of printing its warning row. Each
-#     read is now best-effort and degrades to "unknown".
-#   - 2026-12-21: replaced static EOF heredoc delimiter on $GITHUB_OUTPUT
-#     with a randomized per-step delimiter to prevent output injection.
-#   - 2026-12-25: added master HEAD CI coverage health check that
-#     dispatches ci.yml via workflow_dispatch (at most once per SHA)
-#     when master HEAD has zero CI & Security Checks runs.
-#   - 2026-12-25: added read-only `conflict-triage` job using
-#     `git merge-tree --write-tree` in a bare repo against `origin/master`
-#     to classify conflicting files, hot-file collisions, and wave order;
-#     updated `reconcile` to sync conflict labels and post idempotent
-#     conflict triage comments.
-#   - 2026-12-25: scoped concurrency by event_name and PR number so
-#     burst pull_request events never cancel unrelated PR runs or
-#     active schedule/workflow_dispatch sweeps.
-#   - 2026-12-26: added `action_required` check-suite deadlock detection
-#     when `CI & Security Checks` has zero check runs on open PRs
-#     targeting `master`, and extended the settings health check to
-#     report `AUTOMATION_APP_ID` and `AUTOMATION_APP_PRIVATE_KEY`
-#     configuration status.
+#   - 2026-12-31: removed `pull_request` triggers and per-PR
+#     `gh workflow run auto-merge-jules.yml` dispatch loops to
+#     eliminate runner saturation and duplicate triggers; switched
+#     both `conflict-triage` and `reconcile` jobs to paginated
+#     `.github/scripts/fetch-open-prs.sh` (20 PRs/page) to fix
+#     GraphQL 502 Bad Gateway failures; isolated per-PR errors and
+#     updated status reporting to match auto-merge-by-default with
+#     `GITHUB_TOKEN` fallback.
 #
 # AI AGENT NOTES:
-#   - Keep this workflow cheap: it reads metadata and bare Git objects,
-#     never checks out PR working trees or runs builds
+#   - Keep this workflow cheap: never check out PR working trees
+#     or run builds
 #   - Never add a step that executes PR-contributed code
-#   - The 30-minute schedule is intentionally coarse to
-#     avoid wasting Actions minutes on a private repo
 # ============================================================
 
 name: Jules PR Reconciliation
 
 on:
   schedule:
-    # Every 30 minutes
-    - cron: '*/30 * * * *'
-  pull_request:
-    types:
-      - labeled
-      - unlabeled
-      - ready_for_review
-      - reopened
-      - closed
+    # Every 2 hours at :30 (offset from auto-rebase-and-merge.yml at :00)
+    - cron: '30 */2 * * *'
   workflow_dispatch:
 
 permissions:
@@ -95,8 +69,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || 'sweep' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-sweep
+  cancel-in-progress: false
 
 jobs:
   conflict-triage:
@@ -110,11 +84,19 @@ jobs:
       triage_json: ${{ steps.triage.outputs.triage_json }}
 
     steps:
+      - name: Checkout default branch for shared scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+
       - name: Classify conflicting PRs via git merge-tree
         id: triage
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
 
@@ -123,18 +105,23 @@ jobs:
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
-          OPEN_PRS=$(gh pr list \
-            --repo "$GITHUB_REPOSITORY" \
-            --state open \
-            --limit 100 \
-            --json number,title,headRefName,baseRefName,mergeable,changedFiles \
-            2>/dev/null || echo "[]")
+          TRIAGE_WORK="$(mktemp -d /tmp/conflict-triage-work.XXXXXX)"
+          trap 'rm -rf "$TRIAGE_WORK"' EXIT
+          OPEN_PRS_FILE="$TRIAGE_WORK/open-prs.json"
 
-          CONFLICTING_PRS=$(printf '%s\n' "$OPEN_PRS" | jq -c '[.[] | select(.mergeable == "CONFLICTING" and (.baseRefName == "master" or .baseRefName == "main"))]')
+          if ! bash .github/scripts/fetch-open-prs.sh \
+            --repo "$REPO" \
+            --base master \
+            --page-size 20 > "$OPEN_PRS_FILE"; then
+            echo "::warning::Failed to fetch open PRs for conflict triage; degrading gracefully."
+            echo '[]' > "$OPEN_PRS_FILE"
+          fi
+
+          CONFLICTING_PRS=$(jq -c '[.[] | select(.mergeable == "CONFLICTING" and (.baseRefName == "master" or .baseRefName == "main"))]' "$OPEN_PRS_FILE")
           CONFLICTING_COUNT=$(printf '%s\n' "$CONFLICTING_PRS" | jq 'length')
 
           if [[ "$CONFLICTING_COUNT" -eq 0 ]]; then
-            echo "No open \`CONFLICTING\` PRs targeting \`master\` or \`main\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "No open \`CONFLICTING\` PRs targeting \`master\`." >> "$GITHUB_STEP_SUMMARY"
             TRIAGE_EOF="EOF_$(openssl rand -hex 16)"
             {
               echo "triage_json<<${TRIAGE_EOF}"
@@ -145,13 +132,13 @@ jobs:
           fi
 
           # Bare repository with hooks disabled: PR code is never checked out or executed.
-          TRIAGE_REPO="$(mktemp -d /tmp/conflict-triage.XXXXXX)"
-          ROWS_FILE="$(mktemp /tmp/conflict-triage-rows.XXXXXX.jsonl)"
-          trap 'rm -rf "$TRIAGE_REPO" "$ROWS_FILE"' EXIT
+          TRIAGE_REPO="$TRIAGE_WORK/bare.git"
+          ROWS_FILE="$TRIAGE_WORK/rows.jsonl"
+          : > "$ROWS_FILE"
 
           git -c core.hooksPath=/dev/null init --bare --quiet "$TRIAGE_REPO"
           AUTH_B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
-          REPO_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+          REPO_URL="https://github.com/${REPO}.git"
 
           git -C "$TRIAGE_REPO" \
             -c core.hooksPath=/dev/null \
@@ -162,6 +149,7 @@ jobs:
           TRIAGE_MAP='{}'
 
           while IFS= read -r pr; do
+            [[ -z "$pr" ]] && continue
             PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
             BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
             HEAD_REF=$(printf '%s\n' "$pr" | jq -r '.headRefName')
@@ -196,7 +184,6 @@ jobs:
               TOTAL_CONFLICTS=$(printf '%s\n' "$CONFLICT_FILES" | wc -l | tr -d ' ')
             fi
 
-            # Classify hot-file collisions across all conflicting paths.
             HOT_TAGS=()
             HAS_CI_YML=0
             HAS_PAGES_APP=0
@@ -207,21 +194,11 @@ jobs:
             if [[ -n "$CONFLICT_FILES" ]]; then
               while IFS= read -r file; do
                 case "$file" in
-                  package.json)
-                    HAS_PKG_JSON=1
-                    ;;
-                  package-lock.json)
-                    HAS_PKG_LOCK=1
-                    ;;
-                  server.ts)
-                    HAS_SERVER_TS=1
-                    ;;
-                  .github/workflows/ci.yml)
-                    HAS_CI_YML=1
-                    ;;
-                  src/pages/app/*)
-                    HAS_PAGES_APP=1
-                    ;;
+                  package.json) HAS_PKG_JSON=1 ;;
+                  package-lock.json) HAS_PKG_LOCK=1 ;;
+                  server.ts) HAS_SERVER_TS=1 ;;
+                  .github/workflows/ci.yml) HAS_CI_YML=1 ;;
+                  src/pages/app/*) HAS_PAGES_APP=1 ;;
                 esac
               done <<< "$CONFLICT_FILES"
             fi
@@ -234,7 +211,6 @@ jobs:
 
             HOT_COUNT=${#HOT_TAGS[@]}
 
-            # Assign wave priority so disjoint PRs queue ahead of multi-file refactors.
             WAVE_RANK=2
             if [[ "$CHANGED_FILES" -gt 100 ]]; then
               WAVE_RANK=4
@@ -249,7 +225,6 @@ jobs:
             fi
             WAVE_LABEL="conflict-wave:${WAVE_RANK}"
 
-            # Cap stored display list to keep workflow output bounded.
             FILES_JSON=$(printf '%s\n' "$CONFLICT_FILES" | sed '/^$/d' | head -n 50 | jq -R . | jq -s .)
             if [[ "$HOT_COUNT" -gt 0 ]]; then
               TAGS_JSON=$(printf '%s\n' "${HOT_TAGS[@]}" | jq -R . | jq -s .)
@@ -282,7 +257,7 @@ jobs:
           done < <(printf '%s\n' "$CONFLICTING_PRS" | jq -c '.[]')
 
           {
-            echo "Found $CONFLICTING_COUNT open \`CONFLICTING\` PR(s) targeting \`master\` or \`main\`."
+            echo "Found $CONFLICTING_COUNT open \`CONFLICTING\` PR(s) targeting \`master\`."
             echo ""
             echo "| Wave | PR | Base | Changed Files | Conflicting Files | Hot-File Tags |"
             echo "|------|----|------|---------------|-------------------|---------------|"
@@ -332,40 +307,44 @@ jobs:
       actions: write
 
     steps:
-      - name: Fetch open PRs
-        id: fetch_prs
+      - name: Checkout default branch for shared scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Fetch open PRs (paginated)
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "## Jules PR Reconciliation — $(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-
-          OPEN_PRS=$(gh pr list \
-            --repo "${{ github.repository }}" \
-            --state open \
-            --limit 100 \
-            --json number,title,isDraft,labels,headRefName,baseRefName,mergeable,headRefOid,state \
-            2>&1)
-
-          PR_COUNT=$(echo "$OPEN_PRS" | jq 'length')
-          echo "Found $PR_COUNT open PRs" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-
-          # Store for downstream steps
-          OPEN_PRS_EOF="EOF_$(openssl rand -hex 16)"
+          set -euo pipefail
           {
-            echo "open_prs<<${OPEN_PRS_EOF}"
-            printf '%s\n' "$OPEN_PRS"
-            echo "${OPEN_PRS_EOF}"
-            echo "pr_count=$PR_COUNT"
-          } >> "$GITHUB_OUTPUT"
+            echo "## Jules PR Reconciliation — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if ! bash .github/scripts/fetch-open-prs.sh \
+            --repo "$REPO" \
+            --base master \
+            --page-size 20 > /tmp/reconcile-open-prs.json; then
+            echo "::warning::Failed to fetch open PRs; continuing with empty list."
+            echo '[]' > /tmp/reconcile-open-prs.json
+          fi
+
+          PR_COUNT=$(jq 'length' /tmp/reconcile-open-prs.json)
+          {
+            echo "Found $PR_COUNT open PR(s) targeting \`master\`."
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Sync conflict triage labels
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
+          REPO: ${{ github.repository }}
           TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
         run: |
           set -euo pipefail
@@ -375,6 +354,7 @@ jobs:
           fi
 
           while IFS= read -r pr; do
+            [[ -z "$pr" ]] && continue
             PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
             BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
             MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable')
@@ -395,75 +375,79 @@ jobs:
               ')
             fi
 
-            # Add missing desired labels (best-effort if label is not yet defined in repo).
             if [[ -n "$DESIRED_LABELS" ]]; then
               while IFS= read -r lbl; do
                 [[ -z "$lbl" ]] && continue
                 if ! printf '%s\n' "$EXISTING_CONFLICT_LABELS" | grep -Fxq "$lbl"; then
-                  gh pr edit "$PR_NUM" --repo "$GITHUB_REPOSITORY" --add-label "$lbl" >/dev/null 2>&1 || true
+                  gh pr edit "$PR_NUM" --repo "$REPO" --add-label "$lbl" >/dev/null 2>&1 || true
                 fi
               done <<< "$DESIRED_LABELS"
             fi
 
-            # Remove stale conflict/wave labels when no longer applicable.
             if [[ -n "$EXISTING_CONFLICT_LABELS" ]]; then
               while IFS= read -r lbl; do
                 [[ -z "$lbl" ]] && continue
                 if [[ -z "$DESIRED_LABELS" ]] || ! printf '%s\n' "$DESIRED_LABELS" | grep -Fxq "$lbl"; then
-                  gh pr edit "$PR_NUM" --repo "$GITHUB_REPOSITORY" --remove-label "$lbl" >/dev/null 2>&1 || true
+                  gh pr edit "$PR_NUM" --repo "$REPO" --remove-label "$lbl" >/dev/null 2>&1 || true
                 fi
               done <<< "$EXISTING_CONFLICT_LABELS"
             fi
-          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]' 2>/dev/null)
+          done < <(jq -c '.[]' /tmp/reconcile-open-prs.json 2>/dev/null || true)
 
-      - name: Process auto-merge labeled PRs
+      - name: Report PR status and post conflict triage comments
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
           TRIAGE_JSON: ${{ needs.conflict-triage.outputs.triage_json }}
         run: |
+          set -euo pipefail
+
           {
-            echo "### Auto-merge eligible PRs"
+            echo "### Open PR Status"
             echo ""
-            echo "| PR | Title | Draft | Mergeable | CI Status | Action |"
-            echo "|----|-------|-------|-----------|-----------|--------|"
+            echo "| PR | Title | Draft | Auto-Merge | Mergeable | CI Status | Note |"
+            echo "|----|-------|-------|------------|-----------|-----------|------|"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          ELIGIBLE_COUNT=0
-          BLOCKED_COUNT=0
+          ARMED_COUNT=0
+          OPT_OUT_COUNT=0
           CONFLICT_COUNT=0
           DEADLOCKED_COUNT=0
+          DRAFT_COUNT=0
 
-          # Process each PR with auto-merge label
           while IFS= read -r pr; do
-            PR_NUM=$(echo "$pr" | jq -r '.number')
-            PR_TITLE=$(echo "$pr" | jq -r '.title' | cut -c1-60)
-            IS_DRAFT=$(echo "$pr" | jq -r '.isDraft')
-            MERGEABLE=$(echo "$pr" | jq -r '.mergeable')
-            HEAD_SHA=$(echo "$pr" | jq -r '.headRefOid')
-            BASE_REF=$(echo "$pr" | jq -r '.baseRefName')
+            [[ -z "$pr" ]] && continue
+            PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
+            PR_TITLE=$(printf '%s\n' "$pr" | jq -r '.title' | tr -d '\r\n|' | cut -c1-60)
+            IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
+            MERGEABLE=$(printf '%s\n' "$pr" | jq -r '.mergeable')
+            MERGE_STATE=$(printf '%s\n' "$pr" | jq -r '.mergeStateStatus')
+            HEAD_SHA=$(printf '%s\n' "$pr" | jq -r '.headRefOid')
+            HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
 
-            # Skip non-master targeting PRs
-            if [[ "$BASE_REF" != "master" ]]; then
+            if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+              ARMED_COUNT=$((ARMED_COUNT + 1))
+            fi
+
+            if [[ "$IS_DRAFT" == "true" ]]; then
+              DRAFT_COUNT=$((DRAFT_COUNT + 1))
+              echo "| #$PR_NUM | $PR_TITLE | true | $HAS_AUTOMERGE | $MERGEABLE | - | Draft |" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
 
-            # Check if do-not-merge or manual-review label is also present
-            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "manual-review")' > /dev/null; then
-              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | - | 🚫 Blocked by label |" >> "$GITHUB_STEP_SUMMARY"
-              BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
+            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "hold" or .name == "no-automerge")' > /dev/null; then
+              OPT_OUT_COUNT=$((OPT_OUT_COUNT + 1))
+              echo "| #$PR_NUM | $PR_TITLE | false | $HAS_AUTOMERGE | $MERGEABLE | - | Opt-out label |" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
 
-            # Check CI status
             CI_STATUS=$(gh api \
-              "repos/${REPO}/commits/$HEAD_SHA/check-runs" \
+              "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
               --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | .[0]' \
-              2>&1 || true)
-            CI_CONCLUSION=$(echo "$CI_STATUS" | jq -r '.conclusion // "pending"' 2>/dev/null || echo "unknown")
-            CI_RUN_STATUS=$(echo "$CI_STATUS" | jq -r '.status // "not_found"' 2>/dev/null || echo "unknown")
+              2>/dev/null || echo "")
+            CI_CONCLUSION=$(printf '%s\n' "$CI_STATUS" | jq -r '.conclusion // "pending"' 2>/dev/null || echo "unknown")
+            CI_RUN_STATUS=$(printf '%s\n' "$CI_STATUS" | jq -r '.status // "not_found"' 2>/dev/null || echo "unknown")
 
             ACTION_REQUIRED_SUITES=0
             if [[ "$CI_RUN_STATUS" == "not_found" ]]; then
@@ -477,8 +461,8 @@ jobs:
             fi
 
             if [[ "$MERGEABLE" == "CONFLICTING" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | ⚠️ CONFLICTING | $CI_CONCLUSION | 🔴 Needs conflict resolution |" >> "$GITHUB_STEP_SUMMARY"
               CONFLICT_COUNT=$((CONFLICT_COUNT + 1))
+              echo "| #$PR_NUM | $PR_TITLE | false | $HAS_AUTOMERGE | ⚠️ CONFLICTING | $CI_CONCLUSION | Needs conflict resolution |" >> "$GITHUB_STEP_SUMMARY"
 
               TRIAGE_ENTRY=$(printf '%s\n' "${TRIAGE_JSON:-{}}" | jq -c --arg key "$PR_NUM" '.[$key] // null' 2>/dev/null || echo "null")
               WAVE_LABEL=$(printf '%s\n' "$TRIAGE_ENTRY" | jq -r 'if . == null then "unclassified" else .wave end')
@@ -504,21 +488,21 @@ jobs:
               CONFLICT_BODY+=$'\n\n'"Please rebase onto \`origin/master\` in wave order to resolve conflicts."
 
               EXISTING_COMMENT=$(gh api \
-                "repos/${GITHUB_REPOSITORY}/issues/${PR_NUM}/comments?per_page=100" \
+                "repos/${REPO}/issues/${PR_NUM}/comments?per_page=100" \
                 --jq '[.[] | select((.body | contains("<!-- jules-conflict-triage -->")) or (.body | contains("Auto-merge blocked — merge conflict")))] | .[0] // empty' \
                 2>/dev/null || echo "")
 
               if [[ -z "$EXISTING_COMMENT" ]]; then
                 gh pr comment "$PR_NUM" \
-                  --repo "$GITHUB_REPOSITORY" \
+                  --repo "$REPO" \
                   --body "$CONFLICT_BODY" \
-                  2>&1 || true
+                  >/dev/null 2>&1 || true
               else
                 EXISTING_ID=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.id // empty')
                 EXISTING_BODY=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.body // ""')
                 if [[ -n "$EXISTING_ID" && "$EXISTING_BODY" != "$CONFLICT_BODY" ]]; then
                   gh api -X PATCH \
-                    "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" \
+                    "repos/${REPO}/issues/comments/${EXISTING_ID}" \
                     -f body="$CONFLICT_BODY" \
                     >/dev/null 2>&1 || true
                 fi
@@ -526,108 +510,27 @@ jobs:
               continue
             fi
 
-            if [[ "$CI_CONCLUSION" == "success" && "$IS_DRAFT" == "false" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | false | $MERGEABLE | ✅ passed | 🚀 Triggering auto-merge |" >> "$GITHUB_STEP_SUMMARY"
-              ELIGIBLE_COUNT=$((ELIGIBLE_COUNT + 1))
-              # Dispatch auto-merge workflow for this PR
-              gh workflow run auto-merge-jules.yml \
-                --repo "$REPO" \
-                --field pr_number="$PR_NUM" \
-                2>&1 || true
-            elif [[ "$ACTION_REQUIRED_SUITES" -gt 0 ]]; then
-              echo "::warning::PR #$PR_NUM (head ${HEAD_SHA:0:8}) has $ACTION_REQUIRED_SUITES check suite(s) in action_required with 0 'CI & Security Checks' runs. See docs/operations/github-automation-app.md."
-              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⚠️ action_required | 🔒 CI deadlocked (action_required) — see \`docs/operations/github-automation-app.md\` |" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$ACTION_REQUIRED_SUITES" -gt 0 ]]; then
+              echo "::warning::PR #$PR_NUM (head ${HEAD_SHA:0:8}) has $ACTION_REQUIRED_SUITES check suite(s) in action_required with 0 'CI & Security Checks' runs."
+              echo "| #$PR_NUM | $PR_TITLE | false | $HAS_AUTOMERGE | $MERGEABLE | ⚠️ action_required | CI deadlocked (see \`docs/operations/github-automation-app.md\`) |" >> "$GITHUB_STEP_SUMMARY"
               DEADLOCKED_COUNT=$((DEADLOCKED_COUNT + 1))
-            elif [[ "$IS_DRAFT" == "true" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | true | $MERGEABLE | $CI_CONCLUSION | 📝 Draft — will promote after CI |" >> "$GITHUB_STEP_SUMMARY"
-              # If draft + auto-merge label, trigger the workflow to promote it
-              gh workflow run auto-merge-jules.yml \
-                --repo "$REPO" \
-                --field pr_number="$PR_NUM" \
-                2>&1 || true
+            elif [[ "$CI_CONCLUSION" == "success" ]]; then
+              echo "| #$PR_NUM | $PR_TITLE | false | $HAS_AUTOMERGE | $MERGEABLE | ✅ passed | State: $MERGE_STATE |" >> "$GITHUB_STEP_SUMMARY"
             elif [[ "$CI_CONCLUSION" == "failure" ]]; then
-              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ❌ failed | 🔧 Jules CI Fixer should intervene |" >> "$GITHUB_STEP_SUMMARY"
-              BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
+              echo "| #$PR_NUM | $PR_TITLE | false | $HAS_AUTOMERGE | $MERGEABLE | ❌ failed | CI failed |" >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $MERGEABLE | ⏳ $CI_RUN_STATUS | Waiting for CI |" >> "$GITHUB_STEP_SUMMARY"
+              echo "| #$PR_NUM | $PR_TITLE | false | $HAS_AUTOMERGE | $MERGEABLE | ⏳ $CI_RUN_STATUS | State: $MERGE_STATE |" >> "$GITHUB_STEP_SUMMARY"
             fi
-          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[] | select(any(.labels[]?; .name == "auto-merge"))' 2>/dev/null)
+          done < <(jq -c '.[]' /tmp/reconcile-open-prs.json 2>/dev/null || true)
 
           {
             echo ""
             echo "### Summary"
-            echo "- Eligible for auto-merge: $ELIGIBLE_COUNT"
-            echo "- Blocked (label/conflict): $BLOCKED_COUNT"
-            echo "- With merge conflicts: $CONFLICT_COUNT"
+            echo "- Auto-merge armed: $ARMED_COUNT"
+            echo "- Draft PRs: $DRAFT_COUNT"
+            echo "- Opt-out label PRs: $OPT_OUT_COUNT"
+            echo "- Conflicting PRs: $CONFLICT_COUNT"
             echo "- CI deadlocked (action_required): $DEADLOCKED_COUNT"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Report unlabeled PRs needing attention
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          OPEN_PRS: ${{ steps.fetch_prs.outputs.open_prs }}
-        run: |
-          {
-            echo ""
-            echo "### PRs without auto-merge label"
-            echo ""
-            echo "These open PRs have no \`auto-merge\` label. They will not be automatically merged."
-            echo ""
-            echo "| PR | Title | Draft | Author Type | CI Status |"
-            echo "|----|-------|-------|-------------|-----------|"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          UNLABELED_DEADLOCKED_COUNT=0
-
-          while IFS= read -r pr; do
-            [[ -z "$pr" ]] && continue
-            HAS_AUTO_MERGE=$(printf '%s\n' "$pr" | jq -r '[.labels[].name] | contains(["auto-merge"])' 2>/dev/null || echo "false")
-            if [[ "$HAS_AUTO_MERGE" == "false" ]]; then
-              PR_NUM=$(printf '%s\n' "$pr" | jq -r '.number')
-              PR_TITLE=$(printf '%s\n' "$pr" | jq -r '.title' | cut -c1-60)
-              IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
-              HEAD_REF=$(printf '%s\n' "$pr" | jq -r '.headRefName')
-              BASE_REF=$(printf '%s\n' "$pr" | jq -r '.baseRefName')
-              HEAD_SHA=$(printf '%s\n' "$pr" | jq -r '.headRefOid')
-              # Classify by branch name convention
-              if echo "$HEAD_REF" | grep -qE "^(jules-|palette/|sentinel/|bolt/|perf/|test/|feat/.*-[0-9]{10,}|refactor/.*-[0-9]{10,})"; then
-                AUTHOR_TYPE="Jules/automated"
-              elif echo "$HEAD_REF" | grep -q "dependabot"; then
-                AUTHOR_TYPE="Dependabot"
-              else
-                AUTHOR_TYPE="Human/manual"
-              fi
-
-              CI_NOTE="-"
-              if [[ "$BASE_REF" == "master" ]]; then
-                CI_CHECK_COUNT=$(gh api \
-                  "repos/${REPO}/commits/${HEAD_SHA}/check-runs" \
-                  --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | length' \
-                  2>/dev/null || echo "")
-                if [[ "$CI_CHECK_COUNT" == "0" ]]; then
-                  ACTION_REQUIRED_SUITES=$(gh api \
-                    "repos/${REPO}/commits/${HEAD_SHA}/check-suites" \
-                    --jq '[.check_suites[] | select(.conclusion == "action_required")] | length' \
-                    2>/dev/null || echo "0")
-                  if [[ "$ACTION_REQUIRED_SUITES" =~ ^[1-9][0-9]*$ ]]; then
-                    echo "::warning::PR #$PR_NUM (head ${HEAD_SHA:0:8}) has $ACTION_REQUIRED_SUITES check suite(s) in action_required with 0 'CI & Security Checks' runs. See docs/operations/github-automation-app.md."
-                    CI_NOTE="🔒 CI deadlocked (action_required) — see \`docs/operations/github-automation-app.md\`"
-                    UNLABELED_DEADLOCKED_COUNT=$((UNLABELED_DEADLOCKED_COUNT + 1))
-                  else
-                    CI_NOTE="⏳ 0 CI runs"
-                  fi
-                fi
-              fi
-
-              echo "| #$PR_NUM | $PR_TITLE | $IS_DRAFT | $AUTHOR_TYPE | $CI_NOTE |" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done < <(printf '%s\n' "$OPEN_PRS" | jq -c '.[]' 2>/dev/null)
-
-          {
-            echo ""
-            echo "- Unlabeled PRs CI deadlocked (action_required): $UNLABELED_DEADLOCKED_COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify required GitHub settings
@@ -637,22 +540,18 @@ jobs:
           REPO: ${{ github.repository }}
           HAS_AUTOMATION_APP_ID: ${{ secrets.AUTOMATION_APP_ID != '' }}
           HAS_AUTOMATION_APP_PRIVATE_KEY: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY != '' }}
-          IS_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           {
             echo ""
             echo "### GitHub settings health check"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          # Health check only — every read here is best-effort. Under bash -e an
-          # unguarded `gh api`/`jq` failure would abort the reconcile job, so each
-          # lookup degrades to "unknown" and the summary reports the gap instead.
           REPO_SETTINGS=$(gh api "repos/${REPO}" \
             --jq '{allow_auto_merge, delete_branch_on_merge, allow_squash_merge}' \
             2>/dev/null || echo '{}')
 
-          AUTO_MERGE=$(echo "$REPO_SETTINGS" | jq -r '.allow_auto_merge // "unknown"' 2>/dev/null || echo "unknown")
-          SQUASH=$(echo "$REPO_SETTINGS" | jq -r '.allow_squash_merge // "unknown"' 2>/dev/null || echo "unknown")
+          AUTO_MERGE=$(printf '%s\n' "$REPO_SETTINGS" | jq -r '.allow_auto_merge // "unknown"' 2>/dev/null || echo "unknown")
+          SQUASH=$(printf '%s\n' "$REPO_SETTINGS" | jq -r '.allow_squash_merge // "unknown"' 2>/dev/null || echo "unknown")
 
           if [[ "$AUTO_MERGE" == "true" ]]; then
             echo "- ✅ allow_auto_merge: enabled" >> "$GITHUB_STEP_SUMMARY"
@@ -666,10 +565,6 @@ jobs:
             echo "- ❌ allow_squash_merge: DISABLED — squash strategy unavailable" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          # Check required status check is still in place.
-          # `|| true` is required: this step runs under bash -e, the job token has no
-          # `administration` scope, so a 403 on /rulesets must degrade to the warning
-          # branch below instead of aborting the whole reconcile job.
           RULESET=$(gh api "repos/${REPO}/rulesets" \
             --jq '[.[] | select(.name | contains("Protect Default Branch"))] | .[0].id' \
             2>&1 || true)
@@ -679,30 +574,24 @@ jobs:
             echo "- ⚠️ Branch protection ruleset not found — required checks may not be enforced" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          # Report GitHub App automation secret presence without logging values.
-          if [[ "$IS_FORK_PR" == "true" ]]; then
-            echo "- ℹ️ GitHub App automation secrets: check skipped on fork pull_request event" >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$HAS_AUTOMATION_APP_ID" == "true" && "$HAS_AUTOMATION_APP_PRIVATE_KEY" == "true" ]]; then
+          if [[ "$HAS_AUTOMATION_APP_ID" == "true" && "$HAS_AUTOMATION_APP_PRIVATE_KEY" == "true" ]]; then
             echo "- ✅ GitHub App automation secrets: \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` configured" >> "$GITHUB_STEP_SUMMARY"
           else
-            MISSING_SECRETS=()
-            [[ "$HAS_AUTOMATION_APP_ID" != "true" ]] && MISSING_SECRETS+=("AUTOMATION_APP_ID")
-            [[ "$HAS_AUTOMATION_APP_PRIVATE_KEY" != "true" ]] && MISSING_SECRETS+=("AUTOMATION_APP_PRIVATE_KEY")
-            MISSING_LIST=$(printf '%s, ' "${MISSING_SECRETS[@]}")
-            MISSING_LIST="${MISSING_LIST%, }"
-            echo "::warning::Missing GitHub App automation secret(s): ${MISSING_LIST}. Automated PR branch updates are paused until configured (see docs/operations/github-automation-app.md)."
-            echo "- ⚠️ GitHub App automation secrets: missing \`${MISSING_LIST}\` — automated branch updates are paused (see \`docs/operations/github-automation-app.md\`)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- ℹ️ GitHub App automation secrets not configured; PR automation workflows are using \`GITHUB_TOKEN\` fallback (configure \`AUTOMATION_APP_ID\` and \`AUTOMATION_APP_PRIVATE_KEY\` if needed — see \`docs/operations/github-automation-app.md\`)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Verify master HEAD CI coverage
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "### Master branch CI health check" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo ""
+            echo "### Master branch CI health check"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          MASTER_SHA=$(gh api "repos/${{ github.repository }}/commits/master" \
+          MASTER_SHA=$(gh api "repos/${REPO}/commits/master" \
             --jq '.sha' 2>/dev/null || echo "")
 
           if [[ -z "$MASTER_SHA" || "$MASTER_SHA" == "null" ]]; then
@@ -714,7 +603,7 @@ jobs:
           SHORT_SHA="${MASTER_SHA:0:8}"
 
           CI_CHECK_COUNT=$(gh api \
-            "repos/${{ github.repository }}/commits/$MASTER_SHA/check-runs" \
+            "repos/${REPO}/commits/${MASTER_SHA}/check-runs" \
             --jq '[.check_runs[] | select(.name == "CI & Security Checks")] | length' \
             2>/dev/null || echo "")
 
@@ -730,7 +619,7 @@ jobs:
           fi
 
           EXISTING_RUNS=$(gh api \
-            "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=master&head_sha=$MASTER_SHA&per_page=5" \
+            "repos/${REPO}/actions/workflows/ci.yml/runs?branch=master&head_sha=${MASTER_SHA}&per_page=5" \
             --jq '.total_count' 2>/dev/null || echo "")
 
           if ! [[ "$EXISTING_RUNS" =~ ^[0-9]+$ ]]; then
@@ -746,7 +635,7 @@ jobs:
 
           echo "::warning::master HEAD $SHORT_SHA has 0 'CI & Security Checks' runs; dispatching ci.yml via workflow_dispatch."
           if gh workflow run ci.yml \
-            --repo "${{ github.repository }}" \
+            --repo "$REPO" \
             --ref master 2>&1; then
             echo "- 🚀 Dispatched fallback \`ci.yml\` run for untested \`master\` HEAD \`$SHORT_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           else

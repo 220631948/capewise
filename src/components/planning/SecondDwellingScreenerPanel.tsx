@@ -95,13 +95,13 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { useOptionalAuth } from '@/contexts/AuthContext';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import {
   buildScreenerMapHref,
   buildSecondDwellingPath,
   isSingleResidentialZone,
   type ScreenerParkingZone,
 } from '@/utils/secondDwellingScreenerUrl';
-import { buildAuthRouteUrl } from '@/utils/returnPath';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -215,6 +215,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
   onStateChange,
 }) => {
   const auth = useOptionalAuth();
+  const { getAuthLinkProps } = useAuthRedirect();
 
   const [zoningCode, setZoningCode] = useState<string>(initialZone ?? DEFAULT_ZONE);
   const [erfAreaInput, setErfAreaInput] = useState<string>(
@@ -728,9 +729,9 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
     ],
   );
 
-  const signInReturnUrl = useMemo(
-    () => buildAuthRouteUrl('/sign-in', { returnTo: currentScreenerPath }),
-    [currentScreenerPath],
+  const signInLinkProps = useMemo(
+    () => getAuthLinkProps('/sign-in', currentScreenerPath),
+    [getAuthLinkProps, currentScreenerPath],
   );
 
   const handleCopyShareLink = async () => {
@@ -997,8 +998,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                     'Sign in to unlock full statutory additional and consent use matrix with departure delta evaluation.'}
                 </span>
                 <Link
-                  to={signInReturnUrl}
-                  state={{ from: currentScreenerPath }}
+                  {...signInLinkProps}
                   className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign in for full matrix
@@ -1146,7 +1146,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                     className={`min-h-[44px] rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       selected
                         ? 'border-primary-500 bg-primary-600/20 text-fg-primary'
-                        : 'border-border-default bg-muted text-fg-secondary hover:border-border-control'
+                        : 'border-border-control bg-muted text-fg-secondary hover:border-border-control'
                     }`}
                   >
                     <span className="block text-xs font-bold font-mono">{opt.value}</span>
@@ -1192,8 +1192,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
               Inspect parcel on Live Map
             </Link>
             <Link
-              to={signInReturnUrl}
-              state={{ from: currentScreenerPath }}
+              {...signInLinkProps}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />

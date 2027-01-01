@@ -29,6 +29,7 @@
         "/rates",
         "/second-dwelling",
         "/str-screener",
+        "/hospitality-screener",
         "/verify",
         "/verify/:sealId",
         "/app/*"
@@ -137,6 +138,13 @@
       {
         "path": "/str-screener",
         "element": "StrScreenerPage",
+        "layout": "AppLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/hospitality-screener",
+        "element": "HospitalityScreenerPage",
         "layout": "AppLayout",
         "protection": "public",
         "lazy": true
