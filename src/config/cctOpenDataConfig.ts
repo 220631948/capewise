@@ -32,11 +32,14 @@
  * ============================================================
  */
 
+export type CctMunicipalDataRights = 'approved' | 'restricted' | 'unverified';
+
 export interface CctMunicipalTableDatasetConfig {
   readonly title: string;
   readonly currency: string;
   readonly grain: string;
   readonly rightsLayerId: string;
+  readonly rights: CctMunicipalDataRights;
   readonly sourceNote: string;
   readonly queryUrl: string | null;
 }
@@ -46,6 +49,7 @@ const MUNICIPAL_ARREARS_DATASET: CctMunicipalTableDatasetConfig = {
   currency: '2025 to September 2026',
   grain: 'suburb × service type × ageing bucket',
   rightsLayerId: 'cct_municipal_arrears',
+  rights: 'unverified',
   sourceNote: 'City of Cape Town Open Data Portal table dataset; ageing buckets; portal currency to Sep 2026.',
   queryUrl: null,
 };
@@ -55,6 +59,7 @@ const PREPAID_ELECTRICITY_DATASET: CctMunicipalTableDatasetConfig = {
   currency: 'January 2024 to November 2026',
   grain: 'suburb × tariff × month',
   rightsLayerId: 'cct_prepaid_electricity',
+  rights: 'unverified',
   sourceNote: 'City of Cape Town Open Data Portal table dataset; suburb × tariff × month; portal currency to Nov 2026.',
   queryUrl: null,
 };
