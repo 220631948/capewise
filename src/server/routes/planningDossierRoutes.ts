@@ -1413,6 +1413,7 @@ export function createPermitwiseDossierCompileHandler(
         });
       }
       const profile = rawProfile as DossierProfile;
+      const privacyMode = raw.privacyMode === 'standard' ? 'standard' : 'no_pi';
 
       const declaredSg26 = sanitizeOptionalString(rawFeature.sg26Code, 64);
       if (declaredSg26 && declaredSg26.toUpperCase() !== sg26.toUpperCase()) {
@@ -1586,6 +1587,7 @@ export function createPermitwiseDossierCompileHandler(
 
       const payload = await FeasibilityDossierService.generateDossier(sanitizedFeature, {
         profile,
+        privacyMode,
         opportunityScore,
         departuresCount,
         hardBlockers,

@@ -59,6 +59,10 @@ import {
 } from '../../services/reports/ReportSealEngine.js';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.js';
 import type { ReportSealRecord } from '../../services/reports/types.js';
+import {
+  normalizeDossierPrivacyMode,
+  type DossierPrivacyMode,
+} from '../../services/dossierPrivacyMode.js';
 import type { ErfRecord } from '../../types/spatial.js';
 
 export interface ArtifactBlobMetadata {
@@ -68,6 +72,7 @@ export interface ArtifactBlobMetadata {
   erfNumber: string;
   suburb: string;
   profile: DossierProfile;
+  privacyMode: DossierPrivacyMode;
 }
 
 export interface ArtifactBlobStore {
@@ -177,6 +182,7 @@ export class AzureArtifactBlobStore implements ArtifactBlobStore {
         erfnumber: metadata.erfNumber,
         suburb: metadata.suburb,
         profile: metadata.profile,
+        privacymode: normalizeDossierPrivacyMode(metadata.privacyMode),
       },
     });
 
@@ -203,6 +209,7 @@ export interface FulfillSealedDossierParams {
   erfNumber: string;
   suburb: string;
   profile: DossierProfile;
+  privacyMode?: DossierPrivacyMode;
   sg26Code?: string;
   extentM2?: number | null;
   zoningCode?: string;
@@ -278,13 +285,16 @@ export async function fulfillAndStoreSealedDossier(
     },
   } as unknown as ErfRecord;
 
+  const privacyMode = normalizeDossierPrivacyMode(params.privacyMode);
+
   const dossierPayload = await FeasibilityDossierService.generateDossier(erfRecord, {
     profile: params.profile,
+    privacyMode,
     tenantId: params.tenantId || 'public',
     fixedTimestamp: params.fixedTimestamp,
   });
 
-  const pdfBytes = await buildDossierPdfFromPayload(dossierPayload);
+  const pdfBytes = await buildDossierPdfFromPayload(dossierPayload, { privacyMode });
   const pdfBinarySha256 = computeArtifactDigest(pdfBytes);
 
   const canonicalObj = {
@@ -296,6 +306,7 @@ export async function fulfillAndStoreSealedDossier(
     coordinates,
     generatedAt: dossierPayload.generatedAt,
     tenantId: params.tenantId || 'public',
+    privacyMode,
   };
 
   const sealRecord: ReportSealRecord = {
@@ -315,6 +326,7 @@ export async function fulfillAndStoreSealedDossier(
     reportType: 'feasibility_dossier',
     canonicalJson: canonicalizeObject(canonicalObj),
     pdfBinarySha256,
+    privacyMode,
   };
 
   // Upload exact PDF bytes to Azure Blob Storage first, then commit seal record
@@ -325,6 +337,7 @@ export async function fulfillAndStoreSealedDossier(
     erfNumber: sealRecord.erfNumber,
     suburb: sealRecord.allotmentArea,
     profile: params.profile,
+    privacyMode,
   });
 
   await deps.sealStore.saveSeal(sealRecord);

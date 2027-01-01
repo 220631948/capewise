@@ -48,8 +48,9 @@ import {
   parseSingleParcelWebhookPayload,
   type DispatchReceiptEmailParams,
 } from '../singleParcelWebhookFulfillment.ts';
-import type { ArtifactBlobStore } from '../commercialArtifactService.ts';
+import type { ArtifactBlobMetadata, ArtifactBlobStore } from '../commercialArtifactService.ts';
 import {
+  COMMERCIAL_CHECKOUT_INTENTS_COLLECTION,
   MockPaymentProvider,
   PaymentGatewayService,
 } from '../../../services/commercial/PaymentGatewayService.ts';
@@ -110,12 +111,18 @@ function makeInMemoryDb() {
   };
 }
 
-function makeInMemoryBlobStore(): ArtifactBlobStore & { blobs: Map<string, Buffer> } {
+function makeInMemoryBlobStore(): ArtifactBlobStore & {
+  blobs: Map<string, Buffer>;
+  metadataBySealId: Map<string, ArtifactBlobMetadata>;
+} {
   const blobs = new Map<string, Buffer>();
+  const metadataBySealId = new Map<string, ArtifactBlobMetadata>();
   return {
     blobs,
-    uploadPdf: async (sealId, pdfBytes) => {
+    metadataBySealId,
+    uploadPdf: async (sealId, pdfBytes, metadata) => {
       blobs.set(sealId, Buffer.from(pdfBytes));
+      metadataBySealId.set(sealId, metadata);
       return `commercial-dossiers/${sealId}.pdf`;
     },
     downloadPdf: async (sealId) => blobs.get(sealId) ?? null,
@@ -320,5 +327,117 @@ describe('singleParcelWebhookFulfillment', () => {
     );
     assert.equal(timeoutResult.status, 503);
     assert.equal(timeoutResult.body.code, 'SEAL_STORE_UNAVAILABLE');
+  });
+
+  test('resolves persisted standard privacyMode from checkout intent and records it on seal and blob metadata', async () => {
+    const db = makeInMemoryDb();
+    const blobStore = makeInMemoryBlobStore();
+    const gateway = new PaymentGatewayService({
+      provider: new MockPaymentProvider(),
+      db: db as any,
+      secretKey: 'unit-test-hmac-secret',
+    });
+
+    // Persist a checkout intent with privacyMode='standard'
+    const session = await gateway.createCheckoutSession({
+      profile: 'TIER_2_FEASIBILITY',
+      erfNumber: '55443',
+      suburb: 'Claremont',
+      buyerEmail: 'standard-buyer@example.com',
+      uid: 'uid_std_1',
+      sg26: 'C01600070005544300000',
+      privacyMode: 'standard',
+      returnUrl: 'https://capewise.co.za/commercial/success',
+      cancelUrl: 'https://capewise.co.za/commercial/cancel',
+    });
+    const intent = db.docs.get(`${COMMERCIAL_CHECKOUT_INTENTS_COLLECTION}/${session.sessionId}`);
+    assert.ok(intent);
+
+    const res = await fulfillSingleParcelWebhookPayment(
+      {
+        payment_status: 'COMPLETE',
+        pf_payment_id: 'pf_std_mode_001',
+        m_payment_id: intent.orderReference,
+        amount_gross: '450.00',
+        email_address: 'standard-buyer@example.com',
+        custom_str1: '55443',
+        custom_str2: 'Claremont',
+        custom_str3: 'TIER_2_FEASIBILITY',
+        custom_str4: 'C01600070005544300000',
+        custom_str5: 'uid_std_1',
+      },
+      {
+        db,
+        gateway,
+        blobStore,
+        lookupCoctErf: async () => ({ status: 'not_found' }) as any,
+        dispatchReceiptEmail: async () => {},
+      }
+    );
+
+    assert.equal(res.status, 200);
+    const sealId = String(res.body.sealId || '');
+    assert.ok(sealId.length > 0);
+    const sealDoc = db.docs.get(`report_seals/${sealId}`);
+    assert.ok(sealDoc);
+    assert.equal(sealDoc.privacyMode, 'standard');
+    assert.equal(JSON.parse(sealDoc.canonicalJson).privacyMode, 'standard');
+    assert.equal(blobStore.metadataBySealId.get(sealId)?.privacyMode, 'standard');
+  });
+
+  test('fails closed to no_pi without blocking fulfillment when checkout intent is missing or unreadable', async () => {
+    const baseDb = makeInMemoryDb();
+    const blobStore = makeInMemoryBlobStore();
+    const gateway = new PaymentGatewayService({
+      provider: new MockPaymentProvider(),
+      db: baseDb as any,
+      secretKey: 'unit-test-hmac-secret',
+    });
+
+    // Wrap db so reads on commercial_checkout_intents throw, simulating Firestore read failure
+    const faultyIntentDb = {
+      ...baseDb,
+      collection: (colName: string) => {
+        if (colName === COMMERCIAL_CHECKOUT_INTENTS_COLLECTION) {
+          return {
+            doc: () => ({
+              get: async () => {
+                throw new Error('INTENT_READ_FAILURE');
+              },
+            }),
+          };
+        }
+        return baseDb.collection(colName);
+      },
+    };
+
+    const res = await fulfillSingleParcelWebhookPayment(
+      {
+        payment_status: 'COMPLETE',
+        pf_payment_id: 'pf_fail_closed_001',
+        m_payment_id: 'ord_missing_intent_001',
+        amount_gross: '199.00',
+        email_address: 'buyer@example.com',
+        custom_str1: '1029',
+        custom_str2: 'Sea Point',
+        custom_str3: 'TIER_1_FACTUAL',
+      },
+      {
+        db: faultyIntentDb,
+        gateway,
+        blobStore,
+        lookupCoctErf: async () => ({ status: 'not_found' }) as any,
+        dispatchReceiptEmail: async () => {},
+      }
+    );
+
+    assert.equal(res.status, 200);
+    const sealId = String(res.body.sealId || '');
+    assert.ok(sealId.length > 0);
+    const sealDoc = baseDb.docs.get(`report_seals/${sealId}`);
+    assert.ok(sealDoc);
+    assert.equal(sealDoc.privacyMode, 'no_pi');
+    assert.equal(JSON.parse(sealDoc.canonicalJson).privacyMode, 'no_pi');
+    assert.equal(blobStore.metadataBySealId.get(sealId)?.privacyMode, 'no_pi');
   });
 });

@@ -133,6 +133,8 @@ export interface CanonicalSealPayload {
   liquorLicenceCategory?: string;
   liquorSensitiveSiteCount500m?: number;
   liquorScreeningCompleteness?: string;
+  /** Applied dossier privacy mode ('no_pi' | 'standard') for POPIA compliance attestation. */
+  privacyMode?: 'no_pi' | 'standard';
 }
 
 export interface ReportSealRecord {
@@ -152,6 +154,7 @@ export interface ReportSealRecord {
   reportType: ReportType;
   canonicalJson: string;
   pdfBinarySha256?: string;      // SHA-256 of final PDF artefact bytes (PBI-042)
+  privacyMode?: 'no_pi' | 'standard'; // Applied POPIA dossier privacy mode
   supersedesSealId?: string;     // Link to historical baseline that this report replaces (PBI-035)
   supersededBySealId?: string;   // Link to newer report that superseded this report (PBI-035)
   statutorySchemeVersion?: string;// Version string at sealing (e.g. "DMS-2015-v2.4") (PBI-035)

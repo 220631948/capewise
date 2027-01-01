@@ -3454,9 +3454,12 @@ async function startServer() {
       erfNumber = 'Unknown',
       suburb = 'Cape Town',
       sg26,
+      privacyMode,
       returnUrl: rawReturnUrl,
       cancelUrl: rawCancelUrl,
     } = body;
+    const normalizedPrivacyMode: 'no_pi' | 'standard' =
+      privacyMode === 'standard' ? 'standard' : 'no_pi';
 
     const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
     const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
@@ -3498,6 +3501,7 @@ async function startServer() {
         buyerEmail,
         uid,
         sg26: sg26 ? String(sg26) : undefined,
+        privacyMode: normalizedPrivacyMode,
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,

@@ -54,7 +54,15 @@ import {
   DOSSIER_CADASTRAL_SOURCE,
 } from '@/utils/feasibilityDossierBuilder';
 import { FeasibilityDossierService } from '@/services/permitwise/FeasibilityDossierService';
-import { buildDossierPdfDocument } from '@/services/dossierPdfService';
+import {
+  buildDossierPdfDocument,
+  buildDossierPdfFromPayload,
+} from '@/services/dossierPdfService';
+import {
+  POPIA_REDACTED_OWNER_LABEL,
+  STANDARD_OWNER_UNAVAILABLE_NOTICE,
+} from '@/services/dossierPrivacyMode';
+import type { PdfDrawRecord } from '@/services/pdf/pdfDocumentEngine';
 import {
   computeCanonicalPayloadDigestAsync,
   deriveShortCode,
@@ -328,5 +336,125 @@ describe('feasibilityDossierBuilder: shared pure browser-safe builder', () => {
       /\bsha256HexBrowserSafe\b/,
       'dossierPdfService.ts must remove the local sha256HexBrowserSafe helper'
     );
+  });
+
+  test('8. Privacy Mode Enforcement: no_pi strips owner identifiers while standard shows verified public owner or availability notice', async () => {
+    const noPiPayload = await buildBaseFeasibilityDossierPayload({
+      erfNumber: '1029',
+      sg26Code: 'ERF-1029',
+      suburb: 'Claremont',
+      extentM2: 540,
+      zoningCode: 'SR1',
+      municipalValuationZar: 2850000,
+      profile: 'TIER_1_FACTUAL',
+      tenantId: 'tenant-abc',
+      generatedAt: FIXED_TIMESTAMP,
+      includeUnvaluedExplanatoryNote: true,
+      privacyMode: 'no_pi',
+      verifiedPublicOwner: 'City of Cape Town (Municipal Property)',
+    });
+
+    const standardWithOwner = await buildBaseFeasibilityDossierPayload({
+      erfNumber: '1029',
+      sg26Code: 'ERF-1029',
+      suburb: 'Claremont',
+      extentM2: 540,
+      zoningCode: 'SR1',
+      municipalValuationZar: 2850000,
+      profile: 'TIER_1_FACTUAL',
+      tenantId: 'tenant-abc',
+      generatedAt: FIXED_TIMESTAMP,
+      includeUnvaluedExplanatoryNote: true,
+      privacyMode: 'standard',
+      verifiedPublicOwner: 'City of Cape Town (Municipal Property)',
+    });
+
+    const standardUnavailable = await buildBaseFeasibilityDossierPayload({
+      erfNumber: '1029',
+      sg26Code: 'ERF-1029',
+      suburb: 'Claremont',
+      extentM2: 540,
+      zoningCode: 'SR1',
+      municipalValuationZar: 2850000,
+      profile: 'TIER_1_FACTUAL',
+      tenantId: 'tenant-abc',
+      generatedAt: FIXED_TIMESTAMP,
+      includeUnvaluedExplanatoryNote: true,
+      privacyMode: 'standard',
+    });
+
+    assert.strictEqual(noPiPayload.privacyMode, 'no_pi');
+    assert.strictEqual(noPiPayload.property.registeredOwner, POPIA_REDACTED_OWNER_LABEL);
+
+    assert.strictEqual(standardWithOwner.privacyMode, 'standard');
+    assert.strictEqual(
+      standardWithOwner.property.registeredOwner,
+      'City of Cape Town (Municipal Property)'
+    );
+
+    assert.strictEqual(standardUnavailable.privacyMode, 'standard');
+    assert.strictEqual(
+      standardUnavailable.property.registeredOwner,
+      STANDARD_OWNER_UNAVAILABLE_NOTICE
+    );
+
+    assert.notStrictEqual(
+      noPiPayload.legalAndProvenance.cryptographicSealSha256,
+      standardWithOwner.legalAndProvenance.cryptographicSealSha256,
+      'Explicit no_pi and standard modes must produce distinct canonical seals'
+    );
+  });
+
+  test('9. PDF Redaction & Provenance: buildDossierPdfFromPayload strips owner PII in no_pi mode and surfaces privacy mode', async () => {
+    const basePayload = await buildBaseFeasibilityDossierPayload({
+      erfNumber: '1029',
+      sg26Code: 'ERF-1029',
+      suburb: 'Claremont',
+      extentM2: 540,
+      zoningCode: 'SR1',
+      municipalValuationZar: 2850000,
+      profile: 'TIER_1_FACTUAL',
+      generatedAt: FIXED_TIMESTAMP,
+      includeUnvaluedExplanatoryNote: true,
+      privacyMode: 'standard',
+      verifiedPublicOwner: 'Jane Q. Public',
+    });
+
+    // Render with explicit no_pi override: personal name MUST be stripped in PDF output
+    let noPiRecords: readonly PdfDrawRecord[] = [];
+    await buildDossierPdfFromPayload(basePayload, {
+      privacyMode: 'no_pi',
+      onLayoutAudit: (recs) => {
+        noPiRecords = recs;
+      },
+    });
+    const noPiText = noPiRecords.map((r) => r.text).join('\n');
+    assert.ok(noPiText.includes(POPIA_REDACTED_OWNER_LABEL), 'no_pi PDF must render POPIA redacted owner label');
+    assert.ok(!noPiText.includes('Jane Q. Public'), 'no_pi PDF must strip any supplied owner name');
+    assert.ok(noPiText.includes('NO PI (POPIA Redacted)'), 'no_pi PDF must surface privacy mode in metadata panel');
+    assert.ok(noPiText.includes('PRIVACY: NO PI (REDACTED)'), 'no_pi PDF must surface privacy mode in footer provenance');
+
+    // Render with standard mode and no public owner: must display explicit availability notice
+    const standardNoOwnerPayload = {
+      ...basePayload,
+      property: {
+        ...basePayload.property,
+        registeredOwner: POPIA_REDACTED_OWNER_LABEL,
+      },
+    };
+    let stdRecords: readonly PdfDrawRecord[] = [];
+    await buildDossierPdfFromPayload(standardNoOwnerPayload, {
+      privacyMode: 'standard',
+      onLayoutAudit: (recs) => {
+        stdRecords = recs;
+      },
+    });
+    const stdText = stdRecords.map((r) => r.text).join('\n');
+    assert.ok(
+      stdText.includes('Public owner record unavailable'),
+      'standard PDF without public owner must render explicit availability notice'
+    );
+    assert.ok(stdText.includes('Standard (Public Attributes)'), 'standard PDF must surface privacy mode in metadata panel');
+    assert.ok(stdText.includes('PRIVACY: STANDARD'), 'standard PDF must surface privacy mode in footer provenance');
   });
 });

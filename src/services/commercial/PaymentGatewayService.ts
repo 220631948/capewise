@@ -87,8 +87,83 @@ import {
   validateCheckoutNotifyUrl,
   validateCheckoutRedirectUrl,
 } from '../../server/http/checkoutUrls.ts';
+import {
+  normalizeDossierPrivacyMode,
+  type DossierPrivacyMode,
+} from '../dossierPrivacyMode.js';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+
+export const COMMERCIAL_CHECKOUT_INTENTS_COLLECTION = 'commercial_checkout_intents';
+
+export interface CommercialCheckoutIntent {
+  orderReference: string;
+  sessionId: string;
+  provider: string;
+  privacyMode: DossierPrivacyMode;
+  profile: DossierProfile;
+  erfNumber: string;
+  suburb: string;
+  sg26: string | null;
+  uid: string | null;
+  createdAt: string;
+}
+
+/**
+ * Resolves the persisted dossier privacyMode from Firestore checkout intents
+ * keyed by order reference or session ID. Always fails closed to `'no_pi'`
+ * when missing, invalid, or unreadable so payment fulfillment is never blocked.
+ */
+export async function resolveCheckoutIntentPrivacyMode(
+  db: PaymentGatewayServiceDeps['db'] | null | undefined,
+  lookup: { orderReference?: string; sessionId?: string }
+): Promise<DossierPrivacyMode> {
+  if (!db) return 'no_pi';
+
+  const candidateIds = Array.from(
+    new Set(
+      [lookup.orderReference, lookup.sessionId]
+        .map((v) => (typeof v === 'string' ? v.trim() : ''))
+        .filter((v) => v.length > 0)
+    )
+  );
+  if (candidateIds.length === 0) return 'no_pi';
+
+  try {
+    const col = db.collection(COMMERCIAL_CHECKOUT_INTENTS_COLLECTION);
+    for (const id of candidateIds) {
+      const snap = await col.doc(id).get();
+      if (snap?.exists) {
+        const data = typeof snap.data === 'function' ? snap.data() : undefined;
+        return normalizeDossierPrivacyMode(data?.privacyMode);
+      }
+    }
+
+    if (typeof col.where === 'function') {
+      if (lookup.sessionId && lookup.sessionId.trim()) {
+        const bySession = await col.where('sessionId', '==', lookup.sessionId.trim()).limit(1).get();
+        if (bySession && !bySession.empty && Array.isArray(bySession.docs) && bySession.docs.length > 0) {
+          const data = bySession.docs[0].data();
+          return normalizeDossierPrivacyMode(data?.privacyMode);
+        }
+      }
+      if (lookup.orderReference && lookup.orderReference.trim()) {
+        const byOrder = await col
+          .where('orderReference', '==', lookup.orderReference.trim())
+          .limit(1)
+          .get();
+        if (byOrder && !byOrder.empty && Array.isArray(byOrder.docs) && byOrder.docs.length > 0) {
+          const data = byOrder.docs[0].data();
+          return normalizeDossierPrivacyMode(data?.privacyMode);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[PaymentGatewayService] Failed to resolve checkout intent privacyMode; failing closed to no_pi:', err);
+  }
+
+  return 'no_pi';
+}
 
 export interface CreateCheckoutParams {
   profile: DossierProfile;
@@ -1034,6 +1109,8 @@ export class PaymentGatewayService {
         ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
         : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
 
+    const privacyMode = normalizeDossierPrivacyMode(params.privacyMode);
+
     const session = await this.provider.createSession({
       amountZar,
       reference,
@@ -1048,9 +1125,30 @@ export class PaymentGatewayService {
         profile: params.profile,
         sg26: params.sg26,
         uid: params.uid,
-        privacyMode: params.privacyMode === 'standard' ? 'standard' : 'no_pi',
+        privacyMode,
       },
     });
+
+    // Persist server-side checkout intent keyed by both order reference and session ID
+    // before returning the redirect URL so PayFast, Stripe, and mock webhooks can
+    // reliably enforce privacyMode without consuming PayFast custom_str1..5 slots.
+    const intentRecord: CommercialCheckoutIntent = {
+      orderReference: reference,
+      sessionId: session.sessionId,
+      provider: this.provider.name,
+      privacyMode,
+      profile: params.profile,
+      erfNumber: params.erfNumber,
+      suburb: params.suburb,
+      sg26: params.sg26 ?? null,
+      uid: params.uid ?? null,
+      createdAt: new Date().toISOString(),
+    };
+    const intentsCol = this.db.collection(COMMERCIAL_CHECKOUT_INTENTS_COLLECTION);
+    await intentsCol.doc(reference).set(intentRecord);
+    if (session.sessionId && session.sessionId !== reference) {
+      await intentsCol.doc(session.sessionId).set(intentRecord);
+    }
 
     return {
       sessionId: session.sessionId,
