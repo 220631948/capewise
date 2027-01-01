@@ -37,12 +37,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALL_CONNECTOR_FIELD_PROJECTIONS,
   mapArcGisGeometryToRegistryType,
   parseMapServerExportLayerIds,
   probeCuratedDataset,
   probeOdpRegistryGeometries,
   probeWcgMapServerSource,
+  validateConnectorFieldsAgainstMetadata,
 } from './verify-open-data-catalog';
+import { SIGNAGE_FIELD_PROJECTIONS } from '../src/services/planning/signageSpatialAdapter';
 import type { OpenDatasetItem } from '../src/types/openData';
 import type { MapSourceContract } from '../src/contracts/MapSourceContract';
 import type { CanonicalLayerDefinition } from '../src/registry/mapLayerRegistry';
@@ -316,6 +319,39 @@ describe('verify-open-data-catalog offline contracts', () => {
       assert.equal(elec.mismatches.length, 1);
       assert.equal(elec.mismatches[0].registeredGeometryType, 'Point');
       assert.equal(elec.mismatches[0].liveGeometryType, 'Polygon');
+    });
+  });
+
+  describe('signage adapter field projection drift checks', () => {
+    it('registers all five SIGNAGE_FIELD_PROJECTIONS in ALL_CONNECTOR_FIELD_PROJECTIONS and fails when required fields are missing', () => {
+      assert.equal(SIGNAGE_FIELD_PROJECTIONS.length, 5);
+      for (const spec of SIGNAGE_FIELD_PROJECTIONS) {
+        assert.ok(
+          ALL_CONNECTOR_FIELD_PROJECTIONS.some((p) => p.id === spec.id),
+          `Expected ${spec.id} to be included in ALL_CONNECTOR_FIELD_PROJECTIONS`,
+        );
+
+        const passing = validateConnectorFieldsAgainstMetadata(spec, {
+          status: 200,
+          ok: true,
+          body: { fields: spec.requiredFields.map((name) => ({ name })) },
+        });
+        assert.equal(passing.passed, true, `${spec.id} should pass when all required fields exist`);
+        assert.deepEqual(passing.missingFields, []);
+
+        const missingField = spec.requiredFields[spec.requiredFields.length - 1];
+        const failing = validateConnectorFieldsAgainstMetadata(spec, {
+          status: 200,
+          ok: true,
+          body: {
+            fields: spec.requiredFields
+              .filter((name) => name !== missingField)
+              .map((name) => ({ name })),
+          },
+        });
+        assert.equal(failing.passed, false, `${spec.id} should fail when ${missingField} is missing`);
+        assert.deepEqual(failing.missingFields, [missingField]);
+      }
     });
   });
 });

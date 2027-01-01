@@ -68,6 +68,8 @@ export interface CoctOdpQueryOptions {
   maxResponseBytes?: number;
   maxPages?: number;
   nowMs?: number;
+  /** Optional URL wrapper (e.g., `/api/proxy?url=...` for browser clients). */
+  urlTransformer?: (targetUrl: string) => string;
 }
 
 export interface CoctOdpQueryResult<TFeature = Record<string, unknown>> {
@@ -109,6 +111,7 @@ async function fetchSinglePageWithFailover<TFeature>(
   timeoutMs: number,
   maxResponseBytes: number,
   nowMs: number,
+  urlTransformer?: (targetUrl: string) => string,
 ): Promise<SinglePageOutcome<TFeature>> {
   let lastReason: CoctOdpFailureReason = 'upstream_error';
   let lastMessage = 'All City of Cape Town hosts failed.';
@@ -117,12 +120,13 @@ async function fetchSinglePageWithFailover<TFeature>(
 
   for (const host of orderedHosts) {
     const normalizedHost = host.replace(/\/+$/, '');
-    const url = `${normalizedHost}/${layerId}/query?${params.toString()}`;
+    const targetUrl = `${normalizedHost}/${layerId}/query?${params.toString()}`;
+    const requestUrl = urlTransformer ? urlTransformer(targetUrl) : targetUrl;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const res = await fetchImpl(url, {
+      const res = await fetchImpl(requestUrl, {
         method: 'GET',
         headers: { Accept: 'application/json' },
         signal: controller.signal,
@@ -162,9 +166,22 @@ async function fetchSinglePageWithFailover<TFeature>(
       const payload = json as RawArcGisPayload;
       // Esri ArcGIS frequently signals errors inside HTTP 200 JSON bodies.
       if (payload.error) {
-        tripCoctHostFailover(normalizedHost, nowMs);
+        const esriCode = typeof payload.error.code === 'number' ? payload.error.code : null;
+        const isClientParamError = esriCode !== null && esriCode >= 400 && esriCode < 500;
+        if (!isClientParamError) {
+          tripCoctHostFailover(normalizedHost, nowMs);
+        }
         lastReason = 'upstream_error';
         lastMessage = payload.error.message ?? `Esri error ${payload.error.code ?? 'unknown'}`;
+        if (isClientParamError) {
+          return {
+            ok: false,
+            features: [],
+            exceededTransferLimit: false,
+            reason: lastReason,
+            errorMessage: lastMessage,
+          };
+        }
         continue;
       }
 
@@ -228,6 +245,7 @@ export async function queryCoctOdpLayer<TFeature = Record<string, unknown>>(
       timeoutMs,
       maxResponseBytes,
       nowMs,
+      options.urlTransformer,
     );
 
     if (!pageOutcome.ok) {

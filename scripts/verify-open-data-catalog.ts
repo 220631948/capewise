@@ -119,8 +119,14 @@ import {
   CCT_CONNECTOR_FIELD_PROJECTIONS,
   type ConnectorFieldProjectionSpec,
 } from '../src/source_connectors/cctOpenDataClient';
+import { SIGNAGE_FIELD_PROJECTIONS } from '../src/services/planning/signageSpatialAdapter';
 import type { MapSourceContract } from '../src/contracts/MapSourceContract';
 import type { OpenDatasetGeometryType, OpenDatasetItem } from '../src/types/openData';
+
+export const ALL_CONNECTOR_FIELD_PROJECTIONS: readonly ConnectorFieldProjectionSpec[] = [
+  ...CCT_CONNECTOR_FIELD_PROJECTIONS,
+  ...SIGNAGE_FIELD_PROJECTIONS,
+];
 
 const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(__filename), '..');
@@ -1503,7 +1509,7 @@ export async function runVerification(options?: {
     probeCoctCatalogDiscovery(timeoutMs, fetchFn),
     Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs, fetchFn))),
     Promise.all(
-      CCT_CONNECTOR_FIELD_PROJECTIONS.map((spec) =>
+      ALL_CONNECTOR_FIELD_PROJECTIONS.map((spec) =>
         probeConnectorFieldProjection(spec, timeoutMs, metadataCache, fetchFn),
       ),
     ),
