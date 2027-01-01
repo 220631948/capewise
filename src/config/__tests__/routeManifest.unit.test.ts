@@ -399,6 +399,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
           '/hospitality-screener',
           '/semigration-screener',
           '/wayleave-screener',
+          '/inclusionary-housing',
           '/verify',
         ],
       );
@@ -409,6 +410,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(searchManifestRoutes('hospitality', access)[0]?.fullPath, '/hospitality-screener');
       assert.strictEqual(searchManifestRoutes('semigration', access)[0]?.fullPath, '/semigration-screener');
       assert.strictEqual(searchManifestRoutes('wayleave', access)[0]?.fullPath, '/wayleave-screener');
+      assert.strictEqual(searchManifestRoutes('inclusionary', access)[0]?.fullPath, '/inclusionary-housing');
       assert.strictEqual(searchManifestRoutes('verify', access)[0]?.fullPath, '/verify');
     }
 
@@ -459,6 +461,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/valuations',
         '/app/suburbs',
         '/hospitality-screener',
+        '/inclusionary-housing',
         '/rates',
         '/second-dwelling',
         '/semigration-screener',
@@ -633,6 +636,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/hospitality-screener',
         '/semigration-screener',
         '/wayleave-screener',
+        '/inclusionary-housing',
         '/verify',
       ],
     );
