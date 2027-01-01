@@ -31,6 +31,9 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Gated public explorer navigation in desktop dropdown, mobile
+ *     drawer, and footer via getReadyPublicExplorerRoutes() + lightweight
+ *     getPublicNavReadiness() helper so unreleased datasets are hidden.
  *   - 2026-12-31: Added /cad-preview navigation links across desktop nav, mobile drawer, and grouped footer Public Tools column using semantic tokens.
  *   - 2026-12-31: Wired buildAuthRouteUrl, state.from, and useAuthRedirect().captureReturnContext
  *     into desktop Sign In, Get Started, and mobile Sign In links on non-root/non-auth public
@@ -73,7 +76,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router';
 import { ChevronDown, MapPin, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -87,12 +90,20 @@ import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 import { PublicParcelProvider, usePublicParcel } from '@/contexts/PublicParcelContext';
 import {
-  PUBLIC_EXPLORER_ROUTES,
+  getReadyPublicExplorerRoutes,
   PUBLIC_TOOL_ROUTES,
 } from '@/config/publicNavCatalog';
+import { getPublicNavReadiness } from '@/config/publicNavReadiness';
 import { buildAuthRouteUrl, isExcludedReturnPath } from '@/utils/returnPath';
 
-const PublicLayoutShell: React.FC = () => {
+export interface PublicLayoutProps {
+  /** Optional readiness override for municipal arrears/prepaid explorer visibility. */
+  municipalArrearsReady?: boolean;
+}
+
+const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
+  municipalArrearsReady,
+}) => {
   const { user, logout } = useAuth();
   const location = useLocation();
   const { captureReturnContext } = useAuthRedirect();
@@ -104,6 +115,13 @@ const PublicLayoutShell: React.FC = () => {
   } = usePublicParcel();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'explorers' | 'tools' | null>(null);
+  const readyExplorerRoutes = useMemo(
+    () =>
+      getReadyPublicExplorerRoutes(
+        getPublicNavReadiness({ municipalArrearsReady }),
+      ),
+    [municipalArrearsReady],
+  );
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
   useRouteFocusReset();
   const headerRef = useRef<HTMLElement | null>(null);
@@ -282,7 +300,7 @@ const PublicLayoutShell: React.FC = () => {
                     Public Explorers
                   </p>
                   <div className="flex flex-col gap-0.5">
-                    {PUBLIC_EXPLORER_ROUTES.map((explorer) => (
+                    {readyExplorerRoutes.map((explorer) => (
                       <Link
                         key={explorer.fullPath}
                         to={explorer.canonicalTarget}
@@ -474,7 +492,7 @@ const PublicLayoutShell: React.FC = () => {
                 <span className="px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-fg-secondary">
                   Explorers
                 </span>
-                {PUBLIC_EXPLORER_ROUTES.map((explorer) => (
+                {readyExplorerRoutes.map((explorer) => (
                   <Link
                     key={explorer.fullPath}
                     to={explorer.canonicalTarget}
@@ -605,7 +623,7 @@ const PublicLayoutShell: React.FC = () => {
                 Explorers
               </span>
               <Link to={liveMapHref} className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
-              {PUBLIC_EXPLORER_ROUTES.map((explorer) => (
+              {readyExplorerRoutes.map((explorer) => (
                 <Link
                   key={explorer.fullPath}
                   to={explorer.canonicalTarget}
@@ -652,8 +670,8 @@ const PublicLayoutShell: React.FC = () => {
   );
 };
 
-export const PublicLayout: React.FC = () => (
+export const PublicLayout: React.FC<PublicLayoutProps> = (props) => (
   <PublicParcelProvider>
-    <PublicLayoutShell />
+    <PublicLayoutShell {...props} />
   </PublicParcelProvider>
 );

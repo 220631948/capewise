@@ -50,6 +50,9 @@
  *     to `drawMapFrame` with optional injected `clipOperators` (type-only `PDFOperator`).
  *   - 2026-12-28: Delegated sanitizePdfText, truncateTextToWidth, and
  *     wrapTextToWidth to the shared parameterized `pdfTextLayout.ts` module.
+ *   - 2026-12-30: Added 1e-6 pt IEEE-754 right-edge tolerance in drawSafeText
+ *     and drawHeaderBar so exact-width right-aligned metadata renders intact
+ *     without overflowing contentRight.
  *
  * AI AGENT NOTES:
  *   - Never add a runtime `import ... from 'pdf-lib'` in this file; keep all
@@ -79,6 +82,7 @@ export const A4_PAGE_HEIGHT = 841.89;
 export const DEFAULT_MARGIN_X = 36;
 export const DEFAULT_RESERVED_FOOTER_HEIGHT = 56;
 export const DEFAULT_CONTINUATION_TOP_MARGIN = 44;
+const FLOAT_TOLERANCE_PT = 1e-6;
 
 export type PdfRgbFactory = (red: number, green: number, blue: number) => RGB;
 
@@ -748,8 +752,12 @@ export class PdfDocumentEngine {
     const pageIndex = params.pageIndex ?? this.currentPageIndex;
 
     const clampedX = Math.max(this.marginX, params.x);
-    const availableRight = Math.max(0, this.contentRight - clampedX);
-    const effectiveMaxWidth = Math.min(params.maxWidth, availableRight);
+    const rawAvailableRight = this.contentRight - clampedX;
+    const availableRight = rawAvailableRight <= 0 ? 0 : rawAvailableRight;
+    const effectiveMaxWidth =
+      availableRight <= 0
+        ? 0
+        : Math.min(params.maxWidth, availableRight + FLOAT_TOLERANCE_PT);
 
     const safe = truncateTextToWidth(params.text, params.font, params.size, effectiveMaxWidth);
     if (!safe) return 0;
@@ -757,13 +765,14 @@ export class PdfDocumentEngine {
     const measuredWidth = params.font.widthOfTextAtSize(safe, params.size);
     let drawX = clampedX;
     if (params.align === 'right') {
-      drawX = Math.max(clampedX, clampedX + effectiveMaxWidth - measuredWidth);
+      const rightEdge = Math.min(this.contentRight, clampedX + effectiveMaxWidth);
+      drawX = Math.max(clampedX, rightEdge - measuredWidth);
     } else if (params.align === 'center') {
       drawX = Math.max(clampedX, clampedX + (effectiveMaxWidth - measuredWidth) / 2);
     }
 
     // Final hard clamp to content frame
-    if (drawX + measuredWidth > this.contentRight + 0.01) {
+    if (drawX + measuredWidth > this.contentRight) {
       drawX = Math.max(this.marginX, this.contentRight - measuredWidth);
     }
 
@@ -814,7 +823,8 @@ export class PdfDocumentEngine {
       const w = mFont.widthOfTextAtSize(clean, mSize);
       if (w > metaMaxWidth) metaMaxWidth = w;
     }
-    const cappedMetaWidth = metaLines.length > 0 ? Math.min(Math.max(metaMaxWidth, 90), 175) : 0;
+    const cappedMetaWidth =
+      metaLines.length > 0 ? Math.min(Math.max(metaMaxWidth + FLOAT_TOLERANCE_PT, 90), 175) : 0;
     const leftMaxWidth =
       cappedMetaWidth > 0
         ? Math.max(120, this.contentRight - cappedMetaWidth - columnGap - leftX)
