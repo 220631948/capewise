@@ -17,6 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import {
   CORRIDOR_WAYLEAVE_DISCLAIMER,
@@ -245,19 +246,21 @@ describe('CorridorWayleavePanel', () => {
 
       await act(async () => {
         root.render(
-          <CorridorWayleavePanel
-            coordinates={SAMPLE_COORDS}
-            halfWidthMeters={15}
-            onHalfWidthChange={() => {}}
-            isDrawingLine={false}
-            onStartDrawLine={() => {}}
-            isScreening={false}
-            screeningError={null}
-            result={MOCK_RESULT}
-            onRescreen={() => {}}
-            onClear={() => {}}
-            onClose={() => {}}
-          />,
+          <MemoryRouter>
+            <CorridorWayleavePanel
+              coordinates={SAMPLE_COORDS}
+              halfWidthMeters={15}
+              onHalfWidthChange={() => {}}
+              isDrawingLine={false}
+              onStartDrawLine={() => {}}
+              isScreening={false}
+              screeningError={null}
+              result={MOCK_RESULT}
+              onRescreen={() => {}}
+              onClear={() => {}}
+              onClose={() => {}}
+            />
+          </MemoryRouter>,
         );
       });
 
