@@ -7,7 +7,10 @@
  *   Delegates all AOI validation, register normalization, CoCT/ERF polling,
  *   deterministic 64-character SHA-256 `changeHash` diffing, deterministic
  *   `match_logs` IDs, and snapshot persistence (`watchlist_monitor_snapshots`)
- *   to the shared monitoring core (`functions/src/spatialMonitoringCore.ts`).
+ *   to the shared monitoring core (`functions/src/spatialMonitoringCore.ts`),
+ *   while prefetching Firestore `users` and `watchlist_monitor_snapshots` in
+ *   bulk (`db.getAll`) and flushing per-wave writes in chunked `WriteBatch`
+ *   commits (`<= 500` ops).
  *
  * RESPONSIBILITIES:
  *   - Enforce ownerUid scoping (HTTP 403 cross-user, HTTP 404 missing) and
@@ -20,11 +23,16 @@
  *     baselines, deterministic `ml_*` `match_logs` IDs, and 64-character SHA-256
  *     hashes with `scheduledSpatialMonitoringAgent` so manual and scheduled runs
  *     produce zero duplicate `match_logs`.
- *   - Provide `FieldPath.documentId()` deleted-cursor-safe pagination, bounded
- *     concurrency, and wall-clock-budgeted batch execution.
+ *   - Prefetch unique owner tenants and monitor snapshots in bulk via chunked
+ *     `db.getAll`, execute watchlists in bounded concurrency waves with
+ *     wall-clock budget enforcement, coalesce concurrent `/users/{ownerUid}`
+ *     reads with rejection eviction, and commit each wave's `match_logs` and
+ *     `watchlist_monitor_snapshots` in atomic/ordered chunked `WriteBatch`es
+ *     with automatic fallback for custom stores lacking optional bulk methods.
+ *   - Provide `FieldPath.documentId()` deleted-cursor-safe pagination.
  *
  * ARCHITECTURE ROLE:
- *   Thin Express orchestration and Firestore store adapter over
+ *   Express orchestration and bulk-optimized Firestore store adapter over
  *   `functions/src/spatialMonitoringCore.ts`, invoked by
  *   `src/server/routes/watchlistMonitorRoutes.ts`.
  *
@@ -48,18 +56,25 @@
  * CHANGE NOTES:
  *   - 2027-01-01: Removed unused state-hash bounding helper and four obsolete
  *     timeout/state constants superseded by `spatialMonitoringCore.ts`.
+ *   - 2027-01-01: Merged PR #1929 bulk Firestore prefetch (`db.getAll` for
+ *     `users` and `watchlist_monitor_snapshots`) and chunked `WriteBatch` wave
+ *     commits with in-flight `tenantCache` coalescing & rejection eviction on
+ *     the unified `spatialMonitoringCore.ts` engine (#1999).
  *   - 2026-12-31: Merged PR #1880 hardening (deterministic `match_logs` IDs,
  *     `FieldPath.documentId()` cursor pagination, bounded-concurrency wall-clock-budgeted
  *     batching, and compacted/size-bounded snapshots) onto the unified core.
  *   - 2026-12-30: Unified onto `functions/src/spatialMonitoringCore.ts` and
  *     `watchlist_monitor_snapshots` so Express and Cloud Functions share one
  *     engine, 64-char SHA-256 hashes, all 4 canonical registers, and bbox/radius/polygon AOIs.
+ *   - 2026-12-30: Added bulk Firestore prefetching (`db.getAll`), bounded concurrency
+ *     waves with parallel register polling, and chunked `WriteBatch` commits.
  *   - 2026-12-29: Initial implementation for Express bbox watchlist monitoring.
  *
  * AI AGENT NOTES:
  *   - Never trust client-supplied ownerUid or tenantId; always resolve owner
  *     tenant membership from `/users/{ownerUid}`.
  *   - Keep upstream timeouts bounded at 8,000–12,000 ms so Express workers never stall.
+ *   - Keep optional bulk store methods backwards compatible with single-doc fallbacks.
  * ============================================================
  */
 
@@ -71,12 +86,16 @@ import {
   FIRESTORE_BATCH_WRITE_LIMIT,
   MAX_RESULT_RECORD_COUNT,
   buildDeterministicMatchLogId,
+  buildSnapshotId,
   clampTimeoutMs,
+  createSpatialMonitoringRunCache,
   evaluateWatchlistMonitoring,
+  extractWatchlistMonitoringConfig,
   type MonitorSnapshotDoc,
   type PaginatedDocsResult,
   type SpatialErfDoc,
   type SpatialMonitoringDbAdapter,
+  type WatchlistEvaluationOverrides,
 } from '../../../functions/src/spatialMonitoringCore.ts';
 import {
   validateSpatialAoi,
@@ -86,9 +105,11 @@ import {
 } from '../../../functions/src/spatialMonitoringGeometry.ts';
 
 export {
+  FIRESTORE_BATCH_WRITE_LIMIT,
   MAX_SNAPSHOT_BYTES,
   MAX_SNAPSHOT_RECORDS,
   buildDeterministicMatchLogId,
+  buildSnapshotId,
   compactAndBoundSnapshotRecords,
   computeCanonicalChangeFingerprint,
   normalizeMatchLogRegisterKey,
@@ -99,8 +120,10 @@ export type WatchlistRegisterName = MonitoredRegister;
 export const WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS = 8_000;
 export const WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT = 20;
 export const WATCHLIST_MONITOR_MAX_BATCH_LIMIT = 50;
+export const WATCHLIST_MONITOR_DEFAULT_CONCURRENCY = 5;
 export const WATCHLIST_MONITOR_BATCH_CONCURRENCY = 5;
 export const WATCHLIST_MONITOR_DEFAULT_BUDGET_MS = 120_000;
+const FIRESTORE_GET_ALL_CHUNK_SIZE = 500;
 
 export class WatchlistMonitorValidationError extends Error {
   public readonly code = 'INVALID_BBOX';
@@ -166,6 +189,16 @@ export interface MonitorMatchLogEntry {
   changeHash: string;
 }
 
+export interface WatchlistSnapshotWrite {
+  snapshotId: string;
+  snapshot: MonitorSnapshotDoc;
+}
+
+export interface WatchlistCommitPayload {
+  entries: MonitorMatchLogEntry[];
+  snapshots: WatchlistSnapshotWrite[];
+}
+
 export interface WatchlistMonitorStore {
   getWatchlistById: (watchlistId: string) => Promise<StoredWatchlist | null>;
   getWatchlistsByOwner: (ownerUid: string) => Promise<StoredWatchlist[]>;
@@ -183,6 +216,9 @@ export interface WatchlistMonitorStore {
   ) => Promise<PaginatedDocsResult<SpatialErfDoc>>;
   getExistingChangeHashes?: (watchlistId: string) => Promise<Set<string>>;
   commitMatchLogs: (entries: MonitorMatchLogEntry[]) => Promise<void>;
+  getUserTenantIds?: (ownerUids: string[]) => Promise<Map<string, string | null>>;
+  getSnapshots?: (snapshotIds: string[]) => Promise<Map<string, MonitorSnapshotDoc | null>>;
+  commitWatchlistResults?: (payloads: WatchlistCommitPayload[]) => Promise<void>;
 }
 
 export interface WatchlistMonitorDeps {
@@ -193,6 +229,7 @@ export interface WatchlistMonitorDeps {
   maxResultRecordCount?: number;
   erfPageSize?: number;
   endpoints?: Partial<typeof COCT_MONITORING_ENDPOINTS>;
+  concurrency?: number;
   batchConcurrency?: number;
   batchBudgetMs?: number;
 }
@@ -236,29 +273,18 @@ export interface BatchMonitorRunSummary {
   errors: Array<{ watchlistId: string; error: string }>;
 }
 
-function storeToCoreAdapter(store: WatchlistMonitorStore): SpatialMonitoringDbAdapter {
-  return {
-    getUserDoc: async (uid: string) => {
-      const tenantId = await store.getUserTenantId(uid);
-      return {
-        exists: true,
-        data: () => (tenantId ? { tenantId } : {}),
-      };
-    },
-    getSnapshot: (snapshotId: string) => store.getSnapshot(snapshotId),
-    saveSnapshot: (snapshotId: string, snapshot: MonitorSnapshotDoc) =>
-      store.saveSnapshot(snapshotId, snapshot),
-    listErfsForTenantPage: store.listErfsForTenantPage
-      ? (tenantId: string | null, limit: number, cursor?: string) =>
-          store.listErfsForTenantPage!(tenantId, limit, cursor)
-      : async () => ({ docs: [], nextCursor: null }),
-    getExistingChangeHashes: store.getExistingChangeHashes
-      ? (watchlistId: string) => store.getExistingChangeHashes!(watchlistId)
-      : async () => new Set<string>(),
-    commitMatchLogs: async (entries: Array<Record<string, unknown>>) => {
-      await store.commitMatchLogs(entries as unknown as MonitorMatchLogEntry[]);
-    },
-  };
+interface PrefetchedWatchlistContext {
+  tenantIds: Map<string, string | null>;
+  snapshots: Map<string, MonitorSnapshotDoc | null>;
+  tenantErrors: Map<string, Error>;
+  snapshotErrors: Map<string, Error>;
+}
+
+function normalizeConcurrency(raw: number | undefined): number {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 1) {
+    return Math.floor(raw);
+  }
+  return WATCHLIST_MONITOR_DEFAULT_CONCURRENCY;
 }
 
 function storedWatchlistToRecord(wl: StoredWatchlist): Record<string, unknown> {
@@ -271,6 +297,371 @@ function storedWatchlistToRecord(wl: StoredWatchlist): Record<string, unknown> {
     ...(wl.monitoringCadence !== undefined ? { monitoringCadence: wl.monitoringCadence } : {}),
     filters: wl.filters ?? {},
   };
+}
+
+function collectPrefetchTargets(
+  watchlists: StoredWatchlist[],
+  mode: 'manual' | 'batch',
+  overrides?: WatchlistEvaluationOverrides,
+): { ownerUids: string[]; snapshotIds: string[] } {
+  const ownerUids: string[] = [];
+  const snapshotIds: string[] = [];
+
+  for (const wl of watchlists) {
+    const config = extractWatchlistMonitoringConfig(storedWatchlistToRecord(wl), overrides);
+    if (!config.ownerUid) continue;
+    if (mode === 'batch' && (!config.alertsEnabled || config.cadence === 'paused')) {
+      continue;
+    }
+    if (!config.rawAoi || config.registers.length === 0) {
+      continue;
+    }
+    const aoiValidation = validateSpatialAoi(config.rawAoi);
+    if (!aoiValidation.valid || !aoiValidation.normalized) {
+      continue;
+    }
+
+    ownerUids.push(config.ownerUid);
+    for (const register of config.registers) {
+      snapshotIds.push(buildSnapshotId(wl.id, register));
+    }
+  }
+
+  return { ownerUids, snapshotIds };
+}
+
+async function prefetchWatchlistContext(
+  store: WatchlistMonitorStore,
+  ownerUids: string[],
+  snapshotIds: string[],
+): Promise<PrefetchedWatchlistContext> {
+  const uniqueOwnerUids = Array.from(new Set(ownerUids.filter((u) => u.trim().length > 0)));
+  const uniqueSnapshotIds = Array.from(new Set(snapshotIds.filter((id) => id.trim().length > 0)));
+
+  const tenantIds = new Map<string, string | null>();
+  const snapshots = new Map<string, MonitorSnapshotDoc | null>();
+  const tenantErrors = new Map<string, Error>();
+  const snapshotErrors = new Map<string, Error>();
+
+  if (uniqueOwnerUids.length === 0 && uniqueSnapshotIds.length === 0) {
+    return { tenantIds, snapshots, tenantErrors, snapshotErrors };
+  }
+
+  const loadTenants = async (): Promise<void> => {
+    if (uniqueOwnerUids.length === 0) return;
+    if (store.getUserTenantIds) {
+      const bulkTenants = await store.getUserTenantIds(uniqueOwnerUids);
+      for (const uid of uniqueOwnerUids) {
+        tenantIds.set(uid, bulkTenants.get(uid) ?? null);
+      }
+      return;
+    }
+    const settled = await Promise.allSettled(
+      uniqueOwnerUids.map(async (uid) => ({
+        uid,
+        tenantId: await store.getUserTenantId(uid),
+      })),
+    );
+    for (let i = 0; i < settled.length; i += 1) {
+      const outcome = settled[i];
+      const uid = uniqueOwnerUids[i];
+      if (outcome.status === 'fulfilled') {
+        tenantIds.set(uid, outcome.value.tenantId ?? null);
+      } else {
+        tenantErrors.set(
+          uid,
+          outcome.reason instanceof Error
+            ? outcome.reason
+            : new Error('Failed to load owner tenant.'),
+        );
+      }
+    }
+  };
+
+  const loadSnapshots = async (): Promise<void> => {
+    if (uniqueSnapshotIds.length === 0) return;
+    if (store.getSnapshots) {
+      const bulkSnapshots = await store.getSnapshots(uniqueSnapshotIds);
+      for (const id of uniqueSnapshotIds) {
+        snapshots.set(id, bulkSnapshots.get(id) ?? null);
+      }
+      return;
+    }
+    const settled = await Promise.allSettled(
+      uniqueSnapshotIds.map(async (id) => ({
+        id,
+        snapshot: await store.getSnapshot(id),
+      })),
+    );
+    for (let i = 0; i < settled.length; i += 1) {
+      const outcome = settled[i];
+      const id = uniqueSnapshotIds[i];
+      if (outcome.status === 'fulfilled') {
+        snapshots.set(id, outcome.value.snapshot ?? null);
+      } else {
+        snapshotErrors.set(
+          id,
+          outcome.reason instanceof Error
+            ? outcome.reason
+            : new Error('Failed to load monitor snapshot.'),
+        );
+      }
+    }
+  };
+
+  await Promise.all([loadTenants(), loadSnapshots()]);
+
+  return { tenantIds, snapshots, tenantErrors, snapshotErrors };
+}
+
+function storeToCoreAdapter(
+  store: WatchlistMonitorStore,
+  prefetched: PrefetchedWatchlistContext,
+  pendingBuffer?: WatchlistCommitPayload,
+): SpatialMonitoringDbAdapter {
+  return {
+    getUserDoc: async (uid: string) => {
+      const tenantErr = prefetched.tenantErrors.get(uid);
+      if (tenantErr) {
+        throw tenantErr;
+      }
+      const tenantId = prefetched.tenantIds.has(uid)
+        ? (prefetched.tenantIds.get(uid) ?? null)
+        : await store.getUserTenantId(uid);
+      return {
+        exists: true,
+        data: () => (tenantId ? { tenantId } : {}),
+      };
+    },
+    getSnapshot: async (snapshotId: string) => {
+      const snapErr = prefetched.snapshotErrors.get(snapshotId);
+      if (snapErr) {
+        throw snapErr;
+      }
+      if (prefetched.snapshots.has(snapshotId)) {
+        return prefetched.snapshots.get(snapshotId) ?? null;
+      }
+      return store.getSnapshot(snapshotId);
+    },
+    saveSnapshot: async (snapshotId: string, snapshot: MonitorSnapshotDoc) => {
+      if (pendingBuffer) {
+        const existingIdx = pendingBuffer.snapshots.findIndex(
+          (item) => item.snapshotId === snapshotId,
+        );
+        if (existingIdx >= 0) {
+          pendingBuffer.snapshots[existingIdx] = { snapshotId, snapshot };
+        } else {
+          pendingBuffer.snapshots.push({ snapshotId, snapshot });
+        }
+        return;
+      }
+      await store.saveSnapshot(snapshotId, snapshot);
+    },
+    listErfsForTenantPage: store.listErfsForTenantPage
+      ? (tenantId: string | null, limit: number, cursor?: string) =>
+          store.listErfsForTenantPage!(tenantId, limit, cursor)
+      : async () => ({ docs: [], nextCursor: null }),
+    getExistingChangeHashes: store.getExistingChangeHashes
+      ? (watchlistId: string) => store.getExistingChangeHashes!(watchlistId)
+      : async () => new Set<string>(),
+    commitMatchLogs: async (entries: Array<Record<string, unknown>>) => {
+      const typedEntries = entries as unknown as MonitorMatchLogEntry[];
+      if (pendingBuffer) {
+        pendingBuffer.entries.push(...typedEntries);
+        return;
+      }
+      await store.commitMatchLogs(typedEntries);
+    },
+  };
+}
+
+async function executeWatchlistWaves(options: {
+  watchlists: StoredWatchlist[];
+  mode: 'manual' | 'batch';
+  overrides?: WatchlistEvaluationOverrides;
+  prefetched: PrefetchedWatchlistContext;
+  deps: WatchlistMonitorDeps;
+  isolateErrors: boolean;
+  throwOnInvalidAoi?: boolean;
+  concurrency?: number;
+  budgetMs?: number;
+  startedAtMs?: number;
+}): Promise<{
+  results: WatchlistCheckResult[];
+  errors: Array<{ watchlistId: string; error: string }>;
+  createdMatchLogs: number;
+  completedCount: number;
+}> {
+  const {
+    watchlists,
+    mode,
+    overrides,
+    prefetched,
+    deps,
+    isolateErrors,
+    throwOnInvalidAoi,
+    budgetMs,
+    startedAtMs,
+  } = options;
+  const now = deps.now ?? (() => new Date());
+  const waveStartMs = startedAtMs ?? now().getTime();
+  const concurrency = normalizeConcurrency(options.concurrency ?? deps.concurrency);
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const timeoutMs = clampTimeoutMs(deps.timeoutMs ?? WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS);
+  const maxRecordCount = deps.maxResultRecordCount ?? MAX_RESULT_RECORD_COUNT;
+  const erfPageSize = deps.erfPageSize ?? DEFAULT_ERFS_PAGE_SIZE;
+  const endpoints = {
+    ...COCT_MONITORING_ENDPOINTS,
+    ...(deps.endpoints ?? {}),
+  };
+
+  const baseAdapter = storeToCoreAdapter(deps.store, prefetched);
+  const runCache = createSpatialMonitoringRunCache(baseAdapter, erfPageSize);
+  const useBulkCommit = typeof deps.store.commitWatchlistResults === 'function';
+
+  const results: WatchlistCheckResult[] = [];
+  const errors: Array<{ watchlistId: string; error: string }> = [];
+  let createdMatchLogs = 0;
+  let completedCount = 0;
+
+  for (let offset = 0; offset < watchlists.length; offset += concurrency) {
+    if (
+      budgetMs !== undefined &&
+      completedCount > 0 &&
+      now().getTime() - waveStartMs >= budgetMs
+    ) {
+      break;
+    }
+
+    const wave = watchlists.slice(offset, offset + concurrency);
+
+    type WaveOutcome =
+      | {
+          ok: true;
+          result: WatchlistCheckResult;
+          commitPayload: WatchlistCommitPayload | null;
+        }
+      | { ok: false; watchlistId: string; error: string };
+
+    const outcomes: WaveOutcome[] = await Promise.all(
+      wave.map(async (wl): Promise<WaveOutcome> => {
+        const pendingBuffer: WatchlistCommitPayload | undefined = useBulkCommit
+          ? { entries: [], snapshots: [] }
+          : undefined;
+        const adapter = pendingBuffer
+          ? storeToCoreAdapter(deps.store, prefetched, pendingBuffer)
+          : baseAdapter;
+
+        const runOne = async (): Promise<WaveOutcome> => {
+          const evalResult = await evaluateWatchlistMonitoring(wl.id, storedWatchlistToRecord(wl), {
+            mode,
+            adapter,
+            fetchImpl,
+            nowDate: now(),
+            timeoutMs,
+            maxRecordCount,
+            erfPageSize,
+            endpoints,
+            overrides,
+            runCache,
+          });
+
+          if (evalResult.invalidAoi && throwOnInvalidAoi) {
+            throw new WatchlistMonitorValidationError(
+              evalResult.invalidAoiError || 'Invalid spatial area of interest.',
+            );
+          }
+
+          const result: WatchlistCheckResult = {
+            watchlistId: evalResult.watchlistId,
+            ownerUid: evalResult.ownerUid,
+            skipped: evalResult.skipped,
+            ...(evalResult.skipReason ? { skipReason: evalResult.skipReason } : {}),
+            baselineInitialized: evalResult.baselineInitialized,
+            registersChecked: evalResult.registersChecked,
+            createdMatchLogs: evalResult.createdMatchLogs,
+            upstreamErrors: evalResult.upstreamErrors,
+          };
+
+          const hasPendingWrites =
+            pendingBuffer !== undefined &&
+            (pendingBuffer.entries.length > 0 || pendingBuffer.snapshots.length > 0);
+
+          return {
+            ok: true,
+            result,
+            commitPayload: hasPendingWrites ? pendingBuffer : null,
+          };
+        };
+
+        if (!isolateErrors) {
+          return runOne();
+        }
+        try {
+          return await runOne();
+        } catch (err) {
+          return {
+            ok: false,
+            watchlistId: wl.id,
+            error: err instanceof Error ? err.message : 'Failed to evaluate watchlist.',
+          };
+        }
+      }),
+    );
+
+    const pendingCommits: Array<{
+      outcomeIndex: number;
+      watchlistId: string;
+      payload: WatchlistCommitPayload;
+    }> = [];
+    for (let i = 0; i < outcomes.length; i += 1) {
+      const outcome = outcomes[i];
+      if (outcome.ok && outcome.commitPayload) {
+        pendingCommits.push({
+          outcomeIndex: i,
+          watchlistId: outcome.result.watchlistId,
+          payload: outcome.commitPayload,
+        });
+      }
+    }
+
+    const commitErrorsByOutcomeIndex = new Map<number, string>();
+
+    if (pendingCommits.length > 0 && deps.store.commitWatchlistResults) {
+      if (!isolateErrors) {
+        await deps.store.commitWatchlistResults(pendingCommits.map((c) => c.payload));
+      } else {
+        try {
+          await deps.store.commitWatchlistResults(pendingCommits.map((c) => c.payload));
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : 'Failed to commit watchlist results.';
+          for (const c of pendingCommits) {
+            commitErrorsByOutcomeIndex.set(c.outcomeIndex, message);
+          }
+        }
+      }
+    }
+
+    // Record wave results and errors in deterministic input order
+    for (let i = 0; i < outcomes.length; i += 1) {
+      const outcome = outcomes[i];
+      completedCount += 1;
+      if (outcome.ok === false) {
+        errors.push({ watchlistId: outcome.watchlistId, error: outcome.error });
+        continue;
+      }
+      const commitErr = commitErrorsByOutcomeIndex.get(i);
+      if (commitErr) {
+        errors.push({ watchlistId: outcome.result.watchlistId, error: commitErr });
+        continue;
+      }
+      results.push(outcome.result);
+      createdMatchLogs += outcome.result.createdMatchLogs;
+    }
+  }
+
+  return { results, errors, createdMatchLogs, completedCount };
 }
 
 export async function runUserWatchlistMonitor(
@@ -304,67 +695,38 @@ export async function runUserWatchlistMonitor(
       throw new WatchlistMonitorNotFoundError('Watchlist not found.');
     }
     if (wl.ownerUid !== ownerUid) {
-      throw new WatchlistMonitorForbiddenError('You do not have permission to monitor this watchlist.');
+      throw new WatchlistMonitorForbiddenError(
+        'You do not have permission to monitor this watchlist.',
+      );
     }
     targetWatchlists = [wl];
   } else {
     targetWatchlists = await deps.store.getWatchlistsByOwner(ownerUid);
   }
 
-  const adapter = storeToCoreAdapter(deps.store);
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const nowDate = (deps.now ?? (() => new Date()))();
-  const timeoutMs = clampTimeoutMs(deps.timeoutMs ?? WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS);
-  const maxRecordCount = deps.maxResultRecordCount ?? MAX_RESULT_RECORD_COUNT;
-  const erfPageSize = deps.erfPageSize ?? DEFAULT_ERFS_PAGE_SIZE;
-  const endpoints = {
-    ...COCT_MONITORING_ENDPOINTS,
-    ...(deps.endpoints ?? {}),
+  const eligibleWatchlists = targetWatchlists.filter((wl) => wl.ownerUid === ownerUid);
+  const overrides: WatchlistEvaluationOverrides = {
+    spatialAoi: request.spatialAoi,
+    bbox: request.bbox,
+    monitoredRegisters: request.monitoredRegisters,
+    externalRegisters: request.externalRegisters,
   };
+  const { ownerUids, snapshotIds } = collectPrefetchTargets(
+    eligibleWatchlists,
+    'manual',
+    overrides,
+  );
+  const prefetched = await prefetchWatchlistContext(deps.store, ownerUids, snapshotIds);
 
-  const results: WatchlistCheckResult[] = [];
-  let createdMatchLogs = 0;
-
-  for (const wl of targetWatchlists) {
-    if (wl.ownerUid !== ownerUid) {
-      continue;
-    }
-
-    const evalResult = await evaluateWatchlistMonitoring(wl.id, storedWatchlistToRecord(wl), {
-      mode: 'manual',
-      adapter,
-      fetchImpl,
-      nowDate,
-      timeoutMs,
-      maxRecordCount,
-      erfPageSize,
-      endpoints,
-      overrides: {
-        spatialAoi: request.spatialAoi,
-        bbox: request.bbox,
-        monitoredRegisters: request.monitoredRegisters,
-        externalRegisters: request.externalRegisters,
-      },
-    });
-
-    if (evalResult.invalidAoi && request.watchlistId) {
-      throw new WatchlistMonitorValidationError(
-        evalResult.invalidAoiError || 'Invalid spatial area of interest.',
-      );
-    }
-
-    results.push({
-      watchlistId: evalResult.watchlistId,
-      ownerUid: evalResult.ownerUid,
-      skipped: evalResult.skipped,
-      ...(evalResult.skipReason ? { skipReason: evalResult.skipReason } : {}),
-      baselineInitialized: evalResult.baselineInitialized,
-      registersChecked: evalResult.registersChecked,
-      createdMatchLogs: evalResult.createdMatchLogs,
-      upstreamErrors: evalResult.upstreamErrors,
-    });
-    createdMatchLogs += evalResult.createdMatchLogs;
-  }
+  const { results, createdMatchLogs } = await executeWatchlistWaves({
+    watchlists: eligibleWatchlists,
+    mode: 'manual',
+    overrides,
+    prefetched,
+    deps,
+    isolateErrors: false,
+    throwOnInvalidAoi: Boolean(request.watchlistId),
+  });
 
   return {
     checkedWatchlists: results.filter((r) => !r.skipped).length,
@@ -379,9 +741,8 @@ export async function runBatchWatchlistMonitor(
 ): Promise<BatchMonitorRunSummary> {
   const now = deps.now ?? (() => new Date());
   const startedAtMs = now().getTime();
-  const concurrency = Math.max(
-    1,
-    Math.floor(deps.batchConcurrency ?? WATCHLIST_MONITOR_BATCH_CONCURRENCY),
+  const concurrency = normalizeConcurrency(
+    deps.batchConcurrency ?? deps.concurrency ?? WATCHLIST_MONITOR_BATCH_CONCURRENCY,
   );
   const budgetMs = Math.max(
     1,
@@ -394,76 +755,22 @@ export async function runBatchWatchlistMonitor(
       : WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT;
   const limit = Math.min(Math.max(1, rawLimit), WATCHLIST_MONITOR_MAX_BATCH_LIMIT);
 
-  const { watchlists, nextCursor: storeNextCursor } = await deps.store.listAlertEnabledWatchlistsBatch(
-    limit,
-    request.cursor,
-  );
+  const { watchlists, nextCursor: storeNextCursor } =
+    await deps.store.listAlertEnabledWatchlistsBatch(limit, request.cursor);
 
-  const adapter = storeToCoreAdapter(deps.store);
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const timeoutMs = clampTimeoutMs(deps.timeoutMs ?? WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS);
-  const maxRecordCount = deps.maxResultRecordCount ?? MAX_RESULT_RECORD_COUNT;
-  const erfPageSize = deps.erfPageSize ?? DEFAULT_ERFS_PAGE_SIZE;
-  const endpoints = {
-    ...COCT_MONITORING_ENDPOINTS,
-    ...(deps.endpoints ?? {}),
-  };
+  const { ownerUids, snapshotIds } = collectPrefetchTargets(watchlists, 'batch');
+  const prefetched = await prefetchWatchlistContext(deps.store, ownerUids, snapshotIds);
 
-  const results: WatchlistCheckResult[] = [];
-  const errors: Array<{ watchlistId: string; error: string }> = [];
-  let createdMatchLogs = 0;
-  let completedCount = 0;
-
-  for (let i = 0; i < watchlists.length; i += concurrency) {
-    if (completedCount > 0 && now().getTime() - startedAtMs >= budgetMs) {
-      break;
-    }
-
-    const chunk = watchlists.slice(i, i + concurrency);
-    const outcomes = await Promise.all(
-      chunk.map(async (wl) => {
-        try {
-          const evalResult = await evaluateWatchlistMonitoring(wl.id, storedWatchlistToRecord(wl), {
-            mode: 'batch',
-            adapter,
-            fetchImpl,
-            nowDate: now(),
-            timeoutMs,
-            maxRecordCount,
-            erfPageSize,
-            endpoints,
-          });
-          const result: WatchlistCheckResult = {
-            watchlistId: evalResult.watchlistId,
-            ownerUid: evalResult.ownerUid,
-            skipped: evalResult.skipped,
-            ...(evalResult.skipReason ? { skipReason: evalResult.skipReason } : {}),
-            baselineInitialized: evalResult.baselineInitialized,
-            registersChecked: evalResult.registersChecked,
-            createdMatchLogs: evalResult.createdMatchLogs,
-            upstreamErrors: evalResult.upstreamErrors,
-          };
-          return { ok: true as const, result };
-        } catch (err) {
-          return {
-            ok: false as const,
-            watchlistId: wl.id,
-            error: err instanceof Error ? err.message : 'Failed to evaluate watchlist.',
-          };
-        }
-      }),
-    );
-
-    for (const outcome of outcomes) {
-      if (outcome.ok) {
-        results.push(outcome.result);
-        createdMatchLogs += outcome.result.createdMatchLogs;
-      } else {
-        errors.push({ watchlistId: outcome.watchlistId, error: outcome.error });
-      }
-      completedCount += 1;
-    }
-  }
+  const { results, errors, createdMatchLogs, completedCount } = await executeWatchlistWaves({
+    watchlists,
+    mode: 'batch',
+    prefetched,
+    deps,
+    isolateErrors: true,
+    concurrency,
+    budgetMs,
+    startedAtMs,
+  });
 
   const effectiveNextCursor =
     completedCount < watchlists.length
@@ -506,7 +813,8 @@ function toStoredWatchlist(id: string, data: Record<string, unknown> | undefined
 }
 
 export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMonitorStore {
-  const tenantCache = new Map<string, string | null>();
+  const tenantCache = new Map<string, Promise<string | null>>();
+  const hasGetAll = typeof (db as { getAll?: unknown }).getAll === 'function';
 
   return {
     getWatchlistById: async (watchlistId: string) => {
@@ -550,26 +858,121 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
       };
     },
 
-    getUserTenantId: async (ownerUid: string) => {
-      if (tenantCache.has(ownerUid)) {
-        return tenantCache.get(ownerUid) ?? null;
+    getUserTenantId: (ownerUid: string) => {
+      const uid = ownerUid.trim();
+      if (!uid) {
+        return Promise.resolve(null);
       }
-      const userSnap = await db.collection('users').doc(ownerUid).get();
-      if (!userSnap.exists) {
-        tenantCache.set(ownerUid, null);
-        return null;
+      const existing = tenantCache.get(uid);
+      if (existing) {
+        return existing;
       }
-      const rawTenant = userSnap.data()?.tenantId;
-      const tenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
-      tenantCache.set(ownerUid, tenantId);
-      return tenantId;
+      const lookupPromise = (async () => {
+        const userSnap = await db.collection('users').doc(uid).get();
+        if (!userSnap.exists) {
+          return null;
+        }
+        const rawTenant = userSnap.data()?.tenantId;
+        return typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+      })().catch((err) => {
+        if (tenantCache.get(uid) === lookupPromise) {
+          tenantCache.delete(uid);
+        }
+        throw err;
+      });
+      tenantCache.set(uid, lookupPromise);
+      return lookupPromise;
     },
+
+    ...(hasGetAll
+      ? {
+          getUserTenantIds: async (ownerUids: string[]) => {
+            const result = new Map<string, string | null>();
+            const cachedEntries: Array<{ uid: string; promise: Promise<string | null> }> = [];
+            const uncachedUids: string[] = [];
+
+            for (const rawUid of ownerUids) {
+              const uid = rawUid.trim();
+              if (!uid) continue;
+              if (result.has(uid)) continue;
+              const existing = tenantCache.get(uid);
+              if (existing) {
+                result.set(uid, null);
+                cachedEntries.push({ uid, promise: existing });
+              } else {
+                result.set(uid, null);
+                uncachedUids.push(uid);
+              }
+            }
+
+            if (cachedEntries.length > 0) {
+              const resolved = await Promise.all(
+                cachedEntries.map(async ({ uid, promise }) => ({
+                  uid,
+                  tenantId: await promise,
+                })),
+              );
+              for (const { uid, tenantId } of resolved) {
+                result.set(uid, tenantId);
+              }
+            }
+
+            for (let i = 0; i < uncachedUids.length; i += FIRESTORE_GET_ALL_CHUNK_SIZE) {
+              const chunk = uncachedUids.slice(i, i + FIRESTORE_GET_ALL_CHUNK_SIZE);
+              const refs = chunk.map((uid) => db.collection('users').doc(uid));
+              const snaps = await db.getAll(...refs);
+              for (let j = 0; j < chunk.length; j += 1) {
+                const uid = chunk[j];
+                const snap = snaps[j];
+                if (!snap?.exists) {
+                  tenantCache.set(uid, Promise.resolve(null));
+                  result.set(uid, null);
+                  continue;
+                }
+                const rawTenant = snap.data()?.tenantId;
+                const tenantId =
+                  typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+                tenantCache.set(uid, Promise.resolve(tenantId));
+                result.set(uid, tenantId);
+              }
+            }
+
+            return result;
+          },
+        }
+      : {}),
 
     getSnapshot: async (snapshotId: string) => {
       const snap = await db.collection('watchlist_monitor_snapshots').doc(snapshotId).get();
       if (!snap.exists) return null;
       return snap.data() as MonitorSnapshotDoc;
     },
+
+    ...(hasGetAll
+      ? {
+          getSnapshots: async (snapshotIds: string[]) => {
+            const result = new Map<string, MonitorSnapshotDoc | null>();
+            const uniqueIds = Array.from(
+              new Set(snapshotIds.map((id) => id.trim()).filter((id) => id.length > 0)),
+            );
+
+            for (let i = 0; i < uniqueIds.length; i += FIRESTORE_GET_ALL_CHUNK_SIZE) {
+              const chunk = uniqueIds.slice(i, i + FIRESTORE_GET_ALL_CHUNK_SIZE);
+              const refs = chunk.map((id) =>
+                db.collection('watchlist_monitor_snapshots').doc(id),
+              );
+              const snaps = await db.getAll(...refs);
+              for (let j = 0; j < chunk.length; j += 1) {
+                const id = chunk[j];
+                const snap = snaps[j];
+                result.set(id, snap?.exists ? (snap.data() as MonitorSnapshotDoc) : null);
+              }
+            }
+
+            return result;
+          },
+        }
+      : {}),
 
     saveSnapshot: async (snapshotId: string, snapshot: MonitorSnapshotDoc) => {
       await db.collection('watchlist_monitor_snapshots').doc(snapshotId).set(snapshot);
@@ -654,6 +1057,98 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
         }
         await batch.commit();
       }
+    },
+
+    commitWatchlistResults: async (payloads: WatchlistCommitPayload[]) => {
+      if (payloads.length === 0) return;
+
+      let batch = db.batch();
+      let currentOpCount = 0;
+
+      const flushCurrentBatch = async (): Promise<void> => {
+        if (currentOpCount === 0) return;
+        await batch.commit();
+        batch = db.batch();
+        currentOpCount = 0;
+      };
+
+      const matchLogRef = (entry: MonitorMatchLogEntry) => {
+        const docId = buildDeterministicMatchLogId({
+          watchlistId: entry.watchlistId,
+          sourceRegister: entry.sourceRegister,
+          erfNumber: entry.erfNumber,
+          changeFingerprint: entry.changeHash || entry.changeSummary,
+        });
+        return db.collection('match_logs').doc(docId);
+      };
+
+      for (const payload of payloads) {
+        const totalOpsForWatchlist = payload.entries.length + payload.snapshots.length;
+        if (totalOpsForWatchlist === 0) continue;
+
+        if (totalOpsForWatchlist <= FIRESTORE_BATCH_WRITE_LIMIT) {
+          // Keep match_logs and monitor snapshots atomic in the same WriteBatch
+          if (
+            currentOpCount > 0 &&
+            currentOpCount + totalOpsForWatchlist > FIRESTORE_BATCH_WRITE_LIMIT
+          ) {
+            await flushCurrentBatch();
+          }
+          for (const entry of payload.entries) {
+            batch.set(matchLogRef(entry), entry);
+          }
+          for (const { snapshotId, snapshot } of payload.snapshots) {
+            batch.set(db.collection('watchlist_monitor_snapshots').doc(snapshotId), snapshot);
+          }
+          currentOpCount += totalOpsForWatchlist;
+        } else {
+          // Single watchlist exceeds 500 writes: commit log chunks strictly before snapshots
+          await flushCurrentBatch();
+          let entryOffset = 0;
+          while (payload.entries.length - entryOffset >= FIRESTORE_BATCH_WRITE_LIMIT) {
+            const logBatch = db.batch();
+            const chunk = payload.entries.slice(
+              entryOffset,
+              entryOffset + FIRESTORE_BATCH_WRITE_LIMIT,
+            );
+            for (const entry of chunk) {
+              logBatch.set(matchLogRef(entry), entry);
+            }
+            await logBatch.commit();
+            entryOffset += chunk.length;
+          }
+
+          const remainingEntries = payload.entries.length - entryOffset;
+          if (remainingEntries + payload.snapshots.length > FIRESTORE_BATCH_WRITE_LIMIT) {
+            if (remainingEntries > 0) {
+              const tailLogBatch = db.batch();
+              for (let i = entryOffset; i < payload.entries.length; i += 1) {
+                tailLogBatch.set(matchLogRef(payload.entries[i]), payload.entries[i]);
+              }
+              await tailLogBatch.commit();
+            }
+            for (const { snapshotId, snapshot } of payload.snapshots) {
+              if (currentOpCount >= FIRESTORE_BATCH_WRITE_LIMIT) {
+                await flushCurrentBatch();
+              }
+              batch.set(db.collection('watchlist_monitor_snapshots').doc(snapshotId), snapshot);
+              currentOpCount += 1;
+            }
+          } else {
+            // Remaining entries + snapshots <= 500, so they fit in one batch
+            for (let i = entryOffset; i < payload.entries.length; i += 1) {
+              batch.set(matchLogRef(payload.entries[i]), payload.entries[i]);
+              currentOpCount += 1;
+            }
+            for (const { snapshotId, snapshot } of payload.snapshots) {
+              batch.set(db.collection('watchlist_monitor_snapshots').doc(snapshotId), snapshot);
+              currentOpCount += 1;
+            }
+          }
+        }
+      }
+
+      await flushCurrentBatch();
     },
   };
 }
