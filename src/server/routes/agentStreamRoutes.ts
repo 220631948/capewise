@@ -59,6 +59,7 @@ import {
   type HostResolver,
 } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { createAgentGeocoderAdapter } from '../services/geocodingAdapter.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -103,6 +104,7 @@ export interface AgentStreamRouteDeps {
   resolveHost?: HostResolver;
   ttlMs?: number;
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
+  geocoder?: AgentEngineDeps['geocoder'];
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -495,11 +497,14 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       let eventSeq = 0;
 
+      const abortableFetch = createAbortableFetch(baseFetch, abortController.signal);
       const engine = createEngineImpl({
-        fetch: createAbortableFetch(baseFetch, abortController.signal),
+        fetch: abortableFetch,
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
         ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
+        geocoder:
+          deps.geocoder ?? createAgentGeocoderAdapter({ fetchImpl: abortableFetch }),
         resolveHost,
       });
 

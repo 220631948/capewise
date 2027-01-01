@@ -762,10 +762,15 @@ describe('agentStreamRoutes integration', () => {
     }
   });
 
-  test('wires resolveHost DNS hook into createEngine for SSRF validation', async () => {
+  test('wires resolveHost DNS hook and geocoder adapter into createEngine', async () => {
     let seenResolveHost: unknown;
-    const fakeCreateEngine = ((deps: { resolveHost?: unknown }) => {
+    let seenGeocoder: { forward?: unknown; reverse?: unknown } | undefined;
+    const fakeCreateEngine = ((deps: {
+      resolveHost?: unknown;
+      geocoder?: { forward?: unknown; reverse?: unknown };
+    }) => {
       seenResolveHost = deps.resolveHost;
+      seenGeocoder = deps.geocoder;
       return {
         run: async (
           request: RunRequest,
@@ -793,6 +798,8 @@ describe('agentStreamRoutes integration', () => {
       assert.equal(res.status, 200);
       await res.text();
       assert.equal(typeof seenResolveHost, 'function');
+      assert.equal(typeof seenGeocoder?.forward, 'function');
+      assert.equal(typeof seenGeocoder?.reverse, 'function');
     });
   });
 });
