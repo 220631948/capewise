@@ -50,6 +50,10 @@ import {
   type RegulatoryStatus,
 } from './dms2015RulesMatrix';
 import {
+  evaluateLiquorScreening,
+  type LiquorScreeningResult,
+} from './liquorScreeningService';
+import {
   COCT_POST_SAPOA_2026_27_FACTORS,
   computeCoctRates,
   type ComputeCoctRatesResult,
@@ -91,6 +95,7 @@ export interface StrComplianceResult {
   conditions: string[];
   maxGuestRoomsForPathway: number | null;
   maxPayingGuestsNote: string | null;
+  liquorScreening: LiquorScreeningResult;
   disclaimer: string;
 }
 
@@ -134,6 +139,7 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
   const guestRooms = normalizeGuestRooms(input.guestRooms);
   const residentOperator = Boolean(input.residentOperator);
   const rules = getDmsZoningRules(input.zoneCode || 'SR1');
+  const liquorScreening = evaluateLiquorScreening(rules.code);
 
   // Single Residential 1 (SR1): explicit B&B (Additional Use) vs Guest House (Consent Use) vs Rezoning
   if (rules.code === 'SR1') {
@@ -175,6 +181,7 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
         ],
         maxGuestRoomsForPathway: bnbMaxRooms,
         maxPayingGuestsNote: bnbScaleNote,
+        liquorScreening,
         disclaimer: STATUTORY_DISCLAIMER,
       };
     }
@@ -206,6 +213,7 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
         ],
         maxGuestRoomsForPathway: guestHouseMaxRooms,
         maxPayingGuestsNote: null,
+        liquorScreening,
         disclaimer: STATUTORY_DISCLAIMER,
       };
     }
@@ -229,6 +237,7 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
       ],
       maxGuestRoomsForPathway: guestHouseMaxRooms,
       maxPayingGuestsNote: null,
+      liquorScreening,
       disclaimer: STATUTORY_DISCLAIMER,
     };
   }
@@ -256,11 +265,12 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
       summary: `${rules.code} (${rules.name}) lists ${primaryHotelOrBoarding.useName} as a primary right under ${citation}, subject to building plan compliance, fire safety, and body corporate rules.`,
       conditions: [
         `Primary right under ${citation}`,
-        'Verify sectional title conduct rules, fire compliance, and liquor or business licensing',
+        'Verify sectional title conduct rules, fire compliance, and business licensing',
         'Commercial or mixed-use parcels are typically rated on Commercial municipal tariffs',
       ],
       maxGuestRoomsForPathway: null,
       maxPayingGuestsNote: null,
+      liquorScreening,
       disclaimer: STATUTORY_DISCLAIMER,
     };
   }
@@ -291,6 +301,7 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
       ],
       maxGuestRoomsForPathway: null,
       maxPayingGuestsNote: null,
+      liquorScreening,
       disclaimer: STATUTORY_DISCLAIMER,
     };
   }
@@ -321,6 +332,7 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
         ],
         maxGuestRoomsForPathway: 6,
         maxPayingGuestsNote: null,
+        liquorScreening,
         disclaimer: STATUTORY_DISCLAIMER,
       };
     }
@@ -343,6 +355,7 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
       ],
       maxGuestRoomsForPathway: 6,
       maxPayingGuestsNote: null,
+      liquorScreening,
       disclaimer: STATUTORY_DISCLAIMER,
     };
   }
@@ -365,6 +378,7 @@ export function screenStrCompliance(input: StrComplianceInput): StrComplianceRes
     ],
     maxGuestRoomsForPathway: null,
     maxPayingGuestsNote: null,
+    liquorScreening,
     disclaimer: STATUTORY_DISCLAIMER,
   };
 }
