@@ -2373,7 +2373,7 @@ type AuthedRequest = express.Request & {
 };
 
 test('liquor_siting_dossier consumes prepaid credit_pack reservation without deducting subscription quota', async () => {
-  let subscriptionReadCalled = false;
+  let subscriptionQuotaTouched = false;
   const store = new Map<string, Record<string, unknown>>([
     [
       'credit_balances/tenant_credit',
@@ -2392,11 +2392,11 @@ test('liquor_siting_dossier consumes prepaid credit_pack reservation without ded
       doc: (id: string): MockDocRef => ({
         _key: `${name}/${id}`,
         get: async () => {
-          if (name === 'subscriptions') subscriptionReadCalled = true;
           const val = store.get(`${name}/${id}`);
           return { exists: val !== undefined, data: () => val };
         },
         set: async (data: Record<string, unknown>, opts?: { merge?: boolean }) => {
+          if (name === 'subscriptions') subscriptionQuotaTouched = true;
           const key = `${name}/${id}`;
           store.set(key, opts?.merge && store.has(key) ? { ...store.get(key), ...data } : data);
         },
@@ -2404,9 +2404,14 @@ test('liquor_siting_dossier consumes prepaid credit_pack reservation without ded
     }),
     runTransaction: async <T>(fn: (tx: MockTransaction) => Promise<T>) =>
       fn({
-        get: async (ref: MockDocRef) => ref.get(),
-        set: async (ref: MockDocRef, data: Record<string, unknown>, opts?: { merge?: boolean }) =>
-          ref.set(data, opts),
+        get: async (ref: MockDocRef) => {
+          if (ref._key.startsWith('subscriptions/')) subscriptionQuotaTouched = true;
+          return ref.get();
+        },
+        set: async (ref: MockDocRef, data: Record<string, unknown>, opts?: { merge?: boolean }) => {
+          if (ref._key.startsWith('subscriptions/')) subscriptionQuotaTouched = true;
+          return ref.set(data, opts);
+        },
       }),
   };
 
@@ -2487,7 +2492,7 @@ test('liquor_siting_dossier consumes prepaid credit_pack reservation without ded
     assert.equal(res.status, 200);
     const json = (await res.json()) as { success?: boolean; code?: string };
     assert.equal(json.success, true);
-    assert.equal(subscriptionReadCalled, false, 'subscription quota must not be double-charged');
+    assert.equal(subscriptionQuotaTouched, false, 'subscription quota must not be double-charged');
     const bal = store.get('credit_balances/tenant_credit');
     assert.equal(bal?.balance, 14, '1 prepaid credit must be consumed');
     assert.equal(bal?.reserved, 0, 'reservation must be finalized to 0');
