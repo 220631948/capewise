@@ -34,8 +34,11 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_FIRMS_DAY_RANGE,
   FirmsLoaderError,
+  IN_PROCESS_FIRMS_PROVENANCE_ENDPOINT,
   buildFirmsIsoDatetime,
+  buildFirmsProvenanceEndpoint,
   loadFirmsRecords,
   parseFirmsCsv,
 } from './firmsLoader.ts';
@@ -142,5 +145,31 @@ describe('firmsLoader — timestamp normalization and CSV parsing', () => {
         delete process.env.FIRMS_MAP_KEY;
       }
     }
+  });
+
+  test('loadFirmsRecords requests 3-day NRT window by default and provenance reports /3', async () => {
+    const requestedUrls: string[] = [];
+    const records = await loadFirmsRecords({
+      apiKey: 'TESTKEY',
+      fetchImpl: async (input) => {
+        requestedUrls.push(String(input));
+        return new Response(
+          'latitude,longitude,bright_ti4,acq_date,acq_time,satellite,confidence\n-33.925,18.4105,341.2,2026-11-03,1000,N20,high',
+          { status: 200, headers: { 'content-type': 'text/csv' } },
+        );
+      },
+    });
+
+    assert.equal(DEFAULT_FIRMS_DAY_RANGE, 3);
+    assert.equal(records.length, 1);
+    assert.equal(
+      requestedUrls[0],
+      'https://firms.modaps.eosdis.nasa.gov/api/area/csv/TESTKEY/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/3',
+    );
+    assert.ok(IN_PROCESS_FIRMS_PROVENANCE_ENDPOINT.endsWith('/3'));
+    assert.equal(
+      buildFirmsProvenanceEndpoint(3),
+      'nasa-firms:VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/3',
+    );
   });
 });

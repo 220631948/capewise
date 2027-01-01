@@ -86,3 +86,37 @@ test('WildfireRiskCard renders loading state gracefully', () => {
 
   assert.ok(html.includes('animate-pulse'));
 });
+
+test('WildfireRiskCard renders Unavailable for 5-Yr History when historicalFiresWithin5km is null', () => {
+  const nrtAssessment: EnvironmentalRiskResult = {
+    ...MOCK_LOW_RISK,
+    historicalFiresWithin5km: null,
+    historicalBurnStatus: 'unavailable',
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(WildfireRiskCard, { assessment: nrtAssessment })
+  );
+
+  assert.ok(html.includes('5-Yr History'));
+  assert.strictEqual(html.includes('0 fires'), false, 'null history must never fall back to 0 fires');
+  const unavailableMatches = html.match(/>Unavailable</g) ?? [];
+  assert.ok(
+    unavailableMatches.length >= 2,
+    'both 5-Yr History and WUI Distance must render Unavailable when unmeasured',
+  );
+});
+
+test('WildfireRiskCard renders Unavailable for 5-Yr History when historicalBurnStatus is unavailable even if numeric value is supplied', () => {
+  const nrtAssessment: EnvironmentalRiskResult = {
+    ...MOCK_LOW_RISK,
+    historicalFiresWithin5km: 0,
+    historicalBurnStatus: 'unavailable',
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(WildfireRiskCard, { assessment: nrtAssessment })
+  );
+
+  assert.strictEqual(html.includes('0 fires'), false);
+  const unavailableMatches = html.match(/>Unavailable</g) ?? [];
+  assert.ok(unavailableMatches.length >= 2);
+});

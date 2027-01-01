@@ -28,6 +28,9 @@
  *   Output: EnvironmentalRiskResult with bounded FIRMS evidence.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Requests 3-day (72h) NASA FIRMS NRT feed explicitly, marks
+ *     5-year burn history unavailable (null) on NRT-only queries, and treats
+ *     unmeasured history as null rather than 0 in aggregateWildfireRiskScore.
  *   - 2026-12-30: Uses shared server-side in-process FIRMS loader by default
  *     (eliminating relative loopback URLs), combines acq_date/acq_time and reads
  *     bright_ti4, and excludes active 72h hotspots from historicalFiresWithin5Km.
@@ -42,8 +45,8 @@
 import { FirmsFireProvider } from '@/services/geospatialProviders/FirmsFireProvider';
 import {
   FirmsLoaderError,
-  IN_PROCESS_FIRMS_PROVENANCE_ENDPOINT,
   buildFirmsIsoDatetime,
+  buildFirmsProvenanceEndpoint,
   loadFirmsRecords,
   type FirmsNormalizedRecord,
 } from '@/server/services/firmsLoader';
@@ -57,6 +60,7 @@ import type {
 const DEFAULT_TIMEOUT_MS = 4_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
 const ACTIVE_WINDOW_HOURS = 72;
+const ACTIVE_WINDOW_DAYS = ACTIVE_WINDOW_HOURS / 24;
 const HISTORICAL_WINDOW_YEARS = 5;
 const PROXIMITY_RADIUS_KM = 10;
 const HISTORICAL_RADIUS_KM = 5;
@@ -110,14 +114,26 @@ export function validateEnvironmentalCoordinates(coordinates: unknown): asserts 
 export function aggregateWildfireRiskScore(
   nearestDistanceKm: number | null,
   activeWithin10Km: number,
-  historicalWithin5Km: number,
+  historicalWithin5Km: number | null,
 ): number {
   const proximityScore = nearestDistanceKm === null
     ? 0
     : Math.max(0, Math.round((1 - nearestDistanceKm / PROXIMITY_RADIUS_KM) * 50));
   const activeScore = Math.min(30, activeWithin10Km * 10);
-  const historicalScore = Math.min(20, historicalWithin5Km * 4);
+  if (historicalWithin5Km === null) {
+    return Math.min(100, Math.round(((proximityScore + activeScore) / 80) * 100));
+  }
+  const historicalScore = Math.min(20, Math.max(0, historicalWithin5Km) * 4);
   return Math.min(100, proximityScore + activeScore + historicalScore);
+}
+
+function isNrtOnlyEndpoint(endpoint: string, useHttpOverride: boolean): boolean {
+  if (!useHttpOverride) return true;
+  const normalized = endpoint.trim().toLowerCase();
+  if (normalized.includes('/api/context/fires')) return true;
+  if (normalized.includes('nasa-firms:') && normalized.includes('_nrt')) return true;
+  if (normalized.includes('firms.modaps.eosdis.nasa.gov') && normalized.includes('_nrt')) return true;
+  return false;
 }
 
 function riskTier(score: number): Exclude<EnvironmentalRiskResult['riskTier'], 'UNAVAILABLE'> {
@@ -239,6 +255,7 @@ function unavailableResult(
     nearestFireDistanceMeters: null,
     activeFiresWithin10km: null,
     historicalFiresWithin5km: null,
+    historicalBurnStatus: 'unavailable',
     activeHotspots: [],
     wuiDistanceMeters: null,
     wuiBoundaryStatus: 'unavailable',
@@ -269,7 +286,7 @@ export async function queryWildfireRisk(
   const configuredEndpoint =
     dependencies.endpoint?.trim() || process.env.FIRMS_API_URL?.trim() || undefined;
   const useHttpOverride = Boolean(configuredEndpoint || dependencies.fetchImpl);
-  const endpoint = configuredEndpoint ?? IN_PROCESS_FIRMS_PROVENANCE_ENDPOINT;
+  const endpoint = configuredEndpoint ?? buildFirmsProvenanceEndpoint(ACTIVE_WINDOW_DAYS);
 
   let hotspots: FirmsHotspot[];
   if (useHttpOverride) {
@@ -301,6 +318,7 @@ export async function queryWildfireRisk(
   } else {
     try {
       const records = await loadFirmsRecords({
+        dayRange: ACTIVE_WINDOW_DAYS,
         timeoutMs,
         maxBytes: MAX_RESPONSE_BYTES,
       });
@@ -331,13 +349,19 @@ export async function queryWildfireRisk(
       && acquiredAt >= activeSince
       && distance <= PROXIMITY_RADIUS_KM;
   });
-  const historicalFiresWithin5Km = hotspots.filter((hotspot) => {
-    const acquiredAt = Date.parse(hotspot.acquisitionDate);
-    return Number.isFinite(acquiredAt)
-      && acquiredAt < activeSince
-      && acquiredAt >= historicalSince
-      && haversineKilometersLngLat(query.coordinates, hotspot.coordinates) <= HISTORICAL_RADIUS_KM;
-  }).length;
+  const nrtOnly = isNrtOnlyEndpoint(endpoint, useHttpOverride);
+  const historicalBurnStatus: EnvironmentalRiskResult['historicalBurnStatus'] = nrtOnly
+    ? 'unavailable'
+    : 'available';
+  const historicalFiresWithin5Km: number | null = nrtOnly
+    ? null
+    : hotspots.filter((hotspot) => {
+      const acquiredAt = Date.parse(hotspot.acquisitionDate);
+      return Number.isFinite(acquiredAt)
+        && acquiredAt < activeSince
+        && acquiredAt >= historicalSince
+        && haversineKilometersLngLat(query.coordinates, hotspot.coordinates) <= HISTORICAL_RADIUS_KM;
+    }).length;
   const nearestDistanceKm = activeHotspots.reduce<number | null>((nearest, hotspot) => {
     const distance = haversineKilometersLngLat(query.coordinates, hotspot.coordinates);
     return nearest === null || distance < nearest ? distance : nearest;
@@ -355,6 +379,7 @@ export async function queryWildfireRisk(
     nearestFireDistanceMeters: nearestDistanceKm === null ? null : Math.round(nearestDistanceKm * 1000),
     activeFiresWithin10km: activeHotspots.length,
     historicalFiresWithin5km: historicalFiresWithin5Km,
+    historicalBurnStatus,
     activeHotspots,
     wuiDistanceMeters: null,
     wuiBoundaryStatus: 'unavailable',

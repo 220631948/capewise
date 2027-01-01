@@ -219,7 +219,7 @@ export function createAirQualityHandler(): RequestHandler {
 export function createFiresHandler(): RequestHandler {
   return async (_req, res) => {
     try {
-      const records = await loadFirmsRecords({ timeoutMs: 10_000 });
+      const records = await loadFirmsRecords({ timeoutMs: 10_000, dayRange: 3 });
       const features = records.map((record) => ({
         type: 'Feature',
         geometry: {

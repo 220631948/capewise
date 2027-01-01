@@ -26,6 +26,8 @@
  *   - @/types/environmentalRisk (EnvironmentalRiskResult)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Render "Unavailable" in 5-Yr History cell when historicalFiresWithin5km
+ *     is null or historicalBurnStatus is "unavailable" instead of defaulting to 0 fires.
  *   - 2026-11-07: Authored for PBI-052 feature completion (DEC-FEAT-05).
  * ============================================================
  */
@@ -63,7 +65,9 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
 
   const tier = assessment?.riskTier || 'UNAVAILABLE';
   const activeCount = assessment?.activeFiresWithin10km ?? 0;
-  const historicalCount = assessment?.historicalFiresWithin5km ?? 0;
+  const historicalCount = assessment?.historicalFiresWithin5km ?? null;
+  const isHistoricalUnavailable =
+    historicalCount === null || assessment?.historicalBurnStatus === 'unavailable';
   const nearestDistanceM = assessment?.nearestFireDistanceMeters;
   const wuiDistanceM = assessment?.wuiDistanceMeters ?? null;
 
@@ -170,8 +174,19 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
           <span className="text-[10px] uppercase font-bold text-fg-secondary">
             5-Yr History
           </span>
-          <p className="text-sm font-mono font-bold text-fg-primary mt-0.5">
-            {assessment && tier !== 'UNAVAILABLE' ? `${historicalCount} fires` : '—'}
+          <p
+            className={cn(
+              "font-mono mt-0.5",
+              assessment && tier !== 'UNAVAILABLE' && !isHistoricalUnavailable
+                ? "text-sm font-bold text-fg-primary"
+                : "text-xs font-semibold text-fg-secondary"
+            )}
+          >
+            {assessment && tier !== 'UNAVAILABLE'
+              ? isHistoricalUnavailable
+                ? 'Unavailable'
+                : `${historicalCount} fires`
+              : '—'}
           </p>
         </div>
 
