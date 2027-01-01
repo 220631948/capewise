@@ -161,6 +161,11 @@ const SignageEligibilityCard = lazy(() =>
     default: m.SignageEligibilityCard,
   }))
 );
+const SocialUseCapacityScreenerCard = lazy(() =>
+  import('@/components/property/SocialUseCapacityScreenerCard').then((m) => ({
+    default: m.SocialUseCapacityScreenerCard,
+  }))
+);
 const PriceForecastChart = lazy(() =>
   import('@/components/charts/PriceForecastChart').then((m) => ({ default: m.PriceForecastChart }))
 );
@@ -1350,6 +1355,23 @@ const ParcelDetailPageContent = () => {
                 )}
               </div>
             </div>
+
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-64" />}>
+              <SocialUseCapacityScreenerCard
+                parcelId={parcelData?.id ?? parcelId ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                parcelAreaM2={parcelData?.properties?.SHAPE_Area ?? null}
+                geometry={
+                  parcelData?.geometry &&
+                  (parcelData.geometry.type === 'Polygon' ||
+                    parcelData.geometry.type === 'MultiPolygon')
+                    ? parcelData.geometry
+                    : null
+                }
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+              />
+            </Suspense>
 
             <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
               <SignageEligibilityCard
