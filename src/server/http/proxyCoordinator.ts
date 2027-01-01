@@ -189,7 +189,8 @@ export type ProxyUrlValidationResult =
 
 export function validateProxyTargetUrl(
   url: string | undefined,
-  allowedDomains: ReadonlySet<string>
+  allowedDomains: ReadonlySet<string>,
+  domainPathPrefixes?: ReadonlyMap<string, readonly string[]>
 ): ProxyUrlValidationResult {
   if (!url) {
     return { ok: false, status: 400, error: 'Missing url parameter' };
@@ -220,6 +221,15 @@ export function validateProxyTargetUrl(
       ok: false,
       status: 403,
       error: `Domain not allowlisted: ${parsedUrl.hostname}`,
+    };
+  }
+
+  const allowedPrefixes = domainPathPrefixes?.get(parsedUrl.hostname);
+  if (allowedPrefixes && !allowedPrefixes.some((prefix) => parsedUrl.pathname.startsWith(prefix))) {
+    return {
+      ok: false,
+      status: 403,
+      error: `Path not allowlisted for domain: ${parsedUrl.hostname}`,
     };
   }
 
@@ -497,6 +507,7 @@ export type FetchFn = (input: string, init?: RequestInit) => Promise<globalThis.
 
 export interface CreateProxyHandlersOptions {
   allowedDomains: ReadonlySet<string>;
+  domainPathPrefixes?: ReadonlyMap<string, readonly string[]>;
   cache?: ProxyLruCache;
   coordinator?: SingleFlightProxyCoordinator<ProxyFetchOutcome>;
   lookup?: DnsLookupFn;
@@ -684,6 +695,7 @@ function sendProxyOutcome(
 export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyHandlers {
   const {
     allowedDomains,
+    domainPathPrefixes,
     cache = new ProxyLruCache(),
     coordinator = new SingleFlightProxyCoordinator<ProxyFetchOutcome>(
       { kind: 'aborted' },
@@ -966,7 +978,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       return;
     }
 
-    const validation = validateProxyTargetUrl(url, allowedDomains);
+    const validation = validateProxyTargetUrl(url, allowedDomains, domainPathPrefixes);
     if (!validation.ok) {
       // Let invalid URLs proceed through proxyLimiter and standard 403/400 handling.
       return next();
@@ -1022,7 +1034,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
     let parsedUrl = locals.proxyParsedUrl;
     if (!parsedUrl) {
-      const validation = validateProxyTargetUrl(url, allowedDomains);
+      const validation = validateProxyTargetUrl(url, allowedDomains, domainPathPrefixes);
       if (validation.ok === false) {
         if (validation.invalidSyntax) {
           console.warn('[PROXY_WARN] Upstream fetch unavailable: Invalid URL', url);
