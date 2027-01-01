@@ -73,6 +73,14 @@
 #     controlled batch updates (default 12 PRs/run, auto-merge-enabled
 #     and oldest-first); fell back cleanly to `GITHUB_TOKEN` when
 #     GitHub App secrets are unset instead of skipping branch updates.
+#   - 2026-12-31: fetched PR `author` metadata in both `pr-automerge` and
+#     `sweep-prs` (via `gh pr view` and `.github/scripts/fetch-open-prs.sh`)
+#     and carved out a verified Dependabot lane (`author.is_bot == true`
+#     and `author.login == "app/dependabot"`) restricted to Dependabot-managed
+#     paths (`package.json`, `package-lock.json`, `.github/workflows/`,
+#     `.github/actions/`) so `dependabot-automerge.yml` stays the sole enabler
+#     of patch/minor Dependabot bumps while failing closed on `manual-review`
+#     or unexpected paths.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -192,15 +200,61 @@ jobs:
             exit 1
           fi
 
+          disable_auto_merge() {
+            local pr_num="$1"
+            local reason="$2"
+            local out exit_code=0
+            echo "PR #$pr_num: disarming native auto-merge ($reason)..."
+            out=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1) || exit_code=$?
+            if [[ $exit_code -eq 0 ]] || printf '%s\n' "$out" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
+              echo "PR #$pr_num: native auto-merge disabled."
+              return 0
+            else
+              echo "::warning::PR #$pr_num: failed to disable native auto-merge: $out"
+              return 1
+            fi
+          }
+
+          is_dependabot_managed_paths_only() {
+            local files="$1"
+            local file_count=0
+            local file
+
+            while IFS= read -r file || [[ -n "$file" ]]; do
+              file="${file%$'\r'}"
+              [[ -z "$file" ]] && continue
+              file_count=$((file_count + 1))
+              case "$file" in
+                */../*|../*|*/..|..)
+                  printf 'Path traversal rejected: %s\n' "$file"
+                  return 1
+                  ;;
+                package.json|package-lock.json|.github/workflows/?*|.github/actions/?*)
+                  ;;
+                *)
+                  printf 'Outside Dependabot-managed path allowlist: %s\n' "$file"
+                  return 1
+                  ;;
+              esac
+            done <<< "$files"
+
+            if [[ $file_count -eq 0 ]]; then
+              printf 'No changed files found (fail-closed)\n'
+              return 1
+            fi
+            return 0
+          }
+
           PR_JSON=$(gh pr view "$PR_NUMBER" \
             --repo "$REPO" \
-            --json number,state,isDraft,isCrossRepository,baseRefName,labels,autoMergeRequest)
+            --json number,state,isDraft,isCrossRepository,baseRefName,labels,autoMergeRequest,author)
 
           PR_STATE=$(printf '%s\n' "$PR_JSON" | jq -r '.state')
           BASE_REF=$(printf '%s\n' "$PR_JSON" | jq -r '.baseRefName')
           IS_DRAFT=$(printf '%s\n' "$PR_JSON" | jq -r '.isDraft')
           IS_CROSS_REPO=$(printf '%s\n' "$PR_JSON" | jq -r '.isCrossRepository')
           HAS_AUTOMERGE=$(printf '%s\n' "$PR_JSON" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+          IS_VERIFIED_DEPENDABOT=$(printf '%s\n' "$PR_JSON" | jq -r 'if ((.author // {}) | (.is_bot == true and .login == "app/dependabot")) then "true" else "false" end')
 
           if [[ "$PR_STATE" != "OPEN" || "$BASE_REF" != "master" ]]; then
             echo "PR #$PR_NUMBER is not open against master (state=$PR_STATE, base=$BASE_REF). Skipping."
@@ -220,14 +274,44 @@ jobs:
           if printf '%s\n' "$PR_JSON" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "hold" or .name == "no-automerge")' > /dev/null; then
             echo "PR #$PR_NUMBER carries an explicit opt-out label (do-not-merge / hold / no-automerge)."
             if [[ "$HAS_AUTOMERGE" == "true" ]]; then
-              DISABLE_EXIT=0
-              DISABLE_OUT=$(gh pr merge "$PR_NUMBER" --repo "$REPO" --disable-auto 2>&1) || DISABLE_EXIT=$?
-              if [[ $DISABLE_EXIT -eq 0 ]] || printf '%s\n' "$DISABLE_OUT" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
-                echo "PR #$PR_NUMBER: native auto-merge disabled."
-              else
-                echo "::warning::PR #$PR_NUMBER: failed to disable native auto-merge: $DISABLE_OUT"
-              fi
+              disable_auto_merge "$PR_NUMBER" "opt-out label" || true
             fi
+            exit 0
+          fi
+
+          if [[ "$IS_VERIFIED_DEPENDABOT" == "true" ]]; then
+            if printf '%s\n' "$PR_JSON" | jq -e 'any(.labels[]?; .name == "manual-review")' > /dev/null; then
+              echo "PR #$PR_NUMBER (verified Dependabot) carries manual-review label."
+              if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+                disable_auto_merge "$PR_NUMBER" "Dependabot manual-review label" || true
+              fi
+              exit 0
+            fi
+
+            FILES_EXIT=0
+            CHANGED_FILES=$(gh api --paginate \
+              "repos/$REPO/pulls/$PR_NUMBER/files" \
+              --jq '.[].filename' \
+              2>&1) || FILES_EXIT=$?
+            if [[ $FILES_EXIT -ne 0 ]]; then
+              echo "::warning::PR #$PR_NUMBER (verified Dependabot): failed to fetch changed files; failing closed: $CHANGED_FILES"
+              if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+                disable_auto_merge "$PR_NUMBER" "file list fetch failed (fail-closed)" || true
+              fi
+              exit 0
+            fi
+
+            DEP_PATHS_EXIT=0
+            DEP_PATHS_REASON=$(is_dependabot_managed_paths_only "$CHANGED_FILES") || DEP_PATHS_EXIT=$?
+            if [[ $DEP_PATHS_EXIT -ne 0 ]]; then
+              echo "::warning::PR #$PR_NUMBER (verified Dependabot) failed managed-path allowlist check: $DEP_PATHS_REASON"
+              if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+                disable_auto_merge "$PR_NUMBER" "Dependabot PR outside managed path allowlist" || true
+              fi
+              exit 0
+            fi
+
+            echo "PR #$PR_NUMBER is a verified Dependabot PR on managed paths; leaving auto-merge lifecycle to dependabot-automerge.yml."
             exit 0
           fi
 
@@ -254,13 +338,7 @@ jobs:
             GATE_REASON=$(printf '%s\n' "$GATE_JSON" | jq -r '.reason // "Competing PR conflict detected"')
             echo "::notice::PR #$PR_NUMBER blocked from auto-merge by competing PR #${GATE_BLOCKED_BY}: $GATE_REASON"
             if [[ "$HAS_AUTOMERGE" == "true" ]]; then
-              DISABLE_EXIT=0
-              DISABLE_OUT=$(gh pr merge "$PR_NUMBER" --repo "$REPO" --disable-auto 2>&1) || DISABLE_EXIT=$?
-              if [[ $DISABLE_EXIT -eq 0 ]] || printf '%s\n' "$DISABLE_OUT" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
-                echo "PR #$PR_NUMBER: native auto-merge disabled (competing PR #${GATE_BLOCKED_BY})."
-              else
-                echo "::warning::PR #$PR_NUMBER: failed to disable native auto-merge: $DISABLE_OUT"
-              fi
+              disable_auto_merge "$PR_NUMBER" "competing PR #${GATE_BLOCKED_BY}" || true
             fi
 
             BLOCK_COMMENT=$(printf '%s\n' "$GATE_JSON" | jq -r '.blockCommentBody // empty')
@@ -410,6 +488,36 @@ jobs:
             fi
           }
 
+          is_dependabot_managed_paths_only() {
+            local files="$1"
+            local file_count=0
+            local file
+
+            while IFS= read -r file || [[ -n "$file" ]]; do
+              file="${file%$'\r'}"
+              [[ -z "$file" ]] && continue
+              file_count=$((file_count + 1))
+              case "$file" in
+                */../*|../*|*/..|..)
+                  printf 'Path traversal rejected: %s\n' "$file"
+                  return 1
+                  ;;
+                package.json|package-lock.json|.github/workflows/?*|.github/actions/?*)
+                  ;;
+                *)
+                  printf 'Outside Dependabot-managed path allowlist: %s\n' "$file"
+                  return 1
+                  ;;
+              esac
+            done <<< "$files"
+
+            if [[ $file_count -eq 0 ]]; then
+              printf 'No changed files found (fail-closed)\n'
+              return 1
+            fi
+            return 0
+          }
+
           WORK_DIR="$(mktemp -d /tmp/pr-sweep.XXXXXX)"
           trap 'rm -rf "$WORK_DIR"' EXIT
           PRS_FILE="$WORK_DIR/prs.json"
@@ -427,7 +535,7 @@ jobs:
             fi
             SINGLE_PR=$(gh pr view "$TARGET_PR_NUMBER" \
               --repo "$REPO" \
-              --json number,state,isDraft,isCrossRepository,maintainerCanModify,createdAt,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest)
+              --json number,state,isDraft,isCrossRepository,maintainerCanModify,createdAt,mergeable,mergeStateStatus,labels,headRefName,baseRefName,headRefOid,autoMergeRequest,author)
             printf '%s\n' "$SINGLE_PR" | jq -c '[.]' > "$PRS_FILE"
           else
             bash .github/scripts/fetch-open-prs.sh \
@@ -488,6 +596,7 @@ jobs:
             IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
             IS_CROSS_REPO=$(printf '%s\n' "$pr" | jq -r '.isCrossRepository')
             HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+            IS_VERIFIED_DEPENDABOT=$(printf '%s\n' "$pr" | jq -r 'if ((.author // {}) | (.is_bot == true and .login == "app/dependabot")) then "true" else "false" end')
 
             AM_STATUS="Skipped"
             if [[ "$PR_STATE" != "OPEN" || "$BASE_REF" != "master" ]]; then
@@ -511,6 +620,59 @@ jobs:
                 fi
               else
                 AM_STATUS="Skipped (opt-out label)"
+                AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
+              fi
+            elif [[ "$IS_VERIFIED_DEPENDABOT" == "true" ]]; then
+              if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "manual-review")' > /dev/null; then
+                if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+                  if disable_auto_merge "$PR_NUM" "Dependabot manual-review label"; then
+                    AM_STATUS="Disarmed (Dependabot manual-review)"
+                    AUTOMERGE_DISARMED_COUNT=$((AUTOMERGE_DISARMED_COUNT + 1))
+                    echo "$PR_NUM" >> "$DISARMED_FILE"
+                  else
+                    AM_STATUS="Disarm failed (see logs)"
+                    ERROR_COUNT=$((ERROR_COUNT + 1))
+                  fi
+                else
+                  AM_STATUS="Skipped (Dependabot manual-review)"
+                  AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
+                fi
+              elif [[ "$HAS_AUTOMERGE" == "true" ]]; then
+                FILES_EXIT=0
+                CHANGED_FILES=$(gh api --paginate \
+                  "repos/$REPO/pulls/$PR_NUM/files" \
+                  --jq '.[].filename' \
+                  2>&1) || FILES_EXIT=$?
+                if [[ $FILES_EXIT -ne 0 ]]; then
+                  echo "::warning::PR #$PR_NUM (verified Dependabot): failed to fetch changed files; failing closed and disarming auto-merge: $CHANGED_FILES"
+                  if disable_auto_merge "$PR_NUM" "file list fetch failed (fail-closed)"; then
+                    AM_STATUS="Disarmed (file list fetch failed)"
+                    AUTOMERGE_DISARMED_COUNT=$((AUTOMERGE_DISARMED_COUNT + 1))
+                    echo "$PR_NUM" >> "$DISARMED_FILE"
+                  else
+                    AM_STATUS="Disarm failed (see logs)"
+                    ERROR_COUNT=$((ERROR_COUNT + 1))
+                  fi
+                else
+                  DEP_PATHS_EXIT=0
+                  DEP_PATHS_REASON=$(is_dependabot_managed_paths_only "$CHANGED_FILES") || DEP_PATHS_EXIT=$?
+                  if [[ $DEP_PATHS_EXIT -ne 0 ]]; then
+                    echo "::warning::PR #$PR_NUM (verified Dependabot) failed managed-path allowlist check: $DEP_PATHS_REASON"
+                    if disable_auto_merge "$PR_NUM" "Dependabot PR outside managed path allowlist"; then
+                      AM_STATUS="Disarmed (Dependabot outside allowlist)"
+                      AUTOMERGE_DISARMED_COUNT=$((AUTOMERGE_DISARMED_COUNT + 1))
+                      echo "$PR_NUM" >> "$DISARMED_FILE"
+                    else
+                      AM_STATUS="Disarm failed (see logs)"
+                      ERROR_COUNT=$((ERROR_COUNT + 1))
+                    fi
+                  else
+                    AM_STATUS="Armed (Dependabot lane)"
+                    AUTOMERGE_ALREADY_COUNT=$((AUTOMERGE_ALREADY_COUNT + 1))
+                  fi
+                fi
+              else
+                AM_STATUS="Skipped (Dependabot lane — managed by dependabot-automerge.yml)"
                 AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
               fi
             elif [[ "$COMPETING_CHECK_OK" != "true" ]]; then

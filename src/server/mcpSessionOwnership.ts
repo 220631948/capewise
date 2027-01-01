@@ -102,7 +102,7 @@ export function extractMcpCallerPrincipal(
   return {
     authMode: 'api_key',
     ownerUid: null,
-    tenantId: null,
+    tenantId: normalizeNonEmptyString(resolvedTenantId),
   };
 }
 
