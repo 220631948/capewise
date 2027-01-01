@@ -36,6 +36,8 @@ function setupJsdom(url: string) {
     window: g.window,
     document: g.document,
     HTMLElement: g.HTMLElement,
+    HTMLFormElement: g.HTMLFormElement,
+    HTMLInputElement: g.HTMLInputElement,
     SVGElement: g.SVGElement,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
@@ -54,6 +56,8 @@ function setupJsdom(url: string) {
   g.window = dom.window;
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
   g.SVGElement = dom.window.SVGElement;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
