@@ -151,6 +151,10 @@ export function createMockPaymentCompleteHandler(
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         profile: profile as DossierProfile,
+        sealId:
+          typeof req.body?.sealId === 'string' && req.body.sealId.trim()
+            ? req.body.sealId.trim()
+            : `mock_seal_${pspReference}`,
       });
 
       return res.json({
