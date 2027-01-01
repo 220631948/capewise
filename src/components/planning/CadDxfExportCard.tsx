@@ -17,7 +17,8 @@
  *     SUBSCRIPTION_REQUIRED) with actionable sign-in, Pro/Team upgrade, and R199/R450 Site Pack
  *     checkout actions via lazy-loaded CommercialSnapshotCheckoutModal.
  *   - Automatically trigger the 4-layer 3D DXF download after Site Pack checkout completes.
- *   - Display explicit Planning Profession Act Section 41 non-Professional Land Surveyor disclaimer.
+ *   - Validate DMS 2015 zoning via resolveExactDmsZoningParams (no silent SR1 fallback).
+ *   - Display canonical non-Professional Land Surveyor statutory disclaimer.
  *   - Strictly use semantic design tokens (zero legacy surface-* classes).
  *
  * ARCHITECTURE ROLE:
@@ -26,6 +27,9 @@
  * DEPENDENCIES:
  *   - react, react-router, lucide-react
  *   - @/types/spatial (ErfRecord)
+ *   - @/services/ZoningEnvelopeMassingService (DMS_ZONING_DATABASE, resolveExactDmsZoningParams)
+ *   - @/services/dossierStatutoryConstants (CAD_DXF_STATUTORY_DISCLAIMER)
+ *   - @/components/auth/ProgressiveAuthGateCard
  *   - @/components/ui/Button
  *   - @/components/commercial/CommercialSnapshotCheckoutModal (lazy)
  *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS, DossierProfile)
@@ -33,6 +37,8 @@
  *   - @/lib/utils (cn)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced silent SR1 zoning fallback with fail-closed validation
+ *     state and imported canonical CAD_DXF_STATUTORY_DISCLAIMER.
  *   - 2026-12-30: Replaced static auth_required warning with actionable Sign In, Pro/Team upgrade,
  *     and R199/R450 Site Pack checkout CTAs with automatic 3D DXF download on completion.
  *   - 2026-12-30: Created for Beyond Limits v4 Pillar 2A.
@@ -48,6 +54,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { Link } from 'react-router';
 import { Download, Eye, Lock, Compass, AlertTriangle, Sparkles, LogIn, ShoppingBag, Loader2 } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
+import { CAD_DXF_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
 import {
   ProgressiveAuthGateCard,
   type ProgressiveAuthGateMetric,
@@ -855,7 +862,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 
       {/* Statutory Advisory Disclaimer */}
       <p className="text-[10px] leading-relaxed text-fg-secondary border-t border-border-default pt-2">
-        Advisory only (Planning Profession Act Section 41): derived from open cadastral boundaries and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor.
+        {CAD_DXF_STATUTORY_DISCLAIMER}
       </p>
 
       {checkoutOpen && (

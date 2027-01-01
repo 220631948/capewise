@@ -41,6 +41,9 @@
  *     Normalized DiscoveredGeospatialLayer arrays, GeospatialLayerMetadata, and ProviderHealthStatus
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added defensive ArcGIS JSON error-envelope inspection in
+ *     checkHealth() so both normalized non-2xx proxy errors and raw HTTP 200
+ *     ArcGIS error payloads report status 'degraded'.
  *   - Extracted shared Open Data layer mapping, catalog loading, metadata lookup,
  *     and /api/proxy health checks from CityOfCapeTownProvider and WesternCapeProvider
  *
@@ -176,6 +179,34 @@ export abstract class OpenDataGeospatialProvider<
           lastChecked: new Date().toISOString(),
           latencyMs
         };
+      }
+
+      try {
+        const body = (await res.json()) as unknown;
+        if (body && typeof body === 'object' && !Array.isArray(body) && 'error' in body) {
+          const rawError = (body as Record<string, unknown>).error;
+          const isErrorObj =
+            typeof rawError === 'object' && rawError !== null && !Array.isArray(rawError);
+          const isErrorStr = typeof rawError === 'string' && rawError.trim().length > 0;
+          if (isErrorObj || isErrorStr) {
+            const errObj = isErrorObj ? (rawError as Record<string, unknown>) : undefined;
+            const errCode =
+              errObj?.code !== undefined && errObj?.code !== null ? String(errObj.code) : undefined;
+            const errMsg = isErrorStr
+              ? rawError.trim()
+              : typeof errObj?.message === 'string' && errObj.message.trim().length > 0
+                ? errObj.message.trim()
+                : 'Upstream ArcGIS error';
+            return {
+              status: 'degraded',
+              message: `${this.healthConfig.degradedMessagePrefix} error${errCode ? ` (${errCode})` : ''}: ${errMsg}`,
+              lastChecked: new Date().toISOString(),
+              latencyMs
+            };
+          }
+        }
+      } catch {
+        // Non-JSON 200 responses continue to resolve as ready.
       }
 
       return {

@@ -73,18 +73,21 @@
  *     so fallback empty keys cannot leak simulator state across unrelated parcels.
  *   - 2026-12-31: Lifted optional proposedHeightM state across DepartureDeltaSimulator and
  *     Planning3DMassingView (reset on parcel change) so CAD/DXF exports reflect custom heights.
+ *   - 2026-12-31: Gated authenticated GET /api/planning/parcel/:id/potential fetch behind
+ *     resolved Firebase auth with a Bearer token so guest users trigger zero HTTP 401s.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
  * ============================================================
  */
 
-import React, { lazy, Suspense, useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback, useContext } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import { ErfRecord } from '@/types/spatial';
-import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
+import { AuthContext } from '@/contexts/AuthContext';
+import { isAbortError } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
@@ -135,6 +138,12 @@ const FeasibilityDossierExportModal = lazy(() =>
   }))
 );
 
+const AdaptiveReuseWorkbench = lazy(() =>
+  import('./AdaptiveReuseWorkbench').then((m) => ({
+    default: m.AdaptiveReuseWorkbench,
+  }))
+);
+
 const InfrastructureSitingPanel = lazy(() =>
   import('@/components/infrastructure/InfrastructureSitingPanel').then((m) => ({
     default: m.InfrastructureSitingPanel,
@@ -173,12 +182,15 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 }) => {
   const navigate = useNavigate();
   const { redirectToSignIn, redirectToSignUp } = useAuthRedirect();
+  const authContext = useContext(AuthContext);
+  const user = authContext?.user ?? null;
+  const authLoading = Boolean(authContext?.loading);
 
-  const handleSignIn = React.useCallback(() => {
+  const handleSignIn = useCallback(() => {
     redirectToSignIn();
   }, [redirectToSignIn]);
 
-  const handleSignUp = React.useCallback(() => {
+  const handleSignUp = useCallback(() => {
     redirectToSignUp();
   }, [redirectToSignUp]);
 
@@ -187,8 +199,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
     [onOpenCommercialCheckout],
   );
 
-  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
-  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'infrastructure_siting' | 'feasibility_dossier'>('rights_matrix');
+  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029 / Adaptive Reuse / Infrastructure Siting)
+  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'infrastructure_siting' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const parcelSimulatorKey = getParcelSimulatorIdentityKey(feature);
   const [proposedHeightM, setProposedHeightM] = useState<number | undefined>(undefined);
@@ -227,7 +239,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
   // Potential Profile State
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
-  const [isLoadingPotential, setIsLoadingPotential] = useState(true);
+  const [isLoadingPotential, setIsLoadingPotential] = useState(false);
   const [potentialError, setPotentialError] = useState<string | null>(null);
 
   // Environmental Hazard Assessment (PBI-016 / QDR-088)
@@ -247,46 +259,111 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   }, [feature]);
 
 
-  const featureRef = React.useRef(feature);
-  featureRef.current = feature;
+  const [potentialRetryTick, setPotentialRetryTick] = useState(0);
+  const parcelPotentialId = String(feature.id || feature.erfNumber || '').trim();
 
-  // Load baseline potential score on mount or feature change
+  // Fetch server-computed parcel potential profile (backed by shared cached accessibility facade).
+  // GET /api/planning/parcel/:id/potential requires authentication; skip firing for guests to avoid HTTP 401s.
   useEffect(() => {
+    if (!parcelPotentialId) {
+      setPotentialProfile(null);
+      setPotentialError('Parcel identifier unavailable for potential evaluation.');
+      setIsLoadingPotential(false);
+      return;
+    }
+
+    if (authLoading) {
+      setIsLoadingPotential(true);
+      setPotentialError(null);
+      return;
+    }
+
+    if (!user) {
+      setPotentialProfile(null);
+      setPotentialError(null);
+      setIsLoadingPotential(false);
+      return;
+    }
+
     let isMounted = true;
+    const controller = new AbortController();
     setIsLoadingPotential(true);
     setPotentialError(null);
 
-    ParcelPotentialService.evaluateParcelPotential(featureRef.current)
-      .then(profile => {
-        if (isMounted) {
-          setPotentialProfile(profile);
-          setIsLoadingPotential(false);
-        }
-      })
-      .catch(err => {
-        console.warn('Failed to compute parcel potential profile:', err);
-        if (isMounted) {
-          setPotentialError(err instanceof Error ? err.message : 'Potential evaluation failed.');
-          setIsLoadingPotential(false);
-        }
-      });
+    (async () => {
+      try {
+        const token =
+          typeof user.getIdToken === 'function'
+            ? await user.getIdToken().catch(() => null)
+            : null;
+        if (controller.signal.aborted || !isMounted) return;
 
-    return () => { isMounted = false; };
-  }, [feature.id, feature.erfNumber]);
+        if (!token) {
+          setPotentialProfile(null);
+          setPotentialError(null);
+          setIsLoadingPotential(false);
+          return;
+        }
 
-  const handleRetryPotential = () => {
-    setIsLoadingPotential(true);
-    setPotentialError(null);
-    ParcelPotentialService.evaluateParcelPotential(feature)
-      .then(profile => {
-        setPotentialProfile(profile);
+        const headers: Record<string, string> = {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        };
+
+        const response = await fetch(
+          `/api/planning/parcel/${encodeURIComponent(parcelPotentialId)}/potential`,
+          {
+            method: 'GET',
+            headers,
+            signal: controller.signal,
+          }
+        );
+
+        if (controller.signal.aborted || !isMounted) return;
+
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => ({}))) as {
+            error?: string;
+            message?: string;
+          };
+          throw new Error(
+            payload.error ||
+              payload.message ||
+              `Potential evaluation request failed (HTTP ${response.status}).`
+          );
+        }
+
+        const payload = (await response.json()) as {
+          success?: boolean;
+          data?: ParcelPotentialProfile;
+        };
+        if (controller.signal.aborted || !isMounted) return;
+
+        if (!payload?.data) {
+          throw new Error('Parcel potential profile payload was empty.');
+        }
+
+        setPotentialProfile(payload.data);
         setIsLoadingPotential(false);
-      })
-      .catch(err => {
+      } catch (err: unknown) {
+        if (controller.signal.aborted || !isMounted || isAbortError(err)) {
+          return;
+        }
+        setPotentialProfile(null);
         setPotentialError(err instanceof Error ? err.message : 'Potential evaluation failed.');
         setIsLoadingPotential(false);
-      });
-  };
+      }
+    })();
+
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
+  }, [parcelPotentialId, user, authLoading, potentialRetryTick]);
+
+  const handleRetryPotential = useCallback(() => {
+    setPotentialRetryTick((tick) => tick + 1);
+  }, []);
 
   const feasibilityTier = !potentialProfile
     ? 'Insufficient data'
@@ -374,7 +451,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         value={activeSubView}
         onValueChange={(value) =>
           setActiveSubView(
-            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'infrastructure_siting' | 'feasibility_dossier'
+            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'infrastructure_siting' | 'feasibility_dossier'
           )
         }
         className="space-y-4"
@@ -411,6 +488,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
           >
             3D Massing
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="adaptive_reuse"
+            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-inverse data-[state=active]:border-primary-500"
+          >
+            Adaptive Reuse
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
@@ -468,7 +552,19 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           </Suspense>
         </TabsContent>
 
-        {/* Sub-View 4b: Infrastructure Siting (5G Mast, EV Charging Hub, Grid-Scale BESS) */}
+        {/* Sub-View 5: Adaptive Reuse Feasibility Workbench */}
+        <TabsContent value="adaptive_reuse" className="mt-0">
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <AdaptiveReuseWorkbench
+              feature={feature}
+              onNavigateMapZone={() =>
+                navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })
+              }
+            />
+          </Suspense>
+        </TabsContent>
+
+        {/* Sub-View 5b: Infrastructure Siting (5G Mast, EV Charging Hub, Grid-Scale BESS) */}
         <TabsContent value="infrastructure_siting" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
             <InfrastructureSitingPanel feature={feature} />
@@ -562,7 +658,15 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                 </Button>
               </div>
             )}
-            {!potentialProfile && !isLoadingPotential && !potentialError && (
+            {!potentialProfile && !isLoadingPotential && !potentialError && !user && (
+              <div role="status" className="mt-4 p-3 rounded-lg border border-dashed border-border-default text-[11px] text-fg-secondary space-y-2">
+                <p>Sign in to view server-evaluated development potential scores for this parcel.</p>
+                <Button size="sm" variant="secondary" onClick={handleSignIn} className="min-h-[44px] text-xs font-semibold cursor-pointer">
+                  Sign in to evaluate
+                </Button>
+              </div>
+            )}
+            {!potentialProfile && !isLoadingPotential && !potentialError && user && (
               <p role="status" className="mt-4 p-3 rounded-lg border border-dashed border-border-default text-[11px] text-surface-500">
                 [missing] Insufficient verified data to score this parcel. Scores are modeled estimates, not municipal determinations.
               </p>
@@ -582,17 +686,20 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                 size="sm"
                 variant="outline"
                 onClick={() => {
+                  const extentValue = Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0);
+                  const valuationValue = Number(feature.lastValuation || (feature.properties as any)?.currentValuationZar || 0);
+                  const zoningValue = feature.zoning || feature.zoningCategory;
                   window.dispatchEvent(new CustomEvent('capewise:open-suitability-studio', {
                     detail: {
                       selectedParcel: {
-                        erfNumber: feature.erfNumber || feature.id,
-                        suburb: feature.suburb || feature.allotmentArea || 'Cape Town Metro',
-                        zoningCode: feature.zoning || 'GB1',
-                        extentM2: Number(feature.areaSqm || 1250),
-                        valuationZar: Number(feature.lastValuation || (feature.properties as any)?.currentValuationZar || 4200000),
-                        address: feature.address
+                        erfNumber: feature.erfNumber || feature.id || '',
+                        suburb: feature.suburb || feature.allotmentArea || '',
+                        ...(zoningValue ? { zoningCode: zoningValue } : {}),
+                        ...(Number.isFinite(extentValue) && extentValue > 0 ? { extentM2: extentValue } : {}),
+                        ...(Number.isFinite(valuationValue) && valuationValue > 0 ? { valuationZar: valuationValue } : {}),
+                        address: feature.address,
                       },
-                      coordinates: feature.center ? [feature.center.lng, feature.center.lat] : null
+                      coordinates: feature.center ? [feature.center.lng, feature.center.lat] : null,
                     }
                   }));
                 }}
