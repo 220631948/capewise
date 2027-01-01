@@ -24,10 +24,8 @@
  *   Executed via `npx tsx --test` and `npm run test:discover`.
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Dynamically import CompareTray and SuburbTable inside their
- *     test blocks (matching NonModalDrawer and FeatureAttributeTable) so
- *     @radix-ui/utils evaluates canUseDOM only after JSDOM initializes
- *     globalThis.window and globalThis.document.
+ *   - 2026-12-31: Dynamically import CompareTray and SuburbTable inside test bodies
+ *     so @radix-ui/utils evaluates canUseDOM after withDom installs JSDOM globals.
  * ============================================================
  */
 
