@@ -47,14 +47,16 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CADASTRE_PARCELS_STORE,
-  CADASTRE_PARCELS_STORE_PROVENANCE,
   clearCctConnectorCaches,
   getLiveErfRecord,
   getLiveErfRecordById,
   resolveParcelByErf,
   searchCCTParcels,
 } from '../cctOpenDataClient.ts';
+import {
+  CADASTRE_PARCELS_STORE,
+  CADASTRE_PARCELS_STORE_PROVENANCE,
+} from '../../fixtures/cadastreDemoFixtures.ts';
 import {
   clearOfflineCadastre,
   geoJsonFeaturesToCadastreSeeds,
@@ -249,21 +251,43 @@ describe('cctOpenDataClient live-first routing & demo fixture gating', () => {
     );
   });
 
-  it('in demo mode, stamps fallback features with DEMO_FIXTURE_CADASTRE and SYNTHETIC_SEED and rejects them from live offline cache', async () => {
+  it('keeps live connector live-only even in demo mode and rejects demo-stamped features/seeds from live offline cache', async () => {
     process.env.CAPEWISE_DEMO_MODE = 'true';
     assert.equal(isSyntheticSeedHydrationAllowed(), true);
 
     globalThis.fetch = (async () => makeEmptyGeoJsonResponse()) as typeof fetch;
 
+    // Live connector functions never serve CADASTRE_PARCELS_STORE fixtures even in demo mode
     const searchRes = await searchCCTParcels('Claremont');
-    assert.equal(searchRes.features.length, 1);
-    const feature = searchRes.features[0];
-    assert.equal(feature.properties.dataProvenance, CADASTRE_PARCELS_STORE_PROVENANCE);
-    assert.equal(feature.properties.recordProvenance, OfflineCadastreRecordProvenance.SYNTHETIC_SEED);
-    assert.equal(feature.properties.isDemoFixture, true);
+    assert.equal(searchRes.features.length, 0);
+
+    const demoCoordRec = await getLiveErfRecord(18.4650, -33.9840);
+    assert.equal(demoCoordRec, null);
+
+    // Explicit tier2Store injection on resolveParcelByErf still resolves with explicit demo provenance
+    const explicitResolved = await resolveParcelByErf('5890', {
+      tier2Store: CADASTRE_PARCELS_STORE,
+      searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+    });
+    assert.ok(explicitResolved);
+    assert.equal(explicitResolved.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
+    assert.equal(explicitResolved.isDemoFixture, true);
 
     // Fail-closed guard: geoJsonFeaturesToCadastreSeeds must reject demo-stamped features
-    const seeds = geoJsonFeaturesToCadastreSeeds(searchRes.features);
+    const syntheticFeature = {
+      type: 'Feature',
+      id: 5890,
+      geometry: { type: 'Point', coordinates: [18.4650, -33.9840] },
+      properties: {
+        OBJECTID: 5890,
+        PRTY_NMBR: '5890',
+        OFC_SBRB_NAME: 'Claremont',
+        dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
+        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
+        isDemoFixture: true,
+      },
+    };
+    const seeds = geoJsonFeaturesToCadastreSeeds([syntheticFeature]);
     assert.equal(seeds.length, 0, 'Demo fallback features must never convert to LIVE_SYNCED_CACHE seeds');
 
     // Fail-closed guard: hydrateLiveCadastreRecords must reject synthetic-tagged seeds
@@ -286,16 +310,5 @@ describe('cctOpenDataClient live-first routing & demo fixture gating', () => {
     );
     assert.equal(hydratedCount, 0);
     assert.equal((await getOfflineCadastreStats()).recordCount, 0);
-
-    // getLiveErfRecord in demo mode falls back with explicit provenance when live returns empty
-    const demoRec = await getLiveErfRecord(18.4650, -33.9840);
-    assert.ok(demoRec);
-    assert.equal(demoRec.status, 'demo');
-    assert.equal(demoRec.dataProvenance, CADASTRE_PARCELS_STORE_PROVENANCE);
-    assert.equal(demoRec.recordProvenance, OfflineCadastreRecordProvenance.SYNTHETIC_SEED);
-    assert.equal(demoRec.isDemoFixture, true);
-    assert.equal(demoRec.parcelFeature.properties.dataProvenance, CADASTRE_PARCELS_STORE_PROVENANCE);
-    assert.equal(demoRec.parcelFeature.properties.recordProvenance, OfflineCadastreRecordProvenance.SYNTHETIC_SEED);
-    assert.equal(demoRec.parcelFeature.properties.isDemoFixture, true);
   });
 });

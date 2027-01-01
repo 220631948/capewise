@@ -47,6 +47,11 @@ import {
   DEFAULT_TIMEOUT_MS
 } from '../services/urban/AccessibilityScorecardService';
 import {
+  CachedAccessibilityScorecardService,
+  DEFAULT_ACCESSIBILITY_CACHE_MAX_ENTRIES,
+  DEFAULT_ACCESSIBILITY_CACHE_TTL_MS
+} from '../services/urban/CachedAccessibilityScorecardService';
+import {
   DEFAULT_WESTERN_CAPE_NETWORK_VERSION,
   ValhallaNetworkProvider
 } from '../services/urban/ValhallaNetworkProvider';
@@ -61,7 +66,8 @@ import {
 } from './accessibilityHealthMonitor';
 
 export interface ConfiguredAccessibilityServices {
-  service: AccessibilityScorecardService;
+  service: CachedAccessibilityScorecardService;
+  rawService: AccessibilityScorecardService;
   routingProvider: ValhallaNetworkProvider | null;
   amenityCatalog: LocalAmenityCatalog;
   healthMonitor: AccessibilityHealthMonitor;
@@ -77,6 +83,9 @@ export interface AccessibilityServiceFactoryOptions {
       'routingProvider' | 'amenityCatalog' | 'routingConfigError' | 'catalogConfigError'
     >
   >;
+  cacheMaxEntries?: number;
+  cacheTtlMs?: number;
+  now?: () => number;
 }
 
 interface CatalogLoadResult {
@@ -197,7 +206,7 @@ export function createConfiguredAccessibilityScorecardService(
     ...options.healthMonitorOptions
   });
 
-  const service = new AccessibilityScorecardService({
+  const rawService = new AccessibilityScorecardService({
     networkProvider: routingProvider ?? undefined,
     timeoutMs,
     transportProvider,
@@ -206,8 +215,30 @@ export function createConfiguredAccessibilityScorecardService(
     onRoutingTimeout: (event) => healthMonitor.recordTimeout(event)
   });
 
+  const parsedMaxEntries = Number(env.ACCESSIBILITY_CACHE_MAX_ENTRIES);
+  const maxEntries =
+    options.cacheMaxEntries ??
+    (Number.isFinite(parsedMaxEntries) && parsedMaxEntries > 0
+      ? parsedMaxEntries
+      : DEFAULT_ACCESSIBILITY_CACHE_MAX_ENTRIES);
+
+  const parsedTtlMs = Number(env.ACCESSIBILITY_CACHE_TTL_MS);
+  const ttlMs =
+    options.cacheTtlMs ??
+    (Number.isFinite(parsedTtlMs) && parsedTtlMs > 0
+      ? parsedTtlMs
+      : DEFAULT_ACCESSIBILITY_CACHE_TTL_MS);
+
+  const service = new CachedAccessibilityScorecardService(rawService, {
+    maxEntries,
+    ttlMs,
+    networkVersion,
+    now: options.now
+  });
+
   return {
     service,
+    rawService,
     routingProvider,
     amenityCatalog,
     healthMonitor
