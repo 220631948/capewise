@@ -227,8 +227,10 @@ describe('GIS endpoint centralization contract', () => {
     const elec = MAP_LAYERS.find((layer) => layer.id === 'electricity_substations');
     assert.ok(elec, 'Expected electricity_substations in MAP_LAYERS');
     assert.equal(elec.geometryType, 'Polygon');
-    assert.equal(elec.url, COCT_ODP_LAYERS.electricitySubstations.url);
+    assert.equal(elec.url, COCT_ODP_LAYERS.electricityDistributionDistricts.url);
     assert.deepEqual(elec.aliases, ['electricity_generation', 'substations', 'power_lines']);
+    assert.equal(COCT_ODP_LAYERS.electricityTransmissionCapacity.layerId, 36);
+    assert.equal(COCT_ODP_LAYERS.electricityDistributionCapacity.layerId, 37);
   });
 
   it('registers Hub item IDs and static services6.arcgis.com billing endpoints for electricity and water', () => {

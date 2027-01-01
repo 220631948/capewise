@@ -30,7 +30,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CURATED_OPEN_DATASETS } from '@/services/openDataCatalogService';
-import { COCT_ODP_LAYERS, WCG_SERVICES } from '@/registry/gisEndpoints';
+import {
+  COCT_ODP_LAYERS,
+  COCT_ODP_SERVICE_CONTRACTS,
+  WCG_SERVICES,
+} from '@/registry/gisEndpoints';
 import {
   WcgpAdminBoundariesSource,
   WcgpZoningSource,
@@ -172,6 +176,29 @@ describe('GIS contract snapshot offline parity', () => {
     }
   });
 
+  it('satisfies all declared COCT_ODP_SERVICE_CONTRACTS geometryType and requiredFields against snapshot', () => {
+    assert.ok(COCT_ODP_SERVICE_CONTRACTS.length > 0, 'COCT_ODP_SERVICE_CONTRACTS must be non-empty');
+    for (const contract of COCT_ODP_SERVICE_CONTRACTS) {
+      const snap = snapshot.coctOdpLayers[contract.endpointKey];
+      assert.ok(
+        snap,
+        `Service contract "${contract.id}" references COCT_ODP_LAYERS.${contract.endpointKey} missing from snapshot`,
+      );
+      assert.equal(
+        snap.geometryType,
+        contract.expectedGeometryType,
+        `Service contract "${contract.id}" (${contract.service}) expects "${contract.expectedGeometryType}" but snapshot for "${contract.endpointKey}" is "${snap.geometryType}"`,
+      );
+      const fieldSet = new Set(snap.fields);
+      for (const field of contract.requiredFields) {
+        assert.ok(
+          fieldSet.has(field),
+          `Service contract "${contract.id}" (${contract.service}) requires field "${field}" missing from snapshot "${contract.endpointKey}"`,
+        );
+      }
+    }
+  });
+
   it('preserves Mode A compliance guardrails and keeps verify-open-data-catalog.ts React-free', () => {
     assert.equal(COCT_COMMERCIAL_CLEARANCE_APPROVED, false);
     assert.equal(STORY_CHAPTER_DATA.length, 6);
@@ -236,7 +263,7 @@ describe('GIS contract snapshot offline parity', () => {
           },
           {
             section: 'coctOdpLayers',
-            id: 'electricitySubstations',
+            id: 'electricityDistributionDistricts',
             kind: 'geometry_changed',
             details: 'Geometry changed from Polygon to Point',
           },
@@ -253,7 +280,7 @@ describe('GIS contract snapshot offline parity', () => {
     assert.match(md, /NEW_ZONE_CODE/);
     assert.match(md, /INT_ZONE_CODE/);
     assert.match(md, /wcgMapServers\.wcgp-admin-boundaries/);
-    assert.match(md, /coctOdpLayers\.electricitySubstations/);
+    assert.match(md, /coctOdpLayers\.electricityDistributionDistricts/);
     assert.match(md, /npm run verify:gis-catalog:update/);
   });
 });

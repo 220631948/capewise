@@ -53,10 +53,12 @@ describe('Supply Authority & Wheeling Eligibility Gate', () => {
     );
   });
 
-  it('resolves CCT supply authority, capacity zones, and nearest substation distance in parallel', async () => {
+  it('resolves CCT supply authority, capacity zones, and serving substation from ODP_SPLIT_12 without querying ODP_SPLIT_1/0', async () => {
     clearGridCapacityCache();
+    const queriedUrls: string[] = [];
     const mockFetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
+      queriedUrls.push(url);
       if (url.includes('ODP_SPLIT_12/FeatureServer/36')) {
         return new Response(
           JSON.stringify({
@@ -111,21 +113,7 @@ describe('Supply Authority & Wheeling Eligibility Gate', () => {
         );
       }
       if (url.includes('ODP_SPLIT_1/FeatureServer/0')) {
-        return new Response(
-          JSON.stringify({
-            features: [
-              {
-                attributes: { OBJECTID: 101, SUBSTATION_NAME: 'Maitland Main Sub', VOLTAGE: '132/11 kV' },
-                geometry: { x: 18.485, y: -33.922 },
-              },
-              {
-                attributes: { OBJECTID: 102, SUBSTATION_NAME: 'Farther Sub', VOLTAGE: '66 kV' },
-                geometry: { x: 18.52, y: -33.95 },
-              },
-            ],
-          }),
-          { status: 200 },
-        );
+        throw new Error('ODP_SPLIT_1/FeatureServer/0 must not be queried by queryGridCapacity');
       }
       return new Response(JSON.stringify({ features: [] }), { status: 200 });
     }) as unknown as typeof fetch;
@@ -135,14 +123,26 @@ describe('Supply Authority & Wheeling Eligibility Gate', () => {
       { fetchImpl: mockFetch },
     );
 
+    assert.equal(queriedUrls.length, 3, 'queryGridCapacity should make exactly 3 upstream calls');
+    assert.equal(
+      queriedUrls.some((u) => u.includes('ODP_SPLIT_1/FeatureServer/0')),
+      false,
+      'ODP_SPLIT_1/FeatureServer/0 must not be requested',
+    );
     assert.equal(result.evidenceTier, 'TIER_1_OFFICIAL_GRID_CAPACITY');
     assert.equal(result.supplyAuthority, 'CCT');
     assert.equal(result.supplyAuthorityRaw, 'CCT');
-    assert.ok(result.nearestSubstation, 'nearestSubstation should be populated');
-    assert.equal(result.nearestSubstation?.name, 'Maitland Main Sub');
-    assert.ok((result.nearestSubstation?.distanceMeters ?? 0) > 0);
-    assert.ok((result.nearestSubstation?.distanceMeters ?? 0) < 1500);
-    assert.ok(result.provenance.sourcesQueried.includes('ODP_SPLIT_1/FeatureServer/3'));
+    assert.equal(result.nearestSubstation, null);
+    assert.ok(result.servingSubstation, 'servingSubstation should be derived from ODP_SPLIT_12 capacity zones');
+    assert.equal(result.servingSubstation?.name, 'Maitland Main');
+    assert.equal(result.servingSubstation?.voltageLabel, '132/11 kV');
+    assert.equal(result.servingSubstation?.zoneType, 'distribution');
+    assert.equal(result.servingSubstation?.sourceLayer, 'ODP_SPLIT_12/FeatureServer/37');
+    assert.deepEqual(result.provenance.sourcesQueried, [
+      'ODP_SPLIT_12/FeatureServer/36',
+      'ODP_SPLIT_12/FeatureServer/37',
+      'ODP_SPLIT_1/FeatureServer/3',
+    ]);
     assert.equal(result.provenance.partialWarning, undefined);
   });
 
@@ -325,13 +325,24 @@ describe('Supply Authority & Wheeling Eligibility Gate', () => {
           { status: 200 },
         );
       }
-      if (url.includes('ODP_SPLIT_1/FeatureServer/0')) {
+      if (url.includes('ODP_SPLIT_12/FeatureServer/37')) {
         return new Response(
           JSON.stringify({
-            features: [{ attributes: { OBJECTID: 10, SUBSTATION_NAME: 'Montague Gardens', VOLTAGE: '132/11 kV' } }],
+            features: [{ attributes: { OBJECTID: 10, MAINSUBSTATION: 'Montague Gardens', VOLTAGE: '132/11 kV' } }],
           }),
           { status: 200 },
         );
+      }
+      if (url.includes('ODP_SPLIT_12/FeatureServer/36')) {
+        return new Response(
+          JSON.stringify({
+            features: [{ attributes: { OBJECTID: 11, Substation: 'Koeberg Road', Voltage_kV: 132 } }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('ODP_SPLIT_1/FeatureServer/0')) {
+        throw new Error('ODP_SPLIT_1/FeatureServer/0 must not be queried by querySuburbSupplyAuthority');
       }
       return new Response(JSON.stringify({ features: [] }), { status: 200 });
     }) as unknown as typeof fetch;
@@ -340,6 +351,9 @@ describe('Supply Authority & Wheeling Eligibility Gate', () => {
     assert.equal(mixed.authority, 'MIXED');
     assert.equal(mixed.verified, true);
     assert.equal(mixed.substations[0]?.name, 'Montague Gardens');
+    assert.equal(mixed.substations[0]?.voltageLabel, '132/11 kV');
+    assert.equal(mixed.substations[1]?.name, 'Koeberg Road');
+    assert.equal(mixed.substations[1]?.voltageLabel, '132 kV');
 
     const failingFetch = (async () => new Response('down', { status: 503 })) as unknown as typeof fetch;
     const failed = await querySuburbSupplyAuthority('Milnerton', { fetchImpl: failingFetch });
@@ -347,7 +361,7 @@ describe('Supply Authority & Wheeling Eligibility Gate', () => {
     assert.equal(failed.verified, false);
   });
 
-  it('renders supply-authority badge, wheeling gate, AMI prerequisite note, and nearest substation distance in GridCapacityCard', () => {
+  it('renders supply-authority badge, wheeling gate, AMI prerequisite note, and serving capacity zone in GridCapacityCard without claiming point distance', () => {
     const html = renderToStaticMarkup(
       React.createElement(GridCapacityCard, {
         zoning: 'GB5',
@@ -357,14 +371,15 @@ describe('Supply Authority & Wheeling Eligibility Gate', () => {
           parcelSg26: 'C0160007000204880000000000',
           supplyAuthority: 'CCT',
           supplyAuthorityRaw: 'CCT',
-          nearestSubstation: {
-            objectId: 101,
-            name: 'Maitland Main Sub',
+          servingSubstation: {
+            objectId: 14,
+            name: 'Maitland Main',
             voltageKv: 132,
             voltageLabel: '132/11 kV',
-            distanceMeters: 540,
-            coordinates: [18.485, -33.922],
+            sourceLayer: 'ODP_SPLIT_12/FeatureServer/37',
+            zoneType: 'distribution',
           },
+          nearestSubstation: null,
           transmissionZones: [],
           distributionZones: [
             {
@@ -396,7 +411,6 @@ describe('Supply Authority & Wheeling Eligibility Gate', () => {
               'ODP_SPLIT_12/FeatureServer/36',
               'ODP_SPLIT_12/FeatureServer/37',
               'ODP_SPLIT_1/FeatureServer/3',
-              'ODP_SPLIT_1/FeatureServer/0',
             ],
           },
         },
@@ -407,7 +421,10 @@ describe('Supply Authority & Wheeling Eligibility Gate', () => {
     assert.ok(html.includes('Municipal Wheeling Eligibility Gate'), 'must render wheeling gate heading');
     assert.ok(html.includes('Wheeling Conditional'), 'commercial CCT parcel without AMI confirmation is conditional');
     assert.ok(html.includes('AMI interval meter'), 'must render AMI meter prerequisite');
-    assert.ok(html.includes('Maitland Main Sub'), 'must render nearest substation name');
-    assert.ok(html.includes('540 m'), 'must render nearest substation distance');
+    assert.ok(html.includes('Serving substation capacity zone:'), 'must label as serving substation capacity zone');
+    assert.ok(html.includes('Maitland Main'), 'must render serving substation name');
+    assert.ok(html.includes('132/11 kV'), 'must render serving substation voltage');
+    assert.ok(html.includes('Distribution zone'), 'must render capacity zone type');
+    assert.equal(html.includes('Nearest mapped substation:'), false, 'must not claim point-to-point nearest substation distance');
   });
 });

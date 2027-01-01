@@ -188,15 +188,15 @@ const PROFILE_CONFIGS: Record<InfrastructureAssetProfile, ProfileConfig> = {
   },
 };
 
+export const SITING_SUBSTATION_POINT_ADVISORY =
+  'No public City of Cape Town substation point layer exists; serving substation capacity zones are shown above, and formal municipal wayleave and engineering confirmation is required.';
+
+type QueriedBufferLayerKey = Exclude<BufferLayerKey, 'electricitySubstations'>;
+
 const BUFFER_LAYER_META: Record<
-  BufferLayerKey,
-  { label: string; url: string; kind: 'sensitive' | 'access' | 'context' }
+  QueriedBufferLayerKey,
+  { label: string; url: string; kind: 'sensitive' | 'access' }
 > = {
-  electricitySubstations: {
-    label: 'CoCT Electricity Substations',
-    url: COCT_ODP_LAYERS.electricitySubstations.url,
-    kind: 'context',
-  },
   roadCenterline: {
     label: 'CoCT Road Centerline',
     url: COCT_ODP_LAYERS.roadCenterline.url,
@@ -287,7 +287,7 @@ function extractNearestDistanceMeters(
 }
 
 async function querySpatialBufferLayer(
-  layerKey: BufferLayerKey,
+  layerKey: QueriedBufferLayerKey,
   center: [number, number],
   radiusMeters: number,
   fetchImpl: typeof fetch,
@@ -427,33 +427,17 @@ async function querySpatialBufferLayer(
       };
     }
 
-    if (meta.kind === 'access') {
-      return {
-        layerKey,
-        label: meta.label,
-        radiusMeters,
-        status: count > 0 ? 'PRESENT' : 'FLAGGED',
-        featureCount: count,
-        nearestDistanceM,
-        note:
-          count > 0
-            ? `${count} road centerline segment(s) within ${radiusMeters}m buffer.`
-            : `No mapped road centerline detected within ${radiusMeters}m buffer; vehicular access may be constrained.`,
-        sourceUrl: meta.url,
-      };
-    }
-
     return {
       layerKey,
       label: meta.label,
       radiusMeters,
-      status: count > 0 ? 'PRESENT' : 'CLEAR',
+      status: count > 0 ? 'PRESENT' : 'FLAGGED',
       featureCount: count,
       nearestDistanceM,
       note:
         count > 0
-          ? `${count} CoCT substation feature(s) located within ${radiusMeters}m.`
-          : `No CoCT substation point located within ${radiusMeters}m.`,
+          ? `${count} road centerline segment(s) within ${radiusMeters}m buffer.`
+          : `No mapped road centerline detected within ${radiusMeters}m buffer; vehicular access may be constrained.`,
       sourceUrl: meta.url,
     };
   } catch (err) {
@@ -841,15 +825,14 @@ export async function screenParcelInfrastructureSiting(
   const config = PROFILE_CONFIGS[request.profile];
   const gridQueryFn = deps.gridCapacityQueryFn ?? queryGridCapacity;
 
-  const bufferLayerKeys: BufferLayerKey[] = [
-    'electricitySubstations',
+  const queriedBufferLayerKeys: QueriedBufferLayerKey[] = [
     'roadCenterline',
     'heritage',
     'schools',
     'health',
   ];
 
-  const [gridCapacity, ...buffers] = await Promise.all([
+  const [gridCapacity, ...queriedBuffers] = await Promise.all([
     gridQueryFn(
       { coordinates: coords, parcelSg26 },
       {
@@ -859,7 +842,7 @@ export async function screenParcelInfrastructureSiting(
         ...(deps.gridCapacityDeps ?? {}),
       },
     ),
-    ...bufferLayerKeys.map((layerKey) =>
+    ...queriedBufferLayerKeys.map((layerKey) =>
       querySpatialBufferLayer(
         layerKey,
         coords,
@@ -869,6 +852,19 @@ export async function screenParcelInfrastructureSiting(
       ),
     ),
   ]);
+
+  const substationAdvisoryBuffer: SpatialBufferCheckResult = {
+    layerKey: 'electricitySubstations',
+    label: 'CoCT Electricity Substations',
+    radiusMeters: config.radiiMeters.electricitySubstations,
+    status: 'ADVISORY',
+    featureCount: null,
+    nearestDistanceM: null,
+    note: SITING_SUBSTATION_POINT_ADVISORY,
+    sourceUrl: '',
+  };
+
+  const buffers: SpatialBufferCheckResult[] = [substationAdvisoryBuffer, ...queriedBuffers];
 
   const substationSummary = summarizeSubstation(gridCapacity);
   const statutory = evaluateStatutory(request.profile, request.zoningCode);
@@ -920,7 +916,7 @@ export async function screenParcelInfrastructureSiting(
       evaluatedAt: nowDate.toISOString(),
       sourcesQueried: [
         ...gridCapacity.provenance.sourcesQueried,
-        ...buffers.map((b) => b.sourceUrl),
+        ...buffers.filter((b) => Boolean(b.sourceUrl)).map((b) => b.sourceUrl),
       ],
       partialWarnings,
     },

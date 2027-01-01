@@ -550,7 +550,43 @@
         "STR_NAME"
       ]
     },
-    "electricitySubstations": {
+    "electricityDistributionCapacity": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer/37",
+      "upstreamName": "Electricity Distribution Capacity",
+      "geometryType": "Polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "BS1",
+        "BS2",
+        "BS3",
+        "created_date",
+        "created_user",
+        "Firm",
+        "Firm_MVA",
+        "GlobalID",
+        "I1ph_kA1",
+        "I1ph_kA2",
+        "I3ph_kA1",
+        "I3ph_kA2",
+        "Instld_MVA",
+        "last_edited_date",
+        "last_edited_user",
+        "MAINSUBSTATION",
+        "NumSpreBkr",
+        "OBJECTID",
+        "Shape__Area",
+        "Shape__Length",
+        "Spare",
+        "SpreBkrBBA",
+        "SpreBkrBBB",
+        "SpreBkrBBC",
+        "Trfr",
+        "TX_DX",
+        "VOLTAGE",
+        "Year"
+      ]
+    },
+    "electricityDistributionDistricts": {
       "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/0",
       "upstreamName": "Electricity Generation and Distribution Districts",
       "geometryType": "Polygon",
@@ -572,6 +608,24 @@
         "Shape__Area",
         "Shape__Length",
         "SUPPLY_AUTHORITY"
+      ]
+    },
+    "electricityTransmissionCapacity": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer/36",
+      "upstreamName": "Electricity Transmission Capacity",
+      "geometryType": "Polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "GlobalID",
+        "Instld_MVA",
+        "NumSpreBkr",
+        "OBJECTID",
+        "Shape__Area",
+        "Shape__Length",
+        "Status",
+        "Substation",
+        "Voltage_kV",
+        "Year"
       ]
     },
     "fireStations": {

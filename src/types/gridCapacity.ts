@@ -45,6 +45,15 @@ export type SupplyAuthority = 'CCT' | 'ESKOM' | 'UNKNOWN';
 
 export type SuburbSupplyAuthority = 'CCT' | 'ESKOM' | 'MIXED' | 'UNKNOWN';
 
+export interface ServingSubstationInfo {
+  objectId: number;
+  name: string;
+  voltageKv: number | null;
+  voltageLabel: string | null;
+  sourceLayer: 'ODP_SPLIT_12/FeatureServer/37' | 'ODP_SPLIT_12/FeatureServer/36';
+  zoneType: 'distribution' | 'transmission';
+}
+
 export interface NearestSubstationInfo {
   objectId: number;
   name: string | null;
@@ -117,6 +126,7 @@ export interface GridCapacityResult {
   parcelSg26: string | null;
   supplyAuthority?: SupplyAuthority;
   supplyAuthorityRaw?: string | null;
+  servingSubstation?: ServingSubstationInfo | null;
   nearestSubstation?: NearestSubstationInfo | null;
   transmissionZones: TransmissionCapacityZone[];
   distributionZones: DistributionCapacityZone[];

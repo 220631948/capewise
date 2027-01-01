@@ -42,6 +42,8 @@ import {
   probeCuratedDataset,
   probeOdpRegistryGeometries,
   probeWcgMapServerSource,
+  validateOdpServiceContracts,
+  type CoctOdpLayerProbeResult,
 } from './verify-open-data-catalog';
 import type { OpenDatasetItem } from '../src/types/openData';
 import type { MapSourceContract } from '../src/contracts/MapSourceContract';
@@ -246,7 +248,7 @@ describe('verify-open-data-catalog offline contracts', () => {
 
     it('passes when live geometryType matches registered layer and fails on mismatch', async () => {
       const endpoints = {
-        electricitySubstations: {
+        electricityDistributionDistricts: {
           serviceUrl: 'https://example.test/ODP_SPLIT_1/FeatureServer',
           layerId: 0,
           url: 'https://example.test/ODP_SPLIT_1/FeatureServer/0',
@@ -278,18 +280,20 @@ describe('verify-open-data-catalog offline contracts', () => {
           return jsonResponse({
             name: 'Electricity Generation and Distribution Districts',
             geometryType: 'esriGeometryPolygon',
+            fields: [{ name: 'OBJECTID' }, { name: 'RGN' }],
           });
         }
         return jsonResponse({
           name: 'Libraries',
           geometryType: 'esriGeometryPoint',
+          fields: [{ name: 'OBJECTID' }, { name: 'NAME' }],
         });
       }) as typeof fetch;
 
       const passing = await probeOdpRegistryGeometries(
         endpoints,
         [
-          makeReg('electricity_substations', endpoints.electricitySubstations.url, 'Polygon'),
+          makeReg('electricity_substations', endpoints.electricityDistributionDistricts.url, 'Polygon'),
           makeReg('libraries', endpoints.libraries.url, 'Point'),
         ],
         5000,
@@ -304,18 +308,89 @@ describe('verify-open-data-catalog offline contracts', () => {
       const failing = await probeOdpRegistryGeometries(
         endpoints,
         [
-          makeReg('electricity_substations', endpoints.electricitySubstations.url, 'Point'),
+          makeReg('electricity_substations', endpoints.electricityDistributionDistricts.url, 'Point'),
           makeReg('libraries', endpoints.libraries.url, 'Point'),
         ],
         5000,
         mockFetch,
       );
-      const elec = failing.find((r) => r.endpointKey === 'electricitySubstations');
+      const elec = failing.find((r) => r.endpointKey === 'electricityDistributionDistricts');
       assert.ok(elec);
       assert.equal(elec.passed, false);
       assert.equal(elec.mismatches.length, 1);
       assert.equal(elec.mismatches[0].registeredGeometryType, 'Point');
       assert.equal(elec.mismatches[0].liveGeometryType, 'Polygon');
+    });
+
+    it('fails with clear diagnostics when a downstream service contract expects a different geometry type or missing attribute field', () => {
+      const liveProbes: CoctOdpLayerProbeResult[] = [
+        {
+          key: 'electricityDistributionCapacity',
+          url: 'https://example.test/ODP_SPLIT_12/FeatureServer/37',
+          httpStatus: 200,
+          upstreamName: 'Electricity Distribution Capacity',
+          arcgisGeometryType: 'esriGeometryPolygon',
+          actualGeometryType: 'Polygon',
+          upstreamFields: ['MAINSUBSTATION', 'OBJECTID', 'VOLTAGE'],
+          registryMatches: [],
+          mismatchedRegistryLayers: [],
+          passed: true,
+          errors: [],
+          latencyMs: 10,
+        },
+        {
+          key: 'electricityDistributionDistricts',
+          url: 'https://example.test/ODP_SPLIT_1/FeatureServer/0',
+          httpStatus: 200,
+          upstreamName: 'Electricity Generation and Distribution Districts',
+          arcgisGeometryType: 'esriGeometryPolygon',
+          actualGeometryType: 'Polygon',
+          upstreamFields: ['OBJECTID', 'RGN'],
+          registryMatches: [],
+          mismatchedRegistryLayers: [],
+          passed: true,
+          errors: [],
+          latencyMs: 10,
+        },
+      ];
+
+      const results = validateOdpServiceContracts(
+        [
+          {
+            id: 'valid-dx-contract',
+            service: 'src/services/infrastructure/suburbSupplyAuthorityService.ts',
+            endpointKey: 'electricityDistributionCapacity',
+            expectedGeometryType: 'Polygon',
+            requiredFields: ['OBJECTID', 'MAINSUBSTATION', 'VOLTAGE'],
+          },
+          {
+            id: 'broken-point-substation-contract',
+            service: 'src/services/infrastructure/gridCapacityService.ts',
+            endpointKey: 'electricityDistributionDistricts',
+            expectedGeometryType: 'Point',
+            requiredFields: ['OBJECTID', 'SUBSTATION_NAME'],
+          },
+        ],
+        liveProbes,
+      );
+
+      const valid = results.find((r) => r.contractId === 'valid-dx-contract');
+      assert.ok(valid);
+      assert.equal(valid.passed, true);
+      assert.deepEqual(valid.missingFields, []);
+
+      const broken = results.find((r) => r.contractId === 'broken-point-substation-contract');
+      assert.ok(broken);
+      assert.equal(broken.passed, false);
+      assert.deepEqual(broken.missingFields, ['SUBSTATION_NAME']);
+      assert.ok(
+        broken.errors.some((e) => e.includes('expects geometryType "Point"') && e.includes('serves "Polygon"')),
+        'must report geometry type mismatch',
+      );
+      assert.ok(
+        broken.errors.some((e) => e.includes('SUBSTATION_NAME')),
+        'must report missing required attribute field',
+      );
     });
   });
 });

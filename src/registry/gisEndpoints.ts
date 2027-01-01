@@ -867,7 +867,7 @@ export const COCT_ODP_SPLIT_SERVERS = Object.freeze({
 
 /** Canonical CoCT /agsext/ Theme_Based layer endpoints. */
 export const COCT_ODP_LAYERS = Object.freeze({
-  electricitySubstations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split1, 0),
+  electricityDistributionDistricts: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split1, 0),
   electricitySupplyAuthority: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split1, 3),
   libraries: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split1, 15),
   sportsGrounds: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split2, 1),
@@ -887,8 +887,149 @@ export const COCT_ODP_LAYERS = Object.freeze({
   railway: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 5),
   trainStations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 6),
   scenicDrives: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 34),
+  electricityTransmissionCapacity: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 36),
+  electricityDistributionCapacity: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 37),
   schools: makeLayerEndpoint(coctThemeMapServer('Community_Services'), 6),
 });
+
+export type CoctOdpLayerKey = keyof typeof COCT_ODP_LAYERS;
+
+export interface OdpServiceContract {
+  readonly id: string;
+  readonly service: string;
+  readonly endpointKey: CoctOdpLayerKey;
+  readonly expectedGeometryType: 'Point' | 'LineString' | 'Polygon';
+  readonly requiredFields: readonly string[];
+}
+
+/**
+ * Declared downstream service contracts against COCT_ODP_LAYERS.
+ * Verified offline against gisContractSnapshot.json and live by
+ * scripts/verify-open-data-catalog.ts so upstream geometry or field drift
+ * fails with clear diagnostics before breaking services.
+ */
+export const COCT_ODP_SERVICE_CONTRACTS: readonly OdpServiceContract[] = Object.freeze([
+  Object.freeze({
+    id: 'grid-capacity-transmission',
+    service: 'src/services/infrastructure/gridCapacityService.ts',
+    endpointKey: 'electricityTransmissionCapacity',
+    expectedGeometryType: 'Polygon',
+    requiredFields: Object.freeze([
+      'OBJECTID',
+      'Status',
+      'Voltage_kV',
+      'Instld_MVA',
+      'NumSpreBkr',
+      'Year',
+      'Substation',
+    ]),
+  }),
+  Object.freeze({
+    id: 'grid-capacity-distribution',
+    service: 'src/services/infrastructure/gridCapacityService.ts',
+    endpointKey: 'electricityDistributionCapacity',
+    expectedGeometryType: 'Polygon',
+    requiredFields: Object.freeze([
+      'OBJECTID',
+      'MAINSUBSTATION',
+      'VOLTAGE',
+      'Instld_MVA',
+      'Firm_MVA',
+      'Firm',
+      'Spare',
+      'Trfr',
+      'NumSpreBkr',
+      'TX_DX',
+      'I3ph_kA1',
+      'I3ph_kA2',
+      'Year',
+    ]),
+  }),
+  Object.freeze({
+    id: 'grid-capacity-supply-authority',
+    service: 'src/services/infrastructure/gridCapacityService.ts',
+    endpointKey: 'electricitySupplyAuthority',
+    expectedGeometryType: 'Polygon',
+    requiredFields: Object.freeze(['OBJECTID', 'SUPPLY_AUTHORITY']),
+  }),
+  Object.freeze({
+    id: 'suburb-supply-authority-jurisdiction',
+    service: 'src/services/infrastructure/suburbSupplyAuthorityService.ts',
+    endpointKey: 'electricitySupplyAuthority',
+    expectedGeometryType: 'Polygon',
+    requiredFields: Object.freeze(['OBJECTID', 'SUPPLY_AUTHORITY']),
+  }),
+  Object.freeze({
+    id: 'suburb-supply-authority-distribution',
+    service: 'src/services/infrastructure/suburbSupplyAuthorityService.ts',
+    endpointKey: 'electricityDistributionCapacity',
+    expectedGeometryType: 'Polygon',
+    requiredFields: Object.freeze(['OBJECTID', 'MAINSUBSTATION', 'VOLTAGE']),
+  }),
+  Object.freeze({
+    id: 'suburb-supply-authority-transmission',
+    service: 'src/services/infrastructure/suburbSupplyAuthorityService.ts',
+    endpointKey: 'electricityTransmissionCapacity',
+    expectedGeometryType: 'Polygon',
+    requiredFields: Object.freeze(['OBJECTID', 'Substation', 'Voltage_kV']),
+  }),
+  Object.freeze({
+    id: 'corridor-wayleave-railway',
+    service: 'src/services/corridor/corridorWayleaveService.ts',
+    endpointKey: 'railway',
+    expectedGeometryType: 'LineString',
+    requiredFields: Object.freeze(['OBJECTID', 'NAME']),
+  }),
+  Object.freeze({
+    id: 'corridor-wayleave-heritage',
+    service: 'src/services/corridor/corridorWayleaveService.ts',
+    endpointKey: 'heritage',
+    expectedGeometryType: 'Polygon',
+    requiredFields: Object.freeze(['OBJECTID']),
+  }),
+  Object.freeze({
+    id: 'corridor-wayleave-roads',
+    service: 'src/services/corridor/corridorWayleaveService.ts',
+    endpointKey: 'roadCenterline',
+    expectedGeometryType: 'LineString',
+    requiredFields: Object.freeze(['OBJECTID']),
+  }),
+  Object.freeze({
+    id: 'corridor-wayleave-addresses',
+    service: 'src/services/corridor/corridorWayleaveService.ts',
+    endpointKey: 'addressPoints',
+    expectedGeometryType: 'Point',
+    requiredFields: Object.freeze(['OBJECTID']),
+  }),
+  Object.freeze({
+    id: 'infrastructure-siting-roads',
+    service: 'src/services/infrastructure/infrastructureSitingService.ts',
+    endpointKey: 'roadCenterline',
+    expectedGeometryType: 'LineString',
+    requiredFields: Object.freeze(['OBJECTID']),
+  }),
+  Object.freeze({
+    id: 'infrastructure-siting-heritage',
+    service: 'src/services/infrastructure/infrastructureSitingService.ts',
+    endpointKey: 'heritage',
+    expectedGeometryType: 'Polygon',
+    requiredFields: Object.freeze(['OBJECTID']),
+  }),
+  Object.freeze({
+    id: 'infrastructure-siting-schools',
+    service: 'src/services/infrastructure/infrastructureSitingService.ts',
+    endpointKey: 'schools',
+    expectedGeometryType: 'Point',
+    requiredFields: Object.freeze(['OBJECTID']),
+  }),
+  Object.freeze({
+    id: 'infrastructure-siting-health',
+    service: 'src/services/infrastructure/infrastructureSitingService.ts',
+    endpointKey: 'health',
+    expectedGeometryType: 'Point',
+    requiredFields: Object.freeze(['OBJECTID']),
+  }),
+]);
 
 const WCG_ADMIN_BOUNDARIES_MAP_SERVER = wcgMapServer(
   'SpatialDataWarehouse/AfriGIS_MainAdminBoundaries',

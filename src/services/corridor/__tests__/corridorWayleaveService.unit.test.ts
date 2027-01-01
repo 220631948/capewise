@@ -158,18 +158,9 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
       if (url.includes('ODP_SPLIT_3') && url.includes('/3/query')) {
         return makeJsonResponse({ type: 'FeatureCollection', features: [] });
       }
-      // Electricity Substations (ODP_SPLIT_1/0) — point inside corridor buffer
+      // ODP_SPLIT_1/0 serves citywide distribution district polygons and must never be queried
       if (url.includes('ODP_SPLIT_1') && url.includes('/0/query')) {
-        return makeJsonResponse({
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              geometry: { type: 'Point', coordinates: [18.47005, -33.9620] },
-              properties: { SUB_NAME: 'Claremont 11kV Sub' },
-            },
-          ],
-        });
+        throw new Error('ODP_SPLIT_1/FeatureServer/0 must not be queried for corridor substation conflicts');
       }
       return makeJsonResponse({ type: 'FeatureCollection', features: [] });
     };
@@ -198,9 +189,11 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
     assert.equal(rail?.nearestDistanceMeters, 0);
     assert.equal(wetlands?.status, 'clear');
     assert.equal(heritage?.status, 'clear');
-    assert.equal(sub?.status, 'conflict');
-    assert.equal(sub?.overlapCount, 1);
-    assert.equal(res.conflictMarkers.length, 2);
+    assert.equal(sub?.status, 'advisory');
+    assert.equal(sub?.overlapCount, 0);
+    assert.equal(sub?.nearestDistanceMeters, null);
+    assert.match(sub?.errorReason ?? '', /no public city of cape town substation point layer/i);
+    assert.equal(res.conflictMarkers.length, 1);
   });
 
   it('marks failing or timed-out conflict layers as unverified rather than clear', async () => {
@@ -237,7 +230,7 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
     assert.match(rail?.errorReason ?? '', /504/);
     assert.equal(heritage?.status, 'unverified');
     assert.match(heritage?.errorReason ?? '', /timed out/i);
-    assert.equal(sub?.status, 'clear');
+    assert.equal(sub?.status, 'advisory');
   });
 
   it('scrubs PII fields before LLM summarization via scrubParcelData', async () => {
@@ -447,7 +440,7 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
     assert.equal(wetlands?.truncated, true);
     assert.equal(heritage?.status, 'truncated');
     assert.equal(heritage?.truncated, true);
-    assert.equal(sub?.status, 'clear');
+    assert.equal(sub?.status, 'advisory');
     assert.equal(sub?.truncated, false);
   });
 
