@@ -24,6 +24,9 @@
  *   - ./statutoryVersions (StatutorySchemeVersion, getCurrentSchemeVersion, getStatutorySchemeVersion)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added verified City of Cape Town Filming By-Law, Events By-Law,
+ *     Western Cape Noise Control Regulations, and SANParks Table Mountain National
+ *     Park co-permit entries for the film & events location permit screener.
  *   - 2026-12-28: Created to centralize verified primary-source citations and
  *     remediate defective blocker and checklist statutory citations.
  * ============================================================
@@ -90,7 +93,11 @@ export type StatutoryCitationKey =
   | 'WCLA_SECTION_34_1_E_V_WORSHIP'
   | 'WCLA_SECTION_36_1_B_ZONING'
   | 'WCLA_SECTION_59_1_TRADING_HOURS'
-  | 'WCLA_REGULATIONS_2011';
+  | 'WCLA_REGULATIONS_2011'
+  | 'COCT_FILMING_BYLAW_2005'
+  | 'COCT_EVENTS_BYLAW_2009'
+  | 'WC_NOISE_CONTROL_REGS_2013'
+  | 'SANPARKS_TMNP_CO_PERMIT';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -804,6 +811,68 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     sourceRef: 'Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941)',
     verificationNote:
       'Primary source: Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941) prescribe DLO proximity reporting, notice forms, and application procedures under the Western Cape Liquor Act 4 of 2008.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  COCT_FILMING_BYLAW_2005: {
+    key: 'COCT_FILMING_BYLAW_2005',
+    statuteName: 'City of Cape Town Filming By-Law (Provincial Gazette 6277, 24 June 2005)',
+    sectionRef: 'CoCT Filming By-Law (PG 6277 of 2005)',
+    fullCitation:
+      'City of Cape Town Filming By-Law (Provincial Gazette 6277, 24 June 2005, as amended)',
+    noticePrefix: 'CoCT Filming By-Law (2005)',
+    checklistLabel: 'City of Cape Town Film Permit Office Authorisation',
+    sourceRef:
+      'City of Cape Town Filming By-Law (Provincial Gazette 6277, 24 June 2005, as amended)',
+    verificationNote:
+      'Primary source: City of Cape Town Filming By-Law (Provincial Gazette 6277, 24 June 2005, as amended) governs municipal film permits, shoot scale tiers (micro, small, medium, large), public-space filming, parking reservations, and road-closure coordination via the City of Cape Town Film Permit Office.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  COCT_EVENTS_BYLAW_2009: {
+    key: 'COCT_EVENTS_BYLAW_2009',
+    statuteName: 'City of Cape Town Events By-Law (Provincial Gazette 6630, 22 May 2009)',
+    sectionRef: 'CoCT Events By-Law (PG 6630 of 2009)',
+    fullCitation:
+      'City of Cape Town Events By-Law (Provincial Gazette 6630, 22 May 2009, as amended)',
+    noticePrefix: 'CoCT Events By-Law (2009)',
+    checklistLabel: 'City of Cape Town Events Permit Office Approval & Safety Plan',
+    sourceRef:
+      'City of Cape Town Events By-Law (Provincial Gazette 6630, 22 May 2009, as amended)',
+    verificationNote:
+      'Primary source: City of Cape Town Events By-Law (Provincial Gazette 6630, 22 May 2009, as amended) governs municipal event permits, attendance-based event classifications, Event Safety Plans, and statutory lead times submitted to the City of Cape Town Events Permit Office.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  WC_NOISE_CONTROL_REGS_2013: {
+    key: 'WC_NOISE_CONTROL_REGS_2013',
+    statuteName:
+      'Western Cape Noise Control Regulations, 2013 (PN 200/2013 under Environment Conservation Act 73 of 1989)',
+    sectionRef: 'Western Cape Noise Control Regulations, 2013 (PN 200/2013)',
+    fullCitation:
+      'Western Cape Noise Control Regulations, 2013 (Provincial Notice 200 of 2013, under Environment Conservation Act 73 of 1989)',
+    noticePrefix: 'Western Cape Noise Control Regulations (PN 200/2013)',
+    checklistLabel: 'Municipal Noise Exemption for Amplified Sound, Generators & Night Operations',
+    sourceRef:
+      'Western Cape Noise Control Regulations, 2013 (Provincial Notice 200 of 2013, under Environment Conservation Act 73 of 1989)',
+    verificationNote:
+      'Primary source: Western Cape Noise Control Regulations, 2013 (PN 200/2013, Provincial Gazette 7141) regulate disturbing and nuisance noise levels and require a municipal noise exemption from City Health for amplified sound, generators, or night-time filming and events.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  SANPARKS_TMNP_CO_PERMIT: {
+    key: 'SANPARKS_TMNP_CO_PERMIT',
+    statuteName:
+      'National Environmental Management: Protected Areas Act (Act 57 of 2003) & SANParks Table Mountain National Park Filming/Events Rules',
+    sectionRef: 'NEM:PAA (Act 57 of 2003) & SANParks TMNP Permit Rules',
+    fullCitation:
+      'National Environmental Management: Protected Areas Act (Act 57 of 2003) & SANParks Table Mountain National Park Filming and Events Co-Permit Rules',
+    noticePrefix: 'SANParks TMNP Co-Permit (NEM:PAA Act 57 of 2003)',
+    checklistLabel: 'SANParks Table Mountain National Park Commercial Filming / Events Co-Permit',
+    sourceRef:
+      'National Environmental Management: Protected Areas Act (Act 57 of 2003) & SANParks Table Mountain National Park Filming and Events Co-Permit Rules',
+    verificationNote:
+      'Primary source: Commercial filming, drone operations, and organized events inside or abutting Table Mountain National Park or gazetted biodiversity conservation areas require a separate SANParks co-permit under the National Environmental Management: Protected Areas Act (Act 57 of 2003) in addition to City of Cape Town authorisation.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

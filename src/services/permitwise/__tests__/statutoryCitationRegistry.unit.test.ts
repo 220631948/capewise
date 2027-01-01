@@ -157,6 +157,24 @@ describe('statutoryCitationRegistry', () => {
     }
   });
 
+  test('contains primary-source-verified Cape Town film, events, noise, and SANParks co-permit entries', () => {
+    const expectedFilmEvents: Array<[StatutoryCitationKey, string]> = [
+      ['COCT_FILMING_BYLAW_2005', 'Filming By-Law'],
+      ['COCT_EVENTS_BYLAW_2009', 'Events By-Law'],
+      ['WC_NOISE_CONTROL_REGS_2013', 'Noise Control Regulations, 2013'],
+      ['SANPARKS_TMNP_CO_PERMIT', 'SANParks'],
+    ];
+
+    for (const [key, expectedRef] of expectedFilmEvents) {
+      const entry = getStatutoryCitation(key);
+      assert.ok(
+        entry.fullCitation.includes(expectedRef),
+        `${key} fullCitation must include "${expectedRef}", got "${entry.fullCitation}"`,
+      );
+      assert.deepStrictEqual(entry.mpblSections, []);
+    }
+  });
+
   test('registry contains zero banned statutory citations or false claims', () => {
     const serialized = JSON.stringify(listStatutoryCitations());
     for (const banned of [

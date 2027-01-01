@@ -199,7 +199,9 @@ export function sanitizePublicVerification(
   const defaultProfessionalApprovalClaim =
     record.reportType === 'epc_energy_compliance_pack'
       ? 'Indicative advisory EPC and SANS 10400-XA screening only. Not a legal Energy Performance Certificate issued by a SANAS-accredited inspection body under SANS 1544 or a substitute for registered professional engineering advice.'
-      : 'Advisory pre-feasibility insight only. Not a substitute for statutory approval or SACPLAN-registered professional town planner certificate (Planning Profession Act 36 of 2002).';
+      : record.reportType === 'film_events_scouting_brief'
+        ? 'Indicative film and events location pre-screening brief only. Does not replace formal City of Cape Town Film Permit Office or Events Permit Office approval, Event Safety Plans, or statutory co-permits.'
+        : 'Advisory pre-feasibility insight only. Not a substitute for statutory approval or SACPLAN-registered professional town planner certificate (Planning Profession Act 36 of 2002).';
 
   const claims: DecoupledClaims = {
     integrityClaim: verification.integrityClaim || (record.pdfBinarySha256

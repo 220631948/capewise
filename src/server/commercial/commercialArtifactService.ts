@@ -296,10 +296,18 @@ export async function fulfillAndStoreSealedDossier(
         sundayTradingRequested: Boolean(cfg?.sundayTradingRequested),
       },
     });
+    let screeningTimer: ReturnType<typeof setTimeout> | undefined;
     const sensitiveScreening =
       cfg?.sensitiveScreening !== undefined
         ? cfg.sensitiveScreening
-        : await screenLiquorSensitiveSites(coordinates, { timeoutMs: 4000 });
+        : await Promise.race([
+            screenLiquorSensitiveSites(coordinates, { timeoutMs: 4000 }).catch(() => null),
+            new Promise<null>((resolve) => {
+              screeningTimer = setTimeout(() => resolve(null), 4500);
+            }),
+          ]).finally(() => {
+            if (screeningTimer !== undefined) clearTimeout(screeningTimer);
+          });
 
     const sealed = await buildAndSealLiquorSitingDossier(
       {

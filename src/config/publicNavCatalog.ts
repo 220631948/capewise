@@ -215,6 +215,15 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['inclusionary', 'inclusionary-housing', 'shrz', 'udz', 'social housing', 'bonus bulk', 'dc rebate', '13quat', 'screener'],
   },
   {
+    path: '/film-events-screener',
+    fullPath: '/film-events-screener',
+    canonicalTarget: '/film-events-screener',
+    label: 'Film & Events Screener',
+    shortLabel: 'Film & Events',
+    description: 'Screen Cape Town filming and event locations for municipal by-law permits, scenic/heritage overlays, parking, weather, and golden hour',
+    keywords: ['film', 'events', 'film-events-screener', 'permit', 'location', 'scouting', 'golden hour', 'noise', 'sanparks'],
+  },
+  {
     path: '/verify',
     fullPath: '/verify',
     canonicalTarget: '/verify',

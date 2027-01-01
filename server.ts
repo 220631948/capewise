@@ -795,6 +795,15 @@ import {
 import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { screenLiquorSensitiveSites } from './src/services/permitwise/LiquorSensitiveSiteScreener.ts';
+import { screenFilmEventsLocation } from './src/services/infrastructure/filmEventsProximityService.ts';
+import { screenFilmEventsCompliance } from './src/services/permitwise/filmEventsComplianceScreener.ts';
+import { buildAndSealFilmEventsBrief } from './src/services/reports/filmEventsBriefSeal.ts';
+import { calculateDailySolarWindows } from './src/utils/solarPosition.ts';
+import {
+  parseFilmEventsMode,
+  parseFilmEventsScale,
+  parseShootDateIso,
+} from './src/utils/filmEventsScreenerUrl.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { createCogReflectanceSampler } from './src/services/earthObservation/sentinelCogSampler.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
@@ -8657,6 +8666,110 @@ async function startServer() {
         summaryCounts: result.summaryCounts,
         screenedAt: result.screenedAt,
       });
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
+  // 4a-v. Public film & events location permit proximity, overlays, fire station & live weather screen.
+  // Queries live CoCT ODP and WCG layers + Open-Meteo weather; rejects invalid or [0, 0]
+  // coordinates and fails closed per layer as UNKNOWN_COVERAGE on upstream outages.
+  app.get('/api/commercial/film-events/screen', planningLimiter, async (req, res) => {
+    try {
+      const rawLng = req.query.lng ?? req.query.lon;
+      const rawLat = req.query.lat;
+      const lng = typeof rawLng === 'string' && rawLng.trim() !== '' ? Number(rawLng) : Number.NaN;
+      const lat = typeof rawLat === 'string' && rawLat.trim() !== '' ? Number(rawLat) : Number.NaN;
+
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 longitude and latitude coordinates are required.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const rawRadius =
+        typeof req.query.radiusMeters === 'string' && req.query.radiusMeters.trim() !== ''
+          ? Number(req.query.radiusMeters)
+          : undefined;
+
+      const result = await screenFilmEventsLocation([lng, lat], {
+        radiusMeters: Number.isFinite(rawRadius) ? rawRadius : undefined,
+      });
+      return res.json(result);
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
+  // 4a-vi. Public sealed A4 Film & Events Location Scouting Brief PDF generator.
+  // Re-screens or accepts validated coordinates, evaluates by-law compliance,
+  // computes solar windows, renders A4 PDF, and seals artefact bytes via DossierSealService.
+  app.post('/api/commercial/film-events/brief', planningLimiter, async (req, res) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawLng = body.lng ?? body.lon;
+      const rawLat = body.lat;
+      const lng = typeof rawLng === 'number' ? rawLng : typeof rawLng === 'string' && rawLng.trim() !== '' ? Number(rawLng) : Number.NaN;
+      const lat = typeof rawLat === 'number' ? rawLat : typeof rawLat === 'string' && rawLat.trim() !== '' ? Number(rawLat) : Number.NaN;
+
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 longitude and latitude coordinates are required.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const mode = parseFilmEventsMode(typeof body.mode === 'string' ? body.mode : null);
+      const scalePreset = parseFilmEventsScale(typeof body.scale === 'string' ? body.scale : null);
+      const shootDateIso =
+        parseShootDateIso(typeof body.shootDateIso === 'string' ? body.shootDateIso : null) ??
+        new Date().toISOString().slice(0, 10);
+
+      const screening = await screenFilmEventsLocation([lng, lat]);
+      const compliance = screenFilmEventsCompliance({
+        mode,
+        scalePreset,
+        requiresRoadClosure: body.requiresRoadClosure === true,
+        usesAmplifiedSoundOrGenerators: body.usesAmplifiedSoundOrGenerators === true,
+        nightOperations: body.nightOperations === true,
+        publicSpaceOrPark: body.publicSpaceOrPark === true,
+        inHeritageOverlay: screening.overlays.inHeritageOverlay,
+        inCoastalZone: screening.overlays.inCoastalZone,
+        inBiodiversityOrProtectedArea: screening.overlays.inBiodiversityOrProtectedArea,
+        onScenicRouteOrDrive: screening.overlays.onScenicRouteOrDrive,
+        unknownCoverageCount: screening.overlays.unknownCoverageCount,
+        unknownCoverageLayers: screening.overlays.unknownCoverageLayers,
+      });
+      const solar = calculateDailySolarWindows([lng, lat], shootDateIso);
+
+      const erfNumber = typeof body.erfNumber === 'string' && body.erfNumber.trim() ? body.erfNumber.trim() : 'Coordinate Pin';
+      const allotmentArea = typeof body.allotmentArea === 'string' && body.allotmentArea.trim() ? body.allotmentArea.trim() : 'Cape Town';
+      const zoningCode = typeof body.zoningCode === 'string' && body.zoningCode.trim() ? body.zoningCode.trim() : 'UNVERIFIED';
+
+      const sealed = await buildAndSealFilmEventsBrief(
+        {
+          parcelId: `film-events-${lng.toFixed(5)}-${lat.toFixed(5)}`,
+          erfNumber,
+          allotmentArea,
+          zoningCode,
+          coordinates: [lng, lat],
+          shootDateIso,
+          compliance,
+          screening,
+          solar,
+        },
+        { tenantId: 'public-guest-screener' },
+      );
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="capewise-film-events-brief-${sealed.sealRecord.shortCode}.pdf"`);
+      res.setHeader('X-CapeWise-Seal-Id', sealed.sealRecord.id);
+      res.setHeader('X-CapeWise-Seal-ShortCode', sealed.sealRecord.shortCode);
+      if (sealed.sealRecord.pdfBinarySha256) {
+        res.setHeader('X-CapeWise-Artifact-Sha256', sealed.sealRecord.pdfBinarySha256);
+      }
+      return res.send(Buffer.from(sealed.pdfBytes));
     } catch (err) {
       planningError(res, err);
     }
