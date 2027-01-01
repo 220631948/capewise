@@ -120,9 +120,10 @@ export function useCommercialCheckoutRouting(
     if (typeof window === 'undefined') return;
     const handleOpenCommercialCheckout = (event: Event) => {
       const detail = (event as CustomEvent<unknown>).detail;
+      const target = buildCommercialCheckoutBillingUrl(detail);
 
       if (!isAuthenticated) {
-        navigate(buildCommercialCheckoutSignUpUrl(detail));
+        navigate(buildCommercialCheckoutSignUpUrl(detail), { state: { from: target } });
         return;
       }
 
@@ -135,7 +136,6 @@ export function useCommercialCheckoutRouting(
         return;
       }
 
-      const target = buildCommercialCheckoutBillingUrl(detail);
       navigate(target);
     };
     window.addEventListener(COMMERCIAL_CHECKOUT_EVENT, handleOpenCommercialCheckout);

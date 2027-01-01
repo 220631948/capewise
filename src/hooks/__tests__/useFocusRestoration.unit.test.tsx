@@ -46,8 +46,6 @@ import { JSDOM } from 'jsdom';
 import { useFocusRestoration } from '@/hooks/useFocusRestoration';
 import { useWorkspaceEscape } from '@/hooks/useWorkspaceEscape';
 import { useOverlayRegistry, type ActiveMajorOverlayId } from '@/store/overlayRegistryStore';
-import { CollaborationPanel } from '@/components/map/CollaborationPanel';
-import { ComparableSalesPanel } from '@/components/valuation/ComparableSalesPanel';
 import { AuthContext } from '@/contexts/AuthContext';
 
 interface DomHarness {
@@ -494,6 +492,7 @@ describe('useFocusRestoration & overlay registry lifecycle', () => {
   it('dismisses CollaborationPanel on Escape via useWorkspaceEscape and returns focus without closing map tools', async () => {
     harness = setupDom();
     const { createRoot } = await import('react-dom/client');
+    const { CollaborationPanel } = await import('@/components/map/CollaborationPanel');
 
     function CollaborationWorkspace() {
       useWorkspaceEscape(true);
@@ -603,6 +602,7 @@ describe('useFocusRestoration & overlay registry lifecycle', () => {
   it('enables Escape dismissal and focus restoration on ComparableSalesPanel only when onClose is provided', async () => {
     harness = setupDom();
     const { createRoot } = await import('react-dom/client');
+    const { ComparableSalesPanel } = await import('@/components/valuation/ComparableSalesPanel');
 
     function ComparableHarness({ withOnClose }: { withOnClose: boolean }) {
       const [open, setOpen] = useState(false);

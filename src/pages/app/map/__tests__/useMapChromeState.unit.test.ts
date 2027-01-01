@@ -70,8 +70,6 @@ function installMatchMedia(
       onchange: null,
       addEventListener: () => {},
       removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
       dispatchEvent: () => false,
     };
   }) as unknown as typeof dom.window.matchMedia;
