@@ -52,6 +52,11 @@ export const MPBL_MAX_SECTION = 142;
 
 export const REGISTRY_REL_PATH = 'src/services/permitwise/statutoryCitationRegistry.ts';
 export const PERMITWISE_DIR_REL_PATH = 'src/services/permitwise';
+export const EXTRA_STATUTORY_SCAN_FILES = [
+  'src/components/property/LiquorSitingWorkbench.tsx',
+  'src/components/property/LiquorComplianceCard.tsx',
+  'src/services/reports/liquorSitingDossierPdf.ts',
+];
 
 /**
  * Known invalid statutory citations and false legal claims that must never
@@ -97,6 +102,31 @@ export const BANNED_STATUTORY_PATTERNS = [
     id: 'misapplied-mpbl-39',
     label: 'MPBL s39 (not formal pre-application consultation; use MPBL Section 70)',
     regex: /\bMPBL\s*(?:2015\s*)?(?:§|Section|s\.?)\s*39\b/i,
+  },
+  {
+    id: 'repealed-wcla-36-1-b-c',
+    label: 'WCLA Section 36(1)(b)-(c) (paragraph (c) was deleted by WCLA Amendment Act 10 of 2010; use Section 36(1)(b))',
+    regex: /\b(?:WCLA\s+)?(?:Section|§|s\.?)\s*36\s*\(\s*1\s*\)\s*\(\s*b\s*\)\s*[-–]\s*\(\s*c\s*\)/i,
+  },
+  {
+    id: 'repealed-wcla-36-1-c',
+    label: 'WCLA Section 36(1)(c) (deleted by WCLA Amendment Act 10 of 2010; use Section 36(1)(b))',
+    regex: /\b(?:WCLA\s+)?(?:Section|§|s\.?)\s*36\s*\(\s*1\s*\)\s*\(\s*c\s*\)/i,
+  },
+  {
+    id: 'repealed-wcla-59-1-2',
+    label: 'WCLA Section 59(1)-(2) (subsections (2)-(3) were deleted by WCLA Amendment Act 10 of 2010; use Section 59(1))',
+    regex: /\b(?:WCLA\s+)?(?:Section|§|s\.?)\s*59\s*\(\s*1\s*\)\s*[-–]\s*\(\s*2\s*\)/i,
+  },
+  {
+    id: 'repealed-wcla-59-2',
+    label: 'WCLA Section 59(2) (deleted by WCLA Amendment Act 10 of 2010; use Section 59(1))',
+    regex: /\b(?:WCLA\s+)?(?:Section|§|s\.?)\s*59\s*\(\s*2\s*\)/i,
+  },
+  {
+    id: 'pre-2010-wcla-34-unnumbered',
+    label: 'Pre-2010 WCLA Section 34(a)/(e) without subsection (1) (renumbered by WCLA Amendment Act 10 of 2010; use Section 34(1)(a) or Section 34(1)(e)(i)-(v))',
+    regex: /\b(?:WCLA\s+)?(?:Section|§|s\.?)\s*34\s*\(\s*[ae]\s*\)/i,
   },
 ];
 
@@ -315,6 +345,12 @@ export function discoverPermitwiseSourceFiles(repoRoot = REPO_ROOT) {
   };
 
   walk(dir);
+  for (const extraRelPath of EXTRA_STATUTORY_SCAN_FILES) {
+    const absPath = resolve(repoRoot, extraRelPath);
+    if (existsSync(absPath) && !results.includes(extraRelPath)) {
+      results.push(extraRelPath);
+    }
+  }
   return results.sort();
 }
 
@@ -330,6 +366,11 @@ export function runSelfTest(allowedMpblSections) {
     { name: 'CoCT Transport By-Law', sample: "const s = 'Roads Ordinance 19 of 1976 and CoCT Transport By-Law';" },
     { name: 'uncompensated land surrender', sample: "const s = 'requiring uncompensated land surrender prior to approval';" },
     { name: 'out-of-range MPBL Section 999', sample: "const s = 'MPBL Section 999';" },
+    { name: 'WCLA Section 36(1)(b)-(c)', sample: "const s = 'WCLA Section 36(1)(b)-(c) zoning prerequisite';" },
+    { name: 'WCLA Section 36(1)(c)', sample: "const s = 'WCLA Section 36(1)(c) repealed clause';" },
+    { name: 'WCLA Section 59(1)-(2)', sample: "const s = 'WCLA Section 59(1)-(2) trading hours';" },
+    { name: 'WCLA Section 59(2)', sample: "const s = 'WCLA Section 59(2) deleted subsection';" },
+    { name: 'Pre-2010 WCLA Section 34(e)', sample: "const s = 'WCLA Section 34(e) sensitive institutions';" },
   ];
 
   const badResults = badSamples.map(({ name, sample }) => {
@@ -343,6 +384,7 @@ export function runSelfTest(allowedMpblSections) {
     "const c = 'Constitution Section 25(2)-(3), Roads Ordinance 19 of 1976, and MPBL Sections 49, 50, and 66';",
     "const d = 'CoCT MPBL Schedule 3 (DMS) Item 126 & National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H)';",
     "const e = 'MPBL Section 70 and MPBL Sections 42(g)-(h), 47-48, and 71(1)(d)-(e)';",
+    "const f = 'WCLA Section 34(1)(a), WCLA Section 34(1)(e)(ii)-(v), WCLA Section 36(1)(b), and WCLA Section 59(1)';",
   ].join('\n');
 
   const validHits = scanContentForStatutoryViolations('synthetic-good.ts', validSample, allowedMpblSections);
