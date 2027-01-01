@@ -914,5 +914,36 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       );
       assert.equal(mockDbState[`commercial_transactions/${pspReference}`], undefined);
     });
+
+    test('28. TIER_3_LIQUOR_SITING prices at R550, persists liquor metadata in commercial_checkout_sessions, and isolates doesProfileCover', async () => {
+      const session = await gateway.createCheckoutSession({
+        profile: 'TIER_3_LIQUOR_SITING',
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        buyerEmail: 'operator@bistro.co.za',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        metadata: {
+          licenceType: 'on_consumption',
+          venueSubtype: 'restaurant_bar',
+          closingHour24: 23,
+          sundayTradingRequested: true,
+        },
+      });
+
+      assert.equal(session.amountZar, 550);
+      assert.equal(session.profile, 'TIER_3_LIQUOR_SITING');
+      const storedSession = mockDbState[`commercial_checkout_sessions/${session.sessionId}`];
+      assert.ok(storedSession, 'checkout session metadata must be persisted');
+      assert.equal(storedSession.profile, 'TIER_3_LIQUOR_SITING');
+      assert.equal(storedSession.metadata.licenceType, 'on_consumption');
+      assert.equal(storedSession.metadata.closingHour24, 23);
+
+      // Profile coverage isolation: TIER_3_LIQUOR_SITING is standalone and neither covers nor is covered by Tier 1/2
+      assert.equal(doesProfileCover('TIER_3_LIQUOR_SITING', 'TIER_3_LIQUOR_SITING'), true);
+      assert.equal(doesProfileCover('TIER_2_FEASIBILITY', 'TIER_3_LIQUOR_SITING'), false);
+      assert.equal(doesProfileCover('TIER_3_LIQUOR_SITING', 'TIER_2_FEASIBILITY'), false);
+      assert.equal(doesProfileCover('TIER_3_LIQUOR_SITING', 'TIER_1_FACTUAL'), false);
+    });
   });
 });

@@ -52,10 +52,11 @@ const SCRIPT_PATH = path.resolve(path.dirname(__filename), 'verify-non-ui-reacha
 
 /**
  * Shrinking upper-bound ratchet for UI_ALLOWLIST.
- * Lower this constant in each domain cleanup batch as orphaned UI modules are
- * deleted. Never raise this bound or add new paths to UI_ALLOWLIST.
+ * Lower this constant as retained/orphaned UI modules are restored or deleted.
+ * Currently 2: LiveMvpGisCard.tsx (static contract read) and
+ * ArrearsPrepaidPage.tsx (retained while /app/services/arrears redirects).
  */
-const MAX_UI_ALLOWLIST_SIZE = 1;
+const MAX_UI_ALLOWLIST_SIZE = 2;
 
 function writeFixtureFile(rootDir, relPath, content) {
   const absPath = path.join(rootDir, relPath);

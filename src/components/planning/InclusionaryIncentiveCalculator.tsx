@@ -57,7 +57,7 @@
  * ============================================================
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -81,6 +81,7 @@ import {
   InclusionaryIncentiveService,
   type InclusionaryParkingZone,
 } from '@/services/planning/InclusionaryIncentiveService';
+import { InclusionaryConversionRail } from '@/components/planning/InclusionaryConversionRail';
 
 export interface InclusionaryParcelContext {
   erfNumber?: string | null;
@@ -91,8 +92,19 @@ export interface InclusionaryParcelContext {
   coordinates?: [number, number] | null;
 }
 
+export interface InclusionaryScenarioSyncState {
+  setAsideSharePct: number;
+  bonusFloorFactorPct: number;
+  parkingZone: InclusionaryParkingZone;
+}
+
 export interface InclusionaryIncentiveCalculatorProps {
   parcel: InclusionaryParcelContext | null;
+  initialAssumptions?: Partial<InclusionaryScenarioSyncState>;
+  onAssumptionsChange?: (assumptions: InclusionaryScenarioSyncState) => void;
+  sourceRoute?: string;
+  checkoutSuburb?: string;
+  hideConversionRail?: boolean;
 }
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
@@ -109,18 +121,23 @@ const PARKING_ZONE_OPTIONS: ReadonlyArray<{
 
 export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalculatorProps> = ({
   parcel,
+  initialAssumptions,
+  onAssumptionsChange,
+  sourceRoute = '/app/parcel',
+  checkoutSuburb,
+  hideConversionRail = false,
 }) => {
   const [setAsideSharePct, setSetAsideSharePct] = useState<number>(
-    DEFAULT_INCLUSIONARY_ASSUMPTIONS.setAsideSharePct
+    initialAssumptions?.setAsideSharePct ?? DEFAULT_INCLUSIONARY_ASSUMPTIONS.setAsideSharePct
   );
   const [bonusFloorFactorPct, setBonusFloorFactorPct] = useState<number>(
-    DEFAULT_INCLUSIONARY_ASSUMPTIONS.bonusFloorFactorPct
+    initialAssumptions?.bonusFloorFactorPct ?? DEFAULT_INCLUSIONARY_ASSUMPTIONS.bonusFloorFactorPct
   );
   const [averageUnitSizeSqm, setAverageUnitSizeSqm] = useState<number>(
     DEFAULT_INCLUSIONARY_ASSUMPTIONS.averageUnitSizeSqm
   );
   const [parkingZone, setParkingZone] = useState<InclusionaryParkingZone>(
-    DEFAULT_INCLUSIONARY_ASSUMPTIONS.parkingZone
+    initialAssumptions?.parkingZone ?? DEFAULT_INCLUSIONARY_ASSUMPTIONS.parkingZone
   );
   const [applyAffordableDcExemption, setApplyAffordableDcExemption] = useState<boolean>(
     DEFAULT_INCLUSIONARY_ASSUMPTIONS.applyAffordableDcExemption
@@ -128,6 +145,14 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
   const [estimatedBuildCostPerSqmZar, setEstimatedBuildCostPerSqmZar] = useState<number>(
     DEFAULT_INCLUSIONARY_ASSUMPTIONS.estimatedBuildCostPerSqmZar
   );
+
+  useEffect(() => {
+    onAssumptionsChange?.({
+      setAsideSharePct,
+      bonusFloorFactorPct,
+      parkingZone,
+    });
+  }, [setAsideSharePct, bonusFloorFactorPct, parkingZone, onAssumptionsChange]);
 
   const suburbLabel = parcel?.suburb || parcel?.allotmentArea || 'Cape Town';
   const parcelLabel = parcel?.erfNumber ? `ERF ${parcel.erfNumber}` : 'Selected Parcel';
@@ -241,9 +266,21 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
             ))}
           </ul>
 
-          <div className="rounded-lg border border-border-default bg-elevated p-3 text-xs text-fg-secondary space-y-1">
-            <p className="font-semibold text-fg-primary">{result.provenance.draftPolicyLabel}</p>
-            <p>{result.provenance.draftPolicyNote}</p>
+          <div className="rounded-lg border border-border-default bg-elevated p-3 text-xs text-fg-secondary space-y-2">
+            <p>
+              <strong className="text-fg-primary">{result.provenance.draftPolicyLabel}:</strong>{' '}
+              {result.provenance.draftPolicyNote}
+            </p>
+            <p>
+              <strong className="text-fg-primary">{result.provenance.statutoryRulesLabel}:</strong>{' '}
+              {result.provenance.statutoryRulesNote}
+            </p>
+            <p>
+              <strong className="text-fg-primary">
+                {result.provenance.spatialBoundariesLabel}:
+              </strong>{' '}
+              {result.provenance.spatialBoundariesNote}
+            </p>
           </div>
         </div>
       ) : (
@@ -923,6 +960,25 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
             </p>
           </div>
         </>
+      )}
+
+      {!hideConversionRail && (
+        <InclusionaryConversionRail
+          erfNumber={parcel?.erfNumber?.trim() ?? ''}
+          suburb={
+            checkoutSuburb !== undefined
+              ? checkoutSuburb.trim()
+              : parcel?.suburb?.trim() || parcel?.allotmentArea?.trim() || ''
+          }
+          metadata={{
+            sourceRoute,
+            shrzZoneId: result.status === 'available' ? result.shrz.zoneId : null,
+            shrzEligible: result.status === 'available' ? result.shrz.isEligible : false,
+            setAsideSharePct,
+            bonusFloorFactorPct,
+            parkingZone,
+          }}
+        />
       )}
     </section>
   );
