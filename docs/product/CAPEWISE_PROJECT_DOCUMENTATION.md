@@ -61,13 +61,13 @@ and `standard_user` (analyst).
 ```mermaid
 flowchart LR
     A[Shell: /app/map loads < 3s] --> B{Core Criteria}
-    B --> C[Search resolves<br/>5 Retreat Road, Cafda]
-    B --> D[Parcel selected →<br/>valuation panel]
-    B --> E[Buffer tool draws<br/>X-meter radius]
-    B --> F[Comparable sales<br/>scored & listed]
-    B --> G[CoCT rates computed<br/>per zoning tier]
-    C & D & E & F & G --> H[Analyst completes<br/>property journey end-to-end]
-    H --> I["MEASURED<br/>success"]
+    B --> C[Search resolves\n5 Retreat Road, Cafda]
+    B --> D[Parcel selected →\nvaluation panel]
+    B --> E[Buffer tool draws\nX-meter radius]
+    B --> F[Comparable sales\nscored & listed]
+    B --> G[CoCT rates computed\nper zoning tier]
+    C & D & E & F & G --> H[Analyst completes\nproperty journey end-to-end]
+    H --> I["MEASURED\nsuccess"]
 ```
 
 || # | Success Criterion | Definition of Done | Metric / Guardrail |

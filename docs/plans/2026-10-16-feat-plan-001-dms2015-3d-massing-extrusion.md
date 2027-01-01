@@ -59,12 +59,12 @@ CHANGE NOTES:
 
 ```mermaid
 flowchart TD
-    T0["Task 0: DMS 2015 Scheme Table Audits<br/>Base Zone Parameters & Capping"] --> T1["Task 1: Topology & Null-Island Invariants<br/>Coordinate Range & Ring Closure"]
-    T1 --> T2["Task 2: Mathematical GFA & Coverage Tests<br/>Area Multiplication & 1500m² Cap"]
-    T2 --> T3["Task 3: Setback Buffer Geometry Tests<br/>Turf.js Inset & Buildable Footprint"]
-    T3 --> T4["Task 4: Deterministic Parcel Audit<br/>5 Retreat Rd (Erf 1029) Pinning"]
-    T4 --> T5["Task 5: Camera Perspective Coordination<br/>2D (0°) vs 3D (45°) Alignment"]
-    T5 --> T6["Task 6: Test Suite Execution<br/>npx tsx scripts/test_zoning_envelope_massing.ts"]
+    T0["Task 0: DMS 2015 Scheme Table Audits\nBase Zone Parameters & Capping"] --> T1["Task 1: Topology & Null-Island Invariants\nCoordinate Range & Ring Closure"]
+    T1 --> T2["Task 2: Mathematical GFA & Coverage Tests\nArea Multiplication & 1500m² Cap"]
+    T2 --> T3["Task 3: Setback Buffer Geometry Tests\nTurf.js Inset & Buildable Footprint"]
+    T3 --> T4["Task 4: Deterministic Parcel Audit\n5 Retreat Rd (Erf 1029) Pinning"]
+    T4 --> T5["Task 5: Camera Perspective Coordination\n2D (0°) vs 3D (45°) Alignment"]
+    T5 --> T6["Task 6: Test Suite Execution\nnpx tsx scripts/test_zoning_envelope_massing.ts"]
 ```
 
 ### Execution Command:
