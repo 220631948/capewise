@@ -29,6 +29,9 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-11: Created for PermitWise statutory blocker drawer integration.
+ *   - 2027-01-01: Replaced AbortSignal.timeout() with AbortController + cleared
+ *     setTimeout so in-flight timeout enforcement keeps the Node event loop
+ *     referenced in unit tests instead of exiting early with ERR_TEST_FAILURE.
  *
  * AI AGENT NOTES:
  *   - Never synthesize a fallback assessment or "CLEAR" verdict on failure.
@@ -206,6 +209,11 @@ export async function fetchStatutoryBlockers(
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const url = resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(cleanSg26)}/blockers`);
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+  }, timeoutMs);
+
   let response: Response;
   try {
     response = await fetchImpl(url, {
@@ -219,7 +227,7 @@ export async function fetchStatutoryBlockers(
         spatialContext: options.spatialContext ?? {},
         proposal: options.proposal ?? {},
       }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: controller.signal,
     });
   } catch (err) {
     if (!isOnline()) {
@@ -234,6 +242,8 @@ export async function fetchStatutoryBlockers(
         ? 'Statutory blocker screening timed out. Please retry.'
         : 'Unable to reach statutory blocker screening service. Please retry.',
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   let body: any;
