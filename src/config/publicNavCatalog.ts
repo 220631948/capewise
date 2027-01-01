@@ -149,6 +149,15 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['hospitality', 'hospitality-screener', 'restaurant', 'liquor', 'retail', 'proximity', 'parking', 'zoning'],
   },
   {
+    path: '/inclusionary-housing',
+    fullPath: '/inclusionary-housing',
+    canonicalTarget: '/inclusionary-housing',
+    label: 'Inclusionary Housing',
+    shortLabel: 'Inclusionary',
+    description: 'Screen Cape Town inclusionary bonus bulk, SHRZ & UDZ overlap, parking relief, DC rebates, and Section 13quat tax NPV',
+    keywords: ['inclusionary', 'inclusionary-housing', 'shrz', 'udz', 'social housing', 'bonus bulk', 'dc rebate', '13quat', 'screener'],
+  },
+  {
     path: '/verify',
     fullPath: '/verify',
     canonicalTarget: '/verify',
