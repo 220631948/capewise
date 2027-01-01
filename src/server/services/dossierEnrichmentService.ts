@@ -42,6 +42,8 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Extracted from inline server.ts route handler to establish
  *     HTTP/MCP parity, concurrent Sentinel-2 sampling, and truthful delta status.
+ *   - 2027-01-01: Added optional AbortSignal and shared 18s seasonalDeadlineMs budget
+ *     threading into both concurrent Sentinel-2 COG calls (parity with #2076).
  *
  * AI AGENT NOTES:
  *   - Do not import this file into src/components/ or browser-bundled services.
@@ -68,11 +70,14 @@ const SEASONAL_ATTRIBUTION =
 const SEASONAL_LOOKBACK_DAYS = 60;
 const SEASONAL_MAX_CLOUD_COVER = 25;
 const SEASONAL_PRIOR_OFFSET_MS = 180 * 24 * 3600 * 1000;
+export const DEFAULT_SEASONAL_DEADLINE_MS = 18_000;
 
 export interface SeasonalSpectralDeltaDeps {
   searchAndSample?: typeof searchAndSampleSentinelCog;
   searchAndSampleSentinelCog?: typeof searchAndSampleSentinelCog;
   now?: () => Date;
+  signal?: AbortSignal;
+  seasonalDeadlineMs?: number;
 }
 
 export interface ServerDossierEnrichmentDeps extends SeasonalSpectralDeltaDeps {
@@ -135,15 +140,19 @@ export async function resolveSeasonalSpectralDelta(
 
   const now = nowFn();
   const priorDate = new Date(now.getTime() - SEASONAL_PRIOR_OFFSET_MS);
+  const seasonalDeadlineMs = deps.seasonalDeadlineMs ?? DEFAULT_SEASONAL_DEADLINE_MS;
+  const seasonalStartMs = Date.now();
+  const remainingMs = () => Math.max(0, seasonalDeadlineMs - (Date.now() - seasonalStartMs));
+  const signalOpt = deps.signal ? { signal: deps.signal } : {};
 
   const [recentRes, priorRes] = await Promise.allSettled([
     searchAndSample(
       { bbox, daysLookback: SEASONAL_LOOKBACK_DAYS, maxCloudCover: SEASONAL_MAX_CLOUD_COVER },
-      { now: () => now },
+      { now: () => now, ...signalOpt, timeoutMs: remainingMs() },
     ),
     searchAndSample(
       { bbox, daysLookback: SEASONAL_LOOKBACK_DAYS, maxCloudCover: SEASONAL_MAX_CLOUD_COVER },
-      { now: () => priorDate },
+      { now: () => priorDate, ...signalOpt, timeoutMs: remainingMs() },
     ),
   ]);
 
@@ -222,6 +231,8 @@ export function createServerDossierEnrichmentHooks(
       resolveSeasonalSpectralDelta(coords, {
         searchAndSample: deps.searchAndSample ?? deps.searchAndSampleSentinelCog,
         now: deps.now,
+        signal: deps.signal,
+        seasonalDeadlineMs: deps.seasonalDeadlineMs,
       }),
   };
 }
