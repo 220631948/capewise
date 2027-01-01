@@ -319,6 +319,15 @@ describe('ProgressiveAuthGate UI across drawer cards', () => {
           { status: 200 },
         );
       }
+      if (url.includes('/api/proxy?')) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       status401Count += 1;
       return new Response(JSON.stringify({ error: 'unexpected' }), { status: 401 });
     }) as typeof fetch;

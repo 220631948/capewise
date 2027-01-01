@@ -100,6 +100,10 @@ import { createCctComparablesTool } from './cctComparables';
 import { floodRiskTool } from './floodRisk';
 import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
+import {
+  BIODIVERSITY_CANOPY_INPUT_SCHEMA,
+  createBiodiversityCanopyLookupTool,
+} from './biodiversityCanopyLookup';
 import { createDevelopmentPipelineTool } from './developmentPipeline';
 import { createGridCapacityTool } from './gridCapacity';
 import { createInfrastructureSitingTool } from './infrastructureSiting';
@@ -155,6 +159,7 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'flood_risk',
   'development_precedent',
   'heritage_lookup',
+  'biodiversity_canopy_lookup',
   'development_pipeline',
   'grid_capacity',
   'infrastructure_siting_screen',
@@ -371,6 +376,7 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
     },
     required: ['center'],
   },
+  biodiversity_canopy_lookup: BIODIVERSITY_CANOPY_INPUT_SCHEMA,
   development_pipeline: {
     type: 'object',
     properties: {
@@ -629,6 +635,7 @@ export function createDefaultRegistry(
     widen(floodRiskTool),
     buildToolWithEgressGuard(createDevelopmentPrecedentTool, deps),
     buildToolWithEgressGuard(createHeritageLookupTool, deps),
+    buildToolWithEgressGuard(createBiodiversityCanopyLookupTool, deps),
     buildToolWithEgressGuard(createDevelopmentPipelineTool, deps),
     buildToolWithEgressGuard(createGridCapacityTool, deps),
     buildToolWithEgressGuard(createInfrastructureSitingTool, deps),

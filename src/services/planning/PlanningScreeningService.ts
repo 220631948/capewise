@@ -49,6 +49,7 @@
 
 import { DevelopmentProposalInput, ScreeningAssessment, StatutoryRuleEvaluation, ScreeningStatus } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
+import type { MultiPolygon, Polygon } from 'geojson';
 import { HeritageService } from './HeritageService.ts';
 import { OFFICIAL_ZONING_CERTIFICATE_LOWER } from '../statutoryCitationConstants';
 import {
@@ -56,6 +57,20 @@ import {
   DMS_SCHEDULE_VERSION,
 } from '../permitwise/DmsScheduleRepository';
 import { normalizeDmsZoningCode } from '../permitwise/dms2015RulesMatrix';
+import {
+  BIONET_DATASET_ID,
+  TREE_CANOPIES_DATASET_ID,
+  calculateTreeReplacementCount,
+  evaluateForestryBiodiversityLive,
+  getBioNetOffsetGuidance,
+  type ForestryBiodiversityDeps,
+  type ForestryBiodiversityResult,
+} from './forestryBiodiversityAdapter';
+import { NULL_ISLAND_EPSILON_1E4, extractValidLngLat } from '@/utils/coordinateGuards';
+
+export interface PlanningScreeningContext {
+  forestryBiodiversity?: ForestryBiodiversityResult | null;
+}
 
 export class PlanningScreeningService {
   /**
@@ -65,7 +80,8 @@ export class PlanningScreeningService {
   public static evaluateProposal(
     parcel: ErfRecord,
     proposal: DevelopmentProposalInput,
-    tenantId = 'capewise-default'
+    tenantId = 'capewise-default',
+    context?: PlanningScreeningContext
   ): ScreeningAssessment {
     const assessmentId = `screen-${parcel.id || parcel.erfNumber}-${Date.now()}`;
     const rawZoningValue = parcel.zoning || parcel.zoningCategory || (parcel as any).zoningCode;
@@ -346,6 +362,164 @@ export class PlanningScreeningService {
       });
     }
 
+    // Rule 5: Western Cape BioNet & Urban Tree Canopy Pre-Screening
+    const validParcelCoord = extractValidLngLat(parcelCoord, NULL_ISLAND_EPSILON_1E4);
+    const ecology = context?.forestryBiodiversity ?? null;
+    const proposedClearedSqm =
+      typeof proposal.proposedClearedCanopySqm === 'number' &&
+      Number.isFinite(proposal.proposedClearedCanopySqm) &&
+      proposal.proposedClearedCanopySqm > 0
+        ? proposal.proposedClearedCanopySqm
+        : 0;
+    const treesFlagged = Boolean(proposal.hasTreesToFell) || proposedClearedSqm > 0;
+
+    if (!validParcelCoord) {
+      ruleEvaluations.push({
+        ruleId: 'BIONET-CANOPY-05',
+        ruleName: 'Western Cape BioNet & Urban Tree Canopy Screening',
+        ruleVersion: '2026.1',
+        category: 'environmental',
+        status: 'insufficient_data',
+        thresholdValue: 'Valid EPSG:4326 parcel coordinates required for BioNet & canopy screening',
+        proposedValue: 'Coordinates missing or on Null Island [0, 0]',
+        message:
+          'Ecological and tree canopy screening failed closed (UNKNOWN_COVERAGE) because valid parcel coordinates were not provided.',
+        policyReference: 'Western Cape Biodiversity Spatial Plan (BioNet) & NEMA (Act 107 of 1998)',
+        recommendedFollowUp:
+          'Supply verified EPSG:4326 parcel coordinates and run live BioNet and CoCT Tree Canopies screening before site layout.',
+      });
+    } else if (ecology) {
+      if (ecology.verdict === 'UNKNOWN_COVERAGE') {
+        ruleEvaluations.push({
+          ruleId: 'BIONET-CANOPY-05',
+          ruleName: 'Western Cape BioNet & Urban Tree Canopy Screening',
+          ruleVersion: '2026.1',
+          category: 'environmental',
+          status: 'insufficient_data',
+          thresholdValue: 'Live WCG BioNet & CoCT Tree Canopies verification required',
+          proposedValue: ecology.partialFailure ? 'Partial coverage (upstream incomplete)' : 'UNKNOWN_COVERAGE',
+          message: ecology.provenanceNote,
+          policyReference: 'Western Cape Biodiversity Spatial Plan (BioNet) & NEMA (Act 107 of 1998)',
+          recommendedFollowUp:
+            'Retry live BioNet and Tree Canopies screening or obtain a specialist ecological walk-through before site clearance.',
+        });
+      } else {
+        const bioNetCat = ecology.bioNetCategory ?? 'NONE_MAPPED';
+        const guidance = ecology.offsetGuidance ?? getBioNetOffsetGuidance(bioNetCat);
+        const canopyArea = ecology.canopy?.canopyAreaSqm ?? 0;
+        const canopyPct = ecology.canopy?.canopyCoveragePct ?? 0;
+        const effectiveCleared =
+          proposedClearedSqm > 0
+            ? proposedClearedSqm
+            : treesFlagged && canopyArea > 0
+              ? canopyArea
+              : 0;
+        const replacement =
+          effectiveCleared > 0
+            ? calculateTreeReplacementCount(effectiveCleared, bioNetCat)
+            : null;
+        const replacementNote = replacement
+          ? ` Indicative tree replacement: ${replacement.replacementTrees} indigenous trees (${replacement.ratio}:1 ratio for ${effectiveCleared.toFixed(1)}m² cleared canopy).`
+          : '';
+
+        const isCba =
+          bioNetCat === 'CBA 1a' ||
+          bioNetCat === 'CBA 1b' ||
+          bioNetCat === 'CBA 1c' ||
+          bioNetCat === 'CBA 2';
+        const isEsa = bioNetCat === 'ESA 1' || bioNetCat === 'ESA 2';
+
+        if (isCba) {
+          ruleEvaluations.push({
+            ruleId: 'BIONET-CANOPY-05',
+            ruleName: 'Western Cape BioNet & Urban Tree Canopy Screening',
+            ruleVersion: '2026.1',
+            category: 'environmental',
+            status: 'constraint_identified',
+            thresholdValue: `${bioNetCat} (Indicative offset ${guidance.offsetRatio ?? 'N/A'})`,
+            proposedValue: `Canopy ${canopyArea}m² (${canopyPct}%)${treesFlagged ? '; tree clearance proposed' : ''}`,
+            message: `Parcel intersects ${bioNetCat}${ecology.bioNetSiteName ? ` (${ecology.bioNetSiteName})` : ''}. ${guidance.summary}${replacementNote}`,
+            policyReference:
+              'Western Cape Biodiversity Spatial Plan (BioNet), DEA&DP Biodiversity Offset Guideline & NEMA (Act 107 of 1998)',
+            recommendedFollowUp:
+              'Commission a SACNASP-registered ecologist for NEMA Basic Assessment / EIA applicability and DEA&DP biodiversity offset confirmation.',
+          });
+        } else if (isEsa || treesFlagged) {
+          ruleEvaluations.push({
+            ruleId: 'BIONET-CANOPY-05',
+            ruleName: 'Western Cape BioNet & Urban Tree Canopy Screening',
+            ruleVersion: '2026.1',
+            category: 'environmental',
+            status: 'review_required',
+            thresholdValue: isEsa
+              ? `${bioNetCat} (Indicative offset ${guidance.offsetRatio ?? 'N/A'})`
+              : `Canopy replacement ratio ${guidance.treeReplacementRatio}:1`,
+            proposedValue: `Canopy ${canopyArea}m² (${canopyPct}%)${treesFlagged ? '; tree removal flagged' : ''}`,
+            message: `${isEsa ? `Parcel intersects ${bioNetCat}. ` : ''}Measured LiDAR canopy cover is ${canopyArea}m² (${canopyPct}%).${replacementNote} Pre-screening aid only — not NEMA environmental authorization.`,
+            policyReference:
+              'Western Cape Biodiversity Spatial Plan (BioNet) & National Forests Act (Act 84 of 1998) Section 15',
+            recommendedFollowUp:
+              'Confirm protected tree status under National Forests Act Section 15 and submit an indigenous landscape replacement plan.',
+          });
+        } else {
+          ruleEvaluations.push({
+            ruleId: 'BIONET-CANOPY-05',
+            ruleName: 'Western Cape BioNet & Urban Tree Canopy Screening',
+            ruleVersion: '2026.1',
+            category: 'environmental',
+            status: 'clear',
+            thresholdValue: 'No mapped CBA/ESA BioNet overlay',
+            proposedValue: `Canopy ${canopyArea}m² (${canopyPct}%); ${bioNetCat}`,
+            message: `No mapped CBA or ESA intersection in live WCG BioNet; measured canopy is ${canopyArea}m² (${canopyPct}%). Note: Outside mapped BioNet does not imply biodiversity clearance; National Forests Act Section 15 protected tree rules still apply.`,
+            policyReference:
+              'Western Cape Biodiversity Spatial Plan (BioNet) & National Forests Act (Act 84 of 1998) Section 15',
+            recommendedFollowUp:
+              'Verify on-site whether any indigenous protected tree species are present prior to site clearing.',
+          });
+        }
+      }
+    } else if (treesFlagged) {
+      const replacement =
+        proposedClearedSqm > 0
+          ? calculateTreeReplacementCount(proposedClearedSqm, 'NONE_MAPPED')
+          : null;
+      ruleEvaluations.push({
+        ruleId: 'BIONET-CANOPY-05',
+        ruleName: 'Western Cape BioNet & Urban Tree Canopy Screening',
+        ruleVersion: '2026.1',
+        category: 'environmental',
+        status: 'review_required',
+        thresholdValue: 'Tree removal & BioNet overlay verification required',
+        proposedValue:
+          proposedClearedSqm > 0
+            ? `${proposedClearedSqm}m² proposed canopy clearance`
+            : 'Tree felling flagged',
+        message: replacement
+          ? `Tree clearance flagged (${proposedClearedSqm}m²). Minimum baseline replacement is ${replacement.replacementTrees} indigenous trees (${replacement.ratio}:1), subject to escalation if live BioNet screening detects CBA/ESA.`
+          : 'Tree felling flagged on proposal. Run live WCG BioNet and CoCT Tree Canopies screening to verify conservation class and replacement ratio.',
+        policyReference:
+          'Western Cape Biodiversity Spatial Plan (BioNet) & National Forests Act (Act 84 of 1998) Section 15',
+        recommendedFollowUp:
+          'Run live BioNet and canopy screening and confirm National Forests Act Section 15 permit requirements before felling.',
+      });
+    } else {
+      ruleEvaluations.push({
+        ruleId: 'BIONET-CANOPY-05',
+        ruleName: 'Western Cape BioNet & Urban Tree Canopy Screening',
+        ruleVersion: '2026.1',
+        category: 'environmental',
+        status: 'clear',
+        thresholdValue: 'Live BioNet & canopy verification advisory',
+        proposedValue: 'No tree removal flagged',
+        message:
+          'No tree removal flagged in synchronous proposal inputs. Run live WCG BioNet and CoCT Tree Canopies screening for measured canopy area and biodiversity offset confirmation — pre-screening does not imply biodiversity clearance.',
+        policyReference:
+          'Western Cape Biodiversity Spatial Plan (BioNet) & NEMA (Act 107 of 1998)',
+        recommendedFollowUp:
+          'Confirm live BioNet overlay and existing canopy extent in the Environment tab prior to site layout.',
+      });
+    }
+
     // Overall Status Determination (fail closed on insufficient_data rather than emitting clear)
     let overallStatus: ScreeningStatus = 'clear';
     if (ruleEvaluations.some(r => r.status === 'constraint_identified')) {
@@ -373,9 +547,54 @@ export class PlanningScreeningService {
         dms_schedule: DMS_SCHEDULE_VERSION,
         dms_schedule_version: DMS_SCHEDULE_VERSION,
         cadastre: 'CoCT-Cadastre-2024.3',
-        heritage: 'CoCT-HPOZ-2023.4'
+        heritage: 'CoCT-HPOZ-2023.4',
+        biodiversity_network:
+          ecology?.sourceStatus.bioNet === 'live' ? BIONET_DATASET_ID : 'unverified',
+        tree_canopies:
+          ecology?.sourceStatus.treeCanopies === 'live' ? TREE_CANOPIES_DATASET_ID : 'unverified',
       },
       tenantId
     };
+  }
+
+  /**
+   * Runs live Western Cape BioNet and CoCT LiDAR Tree Canopies screening before
+   * executing deterministic statutory proposal rules.
+   */
+  public static async evaluateProposalWithLiveEcology(
+    parcel: ErfRecord,
+    proposal: DevelopmentProposalInput,
+    tenantId = 'capewise-default',
+    deps?: ForestryBiodiversityDeps
+  ): Promise<ScreeningAssessment> {
+    const pAny = parcel as unknown as Record<string, unknown>;
+    const rawCenter =
+      (Array.isArray(pAny.lngLat) && pAny.lngLat.length >= 2
+        ? ([Number(pAny.lngLat[0]), Number(pAny.lngLat[1])] as [number, number])
+        : null) ||
+      (parcel.center?.lng !== undefined && parcel.center?.lat !== undefined
+        ? ([Number(parcel.center.lng), Number(parcel.center.lat)] as [number, number])
+        : null) ||
+      (pAny.longitude !== undefined && pAny.latitude !== undefined
+        ? ([Number(pAny.longitude), Number(pAny.latitude)] as [number, number])
+        : null);
+
+    const rawGeom = (parcel as unknown as { geometry?: { type?: string; coordinates?: unknown } }).geometry;
+    const parcelGeometry =
+      rawGeom && (rawGeom.type === 'Polygon' || rawGeom.type === 'MultiPolygon')
+        ? (rawGeom as Polygon | MultiPolygon)
+        : null;
+
+    const forestryBiodiversity = await evaluateForestryBiodiversityLive(
+      {
+        center: rawCenter,
+        parcelGeometry,
+        parcelAreaSqm: parcel.areaSqm ?? null,
+        proposedClearedCanopySqm: proposal.proposedClearedCanopySqm ?? null,
+      },
+      deps
+    );
+
+    return this.evaluateProposal(parcel, proposal, tenantId, { forestryBiodiversity });
   }
 }

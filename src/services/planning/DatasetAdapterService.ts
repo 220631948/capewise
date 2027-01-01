@@ -59,6 +59,22 @@
 import { datasets, DatasetMetadata } from '@/types/dataset-registry';
 import { Wgs84Coord, GeoJSONGeometry } from '@/types/spatial';
 import { Evidence, EvidenceOrigin, EvidenceResultType, createEvidence } from '@/types/evidence-model';
+import {
+  WCG_BIONET_QUERY_URL,
+  fetchLiveBioNetFeaturesByBbox,
+  type ForestryBiodiversityDeps,
+} from './forestryBiodiversityAdapter';
+
+const CAPE_TOWN_METRO_BBOX: readonly [number, number, number, number] = [18.30, -34.36, 19.01, -33.48];
+
+export class BioNetDatasetUnavailableError extends Error {
+  public readonly code = 'BIONET_UPSTREAM_UNAVAILABLE' as const;
+
+  public constructor(message: string) {
+    super(message);
+    this.name = 'BioNetDatasetUnavailableError';
+  }
+}
 
 export interface BoundingBox {
   minLng: number;
@@ -238,7 +254,8 @@ export class DatasetAdapterService {
   public static async queryFeatures(
     datasetId: string,
     bbox?: BoundingBox,
-    limit = 50
+    limit = 50,
+    deps?: ForestryBiodiversityDeps
   ): Promise<NormalizedPlanningFeature[]> {
     const meta = this.getMetadata(datasetId);
     if (bbox !== undefined) this.validateBoundingBox(bbox);
@@ -351,22 +368,39 @@ export class DatasetAdapterService {
           }
         ]);
 
-      case 'coct_biodiversity_network':
-        return stamp([
-          {
-            id: 'bio-rondevlei-cba',
+      case 'coct_biodiversity_network': {
+        const queryBbox: readonly [number, number, number, number] = bbox
+          ? [bbox.minLng, bbox.minLat, bbox.maxLng, bbox.maxLat]
+          : CAPE_TOWN_METRO_BBOX;
+        try {
+          const { features } = await fetchLiveBioNetFeaturesByBbox(queryBbox, deps);
+          return features.slice(0, safeLimit).map((feat) => ({
+            id: feat.properties.featureId,
             datasetId,
-            geometryType: 'Polygon',
-            coordinates: [[
-              [18.4900, -34.0600],
-              [18.5100, -34.0600],
-              [18.5100, -34.0800],
-              [18.4900, -34.0800],
-              [18.4900, -34.0600]
-            ]],
-            properties: { name: 'Rondevlei Nature Reserve Critical Biodiversity Area 1', category: 'CBA1', vegetationType: 'Cape Flats Sand Fynbos' }
-          }
-        ]);
+            datasetVersion: meta.version,
+            geometryType: feat.geometry.type,
+            coordinates: feat.geometry.coordinates,
+            properties: {
+              name: feat.properties.name,
+              category: feat.properties.category,
+              rawCategory: feat.properties.rawCategory,
+              vegetationType: feat.properties.vegetationType,
+              threatStatus: feat.properties.threatStatus,
+              managementObjective: feat.properties.managementObjective,
+            },
+            provenance: {
+              source: WCG_BIONET_QUERY_URL,
+              licence: meta.licence,
+              custodian: 'Western Cape Government (DEA&DP / CapeNature)',
+            },
+          }));
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          throw new BioNetDatasetUnavailableError(
+            `Western Cape BioNet live service unavailable: ${detail}`
+          );
+        }
+      }
 
       case 'coct_heritage_inventory':
         return stamp([
