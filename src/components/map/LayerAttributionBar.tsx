@@ -40,6 +40,8 @@
  *     Visual attribution tags and layer management events
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Kept full-opacity text-state-error on hidden error layer chips (using
+ *     border-dashed instead of opacity-60) to satisfy ui:tokens dimmed semantic state text gate.
  *   - 2026-12-27: Migrated container, header, chips, provenance button, and metadata drawer
  *     to semantic tokens (bg-elevated/95, bg-muted, text-fg-primary, text-fg-secondary,
  *     border-border-default), fixing 1.05:1 light-mode contrast on header/drawer copy.
@@ -232,11 +234,16 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                 className={cn(
                   'flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full border text-[11px] whitespace-nowrap transition-colors',
                   isFailed
-                    ? 'bg-state-error/10 border-state-error/50 text-state-error'
+                    ? isHidden
+                      ? 'bg-state-error/10 border-state-error/50 border-dashed text-state-error'
+                      : 'bg-state-error/10 border-state-error/50 text-state-error'
                     : isSelected
-                      ? 'bg-muted border-primary-500/60 text-fg-primary'
-                      : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40',
-                  isHidden && 'opacity-60'
+                      ? isHidden
+                        ? 'bg-muted border-primary-500/60 text-fg-primary opacity-60'
+                        : 'bg-muted border-primary-500/60 text-fg-primary'
+                      : isHidden
+                        ? 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40 opacity-60'
+                        : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40'
                 )}
               >
                 <button
