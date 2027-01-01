@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/services/infrastructure/__tests__/infrastructureSitingService.test.ts
  * PURPOSE:
- *   Unit tests for DMS 2015 telecom/EV/BESS schedule coverage across all 27
+ *   Unit tests for DMS 2015 telecom/EV/BESS schedule coverage across all 28
  *   zones, infrastructureSitingService deterministic scorecards & fail-closed
  *   caveats, and the infrastructure_siting_screen agent-core tool.
  * ============================================================
