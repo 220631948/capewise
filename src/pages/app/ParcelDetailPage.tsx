@@ -163,6 +163,11 @@ const StrHospitalityWorkbenchTab = lazy(() =>
     default: m.StrHospitalityWorkbenchTab,
   }))
 );
+const PbsaStudentWorkbenchTab = lazy(() =>
+  import('@/components/property/PbsaStudentWorkbenchTab').then((m) => ({
+    default: m.PbsaStudentWorkbenchTab,
+  }))
+);
 const LiquorSitingWorkbench = lazy(() =>
   import('@/components/property/LiquorSitingWorkbench').then((m) => ({
     default: m.LiquorSitingWorkbench,
@@ -651,6 +656,7 @@ const ParcelDetailPageContent = () => {
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
     { id: 'str_hospitality', label: 'STR Hospitality' },
+    { id: 'pbsa_student', label: 'PBSA Student' },
     { id: 'liquor_siting', label: 'Liquor Siting (WCLA)' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
@@ -1315,6 +1321,26 @@ const ParcelDetailPageContent = () => {
                   isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
                     ? [parcelData!.center!.lng, parcelData!.center!.lat]
                     : null
+                }
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="pbsa_student" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <PbsaStudentWorkbenchTab
+                parcelId={parcelId ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                officialRollValue={officialRollValue ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+                origin={
+                  parcelData?.center &&
+                  Number.isFinite(parcelData.center.lng) &&
+                  Number.isFinite(parcelData.center.lat)
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : parcelData?.centroidLng && parcelData?.centroidLat
+                      ? [parcelData.centroidLng, parcelData.centroidLat]
+                      : null
                 }
               />
             </Suspense>
