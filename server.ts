@@ -398,7 +398,13 @@ import {
   type AccountBlobItem,
   type FirestoreDbLike,
 } from './src/server/routes/accountRoutes.ts';
-import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
+import {
+  createRequireAuthOrApiKey,
+  extractApiKey,
+  isApiKeyToken,
+  verifyTenantApiKey,
+  type ApiKeyVerifyResult,
+} from './src/server/apiKeyAuth.ts';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { BigQuery } from '@google-cloud/bigquery';
@@ -903,6 +909,16 @@ const pmtilesDescriptorLimiter = rateLimit({
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
 });
 
+// Baseline API rate limiter applied to /api/* ahead of route-level auth and
+// stricter per-route limiters so authorization handlers are always bounded.
+const apiBaselineLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 1200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { code: "RATE_LIMITED", message: "Too many API requests, try again later." },
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -1132,7 +1148,7 @@ async function startServer() {
   // in the handler on (req as AuthedRequest).auth.identity.
   const requireAuth = (options: { structuredErrors?: boolean; allowApiKey?: boolean } = {}): express.RequestHandler => {
     return (req, res, next) => {
-      if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && req.headers['x-api-key'])) {
+      if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && extractApiKey(req))) {
         res.status(401).json({ error: 'missing bearer token', code: 'UNAUTHENTICATED' });
         return;
       }
@@ -1248,6 +1264,7 @@ async function startServer() {
     port: PORT,
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
+  app.use('/api', apiBaselineLimiter);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
@@ -5451,9 +5468,18 @@ async function startServer() {
     return crypto.timingSafeEqual(providedBuf, expectedBuf);
   };
 
-  const authenticateMcp = async (req: express.Request, res: express.Response): Promise<{ authed: boolean; decoded?: unknown }> => {
+  type VerifiedTenantApiKey = Extract<ApiKeyVerifyResult, { valid: true }>;
+
+  const authenticateMcp = async (
+    req: express.Request,
+    res: express.Response
+  ): Promise<{ authed: boolean; decoded?: unknown; tenantApiKey?: VerifiedTenantApiKey }> => {
     const apiKey = extractMcpApiKeyHeader(req);
     const authHeader = req.headers.authorization;
+    const token =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : undefined;
 
     // In dev / test environments, accept developer test key
     if (process.env.NODE_ENV !== 'production') {
@@ -5465,24 +5491,66 @@ async function startServer() {
       return { authed: true };
     }
 
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.slice(7);
-      const adminAuth = getAdminAuth();
-      if (adminAuth) {
-        try {
-          const decoded = await adminAuth.verifyIdToken(token);
-          return { authed: true, decoded };
-        } catch {
-          res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
-          return { authed: false };
-        }
-      }
+    // Tenant-scoped B2B API keys (cw_live_*) via X-CapeWise-API-Key or Bearer token
+    const candidateTenantKey = isApiKeyToken(apiKey)
+      ? apiKey
+      : isApiKeyToken(token)
+        ? token
+        : '';
+    const verification = await verifyTenantApiKey(candidateTenantKey, { getDb });
+    if (verification.valid) {
+      return {
+        authed: true,
+        tenantApiKey: verification,
+        decoded: {
+          uid: `apikey:${verification.keyId}`,
+          tenantId: verification.tenantId,
+          role: 'api_key',
+          apiKeyId: verification.keyId,
+        },
+      };
     }
 
-    res.status(401).json({
-      error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
-      code: 'UNAUTHORIZED_MCP',
-    });
+    if (candidateTenantKey) {
+      const failure = verification as Extract<ApiKeyVerifyResult, { valid: false }>;
+      if (failure.reason === 'unavailable') {
+        res.status(503).json({
+          error: 'API key verification service unavailable',
+          code: 'AUTH_PROVIDER_UNAVAILABLE',
+        });
+      } else {
+        res.status(401).json({
+          error: 'Unauthorized: Invalid or revoked tenant API key',
+          code: 'UNAUTHORIZED_MCP',
+        });
+      }
+      return { authed: false };
+    }
+
+    if (!token) {
+      res.status(401).json({
+        error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
+        code: 'UNAUTHORIZED_MCP',
+      });
+      return { authed: false };
+    }
+
+    const adminAuth = getAdminAuth();
+    if (!adminAuth) {
+      res.status(401).json({
+        error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
+        code: 'UNAUTHORIZED_MCP',
+      });
+      return { authed: false };
+    }
+
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      return { authed: true, decoded };
+    } catch {
+      res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
+    }
+
     return { authed: false };
   };
 
@@ -5540,7 +5608,15 @@ async function startServer() {
       // Resolve principal/tenant/session context from the verified token so
       // tool calls are tagged with the actor and tenant-scoped data is filtered.
       let actorContext: McpActorContext | null = null;
-      if (result.decoded && getAdminApp()) {
+      if (result.tenantApiKey) {
+        actorContext = {
+          userId: `apikey:${result.tenantApiKey.keyId}`,
+          tenantId: result.tenantApiKey.tenantId,
+          role: 'api_key',
+          isSuperAdmin: false,
+          sessionId: generatedSessionId,
+        };
+      } else if (result.decoded && getAdminApp()) {
         try {
           const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });
           actorContext = {
@@ -6388,7 +6464,7 @@ async function startServer() {
   });
 
   // 2. Parcel Urban Development Potential Profile API (Feature 8)
-  app.get('/api/planning/parcel/:id/potential', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/parcel/:id/potential', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -6407,11 +6483,11 @@ async function startServer() {
   });
 
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
-  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
-  app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/heritage', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
@@ -6423,13 +6499,13 @@ async function startServer() {
   app.get(
     '/api/projects/:projectId/statutory-dossiers',
     planningLimiter,
-    requireAuth(),
+    requireAuth({ allowApiKey: true }),
     createListStatutoryDossiersHandler(statutoryDossiersDeps)
   );
   app.get(
     '/api/projects/:projectId/statutory-dossiers/:dossierId',
     planningLimiter,
-    requireAuth(),
+    requireAuth({ allowApiKey: true }),
     createGetStatutoryDossierHandler(statutoryDossiersDeps)
   );
   app.post(
@@ -6444,7 +6520,7 @@ async function startServer() {
     await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
-  app.get('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
@@ -7273,7 +7349,7 @@ async function startServer() {
     await handleGetScreeningMetricsRequest(req, res);
   });
 
-  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await handleListSolarSitesRequest(req, res, solarSiteService);
   });
 
@@ -7281,7 +7357,7 @@ async function startServer() {
     await handleCreateSolarSiteRequest(req, res, solarSiteService);
   });
 
-  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await handleGetSolarSiteRequest(req, res, solarSiteService);
   });
 
@@ -7341,7 +7417,7 @@ async function startServer() {
     await PermitwiseJobService.handleEnqueueAssessmentJob(req, res);
   });
 
-  app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
@@ -7559,7 +7635,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
 
   // 1. Resolve Sectional Scheme for parent cadastral parcel (SG21 / PRCL_KEY)
-  app.get('/api/parcels/:parcelId/sectional-scheme', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/parcels/:parcelId/sectional-scheme', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const parcelId = String(req.params.parcelId);
       const { lng, lat } = req.query;
@@ -7609,7 +7685,7 @@ async function startServer() {
   // verificationStatus, limitation. allowFallback=false so synthetic demo data
   // is never returned as authoritative — a missing parcel yields 404.
   // ---------------------------------------------------------------------------
-  app.get('/api/parcels/detail/:identifier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/parcels/detail/:identifier', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const identifier = String(req.params.identifier || '').trim();
       if (!identifier) {
@@ -7704,7 +7780,7 @@ async function startServer() {
   });
 
   // 3. Retrieve Sectional Scheme Metadata (PostgreSQL-backed)
-  app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
       const auth = (req as any).auth;
@@ -7725,7 +7801,7 @@ async function startServer() {
   });
 
   // 4. Retrieve Scheme Unit Roster & Verified CoCT GV2025 Rates (Entitlement Gated: Pro Tier)
-  app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
       const auth = (req as any).auth;
