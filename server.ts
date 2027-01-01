@@ -7307,12 +7307,6 @@ async function startServer() {
     DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
     DEFAULT_DOSSIER_LEDGER_TTL_MS
   );
-  app.use('/api/infrastructure/energy-wheeling', mapsLimiter);
-  app.use(
-    createEnergyWheelingRouter(requireAuth(), {
-      verificationLedger: DOSSIER_VERIFICATION_LEDGER,
-    }),
-  );
 
   // 11. Spatial Multi-Criteria Suitability Evaluation API
   app.post('/api/planning/suitability/evaluate', planningLimiter, requireAuth(), async (req, res) => {
@@ -7519,6 +7513,15 @@ async function startServer() {
     requireAuth(),
     dossierEntitlementMiddleware,
     createPlanningDossierHandler(planningDossierDeps)
+  );
+
+  app.use('/api/infrastructure/energy-wheeling', mapsLimiter);
+  app.use(
+    createEnergyWheelingRouter(requireAuth(), {
+      verificationLedger: DOSSIER_VERIFICATION_LEDGER,
+      getDb,
+      dossierEntitlementMiddleware,
+    }),
   );
 
   // 13. Public Cryptographic Report Seal Verification API (PBI-006 / PBI-033 / FEAT-REP-002 / FEAT-PERM-004)
