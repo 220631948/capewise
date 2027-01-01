@@ -79,6 +79,7 @@ import {
   DevelopmentChargesBreakdownPanel,
   DC_LAND_USE_OPTIONS,
 } from '@/components/planning/BulkServicesDcEstimator';
+import { PlanningAgentLauncher } from '@/components/planning/PlanningAgentLauncher';
 import type {
   AutomatedPlanningReport,
   CivicFeedbackCategory,
@@ -86,6 +87,7 @@ import type {
   HousingSuitabilityScore,
   HousingSuitabilityWeights,
   InfrastructureScenarioResult,
+  PlanningAgentActivity,
   StudioProvenance,
 } from '@/types/planning';
 import {
@@ -113,6 +115,7 @@ import {
   Landmark,
   HeartPulse,
   Scale,
+  Monitor,
 } from 'lucide-react';
 import { MunicipalDisposalsPanel } from '@/components/planning/MunicipalDisposalsPanel';
 import { StudioScreeningPanel } from '@/components/planning/StudioScreeningPanel';
@@ -139,6 +142,12 @@ const LiquorSitingWorkbench = lazy(() =>
   }))
 );
 
+const OutdoorAdvertisingWorkbench = lazy(() =>
+  import('@/components/planning/OutdoorAdvertisingWorkbench').then((m) => ({
+    default: m.OutdoorAdvertisingWorkbench,
+  }))
+);
+
 type StudioTab =
   | 'observatory'
   | 'housing'
@@ -153,7 +162,26 @@ type StudioTab =
   | 'tax_udz'
   | 'disposals'
   | 'liquor_siting'
+  | 'outdoor_advertising'
   | 'social_facility';
+
+const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
+  'observatory',
+  'housing',
+  'infrastructure',
+  'accessibility',
+  'change',
+  'hotspots',
+  'climate',
+  'community',
+  'screening',
+  'reports',
+  'tax_udz',
+  'disposals',
+  'liquor_siting',
+  'outdoor_advertising',
+  'social_facility',
+]);
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
 
@@ -210,9 +238,28 @@ export const PlanningPage: React.FC = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  const incomingErf = (location.state as { selectedErf?: ParcelRecord } | null)?.selectedErf;
+  const locationState = location.state as
+    | { selectedErf?: ParcelRecord; initialTab?: StudioTab }
+    | null;
+  const incomingErf = locationState?.selectedErf;
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
+  const resolvedInitialTab = useMemo<StudioTab>(() => {
+    const stateTab = locationState?.initialTab;
+    if (stateTab && VALID_STUDIO_TABS.has(stateTab)) {
+      return stateTab;
+    }
+    const queryTab = new URLSearchParams(location.search).get('tab') as StudioTab | null;
+    if (queryTab && VALID_STUDIO_TABS.has(queryTab)) {
+      return queryTab;
+    }
+    return 'observatory';
+  }, [location.search, locationState?.initialTab]);
+
+  const [activeTab, setActiveTab] = useState<StudioTab>(resolvedInitialTab);
+
+  useEffect(() => {
+    setActiveTab(resolvedInitialTab);
+  }, [resolvedInitialTab]);
   const [infraUnitsInput, setInfraUnitsInput] = useState<number>(120);
   const [infraBaselineUnits, setInfraBaselineUnits] = useState<number>(0);
   const [infraCommercialGlaM2, setInfraCommercialGlaM2] = useState<number>(0);
@@ -336,7 +383,14 @@ export const PlanningPage: React.FC = () => {
   const communityPosts = workspace?.studios.community.submissions ?? [];
   const accessProfile = workspace?.studios.accessibility.profile ?? null;
   const climateProfile = workspace?.studios.climate.profile ?? null;
-  const agentActivities = workspace?.agentActivities ?? [];
+  const [sessionAgentActivities, setSessionAgentActivities] = useState<PlanningAgentActivity[]>([]);
+  const agentActivities = useMemo(() => {
+    const serverActivities = workspace?.agentActivities ?? [];
+    if (sessionAgentActivities.length === 0) return serverActivities;
+    const seen = new Set(sessionAgentActivities.map((a) => a.id));
+    return [...sessionAgentActivities, ...serverActivities.filter((a) => !seen.has(a.id))];
+  }, [sessionAgentActivities, workspace?.agentActivities]);
+  const agentToolCapabilities = workspace?.agentToolCapabilities;
 
   // Housing MCDA scores: re-weight resolved active parcel locally without synthetic demo store
   const housingScores: HousingSuitabilityScore[] = useMemo(() => {
@@ -721,7 +775,8 @@ export const PlanningPage: React.FC = () => {
           { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
           { id: 'disposals', label: '12. Municipal Disposals', icon: Landmark },
           { id: 'liquor_siting', label: '13. WCLA Liquor Siting', icon: Scale },
-          { id: 'social_facility', label: '14. Social Facility Siting', icon: HeartPulse },
+          { id: 'outdoor_advertising', label: '14. Outdoor Advertising & DOOH', icon: Monitor },
+          { id: 'social_facility', label: '15. Social Facility Siting', icon: HeartPulse },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -736,7 +791,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'social_facility'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'outdoor_advertising', 'social_facility'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -840,26 +895,26 @@ export const PlanningPage: React.FC = () => {
               )}
             </div>
 
-            {/* Bounded agent activity panel */}
-            <section aria-label="Planning agent activity" className="p-4 rounded-xl border border-border-default bg-elevated space-y-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
-                Agent Activity (bounded allowlist, advisory only)
-              </h3>
-              {agentActivities.length === 0 ? (
-                <p role="status" className="text-xs text-surface-500">No agent runs yet in this session.</p>
-              ) : (
-                <ul className="space-y-1.5 text-xs max-h-48 overflow-y-auto">
-                  {agentActivities.slice(0, 10).map((a) => (
-                    <li key={a.id} className="flex flex-wrap items-center gap-2 text-[11px] text-fg-secondary">
-                      <span className="font-mono text-fg-secondary">{a.timestamp}</span>
-                      <span className="font-semibold text-fg-primary">{a.toolInvoked}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-muted font-mono">{a.status}</span>
-                      <span className="truncate max-w-full">{a.message}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            {/* Bounded agent activity & tool launcher panel */}
+            <PlanningAgentLauncher
+              implementedTools={agentToolCapabilities?.implemented}
+              deferredTools={agentToolCapabilities?.deferred}
+              activities={agentActivities}
+              selectedGeography={selectedGeography}
+              activeParcelCenter={
+                activeParcel
+                  ? extractValidLngLat(activeParcel.center)
+                  : CAPE_TOWN_FALLBACK_CENTER
+              }
+              activeErfLabel={
+                activeParcel
+                  ? `Erf ${activeParcel.erfNumber || activeParcel.id} (${selectedGeography})`
+                  : null
+              }
+              onActivityRecorded={(activity) => {
+                setSessionAgentActivities((prev) => [activity, ...prev]);
+              }}
+            />
           </div>
         )}
 
@@ -1881,7 +1936,31 @@ export const PlanningPage: React.FC = () => {
           </div>
         )}
 
-        {/* STUDIO 14: ECD & PRIMARY CLINIC SOCIAL FACILITY SITING WORKBENCH */}
+        {/* STUDIO 14: OUTDOOR ADVERTISING & DOOH SITING WORKBENCH */}
+        {activeTab === 'outdoor_advertising' && (
+          <div
+            id="studio-panel-outdoor_advertising"
+            role="tabpanel"
+            aria-labelledby="studio-tab-outdoor_advertising"
+          >
+            <Suspense
+              fallback={
+                <div className="rounded-xl border border-border-default bg-elevated p-6 space-y-4">
+                  <Skeleton className="h-6 w-1/3" />
+                  <Skeleton className="h-48 w-full" />
+                </div>
+              }
+            >
+              <OutdoorAdvertisingWorkbench
+                activeParcel={activeParcel}
+                workspaceCenter={workspaceCenter}
+                selectedGeography={selectedGeography}
+              />
+            </Suspense>
+          </div>
+        )}
+
+        {/* STUDIO 15: ECD & PRIMARY CLINIC SOCIAL FACILITY SITING WORKBENCH */}
         {activeTab === 'social_facility' && (
           <div id="studio-panel-social_facility" role="tabpanel" aria-labelledby="studio-tab-social_facility">
             <Suspense
