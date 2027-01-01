@@ -48,12 +48,19 @@ function createSerializedFakeFirestore(initialDocs: Record<string, Record<string
     };
   };
 
+  type FakeDocRef = ReturnType<typeof makeDocRef>;
+  type FakeTx = {
+    get: (ref: FakeDocRef) => ReturnType<FakeDocRef['get']>;
+    set: (ref: FakeDocRef, data: Record<string, unknown>, options?: { merge?: boolean }) => ReturnType<FakeDocRef['set']>;
+    update: (ref: FakeDocRef, data: Record<string, unknown>) => ReturnType<FakeDocRef['set']>;
+  };
+
   return {
     collection: (col: string) => ({
       doc: (id: string) => makeDocRef(col, id),
       where: () => ({ limit: () => ({ get: async () => ({ empty: true, docs: [] }) }) }),
     }),
-    runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
+    runTransaction: async <T>(updateFn: (tx: FakeTx) => Promise<T>): Promise<T> => {
       const prev = txLock;
       let release!: () => void;
       txLock = new Promise<void>((resolve) => {
@@ -61,10 +68,10 @@ function createSerializedFakeFirestore(initialDocs: Record<string, Record<string
       });
       await prev;
       try {
-        const tx = {
-          get: async (ref: any) => ref.get(),
-          set: (ref: any, data: any, options?: any) => ref.set(data, options),
-          update: (ref: any, data: any) => ref.set(data, { merge: true }),
+        const tx: FakeTx = {
+          get: async (ref) => ref.get(),
+          set: (ref, data, options) => ref.set(data, options),
+          update: (ref, data) => ref.set(data, { merge: true }),
         };
         return await updateFn(tx);
       } finally {
@@ -131,7 +138,7 @@ describe('DossierSealService', () => {
 
   it('pre-computes sealId and shortCode before renderPdf, binds pdfBinarySha256, and persists seal', async () => {
     const service = new DossierSealService();
-    const saved: any[] = [];
+    const saved: Array<{ id: string }> = [];
     let observedSealId = '';
     let observedShortCode = '';
 
@@ -191,7 +198,7 @@ describe('DossierSealService', () => {
         updatedAt: '2026-12-01T00:00:00.000Z',
       },
     });
-    const subStore = new SubscriptionStore({ db: db as any });
+    const subStore = new SubscriptionStore({ db: db as unknown as NonNullable<ConstructorParameters<typeof SubscriptionStore>[0]>['db'] });
     const service = new DossierSealService();
 
     await assert.rejects(
@@ -226,7 +233,7 @@ describe('DossierSealService', () => {
         updatedAt: '2026-12-01T00:00:00.000Z',
       },
     });
-    const subStore = new SubscriptionStore({ db: db as any });
+    const subStore = new SubscriptionStore({ db: db as unknown as NonNullable<ConstructorParameters<typeof SubscriptionStore>[0]>['db'] });
     const service = new DossierSealService();
 
     await assert.rejects(
@@ -264,7 +271,7 @@ describe('DossierSealService', () => {
         updatedAt: '2026-12-01T00:00:00.000Z',
       },
     });
-    const subStore = new SubscriptionStore({ db: db as any });
+    const subStore = new SubscriptionStore({ db: db as unknown as NonNullable<ConstructorParameters<typeof SubscriptionStore>[0]>['db'] });
     const service = new DossierSealService();
 
     const runOne = (idx: number) =>
@@ -272,7 +279,7 @@ describe('DossierSealService', () => {
         payload: { ...BASE_PAYLOAD, erfNumber: `1042-${idx}` },
         parcelId: `parcel-${idx}`,
         reportType: 'due_diligence_dossier',
-        sealStoreDb: db as any,
+        sealStoreDb: db as unknown as Parameters<DossierSealService['sealDossier']>[0]['sealStoreDb'],
         quota: { subscriptionStore: subStore },
         renderPdf: async ({ sealId, shortCode }) => {
           await new Promise((r) => setTimeout(r, 15));

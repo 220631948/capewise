@@ -708,7 +708,7 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
 
   const origFetch = globalThis.fetch;
   const savedUser = auth.currentUser;
-  (auth as any).currentUser = {
+  (auth as unknown as { currentUser: unknown }).currentUser = {
     uid: 'pilot-user-1',
     email: 'pilot@firm.co.za',
     getIdToken: async () => 'pilot-id-token',
@@ -839,7 +839,7 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
     });
   } finally {
     globalThis.fetch = origFetch;
-    (auth as any).currentUser = savedUser;
+    (auth as unknown as { currentUser: unknown }).currentUser = savedUser;
   }
 });
 

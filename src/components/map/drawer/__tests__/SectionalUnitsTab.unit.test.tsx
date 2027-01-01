@@ -107,8 +107,8 @@ const render = (role: string, feature: ParcelRecord): string =>
   renderToStaticMarkup(
     React.createElement(
       AuthContext.Provider,
-      { value: { role } as any },
-      React.createElement(SectionalUnitsTab, { feature } as any),
+      { value: { role } as unknown as React.ContextType<typeof AuthContext> },
+      React.createElement(SectionalUnitsTab, { feature } as unknown as React.ComponentProps<typeof SectionalUnitsTab>),
     ),
   );
 
@@ -209,8 +209,8 @@ describe('SectionalUnitsTab', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'standard_user' } as any },
-            React.createElement(SectionalUnitsTab, { feature: featureWithScheme() } as any),
+            { value: { role: 'standard_user' } as unknown as React.ContextType<typeof AuthContext> },
+            React.createElement(SectionalUnitsTab, { feature: featureWithScheme() } as unknown as React.ComponentProps<typeof SectionalUnitsTab>),
           ),
         );
       });
@@ -287,8 +287,8 @@ describe('SectionalUnitsTab', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'tenant_admin' } as any },
-            React.createElement(SectionalUnitsTab, { feature: featureA } as any),
+            { value: { role: 'tenant_admin' } as unknown as React.ContextType<typeof AuthContext> },
+            React.createElement(SectionalUnitsTab, { feature: featureA } as unknown as React.ComponentProps<typeof SectionalUnitsTab>),
           ),
         );
       });
@@ -327,8 +327,8 @@ describe('SectionalUnitsTab', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'tenant_admin' } as any },
-            React.createElement(SectionalUnitsTab, { feature: featureB } as any),
+            { value: { role: 'tenant_admin' } as unknown as React.ContextType<typeof AuthContext> },
+            React.createElement(SectionalUnitsTab, { feature: featureB } as unknown as React.ComponentProps<typeof SectionalUnitsTab>),
           ),
         );
       });
