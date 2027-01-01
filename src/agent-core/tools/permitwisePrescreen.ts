@@ -78,6 +78,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   assertValidLngLat,
 } from '../../utils/coordinateGuards';
+import { normalizeZoningCode } from './normalizeZoningCode';
 
 export interface PermitwisePrescreenInput {
   sg26?: string;
@@ -107,23 +108,6 @@ export interface PermitwisePrescreenPayload {
 
 const PERMITWISE_SOURCE_URL =
   'https://www.capetown.gov.za/Work%20and%20business/Planning-and-building/Development-management';
-
-function normalizeZoningCode(
-  raw: PermitwisePrescreenInput['zoningCode']
-): string | undefined {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    return trimmed && trimmed.toLowerCase() !== 'unknown' ? trimmed : undefined;
-  }
-  if (raw && typeof raw === 'object') {
-    const candidate = raw.zoneCode ?? raw.CODE ?? raw.ZONING_CODE;
-    if (typeof candidate === 'string') {
-      const trimmed = candidate.trim();
-      return trimmed && trimmed.toLowerCase() !== 'unknown' ? trimmed : undefined;
-    }
-  }
-  return undefined;
-}
 
 export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
   name: 'permitwise_prescreen',
@@ -215,7 +199,7 @@ export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
 
     const erfNumber = input.erfNumber?.trim() || input.sg26?.trim() || 'UNSPECIFIED';
     const sg26 = input.sg26?.trim() || `ERF-${erfNumber}`;
-    const explicitZoning = normalizeZoningCode(input.zoningCode);
+    const explicitZoning = normalizeZoningCode(input.zoningCode) ?? undefined;
 
     // Use deterministic local HeritageService (zero external egress) inside
     // PermitWiseScreeningOrchestrator so this Tier-0 tool never opens outbound sockets.
