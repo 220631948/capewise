@@ -771,6 +771,7 @@ import { createDevelopmentPrecedentRouter } from './src/server/routes/developmen
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
 import { createInfrastructureSitingRouter } from './src/server/routes/infrastructureSitingRoutes.ts';
+import { createTransportImpactRouter } from './src/server/routes/transportImpactRoutes.ts';
 import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
@@ -6312,6 +6313,7 @@ async function startServer() {
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
   app.use(createInfrastructureSitingRouter(requireAuth(), mapsLimiter));
+  app.use(createTransportImpactRouter(requireAuth(), mapsLimiter));
   app.use(
     createCadDxfRouter(requireAuth(), mapsLimiter, {
       massingLimiter: mapsLimiter,

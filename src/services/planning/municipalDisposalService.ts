@@ -358,7 +358,7 @@ function extractPointLngLat(feature: Feature): [number, number] | null {
   return null;
 }
 
-function resolveParkingZoneFromFeatures(features: Feature[]): ParkingZoneSummary {
+export function resolveParkingZoneFromFeatures(features: Feature[]): ParkingZoneSummary {
   if (features.length === 0) {
     return {
       status: 'available',
@@ -374,9 +374,14 @@ function resolveParkingZoneFromFeatures(features: Feature[]): ParkingZoneSummary
 
   for (const feat of features) {
     const props = (feat.properties ?? {}) as Record<string, unknown>;
-    const zoneName = String(props.ZONE_NAME ?? props.PT_ZONE ?? props.NAME ?? '').trim();
-    const tier = String(props.TARIFF_TIER ?? props.PT_AREA ?? props.CATEGORY ?? '').trim();
-    const combined = `${zoneName} ${tier}`.toUpperCase();
+    const prkZone = String(props.PRK_ZONE ?? '').trim();
+    const zoneName = String(
+      prkZone || props.ZONE_NAME || props.PT_ZONE || props.NAME || ''
+    ).trim();
+    const tier = String(
+      props.TARIFF_TIER ?? props.PT_AREA ?? props.CATEGORY ?? props.CMT ?? props.ST ?? ''
+    ).trim();
+    const combined = `${prkZone} ${zoneName} ${tier}`.toUpperCase();
 
     if (!matchedName && zoneName) matchedName = zoneName;
     if (!tariffTier && tier) tariffTier = tier;

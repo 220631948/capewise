@@ -65,6 +65,11 @@ export type StatutoryCitationKey =
   | 'MPBL_SECTION_99_MSDF'
   | 'DMS_SCHEDULE_3_SDP'
   | 'DMS_ITEM_137_PARKING'
+  | 'DMS_ITEM_138_SHARED_PARKING'
+  | 'DMS_ITEM_140_SITE_ACCESS'
+  | 'DMS_ITEM_141_LOADING_BAYS'
+  | 'TMH_16_TRAFFIC_IMPACT'
+  | 'TMH_17_TRIP_DATA'
   | 'MSA_SECTION_118_RATES_CLEARANCE'
   | 'COCT_WATER_BYLAW_SECTION_14_COC'
   | 'OHS_ELECTRICAL_COC'
@@ -510,6 +515,71 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     sourceRef: 'CoCT MPBL Schedule 3 (DMS) Item 137 / Table 13',
     verificationNote:
       'Primary source: DMS Item 137 and Table 13 prescribe use-specific off-street parking ratios across Standard, PT1, and PT2 areas.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMS_ITEM_138_SHARED_PARKING: {
+    key: 'DMS_ITEM_138_SHARED_PARKING',
+    statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
+    sectionRef: 'CoCT MPBL Schedule 3 (DMS) Item 138',
+    fullCitation: 'CoCT MPBL Schedule 3 (DMS) Item 138 — Combined / Shared Parking Requirements',
+    noticePrefix: 'DMS Item 138',
+    checklistLabel: 'Combined / Shared Parking Optimization',
+    sourceRef: 'CoCT MPBL Schedule 3 (DMS) Item 138',
+    verificationNote:
+      'Primary source: DMS Item 138 allows the City to approve combined or shared off-street parking where mixed land uses have staggered peak parking demand periods.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMS_ITEM_140_SITE_ACCESS: {
+    key: 'DMS_ITEM_140_SITE_ACCESS',
+    statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
+    sectionRef: 'CoCT MPBL Schedule 3 (DMS) Item 140',
+    fullCitation: 'CoCT MPBL Schedule 3 (DMS) Item 140 — Site Access and Exits (Carriageway Crossings)',
+    noticePrefix: 'DMS Item 140',
+    checklistLabel: 'Site Access and Carriageway Crossing Compliance',
+    sourceRef: 'CoCT MPBL Schedule 3 (DMS) Item 140',
+    verificationNote:
+      'Primary source: DMS Item 140 regulates carriageway crossing width, spacing from intersections, sight distance, and access restrictions onto higher-order arterial roads.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMS_ITEM_141_LOADING_BAYS: {
+    key: 'DMS_ITEM_141_LOADING_BAYS',
+    statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
+    sectionRef: 'CoCT MPBL Schedule 3 (DMS) Item 141',
+    fullCitation: 'CoCT MPBL Schedule 3 (DMS) Item 141 — Loading Bays',
+    noticePrefix: 'DMS Item 141',
+    checklistLabel: 'Off-Street Loading Bay Provision',
+    sourceRef: 'CoCT MPBL Schedule 3 (DMS) Item 141',
+    verificationNote:
+      'Primary source: DMS Item 141 prescribes off-street loading bay dimensions and counts for commercial, retail, industrial, and hospitality developments.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  TMH_16_TRAFFIC_IMPACT: {
+    key: 'TMH_16_TRAFFIC_IMPACT',
+    statuteName: 'Committee of Transport Officials (COTO) TMH 16 Volume 1 & 2',
+    sectionRef: 'COTO TMH 16 (South African Traffic Impact and Site Traffic Assessment Manual)',
+    fullCitation: 'COTO TMH 16 Volume 1 & 2 — South African Traffic Impact and Site Traffic Assessment Manual',
+    noticePrefix: 'COTO TMH 16',
+    checklistLabel: 'Traffic Impact Statement (TIS) / Traffic Impact Assessment (TIA) Screening',
+    sourceRef: 'COTO TMH 16 Volume 1 & 2 (2012)',
+    verificationNote:
+      'Primary source: COTO TMH 16 establishes national South African screening thresholds (50 peak-hour trips for a Site Traffic Assessment / TIS; 150 peak-hour trips for a full TIA).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  TMH_17_TRIP_DATA: {
+    key: 'TMH_17_TRIP_DATA',
+    statuteName: 'Committee of Transport Officials (COTO) TMH 17',
+    sectionRef: 'COTO TMH 17 (South African Trip Data Manual)',
+    fullCitation: 'COTO TMH 17 — South African Trip Data Manual',
+    noticePrefix: 'COTO TMH 17',
+    checklistLabel: 'Peak-Hour Trip Generation Rates and Directional Splits',
+    sourceRef: 'COTO TMH 17 (2012)',
+    verificationNote:
+      'Primary source: COTO TMH 17 provides standardized South African AM, PM, and Saturday peak-hour vehicle trip generation rates, directional splits, and mixed-use internal capture guidance.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

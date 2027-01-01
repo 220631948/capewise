@@ -115,6 +115,7 @@ import {
   Landmark,
   Scale,
   Monitor,
+  Car,
 } from 'lucide-react';
 import { MunicipalDisposalsPanel } from '@/components/planning/MunicipalDisposalsPanel';
 import { StudioScreeningPanel } from '@/components/planning/StudioScreeningPanel';
@@ -148,6 +149,12 @@ const OutdoorAdvertisingWorkbench = lazy(() =>
   }))
 );
 
+const TransportImpactWorkbench = lazy(() =>
+  import('@/components/planning/TransportImpactWorkbench').then((m) => ({
+    default: m.TransportImpactWorkbench,
+  })),
+);
+
 type StudioTab =
   | 'observatory'
   | 'housing'
@@ -163,7 +170,8 @@ type StudioTab =
   | 'disposals'
   | 'liquor_siting'
   | 'outdoor_advertising'
-  | 'adaptive_reuse';
+  | 'adaptive_reuse'
+  | 'transport_impact';
 
 const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
   'observatory',
@@ -181,6 +189,7 @@ const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
   'liquor_siting',
   'outdoor_advertising',
   'adaptive_reuse',
+  'transport_impact',
 ]);
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
@@ -777,6 +786,7 @@ export const PlanningPage: React.FC = () => {
           { id: 'liquor_siting', label: '13. WCLA Liquor Siting', icon: Scale },
           { id: 'outdoor_advertising', label: '14. Outdoor Advertising & DOOH', icon: Monitor },
           { id: 'adaptive_reuse', label: '15. Adaptive Reuse', icon: RefreshCw },
+          { id: 'transport_impact', label: '16. Transport & Parking (TMH 16/17)', icon: Car },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -791,7 +801,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'outdoor_advertising', 'adaptive_reuse'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'outdoor_advertising', 'adaptive_reuse', 'transport_impact'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -1983,6 +1993,30 @@ export const PlanningPage: React.FC = () => {
                 onNavigateMapZone={() =>
                   navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })
                 }
+              />
+            </Suspense>
+          </div>
+        )}
+
+        {/* STUDIO 16: TRANSPORT IMPACT & SHARED PARKING WORKBENCH (TMH 16/17) */}
+        {activeTab === 'transport_impact' && (
+          <div
+            id="studio-panel-transport_impact"
+            role="tabpanel"
+            aria-labelledby="studio-tab-transport_impact"
+          >
+            <Suspense
+              fallback={
+                <div className="rounded-xl border border-border-default bg-elevated p-6 space-y-4">
+                  <Skeleton className="h-6 w-1/3" />
+                  <Skeleton className="h-48 w-full" />
+                </div>
+              }
+            >
+              <TransportImpactWorkbench
+                activeParcel={activeParcel}
+                workspaceCenter={workspaceCenter}
+                selectedGeography={selectedGeography}
               />
             </Suspense>
           </div>

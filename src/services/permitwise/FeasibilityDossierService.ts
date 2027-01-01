@@ -145,6 +145,42 @@ export interface SignagePermitAppendixPayload {
   screenedAt: string;
 }
 
+export interface TransportImpactAppendixPayload {
+  parkingZoneCoverage: 'LIVE' | 'UNKNOWN_COVERAGE';
+  effectiveParkingZone: 'Standard' | 'PT1' | 'PT2';
+  rawPrkZone: string | null;
+  isManualOverride: boolean;
+  ptReductionDisabled: boolean;
+  screeningTier: 'NONE_OR_SITE_ACCESS' | 'TIS_REQUIRED' | 'TIA_REQUIRED';
+  screeningTierLabel: string;
+  screeningRationale: string;
+  criticalPeakPeriod: 'AM' | 'PM' | 'SATURDAY';
+  criticalPeakTrips: number;
+  amPeakTrips: number;
+  pmPeakTrips: number;
+  saturdayPeakTrips: number;
+  unsharedBaysDms137: number;
+  sharedPeakBaysDms138: number;
+  baySavings: number;
+  baySavingsPct: number;
+  criticalParkingSlot: string;
+  landUseSummary: string[];
+  weekdayOccupancySummary: string[];
+  weekendOccupancySummary: string[];
+  prerequisites: Array<{
+    id: 'DMS_ITEM_140' | 'DMS_ITEM_141';
+    title: string;
+    severity: 'HIGH' | 'STANDARD' | 'INFO';
+    summary: string;
+    citation: string;
+  }>;
+  transitContextSummary: string;
+  warnings: string[];
+  statutoryCitations: string[];
+  safeHarborNotice: string;
+  screenedAt: string;
+}
+
 export interface FeasibilityDossierOptions {
   profile?: DossierProfile;
   opportunityScore?: number;
@@ -162,6 +198,8 @@ export interface FeasibilityDossierOptions {
   pdfBytes?: Uint8Array | Buffer;
   /** Optional Tier 2 Short-Term Rental & Hospitality compliance/rates appendix. */
   strHospitality?: StrDossierAppendixOptions;
+  /** Optional TMH 16/17 & DMS Item 138 transport & shared-parking summary appendix. */
+  transportImpactAppendix?: TransportImpactAppendixPayload;
 }
 
 export interface MunicipalRatesModelResult {
@@ -235,6 +273,7 @@ export interface FeasibilityDossierPayload {
   };
   strHospitalityAppendix?: StrHospitalityAppendixPayload;
   signagePermitAppendix?: SignagePermitAppendixPayload;
+  transportImpactAppendix?: TransportImpactAppendixPayload;
   legalAndProvenance: {
     cryptographicSealSha256: string;
     shortCode: string;
@@ -431,6 +470,10 @@ export class FeasibilityDossierService {
           ],
           safeHarborNotice: strEval.statutoryDisclaimer,
         };
+      }
+
+      if (options?.transportImpactAppendix) {
+        payload.transportImpactAppendix = options.transportImpactAppendix;
       }
     }
 
