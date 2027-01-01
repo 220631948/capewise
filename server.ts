@@ -7892,12 +7892,12 @@ async function startServer() {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
-  // Server-side feasibility dossier compilation (rate-limited, dual-mode auth:
-  // authenticated session or verified commercial entitlement token unlocks full
-  // dossiers; unauthenticated guests receive redacted previewOnly summaries).
+  // Server-side feasibility dossier compilation (authenticated, rate-limited,
+  // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
     planningLimiter,
+    requireAuth({ structuredErrors: true }),
     createPermitwiseDossierCompileHandler({
       planningError,
       verifyAuthToken: async (idToken) => {
