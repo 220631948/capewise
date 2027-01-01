@@ -33,6 +33,7 @@ import type { SubscriptionRecord } from '../src/services/billing/types.ts';
 import { DXF_LAYER_MASSING } from '../src/services/cad/dxfEnvelopeExporter.ts';
 
 const TEST_SECRET = 'test_cad_dxf_hmac_secret_32_bytes_minimum_value';
+const FUTURE_PERIOD_END = '2099-01-01T00:00:00Z';
 const SAMPLE_SG26 = 'C01600070000102900000';
 const OTHER_SG26 = 'C01600070000999900000';
 const SAMPLE_RING: [number, number][] = [
@@ -137,7 +138,7 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
       planId: 'free',
       status: 'active',
       currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: '2027-01-01T00:00:00Z',
+      currentPeriodEnd: FUTURE_PERIOD_END,
       exportQuota: 5,
       exportsUsed: 0,
       updatedAt: '2026-12-01T00:00:00Z',
@@ -148,7 +149,7 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
       planId: 'pro',
       status: 'active',
       currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: '2027-01-01T00:00:00Z',
+      currentPeriodEnd: FUTURE_PERIOD_END,
       exportQuota: 50,
       exportsUsed: 3,
       updatedAt: '2026-12-01T00:00:00Z',
@@ -158,7 +159,7 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
       planId: 'pro',
       status: 'active',
       currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: '2027-01-01T00:00:00Z',
+      currentPeriodEnd: FUTURE_PERIOD_END,
       exportQuota: 50,
       exportsUsed: 50,
       updatedAt: '2026-12-01T00:00:00Z',
