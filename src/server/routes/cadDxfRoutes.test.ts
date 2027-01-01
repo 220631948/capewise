@@ -48,6 +48,13 @@ function createFakeAuthMiddleware(): RequestHandler {
       res.status(401).json({ code: 'UNAUTHENTICATED', message: 'Authentication required.' });
       return;
     }
+    (req as { auth?: unknown }).auth = {
+      identity: {
+        uid: 'architect-1',
+        role: 'super_admin',
+        isSuperAdmin: true,
+      },
+    };
     next();
   };
 }
