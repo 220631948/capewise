@@ -25,7 +25,7 @@
  *   - express RequestHandler (type only)
  *   - ../../mcp/capewiseMcpServer.ts (MCP_SERVER_VERSION, MCP_MAX_RESPONSE_BYTES, enforceMcpResponseBudget, makeZeroInventionEnvelope)
  *   - ../../registry/gisEndpoints.ts (getActiveCoctThemeBase)
- *   - ../../source_connectors/cctOpenDataClient.ts (CADASTRE_PARCELS_STORE)
+ *   - ../../fixtures/cadastreDemoFixtures.ts (CADASTRE_PARCELS_STORE)
  *   - ../../services/ZoningEnvelopeMassingService.ts (calculateStatutoryBulk, DMS_STATUTORY_DISCLAIMER)
  *   - ../../services/SpatialComputationService.ts (SpatialComputationService)
  *
@@ -43,7 +43,7 @@ import {
   makeZeroInventionEnvelope,
 } from '../../mcp/capewiseMcpServer.ts';
 import { getActiveCoctThemeBase } from '../../registry/gisEndpoints.ts';
-import { CADASTRE_PARCELS_STORE } from '../../source_connectors/cctOpenDataClient.ts';
+import { CADASTRE_PARCELS_STORE } from '../../fixtures/cadastreDemoFixtures.ts';
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
