@@ -25,7 +25,8 @@
  *     produce zero duplicate `match_logs`.
  *   - Prefetch unique owner tenants and monitor snapshots in bulk via chunked
  *     `db.getAll`, execute watchlists in bounded concurrency waves with
- *     wall-clock budget enforcement, and commit each wave's `match_logs` and
+ *     wall-clock budget enforcement, coalesce concurrent `/users/{ownerUid}`
+ *     reads with rejection eviction, and commit each wave's `match_logs` and
  *     `watchlist_monitor_snapshots` in atomic/ordered chunked `WriteBatch`es
  *     with automatic fallback for custom stores lacking optional bulk methods.
  *   - Provide `FieldPath.documentId()` deleted-cursor-safe pagination.
@@ -53,9 +54,10 @@
  *           `match_logs` documents, and structured WatchlistMonitorRunSummary
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Reconciled PR #1929 bulk Firestore prefetch (`db.getAll` for
+ *   - 2027-01-01: Merged PR #1929 bulk Firestore prefetch (`db.getAll` for
  *     `users` and `watchlist_monitor_snapshots`) and chunked `WriteBatch` wave
- *     commits onto the unified `spatialMonitoringCore.ts` engine (#1999).
+ *     commits with in-flight `tenantCache` coalescing & rejection eviction on
+ *     the unified `spatialMonitoringCore.ts` engine (#1999).
  *   - 2026-12-31: Merged PR #1880 hardening (deterministic `match_logs` IDs,
  *     `FieldPath.documentId()` cursor pagination, bounded-concurrency wall-clock-budgeted
  *     batching, and compacted/size-bounded snapshots) onto the unified core.
@@ -226,10 +228,10 @@ export interface WatchlistMonitorDeps {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
-  concurrency?: number;
   maxResultRecordCount?: number;
   erfPageSize?: number;
   endpoints?: Partial<typeof COCT_MONITORING_ENDPOINTS>;
+  concurrency?: number;
   batchConcurrency?: number;
   batchBudgetMs?: number;
 }
@@ -748,7 +750,6 @@ export async function runUserWatchlistMonitor(
     monitoredRegisters: request.monitoredRegisters,
     externalRegisters: request.externalRegisters,
   };
-
   const { ownerUids, snapshotIds } = collectPrefetchTargets(
     eligibleWatchlists,
     'manual',
@@ -851,7 +852,8 @@ function toStoredWatchlist(id: string, data: Record<string, unknown> | undefined
 }
 
 export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMonitorStore {
-  const tenantCache = new Map<string, string | null>();
+  const tenantCache = new Map<string, Promise<string | null>>();
+  const hasGetAll = typeof (db as { getAll?: unknown }).getAll === 'function';
 
   return {
     getWatchlistById: async (watchlistId: string) => {
@@ -895,59 +897,89 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
       };
     },
 
-    getUserTenantId: async (ownerUid: string) => {
-      if (tenantCache.has(ownerUid)) {
-        return tenantCache.get(ownerUid) ?? null;
+    getUserTenantId: (ownerUid: string) => {
+      const uid = ownerUid.trim();
+      if (!uid) {
+        return Promise.resolve(null);
       }
-      const userSnap = await db.collection('users').doc(ownerUid).get();
-      if (!userSnap.exists) {
-        tenantCache.set(ownerUid, null);
-        return null;
+      const existing = tenantCache.get(uid);
+      if (existing) {
+        return existing;
       }
-      const rawTenant = userSnap.data()?.tenantId;
-      const tenantId = typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
-      tenantCache.set(ownerUid, tenantId);
-      return tenantId;
+      const lookupPromise = (async () => {
+        const userSnap = await db.collection('users').doc(uid).get();
+        if (!userSnap.exists) {
+          return null;
+        }
+        const rawTenant = userSnap.data()?.tenantId;
+        return typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+      })().catch((err) => {
+        if (tenantCache.get(uid) === lookupPromise) {
+          tenantCache.delete(uid);
+        }
+        throw err;
+      });
+      tenantCache.set(uid, lookupPromise);
+      return lookupPromise;
     },
 
-    getUserTenantIds: async (ownerUids: string[]) => {
-      const result = new Map<string, string | null>();
-      const uncachedUids: string[] = [];
+    ...(hasGetAll
+      ? {
+          getUserTenantIds: async (ownerUids: string[]) => {
+            const result = new Map<string, string | null>();
+            const cachedEntries: Array<{ uid: string; promise: Promise<string | null> }> = [];
+            const uncachedUids: string[] = [];
 
-      for (const rawUid of ownerUids) {
-        const uid = rawUid.trim();
-        if (!uid) continue;
-        if (result.has(uid)) continue;
-        if (tenantCache.has(uid)) {
-          result.set(uid, tenantCache.get(uid) ?? null);
-        } else {
-          result.set(uid, null);
-          uncachedUids.push(uid);
+            for (const rawUid of ownerUids) {
+              const uid = rawUid.trim();
+              if (!uid) continue;
+              if (result.has(uid)) continue;
+              const existing = tenantCache.get(uid);
+              if (existing) {
+                result.set(uid, null);
+                cachedEntries.push({ uid, promise: existing });
+              } else {
+                result.set(uid, null);
+                uncachedUids.push(uid);
+              }
+            }
+
+            if (cachedEntries.length > 0) {
+              const resolved = await Promise.all(
+                cachedEntries.map(async ({ uid, promise }) => ({
+                  uid,
+                  tenantId: await promise,
+                })),
+              );
+              for (const { uid, tenantId } of resolved) {
+                result.set(uid, tenantId);
+              }
+            }
+
+            for (let i = 0; i < uncachedUids.length; i += FIRESTORE_GET_ALL_CHUNK_SIZE) {
+              const chunk = uncachedUids.slice(i, i + FIRESTORE_GET_ALL_CHUNK_SIZE);
+              const refs = chunk.map((uid) => db.collection('users').doc(uid));
+              const snaps = await db.getAll(...refs);
+              for (let j = 0; j < chunk.length; j += 1) {
+                const uid = chunk[j];
+                const snap = snaps[j];
+                if (!snap?.exists) {
+                  tenantCache.set(uid, Promise.resolve(null));
+                  result.set(uid, null);
+                  continue;
+                }
+                const rawTenant = snap.data()?.tenantId;
+                const tenantId =
+                  typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
+                tenantCache.set(uid, Promise.resolve(tenantId));
+                result.set(uid, tenantId);
+              }
+            }
+
+            return result;
+          },
         }
-      }
-
-      for (let i = 0; i < uncachedUids.length; i += FIRESTORE_GET_ALL_CHUNK_SIZE) {
-        const chunk = uncachedUids.slice(i, i + FIRESTORE_GET_ALL_CHUNK_SIZE);
-        const refs = chunk.map((uid) => db.collection('users').doc(uid));
-        const snaps = await db.getAll(...refs);
-        for (let j = 0; j < chunk.length; j += 1) {
-          const uid = chunk[j];
-          const snap = snaps[j];
-          if (!snap?.exists) {
-            tenantCache.set(uid, null);
-            result.set(uid, null);
-            continue;
-          }
-          const rawTenant = snap.data()?.tenantId;
-          const tenantId =
-            typeof rawTenant === 'string' && rawTenant.trim() ? rawTenant.trim() : null;
-          tenantCache.set(uid, tenantId);
-          result.set(uid, tenantId);
-        }
-      }
-
-      return result;
-    },
+      : {}),
 
     getSnapshot: async (snapshotId: string) => {
       const snap = await db.collection('watchlist_monitor_snapshots').doc(snapshotId).get();
@@ -955,25 +987,31 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
       return snap.data() as MonitorSnapshotDoc;
     },
 
-    getSnapshots: async (snapshotIds: string[]) => {
-      const result = new Map<string, MonitorSnapshotDoc | null>();
-      const uniqueIds = Array.from(
-        new Set(snapshotIds.map((id) => id.trim()).filter((id) => id.length > 0)),
-      );
+    ...(hasGetAll
+      ? {
+          getSnapshots: async (snapshotIds: string[]) => {
+            const result = new Map<string, MonitorSnapshotDoc | null>();
+            const uniqueIds = Array.from(
+              new Set(snapshotIds.map((id) => id.trim()).filter((id) => id.length > 0)),
+            );
 
-      for (let i = 0; i < uniqueIds.length; i += FIRESTORE_GET_ALL_CHUNK_SIZE) {
-        const chunk = uniqueIds.slice(i, i + FIRESTORE_GET_ALL_CHUNK_SIZE);
-        const refs = chunk.map((id) => db.collection('watchlist_monitor_snapshots').doc(id));
-        const snaps = await db.getAll(...refs);
-        for (let j = 0; j < chunk.length; j += 1) {
-          const id = chunk[j];
-          const snap = snaps[j];
-          result.set(id, snap?.exists ? (snap.data() as MonitorSnapshotDoc) : null);
+            for (let i = 0; i < uniqueIds.length; i += FIRESTORE_GET_ALL_CHUNK_SIZE) {
+              const chunk = uniqueIds.slice(i, i + FIRESTORE_GET_ALL_CHUNK_SIZE);
+              const refs = chunk.map((id) =>
+                db.collection('watchlist_monitor_snapshots').doc(id),
+              );
+              const snaps = await db.getAll(...refs);
+              for (let j = 0; j < chunk.length; j += 1) {
+                const id = chunk[j];
+                const snap = snaps[j];
+                result.set(id, snap?.exists ? (snap.data() as MonitorSnapshotDoc) : null);
+              }
+            }
+
+            return result;
+          },
         }
-      }
-
-      return result;
-    },
+      : {}),
 
     saveSnapshot: async (snapshotId: string, snapshot: MonitorSnapshotDoc) => {
       await db.collection('watchlist_monitor_snapshots').doc(snapshotId).set(snapshot);
