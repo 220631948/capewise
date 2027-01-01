@@ -52,8 +52,20 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   onExportDossier,
 }) => {
   const parcelAreaM2 = useMemo(() => {
-    const raw = Number(feature.areaSqm) || Number((feature.properties as any)?.['SHAPE.STArea()']) || 540;
-    return raw > 0 ? raw : 540;
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    const featAny = feature as unknown as Record<string, unknown>;
+    const raw = Number(
+      feature.areaSqm ||
+      props['SHAPE.STArea()'] ||
+      props.SHAPE_Area ||
+      props.Shape_Area ||
+      props.AREA_SQM ||
+      props.areaSqm ||
+      featAny.extentSqm ||
+      featAny.extentM2 ||
+      500
+    );
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 500;
   }, [feature]);
 
   const zoningCode = feature.zoning || 'SR1';

@@ -930,6 +930,13 @@ const apiBaselineLimiter = rateLimit({
   message: { code: "RATE_LIMITED", message: "Too many API requests, try again later." },
 });
 
+const cspReportLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 let firebaseConfig: FirebaseAdminConfig | null = null;
 const googleMapsSessionCache: { [key: string]: { session: string; expires: number } } = {};
 
@@ -1278,6 +1285,22 @@ async function startServer() {
   app.use('/api', apiBaselineLimiter);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  // Rate-limited CSP violation sink (VQ-009): logs one bounded sanitized line
+  // and returns 204 so browser report-uri POSTs never hit 404/ORB errors.
+  app.post(
+    '/api/csp-report',
+    cspReportLimiter,
+    express.json({ type: ['application/csp-report', 'application/json'], limit: '16kb' }),
+    (req, res) => {
+      const body = req.body as Record<string, unknown> | undefined;
+      const report = (body?.['csp-report'] ?? body ?? {}) as Record<string, unknown>;
+      const directive = String(report['effective-directive'] ?? report['violated-directive'] ?? 'unknown').slice(0, 80);
+      const blocked = String(report['blocked-uri'] ?? 'unknown').slice(0, 120);
+      const disposition = String(report['disposition'] ?? 'enforce').slice(0, 20);
+      console.warn(`[CSP_REPORT] directive=${directive} blocked=${blocked} disposition=${disposition}`);
+      res.status(204).end();
+    },
+  );
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
   // Exact-host allowlist (no wildcard suffix matching)
   const allowedDomains = new Set([
@@ -2037,7 +2060,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/bootstrap', adminBootstrapLimiter, async (req, res) => {
+  app.post('/api/admin/bootstrap', adminBootstrapLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     
@@ -7751,6 +7774,17 @@ async function startServer() {
       );
       res.json(summary);
     } catch (err) {
+      const e = err as { code?: string; cause?: { code?: string }; message?: string };
+      const pgCode = e?.code ?? e?.cause?.code ?? '';
+      const isUnavailable =
+        ['42P01', '3F000', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', '57P01', '57P02', '57P03'].includes(pgCode) ||
+        /connect|timeout|does not exist/i.test(String(e?.message ?? ''));
+      if (isUnavailable) {
+        return res.status(503).json({
+          error: 'Sectional title registry is temporarily unavailable.',
+          code: 'SECTIONAL_REGISTRY_UNAVAILABLE',
+        });
+      }
       res.status(500).json({ error: safeErrorMessage(err, { status: 500, message: 'Internal server error' }), code: 'SCHEME_LOOKUP_FAILED' });
     }
   });

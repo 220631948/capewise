@@ -196,13 +196,16 @@ export const MapTopLeftHud: React.FC<MapTopLeftHudProps> = ({
 
       {/* Live Traffic Overlay Status Pill */}
       {hasTraffic && (
-        <div className="pointer-events-auto flex items-center gap-2 bg-elevated/85 border border-state-success/40 px-3.5 py-2 rounded-xl shadow-xl backdrop-blur-md motion-enter-down max-w-full">
+        <div
+          className="pointer-events-auto flex items-center gap-2 bg-elevated/85 border border-state-success/40 px-3 py-1.5 rounded-xl shadow-xl backdrop-blur-md motion-enter-down max-w-full overflow-hidden"
+          title="Google Live Traffic — Real-Time Flow Active"
+        >
           <span className="relative flex h-2.5 w-2.5 shrink-0">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-success opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-state-success"></span>
           </span>
           <Car className="w-4 h-4 text-state-success shrink-0" />
-          <div className="flex flex-col min-w-0">
+          <div className="hidden xl:flex flex-col min-w-0">
             <span className="text-[11px] font-bold text-fg-primary leading-none truncate">
               Google Live Traffic
             </span>
@@ -210,6 +213,9 @@ export const MapTopLeftHud: React.FC<MapTopLeftHudProps> = ({
               Real-Time Flow Active
             </span>
           </div>
+          <span className="xl:hidden text-[11px] font-semibold text-fg-primary whitespace-nowrap">
+            Traffic
+          </span>
           <button
             onClick={() =>
               setActiveLayers(

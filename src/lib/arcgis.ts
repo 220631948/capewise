@@ -54,20 +54,46 @@
  *   - Yield batches progressively to prevent render latency spikes
  * ============================================================
  */
+import { resolveApiUrl } from '../utils/apiConfig';
+
+const PROXY_REQUEST_TIMEOUT_MS = 7000;
+
 async function proxiedFetch(url: string, options: RequestInit = {}) {
-  const proxyUrl = new URL('/api/proxy', window.location.origin);
+  const baseUrl = resolveApiUrl('/api/proxy');
+  const proxyUrl = baseUrl.startsWith('http')
+    ? new URL(baseUrl)
+    : new URL(baseUrl, window.location.origin);
   proxyUrl.searchParams.set('url', url);
+
+  const timeoutController = new AbortController();
+  const timeoutId = setTimeout(() => timeoutController.abort(new Error('Upstream GIS request timed out')), PROXY_REQUEST_TIMEOUT_MS);
+  const callerSignal = options.signal;
+  const onCallerAbort = () => timeoutController.abort(callerSignal?.reason);
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      clearTimeout(timeoutId);
+      throw callerSignal.reason ?? new DOMException('Aborted', 'AbortError');
+    }
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
 
   const fetchOptions: RequestInit = {
     ...options,
+    signal: timeoutController.signal,
     headers: {
       'Accept': 'application/json, text/plain, */*',
       ...(options.headers || {})
     }
   };
 
-  const response = await fetch(proxyUrl.toString(), fetchOptions);
-  return response;
+  try {
+    return await fetch(proxyUrl.toString(), fetchOptions);
+  } finally {
+    clearTimeout(timeoutId);
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+  }
 }
 
 async function safeParseJson(response: Response): Promise<any> {
