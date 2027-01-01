@@ -19,6 +19,8 @@
  *     Sign-Up/Sign-In CTAs, unlocked status label, and router-safe /app/areas/:slug +
  *     /app/map?allotmentArea=... drill-down links in both tables.
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillars 1 & 4.
+ *   - 2026-12-30: Handled HTTP 503 upstream-unavailable snapshots cleanly,
+ *     added explicit C3/100 unavailable indicator and feed provenance pills.
  *   - 2026-12-31: Render fail-closed unavailable banner when Acquisition Radar
  *     is upstream-unavailable, fix SARS Section 13quat UDZ spelling, render
  *     neutral UNSCORED stress badges, and update attribution footers.
@@ -32,7 +34,7 @@ import { cn } from '@/lib/utils';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { getApiBaseUrl } from '@/utils/apiConfig';
 import { buildAreaDetailPath, buildAreaMapPath } from '@/utils/areaSlug';
-import { formatZar as formatZarCached } from '@/utils/formatters';
+import { formatZar } from '@/utils/formatters';
 import { buildAuthRouteUrl } from '@/utils/returnPath';
 import type { SuburbStressRow, SuburbStressSnapshot } from '@/services/suburbStressService';
 import type {
@@ -63,11 +65,6 @@ const SafeRouterLink: React.FC<SafeRouterLinkProps> = ({ to, children, ...rest }
     </a>
   );
 };
-
-function formatZar(val: number | null): string {
-  if (val === null || !Number.isFinite(val)) return '—';
-  return formatZarCached(val);
-}
 
 function pluralize(count: number, singular: string, plural: string): string {
   return `${count.toLocaleString('en-ZA')} ${count === 1 ? singular : plural}`;
@@ -102,6 +99,7 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
   const [radarAuthFallback, setRadarAuthFallback] = useState(false);
   const [includeIndustrial, setIncludeIndustrial] = useState(false);
   const [stressError, setStressError] = useState<string | null>(null);
+  const [stressOutageReason, setStressOutageReason] = useState<string | null>(null);
   const [radarError, setRadarError] = useState<string | null>(null);
   const [isStressLoading, setIsStressLoading] = useState(true);
   const [isRadarLoading, setIsRadarLoading] = useState(true);
@@ -167,15 +165,41 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
     const base = getApiBaseUrl();
     setIsStressLoading(true);
     setStressError(null);
+    setStressOutageReason(null);
 
     fetch(
       `${base}/api/suburbs/stress?includeIndustrial=${includeIndustrial ? 'true' : 'false'}&includeSuppressed=true`,
       { signal: controller.signal },
     )
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((payload) => {
+      .then(async (r) => {
+        if (r.ok) {
+          return { status: r.status, body: (await r.json()) as { data?: SuburbStressSnapshot } };
+        }
+        if (r.status === 502 || r.status === 503 || r.status === 504) {
+          try {
+            const body = (await r.json()) as { data?: SuburbStressSnapshot };
+            return { status: r.status, body };
+          } catch {
+            return { status: r.status, body: {} as { data?: SuburbStressSnapshot } };
+          }
+        }
+        throw new Error(`HTTP ${r.status}`);
+      })
+      .then(({ status, body }) => {
         if (controller.signal.aborted) return;
-        setStressSnapshot((payload as { data?: SuburbStressSnapshot }).data ?? null);
+        const snapshot = body.data ?? null;
+        if (
+          status === 502 ||
+          status === 503 ||
+          status === 504 ||
+          snapshot?.provenance === 'upstream-unavailable'
+        ) {
+          setStressSnapshot(snapshot);
+          setStressOutageReason(snapshot?.unavailableReason ?? `http_${status}`);
+        } else {
+          setStressSnapshot(snapshot);
+          setStressOutageReason(null);
+        }
         setIsStressLoading(false);
       })
       .catch(() => {
@@ -204,6 +228,14 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
       const res = await fetch(`${base}/api/planning/acquisition-radar`, {
         signal: controller.signal,
       });
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        const payload = (await res.json().catch(() => ({}))) as {
+          data?: AcquisitionRadarResult;
+        };
+        if (payload.data) {
+          return payload.data;
+        }
+      }
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
@@ -240,6 +272,19 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
               setRadarResult(previewData);
               setIsRadarLoading(false);
               return;
+            }
+
+            if (response.status === 502 || response.status === 503 || response.status === 504) {
+              const payload = (await response.json().catch(() => ({}))) as {
+                data?: AcquisitionRadarResult;
+              };
+              if (controller.signal.aborted) return;
+              if (payload.data) {
+                setRadarAuthFallback(false);
+                setRadarResult(payload.data);
+                setIsRadarLoading(false);
+                return;
+              }
             }
 
             if (!response.ok) {
@@ -376,7 +421,7 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
             aria-selected={activeTab === 'stress'}
             onClick={() => handleSelectTab('stress')}
             className={cn(
-              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
+              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] cursor-pointer',
               activeTab === 'stress'
                 ? 'bg-primary-fill text-fg-on-primary'
                 : 'text-fg-secondary hover:text-fg-primary',
@@ -391,7 +436,7 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
             aria-selected={activeTab === 'radar'}
             onClick={() => handleSelectTab('radar')}
             className={cn(
-              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
+              'min-h-[44px] px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] cursor-pointer',
               activeTab === 'radar'
                 ? 'bg-primary-fill text-fg-on-primary'
                 : 'text-fg-secondary hover:text-fg-primary',
@@ -406,11 +451,23 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
       {/* Controls Bar */}
       {activeTab === 'stress' && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-muted/60 border-b border-border-default text-xs text-fg-secondary">
-          <span className="tabular-nums">
-            Showing {pluralize(displayedStressRows.length, 'suburb', 'suburbs')}
-            {stressSnapshot ? ` · ${stressSnapshot.quarantinedCount} industrial quarantined` : ''}
-          </span>
-          <label className="inline-flex min-h-6 items-center gap-2 cursor-pointer text-fg-primary">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="tabular-nums">
+              Showing {pluralize(displayedStressRows.length, 'suburb', 'suburbs')}
+              {stressSnapshot ? ` · ${stressSnapshot.quarantinedCount} industrial quarantined` : ''}
+            </span>
+            {stressSnapshot?.dimensionProvenance && (
+              <span className="inline-flex flex-wrap items-center gap-1.5 text-[10px]">
+                <span className="rounded-full border border-border-control bg-elevated px-2 py-0.5 text-fg-secondary">
+                  C3 feed: {stressSnapshot.dimensionProvenance.c3ServiceRequests.status}
+                </span>
+                <span className="rounded-full border border-border-control bg-elevated px-2 py-0.5 text-fg-secondary">
+                  Water feed: {stressSnapshot.dimensionProvenance.waterBilling.status}
+                </span>
+              </span>
+            )}
+          </div>
+          <label className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 py-1 cursor-pointer text-fg-primary">
             <input
               type="checkbox"
               checked={includeIndustrial}
@@ -488,13 +545,16 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
             <span>{activeError}</span>
           </div>
         ) : activeTab === 'stress' ? (
-          stressSnapshot?.provenance === 'upstream-unavailable' && breakMode === 'live' ? (
+          (stressOutageReason !== null || stressSnapshot?.provenance === 'upstream-unavailable') &&
+          breakMode === 'live' ? (
             <div className="p-6 text-xs text-state-warning flex items-center gap-2 bg-state-warning-bg" role="status">
               <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 Live City of Cape Town valuation roll service is temporarily unavailable
-                {stressSnapshot.unavailableReason ? ` (${stressSnapshot.unavailableReason})` : ''}.
-                No fallback estimates are shown.
+                {stressOutageReason ?? stressSnapshot?.unavailableReason
+                  ? ` (${stressOutageReason ?? stressSnapshot?.unavailableReason})`
+                  : ''}
+                . No fallback estimates are shown.
               </span>
             </div>
           ) : pagedStressRows.length === 0 ? (
@@ -550,7 +610,13 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
                       {row.gvDeltaPct === null ? '—' : `${row.gvDeltaPct >= 0 ? '+' : ''}${row.gvDeltaPct.toFixed(1)}%`}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-fg-primary">
-                      {row.c3Per100Properties === null ? '—' : row.c3Per100Properties.toFixed(1)}
+                      {row.suppressed ? (
+                        '—'
+                      ) : row.c3Per100Properties === null ? (
+                        <span className="font-sans text-fg-secondary">Unavailable</span>
+                      ) : (
+                        row.c3Per100Properties.toFixed(1)
+                      )}
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <span
@@ -804,8 +870,11 @@ const SuburbStressAndRadarPanelInner: React.FC<PanelInnerProps> = ({
       {/* Attribution Footer */}
       <div className="px-4 py-2.5 border-t border-border-default text-[10px] text-fg-secondary leading-relaxed">
         {activeTab === 'stress'
-          ? 'Source: Live City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3). 2024 Household Survey microdata excluded. C3 service request and municipal arrears stress scoring awaits live joins; suburbs display UNSCORED until those feeds are connected. No fabricated fallback figures are shown during upstream outages.'
-          : 'Acquisition Radar is currently unavailable while live cross-layer joins against City of Cape Town valuation roll, development pipeline, SARS Section 13quat UDZ, property disposal, and substation capacity records are pending. No fallback rankings or Deeds Office title or ownership data is implied.'}
+          ? stressSnapshot?.dimensionProvenance?.c3ServiceRequests.status === 'live'
+            ? stressSnapshot.attribution
+            : 'Source: Live City of Cape Town Open Data Portal (Valuations_Suburbs_for_2022_and_2025, Policy 27781 v3). 2024 Household Survey microdata excluded. C3 service request and municipal arrears stress scoring awaits live joins; suburbs display UNSCORED until those feeds are connected. No fabricated fallback figures are shown during upstream outages.'
+          : (radarResult?.disclaimer ??
+            'Acquisition Radar is currently unavailable while live cross-layer joins against City of Cape Town valuation roll, development pipeline, SARS Section 13quat UDZ, property disposal, and substation capacity records are pending. No fallback rankings or Deeds Office title or ownership data is implied.')}
       </div>
 
       {/* Dev-only break-ui toggle (completely tree-shaken in production builds) */}

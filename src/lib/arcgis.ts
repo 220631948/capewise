@@ -45,6 +45,10 @@
  *   - 2026-09-09: Added safeParseJson and Accept headers in proxiedFetch to eliminate SyntaxError crashes on upstream HTML error responses.
  *   - 2026-12-13: 429 from /api/proxy stops the whole chunk/pagination loop
  *     instead of retrying; retries only burn more limiter tokens.
+ *   - 2026-12-31: Inspect JSON `error` envelopes on non-2xx `/api/proxy`
+ *     responses before throwing so normalized 502/503/400 responses preserve
+ *     499 Token Required / 500 Service not started banners and avoid retrying
+ *     permanent 400/404/498/499 errors.
  *   - 2026-12-24: Append incoming chunks in place, deduplicate and sanitize
  *     Point coordinates incrementally per chunk with a shared seenIds set, and
  *     deliver only newly arrived delta features to onBatch (eliminates O(B^2 * C) copies).
@@ -54,20 +58,51 @@
  *   - Yield batches progressively to prevent render latency spikes
  * ============================================================
  */
-async function proxiedFetch(url: string, options: RequestInit = {}) {
-  const proxyUrl = new URL('/api/proxy', window.location.origin);
+import { resolveApiUrl } from '../utils/apiConfig';
+
+const PROXY_REQUEST_TIMEOUT_MS = 7000;
+
+async function proxiedFetch(url: string, options: RequestInit = {}): Promise<{ response: Response; cleanup: () => void }> {
+  const baseUrl = resolveApiUrl('/api/proxy');
+  const proxyUrl = baseUrl.startsWith('http')
+    ? new URL(baseUrl)
+    : new URL(baseUrl, window.location.origin);
   proxyUrl.searchParams.set('url', url);
+
+  const timeoutController = new AbortController();
+  const timeoutId = setTimeout(() => timeoutController.abort(new Error('Upstream GIS request timed out')), PROXY_REQUEST_TIMEOUT_MS);
+  const callerSignal = options.signal;
+  const onCallerAbort = () => timeoutController.abort(callerSignal?.reason);
+  const cleanup = () => {
+    clearTimeout(timeoutId);
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+  };
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      cleanup();
+      throw callerSignal.reason ?? new DOMException('Aborted', 'AbortError');
+    }
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
 
   const fetchOptions: RequestInit = {
     ...options,
+    signal: timeoutController.signal,
     headers: {
       'Accept': 'application/json, text/plain, */*',
       ...(options.headers || {})
     }
   };
 
-  const response = await fetch(proxyUrl.toString(), fetchOptions);
-  return response;
+  try {
+    const response = await fetch(proxyUrl.toString(), fetchOptions);
+    return { response, cleanup };
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
 }
 
 async function safeParseJson(response: Response): Promise<any> {
@@ -84,6 +119,50 @@ async function safeParseJson(response: Response): Promise<any> {
   } catch {
     return { fallback: true, features: [], error: 'Failed to parse JSON response' };
   }
+}
+
+class NonRetryableArcGisError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NonRetryableArcGisError';
+  }
+}
+
+function buildArcGisPayloadError(
+  data: any,
+  url: string,
+  httpStatus?: number
+): Error | null {
+  if (!data || data.fallback || !data.error) return null;
+  const errStr =
+    typeof data.error === 'string'
+      ? data.error
+      : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
+  const errCode = typeof data.error === 'object' ? data.error?.code : undefined;
+
+  // Surface upstream outages instead of silent empty: Token Required (499)
+  // and Service not started (500) must reach ActiveVectorLayer error banner.
+  if (
+    errCode === 499 ||
+    errStr.includes('Token Required') ||
+    errStr.includes('not started')
+  ) {
+    return new NonRetryableArcGisError(
+      `CoCT EGISViewer unavailable (${errCode ?? 'upstream'}): ${errStr} for URL: ${url}. Toggle shows error with retry; see diagnostics.`
+    );
+  }
+
+  if (
+    errCode === 400 ||
+    errCode === 404 ||
+    errCode === 498 ||
+    httpStatus === 400 ||
+    httpStatus === 499
+  ) {
+    return new NonRetryableArcGisError(`ArcGIS Error: ${errStr}`);
+  }
+
+  return new Error(`ArcGIS Error: ${errStr}`);
 }
 
 function appendInPlace(target: any[], items: readonly any[]) {
@@ -179,7 +258,7 @@ export async function fetchArcGISLayerAsGeoJSON(
        countParams.append('spatialRel', 'esriSpatialRelIntersects');
      }
 
-     const countReq = await proxiedFetch(`${url}/query`, {
+     const { response: countReq, cleanup: cleanupCount } = await proxiedFetch(`${url}/query`, {
        method: 'POST',
        headers: {
          'Content-Type': 'application/x-www-form-urlencoded'
@@ -187,8 +266,15 @@ export async function fetchArcGISLayerAsGeoJSON(
        body: countParams,
        signal
      });
-      if (countReq.ok) {
-        const countData = await safeParseJson(countReq);
+     let countData: any = null;
+     try {
+       if (countReq.ok) {
+         countData = await safeParseJson(countReq);
+       }
+     } finally {
+       cleanupCount();
+     }
+      if (countData) {
         if (countData.objectIds && Array.isArray(countData.objectIds)) {
           objectIds = countData.objectIds;
           totalCount = objectIds.length;
@@ -198,17 +284,21 @@ export async function fetchArcGISLayerAsGeoJSON(
           countOnlyParams.set('returnCountOnly', 'true');
           countOnlyParams.delete('returnIdsOnly');
           try {
-            const countOnlyReq = await proxiedFetch(`${url}/query`, {
+            const { response: countOnlyReq, cleanup: cleanupCountOnly } = await proxiedFetch(`${url}/query`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
               body: countOnlyParams,
               signal
             });
-            if (countOnlyReq.ok) {
-               const res = await safeParseJson(countOnlyReq);
-               if (res.count !== undefined) {
-                  totalCount = res.count;
-               }
+            try {
+              if (countOnlyReq.ok) {
+                 const res = await safeParseJson(countOnlyReq);
+                 if (res.count !== undefined) {
+                    totalCount = res.count;
+                 }
+              }
+            } finally {
+              cleanupCountOnly();
             }
           } catch {
               // Ignore count error
@@ -226,6 +316,7 @@ export async function fetchArcGISLayerAsGeoJSON(
   const allFeatures: any[] = [];
   const seenIds = new Set<unknown>();
   const maxRetries = 3;
+  let hadUpstreamFailure = false;
 
   if (objectIds.length > 0) {
     // Query by IDs chunked
@@ -234,15 +325,15 @@ export async function fetchArcGISLayerAsGeoJSON(
     // Batch processing with slightly more efficient loop. A 429 stops all
     // remaining chunks: the proxy limiter window is exhausted, so each further
     // POST would only burn another token and 429 again.
-    let rateLimited = false;
-    for (let i = 0; i < idsToFetch.length && !rateLimited; i += maxRecordCount) {
+    let stopChunks = false;
+    for (let i = 0; i < idsToFetch.length && !stopChunks; i += maxRecordCount) {
       const chunkIds = idsToFetch.slice(i, i + maxRecordCount);
       let retryCount = 0;
       let success = false;
       while (!success && retryCount <= maxRetries) {
          if (signal?.aborted) throw new Error('Aborted');
          try {
-           const req = await proxiedFetch(`${url}/query`, {
+           const { response: req, cleanup: cleanupChunk } = await proxiedFetch(`${url}/query`, {
              method: 'POST',
              headers: {
                'Content-Type': 'application/x-www-form-urlencoded'
@@ -255,20 +346,36 @@ export async function fetchArcGISLayerAsGeoJSON(
              }),
              signal
            });
-           if (!req.ok) {
-             // 404 = layer gone; 429 = proxy rate limited — neither is retried.
-             if (req.status === 429) {
-                rateLimited = true;
-                break;
+           let data: any;
+           try {
+             if (!req.ok) {
+               // 404 = layer gone; 429 = proxy rate limited — neither is retried.
+               if (req.status === 429) {
+                  stopChunks = true;
+                  break;
+               }
+               if (req.status === 404) {
+                  hadUpstreamFailure = true;
+                  stopChunks = true;
+                  break;
+               }
+               const errorData = await safeParseJson(req);
+               const payloadErr = buildArcGisPayloadError(errorData, url, req.status);
+               if (payloadErr) {
+                  throw payloadErr;
+               }
+               if (req.status === 400 || req.status === 499) {
+                  throw new NonRetryableArcGisError(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
+               }
+               throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
              }
-             if (req.status === 404) {
-                break;
-             }
-             throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
+             data = await safeParseJson(req);
+           } finally {
+             cleanupChunk();
            }
-           const data = await safeParseJson(req);
            
            if (data.fallback) {
+             hadUpstreamFailure = true;
              if (data.features && Array.isArray(data.features)) {
                const cleanedChunk = sanitizeAndDeduplicateChunk(data.features, seenIds);
                if (cleanedChunk.length > 0) {
@@ -280,15 +387,9 @@ export async function fetchArcGISLayerAsGeoJSON(
              break;
            }
 
-           if (data.error) {
-             const errStr = typeof data.error === 'string' ? data.error : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
-             const errCode = typeof data.error === 'object' ? data.error?.code : undefined;
-             // Surface upstream outages instead of silent empty: Token Required (499)
-             // and Service not started (500) must reach ActiveVectorLayer error banner.
-             if (errCode === 499 || errStr.includes('Token Required') || errStr.includes('not started')) {
-               throw new Error(`CoCT EGISViewer unavailable (${errCode ?? 'upstream'}): ${errStr} for URL: ${url}. Toggle shows error with retry; see diagnostics.`);
-             }
-             throw new Error(`ArcGIS Error: ${errStr}`);
+           const payloadErr = buildArcGisPayloadError(data, url, req.status);
+           if (payloadErr) {
+             throw payloadErr;
            }
 
            if (data.features && Array.isArray(data.features)) {
@@ -306,9 +407,10 @@ export async function fetchArcGISLayerAsGeoJSON(
            success = true;
          } catch (err: any) {
            if (err.name === 'AbortError' || signal?.aborted) throw err;
-           if (err.message?.includes('CoCT EGISViewer unavailable')) throw err;
+           if (err instanceof NonRetryableArcGisError || err.message?.includes('CoCT EGISViewer unavailable')) throw err;
            retryCount++;
            if (retryCount > maxRetries) {
+             hadUpstreamFailure = true;
              break;
            }
            await new Promise(res => setTimeout(res, 500 * Math.pow(2, retryCount)));
@@ -341,7 +443,7 @@ export async function fetchArcGISLayerAsGeoJSON(
       }
 
       try {
-        const req = await proxiedFetch(`${url}/query`, {
+        const { response: req, cleanup: cleanupPage } = await proxiedFetch(`${url}/query`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded'
@@ -349,18 +451,37 @@ export async function fetchArcGISLayerAsGeoJSON(
           body: queryParams,
           signal
         });
-        if (!req.ok) {
-          // 429 = proxy rate limited; stop paginating instead of retrying
-          // (each retry burns another limiter token and 429s again).
-          if (req.status === 404 || req.status === 429) {
-             hasMore = false;
-             break;
+        let data: any;
+        try {
+          if (!req.ok) {
+            // 429 = proxy rate limited; 404 = layer gone — stop paginating instead of retrying
+            // (each retry burns another limiter token and 429s again).
+            if (req.status === 404) {
+               hadUpstreamFailure = true;
+               hasMore = false;
+               break;
+            }
+            if (req.status === 429) {
+               hasMore = false;
+               break;
+            }
+            const errorData = await safeParseJson(req);
+            const payloadErr = buildArcGisPayloadError(errorData, url, req.status);
+            if (payloadErr) {
+               throw payloadErr;
+            }
+            if (req.status === 400 || req.status === 499) {
+               throw new NonRetryableArcGisError(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
+            }
+            throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
           }
-          throw new Error(`Failed to fetch layer: HTTP ${req.status} for URL: ${url}`);
+          data = await safeParseJson(req);
+        } finally {
+          cleanupPage();
         }
-        const data = await safeParseJson(req);
         
         if (data.fallback) {
+          hadUpstreamFailure = true;
           if (data.features && Array.isArray(data.features)) {
             const cleanedChunk = sanitizeAndDeduplicateChunk(data.features, seenIds);
             if (cleanedChunk.length > 0) {
@@ -372,13 +493,9 @@ export async function fetchArcGISLayerAsGeoJSON(
           break;
         }
 
-        if (data.error) {
-          const errStr = typeof data.error === 'string' ? data.error : data.error?.message || data.error?.description || 'Unknown ArcGIS error';
-          const errCode = typeof data.error === 'object' ? data.error?.code : undefined;
-          if (errCode === 499 || errStr.includes('Token Required') || errStr.includes('not started')) {
-            throw new Error(`CoCT EGISViewer unavailable (${errCode ?? 'upstream'}): ${errStr} for URL: ${url}. Toggle shows error with retry; see diagnostics.`);
-          }
-          throw new Error(`ArcGIS Error: ${errStr}`);
+        const payloadErr = buildArcGisPayloadError(data, url, req.status);
+        if (payloadErr) {
+          throw payloadErr;
         }
 
         if (!data.features || data.features.length === 0) {
@@ -409,7 +526,7 @@ export async function fetchArcGISLayerAsGeoJSON(
         }
       } catch (err: any) {
         if (err.name === 'AbortError' || err.message === 'Aborted') throw err;
-        if (err.message?.includes('CoCT EGISViewer unavailable')) throw err;
+        if (err instanceof NonRetryableArcGisError || err.message?.includes('CoCT EGISViewer unavailable')) throw err;
         if (err.message?.includes('Token Required') && !err.message?.includes('EGISViewer')) {
           throw new Error(`CoCT EGISViewer unavailable (upstream): ${err.message} for URL: ${url}. Toggle shows error with retry; see diagnostics.`, { cause: err });
         }
@@ -417,6 +534,7 @@ export async function fetchArcGISLayerAsGeoJSON(
         retryCount++;
         if (retryCount > maxRetries) {
           console.error('Max retries reached, aborting fetch.');
+          hadUpstreamFailure = true;
           hasMore = false;
         } else {
           console.log(`Retrying chunk offset ${offset} (attempt ${retryCount} of ${maxRetries})...`);
@@ -430,6 +548,7 @@ export async function fetchArcGISLayerAsGeoJSON(
   return {
     type: 'FeatureCollection',
     features: allFeatures,
-    totalCount
+    totalCount,
+    ...(hadUpstreamFailure && allFeatures.length === 0 ? { fallback: true } : {}),
   };
 }

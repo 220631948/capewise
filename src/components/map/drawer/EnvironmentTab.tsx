@@ -32,6 +32,9 @@
  *   - ./types (DrawerTabComponentProps)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Attached Firebase Bearer Authorization header to
+ *     POST /api/environmental/risk and unwrapped { data } response envelopes
+ *     for WildfireRiskCard.
  *   - 2026-12-25: Migrated wildfire risk fetch to shared useParcelAsyncFetch hook
  *     so wildfireAssessment clears immediately on missing coordinates, parcel
  *     switches, and failed/empty responses with AbortController cancellation.
@@ -44,7 +47,7 @@
  * ============================================================
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useInRouterContext, useLocation, useNavigate } from 'react-router';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -70,6 +73,7 @@ import { EnvironmentalSummaryCard } from '@/components/map/EnvironmentalSummaryC
 import { SolarPotentialPanel } from '@/components/env/SolarPotentialPanel';
 import { AirQualityPanel } from '@/components/env/AirQualityPanel';
 import { NeighborhoodProfile } from '@/components/neighborhood/NeighborhoodProfile';
+import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
 import type { DrawerTabComponentProps } from './types';
 
@@ -78,19 +82,24 @@ const RouterWiredSpectralSection: React.FC<
 > = (props) => {
   const navigate = useNavigate();
   const location = useLocation();
+
+  const handleSignIn = useCallback(() => {
+    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
+      state: { from: location },
+    });
+  }, [location, navigate]);
+
+  const handleSignUp = useCallback(() => {
+    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location }), {
+      state: { from: location },
+    });
+  }, [location, navigate]);
+
   return (
     <SpectralVegetationSection
       {...props}
-      onSignIn={() =>
-        navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
-          state: { from: location },
-        })
-      }
-      onSignUp={() =>
-        navigate(buildAuthRouteUrl('/sign-up', { returnTo: location }), {
-          state: { from: location },
-        })
-      }
+      onSignIn={handleSignIn}
+      onSignUp={handleSignUp}
     />
   );
 };
@@ -176,14 +185,26 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       deps: [sg26Code, wildfireLng, wildfireLat, wildfireRetryTick],
       fetcher: async (signal) => {
         if (!wildfireCoords || !sg26Code) return null;
+        const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (idToken) {
+          headers['Authorization'] = `Bearer ${idToken}`;
+        }
         const res = await fetch('/api/environmental/risk', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ parcelSg26: String(sg26Code), coordinates: wildfireCoords }),
           signal,
         });
         if (!res.ok) return null;
-        const data = (await res.json()) as EnvironmentalRiskResult | null;
+        const payload = (await res.json()) as
+          | { data?: EnvironmentalRiskResult | null }
+          | EnvironmentalRiskResult
+          | null;
+        const data =
+          payload && typeof payload === 'object' && 'data' in payload
+            ? (payload?.data ?? null)
+            : (payload as EnvironmentalRiskResult | null);
         return data && typeof data === 'object' ? data : null;
       },
     });
@@ -233,7 +254,7 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
   return (
     <div className={cn("space-y-4", className)}>
       {/* Real-time Environmental & Spatial Context Dossier */}
-      <PropertySpatialContextCard feature={feature} />
+      <PropertySpatialContextCard feature={feature} hazardAssessment={hazardAssessment} />
 
       {/* PBI-016: Statutory Flood & Coastal Setback Screener */}
       <EnvironmentalHazardCard
@@ -292,8 +313,12 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
         />
       )}
 
-      {/* Statutory Flood Risk, Catchment Basin & Groundwater Intelligence */}
-      <FloodWaterTableRiskCard feature={feature} elevationM={elevation} />
+      {/* Catchment Basin & Groundwater Intelligence (unified with canonical hazard verdict) */}
+      <FloodWaterTableRiskCard
+        feature={feature}
+        elevationM={elevation}
+        hazardAssessment={hazardAssessment}
+      />
 
       {/* 500m Geodesic Catchment Walking Buffer Scanner */}
       {setShowBuffer && (

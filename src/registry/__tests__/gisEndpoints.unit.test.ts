@@ -44,14 +44,19 @@ import {
   COCT_AGOL_ORG_BASE,
   COCT_AGOL_SERVICES,
   COCT_AGOL_SERVICES_CATALOG_URL,
+  COCT_AGSEXT_FAILOVER_BASE,
   COCT_AGSEXT_THEME_BASE,
   COCT_CATALOG_NEGATIVE_TTL_MS,
   COCT_CATALOG_POSITIVE_TTL_MS,
   COCT_HUB_ITEM_IDS,
   COCT_ODP_LAYERS,
+  WCG_MIRROR_FALLBACK_BY_PRIMARY_URL,
   WCG_SERVER2_BASE,
   WCG_SERVICES,
+  fetchWithCoctFailover,
+  getActiveCoctThemeBase,
   resetCoctCatalogCache,
+  resetCoctFailoverState,
   resetResolvedHubUrlCache,
   resolveCoctHubServiceUrl,
   selectCoctCatalogServices,
@@ -65,7 +70,7 @@ import {
 } from '@/services/openDataCatalogService';
 import { WesternCapeProvider } from '@/services/geospatialProviders/WesternCapeProvider';
 import { STORY_CHAPTERS } from '@/components/landing/SpatialStorySection';
-import { MAP_LAYERS } from '@/registry/mapLayerRegistry';
+import { MAP_LAYERS, getVectorLayerConfig } from '@/registry/mapLayerRegistry';
 import { WcgpAdminBoundariesSource, WcgpZoningSource } from '@/sources/WcgpSources';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
@@ -247,6 +252,175 @@ describe('GIS endpoint centralization contract', () => {
       CCT_OPEN_DATA_CONFIG.suburbWaterBillingEndpoint,
       COCT_AGOL_LAYERS.suburbWaterBilling.url,
     );
+  });
+});
+
+describe('fetchWithCoctFailover per-attempt timeout & abort semantics', () => {
+  it('trips 5-minute circuit breaker and retries citymaps mirror when esapqa hangs past per-attempt timeout', async () => {
+    resetCoctFailoverState();
+    const calledUrls: string[] = [];
+    const signals: Array<AbortSignal | null | undefined> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      calledUrls.push(url);
+      signals.push(init?.signal);
+
+      if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              const err = new Error('The operation was aborted.');
+              err.name = 'AbortError';
+              reject(err);
+            },
+            { once: true },
+          );
+        });
+      }
+
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    try {
+      const t0 = 1_700_000_000_000;
+      const res = await fetchWithCoctFailover(
+        `${COCT_AGSEXT_THEME_BASE}/ODP_SPLIT_5/FeatureServer/7/query`,
+        undefined,
+        mockFetch,
+        t0,
+        30,
+      );
+
+      assert.equal(res.status, 200);
+      assert.equal(calledUrls.length, 2);
+      assert.ok(calledUrls[0].startsWith(COCT_AGSEXT_THEME_BASE));
+      assert.ok(calledUrls[1].startsWith(COCT_AGSEXT_FAILOVER_BASE));
+      assert.notEqual(signals[0], signals[1], 'mirror attempt must receive a fresh AbortSignal');
+      assert.equal(signals[0]?.aborted, true);
+      assert.equal(signals[1]?.aborted, false);
+      assert.equal(getActiveCoctThemeBase(t0 + 60_000), COCT_AGSEXT_FAILOVER_BASE);
+      assert.equal(getActiveCoctThemeBase(t0 + 5 * 60_000 + 1), COCT_AGSEXT_THEME_BASE);
+    } finally {
+      resetCoctFailoverState();
+    }
+  });
+
+  it('aborts immediately on external init.signal without tripping breaker or contacting mirror', async () => {
+    resetCoctFailoverState();
+    const calledUrls: string[] = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      calledUrls.push(String(input));
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            const err = new Error('Caller cancelled');
+            err.name = 'AbortError';
+            reject(err);
+          },
+          { once: true },
+        );
+      });
+    };
+
+    try {
+      const t0 = 1_700_000_000_000;
+
+      // Case 1: pre-aborted signal
+      const preAborted = new AbortController();
+      preAborted.abort();
+      await assert.rejects(
+        () =>
+          fetchWithCoctFailover(
+            `${COCT_AGSEXT_THEME_BASE}/ODP_SPLIT_5/FeatureServer/7/query`,
+            { signal: preAborted.signal },
+            mockFetch,
+            t0,
+            200,
+          ),
+        (err: unknown) => err instanceof Error && err.name === 'AbortError',
+      );
+      assert.equal(calledUrls.length, 0);
+      assert.equal(getActiveCoctThemeBase(t0 + 1_000), COCT_AGSEXT_THEME_BASE);
+
+      // Case 2: mid-flight external abort
+      const midFlight = new AbortController();
+      setTimeout(() => midFlight.abort(), 15);
+      await assert.rejects(
+        () =>
+          fetchWithCoctFailover(
+            `${COCT_AGSEXT_THEME_BASE}/ODP_SPLIT_5/FeatureServer/7/query`,
+            { signal: midFlight.signal },
+            mockFetch,
+            t0,
+            500,
+          ),
+        (err: unknown) => err instanceof Error && err.name === 'AbortError',
+      );
+      assert.equal(calledUrls.length, 1);
+      assert.ok(calledUrls[0].startsWith(COCT_AGSEXT_THEME_BASE));
+      assert.equal(getActiveCoctThemeBase(t0 + 1_000), COCT_AGSEXT_THEME_BASE);
+    } finally {
+      resetCoctFailoverState();
+    }
+  });
+
+  it('gives the mirror a full per-attempt timeout budget when primary returns HTTP 503 after most of its budget', async () => {
+    resetCoctFailoverState();
+    const calledUrls: string[] = [];
+    const signals: Array<AbortSignal | null | undefined> = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      calledUrls.push(url);
+      signals.push(init?.signal);
+
+      if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+        // Consume 50ms of the 70ms primary budget before returning 503.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return new Response('Service Unavailable', { status: 503 });
+      }
+
+      // Mirror takes 45ms; would exceed a shared 70ms timer (50+45=95ms)
+      // but succeeds comfortably under a fresh 70ms per-attempt budget.
+      return await new Promise<Response>((resolve, reject) => {
+        const onAbort = () => {
+          clearTimeout(doneTimer);
+          const err = new Error('The operation was aborted.');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        const doneTimer = setTimeout(() => {
+          init?.signal?.removeEventListener('abort', onAbort);
+          resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+        }, 45);
+        init?.signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    };
+
+    try {
+      const t0 = 1_700_000_000_000;
+      const res = await fetchWithCoctFailover(
+        `${COCT_AGSEXT_THEME_BASE}/ODP_SPLIT_5/FeatureServer/7/query`,
+        undefined,
+        mockFetch,
+        t0,
+        70,
+      );
+
+      assert.equal(res.status, 200);
+      assert.equal(calledUrls.length, 2);
+      assert.ok(calledUrls[0].startsWith(COCT_AGSEXT_THEME_BASE));
+      assert.ok(calledUrls[1].startsWith(COCT_AGSEXT_FAILOVER_BASE));
+      assert.notEqual(signals[0], signals[1]);
+      assert.equal(signals[1]?.aborted, false);
+      assert.equal(getActiveCoctThemeBase(t0 + 60_000), COCT_AGSEXT_FAILOVER_BASE);
+    } finally {
+      resetCoctFailoverState();
+    }
   });
 });
 
@@ -664,5 +838,32 @@ describe('CoCT AGOL live catalog discovery (resolveCoctHubServiceUrl)', () => {
       const itemId = COCT_HUB_ITEM_IDS[key];
       assert.ok(typeof itemId === 'string' && /^[a-f0-9]{32}$/.test(itemId), `Expected 32-char hex ID for ${key}`);
     }
+  });
+
+  it('chains WCG SpatialDataWarehouse secondary mirrors without altering primary CoCT layer URLs', () => {
+    const expectedPairs: Array<{ layerId: string; primary: string; mirror: string }> = [
+      { layerId: 'schools', primary: COCT_ODP_LAYERS.schools.url, mirror: WCG_SERVICES.schools.url },
+      { layerId: 'health_care', primary: COCT_ODP_LAYERS.health.url, mirror: WCG_SERVICES.healthFacilities.url },
+      { layerId: 'libraries', primary: COCT_ODP_LAYERS.libraries.url, mirror: WCG_SERVICES.libraries.url },
+      { layerId: 'sports_grounds', primary: COCT_ODP_LAYERS.sportsGrounds.url, mirror: WCG_SERVICES.sportsGroundsCapeTown.url },
+      { layerId: 'taxi_routes', primary: COCT_ODP_LAYERS.taxiRoutes.url, mirror: WCG_SERVICES.taxiRoutes.url },
+      { layerId: 'train_stations', primary: COCT_ODP_LAYERS.trainStations.url, mirror: WCG_SERVICES.trainStations.url },
+      { layerId: 'odp_myciti_stops', primary: COCT_ODP_LAYERS.mycitiStops.url, mirror: WCG_SERVICES.mycitiStops.url },
+    ];
+
+    for (const { layerId, primary, mirror } of expectedPairs) {
+      assert.ok(mirror.startsWith(`${WCG_SERVER2_BASE}/`), `Expected WCG mirror for ${layerId}`);
+      assert.equal(WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[primary], mirror);
+      const cfg = getVectorLayerConfig(layerId);
+      assert.ok(cfg, `Expected VectorLayerConfig for ${layerId}`);
+      assert.equal(cfg.url, primary, `${layerId} must preserve canonical primary URL`);
+      assert.equal(cfg.fallbackUrl, mirror, `${layerId} must attach WCG secondary mirror URL`);
+    }
+
+    // Coastal polyline layer must NOT be mapped as a fallback for inland flood-hazard polygons
+    assert.equal(
+      WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url],
+      undefined,
+    );
   });
 });

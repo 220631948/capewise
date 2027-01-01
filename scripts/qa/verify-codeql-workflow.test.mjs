@@ -2,51 +2,63 @@
  * ============================================================
  * FILE: scripts/qa/verify-codeql-workflow.test.mjs
  * PURPOSE:
- *   Automated regression test for `.github/workflows/codeql.yml`.
- *   Verifies that CodeQL cancels superseded `push` and `pull_request`
- *   runs per workflow and ref, isolates `schedule` and `workflow_dispatch`
- *   runs by `github.run_id` without cancellation, skips non-code paths
- *   via `paths-ignore`, and preserves the full `security-extended,security-and-quality`
- *   query suite, native SARIF upload (`upload: always`), and fail-closed
- *   non-empty SARIF verification.
+ *   Regression test suite for `.github/workflows/codeql.yml`.
+ *   Verifies tiered PR vs trunk/nightly query suites, branch-scoped
+ *   concurrency cancellation for `pull_request` and `push` (both
+ *   structurally and via GitHub Actions expression evaluation),
+ *   non-code path filtering (trigger-level `paths-ignore` on `push`
+ *   only and in-job changed-files filter on `pull_request`), SARIF
+ *   upload enforcement, and workflow security invariants.
  *
  * RESPONSIBILITIES:
- *   - Parse `.github/workflows/codeql.yml` triggers, concurrency, and analyze steps
- *   - Assert branch-scoped concurrency cancellation for `push` and `pull_request`
- *     and run-scoped non-cancelling isolation for `schedule` and `workflow_dispatch`
- *   - Assert `paths-ignore` filters under both `on.push` and `on.pull_request`
- *   - Assert `queries: security-extended,security-and-quality`, `upload: always`,
- *     `output: sarif-results`, and fail-closed non-empty SARIF verification
- *   - Prove fail-closed detection via negative fixture tests
+ *   - Guard required check context name (`Analyze (JavaScript / TypeScript)`)
+ *   - Verify concurrency groups `pull_request` and `push` by workflow+ref with
+ *     `cancel-in-progress: true`, while isolating `schedule` and
+ *     `workflow_dispatch` by `github.run_id` without cancellation
+ *   - Evaluate GitHub Actions concurrency expressions across all 4 trigger
+ *     events to catch `&&` / `||` operator-precedence regressions
+ *   - Verify `pull_request` runs `security-extended` while `push`, daily
+ *     `schedule` (`0 6 * * *`), and `workflow_dispatch` run
+ *     `security-extended,security-and-quality`
+ *   - Verify `paths-ignore` is present on `on.push` and absent on
+ *     `on.pull_request`, and behaviorally test the in-job changed-files bash
+ *     filter against synthetic git diffs
+ *   - Verify `upload: always`, `output: sarif-results`, and non-empty SARIF
+ *     verification remain enforced
  *
  * ARCHITECTURE ROLE:
- *   Auto-discovered by `npm run test:discover` (`scripts/qa/run-discovered-tests.mjs`).
- *   Guards `.github/workflows/codeql.yml` against concurrency, trigger, or SARIF
- *   upload regressions.
+ *   Auto-discovered by `npm run test:discover`; guards `.github/workflows/codeql.yml`
+ *   against regressions that could stall required status checks or reintroduce
+ *   runner bursts.
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:path, node:url (built-in only)
+ *   - node:test, node:assert/strict, node:child_process, node:fs, node:os,
+ *     node:path, node:url (no third-party dependencies)
  *
  * DATA FLOW:
- *   Input:  `.github/workflows/codeql.yml` (and synthetic negative fixtures)
- *   Output: TAP test assertions; fails closed on any policy regression
+ *   Input:  `.github/workflows/codeql.yml` + temporary synthetic git repositories
+ *   Output: pass/fail assertions
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Created to guard hardened CodeQL concurrency, paths-ignore,
- *     query suite, and SARIF upload/verification invariants.
+ *   - 2026-12-30: Created alongside tiered CodeQL workflow updates.
+ *   - 2027-01-01: Added GitHub Actions concurrency expression evaluator test
+ *     covering `push`, `pull_request`, `schedule`, and `workflow_dispatch`.
  * ============================================================
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CODEQL_WORKFLOW_PATH = resolve(REPO_ROOT, '.github/workflows/codeql.yml');
+const CODEQL_YML = readFileSync(CODEQL_WORKFLOW_PATH, 'utf8');
 
-const REQUIRED_PATHS_IGNORE = [
+const EXPECTED_IGNORED_PATHS = [
   '**/*.md',
   'docs/**',
   'qa_artifacts/**',
@@ -57,77 +69,22 @@ const REQUIRED_PATHS_IGNORE = [
 ];
 
 /**
- * Strip full-line YAML comments while preserving indentation.
+ * Extract the top-level YAML block for a given section name (e.g. `on`, `concurrency`).
  */
-function stripComments(yamlText) {
-  return yamlText
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*#/.test(line))
-    .join('\n');
-}
+function extractTopLevelBlock(yaml, key) {
+  const lines = yaml.split(/\r?\n/);
+  const startIdx = lines.findIndex((line) => line === `${key}:`);
+  assert.notEqual(startIdx, -1, `Expected top-level section "${key}:" in codeql.yml`);
 
-/**
- * Extract a top-level YAML block (e.g., `on:`, `concurrency:`, `jobs:`)
- * up to the next column-0 key.
- */
-function extractTopLevelBlock(yamlText, key) {
-  const lines = stripComments(yamlText).split('\n');
-  const startIdx = lines.findIndex((line) => new RegExp(`^${key}:\\s*$`).test(line));
-  if (startIdx === -1) return null;
-
-  const blockLines = [];
+  const collected = [];
   for (let i = startIdx + 1; i < lines.length; i += 1) {
     const line = lines[i];
-    if (/^\S/.test(line)) break;
-    blockLines.push(line);
-  }
-  return blockLines.join('\n');
-}
-
-/**
- * Extract an indented child block within a YAML section (e.g. `push:` inside `on:`).
- */
-function extractChildBlock(sectionText, key, indentSpaces = 2) {
-  if (!sectionText) return null;
-  const lines = sectionText.split('\n');
-  const prefix = ' '.repeat(indentSpaces);
-  const startRe = new RegExp(`^${prefix}${key}:\\s*$`);
-  const siblingRe = new RegExp(`^ {0,${indentSpaces}}\\S`);
-
-  const startIdx = lines.findIndex((line) => startRe.test(line));
-  if (startIdx === -1) return null;
-
-  const blockLines = [];
-  for (let i = startIdx + 1; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (line.trim() !== '' && siblingRe.test(line)) break;
-    blockLines.push(line);
-  }
-  return blockLines.join('\n');
-}
-
-/**
- * Parse a YAML string list under `listKey:` within a block.
- */
-function extractYamlList(blockText, listKey) {
-  if (!blockText) return [];
-  const lines = blockText.split('\n');
-  const startIdx = lines.findIndex((line) => new RegExp(`^\\s*${listKey}:\\s*$`).test(line));
-  if (startIdx === -1) return [];
-
-  const keyIndent = lines[startIdx].match(/^(\s*)/)[1].length;
-  const items = [];
-  for (let i = startIdx + 1; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (line.trim() === '') continue;
-    const indent = line.match(/^(\s*)/)[1].length;
-    if (indent <= keyIndent) break;
-    const itemMatch = line.match(/^\s*-\s+(.+?)\s*$/);
-    if (itemMatch) {
-      items.push(itemMatch[1].replace(/^['"]|['"]$/g, ''));
+    if (line.length > 0 && !line.startsWith(' ') && !line.startsWith('#')) {
+      break;
     }
+    collected.push(line);
   }
-  return items;
+  return collected.join('\n');
 }
 
 /**
@@ -138,7 +95,6 @@ function evaluateGhaExpression(template, githubCtx) {
   const trimmed = template.trim();
 
   function evalExpr(expr) {
-    // Support only the safe subset of GitHub Actions expressions used in concurrency blocks.
     const tokens = expr
       .replace(/\bgithub\.workflow\b/g, JSON.stringify(githubCtx.workflow))
       .replace(/\bgithub\.ref\b/g, JSON.stringify(githubCtx.ref))
@@ -149,7 +105,6 @@ function evaluateGhaExpression(template, githubCtx) {
       throw new Error(`Unsupported token in GitHub Actions expression: ${expr}`);
     }
 
-    // Parse recursive-descent: OR -> AND -> PRIMARY (parentheses or equality or literal)
     let pos = 0;
     const skipWs = () => {
       while (pos < tokens.length && /\s/.test(tokens[pos])) pos += 1;
@@ -240,205 +195,326 @@ function evaluateGhaExpression(template, githubCtx) {
     return result;
   }
 
-  // If the whole value is a single `${{ ... }}` expression, return its typed value.
   const singleMatch = trimmed.match(/^\$\{\{\s*([\s\S]+?)\s*\}\}$/);
   if (singleMatch && !singleMatch[1].includes('${{')) {
     return evalExpr(singleMatch[1]);
   }
 
-  // Otherwise interpolate each `${{ ... }}` expression into a string.
   return trimmed.replace(/\$\{\{\s*([\s\S]+?)\s*\}\}/g, (_, inner) => String(evalExpr(inner)));
 }
 
 /**
- * Validate `.github/workflows/codeql.yml` content and return a list of violations.
+ * Extract the `run: |` bash script from the in-job `changed-files` step.
  */
-export function validateCodeqlWorkflow(yamlText) {
-  const violations = [];
-  const clean = stripComments(yamlText);
+function extractChangedFilesRunScript(yaml) {
+  const lines = yaml.split(/\r?\n/);
+  const idIdx = lines.findIndex((line) => /^\s+id:\s*changed-files\s*$/.test(line));
+  assert.notEqual(idIdx, -1, 'Expected step with `id: changed-files` in codeql.yml');
 
-  // 1. Validate triggers (`on:`)
-  const onBlock = extractTopLevelBlock(clean, 'on');
-  if (!onBlock) {
-    violations.push('Missing top-level `on:` trigger block.');
-  } else {
-    const pushBlock = extractChildBlock(onBlock, 'push', 2);
-    const prBlock = extractChildBlock(onBlock, 'pull_request', 2);
-    const scheduleBlock = extractChildBlock(onBlock, 'schedule', 2);
-
-    if (!pushBlock) {
-      violations.push('Missing `on.push` trigger.');
-    } else {
-      const pushPathsIgnore = extractYamlList(pushBlock, 'paths-ignore');
-      for (const requiredPath of REQUIRED_PATHS_IGNORE) {
-        if (!pushPathsIgnore.includes(requiredPath)) {
-          violations.push(`on.push.paths-ignore is missing required pattern: ${requiredPath}`);
-        }
-      }
+  let runIdx = -1;
+  for (let i = idIdx + 1; i < lines.length; i += 1) {
+    if (/^\s+-\s+name:/.test(lines[i])) {
+      break;
     }
-
-    if (!prBlock) {
-      violations.push('Missing `on.pull_request` trigger.');
-    } else {
-      const prPathsIgnore = extractYamlList(prBlock, 'paths-ignore');
-      for (const requiredPath of REQUIRED_PATHS_IGNORE) {
-        if (!prPathsIgnore.includes(requiredPath)) {
-          violations.push(`on.pull_request.paths-ignore is missing required pattern: ${requiredPath}`);
-        }
-      }
-    }
-
-    if (!scheduleBlock || !/cron:\s*['"]0 6 \* \* 1['"]/.test(scheduleBlock)) {
-      violations.push('Missing weekly `on.schedule` cron trigger (`0 6 * * 1`).');
-    }
-
-    if (!/^ {2}workflow_dispatch:\s*$/m.test(onBlock)) {
-      violations.push('Missing `on.workflow_dispatch` manual trigger.');
+    if (/^\s+run:\s*\|\s*$/.test(lines[i])) {
+      runIdx = i;
+      break;
     }
   }
+  assert.notEqual(runIdx, -1, 'Expected multiline `run: |` block inside `changed-files` step');
 
-  // 2. Validate concurrency block
-  const concurrencyBlock = extractTopLevelBlock(clean, 'concurrency');
-  if (!concurrencyBlock) {
-    violations.push('Missing top-level `concurrency:` block.');
-  } else {
-    const groupMatch = concurrencyBlock.match(/^\s*group:\s*(.+?)\s*$/m);
-    const cancelMatch = concurrencyBlock.match(/^\s*cancel-in-progress:\s*(.+?)\s*$/m);
-
-    if (!groupMatch) {
-      violations.push('Missing `concurrency.group`.');
+  const bodyLines = [];
+  let baseIndent = null;
+  for (let i = runIdx + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim() === '') {
+      bodyLines.push('');
+      continue;
     }
-    if (!cancelMatch) {
-      violations.push('Missing `concurrency.cancel-in-progress`.');
+    const indent = line.match(/^(\s*)/)[1].length;
+    if (baseIndent === null) {
+      baseIndent = indent;
     }
-
-    if (groupMatch && cancelMatch) {
-      const groupExpr = groupMatch[1];
-      const cancelExpr = cancelMatch[1];
-
-      const events = [
-        {
-          event_name: 'push',
-          expectedGroup: 'CodeQL Security Analysis-refs/heads/master',
-          expectedCancel: true,
-        },
-        {
-          event_name: 'pull_request',
-          expectedGroup: 'CodeQL Security Analysis-refs/pull/123/merge',
-          expectedCancel: true,
-        },
-        {
-          event_name: 'schedule',
-          expectedGroup: 'CodeQL Security Analysis-987654321',
-          expectedCancel: false,
-        },
-        {
-          event_name: 'workflow_dispatch',
-          expectedGroup: 'CodeQL Security Analysis-987654321',
-          expectedCancel: false,
-        },
-      ];
-
-      for (const scenario of events) {
-        const ctx = {
-          workflow: 'CodeQL Security Analysis',
-          ref: scenario.event_name === 'pull_request' ? 'refs/pull/123/merge' : 'refs/heads/master',
-          run_id: '987654321',
-          event_name: scenario.event_name,
-        };
-        try {
-          const actualGroup = evaluateGhaExpression(groupExpr, ctx);
-          const actualCancel = evaluateGhaExpression(cancelExpr, ctx);
-          if (actualGroup !== scenario.expectedGroup) {
-            violations.push(
-              `concurrency.group for ${scenario.event_name} resolved to "${actualGroup}", expected "${scenario.expectedGroup}".`,
-            );
-          }
-          if (actualCancel !== scenario.expectedCancel) {
-            violations.push(
-              `concurrency.cancel-in-progress for ${scenario.event_name} resolved to ${JSON.stringify(actualCancel)}, expected ${scenario.expectedCancel}.`,
-            );
-          }
-        } catch (err) {
-          violations.push(`Failed to evaluate concurrency expression for ${scenario.event_name}: ${err.message}`);
-        }
-      }
+    if (indent < baseIndent) {
+      break;
     }
+    bodyLines.push(line.slice(baseIndent));
   }
 
-  // 3. Validate CodeQL query suite, SARIF upload, and fail-closed non-empty SARIF check
-  const jobsBlock = extractTopLevelBlock(clean, 'jobs');
-  if (!jobsBlock) {
-    violations.push('Missing top-level `jobs:` block.');
-  } else {
-    if (!/^\s*queries:\s*['"]?security-extended,security-and-quality['"]?\s*$/m.test(jobsBlock)) {
-      violations.push('Missing full `queries: security-extended,security-and-quality` configuration.');
-    }
-    if (!/^\s*output:\s*['"]?sarif-results['"]?\s*$/m.test(jobsBlock)) {
-      violations.push('Missing `output: sarif-results` on CodeQL analyze step.');
-    }
-    if (!/^\s*upload:\s*['"]?always['"]?\s*$/m.test(jobsBlock)) {
-      violations.push('Missing `upload: always` on CodeQL analyze step.');
-    }
-    if (
-      !/Verify non-empty SARIF output/.test(jobsBlock) ||
-      !/find\s+sarif-results\s+-type\s+f\s+-name\s+'\*\.sarif'\s+-size\s+\+0c/.test(jobsBlock) ||
-      !/exit\s+1/.test(jobsBlock)
-    ) {
-      violations.push('Missing fail-closed non-empty SARIF verification step checking `sarif-results/*.sarif` with `-size +0c`.');
-    }
-  }
-
-  return violations;
+  return bodyLines.join('\n');
 }
 
-test('live .github/workflows/codeql.yml satisfies hardened concurrency, paths-ignore, query suite, and SARIF upload contracts', () => {
-  const workflowText = readFileSync(CODEQL_WORKFLOW_PATH, 'utf8');
-  const violations = validateCodeqlWorkflow(workflowText);
-  assert.deepEqual(violations, [], `CodeQL workflow contract violations:\n${violations.join('\n')}`);
+/**
+ * Run the extracted changed-files bash script inside a temporary git repo with
+ * a base commit and PR head commit modifying the supplied files.
+ */
+function runChangedFilesFilter({ eventName, prFiles = [], omitShas = false }) {
+  const workDir = mkdtempSync(join(tmpdir(), 'codeql-filter-test-'));
+  const repoDir = join(workDir, 'repo');
+  const outputFile = join(workDir, 'github_output.txt');
+  mkdirSync(repoDir, { recursive: true });
+  writeFileSync(outputFile, '', 'utf8');
+
+  try {
+    const git = (args) =>
+      execFileSync('git', args, {
+        cwd: repoDir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 'Test Bot',
+          GIT_AUTHOR_EMAIL: 'test@example.com',
+          GIT_COMMITTER_NAME: 'Test Bot',
+          GIT_COMMITTER_EMAIL: 'test@example.com',
+        },
+      }).trim();
+
+    git(['init', '-b', 'master']);
+    writeFileSync(join(repoDir, 'README.md'), '# Base\n', 'utf8');
+    git(['add', 'README.md']);
+    git(['commit', '-m', 'chore: base commit']);
+    const baseSha = git(['rev-parse', 'HEAD']);
+
+    git(['checkout', '-b', 'pr-branch']);
+    for (const relPath of prFiles) {
+      const fullPath = join(repoDir, relPath);
+      mkdirSync(dirname(fullPath), { recursive: true });
+      writeFileSync(fullPath, `updated ${relPath}\n`, 'utf8');
+    }
+    if (prFiles.length > 0) {
+      git(['add', '.']);
+      git(['commit', '-m', 'chore: pr changes']);
+    } else {
+      git(['commit', '--allow-empty', '-m', 'chore: empty pr commit']);
+    }
+    const headSha = git(['rev-parse', 'HEAD']);
+
+    const script = extractChangedFilesRunScript(CODEQL_YML);
+    const stdout = execFileSync('bash', ['-c', script], {
+      cwd: repoDir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: outputFile,
+        EVENT_NAME: eventName,
+        PR_BASE_SHA: omitShas ? '' : baseSha,
+        PR_HEAD_SHA: omitShas ? '' : headSha,
+      },
+    });
+
+    const outputContents = readFileSync(outputFile, 'utf8');
+    const match = outputContents.match(/^should_scan=(true|false)$/m);
+    assert.ok(match, `Expected should_scan output in GITHUB_OUTPUT, got: ${JSON.stringify(outputContents)}`);
+    return { shouldScan: match[1] === 'true', stdout };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+test('codeql.yml preserves required check job name and SHA-pinned least-privilege security posture', () => {
+  assert.match(CODEQL_YML, /^\s+name:\s*Analyze \(JavaScript \/ TypeScript\)\s*$/m);
+
+  // Top-level permissions remain read-only; security-events: write is scoped to jobs.analyze.
+  const topPermissions = extractTopLevelBlock(CODEQL_YML, 'permissions');
+  assert.match(topPermissions, /^\s+contents:\s*read\s*$/m);
+  assert.doesNotMatch(topPermissions, /security-events:\s*write/);
+
+  // All external uses: lines must remain pinned to 40-char commit SHAs.
+  const externalUses = [...CODEQL_YML.matchAll(/^\s*uses:\s*([^\s#]+)/gm)].map((m) => m[1]);
+  assert.ok(externalUses.length >= 3, 'Expected checkout, init, and analyze action uses');
+  for (const ref of externalUses) {
+    assert.match(ref, /@[0-9a-f]{40}$/, `Action ${ref} must be pinned to a 40-char commit SHA`);
+  }
+  assert.match(CODEQL_YML, /persist-credentials:\s*false/);
 });
 
-test('validateCodeqlWorkflow fails closed if push concurrency cancellation regresses', () => {
-  const workflowText = readFileSync(CODEQL_WORKFLOW_PATH, 'utf8');
-  const regressed = workflowText
-    .replace(
-      /group:\s*.+/,
-      "group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
-    )
-    .replace(/cancel-in-progress:\s*.+/, "cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+test('codeql.yml configures branch-scoped concurrency cancellation for pull_request and push while isolating schedule and workflow_dispatch', () => {
+  const concurrencyBlock = extractTopLevelBlock(CODEQL_YML, 'concurrency');
 
-  const violations = validateCodeqlWorkflow(regressed);
-  assert.ok(violations.some((v) => v.includes('concurrency.group for push')));
-  assert.ok(violations.some((v) => v.includes('concurrency.cancel-in-progress for push')));
+  assert.match(
+    concurrencyBlock,
+    /group:\s*\$\{\{\s*github\.workflow\s*\}\}-\$\{\{\s*\(github\.event_name == 'pull_request' \|\| github\.event_name == 'push'\)\s*&&\s*github\.ref\s*\|\|\s*github\.run_id\s*\}\}/,
+    'concurrency.group must group pull_request and push by github.workflow-github.ref and isolate other events by github.run_id',
+  );
+  assert.match(
+    concurrencyBlock,
+    /cancel-in-progress:\s*\$\{\{\s*github\.event_name == 'pull_request' \|\| github\.event_name == 'push'\s*\}\}/,
+    'concurrency.cancel-in-progress must be true for pull_request and push only',
+  );
+
+  // Evaluate the live GitHub Actions expressions across all 4 trigger events.
+  const groupMatch = concurrencyBlock.match(/^\s*group:\s*(.+?)\s*$/m);
+  const cancelMatch = concurrencyBlock.match(/^\s*cancel-in-progress:\s*(.+?)\s*$/m);
+  assert.ok(groupMatch, 'Expected concurrency.group expression');
+  assert.ok(cancelMatch, 'Expected concurrency.cancel-in-progress expression');
+
+  const scenarios = [
+    {
+      event_name: 'push',
+      ref: 'refs/heads/master',
+      expectedGroup: 'CodeQL Security Analysis-refs/heads/master',
+      expectedCancel: true,
+    },
+    {
+      event_name: 'pull_request',
+      ref: 'refs/pull/123/merge',
+      expectedGroup: 'CodeQL Security Analysis-refs/pull/123/merge',
+      expectedCancel: true,
+    },
+    {
+      event_name: 'schedule',
+      ref: 'refs/heads/master',
+      expectedGroup: 'CodeQL Security Analysis-987654321',
+      expectedCancel: false,
+    },
+    {
+      event_name: 'workflow_dispatch',
+      ref: 'refs/heads/master',
+      expectedGroup: 'CodeQL Security Analysis-987654321',
+      expectedCancel: false,
+    },
+  ];
+
+  for (const scenario of scenarios) {
+    const ctx = {
+      workflow: 'CodeQL Security Analysis',
+      ref: scenario.ref,
+      run_id: '987654321',
+      event_name: scenario.event_name,
+    };
+    assert.equal(
+      evaluateGhaExpression(groupMatch[1], ctx),
+      scenario.expectedGroup,
+      `concurrency.group for ${scenario.event_name} evaluated unexpectedly`,
+    );
+    assert.equal(
+      evaluateGhaExpression(cancelMatch[1], ctx),
+      scenario.expectedCancel,
+      `concurrency.cancel-in-progress for ${scenario.event_name} evaluated unexpectedly`,
+    );
+  }
 });
 
-test('validateCodeqlWorkflow fails closed if schedule or workflow_dispatch would be cancelled', () => {
-  const workflowText = readFileSync(CODEQL_WORKFLOW_PATH, 'utf8');
-  const regressed = workflowText
-    .replace(/group:\s*.+/, 'group: ${{ github.workflow }}-${{ github.ref }}')
-    .replace(/cancel-in-progress:\s*.+/, 'cancel-in-progress: true');
+test('codeql.yml configures tiered query suites and daily nightly schedule', () => {
+  const onBlock = extractTopLevelBlock(CODEQL_YML, 'on');
+  assert.match(onBlock, /cron:\s*['"]0 6 \* \* \*['"]/, 'schedule cron must run daily at 06:00 UTC');
+  assert.doesNotMatch(onBlock, /cron:\s*['"]0 6 \* \* 1['"]/, 'weekly Monday cron must be replaced with daily cron');
+  assert.match(onBlock, /^\s+workflow_dispatch:/m);
 
-  const violations = validateCodeqlWorkflow(regressed);
-  assert.ok(violations.some((v) => v.includes('concurrency.group for schedule')));
-  assert.ok(violations.some((v) => v.includes('concurrency.cancel-in-progress for schedule')));
-  assert.ok(violations.some((v) => v.includes('concurrency.group for workflow_dispatch')));
-  assert.ok(violations.some((v) => v.includes('concurrency.cancel-in-progress for workflow_dispatch')));
+  assert.match(
+    CODEQL_YML,
+    /queries:\s*\$\{\{\s*github\.event_name == 'pull_request' && 'security-extended' \|\| 'security-extended,security-and-quality'\s*\}\}/,
+    'Initialize CodeQL must run security-extended on pull_request and security-extended,security-and-quality on push/schedule/workflow_dispatch',
+  );
 });
 
-test('validateCodeqlWorkflow fails closed if paths-ignore omits required non-code paths', () => {
-  const workflowText = readFileSync(CODEQL_WORKFLOW_PATH, 'utf8');
-  const regressed = workflowText.replaceAll("      - 'docs/**'\n", '');
+test('codeql.yml keeps paths-ignore on push only and never on pull_request trigger', () => {
+  const onBlock = extractTopLevelBlock(CODEQL_YML, 'on');
+  const pushMatch = onBlock.match(/^\s{2}push:\n([\s\S]*?)(?=^\s{2}pull_request:)/m);
+  assert.ok(pushMatch, 'Expected push trigger block before pull_request');
+  const pushBlock = pushMatch[1];
 
-  const violations = validateCodeqlWorkflow(regressed);
-  assert.ok(violations.some((v) => v.includes('on.push.paths-ignore is missing required pattern: docs/**')));
-  assert.ok(violations.some((v) => v.includes('on.pull_request.paths-ignore is missing required pattern: docs/**')));
+  assert.match(pushBlock, /^\s{4}paths-ignore:/m, 'on.push must define paths-ignore');
+  for (const pattern of EXPECTED_IGNORED_PATHS) {
+    assert.ok(
+      pushBlock.includes(`'${pattern}'`) || pushBlock.includes(`"${pattern}"`),
+      `on.push.paths-ignore must include ${pattern}`,
+    );
+  }
+
+  const prMatch = onBlock.match(/^\s{2}pull_request:\n([\s\S]*?)(?=^\s{2}schedule:)/m);
+  assert.ok(prMatch, 'Expected pull_request trigger block before schedule');
+  const prBlock = prMatch[1];
+  assert.doesNotMatch(
+    prBlock,
+    /paths-ignore:/,
+    'on.pull_request must never use trigger-level paths-ignore when Analyze (JavaScript / TypeScript) is a required status check',
+  );
 });
 
-test('validateCodeqlWorkflow fails closed if upload: always or non-empty SARIF verification regresses', () => {
-  const workflowText = readFileSync(CODEQL_WORKFLOW_PATH, 'utf8');
-  const regressedUpload = workflowText.replace(/^(\s*)upload:\s*always\s*$/m, '$1upload: false');
-  assert.ok(validateCodeqlWorkflow(regressedUpload).some((v) => v.includes('upload: always')));
+test('codeql.yml gates CodeQL steps on changed-files output and enforces SARIF upload and non-empty verification', () => {
+  // All three CodeQL execution steps must be gated by steps.changed-files.outputs.should_scan == 'true'.
+  const gatedStepNames = [
+    'Initialize CodeQL',
+    'Perform CodeQL Analysis',
+    'Verify non-empty SARIF output',
+  ];
+  for (const stepName of gatedStepNames) {
+    const stepPattern = new RegExp(
+      `- name:\\s*${stepName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n\\s+if:\\s*steps\\.changed-files\\.outputs\\.should_scan == 'true'`,
+    );
+    assert.match(
+      CODEQL_YML,
+      stepPattern,
+      `Step "${stepName}" must be gated by steps.changed-files.outputs.should_scan == 'true'`,
+    );
+  }
 
-  const regressedSarif = workflowText.replace("find sarif-results -type f -name '*.sarif' -size +0c", 'true');
-  assert.ok(validateCodeqlWorkflow(regressedSarif).some((v) => v.includes('non-empty SARIF verification')));
+  // SARIF output + upload enforcement must remain intact.
+  assert.match(CODEQL_YML, /^\s+output:\s*sarif-results\s*$/m);
+  assert.match(CODEQL_YML, /^\s+upload:\s*always\s*$/m);
+  assert.match(CODEQL_YML, /find sarif-results -type f -name '\*\.sarif' -size \+0c/);
+});
+
+test('in-job changed-files filter skips CodeQL on docs/non-code-only PRs and runs on code PRs and non-PR events', () => {
+  // Docs and non-code-only PR -> should_scan=false
+  const docsOnly = runChangedFilesFilter({
+    eventName: 'pull_request',
+    prFiles: [
+      'README.md',
+      'src/components/README.md',
+      'docs/engineering/guide.md',
+      'docs/assets/diagram.svg',
+      'qa_artifacts/report.json',
+      'artifacts/summary.txt',
+      'research/notes.txt',
+      'planning/roadmap.txt',
+      'e2e-verification/smoke.spec.ts',
+    ],
+  });
+  assert.equal(docsOnly.shouldScan, false, 'Docs/non-code-only PR should skip CodeQL');
+
+  // Mixed PR (docs + TypeScript) -> should_scan=true
+  const mixedPr = runChangedFilesFilter({
+    eventName: 'pull_request',
+    prFiles: ['docs/guide.md', 'src/server/routes/health.ts'],
+  });
+  assert.equal(mixedPr.shouldScan, true, 'PR modifying code alongside docs must run CodeQL');
+
+  // Workflow edit -> should_scan=true
+  const workflowPr = runChangedFilesFilter({
+    eventName: 'pull_request',
+    prFiles: ['.github/workflows/codeql.yml'],
+  });
+  assert.equal(workflowPr.shouldScan, true, 'PR modifying workflow files must run CodeQL');
+
+  // Prefix-collision path (docs-extra/) and .mdx -> should_scan=true
+  const prefixCollision = runChangedFilesFilter({
+    eventName: 'pull_request',
+    prFiles: ['docs-extra/index.ts'],
+  });
+  assert.equal(prefixCollision.shouldScan, true, 'docs-extra/ must not match docs/* ignore rule');
+
+  const mdxFile = runChangedFilesFilter({
+    eventName: 'pull_request',
+    prFiles: ['src/pages/Guide.mdx'],
+  });
+  assert.equal(mdxFile.shouldScan, true, '.mdx files must not match *.md ignore rule');
+
+  // Non-PR events always scan
+  for (const eventName of ['push', 'schedule', 'workflow_dispatch']) {
+    const res = runChangedFilesFilter({
+      eventName,
+      prFiles: ['README.md'],
+    });
+    assert.equal(res.shouldScan, true, `Event ${eventName} must always run CodeQL`);
+  }
+
+  // Missing SHAs on pull_request fail closed to should_scan=true
+  const missingShas = runChangedFilesFilter({
+    eventName: 'pull_request',
+    prFiles: ['README.md'],
+    omitShas: true,
+  });
+  assert.equal(missingShas.shouldScan, true, 'Missing PR SHAs must fail closed to running CodeQL');
 });

@@ -89,12 +89,13 @@ import {
 } from '../lib/verifiedOverrides';
 import { useVerifiedLocations } from './useVerifiedLocations';
 import { getViewportBBox } from '../utils/getViewportBBox';
-import { COCT_ODP_LAYERS } from '../registry/gisEndpoints';
+import { COCT_ODP_LAYERS, WCG_MIRROR_FALLBACK_BY_PRIMARY_URL } from '../registry/gisEndpoints';
 
 export interface VectorLayerConfig {
   id: string;
   name: string;
   url: string;
+  fallbackUrl?: string;
   color: string;
   icon: string;
   fields?: string;
@@ -141,7 +142,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'schools',
     name: 'Schools',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/Community_Services/MapServer/6',
+    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/WCED_Facilities/MapServer/8',
     color: '#3b82f6',
     icon: 'book-open',
     fields: '*',
@@ -149,7 +150,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'health_care',
     name: 'Health Care Facilities',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
+    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/DOH_Facilities/MapServer/10',
     color: '#ef4444',
     icon: 'activity',
     fields: '*',
@@ -157,7 +158,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'taxi_routes',
     name: 'Taxi Routes',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/11',
+    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/Transportation/MapServer/24',
     color: '#f97316',
     icon: 'train',
     fields: '*',
@@ -165,7 +166,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'libraries',
     name: 'Libraries',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
+    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/DCAS_Facilities/MapServer/2',
     color: '#8b5cf6',
     icon: 'library',
     fields: '*',
@@ -173,7 +174,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'parks',
     name: 'Parks & Recreation',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
+    url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer/0',
     color: '#10b981',
     icon: 'leaf',
     fields: '*',
@@ -191,13 +192,16 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
     name: 'Electricity Generation & Distribution Districts',
     url: COCT_ODP_LAYERS.electricitySubstations.url,
     color: '#fbbf24',
+    outlineColor: '#d97706',
+    outlineWidth: 1.5,
+    fillOpacity: 0.25,
     icon: 'zap',
     fields: '*',
   },
   {
     id: 'sports_grounds',
     name: 'Sports Grounds',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/1',
+    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/Facilities_WCGMunicipal/MapServer/10',
     color: '#3b82f6',
     icon: 'droplets',
     fields: '*',
@@ -217,7 +221,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'odp_libraries',
     name: 'Libraries (ODP Live)',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/15',
+    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/DCAS_Facilities/MapServer/2',
     color: '#3b82f6',
     icon: 'library',
     fields: '*',
@@ -226,7 +230,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'odp_health',
     name: 'Health Care Facilities (ODP Live)',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/13',
+    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/DOH_Facilities/MapServer/10',
     color: '#0e98d9',
     icon: 'activity',
     fields: '*',
@@ -235,7 +239,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'odp_myciti_stops',
     name: 'MyCiTi Stops (ODP Live)',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/10',
+    url: 'https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/Transportation/MapServer/10',
     color: '#0e98d9',
     icon: 'bus',
     fields: '*',
@@ -244,7 +248,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'odp_parks',
     name: 'Parks (ODP Live)',
-    url: 'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_2/FeatureServer/3',
+    url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer/0',
     color: '#22c55e',
     icon: 'leaf',
     fields: '*',
@@ -382,6 +386,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     try {
       let featureCollection: any;
       let serverTotalCount: number | null = null;
+      let activeLayerConfig: VectorLayerConfig = layerConfig;
       const accumulatedRawFeatures: any[] = [];
       const accumulatedMergedFeatures: any[] = [];
       const accumulatedExtraFeatures: any[] = [];
@@ -397,52 +402,90 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         }
         featureCollection = await response.json();
       } else {
-        const result = await fetchArcGISLayerAsGeoJSON(
-          layerConfig.url,
-          layerConfig.fields,
-          (loaded, total) => {
-            if (!abortController.signal.aborted) {
-              dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded, total, zoomGated: false });
+        const runArcGisFetch = (targetUrl: string) => {
+          activeLayerConfig = targetUrl === layerConfig.url
+            ? layerConfig
+            : { ...layerConfig, url: targetUrl };
+          return fetchArcGISLayerAsGeoJSON(
+            targetUrl,
+            layerConfig.fields,
+            (loaded, total) => {
+              if (!abortController.signal.aborted) {
+                dispatchLayerStatus({ id: layerConfig.id, loading: true, error: null, loaded, total, zoomGated: false });
+              }
+            },
+            bbox,
+            abortController.signal,
+            (batchFeatures) => {
+              if (abortController.signal.aborted || !Array.isArray(batchFeatures) || batchFeatures.length === 0) return;
+
+              appendInPlace(accumulatedRawFeatures, batchFeatures);
+
+              if (verifiedLocationsRef.current !== batchOverrideSource) {
+                batchOverrideSource = verifiedLocationsRef.current;
+                batchOverrideMap = indexVerifiedOverrides(batchOverrideSource, layerConfig.id);
+                const remerged = mergeVerifiedOverridesBatch(
+                  accumulatedRawFeatures,
+                  batchOverrideMap,
+                  activeLayerConfig
+                );
+                accumulatedMergedFeatures.length = 0;
+                accumulatedExtraFeatures.length = 0;
+                appendInPlace(accumulatedMergedFeatures, remerged.mergedFeatures);
+                appendInPlace(accumulatedExtraFeatures, remerged.extraFeatures);
+              } else {
+                const mergedBatch = mergeVerifiedOverridesBatch(
+                  batchFeatures,
+                  batchOverrideMap,
+                  activeLayerConfig
+                );
+                appendInPlace(accumulatedMergedFeatures, mergedBatch.mergedFeatures);
+                appendInPlace(accumulatedExtraFeatures, mergedBatch.extraFeatures);
+              }
+
+              receivedBatches = true;
+              rawFeaturesRef.current = { type: 'FeatureCollection', features: accumulatedRawFeatures };
+              lastMergedCollection = {
+                type: 'FeatureCollection',
+                features: [...accumulatedMergedFeatures, ...accumulatedExtraFeatures],
+              };
+              safeSetState(() => setData(lastMergedCollection));
             }
-          },
-          bbox,
-          abortController.signal,
-          (batchFeatures) => {
-            if (abortController.signal.aborted || !Array.isArray(batchFeatures) || batchFeatures.length === 0) return;
+          );
+        };
 
-            appendInPlace(accumulatedRawFeatures, batchFeatures);
-
-            if (verifiedLocationsRef.current !== batchOverrideSource) {
-              batchOverrideSource = verifiedLocationsRef.current;
-              batchOverrideMap = indexVerifiedOverrides(batchOverrideSource, layerConfig.id);
-              const remerged = mergeVerifiedOverridesBatch(
-                accumulatedRawFeatures,
-                batchOverrideMap,
-                layerConfig
-              );
-              accumulatedMergedFeatures.length = 0;
-              accumulatedExtraFeatures.length = 0;
-              appendInPlace(accumulatedMergedFeatures, remerged.mergedFeatures);
-              appendInPlace(accumulatedExtraFeatures, remerged.extraFeatures);
-            } else {
-              const mergedBatch = mergeVerifiedOverridesBatch(
-                batchFeatures,
-                batchOverrideMap,
-                layerConfig
-              );
-              appendInPlace(accumulatedMergedFeatures, mergedBatch.mergedFeatures);
-              appendInPlace(accumulatedExtraFeatures, mergedBatch.extraFeatures);
-            }
-
-            receivedBatches = true;
-            rawFeaturesRef.current = { type: 'FeatureCollection', features: accumulatedRawFeatures };
-            lastMergedCollection = {
-              type: 'FeatureCollection',
-              features: [...accumulatedMergedFeatures, ...accumulatedExtraFeatures],
-            };
-            safeSetState(() => setData(lastMergedCollection));
+        const secondaryMirrorUrl =
+          layerConfig.fallbackUrl ?? WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[layerConfig.url];
+        let result: any;
+        try {
+          result = await runArcGisFetch(layerConfig.url);
+          const primaryFailedEmpty =
+            Boolean(result?.fallback) &&
+            (!Array.isArray(result?.features) || result.features.length === 0);
+          if (primaryFailedEmpty && secondaryMirrorUrl && secondaryMirrorUrl !== layerConfig.url && !abortController.signal.aborted) {
+            accumulatedRawFeatures.length = 0;
+            accumulatedMergedFeatures.length = 0;
+            accumulatedExtraFeatures.length = 0;
+            receivedBatches = false;
+            lastMergedCollection = null;
+            result = await runArcGisFetch(secondaryMirrorUrl);
           }
-        );
+        } catch (primaryErr: any) {
+          const isAbort =
+            primaryErr?.name === 'AbortError' ||
+            primaryErr?.message === 'Aborted' ||
+            abortController.signal.aborted;
+          if (!isAbort && secondaryMirrorUrl && secondaryMirrorUrl !== layerConfig.url) {
+            accumulatedRawFeatures.length = 0;
+            accumulatedMergedFeatures.length = 0;
+            accumulatedExtraFeatures.length = 0;
+            receivedBatches = false;
+            lastMergedCollection = null;
+            result = await runArcGisFetch(secondaryMirrorUrl);
+          } else {
+            throw primaryErr;
+          }
+        }
         featureCollection = Array.isArray(result)
           ? { type: 'FeatureCollection', features: result }
           : (Array.isArray(result?.features) ? { type: 'FeatureCollection', features: result.features } : (result || { type: 'FeatureCollection', features: [] }));
@@ -464,7 +507,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         accumulatedRawFeatures.length === featureCollection.features.length;
       const merged = canReuseIncrementalMerge
         ? lastMergedCollection
-        : applyVerifiedOverrides(featureCollection, verifiedLocationsRef.current, layerConfig);
+        : applyVerifiedOverrides(featureCollection, verifiedLocationsRef.current, activeLayerConfig);
       safeSetState(() => {
         setData(merged);
         setError(null);

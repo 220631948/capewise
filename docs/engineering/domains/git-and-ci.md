@@ -5,9 +5,9 @@ PURPOSE: Canonical trunk protection, branch protocol, CI gate-job contract, and 
 CANONICAL-FOR: "**/*" (branching and merge gate for all repo work)
 LAST-VERIFIED: 2026-12-28 (CI runs five parallel jobs: lint-typecheck-build, 4-leg sharded test:discover matrix, security-compliance including pinned SHA-256-verified gitleaks CLI via ./.github/actions/setup-gitleaks + scripts/quality/security-gate.sh, qa:test-scripts/docs:specs/docs:mermaid/qa:reachability/qa:ci-parity/security:env-names and actionlint/zizmor workflow linting, a11y-audit, and functions-build, gated by jobs.gate; shared setup-node-npm, setup-gitleaks & run-gates actions with actions/setup-node@v4 reading .nvmrc for Node 24 LTS; includes npm run ui:tokens; excludes runner-blocked GDAL/Firestore emulator integration steps; jules-pr-reconcile.yml includes read-only conflict-triage job; .gitattributes limits merge=union to CHANGELOG.md)
 CHANGE NOTES:
-  - 2026-12-30: documented hardened CodeQL concurrency cancellation for push/pull_request,
-    paths-ignore filters for non-code docs/artifacts, and the maintainer runbook to re-enable
-    workflow 349927159 and dispatch a master scan.
+  - 2026-12-30: documented tiered CodeQL SAST (in-job PR changed-files filter + push paths-ignore),
+    branch-scoped push/pull_request concurrency cancellation, regression test coverage, and the
+    maintainer runbook to re-enable workflow 349927159 and dispatch a master scan.
   - 2026-12-28: replaced `gitleaks/gitleaks-action` documentation with `./.github/actions/setup-gitleaks` (pinned `gitleaks` `v8.30.1`, SHA-256 verified) and `scripts/quality/security-gate.sh` (`--range`/`--full` git history + `--dir .` working tree).
   - 2026-12-25: sharded `npm run test:discover` across the 4-leg CI `tests` matrix (`--shard=1/4`..`4/4`), pointed `test:all` to `npm run test:discover`, and documented `npm run test:discover` in local gate docs.
   - 2026-12-25: documented automated conflict-triage job, hot-file/wave labels, `.gitattributes` union-merge scope, `package-lock.json` regeneration, and clean branch recreation for historical secret-scan findings.
@@ -22,6 +22,7 @@ CHANGE NOTES:
   - 2026-12-24: documented that codeql.yml uploads SARIF to GitHub Code Scanning and that
     AGENTS.md lists actionlint and zizmor for local workflow verification.
   - 2026-12-25: switched TypeScript gate to npm run typecheck (root tsconfig.json including bin/ plus strict scripts/learning/tsconfig.json).
+  - 2026-12-30: chained tsconfig.tooling.json into npm run typecheck (covers root configs, e2e-verification/, and active operational/QA scripts) with an incremental legacy ratchet for remaining scripts/ files.
 -->
 
 # Branching and Merge Gate
@@ -68,7 +69,7 @@ Steps that must be green across the four parallel jobs:
 | Job | Step | Command | Purpose |
 | --- | ---- | ------- | ------- |
 | `lint-typecheck-build` | ESLint | `npx eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules` (via `./.github/actions/run-gates`) | Enforces react-hooks, frontend/backend/QA script targets, warning ceiling, and Firestore rules in one lint gate |
-| `lint-typecheck-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root `tsconfig.json`, strict `scripts/learning/tsconfig.json`, and strict `bin/tsconfig.json` |
+| `lint-typecheck-build` | TypeScript | `npm run typecheck` (via `./.github/actions/run-gates`) | Must emit zero errors across root `tsconfig.json`, strict `scripts/learning/tsconfig.json`, strict `bin/tsconfig.json`, and `tsconfig.tooling.json` (root configs, `e2e-verification/`, and active operational/QA scripts) |
 | `lint-typecheck-build` | UI Design Tokens | `npm run ui:tokens` | Enforces semantic theme tokens (no raw Tailwind color palettes) |
 | `lint-typecheck-build` | Build | `npm run build` | `vite build` succeeds (Vite `^8.3.5`) |
 | `tests` | Sharded test discovery (shards 1/4–4/4) | `npm run test:discover -- --shard=<1..4>/4` | Deterministically discovers and executes all tracked CI-safe `src/**/*.test.{ts,tsx}`, `scripts/**/*.test.{ts,mjs}`, and legacy `scripts/test-*.ts` suites across 4 parallel shards (`fail-fast: false`), running `ISOLATED_TIMING_TESTS` sequentially on shard 1 only |
@@ -82,17 +83,22 @@ are consumed by `.github/workflows/ci.yml` so Node/npm setup, pinned Gitleaks CL
 installation, and lint/typecheck gate definitions cannot drift between workflows.
 
 A second workflow, **`CodeQL Security Analysis`** (`.github/workflows/codeql.yml`, workflow ID `349927159`), runs
-SAST (`queries: security-extended,security-and-quality`) and uploads SARIF results to GitHub Code Scanning
-(`upload: always`, job-scoped `security-events: write`, and a fail-closed check confirming non-empty `.sarif`
-output in `sarif-results/`). Both `push` and `pull_request` triggers skip non-code paths via `paths-ignore`
-(`**/*.md`, `docs/**`, `qa_artifacts/**`, `artifacts/**`, `research/**`, `planning/**`, `e2e-verification/**`)
-and share a branch-scoped concurrency group (`${{ github.workflow }}-${{ github.ref }}`) with
-`cancel-in-progress: true` so rapid `master` merges never exhaust Actions runners, while `schedule` and
-`workflow_dispatch` runs remain isolated by `github.run_id` with cancellation disabled. Keep GitHub Code Security
-Default Setup disabled so Advanced Setup SARIF uploads do not conflict. Regression invariants are guarded by
-`scripts/qa/verify-codeql-workflow.test.mjs` (auto-discovered by `npm run test:discover`). For local workflow
-verification (mirroring `jobs.security-compliance` in `.github/workflows/ci.yml`), `AGENTS.md` → "Quality gates"
-lists `actionlint` and `zizmor --no-online-audits .github/workflows/ .github/actions/`.
+tiered SAST (`security-extended` on pull requests; `security-extended,security-and-quality` on
+`master` pushes, daily `0 6 * * *` schedules, and `workflow_dispatch`) and uploads SARIF results
+to GitHub Code Scanning (`upload: always`, job-scoped `security-events: write`, and a fail-closed check
+confirming non-empty `.sarif` output in `sarif-results/`). Non-code-only pull requests skip
+CodeQL analysis via an in-job changed-files filter so the `Analyze (JavaScript / TypeScript)`
+check reports success cleanly for branch ruleset `22940676` without hanging in a pending state,
+while `on.push` uses trigger-level `paths-ignore` (`**/*.md`, `docs/**`, `qa_artifacts/**`,
+`artifacts/**`, `research/**`, `planning/**`, `e2e-verification/**`). Both `push` and `pull_request`
+events share a branch-scoped concurrency group (`${{ github.workflow }}-${{ github.ref }}`) with
+`cancel-in-progress: true` so rapid `master` merges never exhaust Actions runners, while `schedule`
+and `workflow_dispatch` runs remain isolated by `github.run_id` with cancellation disabled. Keep
+GitHub Code Security Default Setup disabled so Advanced Setup SARIF uploads do not conflict.
+Regression invariants are guarded by `scripts/qa/verify-codeql-workflow.test.mjs` (auto-discovered
+by `npm run test:discover`). Verify it too before merge. For local workflow verification (mirroring
+`jobs.security-compliance` in `.github/workflows/ci.yml`), `AGENTS.md` → "Quality gates" lists
+`actionlint` and `zizmor --no-online-audits .github/workflows/ .github/actions/`.
 
 **Operational recovery (re-enabling workflow `349927159`):** Because GitHub Actions workflow enabled/disabled
 state lives outside git, a repository maintainer with Actions write permissions must re-enable the workflow
@@ -159,6 +165,17 @@ npm --prefix functions run build
 ```
 
 `npm run lint` is `eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck`, matching the CI `lint-typecheck-build` job (via `./.github/actions/run-gates`).
+
+### Tooling TypeScript ratchet (`tsconfig.tooling.json`)
+
+`tsconfig.tooling.json` extends root `tsconfig.json` without weakening any existing project (`tsconfig.json`, `scripts/learning/tsconfig.json`, `bin/tsconfig.json`, or `functions/tsconfig.json`). Newly added scripts under `scripts/qa/**/*.ts` and Playwright suites/fixtures under `e2e-verification/**/*.{ts,tsx}` are typechecked automatically.
+
+Remaining legacy TypeScript files under `scripts/` (for example `scripts/*.test.ts`, one-off ingestion/migration utilities, and legacy verification helpers) are excluded during Phase 1 so rollout does not stall on unrelated script debt. To advance the ratchet:
+
+1. Fix type errors in one legacy script or subfolder under `scripts/`.
+2. Add its path or glob to `include` in `tsconfig.tooling.json`.
+3. Verify `npm run typecheck` exits 0 on Node 24 before opening the PR.
+4. Keep `.agents/**/*` template files excluded (non-runnable skill templates).
 
 When editing files under `.github/workflows/` or `.github/actions/`, also run the workflow linters locally (mirroring `jobs.security-compliance` in `.github/workflows/ci.yml`):
 
