@@ -83,6 +83,8 @@
  *     reported 112 violations and still passed. neutral-*, raw hex and the
  *     surface-950 ledger added; `token-exempt-file:` marker added for the
  *     printable A4 dossier (decision 6).
+ *   - 2026-12-31: Use `process.exitCode` instead of `process.exit()` so piped
+ *     stdout (>16 KiB) flushes completely before termination under parallel CI load.
  *   - 2026-10-28: Initial authoring.
  * AI AGENT NOTES:
  *   - Never widen an exemption to get a green run; exemptions carry a reason.
@@ -237,6 +239,8 @@ const semanticRolePairs = [
     [`Dark Mode Semantic: Error text (state-error on ${surfaceKey})`, darkTokens['state-error'], darkTokens[surfaceKey], 4.5],
     [`Dark Mode Semantic: Info text (state-info on ${surfaceKey})`, darkTokens['state-info'], darkTokens[surfaceKey], 4.5],
   ]),
+  ['Light Mode Semantic: Inverse text (fg-inverse on bg-inverse)', rootTokens['fg-inverse'], rootTokens['bg-inverse'], 4.5],
+  ['Dark Mode Semantic: Inverse text (fg-inverse on bg-inverse)', darkTokens['fg-inverse'], darkTokens['bg-inverse'], 4.5],
 ];
 
 const primaryTintPairs = [
@@ -357,6 +361,7 @@ const pairs = [
   ['Public Editorial: Placeholder text on elevated (fg-placeholder on bg-elevated)', editorialTokens['fg-placeholder'], editorialTokens['bg-elevated'], 4.5],
   ['Public Editorial: Placeholder text on muted (fg-placeholder on bg-muted)', editorialTokens['fg-placeholder'], editorialTokens['bg-muted'], 4.5],
   ['Public Editorial: Overlay scrim foreground (overlay-fg on overlay-scrim)', editorialTokens['overlay-fg'], editorialTokens['overlay-scrim'], 4.5],
+  ['Public Editorial: Inverse text (fg-inverse on bg-inverse)', editorialTokens['fg-inverse'], editorialTokens['bg-inverse'], 4.5],
   ...semanticRolePairs,
   ...primaryTintPairs,
 ];
@@ -576,6 +581,7 @@ const findings = {
   darkDoubleInvertedBg: [],
   darkDoubleInvertedText: [],
   samePolaritySurfacePairing: [],
+  conflictingBgUtilities: [],
   invertedDarkSurfaceLightText: [],
   invertedInlineStyle: [],
   textWhiteOnLightSurface: [],
@@ -717,6 +723,23 @@ const INLINE_DARK_SURFACE_BG_RE =
   /var\(\s*--(?:color-)?surface-(?:800|900)\s*(?:,[^)]*)?\)/;
 const INLINE_BAD_ON_DARK_SURFACE_FG_RE =
   /(?:var\(\s*--(?:(?:color-)?(?:fg-(?:primary|secondary|inverse|placeholder)|primary-\d{2,3}|surface-(?:300|400|500|600|700|800|900)|state-(?:success|warning|error|info)(?!-on-solid)))\s*(?:,[^)]*)?\)|(?:^|\s)(?:white|#fff(?:fff)?)(?=\s|$))/i;
+const NON_COLOR_BG_UTILITY_RE =
+  /^bg-(?:linear|radial|conic|gradient|none|auto|cover|contain|fixed|local|scroll|clip|origin|blend|repeat|no-repeat|top|bottom|left|right|center)(?:$|-)/;
+const NON_COLOR_ARBITRARY_BG_RE =
+  /^bg-\[(?:url\(|linear-gradient\(|radial-gradient\(|conic-gradient\(|repeating-|length:|position:|size:|image:)/;
+
+function findUnprefixedBgColorUtilities(classString) {
+  return classString
+    .trim()
+    .split(/\s+/)
+    .filter((token) => {
+      if (!token.startsWith('bg-')) return false;
+      if (token.includes(':')) return false;
+      if (NON_COLOR_BG_UTILITY_RE.test(token) || NON_COLOR_ARBITRARY_BG_RE.test(token)) return false;
+      return true;
+    });
+}
+
 const PRIMARY_LIGHT_TINT_BG_RE =
   /(?<![a-zA-Z0-9_:-])((?:(?:[a-z0-9-]+|data-\[[^\]]+\]):)*)bg-primary-(?:50|100)(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/g;
 
@@ -1244,6 +1267,10 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const segments = collectClassSegments(classAttr.initializer);
     let flaggedOnElement = false;
     for (const seg of segments) {
+      const unprefixedBgColors = findUnprefixedBgColorUtilities(seg);
+      if (unprefixedBgColors.length >= 2) {
+        findings.conflictingBgUtilities.push(`${rel}:${line} (${unprefixedBgColors.join(' + ')})`);
+      }
       const lightBg = seg.match(OPAQUE_LIGHT_SURFACE_BG_RE)?.[0];
       const lightText = seg.match(LIGHT_SURFACE_TEXT_RE)?.[0];
       if (lightBg && lightText) {
@@ -1559,6 +1586,7 @@ gatesFailed += report('Deprecated Tailwind v3 utility (use bg-linear-to-*, shrin
 gatesFailed += report('Dark-mode double-inverted surface background or gradient stop (use bg-canvas / bg-elevated / bg-muted instead of dark:(bg|from|via|to)-surface-700/800/900)', findings.darkDoubleInvertedBg, { show: 50 });
 gatesFailed += report('Dark-mode double-inverted surface text (use text-fg-primary / text-fg-secondary instead of dark:text-surface-50/100/200)', findings.darkDoubleInvertedText, { show: 50 });
 gatesFailed += report('Same-polarity surface bg/text pairing (pair semantic bg-canvas/elevated/muted with text-fg-primary/secondary)', findings.samePolaritySurfacePairing, { show: 50 });
+gatesFailed += report('Conflicting unprefixed bg-* color utilities in a single class string or cn() object key', findings.conflictingBgUtilities, { show: 50 });
 gatesFailed += report('Unprefixed dark surface-(800|900) paired with non-inverting light text (authenticated app; use semantic bg-elevated/bg-primary-fill or bg-overlay-scrim + text-overlay-fg)', findings.invertedDarkSurfaceLightText, { show: 50 });
 gatesFailed += report('Inline style var(--color-surface-800/900) paired with non-inverting or low-contrast foreground (authenticated app; use CHART_TOOLTIP_* or semantic --bg-elevated / --fg-primary tokens)', findings.invertedInlineStyle, { show: 50 });
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
