@@ -439,7 +439,9 @@ import {
   extractGeometryAnchor,
   resolveAnnotationFocusTarget,
 } from "@/components/map/rail/savedWorkGeometry";
-import { getLiveErfRecord, getLiveErfRecordById, CADASTRE_PARCELS_STORE } from "@/source_connectors/cctOpenDataClient";
+import { getLiveErfRecord, getLiveErfRecordById } from "@/source_connectors/cctOpenDataClient";
+import { CADASTRE_PARCELS_STORE } from "@/fixtures/cadastreDemoFixtures";
+import { isSyntheticSeedHydrationAllowed } from "@/services/offlineCadastreService";
 
 import { useProfile } from "@/contexts/useProfile";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -4018,6 +4020,7 @@ export const MapPage = () => {
                 return { id: docSnap.id, ...docSnap.data() } as ParcelRecord;
               },
               findLocalParcel: (id) => {
+                if (!isSyntheticSeedHydrationAllowed()) return null;
                 const match = CADASTRE_PARCELS_STORE.find(
                   (p) => p.id === id || p.erfNumber === id,
                 );
@@ -4190,7 +4193,7 @@ export const MapPage = () => {
       const target = resolveAnnotationFocusTarget(annotation, {
         drawings,
         isLoadingDrawings,
-        parcels: CADASTRE_PARCELS_STORE,
+        parcels: isSyntheticSeedHydrationAllowed() ? CADASTRE_PARCELS_STORE : [],
       });
 
       if (target.status === 'coordinates') {
@@ -4349,7 +4352,7 @@ export const MapPage = () => {
       ? resolveAnnotationFocusTarget(resolved.focusAnnotation, {
           drawings,
           isLoadingDrawings,
-          parcels: CADASTRE_PARCELS_STORE,
+          parcels: isSyntheticSeedHydrationAllowed() ? CADASTRE_PARCELS_STORE : [],
         })
       : null;
     if (annotationFocusTarget?.status === 'pending') {
@@ -7190,17 +7193,19 @@ export const MapPage = () => {
             data={
               heatmapGeoJSON || {
                 type: 'FeatureCollection',
-                features: CADASTRE_PARCELS_STORE.map((p) => ({
-                  type: 'Feature',
-                  geometry: {
-                    type: 'Point',
-                    coordinates: [p.center.lng, p.center.lat],
-                  },
-                  properties: {
-                    valuation: p.valuationZar,
-                    weight: Math.min(1, Math.max(0.1, p.valuationZar / 10000000)),
-                  },
-                })),
+                features: isSyntheticSeedHydrationAllowed()
+                  ? CADASTRE_PARCELS_STORE.map((p) => ({
+                      type: 'Feature',
+                      geometry: {
+                        type: 'Point',
+                        coordinates: [p.center.lng, p.center.lat],
+                      },
+                      properties: {
+                        valuation: p.valuationZar,
+                        weight: Math.min(1, Math.max(0.1, p.valuationZar / 10000000)),
+                      },
+                    }))
+                  : [],
               }
             }
           >
@@ -8506,15 +8511,19 @@ export const MapPage = () => {
                     }
                   }}
                   selectedParcel={suitabilityStudioParcel || (selectedErf ? {
-                    erfNumber: selectedErf.erfNumber || selectedErf.id,
-                    suburb: selectedErf.suburb || selectedErf.allotmentArea || 'Cape Town Metro',
-                    zoningCode: selectedErf.zoning || selectedErf.zoningCategory || 'GB1',
-                    extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 0) || undefined,
-                    valuationZar: Number(selectedErf.valuation || 0) || undefined,
+                    erfNumber: selectedErf.erfNumber || selectedErf.id || '',
+                    suburb: selectedErf.suburb || selectedErf.allotmentArea || '',
+                    ...(selectedErf.zoning || selectedErf.zoningCategory ? { zoningCode: selectedErf.zoning || selectedErf.zoningCategory } : {}),
+                    ...(Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()'] || 0) > 0
+                      ? { extentM2: Number(selectedErf.areaSqm || (selectedErf.properties as any)?.['SHAPE.STArea()']) }
+                      : {}),
+                    ...(Number(selectedErf.valuation || selectedErf.lastValuation || (selectedErf.properties as any)?.currentValuationZar || 0) > 0
+                      ? { valuationZar: Number(selectedErf.valuation || selectedErf.lastValuation || (selectedErf.properties as any)?.currentValuationZar) }
+                      : {}),
                     address: selectedErf.address,
                   } : null)}
                   coordinates={suitabilityStudioCoords || (selectedErf?.center ? [selectedErf.center.lng, selectedErf.center.lat] : null)}
-                  tenantId={activeProject?.tenantId || 'capewise-demo-tenant'}
+                  tenantId={profile?.tenantId || activeProject?.tenantId}
                 />
               </Suspense>
             )}
@@ -8690,6 +8699,8 @@ export const MapPage = () => {
                 onClose={handleCloseRightRail}
                 initialQuery={pendingGisAgentQuery || undefined}
                 viewportCenter={rightRailViewportCenter}
+                corridorCoordinates={corridorCoordinates}
+                corridorHalfWidthMeters={corridorHalfWidthMeters}
                 activeLayers={activeLayers}
                 viewportStats={rightRailViewportStats}
                 getVisibleFeatures={handleGetVisibleFeatures}

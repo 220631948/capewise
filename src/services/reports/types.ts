@@ -11,6 +11,8 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added optional provenance, hasUserOverrides, and overriddenFields
+ *     to CanonicalPlanningSealMetrics so urban planning seals hash field provenance.
  *   - 2026-12-30: Added optional domain payload extensions (solarMetrics,
  *     planningMetrics) to CanonicalSealPayload without modifying canonicalization.
  *   - 2026-12-29: Added optional strAppendixIncluded and strApplicableUseCategory
@@ -18,6 +20,11 @@
  *   - 2026-10-24 (PBI-032): Added 'feasibility_dossier' to reportType union.
  * ============================================================
  */
+
+import type {
+  DossierFieldProvenanceMap,
+  DossierOverridableField,
+} from '../../types/dossier.js';
 
 export type ReportType =
   | 'due_diligence_dossier'
@@ -45,6 +52,9 @@ export interface CanonicalPlanningSealMetrics {
   extentM2: number;
   suitabilityScore: number;
   suitabilityTier: string;
+  provenance?: DossierFieldProvenanceMap;
+  hasUserOverrides?: boolean;
+  overriddenFields?: DossierOverridableField[];
 }
 
 export interface CanonicalEoNdviSummary {

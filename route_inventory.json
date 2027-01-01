@@ -30,6 +30,7 @@
         "/second-dwelling",
         "/str-screener",
         "/hospitality-screener",
+        "/wayleave-screener",
         "/verify",
         "/verify/:sealId",
         "/app/*"
@@ -145,6 +146,13 @@
       {
         "path": "/hospitality-screener",
         "element": "HospitalityScreenerPage",
+        "layout": "AppLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/wayleave-screener",
+        "element": "WayleaveScreenerPage",
         "layout": "AppLayout",
         "protection": "public",
         "lazy": true

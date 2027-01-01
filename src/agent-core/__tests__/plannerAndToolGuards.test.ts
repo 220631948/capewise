@@ -54,15 +54,23 @@ import {
   UNTRUSTED_DATA_CLOSE,
   UNTRUSTED_DATA_OPEN,
   buildPlannerPrompt,
+  buildPlannerResponseSchema,
   planWithLlm,
 } from '../planner/llmPlanner';
+import { planHybrid } from '../planner/hybridPlanner';
+import { classifyIntent, plan as planDeterministic } from '../planner/deterministicPlanner';
+import { spatialCorridorBufferTool } from '../tools/spatialCorridorBuffer';
 import { validateBbox, validateDagPlan } from '../planner/dagValidator';
 import {
   MAX_STEP_CONTRACT_DEPTH,
   resolveStepInput,
 } from '../planner/stepContract';
 import { AgentEngine, validateToolInput } from '../loop';
-import { REGISTERED_TOOL_NAMES } from '../tools/registry';
+import {
+  REGISTERED_TOOL_NAMES,
+  createDefaultRegistry,
+  findTool,
+} from '../tools/registry';
 import {
   MAX_RESPONSE_BYTES,
   buildCombinedSignal,
@@ -79,6 +87,7 @@ import {
 } from '../tools/osmGeocoder';
 import type {
   AgentEngineDeps,
+  AgentGeocoderAdapter,
   AgentToolContext,
   CapeWiseTool,
 } from '../types';
@@ -91,11 +100,15 @@ const baseCtx: AgentToolContext = {
   budgetRemainingCent: 1000,
 };
 
-function makeDeps(fetchImpl: typeof fetch): AgentEngineDeps {
+function makeDeps(
+  fetchImpl: typeof fetch,
+  overrides: Partial<AgentEngineDeps> = {}
+): AgentEngineDeps {
   return {
     fetch: fetchImpl,
     now: () => new Date('2026-12-28T12:00:00.000Z'),
     newId: () => 'id-test',
+    ...overrides,
   };
 }
 
@@ -139,13 +152,13 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
                   stepId: '1',
                   toolName: 'cct_zoning',
                   rationale: 'Inspect zoning',
-                  input: { lngLat: [18.4241, -33.9249] },
+                  inputJson: JSON.stringify({ lngLat: [18.4241, -33.9249] }),
                 },
                 {
                   stepId: '2',
                   toolName: 'evidence_compile',
                   rationale: 'Compile evidence',
-                  input: { items: [] },
+                  inputJson: JSON.stringify({ items: [] }),
                 },
               ],
             }),
@@ -155,6 +168,8 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
     );
 
     assert.ok(plan, 'valid plan should be returned');
+    assert.deepEqual(plan.steps[0].input, { lngLat: [18.4241, -33.9249] });
+    assert.deepEqual(plan.steps[1].input, { items: [] });
 
     // Verify untrusted-data delimiters wrap the serialized JSON block exactly once
     const openIdx = capturedContents.indexOf(UNTRUSTED_DATA_OPEN);
@@ -176,7 +191,10 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
 
     // Verify responseSchema constrains intent, toolName, and steps.maxItems
     assert.ok(capturedSchema);
-    const props = capturedSchema.properties as Record<string, any>;
+    const props = capturedSchema.properties as {
+      intent: { enum: string[] };
+      steps: { maxItems: string; items: { properties: { toolName: { enum: string[] } } } };
+    };
     assert.deepEqual(props.intent.enum, [...SUPPORTED_PLANNER_INTENTS]);
     assert.equal(props.steps.maxItems, '8');
     assert.deepEqual(
@@ -200,7 +218,7 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
                 stepId: '1',
                 toolName: 'shell_exec',
                 rationale: 'malicious',
-                input: { cmd: 'whoami' },
+                inputJson: JSON.stringify({ cmd: 'whoami' }),
               },
             ],
           }),
@@ -210,11 +228,190 @@ describe('LLM planner prompt framing and constrained responseSchema', () => {
     assert.equal(plan, null);
   });
 
-  it('buildPlannerPrompt omits undefined optional hints cleanly', () => {
+  it('buildPlannerPrompt omits undefined optional hints cleanly and includes corridor hints when provided', () => {
     const prompt = buildPlannerPrompt({ query: 'Check zoning' });
     assert.ok(prompt.includes(UNTRUSTED_DATA_OPEN));
     assert.ok(!prompt.includes('Center hint:'));
     assert.ok(!prompt.includes('Radius hint:'));
+    assert.ok(!prompt.includes('Corridor LineString hint:'));
+
+    const corridorPrompt = buildPlannerPrompt({
+      query: 'Screen this fiber trench corridor',
+      corridorCoordinates: [
+        [18.4241, -33.9249],
+        [18.429, -33.9249],
+      ],
+      corridorHalfWidthMeters: 20,
+    });
+    assert.ok(corridorPrompt.includes('Corridor LineString hint: [[18.4241,-33.9249],[18.429,-33.9249]]'));
+    assert.ok(corridorPrompt.includes('Corridor half-width hint: 20m'));
+  });
+
+  it('buildPlannerResponseSchema contains zero empty OBJECT nodes and requires inputJson', () => {
+    const schema = buildPlannerResponseSchema({
+      OBJECT: 'OBJECT',
+      STRING: 'STRING',
+      ARRAY: 'ARRAY',
+    });
+
+    const assertNoEmptyObjects = (node: unknown, path: string): void => {
+      if (!node || typeof node !== 'object') return;
+      const record = node as Record<string, unknown>;
+      if (record.type === 'OBJECT') {
+        assert.ok(
+          record.properties &&
+            typeof record.properties === 'object' &&
+            !Array.isArray(record.properties) &&
+            Object.keys(record.properties as Record<string, unknown>).length > 0,
+          `Schema node at ${path} has type OBJECT with empty or missing properties`
+        );
+      }
+      for (const [k, v] of Object.entries(record)) {
+        if (v && typeof v === 'object') {
+          assertNoEmptyObjects(v, `${path}.${k}`);
+        }
+      }
+    };
+
+    assertNoEmptyObjects(schema, 'root');
+    const stepProps = schema.properties.steps.items.properties;
+    assert.equal(stepProps.inputJson.type, 'STRING');
+    assert.ok(schema.properties.steps.items.required.includes('inputJson'));
+  });
+
+  it('emits structured fallback warnings on HTTP 400 or malformed inputJson and surfaces reason via planHybrid', async () => {
+    const warnings: Array<{ message: string; meta?: Record<string, unknown> }> = [];
+    const logger = {
+      warn: (message: string, meta?: Record<string, unknown>) => {
+        warnings.push({ message, meta });
+      },
+    };
+
+    const http400Plan = await planHybrid(
+      { query: 'Synthesize multi-criteria site suitability across unusual criteria' },
+      'test-key',
+      undefined,
+      {
+        llmOptions: {
+          logger,
+          generateContent: async () => {
+            const err = Object.assign(new Error('Invalid schema: empty properties'), {
+              status: 400,
+            });
+            throw err;
+          },
+        },
+      }
+    );
+
+    assert.equal(http400Plan.intent, 'unknown');
+    assert.ok(http400Plan.plannerFallback, 'planHybrid must attach plannerFallback on failure');
+    assert.equal(http400Plan.plannerFallback.code, 'LLM_REQUEST_FAILED');
+    assert.equal(http400Plan.plannerFallback.httpStatus, 400);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].meta?.code, 'LLM_REQUEST_FAILED');
+    assert.equal(warnings[0].meta?.httpStatus, 400);
+
+    const malformedPlan = await planHybrid(
+      { query: 'Synthesize multi-criteria site suitability across unusual criteria' },
+      'test-key',
+      undefined,
+      {
+        llmOptions: {
+          logger,
+          generateContent: async () => ({
+            text: JSON.stringify({
+              intent: 'unknown',
+              query: 'Synthesize multi-criteria site suitability across unusual criteria',
+              steps: [
+                {
+                  stepId: '1',
+                  toolName: 'evidence_compile',
+                  rationale: 'Compile',
+                  inputJson: '{malformed-json',
+                },
+              ],
+            }),
+          }),
+        },
+      }
+    );
+
+    assert.ok(malformedPlan.plannerFallback);
+    assert.equal(malformedPlan.plannerFallback.code, 'INVALID_STEP_INPUT_JSON');
+    assert.equal(warnings.length, 2);
+    assert.equal(warnings[1].meta?.code, 'INVALID_STEP_INPUT_JSON');
+  });
+
+  it('reconciles spatial_corridor_buffer prompt contract, centerline alias, and deterministic corridor_screening', async () => {
+    assert.ok(
+      LLM_PLANNER_SYSTEM_PROMPT.includes(
+        'Input: { coordinates?: Array<[lng, lat]>, lineString?: { type: "LineString", coordinates: Array<[lng, lat]> }, halfWidthMeters: number }'
+      )
+    );
+
+    const coords: [number, number][] = [
+      [18.4241, -33.9249],
+      [18.429, -33.9249],
+    ];
+
+    const viaCoords = await spatialCorridorBufferTool.handler(
+      { coordinates: coords, halfWidthMeters: 15 },
+      baseCtx
+    );
+    const viaLineString = await spatialCorridorBufferTool.handler(
+      { lineString: { type: 'LineString', coordinates: coords }, halfWidthMeters: 15 },
+      baseCtx
+    );
+    const viaCenterline = await spatialCorridorBufferTool.handler(
+      { centerline: { type: 'LineString', coordinates: coords }, halfWidthMeters: 15 },
+      baseCtx
+    );
+
+    assert.equal(viaCoords.evidence[0].tier, 0);
+    assert.equal(viaLineString.evidence[0].tier, 0);
+    assert.equal(viaCenterline.evidence[0].tier, 0);
+
+    assert.throws(
+      () =>
+        spatialCorridorBufferTool.handler(
+          { centerline: { type: 'LineString', coordinates: [[18.4241, -33.9249]] }, halfWidthMeters: 15 },
+          baseCtx
+        ),
+      /at least 2/i
+    );
+    assert.throws(
+      () =>
+        spatialCorridorBufferTool.handler(
+          {
+            centerline: {
+              type: 'LineString',
+              coordinates: [
+                [18.4241, -33.9249],
+                [0, 0],
+              ],
+            },
+            halfWidthMeters: 15,
+          },
+          baseCtx
+        ),
+      /Null-Island/i
+    );
+
+    assert.equal(
+      classifyIntent('Buffer this fiber trenching corridor by 25m and screen intersecting parcels'),
+      'corridor_screening'
+    );
+    const detPlan = planDeterministic({
+      query: 'Buffer this wayleave corridor by 25m and screen intersecting parcels',
+      corridorCoordinates: coords,
+      corridorHalfWidthMeters: 25,
+    });
+    assert.equal(detPlan.intent, 'corridor_screening');
+    assert.equal(detPlan.steps[0].toolName, 'spatial_corridor_buffer');
+    assert.deepEqual(detPlan.steps[0].input, { coordinates: coords, halfWidthMeters: 25 });
+    assert.equal(detPlan.steps[1].toolName, 'cct_parcels');
+    assert.equal(detPlan.steps[2].toolName, 'evidence_compile');
   });
 });
 
@@ -947,7 +1144,9 @@ describe('osm_query guards', () => {
       )
     );
 
-    const schemaProps = (tool.inputSchema as { properties: Record<string, any> }).properties;
+    const schemaProps = (
+      tool.inputSchema as { properties: Record<string, { maximum?: number }> }
+    ).properties;
     assert.equal(schemaProps.timeoutSeconds.maximum, 60);
 
     for (const query of [
@@ -1072,106 +1271,192 @@ describe('stac_sentinel_ndvi guards', () => {
 });
 
 describe('osm_geocoder guards', () => {
-  it('rejects oversized forward query before any network call', async () => {
-    const prevNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
-    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
-    try {
-      let fetchCalls = 0;
-      const tool = createOsmGeocoderTool(
-        makeDeps(async () => {
-          fetchCalls += 1;
-          return new Response('[]');
-        })
-      );
+  it('fails cleanly when deps.geocoder is not wired without making network calls', async () => {
+    let fetchCalls = 0;
+    const registry = createDefaultRegistry(
+      makeDeps(async () => {
+        fetchCalls += 1;
+        return new Response('[]');
+      })
+    );
+    const tool = findTool(registry, 'osm_geocoder');
+    assert.deepEqual(tool.egress, []);
 
-      await assert.rejects(
-        async () => {
-          await tool.handler({ query: 'Cape Town '.repeat(30) }, baseCtx);
-        },
-        new RegExp(`maximum length of ${MAX_GEOCODER_QUERY_LENGTH}`)
-      );
-      assert.equal(fetchCalls, 0);
-    } finally {
-      if (prevNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
-      else process.env.GEOCODER_NOMINATIM_BASE_URL = prevNominatim;
-    }
+    await assert.rejects(
+      async () => {
+        await tool.handler({ query: 'Cape Town' }, baseCtx);
+      },
+      /osm_geocoder is not wired: deps\.geocoder is missing/
+    );
+    assert.equal(fetchCalls, 0);
   });
 
-  it('aborts on ctx.signal cancellation and rejects >2 MB Nominatim responses', async () => {
-    const prevNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
-    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
-    try {
-      const controller = new AbortController();
-      let seenSignal: AbortSignal | null | undefined;
+  it('rejects oversized forward query and Null-Island reverse coordinates before calling deps.geocoder', async () => {
+    let geocoderCalls = 0;
+    const geocoder: AgentGeocoderAdapter = {
+      forward: async () => {
+        geocoderCalls += 1;
+        return { results: [], source: 'nominatim', providerBaseUrl: 'http://nominatim-geocoder:8080' };
+      },
+      reverse: async () => {
+        geocoderCalls += 1;
+        return { results: [], source: 'nominatim', providerBaseUrl: 'http://nominatim-geocoder:8080' };
+      },
+    };
+    const tool = createOsmGeocoderTool(
+      makeDeps(async () => new Response('[]'), { geocoder })
+    );
 
-      const abortTool = createOsmGeocoderTool(
-        makeDeps(async (_url, init) => {
-          seenSignal = init?.signal;
-          controller.abort();
-          assert.equal(seenSignal?.aborted, true, 'combined signal must reflect ctx.signal abort');
-          const err = new Error('aborted');
-          err.name = 'AbortError';
-          throw err;
-        })
-      );
+    await assert.rejects(
+      async () => {
+        await tool.handler({ query: 'Cape Town '.repeat(30) }, baseCtx);
+      },
+      new RegExp(`maximum length of ${MAX_GEOCODER_QUERY_LENGTH}`)
+    );
 
-      await assert.rejects(
-        async () => {
-          await abortTool.handler(
-            { query: 'Table Mountain, Cape Town' },
-            { ...baseCtx, signal: controller.signal }
-          );
-        },
-        (err: unknown) => err instanceof Error && err.name === 'AbortError'
-      );
-
-      const bigBody = `[{"place_id":1,"display_name":"${'x'.repeat(MAX_RESPONSE_BYTES + 100)}"}]`;
-      const bigTool = createOsmGeocoderTool(
-        makeDeps(async () => new Response(bigBody, { status: 200 }))
-      );
-
-      await assert.rejects(
-        async () => {
-          await bigTool.handler({ query: 'Sea Point, Cape Town' }, baseCtx);
-        },
-        /exceeded maximum response size/
-      );
-    } finally {
-      if (prevNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
-      else process.env.GEOCODER_NOMINATIM_BASE_URL = prevNominatim;
-    }
+    await assert.rejects(
+      async () => {
+        await tool.handler({ lat: 0, lon: 0 }, baseCtx);
+      },
+      /Null-Island/
+    );
+    assert.equal(geocoderCalls, 0);
   });
 
-  it('succeeds on valid Cape Town forward geocode query', async () => {
-    const prevNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
-    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
-    try {
-      const tool = createOsmGeocoderTool(
-        makeDeps(async () =>
-          new Response(
-            JSON.stringify([
-              {
-                place_id: 1,
-                osm_type: 'node',
-                osm_id: 100,
-                lat: '-33.9249',
-                lon: '18.4241',
-                display_name: 'Cape Town, Western Cape, South Africa',
-                category: 'place',
-                type: 'city',
-              },
-            ]),
-            { status: 200 }
-          )
-        )
-      );
+  it('aborts on ctx.signal cancellation and propagates ctx.signal to deps.geocoder', async () => {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    let preAbortedCalls = 0;
+    const preAbortTool = createOsmGeocoderTool(
+      makeDeps(async () => new Response('[]'), {
+        geocoder: {
+          forward: async () => {
+            preAbortedCalls += 1;
+            return { results: [], source: 'nominatim', providerBaseUrl: 'http://nominatim-geocoder:8080' };
+          },
+          reverse: async () => {
+            preAbortedCalls += 1;
+            return { results: [], source: 'nominatim', providerBaseUrl: 'http://nominatim-geocoder:8080' };
+          },
+        },
+      })
+    );
 
-      const res = await tool.handler({ query: 'Cape Town' }, baseCtx);
-      assert.equal(res.evidence.length, 1);
-      assert.match(res.evidence[0].assertions[0], /Cape Town/);
-    } finally {
-      if (prevNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
-      else process.env.GEOCODER_NOMINATIM_BASE_URL = prevNominatim;
-    }
+    await assert.rejects(
+      async () => {
+        await preAbortTool.handler(
+          { query: 'Table Mountain, Cape Town' },
+          { ...baseCtx, signal: preAborted.signal }
+        );
+      },
+      (err: unknown) => err instanceof Error && err.name === 'AbortError'
+    );
+    assert.equal(preAbortedCalls, 0);
+
+    const controller = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    const abortTool = createOsmGeocoderTool(
+      makeDeps(async () => new Response('[]'), {
+        geocoder: {
+          forward: async (_input, ctx) => {
+            seenSignal = ctx.signal;
+            controller.abort();
+            assert.equal(seenSignal?.aborted, true, 'deps.geocoder must receive ctx.signal');
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            throw err;
+          },
+          reverse: async () => {
+            throw new Error('unexpected reverse call');
+          },
+        },
+      })
+    );
+
+    await assert.rejects(
+      async () => {
+        await abortTool.handler(
+          { query: 'Table Mountain, Cape Town' },
+          { ...baseCtx, signal: controller.signal }
+        );
+      },
+      (err: unknown) => err instanceof Error && err.name === 'AbortError'
+    );
+  });
+
+  it('succeeds through createDefaultRegistry with injected deps.geocoder even when resolveHost returns private IPs', async () => {
+    let baseFetchCalls = 0;
+    const geocoder: AgentGeocoderAdapter = {
+      forward: async ({ query }) => ({
+        source: 'nominatim',
+        providerBaseUrl: 'http://nominatim-geocoder:8080',
+        results: [
+          {
+            address: `${query}, Western Cape, South Africa`,
+            lat: -33.9249,
+            lng: 18.4241,
+            source: 'nominatim',
+            confidence: 0.9,
+            osm: {
+              placeId: 1,
+              osmType: 'node',
+              osmId: 100,
+              category: 'place',
+              type: 'city',
+              importance: 0.9,
+            },
+          },
+        ],
+      }),
+      reverse: async ({ lat, lng }) => ({
+        source: 'nominatim',
+        providerBaseUrl: 'https://nominatim.internal.capewise.co.za',
+        results: [
+          {
+            address: 'City Hall, Darling Street, Cape Town',
+            lat,
+            lng,
+            source: 'nominatim',
+            confidence: 0.85,
+            osm: {
+              placeId: 2,
+              osmType: 'way',
+              osmId: 200,
+              category: 'building',
+              type: 'civic',
+              importance: 0.85,
+            },
+          },
+        ],
+      }),
+    };
+
+    const registry = createDefaultRegistry(
+      makeDeps(
+        async () => {
+          baseFetchCalls += 1;
+          return new Response('{}', { status: 500 });
+        },
+        {
+          geocoder,
+          resolveHost: async () => [{ address: '172.18.0.2', family: 4 }],
+        }
+      )
+    );
+    const tool = findTool(registry, 'osm_geocoder');
+    assert.deepEqual(tool.egress, []);
+
+    const fwdRes = await tool.handler({ query: 'Cape Town' }, baseCtx);
+    assert.equal(fwdRes.evidence.length, 1);
+    assert.equal(fwdRes.evidence[0].sourceUrl, 'http://nominatim-geocoder:8080/');
+    assert.match(fwdRes.evidence[0].assertions[0], /Cape Town/);
+    assert.match(fwdRes.evidence[0].assertions[1], /OpenStreetMap contributors \(ODbL\)/);
+
+    const revRes = await tool.handler({ lat: -33.9249, lon: 18.4241 }, baseCtx);
+    assert.equal(revRes.evidence.length, 1);
+    assert.equal(revRes.evidence[0].sourceUrl, 'https://nominatim.internal.capewise.co.za/');
+    assert.match(revRes.evidence[0].assertions[0], /City Hall/);
+    assert.match(revRes.evidence[0].assertions[1], /OpenStreetMap contributors \(ODbL\)/);
+    assert.equal(baseFetchCalls, 0, 'osm_geocoder must delegate to deps.geocoder instead of guarded deps.fetch');
   });
 });
