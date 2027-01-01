@@ -391,8 +391,152 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
     assert.equal(body.current.usAqi, 41);
 
     assert.equal(calls.length, 3, 'modelled + location + latest = three upstream calls');
-    assert.match(calls[1], /^https:\/\/api\.openaq\.org\/v3\/locations\?coordinates=-33\.92,18\.42&radius=10000/);
+    assert.equal(
+      calls[1],
+      'https://api.openaq.org/v3/locations?coordinates=-33.92,18.42&radius=10000&limit=15',
+      'locations query must use v3 multi-station limit and omit legacy sort/order params',
+    );
+    assert.doesNotMatch(calls[1], /[?&](sort|order)=/);
     assert.match(calls[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/2178\/latest$/);
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality falls back to next closest valid OpenAQ station when nearest is stale or sensor-poor', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const freshIso = STATION_ISO(30 * 60 * 1000);
+    const staleIso = STATION_ISO(30 * 60 * 60 * 1000);
+    const calls = stubHandlerFetch([
+      {
+        json: {
+          current: {
+            time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
+            nitrogen_dioxide: 5.0, ozone: 60.4, sulphur_dioxide: 1.1, carbon_monoxide: 220,
+          },
+        },
+      },
+      {
+        json: {
+          results: [
+            {
+              id: 1001,
+              name: 'Nearest Stale Station',
+              coordinates: { latitude: -33.92, longitude: 18.42 },
+              sensors: [{ id: 101, parameter: { name: 'pm25', units: 'µg/m³' } }],
+              datetimeLast: { utc: staleIso },
+            },
+            {
+              id: 1002,
+              name: 'Nearest Weather-Only Station',
+              coordinates: { latitude: -33.925, longitude: 18.42 },
+              sensors: [{ id: 102, parameter: { name: 'temperature', units: 'c' } }],
+              datetimeLast: { utc: freshIso },
+            },
+            {
+              id: 1003,
+              name: 'Active Backup Station',
+              coordinates: { latitude: -33.94, longitude: 18.42 },
+              sensors: [{ id: 103, parameter: { name: 'pm25', units: 'µg/m³' } }],
+              datetimeLast: { utc: freshIso },
+            },
+          ],
+        },
+      },
+      {
+        json: {
+          results: [
+            { sensorsId: 103, value: 13.7, datetime: { utc: freshIso } },
+          ],
+        },
+      },
+    ]);
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      status: string;
+      measured: { stationId: number | string; stationName: string; parameters: Record<string, number | undefined> } | null;
+      evidenceBadge: { tier: number; label: string; source: string };
+    };
+
+    assert.equal(body.status, 'available');
+    assert.ok(body.measured !== null, 'fallback station within 10km must be merged');
+    assert.equal(body.measured.stationId, 1003);
+    assert.equal(body.measured.stationName, 'Active Backup Station');
+    assert.equal(body.measured.parameters.pm25, 13.7);
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
+    assert.equal(calls.length, 3, 'ineligible candidates must be skipped before /latest');
+    assert.equal(
+      calls[1],
+      'https://api.openaq.org/v3/locations?coordinates=-33.92,18.42&radius=10000&limit=15',
+    );
+    assert.match(calls[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/1003\/latest$/);
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality emits open-data badge when all nearby OpenAQ candidates are invalid', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const freshIso = STATION_ISO(30 * 60 * 1000);
+    const staleIso = STATION_ISO(30 * 60 * 60 * 1000);
+    const calls = stubHandlerFetch([
+      {
+        json: {
+          current: {
+            time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
+            nitrogen_dioxide: 5.0, ozone: 60.4, sulphur_dioxide: 1.1, carbon_monoxide: 220,
+          },
+        },
+      },
+      {
+        json: {
+          results: [
+            {
+              id: 2001,
+              name: 'Stale Station',
+              coordinates: { latitude: -33.92, longitude: 18.42 },
+              sensors: [{ id: 201, parameter: { name: 'pm25' } }],
+              datetimeLast: { utc: staleIso },
+            },
+            {
+              id: 2002,
+              name: 'Distant Station',
+              coordinates: { latitude: -34.10, longitude: 18.42 },
+              sensors: [{ id: 202, parameter: { name: 'pm25' } }],
+              datetimeLast: { utc: freshIso },
+            },
+            {
+              id: 2003,
+              name: 'Weather-Only Station',
+              coordinates: { latitude: -33.93, longitude: 18.42 },
+              sensors: [{ id: 203, parameter: { name: 'humidity' } }],
+              datetimeLast: { utc: freshIso },
+            },
+          ],
+        },
+      },
+    ]);
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      status: string;
+      measured: unknown;
+      evidenceBadge: { tier: number; label: string; source: string };
+      current: { usAqi: number };
+    };
+
+    assert.equal(body.status, 'available');
+    assert.equal(body.measured, null);
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+    assert.equal(body.current.usAqi, 41);
+    assert.equal(calls.length, 2, 'no /latest calls should be issued when zero candidates qualify');
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
