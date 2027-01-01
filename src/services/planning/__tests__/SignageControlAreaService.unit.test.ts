@@ -501,7 +501,7 @@ describe('Outdoor Advertising & DOOH Siting Workbench', () => {
     assert.ok(joinedText.includes('MINIMUM CONTROL'));
     assert.ok(joinedText.includes('UNSEALED DRAFT'));
     assert.ok(!/CW-[0-9A-F]{8}/i.test(joinedText), 'Unsealed draft must not print CW- short codes');
-    assert.ok(!joinedText.includes('https://capewise.io/verify/'), 'Unsealed draft must not print /verify/ URLs');
+    assert.doesNotMatch(joinedText, /\/verify\//i, 'Unsealed draft must not print /verify/ URLs');
     assert.ok(joinedText.includes('City of Cape Town Outdoor Advertising and Signage By-law'));
     assert.equal(screening.statutoryDisclaimer, OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER);
   });

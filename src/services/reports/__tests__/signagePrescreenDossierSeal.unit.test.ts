@@ -220,7 +220,7 @@ describe('signage_prescreen_dossier cryptographic sealing & unsealed draft guard
     const text = await extractPdfText(draftPdfBytes);
     assert.ok(text.includes('UNSEALED DRAFT'), 'Unsealed WCLA PDF must show explicit unsealed draft label');
     assert.ok(!/CW-[0-9A-F]{8}/i.test(text), 'Unsealed WCLA PDF must never print a CW- short code');
-    assert.ok(!text.includes('https://capewise.io/verify/'), 'Unsealed WCLA PDF must never print a /verify/ URL');
+    assert.doesNotMatch(text, /\/verify\//i, 'Unsealed WCLA PDF must never print a /verify/ URL');
   });
 
   it('maps HTTP 400, 401, 402, 403, 429, and 5xx export errors to actionable recovery messages', () => {
