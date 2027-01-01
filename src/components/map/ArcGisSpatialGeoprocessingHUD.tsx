@@ -29,7 +29,8 @@
  *   - @turf/distance, @turf/helpers (point)
  *   - lucide-react icons
  *   - @/components/ui (Button, useToast)
- *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE_PROVENANCE, CadastreParcelRecord)
+ *   - @/fixtures/cadastreDemoFixtures (CADASTRE_PARCELS_STORE_PROVENANCE, CadastreParcelRecord)
+ *   - @/source_connectors/cctOpenDataClient (StatutoryParcelProvenance)
  *   - @/services/geoprocessingCadastreService (live CoCT parcel query, server buffer & intersect)
  *   - @/services/cadastreProvenance (isSyntheticFeatureOrRecord)
  *   - @/services/SpatialComputationService (SpatialComputationService)
@@ -114,8 +115,8 @@ import { useToast } from '@/components/ui/useToast';
 import {
   CADASTRE_PARCELS_STORE_PROVENANCE,
   type CadastreParcelRecord,
-  type StatutoryParcelProvenance,
-} from '@/source_connectors/cctOpenDataClient';
+} from '@/fixtures/cadastreDemoFixtures';
+import type { StatutoryParcelProvenance } from '@/source_connectors/cctOpenDataClient';
 import { isSyntheticFeatureOrRecord } from '@/services/cadastreProvenance';
 import {
   GEOPROCESSING_DEBOUNCE_MS,
