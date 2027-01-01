@@ -14,8 +14,10 @@
  *   - Share run-scoped owner and tenant-erf promise caches across concurrent
  *     watchlists and parallel register polls
  *   - Delegate AOI validation, register polling, deterministic 64-char SHA-256
- *     change hashing, snapshot baseline persistence (`watchlist_monitor_snapshots`),
- *     and fail-closed tenant verification to `./spatialMonitoringCore`
+ *     change hashing, deterministic `match_logs` IDs, commit-before-snapshot
+ *     ordering, compacted/size-bounded snapshot persistence
+ *     (`watchlist_monitor_snapshots`), and fail-closed tenant verification to
+ *     `./spatialMonitoringCore`
  *   - Never query `.where('tenantId', ...)` on `watchlists` (ownerUid-scoped)
  *
  * ARCHITECTURE ROLE:
@@ -41,9 +43,12 @@
  *     and verified CoCT FeatureServers
  *   Output:
  *     Updated `watchlist_monitor_snapshots/{snapshotId}` baselines and deduplicated
- *     unread `match_logs` documents with 64-char SHA-256 `changeHash`
+ *     unread `match_logs` documents with deterministic `ml_*` IDs and 64-char SHA-256 `changeHash`
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Integrated PR #1880 hardening (deterministic `match_logs` IDs,
+ *     commit-before-snapshot ordering, isolated catch-block snapshot error writes,
+ *     and compacted/size-bounded snapshots) into `./spatialMonitoringCore`.
  *   - 2026-12-31: Merged master performance optimizations (deferred match_logs
  *     hash reads, run-scoped owner/erf promise caches, parallel register polling,
  *     and Firestore `.select()` field projections) onto `./spatialMonitoringCore`.
@@ -70,6 +75,7 @@ import {
   FIRESTORE_BATCH_WRITE_LIMIT,
   MAX_CONCURRENT_WATCHLISTS,
   WATCHLIST_MONITORING_SELECT_FIELDS,
+  buildDeterministicMatchLogId,
   clampRecordCount,
   clampTimeoutMs,
   createSpatialMonitoringRunCache,
@@ -93,19 +99,25 @@ export {
   ERF_VALUATION_SELECT_FIELDS,
   MAX_CONCURRENT_WATCHLISTS,
   MAX_RESULT_RECORD_COUNT,
+  MAX_SNAPSHOT_BYTES,
+  MAX_SNAPSHOT_RECORDS,
   MAX_UPSTREAM_TIMEOUT_MS,
   MIN_UPSTREAM_TIMEOUT_MS,
   WATCHLIST_MONITORING_SELECT_FIELDS,
   assertAllowedOutboundHost,
+  buildDeterministicMatchLogId,
   buildSnapshotId,
   clampRecordCount,
   clampTimeoutMs,
+  compactAndBoundSnapshotRecords,
+  computeCanonicalChangeFingerprint,
   computeDeterministicHash,
   computeRegisterDiff,
   createSpatialMonitoringRunCache,
   evaluateWatchlistMonitoring,
   extractWatchlistMonitoringConfig,
   isWatchlistDue,
+  normalizeMatchLogRegisterKey,
   pollBuildingPlans,
   pollCoctPropertyAndZoning,
   pollErfValuations,
@@ -313,7 +325,17 @@ export function createSpatialMonitoringFirestoreAdapter(
         const chunk = entries.slice(i, i + FIRESTORE_BATCH_WRITE_LIMIT);
         const batch = db.batch();
         for (const entry of chunk) {
-          const ref = db.collection('match_logs').doc();
+          const docId = buildDeterministicMatchLogId({
+            watchlistId: String(entry.watchlistId ?? ''),
+            sourceRegister:
+              typeof entry.sourceRegister === 'string' ? entry.sourceRegister : undefined,
+            erfNumber: String(entry.erfNumber ?? ''),
+            changeFingerprint:
+              typeof entry.changeHash === 'string' && entry.changeHash.trim().length > 0
+                ? entry.changeHash
+                : String(entry.changeSummary ?? ''),
+          });
+          const ref = db.collection('match_logs').doc(docId);
           batch.set(ref, entry);
         }
         await batch.commit();

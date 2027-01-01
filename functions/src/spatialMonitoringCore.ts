@@ -41,6 +41,10 @@
  *           and structured WatchlistEvaluationResult summaries
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Integrated PR #1880 hardening into the shared core:
+ *     deterministic `match_logs` IDs (`buildDeterministicMatchLogId`),
+ *     compacted/size-bounded `watchlist_monitor_snapshots` records,
+ *     commit-before-snapshot ordering, and isolated catch-block error writes.
  *   - 2026-12-30: Created unified spatial monitoring core consolidating Express
  *     and Cloud Function monitoring engines onto 64-char SHA-256 hashes,
  *     `watchlist_monitor_snapshots`, and cursor-paginated Firestore reads.
@@ -121,6 +125,9 @@ export const ERF_VALUATION_SELECT_FIELDS = [
 ] as const;
 
 export const MAX_RESULT_RECORD_COUNT = 200;
+export const MAX_SNAPSHOT_RECORDS = 250;
+export const MAX_SNAPSHOT_BYTES = 512 * 1024;
+const MAX_SNAPSHOT_FIELD_LENGTH = 200;
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
 export const MIN_UPSTREAM_TIMEOUT_MS = 8_000;
 export const MAX_UPSTREAM_TIMEOUT_MS = 12_000;
@@ -355,6 +362,103 @@ function formatIsoOrValue(value: unknown): string | null {
     return new Date(value).toISOString().slice(0, 10);
   }
   return asNonEmptyString(value);
+}
+
+export function normalizeMatchLogRegisterKey(sourceRegister: string | undefined): string {
+  const normalized = (sourceRegister ?? '').trim().toLowerCase();
+  if (normalized === 'coct_property_zoning' || normalized === 'zoning') {
+    return 'zoning';
+  }
+  return normalized || 'unknown';
+}
+
+export function computeCanonicalChangeFingerprint(payload: Record<string, unknown>): string {
+  const sortedEntries = Object.keys(payload)
+    .sort()
+    .map((key) => [key, payload[key] ?? null]);
+  return createHash('sha256').update(JSON.stringify(sortedEntries)).digest('hex').slice(0, 24);
+}
+
+export function buildDeterministicMatchLogId(input: {
+  watchlistId: string;
+  sourceRegister?: string;
+  erfNumber: string;
+  changeFingerprint: string;
+}): string {
+  const watchlistId = input.watchlistId.trim();
+  const registerKey = normalizeMatchLogRegisterKey(input.sourceRegister);
+  const erfNumber = input.erfNumber.trim().toUpperCase();
+  const fingerprint = input.changeFingerprint.trim().toLowerCase().slice(0, 24);
+  const digest = createHash('sha256')
+    .update(JSON.stringify([watchlistId, registerKey, erfNumber, fingerprint]))
+    .digest('hex')
+    .slice(0, 32);
+  return `ml_${digest}`;
+}
+
+function compactFieldValue(value: string | number | null): string | number | null {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    return trimmed.length > MAX_SNAPSHOT_FIELD_LENGTH
+      ? trimmed.slice(0, MAX_SNAPSHOT_FIELD_LENGTH)
+      : trimmed;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  return null;
+}
+
+export function compactAndBoundSnapshotRecords(
+  records: Record<string, NormalizedRegisterRecord>,
+  options: { maxRecords?: number; maxBytes?: number } = {}
+): Record<string, NormalizedRegisterRecord> {
+  const maxRecords = Math.max(1, options.maxRecords ?? MAX_SNAPSHOT_RECORDS);
+  const maxBytes = Math.max(1024, options.maxBytes ?? MAX_SNAPSHOT_BYTES);
+  const bounded: Record<string, NormalizedRegisterRecord> = {};
+  const sortedKeys = Object.keys(records).sort();
+  let runningBytes = 2; // '{}'
+  let count = 0;
+
+  for (const key of sortedKeys) {
+    if (count >= maxRecords) {
+      break;
+    }
+    const raw = records[key];
+    if (!raw) continue;
+
+    const compactedFields: Record<string, string | number | null> = {};
+    for (const fieldKey of Object.keys(raw.fields).sort()) {
+      const compactedVal = compactFieldValue(raw.fields[fieldKey]);
+      if (compactedVal !== null) {
+        compactedFields[fieldKey] = compactedVal;
+      }
+    }
+
+    const compactedRecord: NormalizedRegisterRecord = {
+      recordKey: raw.recordKey,
+      erfNumber: raw.erfNumber.slice(0, MAX_SNAPSHOT_FIELD_LENGTH),
+      allotmentArea: raw.allotmentArea.slice(0, MAX_SNAPSHOT_FIELD_LENGTH),
+      fields: compactedFields,
+    };
+
+    const entryBytes =
+      Buffer.byteLength(JSON.stringify(key), 'utf8') +
+      1 +
+      Buffer.byteLength(JSON.stringify(compactedRecord), 'utf8') +
+      (count > 0 ? 1 : 0);
+
+    if (runningBytes + entryBytes > maxBytes) {
+      break;
+    }
+
+    bounded[key] = compactedRecord;
+    runningBytes += entryBytes;
+    count += 1;
+  }
+
+  return bounded;
 }
 
 /**
@@ -1266,11 +1370,13 @@ export async function evaluateWatchlistMonitoring(
           ownerTenantId = result.ownerTenantId;
         }
 
+        const boundedCurrentRecords = compactAndBoundSnapshotRecords(currentRecords);
+
         const diffs = computeRegisterDiff(
           watchlistId,
           register,
           prevSnapshot?.records ?? {},
-          currentRecords,
+          boundedCurrentRecords,
           nowIso
         );
 
@@ -1279,19 +1385,19 @@ export async function evaluateWatchlistMonitoring(
           ownerUid: config.ownerUid,
           ...(ownerTenantId ? { tenantId: ownerTenantId } : {}),
           register,
-          records: currentRecords,
+          records: boundedCurrentRecords,
           lastRunAt: nowIso,
           lastSuccessAt: nowIso,
           lastError: null,
           status: 'ok',
         };
-        await options.adapter.saveSnapshot(snapshotId, nextSnapshot);
 
         return {
           register,
           baselineInitialized: !prevSnapshot,
           ownerTenantId,
           diffs,
+          pendingSnapshot: { snapshotId, snapshot: nextSnapshot },
           upstreamError: null as string | null,
         };
       } catch (err: unknown) {
@@ -1308,13 +1414,21 @@ export async function evaluateWatchlistMonitoring(
           lastError: message,
           status: 'error',
         };
-        await options.adapter.saveSnapshot(snapshotId, preservedSnapshot);
+        try {
+          await options.adapter.saveSnapshot(snapshotId, preservedSnapshot);
+        } catch (snapshotErr: unknown) {
+          console.error(
+            `[spatialMonitoringCore] Failed to persist error snapshot ${snapshotId}:`,
+            snapshotErr instanceof Error ? snapshotErr.message : snapshotErr
+          );
+        }
 
         return {
           register,
           baselineInitialized: false,
           ownerTenantId: null as string | null,
           diffs: [] as RegisterDiffItem[],
+          pendingSnapshot: null as { snapshotId: string; snapshot: MonitorSnapshotDoc } | null,
           upstreamError: `${register}: ${message}`,
         };
       }
@@ -1325,6 +1439,7 @@ export async function evaluateWatchlistMonitoring(
   const upstreamErrors: string[] = [];
   let baselineInitialized = false;
   const candidateEntries: Array<{ diff: RegisterDiffItem; ownerTenantId: string | null }> = [];
+  const pendingSnapshots: Array<{ snapshotId: string; snapshot: MonitorSnapshotDoc }> = [];
 
   for (const outcome of registerOutcomes) {
     if (!outcome) continue;
@@ -1335,6 +1450,9 @@ export async function evaluateWatchlistMonitoring(
     if (outcome.upstreamError) {
       upstreamErrors.push(outcome.upstreamError);
       continue;
+    }
+    if (outcome.pendingSnapshot) {
+      pendingSnapshots.push(outcome.pendingSnapshot);
     }
     for (const diff of outcome.diffs) {
       candidateEntries.push({ diff, ownerTenantId: outcome.ownerTenantId });
@@ -1372,6 +1490,10 @@ export async function evaluateWatchlistMonitoring(
     if (newMatchLogs.length > 0) {
       await options.adapter.commitMatchLogs(newMatchLogs);
     }
+  }
+
+  for (const { snapshotId, snapshot } of pendingSnapshots) {
+    await options.adapter.saveSnapshot(snapshotId, snapshot);
   }
 
   return {

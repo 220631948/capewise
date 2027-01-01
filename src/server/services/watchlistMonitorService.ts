@@ -5,9 +5,9 @@
  *   Server-side spatial watchlist monitoring service backing Express routes
  *   (`POST /api/watchlists/monitor/run` and `POST /api/watchlists/monitor/batch`).
  *   Delegates all AOI validation, register normalization, CoCT/ERF polling,
- *   deterministic 64-character SHA-256 `changeHash` diffing, and snapshot
- *   persistence (`watchlist_monitor_snapshots`) to the shared monitoring core
- *   (`functions/src/spatialMonitoringCore.ts`).
+ *   deterministic 64-character SHA-256 `changeHash` diffing, deterministic
+ *   `match_logs` IDs, and snapshot persistence (`watchlist_monitor_snapshots`)
+ *   to the shared monitoring core (`functions/src/spatialMonitoringCore.ts`).
  *
  * RESPONSIBILITIES:
  *   - Enforce ownerUid scoping (HTTP 403 cross-user, HTTP 404 missing) and
@@ -17,10 +17,11 @@
  *     legacy `filters.bbox` and `filters.externalRegisters` (`zoning` ->
  *     `coct_property_zoning`) normalization.
  *   - Share canonical `watchlist_monitor_snapshots/{watchlistId}__{register}`
- *     baselines and 64-character SHA-256 hashes with `scheduledSpatialMonitoringAgent`
- *     so manual and scheduled runs produce zero duplicate `match_logs`.
- *   - Provide cursor-paginated Firestore reads for batch watchlists, tenant
- *     `erfs`, and existing `match_logs` hashes.
+ *     baselines, deterministic `ml_*` `match_logs` IDs, and 64-character SHA-256
+ *     hashes with `scheduledSpatialMonitoringAgent` so manual and scheduled runs
+ *     produce zero duplicate `match_logs`.
+ *   - Provide `FieldPath.documentId()` deleted-cursor-safe pagination, bounded
+ *     concurrency, and wall-clock-budgeted batch execution.
  *
  * ARCHITECTURE ROLE:
  *   Thin Express orchestration and Firestore store adapter over
@@ -34,7 +35,7 @@
  *   - WatchlistMonitorValidationError / WatchlistMonitorForbiddenError / WatchlistMonitorNotFoundError
  *
  * DEPENDENCIES:
- *   - firebase-admin/firestore (Firestore type)
+ *   - firebase-admin/firestore (FieldPath, Firestore type)
  *   - ../../../functions/src/spatialMonitoringCore.ts
  *   - ../../../functions/src/spatialMonitoringGeometry.ts
  *
@@ -45,6 +46,9 @@
  *           `match_logs` documents, and structured WatchlistMonitorRunSummary
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Merged PR #1880 hardening (deterministic `match_logs` IDs,
+ *     `FieldPath.documentId()` cursor pagination, bounded-concurrency wall-clock-budgeted
+ *     batching, and compacted/size-bounded snapshots) onto the unified core.
  *   - 2026-12-30: Unified onto `functions/src/spatialMonitoringCore.ts` and
  *     `watchlist_monitor_snapshots` so Express and Cloud Functions share one
  *     engine, 64-char SHA-256 hashes, all 4 canonical registers, and bbox/radius/polygon AOIs.
@@ -57,13 +61,14 @@
  * ============================================================
  */
 
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import {
   COCT_MONITORING_ENDPOINTS,
   DEFAULT_ERFS_PAGE_SIZE,
   DEFAULT_EXISTING_HASHES_PAGE_SIZE,
   FIRESTORE_BATCH_WRITE_LIMIT,
   MAX_RESULT_RECORD_COUNT,
+  buildDeterministicMatchLogId,
   clampTimeoutMs,
   evaluateWatchlistMonitoring,
   type MonitorSnapshotDoc,
@@ -78,11 +83,26 @@ import {
   type SpatialAoi,
 } from '../../../functions/src/spatialMonitoringGeometry.ts';
 
+export {
+  MAX_SNAPSHOT_BYTES,
+  MAX_SNAPSHOT_RECORDS,
+  buildDeterministicMatchLogId,
+  compactAndBoundSnapshotRecords,
+  computeCanonicalChangeFingerprint,
+  normalizeMatchLogRegisterKey,
+} from '../../../functions/src/spatialMonitoringCore.ts';
+
 export type WatchlistRegisterName = MonitoredRegister;
 
 export const WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS = 8_000;
+export const WATCHLIST_MONITOR_MIN_UPSTREAM_TIMEOUT_MS = 8_000;
+export const WATCHLIST_MONITOR_MAX_UPSTREAM_TIMEOUT_MS = 12_000;
 export const WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT = 20;
 export const WATCHLIST_MONITOR_MAX_BATCH_LIMIT = 50;
+export const WATCHLIST_MONITOR_BATCH_CONCURRENCY = 5;
+export const WATCHLIST_MONITOR_DEFAULT_BUDGET_MS = 120_000;
+export const WATCHLIST_MONITOR_MAX_STATE_KEYS = 500;
+export const WATCHLIST_MONITOR_MAX_STATE_BYTES = 256 * 1024;
 
 export class WatchlistMonitorValidationError extends Error {
   public readonly code = 'INVALID_BBOX';
@@ -175,6 +195,8 @@ export interface WatchlistMonitorDeps {
   maxResultRecordCount?: number;
   erfPageSize?: number;
   endpoints?: Partial<typeof COCT_MONITORING_ENDPOINTS>;
+  batchConcurrency?: number;
+  batchBudgetMs?: number;
 }
 
 export interface WatchlistCheckResult {
@@ -214,6 +236,43 @@ export interface BatchMonitorRunSummary {
   nextCursor: string | null;
   results: WatchlistCheckResult[];
   errors: Array<{ watchlistId: string; error: string }>;
+}
+
+export function boundMonitorStateHashes(
+  hashes: Record<string, string>,
+  options: { maxKeys?: number; maxBytes?: number } = {},
+): Record<string, string> {
+  const maxKeys = Math.max(1, options.maxKeys ?? WATCHLIST_MONITOR_MAX_STATE_KEYS);
+  const maxBytes = Math.max(1024, options.maxBytes ?? WATCHLIST_MONITOR_MAX_STATE_BYTES);
+  const bounded: Record<string, string> = {};
+  const sortedKeys = Object.keys(hashes).sort();
+  let runningBytes = 2; // '{}'
+  let count = 0;
+
+  for (const key of sortedKeys) {
+    if (count >= maxKeys) {
+      break;
+    }
+    const value = hashes[key];
+    if (typeof value !== 'string' || value.length === 0) {
+      continue;
+    }
+    const entryBytes =
+      Buffer.byteLength(JSON.stringify(key), 'utf8') +
+      1 +
+      Buffer.byteLength(JSON.stringify(value), 'utf8') +
+      (count > 0 ? 1 : 0);
+
+    if (runningBytes + entryBytes > maxBytes) {
+      break;
+    }
+
+    bounded[key] = value;
+    runningBytes += entryBytes;
+    count += 1;
+  }
+
+  return bounded;
 }
 
 function storeToCoreAdapter(store: WatchlistMonitorStore): SpatialMonitoringDbAdapter {
@@ -357,20 +416,30 @@ export async function runBatchWatchlistMonitor(
   request: BatchMonitorRunRequest,
   deps: WatchlistMonitorDeps,
 ): Promise<BatchMonitorRunSummary> {
+  const now = deps.now ?? (() => new Date());
+  const startedAtMs = now().getTime();
+  const concurrency = Math.max(
+    1,
+    Math.floor(deps.batchConcurrency ?? WATCHLIST_MONITOR_BATCH_CONCURRENCY),
+  );
+  const budgetMs = Math.max(
+    1,
+    Math.floor(deps.batchBudgetMs ?? WATCHLIST_MONITOR_DEFAULT_BUDGET_MS),
+  );
+
   const rawLimit =
     typeof request.limit === 'number' && Number.isFinite(request.limit)
       ? Math.floor(request.limit)
       : WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT;
   const limit = Math.min(Math.max(1, rawLimit), WATCHLIST_MONITOR_MAX_BATCH_LIMIT);
 
-  const { watchlists, nextCursor } = await deps.store.listAlertEnabledWatchlistsBatch(
+  const { watchlists, nextCursor: storeNextCursor } = await deps.store.listAlertEnabledWatchlistsBatch(
     limit,
     request.cursor,
   );
 
   const adapter = storeToCoreAdapter(deps.store);
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const nowDate = (deps.now ?? (() => new Date()))();
   const timeoutMs = clampTimeoutMs(deps.timeoutMs ?? WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS);
   const maxRecordCount = deps.maxResultRecordCount ?? MAX_RESULT_RECORD_COUNT;
   const erfPageSize = deps.erfPageSize ?? DEFAULT_ERFS_PAGE_SIZE;
@@ -382,43 +451,70 @@ export async function runBatchWatchlistMonitor(
   const results: WatchlistCheckResult[] = [];
   const errors: Array<{ watchlistId: string; error: string }> = [];
   let createdMatchLogs = 0;
+  let completedCount = 0;
 
-  for (const wl of watchlists) {
-    try {
-      const evalResult = await evaluateWatchlistMonitoring(wl.id, storedWatchlistToRecord(wl), {
-        mode: 'batch',
-        adapter,
-        fetchImpl,
-        nowDate,
-        timeoutMs,
-        maxRecordCount,
-        erfPageSize,
-        endpoints,
-      });
+  for (let i = 0; i < watchlists.length; i += concurrency) {
+    if (completedCount > 0 && now().getTime() - startedAtMs >= budgetMs) {
+      break;
+    }
 
-      results.push({
-        watchlistId: evalResult.watchlistId,
-        ownerUid: evalResult.ownerUid,
-        skipped: evalResult.skipped,
-        ...(evalResult.skipReason ? { skipReason: evalResult.skipReason } : {}),
-        baselineInitialized: evalResult.baselineInitialized,
-        registersChecked: evalResult.registersChecked,
-        createdMatchLogs: evalResult.createdMatchLogs,
-        upstreamErrors: evalResult.upstreamErrors,
-      });
-      createdMatchLogs += evalResult.createdMatchLogs;
-    } catch (err) {
-      errors.push({
-        watchlistId: wl.id,
-        error: err instanceof Error ? err.message : 'Failed to evaluate watchlist.',
-      });
+    const chunk = watchlists.slice(i, i + concurrency);
+    const outcomes = await Promise.all(
+      chunk.map(async (wl) => {
+        try {
+          const evalResult = await evaluateWatchlistMonitoring(wl.id, storedWatchlistToRecord(wl), {
+            mode: 'batch',
+            adapter,
+            fetchImpl,
+            nowDate: now(),
+            timeoutMs,
+            maxRecordCount,
+            erfPageSize,
+            endpoints,
+          });
+          const result: WatchlistCheckResult = {
+            watchlistId: evalResult.watchlistId,
+            ownerUid: evalResult.ownerUid,
+            skipped: evalResult.skipped,
+            ...(evalResult.skipReason ? { skipReason: evalResult.skipReason } : {}),
+            baselineInitialized: evalResult.baselineInitialized,
+            registersChecked: evalResult.registersChecked,
+            createdMatchLogs: evalResult.createdMatchLogs,
+            upstreamErrors: evalResult.upstreamErrors,
+          };
+          return { ok: true as const, result };
+        } catch (err) {
+          return {
+            ok: false as const,
+            watchlistId: wl.id,
+            error: err instanceof Error ? err.message : 'Failed to evaluate watchlist.',
+          };
+        }
+      }),
+    );
+
+    for (const outcome of outcomes) {
+      if (outcome.ok) {
+        results.push(outcome.result);
+        createdMatchLogs += outcome.result.createdMatchLogs;
+      } else {
+        errors.push({ watchlistId: outcome.watchlistId, error: outcome.error });
+      }
+      completedCount += 1;
     }
   }
 
+  const effectiveNextCursor =
+    completedCount < watchlists.length
+      ? completedCount > 0
+        ? watchlists[completedCount - 1].id
+        : (request.cursor?.trim() || null)
+      : storeNextCursor;
+
   return {
-    processed: watchlists.length,
+    processed: completedCount,
     createdMatchLogs,
-    nextCursor,
+    nextCursor: effectiveNextCursor,
     results,
     errors,
   };
@@ -473,14 +569,11 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
       let queryRef = db
         .collection('watchlists')
         .where('alertsEnabled', '==', true)
-        .orderBy('__name__')
+        .orderBy(FieldPath.documentId())
         .limit(limit + 1);
 
       if (cursor && cursor.trim()) {
-        const cursorSnap = await db.collection('watchlists').doc(cursor.trim()).get();
-        if (cursorSnap.exists) {
-          queryRef = queryRef.startAfter(cursorSnap);
-        }
+        queryRef = queryRef.startAfter(cursor.trim());
       }
 
       const snap = await queryRef.get();
@@ -589,7 +682,13 @@ export function createFirestoreWatchlistMonitorStore(db: Firestore): WatchlistMo
         const chunk = entries.slice(i, i + FIRESTORE_BATCH_WRITE_LIMIT);
         const batch = db.batch();
         for (const entry of chunk) {
-          const ref = db.collection('match_logs').doc();
+          const docId = buildDeterministicMatchLogId({
+            watchlistId: entry.watchlistId,
+            sourceRegister: entry.sourceRegister,
+            erfNumber: entry.erfNumber,
+            changeFingerprint: entry.changeHash || entry.changeSummary,
+          });
+          const ref = db.collection('match_logs').doc(docId);
           batch.set(ref, entry);
         }
         await batch.commit();
