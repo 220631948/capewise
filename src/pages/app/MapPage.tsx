@@ -1804,9 +1804,9 @@ export const MapPage = () => {
     setSelectedSectionalUnitId(null);
   }, [selectedErf?.id]);
   // Mirror SectionalUnitsTab's tier logic: non-standard roles (tenant_admin,
-  // super_admin) count as Pro; otherwise a purchased per-parcel entitlement
-  // unlocks the roster. Standard users without entitlement see the drawer
-  // teaser and no unit markers.
+  // super_admin) count as Pro; otherwise an active subscription, prepaid
+  // credit pack, or purchased per-parcel entitlement unlocks the roster.
+  // Standard users without entitlement see the drawer teaser and no unit markers.
   const sectionalRosterPro =
     (profile?.role && profile.role !== 'standard_user') || sectionalRosterPurchased;
 
