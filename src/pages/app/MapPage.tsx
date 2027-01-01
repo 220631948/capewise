@@ -77,6 +77,11 @@
  *     reprojected to EPSG:3857 viewport by MapLibre
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Extended URL synchronization effect to resolve `/app/map?q=...`
+ *     via cancellable multi-tier lookup (municipal areas / `/api/suburbs`, local
+ *     offline cadastre, authenticated forward geocoding) with EPSG:4326 validation,
+ *     a dismissible search pin marker, and `omni:open` handoff for guest auth or
+ *     no-match recovery without mutating `mapFilterStore.locations`.
  *   - 2026-12-30: Resolved /app/map?address=<query> deep links inside the URL sync
  *     effect via resolveMapAddressDeepLink (using router-state addressMatch or
  *     GET /api/commercial/lookup/address + getLiveErfRecord(lng, lat)), selecting
@@ -528,7 +533,7 @@ const SectionalUnitsLayer = lazy(() =>
 import type MapboxDraw from "@mapbox/mapbox-gl-draw";
 
 
-import { X, AlertTriangle, ShieldAlert, Compass, Copy, FileText, Disc3, Map as MapIcon } from "lucide-react";
+import { X, AlertTriangle, ShieldAlert, Compass, Copy, FileText, Disc3, Map as MapIcon, MapPin } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
 import bbox from '@turf/bbox';
@@ -676,8 +681,8 @@ import {
 } from './map/useMapSessionBinding';
 import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportState';
 import { resolveMapGlyphsUrl } from '@/utils/mapGlyphsConfig';
-import { reportMapLibreError } from '@/utils/maplibreErrorClassifier';
 import type { MapResilienceSnapshot } from '@/hooks/useMapResilience';
+import type { MapResilienceHandle } from '@/components/map/MapResilienceShell';
 
 export {
   peekPlanningOverlayServices,
@@ -709,6 +714,8 @@ import {
   resolveMapCanvasBackgroundColor,
   resolveMapThemeConfig,
 } from './map/mapThemeSync';
+import { resolveMapSearchQuery } from './map/resolveMapSearchQuery';
+import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
 
 export {
   buildDrawingAnnotationMarkers,
@@ -2019,7 +2026,50 @@ export const MapPage = () => {
   const isPanelExpandedSyncRef = useRef(isPanelExpanded);
   isPanelExpandedSyncRef.current = isPanelExpanded;
 
-  // Synchronize URL search params (?erf, ?address, ?tab, ?importLayer, ?view, ?viewpoint) with MapPage state
+  const [querySearchPin, setQuerySearchPin] = useState<{
+    lng: number;
+    lat: number;
+    label: string;
+    source: string;
+  } | null>(null);
+  const lastHandledSearchQueryRef = useRef<string | null>(null);
+  const pendingQueryCameraRef = useRef<{
+    center: [number, number];
+    zoom: number;
+    bbox?: [number, number, number, number];
+  } | null>(null);
+
+  // Execute deferred ?q= camera move once MapLibre finishes mounting
+  useEffect(() => {
+    if (!mapRef.current || !pendingQueryCameraRef.current) return;
+    const pending = pendingQueryCameraRef.current;
+    pendingQueryCameraRef.current = null;
+    if (!isValidLngLat(pending.center[0], pending.center[1], NULL_ISLAND_EPSILON_1E4)) {
+      return;
+    }
+    if (pending.bbox) {
+      mapRef.current.fitBounds(
+        [
+          [pending.bbox[0], pending.bbox[1]],
+          [pending.bbox[2], pending.bbox[3]],
+        ],
+        {
+          padding: 50,
+          maxZoom: pending.zoom,
+          duration: isMotionReduced ? 0 : 1200,
+        },
+      );
+    } else {
+      mapRef.current.flyTo({
+        center: pending.center,
+        zoom: pending.zoom,
+        duration: isMotionReduced ? 0 : 1200,
+        essential: true,
+      });
+    }
+  }, [isMapReady, mapViewportBundle, isMotionReduced]);
+
+  // Synchronize URL search params (?erf, ?address, ?q, ?tab, ?importLayer, ?view, ?viewpoint) with MapPage state
   const lastUrl3DViewRef = useRef<string | null>(initialIs3D ? '3d' : null);
   const lastUrlViewpointRef = useRef<string | null>(initialViewpoint?.id ?? null);
   const lastResolvedAddressRef = useRef<string | null>(null);
@@ -2028,6 +2078,7 @@ export const MapPage = () => {
   useEffect(() => {
     const erfParam = searchParams.get('erf');
     const addressParam = searchParams.get('address')?.trim() ?? '';
+    const qParam = searchParams.get('q')?.trim() ?? '';
     const tabParam = searchParams.get('tab');
     const locationParam = searchParams.get('location');
     const importLayerParam = searchParams.get('importLayer');
@@ -2205,6 +2256,113 @@ export const MapPage = () => {
         addressResolutionPending = false;
       });
     }
+    if (!qParam) {
+      lastHandledSearchQueryRef.current = null;
+      pendingQueryCameraRef.current = null;
+    } else if (!erfParam && !addressParam) {
+      const authStateKey = optionalAuth?.user
+        ? 'auth'
+        : optionalAuth?.loading
+          ? 'loading'
+          : 'guest';
+      const queryKey = `${qParam}::${authStateKey}`;
+      if (lastHandledSearchQueryRef.current !== queryKey) {
+        resolveMapSearchQuery(qParam, {
+          isAuthenticated: Boolean(optionalAuth?.user),
+          isAuthLoading: Boolean(optionalAuth?.loading),
+          signal: abortController.signal,
+        }).then((resolution) => {
+          if (
+            cancelled ||
+            resolution.status === 'aborted' ||
+            resolution.status === 'empty'
+          ) {
+            return;
+          }
+          if (resolution.status === 'deferred_auth') {
+            return;
+          }
+          lastHandledSearchQueryRef.current = queryKey;
+
+          if (resolution.status === 'resolved') {
+            const [lng, lat] = resolution.center;
+            if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+              return;
+            }
+            setQuerySearchPin({
+              lng,
+              lat,
+              label: resolution.label,
+              source: resolution.source,
+            });
+            setViewState((vs) => ({
+              ...vs,
+              longitude: lng,
+              latitude: lat,
+              zoom: resolution.zoom,
+            }));
+            if (mapRef.current) {
+              pendingQueryCameraRef.current = null;
+              if (resolution.bbox) {
+                mapRef.current.fitBounds(
+                  [
+                    [resolution.bbox[0], resolution.bbox[1]],
+                    [resolution.bbox[2], resolution.bbox[3]],
+                  ],
+                  {
+                    padding: 50,
+                    maxZoom: resolution.zoom,
+                    duration: isMotionReduced ? 0 : 1200,
+                  },
+                );
+              } else {
+                mapRef.current.flyTo({
+                  center: [lng, lat],
+                  zoom: resolution.zoom,
+                  duration: isMotionReduced ? 0 : 1200,
+                  essential: true,
+                });
+              }
+            } else {
+              initialViewStateRef.current = {
+                ...initialViewStateRef.current,
+                longitude: lng,
+                latitude: lat,
+                zoom: resolution.zoom,
+              };
+              pendingQueryCameraRef.current = {
+                center: [lng, lat],
+                zoom: resolution.zoom,
+                bbox: resolution.bbox,
+              };
+            }
+          } else if (resolution.status === 'auth_required') {
+            setQuerySearchPin(null);
+            window.dispatchEvent(
+              new CustomEvent('omni:open', {
+                detail: {
+                  query: resolution.query,
+                  notice: resolution.notice,
+                  requiresAuth: true,
+                },
+              }),
+            );
+          } else if (resolution.status === 'not_found') {
+            setQuerySearchPin(null);
+            window.dispatchEvent(
+              new CustomEvent('omni:open', {
+                detail: {
+                  query: resolution.query,
+                  notice: resolution.message,
+                  requiresAuth: false,
+                },
+              }),
+            );
+          }
+        });
+      }
+    }
+
     if (tabParam) {
       // Canonical ids + legacy aliases that normalizeDrawerTab still accepts.
       const validTabs = [
@@ -2222,7 +2380,7 @@ export const MapPage = () => {
         lastResolvedAddressRef.current = null;
       }
     };
-  }, [searchParams, isMotionReduced, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
+  }, [searchParams, isMotionReduced, optionalAuth?.user, optionalAuth?.loading, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
 
   // Resolve free-text `?q=` search queries from the landing hero against
   // GET /api/commercial/lookup/address (with /api/suburbs fallback) without
@@ -4730,7 +4888,7 @@ export const MapPage = () => {
     lastError: null,
     remountKey: 0,
   });
-  const [mapCanvasRemountKey, setMapCanvasRemountKey] = useState(0);
+  const mapResilienceRef = useRef<MapResilienceHandle | null>(null);
 
   const handleMapResilienceChange = useCallback((snapshot: MapResilienceSnapshot) => {
     setMapResilienceState((prev) => {
@@ -4749,25 +4907,32 @@ export const MapPage = () => {
   }, []);
 
   const handleRemountMapCanvas = useCallback(() => {
-    setMapResilienceState({
-      status: 'healthy',
-      isDegraded: false,
-      isContextLost: false,
-      lastError: null,
-      remountKey: 0,
-    });
     setIsMapReady(false);
-    setMapCanvasRemountKey((count) => count + 1);
+    if (mapResilienceRef.current) {
+      mapResilienceRef.current.triggerRemount();
+    } else {
+      setMapResilienceState({
+        status: 'healthy',
+        isDegraded: false,
+        isContextLost: false,
+        lastError: null,
+        remountKey: 0,
+      });
+    }
   }, [setIsMapReady]);
 
   const handleDismissMapDegradedBanner = useCallback(() => {
-    setMapResilienceState((prev) => ({
-      ...prev,
-      status: 'healthy',
-      isDegraded: false,
-      isContextLost: false,
-      lastError: null,
-    }));
+    if (mapResilienceRef.current) {
+      mapResilienceRef.current.clearDegradedState();
+    } else {
+      setMapResilienceState((prev) => ({
+        ...prev,
+        status: 'healthy',
+        isDegraded: false,
+        isContextLost: false,
+        lastError: null,
+      }));
+    }
   }, []);
 
   const handleViewportError = useCallback((err: any) => {
@@ -4789,19 +4954,12 @@ export const MapPage = () => {
       }
       return;
     }
-    const { classification } = reportMapLibreError('app-map', err);
-    if (classification.critical) {
-      setMapResilienceState((prev) => ({
-        ...prev,
-        status: prev.status === 'context-lost' ? 'context-lost' : 'degraded',
-        isDegraded: true,
-        lastError: {
-          category: classification.category,
-          message: classification.message,
-          timestamp: Date.now(),
-        },
-      }));
-      console.warn(`[MapLibre] Critical ${classification.category} error:`, classification.message);
+    const reportResult = mapResilienceRef.current?.reportMapError(err);
+    if (reportResult?.classification.critical) {
+      console.warn(
+        `[MapLibre] Critical ${reportResult.classification.category} error:`,
+        reportResult.classification.message,
+      );
       return;
     }
     if (msg.includes('404') || msg.includes('Failed to fetch') || msg.includes('AjaxError')) {
@@ -6599,7 +6757,7 @@ export const MapPage = () => {
                         preserveDrawingBuffer={true}
                         initialViewState={initialViewStateRef.current}
                         onResilienceChange={handleMapResilienceChange}
-                        remountKey={mapCanvasRemountKey}
+                        resilienceRef={mapResilienceRef}
                       onMove={onMove}
                       onMoveEnd={onMoveEnd}
                       onMouseMove={handleMapMouseMove}
@@ -6886,6 +7044,41 @@ export const MapPage = () => {
             />
           </Source>
           </>
+        )}
+
+        {/* Resolved ?q= Search Pin Marker */}
+        {querySearchPin && isValidLngLat(querySearchPin.lng, querySearchPin.lat, NULL_ISLAND_EPSILON_1E4) && (
+          <Marker
+            longitude={querySearchPin.lng}
+            latitude={querySearchPin.lat}
+            anchor="bottom"
+          >
+            <div
+              role="status"
+              aria-label={`Search location: ${querySearchPin.label}`}
+              className="flex flex-col items-center gap-1"
+            >
+              <div className="flex items-center gap-1.5 rounded-full border border-primary-500/60 bg-elevated/95 px-2.5 py-1 text-xs font-semibold text-fg-primary shadow-xl backdrop-blur-sm">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-primary-600" aria-hidden="true" />
+                <span className="max-w-[220px] truncate">{querySearchPin.label}</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setQuerySearchPin(null);
+                  }}
+                  aria-label="Clear search pin"
+                  className="ml-0.5 inline-flex min-h-6 min-w-6 h-6 w-6 items-center justify-center rounded-full text-fg-secondary hover:bg-muted hover:text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring cursor-pointer"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+              <span
+                className="h-3 w-3 rounded-full border-2 border-canvas bg-primary-600 shadow-md"
+                aria-hidden="true"
+              />
+            </div>
+          </Marker>
         )}
 
         {/* Similar Parcels Markers / Badges */}
