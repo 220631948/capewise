@@ -72,6 +72,9 @@
  *   - 2026-12-24: Indexed verified overrides in a Map with hoisted ISO timestamp via
  *     src/lib/verifiedOverrides.ts, merged streamed ArcGIS batches incrementally in onBatch,
  *     and skipped redundant completion re-merge when verifiedLocations is unchanged.
+ *   - 2027-01-01: Restored parks and odp_parks in FALLBACK_VECTOR_LAYERS to
+ *     COCT_ODP_LAYERS.parks.url and enabled fastFail primary fetch budget when
+ *     a secondary WCG mirror URL is configured.
  *
  * AI AGENT NOTES:
  *   - Loading also reflects verified-locations loading state.
@@ -81,7 +84,7 @@
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useMap, MapRef } from 'react-map-gl/maplibre';
-import { fetchArcGISLayerAsGeoJSON } from '../lib/arcgis';
+import { fetchArcGISLayerAsGeoJSON, type FetchArcGISLayerOptions } from '../lib/arcgis';
 import {
   applyVerifiedOverridesWithIndex,
   indexVerifiedOverrides,
@@ -116,7 +119,7 @@ import {
 
 // Fallback hardcoded set retained only for offline/bundling edge cases where
 // the canonical registry fails to load. Do not extend — edit mapLayerRegistry.ts.
-const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
+export const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'erf_boundaries',
     name: 'Land Parcels (Erven)',
@@ -174,7 +177,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'parks',
     name: 'Parks & Recreation',
-    url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer/0',
+    url: COCT_ODP_LAYERS.parks.url,
     color: '#10b981',
     icon: 'leaf',
     fields: '*',
@@ -248,7 +251,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'odp_parks',
     name: 'Parks (ODP Live)',
-    url: 'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Wetlands/FeatureServer/0',
+    url: COCT_ODP_LAYERS.parks.url,
     color: '#22c55e',
     icon: 'leaf',
     fields: '*',
@@ -402,7 +405,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         }
         featureCollection = await response.json();
       } else {
-        const runArcGisFetch = (targetUrl: string) => {
+        const runArcGisFetch = (targetUrl: string, fetchOptions?: FetchArcGISLayerOptions) => {
           activeLayerConfig = targetUrl === layerConfig.url
             ? layerConfig
             : { ...layerConfig, url: targetUrl };
@@ -450,19 +453,24 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
                 features: [...accumulatedMergedFeatures, ...accumulatedExtraFeatures],
               };
               safeSetState(() => setData(lastMergedCollection));
-            }
+            },
+            fetchOptions
           );
         };
 
         const secondaryMirrorUrl =
           layerConfig.fallbackUrl ?? WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[layerConfig.url];
+        const hasSecondaryMirror = Boolean(secondaryMirrorUrl && secondaryMirrorUrl !== layerConfig.url);
         let result: any;
         try {
-          result = await runArcGisFetch(layerConfig.url);
+          result = await runArcGisFetch(
+            layerConfig.url,
+            hasSecondaryMirror ? { fastFail: true } : undefined
+          );
           const primaryFailedEmpty =
             Boolean(result?.fallback) &&
             (!Array.isArray(result?.features) || result.features.length === 0);
-          if (primaryFailedEmpty && secondaryMirrorUrl && secondaryMirrorUrl !== layerConfig.url && !abortController.signal.aborted) {
+          if (primaryFailedEmpty && hasSecondaryMirror && secondaryMirrorUrl && !abortController.signal.aborted) {
             accumulatedRawFeatures.length = 0;
             accumulatedMergedFeatures.length = 0;
             accumulatedExtraFeatures.length = 0;
@@ -475,7 +483,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
             primaryErr?.name === 'AbortError' ||
             primaryErr?.message === 'Aborted' ||
             abortController.signal.aborted;
-          if (!isAbort && secondaryMirrorUrl && secondaryMirrorUrl !== layerConfig.url) {
+          if (!isAbort && hasSecondaryMirror && secondaryMirrorUrl) {
             accumulatedRawFeatures.length = 0;
             accumulatedMergedFeatures.length = 0;
             accumulatedExtraFeatures.length = 0;

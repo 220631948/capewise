@@ -22,6 +22,9 @@
  *     live sources with missing IDs)
  *   - Probe every endpoint in COCT_ODP_LAYERS and verify its live ArcGIS
  *     geometryType matches every registered entry in mapLayerRegistry.ts
+ *   - Probe all 10 WCG mirror endpoints in WCG_MIRROR_FALLBACK_BY_PRIMARY_URL
+ *     for HTTP 200 and geometry compatibility against primary layers and
+ *     mapLayerRegistry.ts, and diff their schemas against gisContractSnapshot.json
  *   - Probe non-null COCT_HUB_ITEM_IDS against ArcGIS Online item metadata
  *   - Probe CoCT AGOL services catalog (COCT_AGOL_SERVICES_CATALOG_URL) and
  *     verify all date-stamped dataset matchers resolve expected FeatureServer roots
@@ -69,6 +72,9 @@
  *   - ../src/types/openData (OpenDatasetGeometryType, OpenDatasetItem)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Imported WCG_MIRROR_FALLBACK_BY_PRIMARY_URL, added live
+ *     probing and geometry compatibility checks for all 10 WCG mirror layers,
+ *     and added wcgMirrorLayers snapshot tracking and diffing.
  *   - 2026-12-31: Wired into `package.json` as `smoke:open-data` and scheduled
  *     daily via `.github/workflows/open-data-drift-check.yml`.
  *   - 2026-12-31: Merged live CoCT AGOL catalog discovery probe (`probeCoctCatalogDiscovery`)
@@ -102,6 +108,7 @@ import {
   COCT_AGOL_SERVICES_CATALOG_URL,
   COCT_HUB_ITEM_IDS,
   COCT_ODP_LAYERS,
+  WCG_MIRROR_FALLBACK_BY_PRIMARY_URL,
   WCG_SERVICES,
   selectCoctCatalogServices,
   type ArcGisLayerEndpoint,
@@ -153,15 +160,25 @@ export interface CoctOdpLayerSnapshotEntry {
   fields: string[];
 }
 
+export interface WcgMirrorLayerSnapshotEntry {
+  primaryUrl: string;
+  mirrorUrl: string;
+  upstreamName: string;
+  geometryType: Exclude<RegistryGeometryType, 'unknown'>;
+  arcgisGeometryType: string;
+  fields: string[];
+}
+
 export interface GisContractSnapshot {
   schemaVersion: 1;
   curatedDatasets: Record<string, CuratedDatasetSnapshotEntry>;
   wcgMapServers: Record<string, WcgMapServerSnapshotEntry>;
   coctOdpLayers: Record<string, CoctOdpLayerSnapshotEntry>;
+  wcgMirrorLayers?: Record<string, WcgMirrorLayerSnapshotEntry>;
 }
 
 export interface SnapshotDiffEntry {
-  section: 'curatedDatasets' | 'wcgMapServers' | 'coctOdpLayers';
+  section: 'curatedDatasets' | 'wcgMapServers' | 'coctOdpLayers' | 'wcgMirrorLayers';
   id: string;
   kind:
     | 'added_entry'
@@ -204,6 +221,23 @@ export interface CoctOdpLayerProbeResult {
   upstreamName: string | null;
   arcgisGeometryType: string | null;
   actualGeometryType: RegistryGeometryType | 'unknown';
+  upstreamFields: string[];
+  registryMatches: Array<{ layerId: string; declaredGeometryType: string }>;
+  mismatchedRegistryLayers: Array<{ layerId: string; declaredGeometryType: string }>;
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
+export interface WcgMirrorLayerProbeResult {
+  key: string;
+  primaryUrl: string;
+  mirrorUrl: string;
+  httpStatus: number | null;
+  upstreamName: string | null;
+  arcgisGeometryType: string | null;
+  actualGeometryType: RegistryGeometryType | 'unknown';
+  primaryGeometryType: RegistryGeometryType | 'unknown' | null;
   upstreamFields: string[];
   registryMatches: Array<{ layerId: string; declaredGeometryType: string }>;
   mismatchedRegistryLayers: Array<{ layerId: string; declaredGeometryType: string }>;
@@ -329,6 +363,9 @@ export interface DriftVerificationReport {
     missingWcgLiveLayerIdsTotal: number;
     coctOdpLayersTotal: number;
     coctOdpLayersPassed: number;
+    wcgMirrorLayersTotal: number;
+    wcgMirrorLayersPassed: number;
+    wcgMirrorGeometryMismatchesTotal: number;
     geometryMismatchesTotal: number;
     odpLayersTotal: number;
     odpLayersPassed: number;
@@ -350,6 +387,7 @@ export interface DriftVerificationReport {
   wcgMapServers: WcgMapServerProbeResult[];
   odpRegistryGeometries: OdpRegistryGeometryProbeResult[];
   coctOdpLayers: CoctOdpLayerProbeResult[];
+  wcgMirrorLayers: WcgMirrorLayerProbeResult[];
   hubItems: CoctHubItemProbeResult[];
   coctCatalogDiscovery: CoctCatalogDiscoveryProbeResult;
   datasets: DatasetProbeResult[];
@@ -715,6 +753,149 @@ export async function probeCoctOdpLayer(
     errors,
     latencyMs: Date.now() - start,
   };
+}
+
+export function resolveWcgMirrorKey(
+  primaryUrl: string,
+  odpLayers: Readonly<Record<string, ArcGisLayerEndpoint>> = COCT_ODP_LAYERS,
+): string {
+  for (const [key, ep] of Object.entries(odpLayers)) {
+    if (ep.url === primaryUrl) return key;
+  }
+  return primaryUrl;
+}
+
+export async function probeWcgMirrorLayer(
+  key: string,
+  primaryUrl: string,
+  mirrorUrl: string,
+  timeoutMs: number,
+  options?: {
+    registryLayers?: readonly CanonicalLayerDefinition[];
+    primaryGeometryType?: RegistryGeometryType | 'unknown' | null;
+    fetchFn?: typeof fetch;
+  },
+): Promise<WcgMirrorLayerProbeResult> {
+  const start = Date.now();
+  const fetchFn = options?.fetchFn ?? fetch;
+  const registryLayers = options?.registryLayers ?? MAP_LAYERS;
+  const primaryGeometryType = options?.primaryGeometryType ?? null;
+  const errors: string[] = [];
+  let httpStatus: number | null = null;
+  let upstreamName: string | null = null;
+  let arcgisGeometryType: string | null = null;
+  let actualGeometryType: RegistryGeometryType | 'unknown' = 'unknown';
+  let upstreamFields: string[] = [];
+
+  const registryMatches = registryLayers
+    .filter((layer) => layer.url === primaryUrl || layer.fallbackUrl === mirrorUrl)
+    .map((layer) => ({
+      layerId: layer.id,
+      declaredGeometryType: layer.geometryType,
+    }));
+  let mismatchedRegistryLayers: Array<{ layerId: string; declaredGeometryType: string }> = [];
+
+  try {
+    const res = await fetchJsonWithTimeout(`${mirrorUrl}?f=json`, timeoutMs, fetchFn);
+    httpStatus = res.status;
+    if (res.status !== 200 || !res.ok) {
+      errors.push(`WCG mirror metadata returned HTTP ${res.status}`);
+    } else if (!res.body || typeof res.body !== 'object') {
+      errors.push('WCG mirror metadata returned non-JSON payload');
+    } else {
+      const meta = res.body as {
+        name?: string;
+        geometryType?: string | null;
+        fields?: Array<{ name?: unknown }>;
+        error?: { code?: number; message?: string };
+      };
+      if (meta.error) {
+        errors.push(`WCG mirror ArcGIS error ${meta.error.code ?? ''}: ${meta.error.message ?? 'unknown'}`);
+      } else {
+        upstreamName = typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : null;
+        arcgisGeometryType = typeof meta.geometryType === 'string' ? meta.geometryType : null;
+        actualGeometryType = mapArcGisGeometryToRegistryType(arcgisGeometryType);
+        if (actualGeometryType === 'unknown') {
+          errors.push(`Unsupported WCG mirror geometryType "${arcgisGeometryType ?? 'null'}"`);
+        }
+        if (Array.isArray(meta.fields)) {
+          upstreamFields = sortStrings(
+            meta.fields
+              .map((f) => (typeof f?.name === 'string' ? f.name : ''))
+              .filter(Boolean),
+          );
+        }
+        if (actualGeometryType !== 'unknown') {
+          if (primaryGeometryType && primaryGeometryType !== 'unknown' && primaryGeometryType !== actualGeometryType) {
+            errors.push(
+              `WCG mirror "${key}" geometryType="${actualGeometryType}" (${arcgisGeometryType}) does not match primary layer geometryType="${primaryGeometryType}"`,
+            );
+          }
+          mismatchedRegistryLayers = registryMatches.filter(
+            (m) => m.declaredGeometryType !== actualGeometryType,
+          );
+          for (const mismatch of mismatchedRegistryLayers) {
+            errors.push(
+              `mapLayerRegistry "${mismatch.layerId}" declares geometryType="${mismatch.declaredGeometryType}", WCG mirror "${key}" reported "${actualGeometryType}" (${arcgisGeometryType})`,
+            );
+          }
+        }
+      }
+    }
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : String(err));
+  }
+
+  return {
+    key,
+    primaryUrl,
+    mirrorUrl,
+    httpStatus,
+    upstreamName,
+    arcgisGeometryType,
+    actualGeometryType,
+    primaryGeometryType,
+    upstreamFields,
+    registryMatches,
+    mismatchedRegistryLayers,
+    passed: errors.length === 0,
+    errors,
+    latencyMs: Date.now() - start,
+  };
+}
+
+export async function probeWcgMirrorLayers(
+  mirrors: Readonly<Record<string, string>> = WCG_MIRROR_FALLBACK_BY_PRIMARY_URL,
+  options?: {
+    odpLayers?: Readonly<Record<string, ArcGisLayerEndpoint>>;
+    registryLayers?: readonly CanonicalLayerDefinition[];
+    primaryGeometryByUrl?: ReadonlyMap<string, RegistryGeometryType | 'unknown'>;
+    timeoutMs?: number;
+    fetchFn?: typeof fetch;
+  },
+): Promise<WcgMirrorLayerProbeResult[]> {
+  const odpLayers = options?.odpLayers ?? COCT_ODP_LAYERS;
+  const registryLayers = options?.registryLayers ?? MAP_LAYERS;
+  const timeoutMs = options?.timeoutMs ?? 20000;
+  const fetchFn = options?.fetchFn ?? fetch;
+
+  const entries = Object.entries(mirrors)
+    .map(([primaryUrl, mirrorUrl]) => ({
+      key: resolveWcgMirrorKey(primaryUrl, odpLayers),
+      primaryUrl,
+      mirrorUrl,
+    }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+
+  return Promise.all(
+    entries.map((entry) =>
+      probeWcgMirrorLayer(entry.key, entry.primaryUrl, entry.mirrorUrl, timeoutMs, {
+        registryLayers,
+        primaryGeometryType: options?.primaryGeometryByUrl?.get(entry.primaryUrl) ?? null,
+        fetchFn,
+      }),
+    ),
+  );
 }
 
 export async function probeWcgHealth(
@@ -1257,6 +1438,7 @@ export function buildSnapshotFromProbes(
   datasets: DatasetProbeResult[],
   wcgMapServers: WcgMapServerProbeResult[],
   coctOdpLayers: CoctOdpLayerProbeResult[],
+  wcgMirrorLayers: WcgMirrorLayerProbeResult[] = [],
 ): GisContractSnapshot {
   const curatedMap: Record<string, CuratedDatasetSnapshotEntry> = {};
   const datasetById = new Map(CURATED_OPEN_DATASETS.map((d) => [d.id, d]));
@@ -1298,11 +1480,27 @@ export function buildSnapshotFromProbes(
     };
   }
 
+  const mirrorMap: Record<string, WcgMirrorLayerSnapshotEntry> = {};
+  for (const probe of wcgMirrorLayers) {
+    if (probe.actualGeometryType === 'unknown' || !probe.arcgisGeometryType || !probe.upstreamName) {
+      continue;
+    }
+    mirrorMap[probe.key] = {
+      primaryUrl: probe.primaryUrl,
+      mirrorUrl: probe.mirrorUrl,
+      upstreamName: probe.upstreamName,
+      geometryType: probe.actualGeometryType,
+      arcgisGeometryType: probe.arcgisGeometryType,
+      fields: sortStrings(probe.upstreamFields),
+    };
+  }
+
   return {
     schemaVersion: 1,
     curatedDatasets: sortObjectKeys(curatedMap),
     wcgMapServers: sortObjectKeys(wcgMap),
     coctOdpLayers: sortObjectKeys(odpMap),
+    wcgMirrorLayers: sortObjectKeys(mirrorMap),
   };
 }
 
@@ -1457,6 +1655,68 @@ export function diffSnapshots(
     }
   }
 
+  // 4. wcgMirrorLayers
+  const mirrorIds = sortStrings([
+    ...Object.keys(committed.wcgMirrorLayers ?? {}),
+    ...Object.keys(live.wcgMirrorLayers ?? {}),
+  ]);
+  for (const id of mirrorIds) {
+    const exp = committed.wcgMirrorLayers?.[id];
+    const act = live.wcgMirrorLayers?.[id];
+    if (!exp) {
+      diffs.push({ section: 'wcgMirrorLayers', id, kind: 'added_entry', details: `WCG mirror "${id}" present live but missing from snapshot` });
+      continue;
+    }
+    if (!act) {
+      diffs.push({ section: 'wcgMirrorLayers', id, kind: 'removed_entry', details: `WCG mirror "${id}" missing from live probe` });
+      continue;
+    }
+    if (exp.primaryUrl !== act.primaryUrl || exp.mirrorUrl !== act.mirrorUrl) {
+      diffs.push({
+        section: 'wcgMirrorLayers',
+        id,
+        kind: 'endpoint_changed',
+        details: `Mirror endpoint changed from ${exp.mirrorUrl} to ${act.mirrorUrl}`,
+        expected: `${exp.primaryUrl} -> ${exp.mirrorUrl}`,
+        actual: `${act.primaryUrl} -> ${act.mirrorUrl}`,
+      });
+    }
+    if (exp.geometryType !== act.geometryType || exp.arcgisGeometryType !== act.arcgisGeometryType) {
+      diffs.push({
+        section: 'wcgMirrorLayers',
+        id,
+        kind: 'geometry_changed',
+        details: `Geometry changed from ${exp.geometryType} (${exp.arcgisGeometryType}) to ${act.geometryType} (${act.arcgisGeometryType})`,
+        expected: `${exp.geometryType} (${exp.arcgisGeometryType})`,
+        actual: `${act.geometryType} (${act.arcgisGeometryType})`,
+      });
+    }
+    if (exp.upstreamName !== act.upstreamName) {
+      diffs.push({
+        section: 'wcgMirrorLayers',
+        id,
+        kind: 'name_changed',
+        details: `Upstream name changed from "${exp.upstreamName}" to "${act.upstreamName}"`,
+        expected: exp.upstreamName,
+        actual: act.upstreamName,
+      });
+    }
+    const expFields = new Set(exp.fields);
+    const actFields = new Set(act.fields);
+    const addedFields = act.fields.filter((f) => !expFields.has(f));
+    const removedFields = exp.fields.filter((f) => !actFields.has(f));
+    if (addedFields.length > 0 || removedFields.length > 0) {
+      diffs.push({
+        section: 'wcgMirrorLayers',
+        id,
+        kind: 'fields_changed',
+        details: `Fields drifted (added: [${addedFields.join(', ')}], removed: [${removedFields.join(', ')}])`,
+        added: addedFields,
+        removed: removedFields,
+      });
+    }
+  }
+
   return diffs;
 }
 
@@ -1490,6 +1750,7 @@ export async function runVerification(options?: {
     wcgMapServers,
     odpRegistryGeometries,
     coctOdpLayers,
+    wcgMirrorLayersRaw,
     hubItems,
     coctCatalogDiscovery,
     datasets,
@@ -1499,6 +1760,12 @@ export async function runVerification(options?: {
     probeWcgMapServerSources(WCG_MAPSERVER_SOURCES, timeoutMs, fetchFn),
     probeOdpRegistryGeometries(COCT_ODP_LAYERS, MAP_LAYERS, timeoutMs, fetchFn),
     Promise.all(odpEntries.map(([key, ep]) => probeCoctOdpLayer(key, ep.url, timeoutMs, fetchFn))),
+    probeWcgMirrorLayers(WCG_MIRROR_FALLBACK_BY_PRIMARY_URL, {
+      odpLayers: COCT_ODP_LAYERS,
+      registryLayers: MAP_LAYERS,
+      timeoutMs,
+      fetchFn,
+    }),
     probeCoctHubItems(timeoutMs, fetchFn),
     probeCoctCatalogDiscovery(timeoutMs, fetchFn),
     Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs, fetchFn))),
@@ -1508,6 +1775,32 @@ export async function runVerification(options?: {
       ),
     ),
   ]);
+
+  const primaryGeometryByUrl = new Map<string, RegistryGeometryType | 'unknown'>(
+    coctOdpLayers.map((layer) => [layer.url, layer.actualGeometryType]),
+  );
+  const wcgMirrorLayers: WcgMirrorLayerProbeResult[] = wcgMirrorLayersRaw.map((mirror) => {
+    const primaryGeom = primaryGeometryByUrl.get(mirror.primaryUrl) ?? null;
+    if (
+      primaryGeom &&
+      primaryGeom !== 'unknown' &&
+      mirror.actualGeometryType !== 'unknown' &&
+      primaryGeom !== mirror.actualGeometryType
+    ) {
+      const msg = `WCG mirror "${mirror.key}" geometryType="${mirror.actualGeometryType}" (${mirror.arcgisGeometryType}) does not match primary layer geometryType="${primaryGeom}"`;
+      const errors = mirror.errors.includes(msg) ? mirror.errors : [...mirror.errors, msg];
+      return {
+        ...mirror,
+        primaryGeometryType: primaryGeom,
+        errors,
+        passed: false,
+      };
+    }
+    return {
+      ...mirror,
+      primaryGeometryType: primaryGeom,
+    };
+  });
 
   const storyChapters = verifyStoryChapters(datasets);
   const datasetsPassed = datasets.filter((d) => d.passed).length;
@@ -1520,9 +1813,21 @@ export async function runVerification(options?: {
     .filter((s) => s.status === 'live')
     .reduce((sum, s) => sum + s.missingLayerIds.length, 0);
   const coctOdpLayersPassed = coctOdpLayers.filter((l) => l.passed).length;
+  const wcgMirrorLayersPassed = wcgMirrorLayers.filter((m) => m.passed).length;
+  const wcgMirrorGeometryMismatchesTotal = wcgMirrorLayers.reduce((sum, m) => {
+    const primaryMismatch =
+      m.primaryGeometryType &&
+      m.primaryGeometryType !== 'unknown' &&
+      m.actualGeometryType !== 'unknown' &&
+      m.primaryGeometryType !== m.actualGeometryType
+        ? 1
+        : 0;
+    return sum + primaryMismatch + m.mismatchedRegistryLayers.length;
+  }, 0);
   const geometryMismatchesTotal =
     datasets.filter((d) => d.actualGeometryType !== d.declaredGeometryType).length +
-    coctOdpLayers.reduce((sum, l) => sum + l.mismatchedRegistryLayers.length, 0);
+    coctOdpLayers.reduce((sum, l) => sum + l.mismatchedRegistryLayers.length, 0) +
+    wcgMirrorGeometryMismatchesTotal;
   const odpLayersPassed = odpRegistryGeometries.filter((o) => o.passed).length;
   const odpGeometryMismatchesTotal = odpRegistryGeometries.reduce(
     (sum, o) => sum + o.mismatches.length,
@@ -1537,13 +1842,19 @@ export async function runVerification(options?: {
     wcgMapServersPassed === wcgMapServers.length &&
     odpLayersPassed === odpRegistryGeometries.length &&
     coctOdpLayersPassed === coctOdpLayers.length &&
+    wcgMirrorLayersPassed === wcgMirrorLayers.length &&
     hubItemsPassed === hubItems.length &&
     coctCatalogDiscovery.passed &&
     datasetsPassed === datasets.length &&
     storyChaptersPassed === storyChapters.length &&
     connectorProjectionsPassed === connectorProjections.length;
 
-  const liveSnapshot = buildSnapshotFromProbes(datasets, wcgMapServers, coctOdpLayers);
+  const liveSnapshot = buildSnapshotFromProbes(
+    datasets,
+    wcgMapServers,
+    coctOdpLayers,
+    wcgMirrorLayers,
+  );
 
   let snapshotDiffs: SnapshotDiffEntry[] = [];
   if (writeSnapshot) {
@@ -1572,6 +1883,9 @@ export async function runVerification(options?: {
         missingWcgLiveLayerIdsTotal,
         coctOdpLayersTotal: coctOdpLayers.length,
         coctOdpLayersPassed,
+        wcgMirrorLayersTotal: wcgMirrorLayers.length,
+        wcgMirrorLayersPassed,
+        wcgMirrorGeometryMismatchesTotal,
         geometryMismatchesTotal,
         odpLayersTotal: odpRegistryGeometries.length,
         odpLayersPassed,
@@ -1593,6 +1907,7 @@ export async function runVerification(options?: {
       wcgMapServers,
       odpRegistryGeometries,
       coctOdpLayers,
+      wcgMirrorLayers,
       hubItems,
       coctCatalogDiscovery,
       datasets,
@@ -1700,6 +2015,20 @@ function formatTextReport(report: DriftVerificationReport, writeSnapshot: boolea
     );
     if (odp.errors.length > 0) {
       lines.push(`         Errors: ${odp.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `WCG Mirror Layers (${report.summary.wcgMirrorLayersPassed}/${report.summary.wcgMirrorLayersTotal} passed, geometryMismatches=${report.summary.wcgMirrorGeometryMismatchesTotal}):`,
+  );
+  for (const mirror of report.wcgMirrorLayers) {
+    const status = mirror.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${mirror.key.padEnd(24)} | HTTP ${String(mirror.httpStatus ?? 'ERR').padEnd(3)} | geom=${mirror.actualGeometryType.padEnd(10)} | primary=${String(mirror.primaryGeometryType ?? 'n/a').padEnd(10)} | fields=${mirror.upstreamFields.length} (${mirror.latencyMs}ms)`,
+    );
+    if (mirror.errors.length > 0) {
+      lines.push(`         Errors: ${mirror.errors.join('; ')}`);
     }
   }
 

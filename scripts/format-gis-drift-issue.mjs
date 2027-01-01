@@ -34,6 +34,9 @@ export function formatDriftIssueMarkdown(report, context = {}) {
   lines.push(`- Curated datasets passed: **${summary.datasetsPassed ?? 0}/${summary.datasetsTotal ?? 0}** (missing \`keyFields\`: **${summary.missingKeyFieldsTotal ?? 0}**)`);
   lines.push(`- WCG MapServer sources passed: **${summary.wcgMapServersPassed ?? 0}/${summary.wcgMapServersTotal ?? 0}**`);
   lines.push(`- \`COCT_ODP_LAYERS\` passed: **${summary.coctOdpLayersPassed ?? 0}/${summary.coctOdpLayersTotal ?? 0}** (geometry mismatches: **${summary.geometryMismatchesTotal ?? 0}**)`);
+  if (summary.wcgMirrorLayersTotal !== undefined) {
+    lines.push(`- WCG mirror layers passed: **${summary.wcgMirrorLayersPassed ?? 0}/${summary.wcgMirrorLayersTotal ?? 0}** (geometry mismatches: **${summary.wcgMirrorGeometryMismatchesTotal ?? 0}**)`);
+  }
   lines.push(`- WCG health probe: **${summary.wcgHealthPassed ? 'PASS' : 'FAIL'}**`);
   lines.push(`- Snapshot diffs: **${summary.snapshotDiffCount ?? 0}**`);
 
@@ -76,6 +79,15 @@ export function formatDriftIssueMarkdown(report, context = {}) {
     lines.push('### Failing `COCT_ODP_LAYERS` / `mapLayerRegistry` Checks');
     for (const odp of failingOdp) {
       lines.push(`- **\`${odp.key}\`** (\`${odp.url}\`): ${(odp.errors ?? []).join('; ')}`);
+    }
+  }
+
+  const failingMirrors = (report?.wcgMirrorLayers ?? []).filter((m) => !m.passed);
+  if (failingMirrors.length > 0) {
+    lines.push('');
+    lines.push('### Failing WCG Mirror Layer Checks');
+    for (const mirror of failingMirrors) {
+      lines.push(`- **\`${mirror.key}\`** (\`${mirror.mirrorUrl}\`): ${(mirror.errors ?? []).join('; ')}`);
     }
   }
 

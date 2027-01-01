@@ -52,6 +52,10 @@
  *   - 2026-12-24: Append incoming chunks in place, deduplicate and sanitize
  *     Point coordinates incrementally per chunk with a shared seenIds set, and
  *     deliver only newly arrived delta features to onBatch (eliminates O(B^2 * C) copies).
+ *   - 2027-01-01: Distinguished caller AbortSignal cancellation from internal
+ *     proxiedFetch UpstreamTimeoutError, added fast-fail primary fetch budget
+ *     for mirrored layers, and set hadUpstreamFailure on HTTP 429 so callers
+ *     trigger WCG mirror failover instead of returning silent 0 features.
  *
  * AI AGENT NOTES:
  *   - Geometry repair assumes South African extent (lon 16-33, lat -35..-22)
@@ -61,8 +65,41 @@
 import { resolveApiUrl } from '../utils/apiConfig';
 
 const PROXY_REQUEST_TIMEOUT_MS = 7000;
+const FAST_FAIL_PROXY_TIMEOUT_MS = 5000;
 
-async function proxiedFetch(url: string, options: RequestInit = {}): Promise<{ response: Response; cleanup: () => void }> {
+export class UpstreamTimeoutError extends Error {
+  constructor(message = 'Upstream GIS request timed out') {
+    super(message);
+    this.name = 'UpstreamTimeoutError';
+  }
+}
+
+export interface FetchArcGISLayerOptions {
+  /** Per-request timeout override in milliseconds. */
+  requestTimeoutMs?: number;
+  /** Maximum retry count for transient errors (defaults to 0 when fastFail is true, else 3). */
+  maxRetries?: number;
+  /**
+   * When true (e.g. a secondary WCG mirror is configured), fail fast on the
+   * first upstream timeout instead of swallowing countReq timeouts and running
+   * sequential backoff retries.
+   */
+  fastFail?: boolean;
+}
+
+function isCallerAbort(err: any, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (err instanceof UpstreamTimeoutError || err?.name === 'UpstreamTimeoutError') {
+    return false;
+  }
+  return err?.name === 'AbortError' || err?.message === 'Aborted';
+}
+
+async function proxiedFetch(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = PROXY_REQUEST_TIMEOUT_MS
+): Promise<{ response: Response; cleanup: () => void }> {
   const baseUrl = resolveApiUrl('/api/proxy');
   const proxyUrl = baseUrl.startsWith('http')
     ? new URL(baseUrl)
@@ -70,9 +107,15 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<{ r
   proxyUrl.searchParams.set('url', url);
 
   const timeoutController = new AbortController();
-  const timeoutId = setTimeout(() => timeoutController.abort(new Error('Upstream GIS request timed out')), PROXY_REQUEST_TIMEOUT_MS);
+  let timedOut = false;
+  const timeoutError = new UpstreamTimeoutError('Upstream GIS request timed out');
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    timeoutController.abort(timeoutError);
+  }, timeoutMs);
   const callerSignal = options.signal;
-  const onCallerAbort = () => timeoutController.abort(callerSignal?.reason);
+  const onCallerAbort = () =>
+    timeoutController.abort(callerSignal?.reason ?? new DOMException('Aborted', 'AbortError'));
   const cleanup = () => {
     clearTimeout(timeoutId);
     if (callerSignal) {
@@ -101,6 +144,9 @@ async function proxiedFetch(url: string, options: RequestInit = {}): Promise<{ r
     return { response, cleanup };
   } catch (err) {
     cleanup();
+    if (timedOut && !callerSignal?.aborted) {
+      throw err instanceof UpstreamTimeoutError ? err : timeoutError;
+    }
     throw err;
   }
 }
@@ -239,10 +285,16 @@ export async function fetchArcGISLayerAsGeoJSON(
   onProgress?: (loaded: number, total: number | null) => void,
   bbox?: [number, number, number, number] | null,
   signal?: AbortSignal,
-  onBatch?: (features: any[]) => void
+  onBatch?: (features: any[]) => void,
+  options?: FetchArcGISLayerOptions
 ) {
+  const fastFail = Boolean(options?.fastFail);
+  const requestTimeoutMs =
+    options?.requestTimeoutMs ?? (fastFail ? FAST_FAIL_PROXY_TIMEOUT_MS : PROXY_REQUEST_TIMEOUT_MS);
+  const maxRetries = options?.maxRetries ?? (fastFail ? 0 : 3);
   let totalCount: number | null = null;
   let objectIds: number[] = [];
+  let hadUpstreamFailure = false;
 
   try {
      const countParams = new URLSearchParams({
@@ -265,9 +317,17 @@ export async function fetchArcGISLayerAsGeoJSON(
        },
        body: countParams,
        signal
-     });
+     }, requestTimeoutMs);
      let countData: any = null;
      try {
+       if (countReq.status === 429) {
+         return {
+           type: 'FeatureCollection',
+           features: [],
+           totalCount: null,
+           fallback: true,
+         };
+       }
        if (countReq.ok) {
          countData = await safeParseJson(countReq);
        }
@@ -289,8 +349,16 @@ export async function fetchArcGISLayerAsGeoJSON(
               headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
               body: countOnlyParams,
               signal
-            });
+            }, requestTimeoutMs);
             try {
+              if (countOnlyReq.status === 429) {
+                return {
+                  type: 'FeatureCollection',
+                  features: [],
+                  totalCount: null,
+                  fallback: true,
+                };
+              }
               if (countOnlyReq.ok) {
                  const res = await safeParseJson(countOnlyReq);
                  if (res.count !== undefined) {
@@ -300,13 +368,36 @@ export async function fetchArcGISLayerAsGeoJSON(
             } finally {
               cleanupCountOnly();
             }
-          } catch {
-              // Ignore count error
+          } catch (countOnlyErr: any) {
+              if (isCallerAbort(countOnlyErr, signal)) throw countOnlyErr;
+              if (countOnlyErr instanceof UpstreamTimeoutError || countOnlyErr?.name === 'UpstreamTimeoutError') {
+                hadUpstreamFailure = true;
+                if (fastFail) {
+                  return {
+                    type: 'FeatureCollection',
+                    features: [],
+                    totalCount: null,
+                    fallback: true,
+                  };
+                }
+              }
+              // Ignore non-timeout count error
           }
         }
       }
    } catch (e: any) {
-      if (e.name === 'AbortError') throw e;
+      if (isCallerAbort(e, signal)) throw e;
+      if (e instanceof UpstreamTimeoutError || e?.name === 'UpstreamTimeoutError') {
+        hadUpstreamFailure = true;
+        if (fastFail) {
+          return {
+            type: 'FeatureCollection',
+            features: [],
+            totalCount: null,
+            fallback: true,
+          };
+        }
+      }
    }
 
   // Viewport-bounded queries use 500-feature chunks for optimal throughput (~1s initial render, 3-4s total)
@@ -315,8 +406,6 @@ export async function fetchArcGISLayerAsGeoJSON(
   const effectiveMaxFeatures = bbox ? 2500 : 100000;
   const allFeatures: any[] = [];
   const seenIds = new Set<unknown>();
-  const maxRetries = 3;
-  let hadUpstreamFailure = false;
 
   if (objectIds.length > 0) {
     // Query by IDs chunked
@@ -345,12 +434,13 @@ export async function fetchArcGISLayerAsGeoJSON(
                 f: 'geojson'
              }),
              signal
-           });
+           }, requestTimeoutMs);
            let data: any;
            try {
              if (!req.ok) {
                // 404 = layer gone; 429 = proxy rate limited — neither is retried.
                if (req.status === 429) {
+                  hadUpstreamFailure = true;
                   stopChunks = true;
                   break;
                }
@@ -406,11 +496,19 @@ export async function fetchArcGISLayerAsGeoJSON(
            }
            success = true;
          } catch (err: any) {
-           if (err.name === 'AbortError' || signal?.aborted) throw err;
+           if (isCallerAbort(err, signal)) throw err;
            if (err instanceof NonRetryableArcGisError || err.message?.includes('CoCT EGISViewer unavailable')) throw err;
+           if (fastFail && (err instanceof UpstreamTimeoutError || err?.name === 'UpstreamTimeoutError')) {
+             hadUpstreamFailure = true;
+             stopChunks = true;
+             break;
+           }
            retryCount++;
            if (retryCount > maxRetries) {
              hadUpstreamFailure = true;
+             if (fastFail) {
+               stopChunks = true;
+             }
              break;
            }
            await new Promise(res => setTimeout(res, 500 * Math.pow(2, retryCount)));
@@ -450,7 +548,7 @@ export async function fetchArcGISLayerAsGeoJSON(
           },
           body: queryParams,
           signal
-        });
+        }, requestTimeoutMs);
         let data: any;
         try {
           if (!req.ok) {
@@ -462,6 +560,7 @@ export async function fetchArcGISLayerAsGeoJSON(
                break;
             }
             if (req.status === 429) {
+               hadUpstreamFailure = true;
                hasMore = false;
                break;
             }
@@ -525,10 +624,15 @@ export async function fetchArcGISLayerAsGeoJSON(
           hasMore = false;
         }
       } catch (err: any) {
-        if (err.name === 'AbortError' || err.message === 'Aborted') throw err;
+        if (isCallerAbort(err, signal)) throw err;
         if (err instanceof NonRetryableArcGisError || err.message?.includes('CoCT EGISViewer unavailable')) throw err;
         if (err.message?.includes('Token Required') && !err.message?.includes('EGISViewer')) {
           throw new Error(`CoCT EGISViewer unavailable (upstream): ${err.message} for URL: ${url}. Toggle shows error with retry; see diagnostics.`, { cause: err });
+        }
+        if (fastFail && (err instanceof UpstreamTimeoutError || err?.name === 'UpstreamTimeoutError')) {
+          hadUpstreamFailure = true;
+          hasMore = false;
+          break;
         }
         console.error(err);
         retryCount++;
