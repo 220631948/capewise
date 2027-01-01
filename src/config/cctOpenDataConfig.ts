@@ -80,12 +80,10 @@ export const CCT_OPEN_DATA_CONFIG = {
   buildingPlanApprovalsEndpoint:
     'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer/0',
 
-  // Suburb-level municipal billing time series (CoCT Open Data Portal AGOL tables,
-  // services6.arcgis.com, org nyYfO9SxHU2ChQd9). Non-spatial tables carrying
-  // Date (epoch ms), Billing_Class, Suburb, Amount (formatted ZAR string), and
-  // Quantity (numeric kWh or formatted/redacted "*" kL string). Every consumer
-  // path degrades to "unavailable" on upstream failure — no billing values are
-  // ever fabricated.
+  // Suburb-level municipal billing time series (CoCT ODP ArcGIS Online tables,
+  // org nyYfO9SxHU2ChQd9): static fallbacks used when ArcGIS Hub item metadata
+  // resolution is unreachable. Every consumer path degrades to "unavailable"
+  // when upstream is unreachable — no billing values are ever fabricated.
   suburbElectricityBillingEndpoint:
     'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Suburb_Level_Electricity_Billing_2021_to_March_2026/FeatureServer/0',
   suburbWaterBillingEndpoint:
