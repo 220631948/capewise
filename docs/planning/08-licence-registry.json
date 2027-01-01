@@ -1,7 +1,7 @@
 {
   "registryVersion": 1,
   "lastUpdated": "2026-12-30",
-  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..041 across solar, CoCT ODP, WCG, and EO layers (2024 Household Survey microdata explicitly excluded)",
+  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..043 across solar, CoCT ODP, WCG, EO, OSM Nominatim, and OpenCage geocoding layers (2024 Household Survey microdata explicitly excluded)",
   "datasets": {
     "DATA-013": {
       "id": "DATA-013",
@@ -381,16 +381,16 @@
     },
     "DATA-042": {
       "id": "DATA-042",
-      "provider": "OpenStreetMap Contributors (Self-Hosted Nominatim)",
-      "dataset": "Self-Hosted South Africa / Western Cape Nominatim Geocoding Index (GEOCODER_NOMINATIM_BASE_URL, Geofabrik extract)",
-      "commercialRights": "OpenStreetMap data is licensed under the Open Database License (ODbL 1.0), which permits commercial use, bulk geocoding, and internal hosting without the public OSM Foundation Nominatim 1 req/s rate limit.",
+      "provider": "OpenStreetMap Contributors (Self-Hosted & Gateway-Governed Nominatim)",
+      "dataset": "OpenStreetMap Nominatim Geocoding Index (GEOCODER_NOMINATIM_BASE_URL / NOMINATIM_BASE_URL, Geofabrik extract)",
+      "commercialRights": "OpenStreetMap data is licensed under the Open Database License (ODbL 1.0), which permits commercial use, bulk geocoding, and internal hosting without the public OSM Foundation Nominatim 1 req/s rate limit; any non-production public Nominatim traffic is governed by the OSM Foundation Nominatim Usage Policy (SRC-053).",
       "redistribution": "Permitted under ODbL 1.0 with mandatory attribution ('\u00a9 OpenStreetMap contributors'); derived databases subject to share-alike terms if publicly distributed.",
       "status": "open",
       "licence": "open",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
       "attribution": "Required \u2014 \u00a9 OpenStreetMap contributors (ODbL)",
-      "notes": "Added 2026-12-30. Replaces public nominatim.openstreetmap.org (prohibited in production mode by src/server/services/geocodingAdapter.ts). Deployed privately via infra/nominatim/docker-compose.yml."
+      "notes": "Added 2026-12-30. Public nominatim.openstreetmap.org is prohibited in production by src/server/services/geocodingAdapter.ts and removed from /api/proxy; self-hosted deployment is provided via infra/nominatim/docker-compose.yml. All Nominatim calls route through the centralized gateway (src/services/geocoding/nominatimGateway.ts) enforcing SRC-053 controls (process-wide 1 req/s serialization on the public host, HTTP 429 Retry-After backoff, bounded TTL caching with in-flight coalescing, and compliant User-Agent/Referer headers)."
     },
     "DATA-043": {
       "id": "DATA-043",
