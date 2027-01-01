@@ -31,6 +31,10 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (unified single-parcel fulfillment): mapped buyer uid to PayFast
+ *     custom_str5 in createCheckoutSession and PayFastPaymentProvider.createSession,
+ *     and removed the silent dummySealId SHA-256 fallback in processWebhookPayment so
+ *     single-parcel payment writes fail fast when no verified sealId is supplied.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -246,6 +250,7 @@ export interface CreateProviderSessionParams {
     sg26?: string;
     schemeNumber?: string;
     sectionNumber?: string;
+    uid?: string;
     privacyMode?: 'no_pi' | 'standard';
   };
   subscription?: PaymentSessionSubscriptionOptions;
@@ -262,12 +267,15 @@ export function normalizeOptionalUnitField(value: unknown, maxLength = 64): stri
 }
 
 /**
- * Encode optional sectional title unit identifiers into PayFast custom_str5.
- * Returns undefined when neither field is present so erf-only PayFast payloads remain untouched.
+ * Encode optional sectional title unit identifiers (and optional buyer uid when unit
+ * identifiers are present) into PayFast custom_str5.
+ * Returns undefined when neither unit field is present so erf-only PayFast payloads
+ * can carry plain uid or omit custom_str5 unchanged.
  */
 export function encodeUnitCustomStr5(
   schemeNumber?: string,
-  sectionNumber?: string
+  sectionNumber?: string,
+  uid?: string
 ): string | undefined {
   const cleanScheme = normalizeOptionalUnitField(schemeNumber);
   const cleanSection = normalizeOptionalUnitField(sectionNumber);
@@ -275,22 +283,27 @@ export function encodeUnitCustomStr5(
   const params = new URLSearchParams();
   if (cleanScheme) params.set('scheme', cleanScheme);
   if (cleanSection) params.set('section', cleanSection);
+  const cleanUid = typeof uid === 'string' ? uid.trim() : '';
+  if (cleanUid) params.set('uid', cleanUid);
   return params.toString();
 }
 
 /**
- * Decode sectional title unit identifiers from PayFast custom_str5.
+ * Decode sectional title unit identifiers (and optional embedded uid) from PayFast custom_str5.
  */
 export function decodeUnitCustomStr5(
   raw: unknown
-): { schemeNumber?: string; sectionNumber?: string } {
+): { schemeNumber?: string; sectionNumber?: string; uid?: string } {
   if (typeof raw !== 'string' || !raw.trim()) return {};
   const params = new URLSearchParams(raw.trim());
   const schemeNumber = normalizeOptionalUnitField(params.get('scheme'));
   const sectionNumber = normalizeOptionalUnitField(params.get('section'));
+  if (!schemeNumber && !sectionNumber) return {};
+  const rawUid = params.get('uid')?.trim();
   return {
     ...(schemeNumber ? { schemeNumber } : {}),
     ...(sectionNumber ? { sectionNumber } : {}),
+    ...(rawUid ? { uid: rawUid } : {}),
   };
 }
 
@@ -722,7 +735,12 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
     const customStr5 =
       params.customStr5 ??
-      encodeUnitCustomStr5(params.customFields?.schemeNumber, params.customFields?.sectionNumber);
+      encodeUnitCustomStr5(
+        params.customFields?.schemeNumber,
+        params.customFields?.sectionNumber,
+        params.customFields?.uid
+      ) ??
+      params.customFields?.uid;
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
@@ -1125,7 +1143,7 @@ export class PaymentGatewayService {
       returnUrl: params.returnUrl,
       cancelUrl: params.cancelUrl,
       notifyUrl: params.notifyUrl,
-      customStr5: encodeUnitCustomStr5(schemeNumber, sectionNumber),
+      customStr5: encodeUnitCustomStr5(schemeNumber, sectionNumber, params.uid) ?? params.uid,
       customFields: {
         erfNumber: params.erfNumber,
         suburb: params.suburb,
@@ -1133,6 +1151,7 @@ export class PaymentGatewayService {
         sg26: params.sg26,
         schemeNumber,
         sectionNumber,
+        uid: params.uid,
         privacyMode: params.privacyMode === 'standard' ? 'standard' : 'no_pi',
       },
     });
@@ -1259,6 +1278,12 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
+
+    const verifiedSealId = typeof payload.sealId === 'string' ? payload.sealId.trim() : '';
+    if (!verifiedSealId) {
+      throw new Error('VERIFIED_SEAL_ID_REQUIRED');
+    }
+
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
 
     return this.db.runTransaction(async (transaction: any) => {
@@ -1277,11 +1302,10 @@ export class PaymentGatewayService {
         }
       }
 
-      const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
       const schemeNumber = normalizeOptionalUnitField(payload.schemeNumber);
       const sectionNumber = normalizeOptionalUnitField(payload.sectionNumber);
       const entitlementToken = this.issueEntitlementToken({
-        sealId: dummySealId,
+        sealId: verifiedSealId,
         buyerEmail: payload.buyerEmail,
         uid: payload.uid,
         sg26: payload.sg26,
@@ -1305,7 +1329,7 @@ export class PaymentGatewayService {
         profile: payload.profile,
         status: 'PAID',
         entitlementToken,
-        sealId: dummySealId,
+        sealId: verifiedSealId,
         paidAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };
@@ -1317,7 +1341,7 @@ export class PaymentGatewayService {
         alreadyProcessed: false,
         entitlementToken,
         orderId: payload.pspReference,
-        sealId: dummySealId,
+        sealId: verifiedSealId,
       };
     });
   }

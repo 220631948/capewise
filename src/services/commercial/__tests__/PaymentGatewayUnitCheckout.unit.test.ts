@@ -154,6 +154,7 @@ describe('PaymentGatewayService unit-level sectional title checkout', () => {
       schemeNumber: 'SS 124/2018',
       sectionNumber: '12',
       profile: 'TIER_2_FEASIBILITY',
+      sealId: 'seal_unit_test_001',
     });
     assert.equal(okRes.success, true);
     assert.ok(okRes.entitlementToken);
