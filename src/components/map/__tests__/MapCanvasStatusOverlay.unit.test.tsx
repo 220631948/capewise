@@ -304,7 +304,7 @@ describe('MapCanvasStatusOverlay stuck-load timer gating', () => {
       assert.strictEqual(h.getActiveIntervalCount(), 0, 'clears interval immediately after timeout');
       assert.match(
         h.container.textContent ?? '',
-        /Layer load timed out\. Tiles may be blocked by CSP or the source is unreachable\./
+        /Layer request timed out while contacting the municipal GIS server\./
       );
       assert.match(h.container.textContent ?? '', /Retry/);
     });
@@ -338,7 +338,7 @@ describe('MapCanvasStatusOverlay stuck-load timer gating', () => {
 
       assert.strictEqual(h.getRenderCount(), 0, 'skips timeout state update while document.hidden is true');
       assert.strictEqual(h.getActiveIntervalCount(), 1, 'interval stays registered until visible recheck');
-      assert.doesNotMatch(h.container.textContent ?? '', /Layer load timed out/);
+      assert.doesNotMatch(h.container.textContent ?? '', /Layer request timed out/);
 
       // Return to tab -> visibilitychange triggers immediate stuck-load check without waiting for interval
       h.setDocumentHidden(false);
@@ -348,7 +348,7 @@ describe('MapCanvasStatusOverlay stuck-load timer gating', () => {
 
       assert.strictEqual(h.getRenderCount(), 1, 'immediately updates state on tab return');
       assert.strictEqual(h.getActiveIntervalCount(), 0, 'clears interval after visibilitychange timeout');
-      assert.match(h.container.textContent ?? '', /Layer load timed out/);
+      assert.match(h.container.textContent ?? '', /Layer request timed out/);
     });
   });
 

@@ -49,6 +49,8 @@ import {
 
 export type PaidPlanTier = Exclude<PlanTier, 'free'>;
 
+export type McpToolTier = 'core' | 'all';
+
 export interface SubscriptionPlanDefinition {
   id: PlanTier;
   name: string;
@@ -60,6 +62,8 @@ export interface SubscriptionPlanDefinition {
   supportedBillingCycles: readonly BillingCycle[];
   maxUsers: number;
   exportQuota: number;
+  mcpMonthlyQuota: number;
+  mcpToolTier: McpToolTier;
   /** Whether this tier includes 4-layer 3D Massing DXF exports under the monthly export quota. */
   cad3dDxfMassing: boolean;
   popular?: boolean;
@@ -92,10 +96,13 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     supportedBillingCycles: [],
     maxUsers: 2,
     exportQuota: 5,
+    mcpMonthlyQuota: 100,
+    mcpToolTier: 'core',
     cad3dDxfMassing: false,
     features: [
       'Up to 2 workspace seats',
       '5 monthly parcel dossier exports',
+      '100 monthly MCP API calls (core spatial tools)',
       '2D CAD setback DXF previews',
       'CoCT cadastre, zoning & valuation layers',
       'Public report seal verification',
@@ -112,10 +119,13 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     supportedBillingCycles: ['monthly', 'annual'],
     maxUsers: 5,
     exportQuota: 50,
+    mcpMonthlyQuota: 2500,
+    mcpToolTier: 'all',
     cad3dDxfMassing: true,
     features: [
       'Up to 5 workspace seats',
       '50 monthly parcel dossier, CSV & 4-layer 3D Massing DXF exports',
+      '2,500 monthly MCP API calls (all 11 spatial tools)',
       'Saved maps, watchlists & spatial buffers',
       'VAT-ready payment receipts',
     ],
@@ -131,11 +141,14 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     supportedBillingCycles: ['monthly', 'annual'],
     maxUsers: 15,
     exportQuota: 200,
+    mcpMonthlyQuota: 10000,
+    mcpToolTier: 'all',
     cad3dDxfMassing: true,
     popular: true,
     features: [
       'Up to 15 workspace seats',
       '200 monthly parcel dossier, CSV & 4-layer 3D Massing DXF exports',
+      '10,000 monthly MCP API calls (all 11 spatial tools)',
       'Team role permissions & audit log trail',
       'Priority support & VAT-ready invoicing',
     ],
@@ -151,10 +164,13 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     supportedBillingCycles: ['monthly', 'annual'],
     maxUsers: 50,
     exportQuota: 1000,
+    mcpMonthlyQuota: 50000,
+    mcpToolTier: 'all',
     cad3dDxfMassing: true,
     features: [
       'Up to 50 workspace seats',
       '1,000 monthly parcel dossier, CSV & 4-layer 3D Massing DXF exports',
+      '50,000 monthly MCP API calls (all 11 spatial tools)',
       'Custom workspace branding & API access',
       'Dedicated onboarding & VAT invoicing',
     ],

@@ -2,34 +2,38 @@
  * ============================================================
  * FILE: src/components/map/mapPresets.ts
  * PURPOSE:
- *   Pure data module defining the MapPreset contract and built-in
- *   SYSTEM_PRESETS used by MapPage keyboard shortcuts (Cmd/Ctrl+1..5)
- *   and MapPresetSelector without pulling React UI or Firestore into
- *   the initial MapPage bundle.
+ *   Pure data module exporting the MapPreset interface and built-in
+ *   SYSTEM_PRESETS array for CapeWise /app/map. Extracted from
+ *   MapPresetSelector.tsx so MapPage keyboard shortcuts (Cmd/Ctrl+1..5)
+ *   can read preset layer definitions synchronously without bundling
+ *   MapPresetSelector UI or Firestore persistence into the eager MapPage chunk.
  *
  * RESPONSIBILITIES:
- *   - Export MapPreset interface
- *   - Export SYSTEM_PRESETS constant array
+ *   - Define the MapPreset interface
+ *   - Export SYSTEM_PRESETS (built-in map layer presets)
  *
  * ARCHITECTURE ROLE:
- *   Zero-dependency data module imported synchronously by MapPage.tsx
- *   and re-exported by MapPresetSelector.tsx for backwards compatibility.
+ *   Zero-dependency pure data module shared by MapPage (synchronous
+ *   keyboard shortcuts) and MapPresetSelector (re-exported for backward
+ *   compatibility).
  *
  * KEY ELEMENTS:
  *   - MapPreset interface
  *   - SYSTEM_PRESETS array
  *
  * DEPENDENCIES:
- *   - None
+ *   - None (pure TypeScript data)
  *
  * DATA FLOW:
- *   Input: None (static configuration)
- *   Output: Preset definitions for map layer toggles and shortcuts
+ *   Input: none
+ *   Output: Static preset definitions consumed by MapPage and MapPresetSelector
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Extracted verbatim from MapPresetSelector.tsx so MapPage
- *     keeps Cmd/Ctrl+1..5 preset shortcuts synchronous without eagerly
- *     bundling MapPresetSelector UI and Firestore persistence code.
+ *   - 2026-12-30: Extracted verbatim from src/components/map/MapPresetSelector.tsx
+ *     to decouple synchronous Cmd/Ctrl+1..5 preset shortcuts from lazy UI chrome.
+ *
+ * AI AGENT NOTES:
+ *   - Keep this file free of React, DOM, Firebase, or service imports.
  * ============================================================
  */
 
