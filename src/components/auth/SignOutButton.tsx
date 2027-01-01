@@ -8,7 +8,7 @@
  * RESPONSIBILITIES:
  *   - Invoke useAuth().logout() on click.
  *   - Clear any pending auth return-context snapshot in sessionStorage.
- *   - Navigate to '/sign-in' after a successful logout.
+ *   - Navigate to '/sign-in' after a successful logout without setting returnTo.
  *   - Log failures to the console without crashing the UI.
  *
  * ARCHITECTURE ROLE:

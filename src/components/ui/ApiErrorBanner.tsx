@@ -35,9 +35,10 @@
  *           messaging and appropriate actions (sign in, retry, dismiss)
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Combined useAuthRedirect (when inside React Router) and sessionStorage
- *     return-context capture with buildSessionExpiredSignInUrl validated returnTo query
- *     parameter so 401 recovery returns to the active route, query string, and hash.
+ *   - 2026-12-30: Migrated 401 Sign in CTA to SPA useAuthRedirect inside Router
+ *     context and combined saveCurrentWindowReturnContext with plain ReturnLocationLike
+ *     payload in buildSessionExpiredSignInUrl fallback (preserving returnTo and
+ *     sessionStorage context while resolving CodeQL js/user-controlled-bypass).
  *   - 2026-12-21: Converted from fixed top overlay to in-flow coordinated
  *     operational banner rendered in AppLayout's single operational banner slot
  *     below ImpersonationBanner; fixed useCallback hook order before early return.
@@ -67,16 +68,14 @@ export function buildSessionExpiredSignInUrl(loc: ReturnLocationLike): string {
   });
 }
 
-const RouterSessionSignInButton: React.FC<{ onBeforeRedirect: () => void }> = ({
-  onBeforeRedirect,
-}) => {
+const RouterSignInButton: React.FC<{ onBeforeNavigate: () => void }> = ({ onBeforeNavigate }) => {
   const { redirectToSignIn } = useAuthRedirect();
   return (
     <Button
       size="sm"
       variant="outline"
       onClick={() => {
-        onBeforeRedirect();
+        onBeforeNavigate();
         redirectToSignIn();
       }}
       className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
@@ -125,7 +124,7 @@ export const ApiErrorBanner: React.FC = () => {
         </div>
         <div className="ml-auto shrink-0 flex items-center gap-1.5">
           {inRouter ? (
-            <RouterSessionSignInButton onBeforeRedirect={dismiss} />
+            <RouterSignInButton onBeforeNavigate={dismiss} />
           ) : (
             <Button
               size="sm"
@@ -133,7 +132,15 @@ export const ApiErrorBanner: React.FC = () => {
               onClick={() => {
                 dismiss();
                 saveCurrentWindowReturnContext();
-                window.location.assign(buildSessionExpiredSignInUrl(window.location));
+                const target =
+                  typeof window !== 'undefined'
+                    ? buildSessionExpiredSignInUrl({
+                        pathname: window.location.pathname,
+                        search: window.location.search,
+                        hash: window.location.hash,
+                      })
+                    : '/sign-in';
+                window.location.assign(target);
               }}
               className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
             >

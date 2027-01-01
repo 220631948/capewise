@@ -2,21 +2,35 @@
  * ============================================================
  * FILE: src/hooks/__tests__/useAuthRedirect.unit.test.tsx
  * PURPOSE:
- *   JSDOM integration tests verifying end-to-end auth return-context
- *   capture and restoration across:
+ *   JSDOM integration and unit tests verifying end-to-end auth
+ *   return-context capture, ?returnTo= standardization, and
+ *   restoration across:
  *   - useAuthRedirect (redirectToSignIn, redirectToSignUp, getAuthLinkProps)
  *   - Legacy auth alias redirect preservation (/signin, /login, /signup)
- *   - TenantAuthGuard -> /sign-in -> simulated same-tab reload -> /app/planning
- *     with selectedErf restored in location.state
+ *   - TenantAuthGuard attaching ?returnTo= alongside state.from & sessionStorage
  *   - ApiErrorBanner 401 recovery inside React Router
  *   - useCommercialCheckoutRouting guest redirect preserving billing target
  *   - SignOutButton clearing pending return snapshot and routing to /sign-in
+ *     without setting returnTo
  *
  * ARCHITECTURE ROLE:
- *   Unit/integration test suite executed via tsx --test.
+ *   Unit/integration test suite executed via tsx --test using jsdom + react-dom/client.
+ *
+ * KEY ELEMENTS:
+ *   - withDom harness with MemoryRouter and sessionStorage/localStorage
+ *   - useAuthRedirect hook & sessionStorage integration tests
+ *   - TenantAuthGuard redirect test
+ *   - SignOutButton canonical route & snapshot clear test
+ *
+ * DEPENDENCIES:
+ *   - node:test, node:assert/strict, jsdom, react, react-dom/client, react-router
+ *   - @/hooks/useAuthRedirect, @/components/TenantAuthGuard, @/components/auth/SignOutButton
+ *   - @/components/ui/ApiErrorBanner, @/layouts/useCommercialCheckoutRouting, @/utils/authReturnContext
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Created integration tests for auth return context flows.
+ *   - 2026-12-31: Unified URL ?returnTo= contract tests with sessionStorage
+ *     return-context integration tests.
+ *   - 2026-12-30: Created tests for auth return context and standardized URL returnTo helpers.
  * ============================================================
  */
 
@@ -34,9 +48,11 @@ import {
 } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
+import { ProfileContext, type ProfileContextValue } from '@/contexts/useProfile';
 import { ApiError, useApiErrorStore } from '@/lib/apiError';
 import { ApiErrorBanner } from '@/components/ui/ApiErrorBanner';
 import { SignOutButton } from '@/components/auth/SignOutButton';
+import { TenantAuthGuard } from '@/components/TenantAuthGuard';
 import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import {
   COMMERCIAL_CHECKOUT_EVENT,
@@ -71,6 +87,17 @@ function makeAuthValue(overrides: Partial<AuthContextValue> = {}): AuthContextVa
     logPermissionDeniedError: () => {},
     ...overrides,
   };
+}
+
+function makeProfileValue(overrides: Partial<ProfileContextValue> = {}): ProfileContextValue {
+  return {
+    profile: null,
+    loading: false,
+    error: null,
+    isSuperAdmin: false,
+    refreshProfile: async () => {},
+    ...overrides,
+  } as unknown as ProfileContextValue;
 }
 
 async function withDom(
@@ -166,7 +193,7 @@ describe('useAuthRedirect and auth return-context integration', () => {
         return React.createElement(
           'div',
           { 'data-testid': 'signin-probe' },
-          JSON.stringify({ pathname: loc.pathname, hasState: Boolean(loc.state) }),
+          JSON.stringify({ pathname: loc.pathname, search: loc.search, hasState: Boolean(loc.state) }),
         );
       };
 
@@ -349,7 +376,7 @@ describe('useAuthRedirect and auth return-context integration', () => {
     });
   });
 
-  it('getAuthLinkProps preserves anchor href="/sign-in" and captures return context on click', async () => {
+  it('getAuthLinkProps encodes ?returnTo= on anchor href and captures return context on click', async () => {
     await withDom('http://localhost/second-dwelling', async ({ container, render }) => {
       const ScreenerLink: React.FC = () => {
         const { getAuthLinkProps } = useAuthRedirect();
@@ -358,7 +385,7 @@ describe('useAuthRedirect and auth return-context integration', () => {
 
       const SignInProbe: React.FC = () => {
         const loc = useLocation();
-        return React.createElement('div', { 'data-testid': 'sign-in-route' }, loc.pathname);
+        return React.createElement('div', { 'data-testid': 'sign-in-route' }, `${loc.pathname}${loc.search}`);
       };
 
       await render(
@@ -374,14 +401,21 @@ describe('useAuthRedirect and auth return-context integration', () => {
         ),
       );
 
-      const link = container.querySelector('a[href="/sign-in"]') as HTMLAnchorElement | null;
-      assert.ok(link, 'Expected anchor with href="/sign-in"');
+      const link = container.querySelector('a') as HTMLAnchorElement | null;
+      assert.ok(link, 'Expected anchor link');
+      assert.strictEqual(
+        link.getAttribute('href'),
+        '/sign-in?returnTo=%2Fsecond-dwelling%3Fzone%3DSR1%26erf%3D1029',
+      );
 
       await act(async () => {
         link.click();
       });
 
-      assert.equal(container.querySelector('[data-testid="sign-in-route"]')?.textContent, '/sign-in');
+      assert.equal(
+        container.querySelector('[data-testid="sign-in-route"]')?.textContent,
+        '/sign-in?returnTo=%2Fsecond-dwelling%3Fzone%3DSR1%26erf%3D1029',
+      );
       const snapshot = peekAuthReturnContext();
       assert.equal(snapshot?.pathname, '/second-dwelling');
       assert.equal(snapshot?.search, '?zone=SR1&erf=1029');
@@ -389,7 +423,110 @@ describe('useAuthRedirect and auth return-context integration', () => {
     });
   });
 
-  it('SignOutButton clears any pending return snapshot and navigates to canonical /sign-in', async () => {
+  it('useAuthRedirect encodes current route + query into ?returnTo= and preserves state.from', async () => {
+    await withDom('http://localhost/', async ({ container, render }) => {
+      let capturedState: unknown = null;
+
+      const TriggerPage = () => {
+        const { redirectToSignIn, getAuthLinkProps } = useAuthRedirect();
+        return (
+          <div>
+            <button type="button" data-testid="btn-signin" onClick={() => redirectToSignIn()}>
+              Sign in
+            </button>
+            <Link data-testid="link-signup" {...getAuthLinkProps('/sign-up')}>
+              Sign up
+            </Link>
+          </div>
+        );
+      };
+
+      const AuthProbe = () => {
+        const loc = useLocation();
+        capturedState = loc.state;
+        return <div data-testid="auth-probe">{`${loc.pathname}${loc.search}`}</div>;
+      };
+
+      await render(
+        <MemoryRouter initialEntries={['/second-dwelling?erf=1029&zone=SR1']}>
+          <Routes>
+            <Route path="/second-dwelling" element={<TriggerPage />} />
+            <Route path="/sign-in" element={<AuthProbe />} />
+            <Route path="/sign-up" element={<AuthProbe />} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      const signUpLink = container.querySelector('[data-testid="link-signup"]');
+      assert.strictEqual(
+        signUpLink?.getAttribute('href'),
+        '/sign-up?returnTo=%2Fsecond-dwelling%3Ferf%3D1029%26zone%3DSR1',
+      );
+
+      const signInBtn = container.querySelector('[data-testid="btn-signin"]') as HTMLButtonElement;
+      await act(async () => {
+        signInBtn.click();
+      });
+
+      assert.strictEqual(
+        container.querySelector('[data-testid="auth-probe"]')?.textContent,
+        '/sign-in?returnTo=%2Fsecond-dwelling%3Ferf%3D1029%26zone%3DSR1',
+      );
+      assert.strictEqual(
+        (capturedState as { from?: { pathname?: string; search?: string } } | null)?.from?.pathname,
+        '/second-dwelling',
+      );
+      assert.strictEqual(
+        (capturedState as { from?: { pathname?: string; search?: string } } | null)?.from?.search,
+        '?erf=1029&zone=SR1',
+      );
+      clearAuthReturnContext();
+    });
+  });
+
+  it('TenantAuthGuard attaches ?returnTo= alongside state.from when redirecting unauthenticated users', async () => {
+    await withDom('http://localhost/', async ({ container, render }) => {
+      let capturedState: unknown = null;
+
+      const SignInProbe = () => {
+        const loc = useLocation();
+        capturedState = loc.state;
+        return <div data-testid="signin-probe">{`${loc.pathname}${loc.search}`}</div>;
+      };
+
+      await render(
+        <MemoryRouter initialEntries={['/app/planning?erf=cafda-1029&suburb=Cafda+Village%2C+Cape+Town']}>
+          <AuthContext.Provider value={makeAuthValue({ user: null, loading: false })}>
+            <ProfileContext.Provider value={makeProfileValue({ loading: false })}>
+              <Routes>
+                <Route
+                  path="/app/planning"
+                  element={
+                    <TenantAuthGuard>
+                      <div>Protected Planning</div>
+                    </TenantAuthGuard>
+                  }
+                />
+                <Route path="/sign-in" element={<SignInProbe />} />
+              </Routes>
+            </ProfileContext.Provider>
+          </AuthContext.Provider>
+        </MemoryRouter>
+      );
+
+      assert.strictEqual(
+        container.querySelector('[data-testid="signin-probe"]')?.textContent,
+        '/sign-in?returnTo=%2Fapp%2Fplanning%3Ferf%3Dcafda-1029%26suburb%3DCafda%2BVillage%252C%2BCape%2BTown',
+      );
+      assert.strictEqual(
+        (capturedState as { from?: { pathname?: string; search?: string } } | null)?.from?.pathname,
+        '/app/planning',
+      );
+      clearAuthReturnContext();
+    });
+  });
+
+  it('SignOutButton clears any pending return snapshot and navigates to canonical /sign-in without setting returnTo', async () => {
     await withDom('http://localhost/app/map', async ({ container, render }) => {
       let logoutCalls = 0;
       saveAuthReturnContext('/app/planning?erf=1029');
@@ -397,7 +534,7 @@ describe('useAuthRedirect and auth return-context integration', () => {
 
       const SignInProbe: React.FC = () => {
         const loc = useLocation();
-        return React.createElement('div', { 'data-testid': 'sign-in-route' }, loc.pathname);
+        return React.createElement('div', { 'data-testid': 'sign-in-route' }, `${loc.pathname}${loc.search}`);
       };
 
       await render(
@@ -412,11 +549,11 @@ describe('useAuthRedirect and auth return-context integration', () => {
           },
           React.createElement(
             MemoryRouter,
-            { initialEntries: ['/app/map'] },
+            { initialEntries: ['/app/planning?erf=123'] },
             React.createElement(
               Routes,
               null,
-              React.createElement(Route, { path: '/app/map', element: React.createElement(SignOutButton) }),
+              React.createElement(Route, { path: '/app/planning', element: React.createElement(SignOutButton) }),
               React.createElement(Route, { path: '/sign-in', element: React.createElement(SignInProbe) }),
             ),
           ),

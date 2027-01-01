@@ -69,7 +69,10 @@ import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { isInviteJoinReturnDestination } from '@/utils/returnPath';
+import {
+  buildAuthSwitchPath,
+  isInviteJoinReturnDestination,
+} from '@/utils/returnPath';
 import {
   isPendingInviteJoinFlow,
   resolvePostAuthNavigation,
@@ -125,9 +128,8 @@ export const SignUpPage = () => {
       ...(destination.state ? { state: destination.state } : {}),
     });
   }, [location.state, location.search, navigate]);
-
   const isInviteClaimFlow =
-    isInviteJoinReturnDestination(location.state?.from) ||
+    isInviteJoinReturnDestination(location.state?.from, location.search) ||
     isPendingInviteJoinFlow(location.state?.from);
 
   useEffect(() => {
@@ -415,7 +417,7 @@ export const SignUpPage = () => {
           <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
               <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
-                <Link to={`/sign-in${location.search}`} state={location.state}>Existing Account</Link>
+                <Link to={buildAuthSwitchPath('/sign-in', location.search, location.state?.from)} state={location.state}>Existing Account</Link>
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.2em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-state-success/50" />
