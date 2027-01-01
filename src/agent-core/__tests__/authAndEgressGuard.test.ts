@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Verify unauthenticated/anonymous/empty-tenant callers fail before
- *     tool.handler invocation or budget commitment for all 21 requiresAuth
+ *     tool.handler invocation or budget commitment for all 24 requiresAuth
  *     tools.
  *   - Verify all 6 requiresAuth:false tools succeed with empty userId.
  *   - Verify egress guard blocks empty egress lists, HTTP schemes, embedded
@@ -44,6 +44,10 @@
  *     count from 5 to 6 after marking evidence_compile requiresAuth: false.
  *   - 2026-12-31: Updated requiresAuth tool count from 20 to 21 after merging
  *     spatial_corridor_buffer from master (6 public tools unchanged).
+ *   - 2026-12-31: Updated requiresAuth tool count from 21 to 24 (30 total tools,
+ *     6 public including evidence_compile) after merging
+ *     coct_development_charges, permitwise_prescreen, and
+ *     parcel_potential_score from master.
  *
  * AI AGENT NOTES:
  *   - Runs fully offline without real DNS or HTTP calls.
@@ -74,12 +78,12 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
 }
 
 describe('AgentEngine runtime requiresAuth enforcement', () => {
-  it('inventory matches expected 21 requiresAuth:true and 6 requiresAuth:false tools', () => {
+  it('inventory matches expected 24 requiresAuth:true and 6 requiresAuth:false tools', () => {
     const registry = createDefaultRegistry(makeBaseDeps());
     const authRequired = registry.filter((t) => t.requiresAuth).map((t) => t.name);
     const publicTools = registry.filter((t) => !t.requiresAuth).map((t) => t.name).sort();
 
-    assert.equal(authRequired.length, 21);
+    assert.equal(authRequired.length, 24);
     assert.deepEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
@@ -96,7 +100,7 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
       .filter((t) => t.requiresAuth)
       .map((t) => t.name);
 
-    assert.equal(authGatedToolNames.length, 21);
+    assert.equal(authGatedToolNames.length, 24);
 
     const badContexts: Array<{ label: string; ctx: AgentToolContext }> = [
       {
