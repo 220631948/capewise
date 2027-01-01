@@ -41,13 +41,18 @@ async function withDom(
     'document',
     'localStorage',
     'Event',
+    'EventTarget',
+    'CustomEvent',
     'MouseEvent',
     'KeyboardEvent',
     'Node',
+    'NodeFilter',
+    'DocumentFragment',
     'Element',
     'HTMLElement',
     'SVGElement',
     'Document',
+    'MutationObserver',
     'getComputedStyle',
   ] as const;
 
@@ -60,6 +65,14 @@ async function withDom(
       (globalThis as Record<string, unknown>)[key] = (dom.window as unknown as Record<string, unknown>)[key];
     }
   }
+  const prevResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+  class MockResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  (globalThis as Record<string, unknown>).ResizeObserver = MockResizeObserver;
+  (dom.window as unknown as Record<string, unknown>).ResizeObserver = MockResizeObserver;
   const prevRAF = (globalThis as Record<string, unknown>).requestAnimationFrame;
   const prevCAF = (globalThis as Record<string, unknown>).cancelAnimationFrame;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
@@ -88,6 +101,7 @@ async function withDom(
     for (const key of domGlobalKeys) {
       (globalThis as Record<string, unknown>)[key] = prevGlobals.get(key);
     }
+    (globalThis as Record<string, unknown>).ResizeObserver = prevResizeObserver;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRAF;
     (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCAF;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
@@ -150,7 +164,7 @@ describe('ParcelDetailPage guest preview', () => {
     const expectedMonthlyRatesText = `R ${Math.round(expectedRates.monthlyPropertyRatesZar).toLocaleString('en-ZA')}/mo`;
 
     try {
-      await withDom('http://localhost/app/parcel/cct-104958', async ({ container, render }) => {
+      await withDom('http://localhost/app/parcel/cct-104958', async ({ dom, container, render }) => {
         const { ParcelDetailPage } = await import('../ParcelDetailPage');
         let signInLocationState: unknown = null;
 
@@ -215,11 +229,41 @@ describe('ParcelDetailPage guest preview', () => {
           'must render R450 dossier CTA',
         );
 
+        assert.ok(
+          container.textContent?.includes('Order Dossier'),
+          'must render Order Dossier as primary header action for guests',
+        );
+        assert.ok(
+          !container.textContent?.includes('Download Feasibility Dossier'),
+          'must not expose ungated Download Feasibility Dossier primary CTA to guests',
+        );
+
         // Must NOT call authenticated endpoints on guest load
         assert.strictEqual(
           requestedUrls.length,
           0,
           `guest parcel load must not fire authenticated fetch calls; saw ${JSON.stringify(requestedUrls)}`,
+        );
+
+        // Clicking R199 Snapshot Dossier must open CommercialSnapshotCheckoutModal directly (not /sign-in)
+        const r199Btn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('R199 Snapshot Dossier'),
+        );
+        assert.ok(r199Btn, 'R199 Snapshot Dossier must be a button trigger (not a /sign-in link)');
+        await act(async () => {
+          r199Btn!.click();
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 80));
+        });
+        assert.ok(
+          !container.textContent?.includes('Sign In Page'),
+          'clicking R199 Snapshot Dossier must not navigate to /sign-in',
+        );
+        const modalText = dom.window.document.body.textContent ?? '';
+        assert.ok(
+          modalText.includes('104958') && modalText.includes('CLAREMONT'),
+          'CommercialSnapshotCheckoutModal must open prefilled with parcel ERF and suburb',
         );
 
         // Clicking Bookmark Parcel must show inline sign-in prompt instead of opening auth dialog
@@ -248,6 +292,87 @@ describe('ParcelDetailPage guest preview', () => {
           (signInLocationState as { from?: { pathname?: string } } | null)?.from?.pathname,
           '/app/parcel/cct-104958',
           'sign-in link must preserve state.from return URL',
+        );
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('renders persistent Order Sealed Dossier CTA alongside Download Feasibility Dossier for signed-in users', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ places: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    const mockParcel = {
+      id: 'cct-104958',
+      erfNumber: '104958',
+      allotmentArea: 'CLAREMONT',
+      address: '24 Main Road, Claremont',
+      zoning: 'Single Residential 1',
+      zoningCategory: 'Residential',
+      center: { lat: -33.9806, lng: 18.4653 },
+      properties: {
+        SHAPE_Area: 620,
+        OFFICIAL_VALUE: 4_500_000,
+      },
+      provenance: {
+        verificationStatus: 'verified-source-record' as const,
+        sourceName: 'City of Cape Town Open Data Portal',
+      },
+    };
+
+    try {
+      await withDom('http://localhost/app/parcel/cct-104958', async ({ container, render }) => {
+        const { ParcelDetailPage } = await import('../ParcelDetailPage');
+        await render(
+          React.createElement(
+            AuthContext.Provider,
+            {
+              value: {
+                ...GUEST_AUTH_VALUE,
+                user: { uid: 'buyer-1', email: 'buyer@capewise.io' } as never,
+              },
+            },
+            React.createElement(
+              ConnectionHealthProvider,
+              null,
+              React.createElement(
+                CompareProvider,
+                { autoHydrate: false },
+                React.createElement(
+                  MemoryRouter,
+                  { initialEntries: ['/app/parcel/cct-104958'] },
+                  React.createElement(
+                    Routes,
+                    null,
+                    React.createElement(Route, {
+                      path: '/app/parcel/:parcelId',
+                      element: React.createElement(ParcelDetailPage, {
+                        fetchParcelById: async () => mockParcel as never,
+                      }),
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 40));
+        });
+
+        assert.ok(
+          container.textContent?.includes('Order Sealed Dossier'),
+          'signed-in header must include persistent Order Sealed Dossier CTA',
+        );
+        assert.ok(
+          container.textContent?.includes('Download Feasibility Dossier'),
+          'signed-in header must preserve Download Feasibility Dossier CTA',
         );
       });
     } finally {
