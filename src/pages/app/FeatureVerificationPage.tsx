@@ -489,7 +489,7 @@ export const FeatureVerificationPage: React.FC = () => {
                       </p>
                     </div>
                   </div>
-                  <span className="text-[10px] uppercase font-mono tracking-wider bg-current-status px-2 py-1 rounded bg-state-success-bg text-state-success border border-state-success-border">
+                  <span className="text-[10px] uppercase font-mono tracking-wider px-2 py-1 rounded bg-state-success-bg text-state-success border border-state-success-border">
                     Active Tenant
                   </span>
                 </div>
