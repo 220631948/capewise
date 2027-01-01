@@ -213,7 +213,6 @@ function getRiskBand(score: number): RiskBand {
 // high-frequency map feature mousemove hover frames, and detail drawer re-renders.
 const CACHE_LIMIT = 500;
 const floodRiskEvalCache = new Map<string, FloodAndWaterTableRiskResult>();
-
 /**
  * Comprehensive evaluator for flood hazard line intersection, Cape Flats stormwater
  * catchment vulnerability, seasonal shallow water table depth, and provincial
