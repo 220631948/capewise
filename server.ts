@@ -408,6 +408,7 @@ import {
 } from './src/server/firebaseAdmin.ts';
 import {
   createAccountExportHandler,
+  createAccountDeletionPreflightHandler,
   createAccountDeleteHandler,
   type AccountBlobItem,
   type FirestoreDbLike,
@@ -6546,6 +6547,12 @@ async function startServer() {
   };
 
   app.get('/api/account/export', accountLimiter, requireAuth(), createAccountExportHandler(accountRouteDeps));
+  app.get(
+    '/api/account/deletion-preflight',
+    accountLimiter,
+    requireAuth(),
+    createAccountDeletionPreflightHandler(accountRouteDeps),
+  );
   app.delete('/api/account', accountLimiter, requireAuth(), createAccountDeleteHandler(accountRouteDeps));
 
   // =========================================================================
@@ -7203,6 +7210,7 @@ async function startServer() {
         commercialFloorAreaM2: clampInt(b.commercialFloorAreaM2, 0, 0, 500000),
         baselineCommercialFloorAreaM2: clampInt(b.baselineCommercialFloorAreaM2, 0, 0, 500000),
         ...(landUseCategory ? { landUseCategory } : {}),
+        enableConversionCredit: Boolean(b.enableConversionCredit),
         ssruOrAffordableExemption: Boolean(b.ssruOrAffordableExemption),
         ...(rawSuburbCount > 0 ? { suburbPropertyCount: rawSuburbCount } : {}),
       };
