@@ -59,10 +59,15 @@ import {
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards';
 import { getOpenCageKey } from './openCageConfig';
+import {
+  getNominatimUserAgent,
+  reverseNominatim,
+  searchNominatim,
+  type NominatimPersistentCache,
+} from '../../services/geocoding/nominatimGateway';
 
 export const PUBLIC_NOMINATIM_HOST = 'nominatim.openstreetmap.org';
 export const DEFAULT_OPENCAGE_BASE_URL = 'https://api.opencagedata.com/geocode/v1/json';
-const DEFAULT_GEOCODER_CONTACT = 'https://capewise-fd-dev.web.app';
 const DEFAULT_TIMEOUT_MS = 8000;
 const DEFAULT_LIMIT = 5;
 
@@ -134,6 +139,8 @@ export interface GeocodingExecutionOptions {
   onOpenCageFailure?: (err: unknown) => void;
   onProviderError?: (provider: GeocoderProviderKind, err: unknown) => void;
   readJson?: <T>(res: Response, label: string) => Promise<T>;
+  maxResponseBytes?: number;
+  persistentCache?: NominatimPersistentCache | null;
   referer?: string;
   userAgent?: string;
 }
@@ -224,15 +231,7 @@ export function isPublicNominatimHost(urlOrHost: string): boolean {
  * configurable server environment variables (never a placeholder email).
  */
 export function getGeocoderUserAgent(env: NodeJS.ProcessEnv = process.env): string {
-  const custom = env.GEOCODER_USER_AGENT?.trim() || env.NOMINATIM_USER_AGENT?.trim();
-  if (custom) {
-    return custom;
-  }
-  const contact =
-    env.NOMINATIM_CONTACT_EMAIL?.trim() ||
-    env.NOMINATIM_CONTACT?.trim() ||
-    DEFAULT_GEOCODER_CONTACT;
-  return `CapeWise/1.0 (${contact})`;
+  return getNominatimUserAgent(env);
 }
 
 function readOpenCageKeyFromEnv(env: NodeJS.ProcessEnv): string | null {
@@ -304,9 +303,13 @@ export function resolveGeocoderConfig(
   }
 
   let nominatim: ResolvedNominatimEndpoint | null = null;
-  const rawNominatimUrl = env.GEOCODER_NOMINATIM_BASE_URL?.trim();
+  const rawNominatimEnvName = env.GEOCODER_NOMINATIM_BASE_URL?.trim()
+    ? 'GEOCODER_NOMINATIM_BASE_URL'
+    : 'NOMINATIM_BASE_URL';
+  const rawNominatimUrl =
+    env.GEOCODER_NOMINATIM_BASE_URL?.trim() || env.NOMINATIM_BASE_URL?.trim();
   if (rawNominatimUrl) {
-    const parsedNominatim = parseValidatedBaseUrl(rawNominatimUrl, 'GEOCODER_NOMINATIM_BASE_URL');
+    const parsedNominatim = parseValidatedBaseUrl(rawNominatimUrl, rawNominatimEnvName);
     if (isProduction && isPublicNominatimHost(parsedNominatim.hostname)) {
       throw new GeocoderConfigurationError(
         'PUBLIC_NOMINATIM_FORBIDDEN',
@@ -556,19 +559,24 @@ export async function forwardGeocode(
         continue;
       }
       try {
-        const url = new URL(`${config.nominatim.baseUrl}/search`);
-        url.searchParams.set('q', options.query);
-        url.searchParams.set('format', 'jsonv2');
-        url.searchParams.set('limit', String(limit));
-        url.searchParams.set('accept-language', 'en');
-        if (options.countryCode) {
-          url.searchParams.set('countrycodes', options.countryCode);
-        }
-        if (config.nominatim.apiKey) {
-          url.searchParams.set('key', config.nominatim.apiKey);
-        }
-        const data = await fetchProviderJson(url.toString(), headers, 'Nominatim response', options);
-        const results = normalizeNominatimRecords(data, limit);
+        const gatewayResult = await searchNominatim({
+          query: options.query,
+          limit,
+          countryCodes: options.countryCode,
+          acceptLanguage: 'en',
+          baseUrl: config.nominatim.baseUrl,
+          apiKey: config.nominatim.apiKey,
+          env,
+          fetchImpl: options.fetchImpl,
+          signal: options.signal,
+          timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          maxResponseBytes: options.maxResponseBytes,
+          readJson: options.readJson,
+          persistentCache: options.persistentCache,
+          userAgent: options.userAgent,
+          referer: options.referer,
+        });
+        const results = normalizeNominatimRecords(gatewayResult.records, limit);
         lastSource = 'nominatim';
         lastBaseUrl = config.nominatim.baseUrl;
         if (results.length > 0) {
@@ -647,16 +655,23 @@ export async function reverseGeocode(
         continue;
       }
       try {
-        const url = new URL(`${config.nominatim.baseUrl}/reverse`);
-        url.searchParams.set('lat', String(options.lat));
-        url.searchParams.set('lon', String(options.lng));
-        url.searchParams.set('format', 'jsonv2');
-        url.searchParams.set('accept-language', 'en');
-        if (config.nominatim.apiKey) {
-          url.searchParams.set('key', config.nominatim.apiKey);
-        }
-        const data = await fetchProviderJson(url.toString(), headers, 'Nominatim response', options);
-        const results = normalizeNominatimRecords(data, 1);
+        const gatewayResult = await reverseNominatim({
+          lat: options.lat,
+          lng: options.lng,
+          acceptLanguage: 'en',
+          baseUrl: config.nominatim.baseUrl,
+          apiKey: config.nominatim.apiKey,
+          env,
+          fetchImpl: options.fetchImpl,
+          signal: options.signal,
+          timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          maxResponseBytes: options.maxResponseBytes,
+          readJson: options.readJson,
+          persistentCache: options.persistentCache,
+          userAgent: options.userAgent,
+          referer: options.referer,
+        });
+        const results = normalizeNominatimRecords(gatewayResult.records, 1);
         lastSource = 'nominatim';
         lastBaseUrl = config.nominatim.baseUrl;
         if (results.length > 0) {
