@@ -9,10 +9,12 @@
  *   a Pro/Team subscription or a one-off R199/R450 Site Pack.
  *
  * RESPONSIBILITIES:
- *   - Hydrate and sync shareable URL query params (erf, suburb, zone, mode, sg26)
+ *   - Hydrate and sync shareable URL query params (erf, suburb, zone, mode, lo19, sg26)
  *   - Provide Cape Town street-address autocomplete and direct Erf + Suburb lookup
  *     against GET /api/commercial/lookup/erf (with 409 disambiguation, 404, 503 states)
+ *   - Fail closed on missing parcel boundary rings and unverified/empty municipal zoning
  *   - Provide indicative Cape Town sample parcel presets for instant 2D preview
+ *   - Expose Lo19 axis orientation toggle (EPSG:2048 +Y/+X vs CAD North-Up -Y/-X)
  *   - Fetch live 2D setback schematics and free 2D DXF downloads via POST /api/cad/dxf/preview
  *   - Render a prominent 3D Massing DXF upsell panel with Sign In, Pro/Team upgrade,
  *     and R199/R450 Site Pack checkout via lazy-loaded CommercialSnapshotCheckoutModal
@@ -40,15 +42,19 @@
  *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS)
  *   - @/services/billing/planCatalog (PLAN_CATALOG)
  *   - @/services/dossierStatutoryConstants (CAD_DXF_STATUTORY_DISCLAIMER)
+ *   - @/services/ZoningEnvelopeMassingService (DMS_ZONING_DATABASE)
  *   - @/utils/cadPreviewUrl
  *   - @/utils/apiConfig (getApiBaseUrl, resolveApiUrl)
  *
  * DATA FLOW:
- *   Input: URL query params (erf, suburb, zone, mode, sg26) + live erf lookup
+ *   Input: URL query params (erf, suburb, zone, mode, lo19, sg26) + live erf lookup
  *   Output: Live 2D SVG setback schematic, 2D DXF preview download, and dual-gated 3D DXF export
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created public /cad-preview page with dual subscription and Site Pack gating.
+ *   - 2027-01-01: Aligned with CadDxfExportCard fail-closed geometry and DMS 2015 zoning
+ *     validation, deferred deep-link previews until lookup completes, and added Lo19
+ *     axis orientation toggle and payload forwarding.
  * ============================================================
  */
 
@@ -88,16 +94,19 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 import { CAD_DXF_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import { DMS_ZONING_DATABASE } from '@/services/ZoningEnvelopeMassingService';
 import {
   CAD_PREVIEW_ZONING_OPTIONS,
   buildCadPreviewPath,
   buildCadPreviewSearchParams,
   parseCadPreviewCoordinateMode,
   parseCadPreviewErf,
+  parseCadPreviewLo19Orientation,
   parseCadPreviewSg26,
   parseCadPreviewSuburb,
   parseCadPreviewZone,
   type CadPreviewCoordinateMode,
+  type CadPreviewLo19AxisOrientation,
 } from '@/utils/cadPreviewUrl';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
@@ -114,6 +123,7 @@ interface CadPreviewPayload {
     suburb: string | null;
     zoningCode: string;
     coordinateMode: CadPreviewCoordinateMode;
+    lo19AxisOrientation?: CadPreviewLo19AxisOrientation | null;
     epsg: number | null;
     parcelAreaM2: number;
     buildableAreaM2: number;
@@ -137,7 +147,7 @@ interface ActiveCadParcel {
   suburb: string;
   sg26Code: string | null;
   address: string;
-  ring: [number, number][];
+  ring: [number, number][] | null;
   isSample: boolean;
 }
 
@@ -211,6 +221,14 @@ const COORDINATE_MODE_CARDS: ReadonlyArray<{
   { id: 'utm_34s', label: 'UTM 34S (EPSG:32734)', caption: 'WGS84 South' },
 ];
 
+const LO19_ORIENTATION_OPTIONS: ReadonlyArray<{
+  id: CadPreviewLo19AxisOrientation;
+  label: string;
+}> = [
+  { id: 'south_oriented', label: 'EPSG:2048 (+Y/+X)' },
+  { id: 'cad_right_handed', label: 'CAD North-Up (-Y/-X)' },
+];
+
 function triggerDxfDownload(content: string, filename: string): void {
   const blob = new Blob([content], { type: 'application/dxf;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -221,24 +239,6 @@ function triggerDxfDownload(content: string, filename: string): void {
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function buildFallbackRingFromCentroid(
-  centroid: [number, number],
-  extentM2?: number | null,
-): [number, number][] {
-  const sideM = Math.max(12, Math.min(80, Math.sqrt(extentM2 && extentM2 > 0 ? extentM2 : 500)));
-  const halfLatDeg = (sideM / 2) / 111_320;
-  const cosLat = Math.max(0.2, Math.cos((centroid[1] * Math.PI) / 180));
-  const halfLngDeg = (sideM / 2) / (111_320 * cosLat);
-  const [lng, lat] = centroid;
-  return [
-    [Number((lng - halfLngDeg).toFixed(6)), Number((lat + halfLatDeg).toFixed(6))],
-    [Number((lng + halfLngDeg).toFixed(6)), Number((lat + halfLatDeg).toFixed(6))],
-    [Number((lng + halfLngDeg).toFixed(6)), Number((lat - halfLatDeg).toFixed(6))],
-    [Number((lng - halfLngDeg).toFixed(6)), Number((lat - halfLatDeg).toFixed(6))],
-    [Number((lng - halfLngDeg).toFixed(6)), Number((lat + halfLatDeg).toFixed(6))],
-  ];
 }
 
 export const CadPreviewPage: React.FC = () => {
@@ -254,25 +254,49 @@ export const CadPreviewPage: React.FC = () => {
 
   const initialErf = parseCadPreviewErf(searchParams.get('erf'));
   const initialSuburb = parseCadPreviewSuburb(searchParams.get('suburb'));
-  const initialZone = parseCadPreviewZone(searchParams.get('zone')) ?? 'SR1';
+  const rawZoneParam = searchParams.get('zone');
+  const parsedInitialZone = parseCadPreviewZone(rawZoneParam);
+  const initialZone: string | null = rawZoneParam
+    ? (parsedInitialZone ?? null)
+    : initialErf
+      ? null
+      : SAMPLE_CAD_PARCELS[0].zoningCode;
+  const initialUnverifiedZone =
+    rawZoneParam && !parsedInitialZone ? rawZoneParam.trim() || null : null;
   const initialMode = parseCadPreviewCoordinateMode(searchParams.get('mode')) ?? 'local_metric';
+  const initialLo19Orientation =
+    parseCadPreviewLo19Orientation(searchParams.get('lo19')) ?? 'south_oriented';
   const initialSg26 = parseCadPreviewSg26(searchParams.get('sg26'));
 
   const [erfInput, setErfInput] = useState<string>(initialErf ?? '');
   const [suburbInput, setSuburbInput] = useState<string>(initialSuburb ?? '');
-  const [zoningCode, setZoningCode] = useState<string>(initialZone);
+  const [zoningCode, setZoningCode] = useState<string | null>(initialZone);
+  const [unverifiedZoningLabel, setUnverifiedZoningLabel] = useState<string | null>(
+    initialUnverifiedZone,
+  );
   const [coordinateMode, setCoordinateMode] = useState<CadPreviewCoordinateMode>(initialMode);
+  const [lo19AxisOrientation, setLo19AxisOrientation] =
+    useState<CadPreviewLo19AxisOrientation>(initialLo19Orientation);
 
-  const [activeParcel, setActiveParcel] = useState<ActiveCadParcel>(() => ({
-    erfNumber: initialErf ?? SAMPLE_CAD_PARCELS[0].erfNumber,
-    suburb: initialSuburb ?? SAMPLE_CAD_PARCELS[0].suburb,
-    sg26Code: initialSg26 ?? SAMPLE_CAD_PARCELS[0].sg26Code,
-    address: initialErf
-      ? `Erf ${initialErf}${initialSuburb ? `, ${initialSuburb}` : ', Cape Town'}`
-      : SAMPLE_CAD_PARCELS[0].address,
-    ring: SAMPLE_CAD_PARCELS[0].ring,
-    isSample: !initialErf,
-  }));
+  const [activeParcel, setActiveParcel] = useState<ActiveCadParcel>(() =>
+    initialErf
+      ? {
+          erfNumber: initialErf,
+          suburb: initialSuburb ?? '',
+          sg26Code: initialSg26 ?? null,
+          address: `Erf ${initialErf}${initialSuburb ? `, ${initialSuburb}` : ', Cape Town'}`,
+          ring: null,
+          isSample: false,
+        }
+      : {
+          erfNumber: SAMPLE_CAD_PARCELS[0].erfNumber,
+          suburb: SAMPLE_CAD_PARCELS[0].suburb,
+          sg26Code: SAMPLE_CAD_PARCELS[0].sg26Code,
+          address: SAMPLE_CAD_PARCELS[0].address,
+          ring: SAMPLE_CAD_PARCELS[0].ring,
+          isSample: true,
+        },
+  );
 
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -293,23 +317,46 @@ export const CadPreviewPage: React.FC = () => {
 
   const initialLookupRanRef = useRef(false);
 
-  // Sync URL query params cleanly whenever parcel, zoning, or coordinate mode changes
+  // Sync URL query params cleanly whenever parcel, zoning, coordinate mode, or Lo19 orientation changes
   useEffect(() => {
     const nextParams = buildCadPreviewSearchParams({
       erf: activeParcel.erfNumber,
       suburb: activeParcel.suburb,
       zone: zoningCode,
       mode: coordinateMode,
+      lo19: coordinateMode === 'georeferenced_lo19' ? lo19AxisOrientation : null,
       sg26: activeParcel.sg26Code,
     });
     setSearchParams(
       (prev) => (prev.toString() === nextParams.toString() ? prev : nextParams),
       { replace: true },
     );
-  }, [activeParcel.erfNumber, activeParcel.suburb, activeParcel.sg26Code, zoningCode, coordinateMode, setSearchParams]);
+  }, [
+    activeParcel.erfNumber,
+    activeParcel.suburb,
+    activeParcel.sg26Code,
+    zoningCode,
+    coordinateMode,
+    lo19AxisOrientation,
+    setSearchParams,
+  ]);
 
-  // Fetch live 2D setback schematic preview whenever active parcel, zoning, or mode changes
+  // Reset stale 3D massing status whenever parcel, zoning, projection, or Lo19 orientation changes
   useEffect(() => {
+    setMassingStatus('idle');
+    setMassingMessage(null);
+  }, [activeParcel, zoningCode, coordinateMode, lo19AxisOrientation]);
+
+  // Fetch live 2D setback schematic preview whenever active parcel, zoning, mode, or Lo19 orientation changes
+  useEffect(() => {
+    setPreview(null);
+    setPreviewError(null);
+
+    if (!activeParcel.ring || !zoningCode || isLookingUp) {
+      setPreviewLoading(false);
+      return;
+    }
+
     const controller = new AbortController();
     const runPreview = async () => {
       setPreviewLoading(true);
@@ -326,6 +373,7 @@ export const CadPreviewPage: React.FC = () => {
             sg26Code: activeParcel.sg26Code,
             suburb: activeParcel.suburb,
             coordinateMode,
+            lo19AxisOrientation,
           }),
           signal: controller.signal,
         });
@@ -348,7 +396,7 @@ export const CadPreviewPage: React.FC = () => {
     };
     void runPreview();
     return () => controller.abort();
-  }, [activeParcel, zoningCode, coordinateMode]);
+  }, [activeParcel, zoningCode, coordinateMode, lo19AxisOrientation, isLookingUp]);
 
   const lookupParcelByErf = useCallback(async (erf: string, suburb?: string) => {
     const trimmedErf = erf.trim();
@@ -398,16 +446,14 @@ export const CadPreviewPage: React.FC = () => {
       };
 
       const resolvedRing =
-        Array.isArray(data.ring) && data.ring.length >= 3
-          ? data.ring
-          : Array.isArray(data.coordinates) && data.coordinates.length >= 2
-            ? buildFallbackRingFromCentroid(data.coordinates, data.extentM2)
-            : SAMPLE_CAD_PARCELS[0].ring;
+        Array.isArray(data.ring) && data.ring.length >= 3 ? data.ring : null;
 
       const resolvedErf = data.erfNumber || trimmedErf;
       const resolvedSuburb = data.suburb || trimmedSuburb || 'Cape Town';
       setErfInput(resolvedErf);
       setSuburbInput(resolvedSuburb);
+      setPreview(null);
+      setPreviewError(null);
       setActiveParcel({
         erfNumber: resolvedErf,
         suburb: resolvedSuburb,
@@ -417,9 +463,14 @@ export const CadPreviewPage: React.FC = () => {
         isSample: false,
       });
 
-      const parsedZone = parseCadPreviewZone(data.zoning);
+      const rawZoning = typeof data.zoning === 'string' ? data.zoning.trim() : '';
+      const parsedZone = parseCadPreviewZone(rawZoning);
       if (parsedZone) {
         setZoningCode(parsedZone);
+        setUnverifiedZoningLabel(null);
+      } else {
+        setZoningCode(null);
+        setUnverifiedZoningLabel(rawZoning || null);
       }
 
       setMassingStatus('idle');
@@ -461,8 +512,11 @@ export const CadPreviewPage: React.FC = () => {
     setErfInput(sample.erfNumber);
     setSuburbInput(sample.suburb);
     setZoningCode(sample.zoningCode);
+    setUnverifiedZoningLabel(null);
     setLookupError(null);
     setAmbiguousSuburbs([]);
+    setPreview(null);
+    setPreviewError(null);
     setMassingStatus('idle');
     setMassingMessage(null);
     setActiveParcel({
@@ -475,18 +529,21 @@ export const CadPreviewPage: React.FC = () => {
     });
   }, []);
 
+  const canExport = Boolean(activeParcel.ring && zoningCode && !isLookingUp);
+
   const erfSlug = useMemo(
     () => (activeParcel.erfNumber || activeParcel.sg26Code || 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-'),
     [activeParcel.erfNumber, activeParcel.sg26Code],
   );
 
   const handleDownload2D = useCallback(() => {
-    if (!preview) return;
+    if (!preview || !activeParcel.ring || !zoningCode) return;
     triggerDxfDownload(preview.dxf, `capewise-erf-${erfSlug}-2d-preview.dxf`);
-  }, [erfSlug, preview]);
+  }, [activeParcel.ring, erfSlug, preview, zoningCode]);
 
   const executeExport3D = useCallback(
     async (sitePackOverride?: { entitlementToken: string; buyerEmail?: string }) => {
+      if (!activeParcel.ring || !zoningCode) return;
       setMassingMessage(null);
       const currentUser = firebaseAuth?.currentUser;
       if (!currentUser && !sitePackOverride?.entitlementToken) {
@@ -524,6 +581,7 @@ export const CadPreviewPage: React.FC = () => {
             sg26Code: activeParcel.sg26Code,
             suburb: activeParcel.suburb,
             coordinateMode,
+            lo19AxisOrientation,
             ...(sitePackOverride?.buyerEmail ? { buyerEmail: sitePackOverride.buyerEmail } : {}),
           }),
         });
@@ -570,13 +628,17 @@ export const CadPreviewPage: React.FC = () => {
         setMassingMessage('Network error while downloading 3D Massing DXF.');
       }
     },
-    [activeParcel, coordinateMode, erfSlug, zoningCode],
+    [activeParcel, coordinateMode, erfSlug, lo19AxisOrientation, zoningCode],
   );
 
-  const openCheckout = useCallback((profile: DossierProfile) => {
-    setCheckoutProfile(profile);
-    setCheckoutOpen(true);
-  }, []);
+  const openCheckout = useCallback(
+    (profile: DossierProfile) => {
+      if (!activeParcel.ring || !zoningCode) return;
+      setCheckoutProfile(profile);
+      setCheckoutOpen(true);
+    },
+    [activeParcel.ring, zoningCode],
+  );
 
   const handleCheckoutComplete = useCallback(
     (result: {
@@ -601,6 +663,7 @@ export const CadPreviewPage: React.FC = () => {
       suburb: activeParcel.suburb,
       zone: zoningCode,
       mode: coordinateMode,
+      lo19: coordinateMode === 'georeferenced_lo19' ? lo19AxisOrientation : null,
       sg26: activeParcel.sg26Code,
     });
     const fullUrl =
@@ -612,7 +675,7 @@ export const CadPreviewPage: React.FC = () => {
     } catch {
       setCopyStatus('idle');
     }
-  }, [activeParcel, coordinateMode, zoningCode]);
+  }, [activeParcel, coordinateMode, lo19AxisOrientation, zoningCode]);
 
   const tier1 = DOSSIER_TIERS.TIER_1_FACTUAL;
   const tier2 = DOSSIER_TIERS.TIER_2_FEASIBILITY;
@@ -811,10 +874,28 @@ export const CadPreviewPage: React.FC = () => {
                   </label>
                   <select
                     id="cad-zoning-select"
-                    value={zoningCode}
-                    onChange={(e) => setZoningCode(e.target.value)}
+                    value={zoningCode ?? ''}
+                    onChange={(e) => {
+                      const nextZone = parseCadPreviewZone(e.target.value) ?? null;
+                      setZoningCode(nextZone);
+                      if (nextZone) {
+                        setUnverifiedZoningLabel(null);
+                      }
+                    }}
                     className="w-full min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
+                    {!zoningCode && (
+                      <option value="">Select verified DMS 2015 zone...</option>
+                    )}
+                    {zoningCode &&
+                      !CAD_PREVIEW_ZONING_OPTIONS.some((opt) => opt.code === zoningCode) && (
+                        <option value={zoningCode}>
+                          {zoningCode}
+                          {DMS_ZONING_DATABASE[zoningCode]?.name
+                            ? ` — ${DMS_ZONING_DATABASE[zoningCode].name}`
+                            : ''}
+                        </option>
+                      )}
                     {CAD_PREVIEW_ZONING_OPTIONS.map((opt) => (
                       <option key={opt.code} value={opt.code}>
                         {opt.label}
@@ -823,8 +904,8 @@ export const CadPreviewPage: React.FC = () => {
                   </select>
                 </div>
 
-                <div>
-                  <span className="block text-xs font-semibold text-fg-secondary mb-1.5">
+                <div className="space-y-2">
+                  <span className="block text-xs font-semibold text-fg-secondary">
                     Coordinate System
                   </span>
                   <div
@@ -852,8 +933,66 @@ export const CadPreviewPage: React.FC = () => {
                       );
                     })}
                   </div>
+
+                  {coordinateMode === 'georeferenced_lo19' && (
+                    <div
+                      role="group"
+                      aria-label="Lo19 axis orientation"
+                      data-testid="cad-preview-lo19-orientation"
+                      className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-canvas border border-border-default"
+                    >
+                      {LO19_ORIENTATION_OPTIONS.map((item) => {
+                        const active = lo19AxisOrientation === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setLo19AxisOrientation(item.id)}
+                            aria-pressed={active}
+                            className={cn(
+                              'min-h-[36px] rounded-md px-2 text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
+                              active
+                                ? 'bg-primary-fill text-fg-on-primary'
+                                : 'text-fg-secondary hover:text-fg-primary',
+                            )}
+                          >
+                            {item.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {!zoningCode && !isLookingUp && (
+                <div
+                  role="alert"
+                  data-testid="cad-preview-zoning-warning"
+                  className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs text-state-warning flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    {unverifiedZoningLabel
+                      ? `Municipal zoning "${unverifiedZoningLabel}" could not be mapped to a verified DMS 2015 zone. Select a verified DMS 2015 zone above before previewing or exporting DXF.`
+                      : 'Municipal zoning is missing for this parcel. Select a verified DMS 2015 zone above before previewing or exporting DXF.'}
+                  </span>
+                </div>
+              )}
+
+              {!activeParcel.ring && !isLookingUp && (
+                <div
+                  role="alert"
+                  data-testid="cad-preview-missing-boundary"
+                  className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs text-state-warning flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    Valid parcel boundary geometry is required before generating a 2D setback
+                    preview or DXF export. Search another erf or select an indicative sample parcel.
+                  </span>
+                </div>
+              )}
             </section>
 
             {/* Live 2D Setback Schematic Preview Card */}
@@ -872,12 +1011,21 @@ export const CadPreviewPage: React.FC = () => {
                     2. Live 2D Setback Schematic
                   </h2>
                   <p className="text-xs text-fg-secondary mt-0.5">
-                    {activeParcel.address} · Zoning <strong className="text-fg-primary">{zoningCode}</strong>
+                    {activeParcel.address} ·{' '}
+                    {zoningCode ? (
+                      <>
+                        Zoning <strong className="text-fg-primary">{zoningCode}</strong>
+                      </>
+                    ) : (
+                      <strong className="text-fg-primary">Zoning required</strong>
+                    )}
                   </p>
                 </div>
                 <span className="text-[11px] font-mono tabular-nums px-2.5 py-1 rounded-full bg-muted text-fg-secondary border border-border-default">
                   {coordinateMode === 'georeferenced_lo19'
-                    ? 'EPSG:2048 · Lo19'
+                    ? lo19AxisOrientation === 'cad_right_handed'
+                      ? 'EPSG:2048 · Lo19 North-Up'
+                      : 'EPSG:2048 · Lo19'
                     : coordinateMode === 'utm_34s'
                       ? 'EPSG:32734 · UTM 34S'
                       : 'Local Metric · $INSUNITS=6'}
@@ -885,7 +1033,28 @@ export const CadPreviewPage: React.FC = () => {
               </div>
 
               <div className="rounded-xl border border-border-default bg-canvas p-4">
-                {previewLoading ? (
+                {isLookingUp ? (
+                  <div className="h-48 flex items-center justify-center gap-2 text-sm text-fg-secondary">
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    Looking up City of Cape Town cadastral boundary...
+                  </div>
+                ) : !activeParcel.ring ? (
+                  <div className="h-48 flex flex-col items-center justify-center gap-2 text-center p-4 text-xs text-fg-secondary">
+                    <AlertTriangle className="w-5 h-5 text-state-warning" aria-hidden="true" />
+                    <p>
+                      Cadastral boundary geometry is unavailable for this erf. A valid boundary
+                      polygon is required before previewing or exporting DXF.
+                    </p>
+                  </div>
+                ) : !zoningCode ? (
+                  <div className="h-48 flex flex-col items-center justify-center gap-2 text-center p-4 text-xs text-fg-secondary">
+                    <AlertTriangle className="w-5 h-5 text-state-warning" aria-hidden="true" />
+                    <p>
+                      Select a verified DMS 2015 base zoning code above to generate the live 2D
+                      setback schematic.
+                    </p>
+                  </div>
+                ) : previewLoading ? (
                   <div className="h-48 flex items-center justify-center gap-2 text-sm text-fg-secondary">
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                     Computing DMS 2015 setback envelope...
@@ -988,7 +1157,7 @@ export const CadPreviewPage: React.FC = () => {
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={!preview || previewLoading}
+                  disabled={!preview || previewLoading || !canExport}
                   onClick={handleDownload2D}
                   className="min-h-[44px] px-4 text-xs font-semibold cursor-pointer"
                 >
@@ -1053,7 +1222,7 @@ export const CadPreviewPage: React.FC = () => {
 
             <Button
               type="button"
-              disabled={massingStatus === 'loading'}
+              disabled={massingStatus === 'loading' || !canExport}
               onClick={() => void executeExport3D()}
               className="w-full min-h-[44px] bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover font-semibold text-sm cursor-pointer"
             >
@@ -1097,6 +1266,7 @@ export const CadPreviewPage: React.FC = () => {
                 <Button
                   type="button"
                   variant="outline"
+                  disabled={!canExport}
                   onClick={() => openCheckout('TIER_1_FACTUAL')}
                   className="min-h-[44px] text-xs font-semibold cursor-pointer"
                 >
@@ -1106,6 +1276,7 @@ export const CadPreviewPage: React.FC = () => {
                 <Button
                   type="button"
                   variant="default"
+                  disabled={!canExport}
                   onClick={() => openCheckout('TIER_2_FEASIBILITY')}
                   className="min-h-[44px] text-xs font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
                 >
