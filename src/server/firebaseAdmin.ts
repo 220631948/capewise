@@ -38,6 +38,8 @@
  *     Typed Firebase Admin `App`, `Auth`, and `Firestore` singletons
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added null-safe getAdminStorage() via modular firebase-admin/storage
+ *     for account deletion avatar cleanup.
  *   - 2026-12-24: Extracted from `server.ts` to eliminate legacy root
  *     `firebase-admin` default import, untyped `adminApp`, and
  *     dynamic `.auth()` compatibility monkey-patching.
@@ -51,6 +53,7 @@
 import { cert, getApps, initializeApp, type App, type ServiceAccount } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { getStorage, type Storage } from 'firebase-admin/storage';
 
 export type FirebaseAdminConfig = Partial<{
   projectId: string | null;
@@ -74,6 +77,11 @@ export function getAdminApp(): App | null {
 export function getAdminAuth(): Auth | null {
   const app = getAdminApp();
   return app ? getAuth(app) : null;
+}
+
+export function getAdminStorage(): Storage | null {
+  const app = getAdminApp();
+  return app ? getStorage(app) : null;
 }
 
 export function getAdminDb(databaseId?: string): Firestore | null {
@@ -163,7 +171,6 @@ export function initializeServerAdminApp(config?: FirebaseAdminConfig | null): A
         } catch (parseErr: unknown) {
           const message = parseErr instanceof Error ? parseErr.message : String(parseErr);
           console.error('[INIT] Critical error parsing FIREBASE_SERVICE_ACCOUNT_KEY:', message);
-          console.log('[INIT] Key hint (first 15 chars):', saKey.trim().substring(0, 15));
 
           const projectId =
             config?.projectId || process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJECT || undefined;

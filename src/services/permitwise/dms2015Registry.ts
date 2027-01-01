@@ -410,6 +410,7 @@ function createFallbackRules(code: string): DmsZoneRules {
 const INTENT_MAPPINGS: Array<{
   keywords: string[];
   statutoryUseName: string;
+  aliasNote?: string;
 }> = [
   {
     keywords: [
@@ -562,7 +563,146 @@ const INTENT_MAPPINGS: Array<{
     ],
     statutoryUseName: 'House shop',
   },
+  {
+    keywords: [
+      'liquor shop',
+      'liquor store',
+      'bottle store',
+      'liquor outlet',
+      'off-consumption',
+      'off consumption',
+      'wine shop',
+      'alcohol retail',
+      'off-sales',
+      'off sales',
+    ],
+    statutoryUseName: 'Business premises',
+    aliasNote:
+      'DMS 2015 does not define a standalone "Liquor shop" land use; off-consumption bottle stores map to canonical DMS "Business premises" (DMS Item 1 includes sale of alcoholic beverages).',
+  },
+  {
+    keywords: [
+      'place of entertainment',
+      'bar',
+      'pub',
+      'nightclub',
+      'night club',
+      'cocktail bar',
+      'lounge',
+      'live music venue',
+      'entertainment venue',
+    ],
+    statutoryUseName: 'Place of entertainment',
+  },
+  {
+    keywords: [
+      'tavern',
+      'shebeen',
+      'neighbourhood tavern',
+      'neighborhood tavern',
+      'house tavern',
+      'sports bar',
+    ],
+    statutoryUseName: 'Place of entertainment',
+    aliasNote:
+      'DMS 2015 does not define a standalone "Tavern" land use; tavern and shebeen intents map to canonical DMS "Place of entertainment" (and require valid base zoning plus a WCLA licence).',
+  },
+  {
+    keywords: [
+      'sale of alcoholic beverages',
+      'alcohol',
+      'alcoholic beverages',
+      'liquor',
+      'liquor licence',
+      'liquor license',
+      'on-consumption',
+      'on consumption',
+      'restaurant alcohol',
+      'restaurant alcohol service',
+      'alcohol service',
+      'wine bar',
+      'wine tasting',
+      'taproom',
+      'tasting room',
+      'microbrewery',
+      'micro-brewery',
+    ],
+    statutoryUseName: 'Sale of alcoholic beverages',
+  },
+  {
+    keywords: [
+      '5g mast',
+      '5g tower',
+      'freestanding mast',
+      'freestanding base telecommunication station',
+      'telecom mast',
+      'telecom tower',
+      'cell tower',
+      'cellular mast',
+      'base telecommunication station',
+      'dms item 130',
+      'tmip',
+    ],
+    statutoryUseName: 'Freestanding base telecommunication station',
+  },
+  {
+    keywords: [
+      'rooftop mast',
+      'rooftop 5g',
+      'rooftop antenna',
+      'rooftop telecom',
+      'rooftop cellular',
+      'rooftop base telecommunication station',
+    ],
+    statutoryUseName: 'Rooftop base telecommunication station',
+  },
+  {
+    keywords: [
+      'ev charging',
+      'ev charger',
+      'ev charging station',
+      'ev fast-charging hub',
+      'ev fast charging',
+      'ev hub',
+      'electric vehicle charging',
+      'charge point',
+      'charging station',
+    ],
+    statutoryUseName: 'EV charging station',
+  },
+  {
+    keywords: [
+      'bess',
+      'grid-scale bess',
+      'grid scale bess',
+      'front-of-meter bess',
+      'battery storage',
+      'battery energy storage',
+      'grid-scale battery energy storage system',
+      'utility battery',
+      'energy storage facility',
+    ],
+    statutoryUseName: 'Grid-scale battery energy storage system',
+  },
 ];
+
+/**
+ * Canonical CoCT DMS 2015 Item 130 & Telecommunication Mast Infrastructure
+ * Policy (TMIP) statutory screening criteria for freestanding and rooftop
+ * base telecommunication stations.
+ */
+export const DMS_ITEM_130_CRITERIA = Object.freeze({
+  bylawReference: 'CoCT DMS 2015 Item 130 (Telecommunication Infrastructure)',
+  policyReference: 'CoCT Telecommunication Mast Infrastructure Policy (TMIP)',
+  freestandingMaxHeightM: 25,
+  freestandingMinCommonSetbackM: 5,
+  rooftopMaxProjectionAboveRoofM: 1.5,
+  tmipSchoolBufferM: 50,
+  tmipHealthBufferM: 50,
+  tmipHeritageBufferM: 100,
+  requiresColocationAssessment: true,
+  requiresIcnirpCompliance: true,
+});
 
 /**
  * Resolves a natural language query or statutory use name to its canonical statutory use name.
@@ -595,18 +735,64 @@ export function resolveStatutoryUseName(query: string): string | null {
   }
 
   // 2b. Partial / word-boundary keyword alias match from INTENT_MAPPINGS
-  const matchedMapping = INTENT_MAPPINGS.find((m) =>
-    m.keywords.some((kw) => {
+  // Prefer the longest matching keyword (preserving declaration order on ties)
+  // so specific multi-word intents (e.g. "restaurant alcohol service") outrank
+  // shorter single-word prefixes (e.g. "restaurant").
+  let bestMapping: (typeof INTENT_MAPPINGS)[number] | null = null;
+  let bestKeywordLength = -1;
+  for (const m of INTENT_MAPPINGS) {
+    for (const kw of m.keywords) {
+      let matched = false;
       if (kw.length <= 3) {
         const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const boundaryRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`);
-        return boundaryRe.test(queryLower);
+        matched = boundaryRe.test(queryLower);
+      } else {
+        matched = queryLower.includes(kw) || (queryLower.length >= 4 && kw.includes(queryLower));
       }
-      return queryLower.includes(kw) || (queryLower.length >= 4 && kw.includes(queryLower));
-    }),
-  );
+      if (matched && kw.length > bestKeywordLength) {
+        bestKeywordLength = kw.length;
+        bestMapping = m;
+      }
+    }
+  }
 
-  return matchedMapping ? matchedMapping.statutoryUseName : null;
+  return bestMapping ? bestMapping.statutoryUseName : null;
+}
+
+export function resolveStatutoryUseAliasNote(query: string): string | null {
+  if (!query || typeof query !== 'string') {
+    return null;
+  }
+  const queryLower = query.trim().toLowerCase();
+  if (!queryLower) {
+    return null;
+  }
+  const exact = INTENT_MAPPINGS.find((m) => m.keywords.includes(queryLower));
+  if (exact && 'aliasNote' in exact && typeof exact.aliasNote === 'string') {
+    return exact.aliasNote;
+  }
+  let bestMapping: (typeof INTENT_MAPPINGS)[number] | null = null;
+  let bestKeywordLength = -1;
+  for (const m of INTENT_MAPPINGS) {
+    for (const kw of m.keywords) {
+      let matched = false;
+      if (kw.length <= 3) {
+        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        matched = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(queryLower);
+      } else {
+        matched = queryLower.includes(kw) || (queryLower.length >= 4 && kw.includes(queryLower));
+      }
+      if (matched && kw.length > bestKeywordLength) {
+        bestKeywordLength = kw.length;
+        bestMapping = m;
+      }
+    }
+  }
+  if (bestMapping && 'aliasNote' in bestMapping && typeof bestMapping.aliasNote === 'string') {
+    return bestMapping.aliasNote;
+  }
+  return null;
 }
 
 /**
@@ -625,6 +811,9 @@ export function matchLandUseIntent(
     return null;
   }
 
+  const aliasNote = resolveStatutoryUseAliasNote(intentQuery);
+  const appendAliasNote = (base: string): string => (aliasNote ? `${base} ${aliasNote}` : base);
+
   const rules = getDmsZoningRules(zoneCode);
 
   const primaryMatch = rules.primaryUses.find(
@@ -635,8 +824,11 @@ export function matchLandUseIntent(
       query: intentQuery,
       statutoryUseName: statutoryName,
       regulatoryStatus: 'PRIMARY_RIGHT',
+      conditions: primaryMatch.conditions || [],
       policyReference: primaryMatch.sectionReference || 'DMS 2015 Part 2',
-      explanation: `Permitted as of right under ${rules.code} (${rules.name}) without municipal land use approval.`,
+      explanation: appendAliasNote(
+        `Permitted as of right under ${rules.code} (${rules.name}) without municipal land use approval.`,
+      ),
     };
   }
 
@@ -650,7 +842,9 @@ export function matchLandUseIntent(
       regulatoryStatus: 'ADDITIONAL_USE',
       conditions: additionalMatch.conditions || [],
       policyReference: additionalMatch.sectionReference || 'DMS 2015 Part 2',
-      explanation: `Permitted as an additional statutory right under ${rules.code} subject to compliance conditions.`,
+      explanation: appendAliasNote(
+        `Permitted as an additional statutory right under ${rules.code} subject to compliance conditions.`,
+      ),
     };
   }
 
@@ -663,8 +857,11 @@ export function matchLandUseIntent(
       statutoryUseName: statutoryName,
       regulatoryStatus: 'CONSENT_REQUIRED',
       applicationType: consentMatch.applicationType || 'Section 42(i) Consent Use',
+      conditions: consentMatch.conditions || [],
       policyReference: consentMatch.sectionReference || 'CoCT MPBL §42(i)',
-      explanation: `Requires formal municipal consent application under CoCT MPBL Section 42(i).`,
+      explanation: appendAliasNote(
+        `Requires formal municipal consent application under CoCT MPBL Section 42(i).`,
+      ),
     };
   }
 
@@ -674,7 +871,9 @@ export function matchLandUseIntent(
     regulatoryStatus: 'REZONING_REQUIRED',
     applicationType: 'Section 42(a) Rezoning Application',
     policyReference: 'CoCT MPBL §42(a)',
-    explanation: `Prohibited as of right or consent under ${rules.code}. Requires formal rezoning application under CoCT MPBL §42(a).`,
+    explanation: appendAliasNote(
+      `Prohibited as of right or consent under ${rules.code}. Requires formal rezoning application under CoCT MPBL §42(a).`,
+    ),
   };
 }
 
@@ -701,6 +900,12 @@ export const HOSPITALITY_STATUTORY_USES: readonly string[] = [
   'Bed and breakfast establishment',
   'Guest house',
   'Hotel',
+];
+
+export const LIQUOR_STATUTORY_USES: readonly string[] = [
+  'Business premises',
+  'Place of entertainment',
+  'Sale of alcoholic beverages',
 ];
 
 /**
@@ -730,6 +935,74 @@ export function matchHospitalityIntents(
   }
   const matches: LandUseIntentMatch[] = [];
   for (const useName of HOSPITALITY_STATUTORY_USES) {
+    const match = matchLandUseIntent(useName, zoneCode);
+    if (match) {
+      matches.push({
+        ...match,
+        query: intentQuery,
+      });
+    }
+  }
+  return matches;
+}
+
+export const LIQUOR_LAND_USE_KEYWORDS: readonly string[] = [
+  'liquor',
+  'liquor shop',
+  'liquor store',
+  'liquor licence',
+  'liquor license',
+  'bottle store',
+  'alcohol',
+  'alcoholic beverages',
+  'sale of alcoholic beverages',
+  'on-consumption',
+  'on consumption',
+  'off-consumption',
+  'off consumption',
+  'place of entertainment',
+  'nightclub',
+  'night club',
+  'tavern',
+  'shebeen',
+  'pub',
+  'cocktail bar',
+  'wine shop',
+  'wine tasting',
+  'taproom',
+  'microbrewery',
+  'micro-brewery',
+];
+
+/**
+ * Checks whether a natural-language query targets alcohol or liquor land uses.
+ */
+export function isLiquorLandUseQuery(query: string): boolean {
+  if (!query || typeof query !== 'string') return false;
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return false;
+  return LIQUOR_LAND_USE_KEYWORDS.some((kw) => {
+    if (kw.length <= 3) {
+      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(normalized);
+    }
+    return normalized.includes(kw) || (normalized.length >= 4 && kw.includes(normalized));
+  });
+}
+
+/**
+ * Resolves a liquor or alcohol search query across all four CoCT DMS 2015
+ * alcohol land-use categories for the given base zone.
+ */
+export function matchLiquorIntents(
+  intentQuery: string,
+  zoneCode: string,
+): LandUseIntentMatch[] {
+  if (!isLiquorLandUseQuery(intentQuery)) {
+    return [];
+  }
+  const matches: LandUseIntentMatch[] = [];
+  for (const useName of LIQUOR_STATUTORY_USES) {
     const match = matchLandUseIntent(useName, zoneCode);
     if (match) {
       matches.push({

@@ -68,6 +68,8 @@
  *     /sign-in with state.from and a validated returnTo query parameter.
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
+ *   - 2026-12-30: Passed deterministic parcelSimulatorKey to DepartureDeltaSimulator
+ *     so fallback empty keys cannot leak simulator state across unrelated parcels.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -75,9 +77,9 @@
  */
 
 import React, { lazy, Suspense, useState, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import { ErfRecord } from '@/types/spatial';
-import { buildAuthRouteUrl } from '@/utils/returnPath';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
@@ -89,7 +91,9 @@ import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
+import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
+import { getParcelSimulatorIdentityKey } from './permitwise/parcelSimulatorKey';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
@@ -99,7 +103,8 @@ import {
   ArrowRight,
   RefreshCw,
   ShieldCheck,
-  FileText
+  FileText,
+  Calculator
 } from 'lucide-react';
 
 const DepartureDeltaSimulator = lazy(() =>
@@ -126,6 +131,12 @@ const FeasibilityDossierExportModal = lazy(() =>
   }))
 );
 
+const InfrastructureSitingPanel = lazy(() =>
+  import('@/components/infrastructure/InfrastructureSitingPanel').then((m) => ({
+    default: m.InfrastructureSitingPanel,
+  }))
+);
+
 const SubViewLoadingFallback: React.FC = () => (
   <div
     className="flex flex-col gap-3"
@@ -145,6 +156,7 @@ export interface ParcelPlanningTabProps {
   onConstructionYearChange?: (year: number | null) => void;
   blockerClientDeps?: StatutoryBlockerClientDeps;
   blockerDebounceMs?: number;
+  onOpenCommercialCheckout?: (initialProfile?: DossierProfile) => void;
 }
 
 export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
@@ -153,12 +165,26 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   onConstructionYearChange,
   blockerClientDeps,
   blockerDebounceMs,
+  onOpenCommercialCheckout,
 }) => {
   const navigate = useNavigate();
-  const location = useLocation();
+  const { redirectToSignIn, redirectToSignUp } = useAuthRedirect();
+
+  const handleSignIn = React.useCallback(() => {
+    redirectToSignIn();
+  }, [redirectToSignIn]);
+
+  const handleSignUp = React.useCallback(() => {
+    redirectToSignUp();
+  }, [redirectToSignUp]);
+
+  const handleExportDossier = React.useMemo(
+    () => (onOpenCommercialCheckout ? () => onOpenCommercialCheckout() : undefined),
+    [onOpenCommercialCheckout],
+  );
 
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
-  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
+  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'infrastructure_siting' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Construction Year state for Section 34 NHRA Screener
@@ -270,14 +296,56 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         onConstructionYearChange={handleConstructionYearChange}
       />
 
+      {/* Compact Link to Inclusionary Housing & SHRZ Incentive Calculator */}
+      {(feature.id || feature.erfNumber) && (
+        <div className="rounded-xl border border-border-default bg-elevated px-3.5 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-fg-primary flex items-center gap-1.5">
+              <Calculator className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              Inclusionary &amp; SHRZ Incentive Calculator
+            </p>
+            <p className="text-xs text-fg-secondary">
+              Compare density bonus, PT1/PT2 parking, DC rebate &amp; Section 13quat(3A)(a) tax relief.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                `/app/parcel/${encodeURIComponent(String(feature.id || feature.erfNumber))}?tab=inclusionary`
+              )
+            }
+            className="min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-canvas hover:bg-muted text-xs font-semibold text-fg-primary inline-flex items-center gap-1.5 shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] cursor-pointer"
+          >
+            <span>Open Calculator</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Statutory Development Precedent — official building-plan approval history */}
-      <DevelopmentPrecedentSection feature={feature} />
+      <DevelopmentPrecedentSection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onExportDossier={handleExportDossier}
+      />
 
       {/* Live Submitted BDM & Land Use Pipeline (100m / 250m / 500m context) */}
-      <DevelopmentPipelineSection feature={feature} />
+      <DevelopmentPipelineSection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onExportDossier={handleExportDossier}
+      />
 
       {/* Live Electrical Grid Transmission & Distribution Capacity */}
-      <GridCapacitySection feature={feature} />
+      <GridCapacitySection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onExportDossier={handleExportDossier}
+      />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection
@@ -285,11 +353,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         constructionYear={constructionYear}
         clientDeps={blockerClientDeps}
         debounceMs={blockerDebounceMs}
-        onSignIn={() =>
-          navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
-            state: { from: location },
-          })
-        }
+        onSignIn={handleSignIn}
       />
 
       {/* Segmented Sub-Navigation Control (PBI-026 / PBI-027 / PBI-028) */}
@@ -297,7 +361,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         value={activeSubView}
         onValueChange={(value) =>
           setActiveSubView(
-            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'
+            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'infrastructure_siting' | 'feasibility_dossier'
           )
         }
         className="space-y-4"
@@ -305,7 +369,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         <TabsList
           variant="segmented"
           aria-label="Planning intelligence sub-views"
-          className="w-full"
+          className="w-full flex-wrap"
         >
           <TabsTrigger
             variant="segmented"
@@ -337,6 +401,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
+            value="infrastructure_siting"
+            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-inverse data-[state=active]:border-primary-500"
+          >
+            Infrastructure Siting
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
             value="feasibility_dossier"
             className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
           >
@@ -352,7 +423,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         {/* Sub-View 2: Departure Deltas (Section 42 Simulator) */}
         <TabsContent value="departure_deltas" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
-            <DepartureDeltaSimulator parcel={feature} />
+            <DepartureDeltaSimulator
+              key={getParcelSimulatorIdentityKey(feature)}
+              parcel={feature}
+            />
           </Suspense>
         </TabsContent>
 
@@ -370,7 +444,17 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               feature={feature}
               onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
               onNavigateToDossier={() => setIsExportModalOpen(true)}
+              onSignIn={handleSignIn}
+              onSignUp={handleSignUp}
+              onExportDossier={handleExportDossier}
             />
+          </Suspense>
+        </TabsContent>
+
+        {/* Sub-View 4b: Infrastructure Siting (5G Mast, EV Charging Hub, Grid-Scale BESS) */}
+        <TabsContent value="infrastructure_siting" className="mt-0">
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <InfrastructureSitingPanel feature={feature} />
           </Suspense>
         </TabsContent>
 

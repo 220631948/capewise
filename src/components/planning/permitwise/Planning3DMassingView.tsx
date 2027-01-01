@@ -36,6 +36,9 @@ export interface Planning3DMassingViewProps {
   proposedGfaM2?: number;
   onNavigateToDepartures?: () => void;
   onNavigateToDossier?: () => void;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
 }
 
 export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
@@ -44,10 +47,25 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   proposedGfaM2,
   onNavigateToDepartures,
   onNavigateToDossier,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
 }) => {
   const parcelAreaM2 = useMemo(() => {
-    const raw = Number(feature.areaSqm) || Number((feature.properties as any)?.['SHAPE.STArea()']) || 540;
-    return raw > 0 ? raw : 540;
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    const featAny = feature as unknown as Record<string, unknown>;
+    const raw = Number(
+      feature.areaSqm ||
+      props['SHAPE.STArea()'] ||
+      props.SHAPE_Area ||
+      props.Shape_Area ||
+      props.AREA_SQM ||
+      props.areaSqm ||
+      featAny.extentSqm ||
+      featAny.extentM2 ||
+      500
+    );
+    return Number.isFinite(raw) && raw > 0 ? raw : 500;
   }, [feature]);
 
   const zoningCode = feature.zoning || 'SR1';
@@ -155,7 +173,13 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       </div>
 
       {/* Architect 4-layer CAD / DXF Export */}
-      <CadDxfExportCard feature={feature} proposedHeightM={proposedHeightM} />
+      <CadDxfExportCard
+        feature={feature}
+        proposedHeightM={proposedHeightM}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        onExportDossier={onExportDossier}
+      />
 
       {/* Action Row */}
       <div className="flex items-center gap-2 pt-2">

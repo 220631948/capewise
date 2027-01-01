@@ -65,6 +65,8 @@
  *     site_assembly_evaluate, parcel_mcda_compare; all Tier-0, zero-cent, zero egress).
  *   - 2026-12-29: Registered coct_municipal_rates (Tier-0, zero-cent, zero-egress
  *     CoCT FY2026/27 post-SAPOA and FY2025 municipal rates calculator).
+ *   - 2026-12-30: Removed unused legacy hostname-only egress wrapper helper
+ *     superseded by createToolEgressFetch.
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -78,6 +80,7 @@
 import type { AgentEngineDeps, CapeWiseTool } from '../types';
 import { createToolEgressFetch } from '../security/egressGuard';
 import { spatialBufferTool } from './spatialBuffer';
+import { spatialCorridorBufferTool } from './spatialCorridorBuffer';
 import { spatialIntersectionTool } from './spatialIntersection';
 import { createCctFeatureTools } from './cctFeatureTools';
 import { createParcelLookupTool } from './parcelLookup';
@@ -96,11 +99,15 @@ import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
 import { createDevelopmentPipelineTool } from './developmentPipeline';
 import { createGridCapacityTool } from './gridCapacity';
+import { createInfrastructureSitingTool } from './infrastructureSiting';
 import { createCoctMunicipalRatesTool } from './coctMunicipalRates';
 import { createBylawRagSearchTool } from './bylawRagSearch';
 import { valuationEstimateTool } from './valuationEstimate';
 import { siteAssemblyEvaluateTool } from './siteAssemblyEvaluate';
 import { parcelMcdaCompareTool } from './parcelMcdaCompare';
+import { coctDevelopmentChargesTool } from './coctDevelopmentCharges';
+import { permitwisePrescreenTool } from './permitwisePrescreen';
+import { parcelPotentialScoreTool } from './parcelPotentialScore';
 
 export type {
   CapeWiseTool,
@@ -125,6 +132,7 @@ export type {
  */
 export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'spatial_buffer',
+  'spatial_corridor_buffer',
   'spatial_intersection',
   // createCctFeatureTools(deps) builds three tools sharing one factory
   'cct_parcels',
@@ -146,88 +154,21 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'heritage_lookup',
   'development_pipeline',
   'grid_capacity',
+  'infrastructure_siting_screen',
   'coct_municipal_rates',
   'bylaw_rag_search',
   'valuation_estimate',
   'site_assembly_evaluate',
   'parcel_mcda_compare',
+  'coct_development_charges',
+  'permitwise_prescreen',
+  'parcel_potential_score',
 ]);
 
 function widen<TSchema>(
   tool: CapeWiseTool<TSchema>
 ): CapeWiseTool {
   return tool as unknown as CapeWiseTool;
-}
-
-function extractRequestUrl(input: Parameters<typeof fetch>[0]): string {
-  if (typeof input === 'string') {
-    return input;
-  }
-  if (input instanceof URL) {
-    return input.href;
-  }
-  if (
-    typeof input === 'object' &&
-    input !== null &&
-    'url' in input &&
-    typeof input.url === 'string'
-  ) {
-    return input.url;
-  }
-  throw new Error('Egress policy blocked request: unsupported fetch target');
-}
-
-/**
- * Synchronous hostname-only HTTPS egress allowlist wrapper retained for
- * direct unit-level callers. `createDefaultRegistry` uses the full SSRF-safe
- * `createToolEgressFetch` from `../security/egressGuard` (which additionally
- * enforces credential rejection, `resolveHost` private-IP DNS blocking, and
- * `redirect: 'manual'` 3xx rejection).
- */
-export function createEgressGuardedFetch(
-  baseFetch: typeof fetch,
-  allowedHosts: readonly string[],
-  toolName: string
-): typeof fetch {
-  const normalizedAllowlist = new Set(
-    allowedHosts
-      .map((host) => host.trim().toLowerCase())
-      .filter((host) => host.length > 0)
-  );
-
-  return (input, init) => {
-    const rawUrl = extractRequestUrl(input);
-
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(rawUrl);
-    } catch {
-      throw new Error(
-        `Egress policy blocked "${toolName}": invalid or relative URL "${rawUrl}"`
-      );
-    }
-
-    if (parsedUrl.protocol !== 'https:') {
-      throw new Error(
-        `Egress policy blocked "${toolName}": non-HTTPS protocol "${parsedUrl.protocol}" is not permitted`
-      );
-    }
-
-    if (normalizedAllowlist.size === 0) {
-      throw new Error(
-        `Egress policy blocked "${toolName}": tool declares no allowed egress hosts`
-      );
-    }
-
-    const hostname = parsedUrl.hostname.toLowerCase();
-    if (!normalizedAllowlist.has(hostname)) {
-      throw new Error(
-        `Egress policy blocked "${toolName}": host "${hostname}" is not in tool.egress`
-      );
-    }
-
-    return baseFetch(input, init);
-  };
 }
 
 function buildToolWithEgressGuard<TSchema>(
@@ -308,6 +249,7 @@ export function createDefaultRegistry(
 ): CapeWiseTool[] {
   const registry: CapeWiseTool[] = [
     widen(spatialBufferTool),
+    widen(spatialCorridorBufferTool),
     widen(spatialIntersectionTool),
     ...buildToolsWithSharedEgressGuard(createCctFeatureTools, deps),
     buildToolWithEgressGuard(createParcelLookupTool, deps),
@@ -326,11 +268,15 @@ export function createDefaultRegistry(
     buildToolWithEgressGuard(createHeritageLookupTool, deps),
     buildToolWithEgressGuard(createDevelopmentPipelineTool, deps),
     buildToolWithEgressGuard(createGridCapacityTool, deps),
+    buildToolWithEgressGuard(createInfrastructureSitingTool, deps),
     buildToolWithEgressGuard(createCoctMunicipalRatesTool, deps),
     buildToolWithEgressGuard(createBylawRagSearchTool, deps),
     widen(valuationEstimateTool),
     widen(siteAssemblyEvaluateTool),
     widen(parcelMcdaCompareTool),
+    widen(coctDevelopmentChargesTool),
+    widen(permitwisePrescreenTool),
+    widen(parcelPotentialScoreTool),
   ];
 
   // Drift guard both directions. A tool built here but missing from

@@ -16,7 +16,7 @@
  *
  * KEY ELEMENTS:
  *   - useRecentSearches(maxItems?)
- *   - recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches
+ *   - recentSearches, saveRecentSearch, removeRecentSearch, clearAllRecentSearches, restoreRecentSearches
  *
  * DEPENDENCIES:
  *   - react (useState, useEffect, useCallback)
@@ -28,6 +28,7 @@
  *     recentSearches string[]; localStorage writes under 'recentPropertySearches'
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added restoreRecentSearches(terms) helper so deferred undo toasts can restore cleared history.
  *   - Default maxItems is 8
  *   - Invalid or non-string stored entries are filtered out on load
  *
@@ -92,10 +93,27 @@ export function useRecentSearches(maxItems = 8) {
     }
   }, []);
 
+  const restoreRecentSearches = useCallback((terms: string[]) => {
+    const valid = terms
+      .filter((item) => typeof item === 'string' && item.trim().length > 0)
+      .slice(0, maxItems);
+    setRecentSearches(valid);
+    try {
+      if (valid.length === 0) {
+        localStorage.removeItem(RECENT_SEARCHES_KEY);
+      } else {
+        localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(valid));
+      }
+    } catch (e) {
+      console.warn('Failed to restore recent searches in localStorage:', e);
+    }
+  }, [maxItems]);
+
   return {
     recentSearches,
     saveRecentSearch,
     removeRecentSearch,
-    clearAllRecentSearches
+    clearAllRecentSearches,
+    restoreRecentSearches,
   };
 }

@@ -50,7 +50,7 @@ import {
   type TokenVerificationResult,
 } from '../commercial/PaymentGatewayService.js';
 
-export type EntitlementSource = 'per_parcel_token' | 'subscription';
+export type EntitlementSource = 'per_parcel_token' | 'subscription' | 'credit_pack';
 
 export type EntitlementDenialReason =
   | 'SUBSCRIPTION_REQUIRED'
@@ -78,6 +78,7 @@ export interface ResolvedEntitlementResult {
   exportsUsed?: number;
   exportQuota?: number;
   quotaExhausted?: boolean;
+  creditBalance?: number;
   currentPeriodEnd?: string;
   subscriptionStatus?: SubscriptionRecord['status'];
   reason?: EntitlementDenialReason;
@@ -92,6 +93,7 @@ export interface BillingEntitlementResolverDeps {
     profile: DossierProfile;
   }) => Promise<{ entitled: boolean; token?: string; expiresAt?: string; orderId?: string }>;
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
+  getCreditBalance?: (tenantId: string) => Promise<number>;
   now?: () => Date | number;
 }
 
@@ -164,27 +166,62 @@ export class BillingEntitlementResolver {
       };
     }
 
+    const resolveCreditFallback = async (
+      fallbackResult: ResolvedEntitlementResult
+    ): Promise<ResolvedEntitlementResult> => {
+      if (!this.deps.getCreditBalance) {
+        return fallbackResult;
+      }
+      const rawBalance = await this.deps.getCreditBalance(tenantId);
+      const creditBalance = Math.max(0, Number(rawBalance || 0));
+      if (creditBalance > 0) {
+        const { reason: _ignoredReason, ...rest } = fallbackResult;
+        void _ignoredReason;
+        return {
+          ...rest,
+          entitled: true,
+          entitlementSource: 'credit_pack',
+          creditBalance,
+        };
+      }
+      return {
+        ...fallbackResult,
+        creditBalance: 0,
+      };
+    };
+
     const subscription = await this.deps.getSubscription(tenantId);
     if (!subscription) {
       const freePlan = PLAN_CATALOG.free;
       const exportQuota = freePlan.exportQuota;
+      if (exportQuota <= 0) {
+        return resolveCreditFallback({
+          entitled: false,
+          entitlementSource: 'subscription',
+          planId: 'free',
+          exportsUsed: 0,
+          exportQuota,
+          quotaExhausted: true,
+          subscriptionStatus: 'active',
+          reason: 'QUOTA_EXHAUSTED',
+        });
+      }
       return {
-        entitled: exportQuota > 0,
+        entitled: true,
         entitlementSource: 'subscription',
         planId: 'free',
         exportsUsed: 0,
         exportQuota,
-        quotaExhausted: exportQuota <= 0,
+        quotaExhausted: false,
         subscriptionStatus: 'active',
-        ...(exportQuota <= 0 ? { reason: 'QUOTA_EXHAUSTED' as const } : {}),
       };
     }
 
     if (!isPlanTier(subscription.planId)) {
-      return {
+      return resolveCreditFallback({
         entitled: false,
         reason: 'SUBSCRIPTION_REQUIRED',
-      };
+      });
     }
 
     const plan = PLAN_CATALOG[subscription.planId];
@@ -198,7 +235,7 @@ export class BillingEntitlementResolver {
     const exportQuota = Number(subscription.exportQuota ?? plan.exportQuota);
 
     if (!isSubscriptionEntitledForPeriod(subscription, nowMs)) {
-      return {
+      return resolveCreditFallback({
         entitled: false,
         entitlementSource: 'subscription',
         planId: subscription.planId,
@@ -208,11 +245,11 @@ export class BillingEntitlementResolver {
         currentPeriodEnd: subscription.currentPeriodEnd || undefined,
         subscriptionStatus: subscription.status,
         reason: 'SUBSCRIPTION_INACTIVE',
-      };
+      });
     }
 
     if (exportsUsed >= exportQuota) {
-      return {
+      return resolveCreditFallback({
         entitled: false,
         entitlementSource: 'subscription',
         planId: subscription.planId,
@@ -222,7 +259,7 @@ export class BillingEntitlementResolver {
         currentPeriodEnd: subscription.currentPeriodEnd || undefined,
         subscriptionStatus: subscription.status,
         reason: 'QUOTA_EXHAUSTED',
-      };
+      });
     }
 
     return {

@@ -33,6 +33,8 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Forward validated location.state.from.state via resolvePostAuthNavigation
+ *     on post-auth redirect so guarded parcel context (e.g. selectedErf) survives sign-in.
  *   - 2026-12-27: Replaced non-underlined Create an account link with shared
  *     InlineLink primitive (resting underline + focus-visible ring).
  *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
@@ -74,8 +76,9 @@ const WebGLBackground = lazy(() =>
 import { ShieldCheck, MapPin, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
+  buildAuthSwitchPath,
   isInviteJoinReturnDestination,
-  resolvePostAuthDestination,
+  resolvePostAuthNavigation,
 } from '@/utils/returnPath';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
@@ -139,7 +142,8 @@ export const SignInPage = () => {
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace) {
-      navigate(resolvePostAuthDestination(location.state?.from, location.search), { replace: true });
+      const { to, state } = resolvePostAuthNavigation(location.state?.from, location.search);
+      navigate(to, { replace: true, state });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -196,7 +200,7 @@ export const SignInPage = () => {
     }
   };
 
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from, location.search);
 
   const handleGoogleSignIn = () => {
     setError('');
@@ -324,7 +328,7 @@ export const SignInPage = () => {
                 <form onSubmit={handleForgotPassword} className="space-y-6 pt-2">
                    <div className="space-y-2">
                      <label htmlFor="recovery-email" className="text-xs uppercase font-bold tracking-widest text-primary-400">{AUTH_COPY.emailLabel}</label>
-                     <Input id="recovery-email" name="recoveryEmail" aria-label={AUTH_COPY.emailLabel} type="email" placeholder="name@company.com" className="bg-surface-900/60 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
+                     <Input id="recovery-email" name="recoveryEmail" aria-label={AUTH_COPY.emailLabel} type="email" purpose="email" placeholder="name@company.com" className="bg-surface-900/60 text-surface-50 min-h-[48px] rounded-xl font-mono text-xs focus:border-primary-500/40" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} required />
                    </div>
                    
                    <AnimatePresence mode="wait">
@@ -416,7 +420,7 @@ export const SignInPage = () => {
           <CardFooter className="flex flex-col gap-5 bg-surface-50/[0.02] p-8 pt-6 border-t border-surface-700/40">
              <div className="text-center w-full">
               <p className="text-xs text-surface-200 font-light">
-                New to CapeWise? <InlineLink to={`/sign-up${location.search}`} state={location.state} tone="editorial">Create an account</InlineLink>
+                New to CapeWise? <InlineLink to={buildAuthSwitchPath('/sign-up', location.search, location.state?.from)} state={location.state} tone="editorial">Create an account</InlineLink>
               </p>
             </div>
             <div className="flex w-full items-center justify-center gap-4">

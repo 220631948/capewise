@@ -66,57 +66,8 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Input } from '@/components/ui/Input';
 
-export interface MapPreset {
-  id: string;
-  name: string;
-  description: string;
-  layers: string[];
-  viewport?: {
-    latitude: number;
-    longitude: number;
-    zoom: number;
-  };
-}
-
-// 5 System Presets corresponding to Cmd+1 to Cmd+5
-export const SYSTEM_PRESETS: MapPreset[] = [
-  {
-    id: 'preset_traffic_mobility',
-    name: 'Traffic & Urban Mobility',
-    description: 'Real-time Google Maps traffic overlay & cadastre',
-    layers: ['wcgp-cadastre-vector', 'google-traffic'],
-  },
-  {
-    id: 'preset_zoning_cadastre',
-    name: 'Zoning & Cadastre Overlay',
-    description: 'Statutory zoning scheme and erf boundaries',
-    layers: ['wcgp-cadastre-vector', 'wcgp-zoning', 'zonation_overlay'],
-  },
-  {
-    id: 'preset_infrastructure_development',
-    name: 'Infrastructure & Projects',
-    description: 'Active municipal networks and public utilities',
-    layers: ['wcgp-cadastre-vector', 'infrastructure_overlay', 'development_applications'],
-  },
-  {
-    id: 'preset_botanical_conservation',
-    name: 'Fynbos Conservation Zone',
-    description: 'Ecological botanical and contour overlays',
-    layers: ['wcgp-cadastre-vector', 'contours', 'solar_potential'],
-  },
-  {
-    id: 'preset_civil_security',
-    name: 'Crime & Security Index',
-    description: 'Civil safety incident report heatmaps',
-    layers: ['wcgp-cadastre-vector', 'crime_heatmap'],
-  },
-  {
-    id: 'preset_default_clear',
-    name: 'Base Cadastre Map Only',
-    description: 'Minimal base property parcels boundaries',
-    layers: ['wcgp-cadastre-vector'],
-  },
-];
+import { SYSTEM_PRESETS, type MapPreset } from './mapPresets';
+export { SYSTEM_PRESETS, type MapPreset } from './mapPresets';
 
 interface MapPresetSelectorProps {
   activeLayers: string[];
@@ -464,7 +415,7 @@ export const MapPresetSelector: React.FC<MapPresetSelectorProps> = ({
         variant="outline"
         size="sm"
         onClick={() => (isOpen ? closeMenu(true) : setIsOpen(true))}
-        className="flex items-center gap-2 min-h-[44px] px-3.5 bg-elevated/85 backdrop-blur-md border border-border-default/70 rounded-xl text-fg-primary hover:bg-muted shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="flex items-center gap-2 min-h-[44px] px-3.5 bg-elevated/85 backdrop-blur-md rounded-xl text-fg-primary hover:bg-muted shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         id="preset-selector-trigger"
         aria-haspopup="dialog"
         aria-expanded={isOpen}

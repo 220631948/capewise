@@ -746,7 +746,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         e.stopPropagation();
                         setCarouselIndex((prev) => (prev === 0 ? streetViewSlides.length - 1 : prev - 1));
                       }}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute left-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-default/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute left-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-control shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       title="Previous Property Photo"
                       aria-label="Previous image"
                     >
@@ -760,7 +760,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
                         e.stopPropagation();
                         setCarouselIndex((prev) => (prev === streetViewSlides.length - 1 ? 0 : prev + 1));
                       }}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-default/80 shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-elevated/90 hover:bg-muted text-fg-secondary border border-border-control shadow-md transition-[color,background-color,border-color,opacity,transform] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       title="Next Property Photo"
                       aria-label="Next image"
                     >
@@ -939,7 +939,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               {onStartMeasure && (
                 <button 
                   onClick={onStartMeasure}
-                  className="min-h-[44px] px-3 py-2 bg-muted border border-border-default text-fg-secondary text-xs rounded-xl hover:bg-muted font-semibold transition-colors flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="min-h-[44px] px-3 py-2 bg-muted border border-border-control text-fg-secondary text-xs rounded-xl hover:bg-muted font-semibold transition-colors flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Measure distances"
                 >
                   <Ruler className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" /> Measure
@@ -947,7 +947,7 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
               )}
               <button 
                 onClick={onBookmark}
-                className="min-h-[44px] px-3 py-2 bg-muted border border-border-default text-fg-secondary text-xs rounded-xl hover:bg-muted font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] px-3 py-2 bg-muted border border-border-control text-fg-secondary text-xs rounded-xl hover:bg-muted font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 Bookmark
               </button>

@@ -105,6 +105,9 @@ export interface OpenDataExplorerModalProps {
   onClose: () => void;
   onAddDatasetToMap?: (dataset: OpenDatasetItem | DiscoveredGeospatialLayer, payload?: OpenDatasetFeaturePayload) => void;
   onOpenInSpreadsheet?: (dataset: OpenDatasetItem | DiscoveredGeospatialLayer, payload: OpenDatasetFeaturePayload) => void;
+  activeRasterLayerIds?: string[];
+  onAddRasterLayer?: (layer: DiscoveredGeospatialLayer) => void;
+  onRemoveRasterLayer?: (layerId: string) => void;
 }
 
 type ExplorerTab = 'curated' | 'live-search' | 'earth-engine' | 'custom-feed';
@@ -124,7 +127,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   isOpen,
   onClose,
   onAddDatasetToMap,
-  onOpenInSpreadsheet
+  onOpenInSpreadsheet,
+  activeRasterLayerIds,
+  onAddRasterLayer,
+  onRemoveRasterLayer,
 }) => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<ExplorerTab>('curated');
@@ -676,7 +682,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         {isLoadingPreview && <Loader2 className="w-3.5 h-3.5 animate-spin text-fg-secondary" />}
                       </div>
 
-                      <div className="border border-border-default rounded-lg overflow-x-auto max-h-44 bg-canvas">
+                      <div className="border border-border-default rounded-lg overflow-x-auto max-h-44 bg-canvas scroll-pad-sticky-header">
                         {isLoadingPreview ? (
                           <div className="p-6 text-center text-xs text-fg-secondary font-mono">
                             Querying ArcGIS FeatureServer via /api/proxy...
@@ -745,7 +751,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                         type="button"
                         onClick={() => handleOpenSpreadsheet(inspectingDataset)}
                         disabled={activeActionId === inspectingDataset.id}
-                        className="min-h-[44px] px-3 py-2 bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-border-default"
+                        className="min-h-[44px] px-3 py-2 bg-muted hover:bg-canvas text-fg-primary font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-border-control"
                       >
                         <TableIcon className="w-4 h-4 text-state-success" />
                         Spreadsheet
@@ -756,7 +762,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <button
                         type="button"
                         onClick={() => handleExportGeoJson(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer"
+                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-control cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
                         Download GeoJSON
@@ -764,7 +770,7 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                       <button
                         type="button"
                         onClick={() => handleExportCsv(inspectingDataset)}
-                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-default cursor-pointer"
+                        className="min-h-[36px] px-2 py-1 bg-muted hover:bg-canvas text-fg-primary text-[11px] font-mono rounded-lg flex items-center justify-center gap-1 border border-border-control cursor-pointer"
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5 text-state-warning" />
                         Download CSV
@@ -783,6 +789,9 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
               eeLayers={eeLayers}
               isLoadingEe={isLoadingEe}
               loadEarthEngineData={loadEarthEngineData}
+              activeRasterLayerIds={activeRasterLayerIds}
+              onAddRasterLayer={onAddRasterLayer}
+              onRemoveRasterLayer={onRemoveRasterLayer}
             />
           </TabsContent>
 
