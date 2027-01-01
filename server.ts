@@ -782,6 +782,7 @@ import {
 } from './src/server/routes/propertyDossierEnrichment.ts';
 import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
+import { screenFilmEventsLocation } from './src/services/infrastructure/filmEventsProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { createCogReflectanceSampler } from './src/services/earthObservation/sentinelCogSampler.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
@@ -8515,6 +8516,37 @@ async function startServer() {
           : undefined;
 
       const result = await screenHospitalityProximity([lng, lat], {
+        radiusMeters: Number.isFinite(rawRadius) ? rawRadius : undefined,
+      });
+      return res.json(result);
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
+  // 4a-iv. Public film & events location permit proximity, overlays, fire station & live weather screen.
+  // Queries live CoCT ODP and WCG layers + Open-Meteo weather; rejects invalid or [0, 0]
+  // coordinates and fails closed per layer as UNKNOWN_COVERAGE on upstream outages.
+  app.get('/api/commercial/film-events/screen', planningLimiter, async (req, res) => {
+    try {
+      const rawLng = req.query.lng ?? req.query.lon;
+      const rawLat = req.query.lat;
+      const lng = typeof rawLng === 'string' && rawLng.trim() !== '' ? Number(rawLng) : Number.NaN;
+      const lat = typeof rawLat === 'string' && rawLat.trim() !== '' ? Number(rawLat) : Number.NaN;
+
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 longitude and latitude coordinates are required.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const rawRadius =
+        typeof req.query.radiusMeters === 'string' && req.query.radiusMeters.trim() !== ''
+          ? Number(req.query.radiusMeters)
+          : undefined;
+
+      const result = await screenFilmEventsLocation([lng, lat], {
         radiusMeters: Number.isFinite(rawRadius) ? rawRadius : undefined,
       });
       return res.json(result);

@@ -33,7 +33,8 @@ export type ReportType =
   | 'feasibility_dossier'
   | 'solar_insights_report'
   | 'epc_energy_compliance_pack'
-  | 'liquor_siting_dossier';
+  | 'liquor_siting_dossier'
+  | 'film_events_scouting_brief';
 
 export type ReportSealType = ReportType;
 
@@ -133,6 +134,12 @@ export interface CanonicalSealPayload {
   liquorLicenceCategory?: string;
   liquorSensitiveSiteCount500m?: number;
   liquorScreeningCompleteness?: string;
+  /** Optional film & events scouting brief attestation metadata (omitted when not included). */
+  filmEventsMode?: 'film' | 'event';
+  filmEventsScalePreset?: string;
+  filmEventsPermitTier?: string;
+  filmEventsShootDate?: string;
+  filmEventsUnknownCoverageCount?: number;
 }
 
 export interface ReportSealRecord {
