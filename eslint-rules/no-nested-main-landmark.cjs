@@ -114,12 +114,7 @@ module.exports = {
     schema: [],
   },
   create(context) {
-    const filename =
-      typeof context.filename === 'string'
-        ? context.filename
-        : typeof context.getFilename === 'function'
-          ? context.getFilename()
-          : '';
+    const filename = context.filename || '';
 
     if (isAllowedShellFile(filename) || isTestFile(filename)) {
       return {};
