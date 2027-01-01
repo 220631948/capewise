@@ -185,6 +185,7 @@ export default defineConfig(
       'custom-rules/require-accessible-table': 'error',
       'custom-rules/require-input-autocomplete': 'error',
       'custom-rules/require-scroll-padding': 'error',
+      'custom-rules/require-form-field-required': 'error',
     },
   },
   {

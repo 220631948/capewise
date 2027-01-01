@@ -38,6 +38,7 @@
  *     ScrollScene, progress) from disk and removed their notes from this barrel.
  *   - 2026-12-31: Added PageLoadingState accessibility primitive.
  *   - 2026-12-27: Added StatusBadge and InlineLink accessibility primitives.
+ *   - 2026-12-30: Added FormField accessibility primitive.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
@@ -105,6 +106,11 @@ export { PermissionToggle } from './PermissionToggle';
 export { AlertDialog, AlertDialogTrigger, AlertDialogPortal, AlertDialogOverlay, AlertDialogContent, AlertDialogHeader, AlertDialogFooter, AlertDialogTitle, AlertDialogDescription, AlertDialogAction, AlertDialogCancel } from './AlertDialog';
 export { ConfirmDialog } from './ConfirmDialog';
 export { Label } from './Label';
+export {
+  FormField,
+  type FormFieldProps,
+  type FormFieldControlProps,
+} from './FormField';
 export { Separator } from './Separator';
 export { Switch } from './Switch';
 export { Checkbox } from './Checkbox';

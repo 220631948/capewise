@@ -8,6 +8,7 @@ const noUndersizedCustomControls = require('./no-undersized-custom-controls.cjs'
 const requireAccessibleTable = require('./require-accessible-table.cjs');
 const requireInputAutocomplete = require('./require-input-autocomplete.cjs');
 const requireScrollPadding = require('./require-scroll-padding.cjs');
+const requireFormFieldRequired = require('./require-form-field-required.cjs');
 
 module.exports = {
   rules: {
@@ -21,5 +22,6 @@ module.exports = {
     'require-accessible-table': requireAccessibleTable,
     'require-input-autocomplete': requireInputAutocomplete,
     'require-scroll-padding': requireScrollPadding,
+    'require-form-field-required': requireFormFieldRequired,
   },
 };
