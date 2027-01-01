@@ -276,6 +276,10 @@ playwright-report
 # JSON gates at .antigravity/waves/. Local working state, never a repo contract.
 .antigravity/
 
+# Python bytecode caches (scripts/automation/, scripts/field/)
+__pycache__/
+*.py[cod]
+
 # Staged Western Cape Valhalla tile archives baked into the container image at build time
 infra/valhalla/tiles/*
 !infra/valhalla/tiles/.gitkeep

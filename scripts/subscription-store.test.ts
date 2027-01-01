@@ -282,3 +282,73 @@ test('SubscriptionStore: recordExportUsage denies canceled subscriptions without
   assert.equal(result.allowed, false);
   assert.equal(result.remaining, 0);
 });
+
+test('SubscriptionStore: checkExportEntitlement validates quota without mutating Firestore state', async () => {
+  const fakeDb = createFakeFirestore();
+  const subStore = new SubscriptionStore({ db: fakeDb as any });
+
+  // Missing tenant -> allowed under free pilot without creating a Firestore doc
+  const missingCheck = await subStore.checkExportEntitlement('tenant-check-new', {
+    now: new Date('2026-12-01T10:00:00.000Z'),
+  });
+  assert.equal(missingCheck.allowed, true);
+  assert.equal(missingCheck.exportsUsed, 0);
+  assert.equal(missingCheck.exportQuota, 5);
+  assert.equal(missingCheck.remaining, 5);
+  assert.equal(await subStore.getSubscription('tenant-check-new'), null);
+
+  // Active pro tenant -> allowed and exportsUsed unchanged
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-check-pro',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00Z',
+    currentPeriodEnd: '2027-01-01T00:00:00Z',
+    exportQuota: 10,
+    exportsUsed: 4,
+    updatedAt: '2026-12-01T00:00:00Z',
+  });
+  const activeCheck = await subStore.checkExportEntitlement('tenant-check-pro', {
+    now: new Date('2026-12-15T00:00:00Z'),
+  });
+  assert.equal(activeCheck.allowed, true);
+  assert.equal(activeCheck.exportsUsed, 4);
+  assert.equal(activeCheck.remaining, 6);
+  assert.equal((await subStore.getSubscription('tenant-check-pro'))?.exportsUsed, 4);
+
+  // Exhausted tenant -> denied without mutating state
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-check-exhausted',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00Z',
+    currentPeriodEnd: '2027-01-01T00:00:00Z',
+    exportQuota: 10,
+    exportsUsed: 10,
+    updatedAt: '2026-12-01T00:00:00Z',
+  });
+  const exhaustedCheck = await subStore.checkExportEntitlement('tenant-check-exhausted', {
+    now: new Date('2026-12-15T00:00:00Z'),
+  });
+  assert.equal(exhaustedCheck.allowed, false);
+  assert.equal(exhaustedCheck.remaining, 0);
+  assert.equal((await subStore.getSubscription('tenant-check-exhausted'))?.exportsUsed, 10);
+
+  // Canceled without grace period -> denied
+  await subStore.upsertSubscription({
+    tenantId: 'tenant-check-canceled',
+    planId: 'pro',
+    status: 'canceled',
+    cancelAtPeriodEnd: false,
+    currentPeriodStart: '2026-12-01T00:00:00Z',
+    currentPeriodEnd: '2027-01-01T00:00:00Z',
+    exportQuota: 10,
+    exportsUsed: 1,
+    updatedAt: '2026-12-01T00:00:00Z',
+  });
+  const canceledCheck = await subStore.checkExportEntitlement('tenant-check-canceled', {
+    now: new Date('2026-12-15T00:00:00Z'),
+  });
+  assert.equal(canceledCheck.allowed, false);
+  assert.equal(canceledCheck.remaining, 0);
+});
