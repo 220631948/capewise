@@ -25,15 +25,16 @@
  *   `GET /api/tiles/properties/:z/:x/:y.pbf`.
  *
  * KEY ELEMENTS:
- *   - BoundedTtlLruCache
+ *   - BoundedTtlLruCache (re-exported from ./tileServiceHelpers)
  *   - createPropertyTileService
  *   - PropertyTileService
  *   - PropertyTileRequest
  *
  * DEPENDENCIES:
- *   - geojson-vt (geojsonvt)
  *   - vt-pbf (vtpbf)
+ *   - ../http/tileCache (buildTileCacheScope)
  *   - ./spatialBuckets
+ *   - ./tileServiceHelpers
  *
  * DATA FLOW:
  *   Input:
@@ -56,7 +57,6 @@
  * ============================================================
  */
 
-import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import { buildTileCacheScope } from '../http/tileCache.ts';
 import {
@@ -65,6 +65,20 @@ import {
   isValidMercatorLonLat,
   tileToSpatialBucketKeys,
 } from './spatialBuckets.ts';
+import {
+  BoundedTtlLruCache,
+  appendFeatureToBuckets,
+  deduplicateKeyedFeatures,
+  isIndexNotReadyError,
+  loadCachedBucket,
+  resolveTileIndexForBuckets,
+  type CacheStats,
+  type CachedBucket,
+  type KeyedFeature,
+  type TileIndexOptions,
+} from './tileServiceHelpers.ts';
+
+export { BoundedTtlLruCache, type CacheStats } from './tileServiceHelpers.ts';
 
 export const DEFAULT_TILE_TTL_MS = 15 * 60 * 1000;
 export const DEFAULT_MAX_BUCKET_CACHE_ENTRIES = 256;
@@ -93,119 +107,6 @@ export const ERFS_SELECT_FIELDS = [
   'tenantId',
   'spatialBuckets',
 ] as const;
-
-interface CacheEntry<V> {
-  value: V;
-  expiresAt: number;
-}
-
-export interface CacheStats {
-  hits: number;
-  misses: number;
-  evictions: number;
-  size: number;
-}
-
-/**
- * Bounded LRU cache with timestamped TTL eviction.
- * Avoids `setTimeout` timer leaks while keeping memory strictly bounded.
- */
-export class BoundedTtlLruCache<K, V> {
-  private readonly maxEntries: number;
-  private readonly ttlMs: number;
-  private readonly now: () => number;
-  private readonly store = new Map<K, CacheEntry<V>>();
-  private hits = 0;
-  private misses = 0;
-  private evictions = 0;
-
-  constructor(maxEntries: number, ttlMs: number, now: () => number = () => Date.now()) {
-    this.maxEntries = Math.max(1, maxEntries);
-    this.ttlMs = Math.max(1, ttlMs);
-    this.now = now;
-  }
-
-  get(key: K): V | undefined {
-    const entry = this.store.get(key);
-    if (!entry) {
-      this.misses += 1;
-      return undefined;
-    }
-
-    if (this.now() >= entry.expiresAt) {
-      this.store.delete(key);
-      this.evictions += 1;
-      this.misses += 1;
-      return undefined;
-    }
-
-    // Refresh LRU order
-    this.store.delete(key);
-    this.store.set(key, entry);
-    this.hits += 1;
-    return entry.value;
-  }
-
-  has(key: K): boolean {
-    const entry = this.store.get(key);
-    if (!entry) return false;
-    if (this.now() >= entry.expiresAt) {
-      this.store.delete(key);
-      this.evictions += 1;
-      return false;
-    }
-    return true;
-  }
-
-  set(key: K, value: V): void {
-    if (this.store.has(key)) {
-      this.store.delete(key);
-    } else if (this.store.size >= this.maxEntries) {
-      const oldestKey = this.store.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.store.delete(oldestKey);
-        this.evictions += 1;
-      }
-    }
-
-    this.store.set(key, {
-      value,
-      expiresAt: this.now() + this.ttlMs,
-    });
-  }
-
-  delete(key: K): boolean {
-    return this.store.delete(key);
-  }
-
-  deleteWhere(predicate: (key: K) => boolean): number {
-    let removed = 0;
-    for (const key of Array.from(this.store.keys())) {
-      if (predicate(key)) {
-        this.store.delete(key);
-        removed += 1;
-      }
-    }
-    return removed;
-  }
-
-  clear(): void {
-    this.store.clear();
-  }
-
-  get size(): number {
-    return this.store.size;
-  }
-
-  getStats(): CacheStats {
-    return {
-      hits: this.hits,
-      misses: this.misses,
-      evictions: this.evictions,
-      size: this.store.size,
-    };
-  }
-}
 
 export interface FirestoreDocLike {
   id: string;
@@ -262,34 +163,15 @@ export interface PropertyTileRequest {
   allowedTenant: (docTenantId: string | undefined | null) => boolean;
 }
 
-interface KeyedFeature {
-  key: string;
-  feature: GeoJSON.Feature;
-}
-
-interface GeoJsonVtIndexLike {
-  getTile(z: number, x: number, y: number): unknown;
-}
-
-interface CachedBucket {
-  keyedFeatures: KeyedFeature[];
-  tileIndex: GeoJsonVtIndexLike;
-}
-
 interface LegacyFallbackCacheEntry {
   status: 'backfilled' | 'unbackfilled';
   featuresByBucket: Map<string, KeyedFeature[]>;
 }
 
-function isIndexNotReadyError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const record = err as { code?: unknown; message?: unknown };
-  if (record.code === 9 || record.code === 'failed-precondition' || record.code === 'FAILED_PRECONDITION') {
-    return true;
-  }
-  const msg = typeof record.message === 'string' ? record.message.toLowerCase() : '';
-  return msg.includes('failed_precondition') || msg.includes('requires an index') || msg.includes('composite index');
-}
+const PROPERTY_TILE_INDEX_OPTIONS: TileIndexOptions = {
+  maxZoom: 22,
+  indexMaxZoom: 5,
+};
 
 function buildPropertyDataFeature(doc: FirestoreDocLike): KeyedFeature | null {
   const data = doc.data();
@@ -373,25 +255,6 @@ function buildErfFeature(doc: FirestoreDocLike): KeyedFeature | null {
   return null;
 }
 
-function deduplicateKeyedFeatures(items: KeyedFeature[]): KeyedFeature[] {
-  const seen = new Set<string>();
-  const deduped: KeyedFeature[] = [];
-  for (const item of items) {
-    if (seen.has(item.key)) continue;
-    seen.add(item.key);
-    deduped.push(item);
-  }
-  return deduped;
-}
-
-function createTileIndex(features: GeoJSON.Feature[]): GeoJsonVtIndexLike {
-  const geojson: GeoJSON.FeatureCollection = {
-    type: 'FeatureCollection',
-    features,
-  };
-  return new geojsonvt(geojson, { maxZoom: 22, indexMaxZoom: 5 }) as unknown as GeoJsonVtIndexLike;
-}
-
 function buildCadastreStoreIndex(
   store: readonly CadastreParcelFixture[] | undefined,
   bucketZoom: number
@@ -424,14 +287,7 @@ function buildCadastreStoreIndex(
       },
     };
 
-    for (const bucketKey of buckets) {
-      let list = byBucket.get(bucketKey);
-      if (!list) {
-        list = [];
-        byBucket.set(bucketKey, list);
-      }
-      list.push(keyed);
-    }
+    appendFeatureToBuckets(byBucket, buckets, keyed);
   }
 
   return byBucket;
@@ -568,14 +424,7 @@ export function createPropertyTileService(
         if (!keyed) continue;
 
         const docBuckets = computeDocumentSpatialBuckets(data, bucketZoom);
-        for (const bKey of docBuckets) {
-          let list = featuresByBucket.get(bKey);
-          if (!list) {
-            list = [];
-            featuresByBucket.set(bKey, list);
-          }
-          list.push(keyed);
-        }
+        appendFeatureToBuckets(featuresByBucket, docBuckets, keyed);
       }
 
       const entry: LegacyFallbackCacheEntry = {
@@ -698,63 +547,52 @@ export function createPropertyTileService(
     allowedTenant: (docTenantId: string | undefined | null) => boolean
   ): Promise<CachedBucket> {
     const cacheKey = `${tenantScope}:${bucketKey}`;
-    const cached = bucketCache.get(cacheKey);
-    if (cached) return cached;
+    return loadCachedBucket({
+      cacheKey,
+      bucketCache,
+      inFlightBuckets,
+      indexOptions: PROPERTY_TILE_INDEX_OPTIONS,
+      loadFeatures: async () => {
+        // Query property_data and erfs in parallel for this spatial bucket.
+        const [propertyFeatures, erfFeatures] = await Promise.all([
+          queryCollectionBucket(
+            db,
+            'property_data',
+            bucketKey,
+            tenantScope,
+            callerTenant,
+            isSuper,
+            allowedTenant
+          ),
+          queryCollectionBucket(
+            db,
+            'erfs',
+            bucketKey,
+            tenantScope,
+            callerTenant,
+            isSuper,
+            allowedTenant
+          ),
+        ]);
 
-    const inFlight = inFlightBuckets.get(cacheKey);
-    if (inFlight) return inFlight;
+        const combined = deduplicateKeyedFeatures([...propertyFeatures, ...erfFeatures]);
 
-    const promise = (async (): Promise<CachedBucket> => {
-      // Query property_data and erfs in parallel for this spatial bucket.
-      const [propertyFeatures, erfFeatures] = await Promise.all([
-        queryCollectionBucket(
-          db,
-          'property_data',
-          bucketKey,
-          tenantScope,
-          callerTenant,
-          isSuper,
-          allowedTenant
-        ),
-        queryCollectionBucket(
-          db,
-          'erfs',
-          bucketKey,
-          tenantScope,
-          callerTenant,
-          isSuper,
-          allowedTenant
-        ),
-      ]);
-
-      let combined = deduplicateKeyedFeatures([...propertyFeatures, ...erfFeatures]);
-
-      // Preserve CADASTRE_PARCELS_STORE fallback when no Firestore polygon exists in this bucket.
-      const hasPolygons = combined.some(
-        (item) =>
-          item.feature.geometry.type === 'Polygon' ||
-          item.feature.geometry.type === 'MultiPolygon'
-      );
-      if (!hasPolygons) {
-        const fallbackParcels = getCadastreBucketFeatures(bucketKey);
-        if (fallbackParcels.length > 0) {
-          combined = deduplicateKeyedFeatures([...combined, ...fallbackParcels]);
+        // Preserve CADASTRE_PARCELS_STORE fallback when no Firestore polygon exists in this bucket.
+        const hasPolygons = combined.some(
+          (item) =>
+            item.feature.geometry.type === 'Polygon' ||
+            item.feature.geometry.type === 'MultiPolygon'
+        );
+        if (!hasPolygons) {
+          const fallbackParcels = getCadastreBucketFeatures(bucketKey);
+          if (fallbackParcels.length > 0) {
+            return [...combined, ...fallbackParcels];
+          }
         }
-      }
 
-      const tileIndex = createTileIndex(combined.map((item) => item.feature));
-      const entry: CachedBucket = {
-        keyedFeatures: combined,
-        tileIndex,
-      };
-      bucketCache.set(cacheKey, entry);
-      return entry;
-    })().finally(() => {
-      inFlightBuckets.delete(cacheKey);
+        return combined;
+      },
     });
-
-    inFlightBuckets.set(cacheKey, promise);
-    return promise;
   }
 
   async function getTilePbf(req: PropertyTileRequest): Promise<Buffer | null> {
@@ -770,28 +608,11 @@ export function createPropertyTileService(
       return pbfCache.get(pbfKey) ?? null;
     }
 
-    let tileIndex: GeoJsonVtIndexLike;
-    if (bucketKeys.length === 1) {
-      const bucket = await loadBucket(
-        db,
-        bucketKeys[0],
-        tenantScope,
-        callerTenant,
-        isSuper,
-        allowedTenant
-      );
-      tileIndex = bucket.tileIndex;
-    } else {
-      // Multi-bucket parent tile (e.g. z11/z12): load child buckets in parallel
-      // (each individually coalesced/cached) and deduplicate spanning polygons.
-      const buckets = await Promise.all(
-        bucketKeys.map((bKey) =>
-          loadBucket(db, bKey, tenantScope, callerTenant, isSuper, allowedTenant)
-        )
-      );
-      const merged = deduplicateKeyedFeatures(buckets.flatMap((b) => b.keyedFeatures));
-      tileIndex = createTileIndex(merged.map((item) => item.feature));
-    }
+    const tileIndex = await resolveTileIndexForBuckets(
+      bucketKeys,
+      (bKey) => loadBucket(db, bKey, tenantScope, callerTenant, isSuper, allowedTenant),
+      PROPERTY_TILE_INDEX_OPTIONS
+    );
 
     const tile = tileIndex.getTile(z, x, y);
     if (!tile) {
