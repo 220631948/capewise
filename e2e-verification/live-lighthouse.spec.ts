@@ -66,21 +66,23 @@ test.describe('CapeWise Live Lighthouse Performance Scan - All Pages', () => {
 
       // Collect Core Web Vitals via Performance API
       const perfData = await page.evaluate(() => {
-        const navEntry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
+        const navEntry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
         const paintEntries = performance.getEntriesByType('paint');
-        const lcpEntry = performance.getEntriesByType('largest-contentful-paint')[0] as PerformanceEntry;
-        const clsEntries = performance.getEntriesByType('layout-shift') as PerformanceEntry[];
+        const lcpEntry = performance.getEntriesByType('largest-contentful-paint')[0] as PerformanceEntry | undefined;
+        const clsEntries = performance.getEntriesByType('layout-shift') as Array<
+          PerformanceEntry & { hadRecentInput?: boolean; value?: number }
+        >;
 
         const firstContentfulPaint = paintEntries.find(e => e.name === 'first-contentful-paint')?.startTime || 0;
         const largestContentfulPaint = lcpEntry?.startTime || 0;
         const cumulativeLayoutShift = clsEntries.reduce((sum, entry) => {
-          if (!entry.hadRecentInput) return sum + entry.value;
+          if (!entry.hadRecentInput) return sum + (entry.value ?? 0);
           return sum;
         }, 0);
 
         return {
-          domContentLoaded: navEntry?.domContentLoadedEventEnd - navEntry.navigationStart || 0,
-          loadComplete: navEntry?.loadEventEnd - navEntry.navigationStart || 0,
+          domContentLoaded: navEntry ? navEntry.domContentLoadedEventEnd - navEntry.startTime : 0,
+          loadComplete: navEntry ? navEntry.loadEventEnd - navEntry.startTime : 0,
           firstContentfulPaint,
           largestContentfulPaint,
           cumulativeLayoutShift,
