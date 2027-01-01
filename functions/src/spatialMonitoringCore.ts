@@ -54,6 +54,10 @@
  *     post-filtering), added bounded `resultOffset` pagination with truncation metadata,
  *     added `citymaps.capetown.gov.za` -> `esapqa.capetown.gov.za` HPOZ failover, and
  *     enforced fail-closed geometry checks on all spatial layers.
+ *   - 2027-01-01: Added optional spatial-bucketed `erfs` query support, keyed
+ *     `match_logs` creation (`buildMatchLogDocId` / `createMatchLogIfAbsent` /
+ *     `hasMatchLogByHash`), `watchlist_monitor_state` adapter contracts, and
+ *     `registerLastSuccessAt` reporting for Cloud Tasks fan-out workers.
  *   - 2026-12-31: Integrated PR #1880 hardening into the shared core:
  *     deterministic `match_logs` IDs (`buildDeterministicMatchLogId`),
  *     compacted/size-bounded `watchlist_monitor_snapshots` records,
@@ -72,6 +76,7 @@
 import { createHash } from 'node:crypto';
 import {
   aoiToEsriQueryGeometry,
+  aoiToSpatialBuckets,
   extractValidLngLat,
   geometryIntersectsAoi,
   normalizeMonitoredRegisters,
@@ -164,6 +169,8 @@ export const DEFAULT_WATCHLISTS_PAGE_SIZE = 50;
 export const DEFAULT_ERFS_PAGE_SIZE = 200;
 export const DEFAULT_EXISTING_HASHES_PAGE_SIZE = 500;
 export const FIRESTORE_BATCH_WRITE_LIMIT = 500;
+export const FIRESTORE_ARRAY_CONTAINS_ANY_LIMIT = 30;
+export const MAX_SPATIAL_BUCKET_QUERY_KEYS = 90;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -223,6 +230,23 @@ export interface PaginatedDocsResult<T> {
   nextCursor: string | null;
 }
 
+export interface WatchlistMonitorStateDoc {
+  watchlistId: string;
+  ownerUid: string;
+  active: boolean;
+  cadence: MonitoringCadence | null;
+  nextDueAt: string | null;
+  lastDispatchedAt?: string | null;
+  lastRunAt?: string | null;
+  lastSuccessAt?: string | null;
+  updatedAt: string;
+}
+
+export interface WatchlistMonitorStatePage {
+  docs: Array<{ id: string; data: WatchlistMonitorStateDoc }>;
+  nextCursor: unknown | null;
+}
+
 export interface SpatialMonitoringDbAdapter {
   /** Cursor-paginated watchlists scan (never queries .where('tenantId')). */
   listWatchlistsPage?: (
@@ -231,6 +255,15 @@ export interface SpatialMonitoringDbAdapter {
   ) => Promise<PaginatedDocsResult<SpatialWatchlistDoc>>;
   /** Legacy fallback for test mocks; production adapter uses listWatchlistsPage. */
   getWatchlists?: () => Promise<SpatialWatchlistDoc[]>;
+  getWatchlistDoc?: (watchlistId: string) => Promise<SpatialWatchlistDoc | null>;
+  getMonitorState?: (watchlistId: string) => Promise<WatchlistMonitorStateDoc | null>;
+  saveMonitorState?: (watchlistId: string, state: WatchlistMonitorStateDoc) => Promise<void>;
+  deleteMonitorState?: (watchlistId: string) => Promise<void>;
+  getDueMonitorStatesPage?: (
+    nowIso: string,
+    pageSize: number,
+    cursor?: unknown
+  ) => Promise<WatchlistMonitorStatePage>;
   getUserDoc: (uid: string) => Promise<SpatialUserDoc>;
   getSnapshot: (snapshotId: string) => Promise<MonitorSnapshotDoc | null>;
   saveSnapshot: (snapshotId: string, snapshot: MonitorSnapshotDoc) => Promise<void>;
@@ -242,7 +275,14 @@ export interface SpatialMonitoringDbAdapter {
   ) => Promise<PaginatedDocsResult<SpatialErfDoc>>;
   /** Legacy fallback for test mocks; production adapter uses listErfsForTenantPage. */
   getErfsForTenant?: (tenantId: string | null) => Promise<SpatialErfDoc[]>;
+  getErfsForTenantBySpatialBuckets?: (
+    tenantId: string | null,
+    spatialBuckets: string[]
+  ) => Promise<SpatialErfDoc[]>;
+  tenantHasSpatialBucketedErfs?: (tenantId: string | null) => Promise<boolean>;
   getExistingChangeHashes: (watchlistId: string) => Promise<Set<string>>;
+  hasMatchLogByHash?: (watchlistId: string, changeHash: string) => Promise<boolean>;
+  createMatchLogIfAbsent?: (docId: string, entry: Record<string, unknown>) => Promise<boolean>;
   commitMatchLogs: (entries: Array<Record<string, unknown>>) => Promise<void>;
 }
 
@@ -263,10 +303,16 @@ export interface WatchlistEvaluationOverrides {
 }
 
 export interface PollErfValuationsPreloaded {
-  ownerExists: boolean;
-  ownerTenantId: string | null;
+  ownerResolved?: boolean;
+  ownerExists?: boolean;
+  ownerTenantId?: string | null;
   erfDocs?: SpatialErfDoc[];
+  tenantErfCache?: Map<string, Promise<SpatialErfDoc[]>>;
+  tenantBucketProbeCache?: Map<string, Promise<boolean>>;
+  runCache?: SpatialMonitoringRunCache;
 }
+
+export type PollErfValuationsOptions = PollErfValuationsPreloaded;
 
 export interface SpatialMonitoringOwnerInfo {
   exists: boolean;
@@ -276,6 +322,7 @@ export interface SpatialMonitoringOwnerInfo {
 export interface SpatialMonitoringRunCache {
   getOwnerInfo: (ownerUid: string) => Promise<SpatialMonitoringOwnerInfo>;
   getTenantErfs: (tenantId: string | null) => Promise<SpatialErfDoc[]>;
+  tenantHasSpatialBuckets?: (tenantId: string | null) => Promise<boolean>;
 }
 
 export interface WatchlistEvaluationOptions {
@@ -304,6 +351,7 @@ export interface WatchlistEvaluationResult {
   truncatedRegisters?: MonitoredRegister[];
   createdMatchLogs: number;
   upstreamErrors: string[];
+  registerLastSuccessAt?: Partial<Record<MonitoredRegister, string>>;
 }
 
 export function assertAllowedOutboundHost(urlString: string): URL {
@@ -377,6 +425,14 @@ export function normalizeSuburbLabel(value: unknown): string {
 export function buildSnapshotId(watchlistId: string, register: MonitoredRegister): string {
   const safeWatchlistId = watchlistId.replace(/[^a-zA-Z0-9_-]/g, '_');
   return `${safeWatchlistId}__${register}`;
+}
+
+export function buildMatchLogDocId(watchlistId: string, changeHash: string): string {
+  const digest = createHash('sha256')
+    .update(`${watchlistId}:${changeHash}`)
+    .digest('hex')
+    .slice(0, 32);
+  return `sm_${digest}`;
 }
 
 export function isWatchlistDue(
@@ -1285,6 +1341,7 @@ export function createSpatialMonitoringRunCache(
 ): SpatialMonitoringRunCache {
   const ownerInfoCache = new Map<string, Promise<SpatialMonitoringOwnerInfo>>();
   const tenantErfsCache = new Map<string, Promise<SpatialErfDoc[]>>();
+  const tenantBucketProbeCache = new Map<string, Promise<boolean>>();
   const pageSize = Math.max(1, Math.floor(erfPageSize));
 
   const getOwnerInfo = (ownerUid: string): Promise<SpatialMonitoringOwnerInfo> => {
@@ -1344,7 +1401,23 @@ export function createSpatialMonitoringRunCache(
     return promise;
   };
 
-  return { getOwnerInfo, getTenantErfs };
+  const tenantHasSpatialBuckets = (tenantId: string | null): Promise<boolean> => {
+    if (!adapter.tenantHasSpatialBucketedErfs) {
+      return Promise.resolve(false);
+    }
+    const cacheKey = tenantId === null ? 'null:' : `tenant:${tenantId}`;
+    const existing = tenantBucketProbeCache.get(cacheKey);
+    if (existing) return existing;
+
+    const promise = adapter.tenantHasSpatialBucketedErfs(tenantId).catch((err: unknown) => {
+      tenantBucketProbeCache.delete(cacheKey);
+      throw err;
+    });
+    tenantBucketProbeCache.set(cacheKey, promise);
+    return promise;
+  };
+
+  return { getOwnerInfo, getTenantErfs, tenantHasSpatialBuckets };
 }
 
 export async function pollErfValuations(
@@ -1362,12 +1435,12 @@ export async function pollErfValuations(
     typeof erfPageSizeOrPreloaded === 'number' ? erfPageSizeOrPreloaded : DEFAULT_ERFS_PAGE_SIZE;
 
   let ownerTenantId: string | null;
-  if (preloaded) {
-    if (!preloaded.ownerExists) {
+  if (preloaded && (preloaded.ownerResolved || preloaded.ownerExists !== undefined)) {
+    if (preloaded.ownerExists === false) {
       // Fail closed when owner user document is missing
       return { records: {}, ownerTenantId: null };
     }
-    ownerTenantId = preloaded.ownerTenantId;
+    ownerTenantId = preloaded.ownerTenantId ?? null;
   } else {
     const userSnap = await adapter.getUserDoc(ownerUid);
     if (!userSnap || !userSnap.exists) {
@@ -1422,23 +1495,106 @@ export async function pollErfValuations(
     }
   };
 
+  const tenantCacheKey = ownerTenantId ?? '';
+  const loadFallbackTenantErfs = async (): Promise<SpatialErfDoc[]> => {
+    if (preloaded?.runCache) {
+      return preloaded.runCache.getTenantErfs(ownerTenantId);
+    }
+    if (preloaded?.tenantErfCache) {
+      let pending = preloaded.tenantErfCache.get(tenantCacheKey);
+      if (!pending) {
+        pending = (async () => {
+          if (adapter.listErfsForTenantPage) {
+            const docs: SpatialErfDoc[] = [];
+            let cursor: string | undefined;
+            const seenCursors = new Set<string>();
+            do {
+              const page = await adapter.listErfsForTenantPage(ownerTenantId, pageSize, cursor);
+              docs.push(...page.docs);
+              if (!page.nextCursor || seenCursors.has(page.nextCursor)) {
+                break;
+              }
+              seenCursors.add(page.nextCursor);
+              cursor = page.nextCursor;
+            } while (cursor);
+            return docs;
+          }
+          if (adapter.getErfsForTenant) {
+            return adapter.getErfsForTenant(ownerTenantId);
+          }
+          return [];
+        })().catch((err: unknown) => {
+          preloaded.tenantErfCache?.delete(tenantCacheKey);
+          throw err;
+        });
+        preloaded.tenantErfCache.set(tenantCacheKey, pending);
+      }
+      return pending;
+    }
+    if (adapter.listErfsForTenantPage) {
+      const docs: SpatialErfDoc[] = [];
+      let cursor: string | undefined;
+      const seenCursors = new Set<string>();
+      do {
+        const page = await adapter.listErfsForTenantPage(ownerTenantId, pageSize, cursor);
+        docs.push(...page.docs);
+        if (!page.nextCursor || seenCursors.has(page.nextCursor)) {
+          break;
+        }
+        seenCursors.add(page.nextCursor);
+        cursor = page.nextCursor;
+      } while (cursor);
+      return docs;
+    }
+    if (adapter.getErfsForTenant) {
+      return adapter.getErfsForTenant(ownerTenantId);
+    }
+    return [];
+  };
+
   if (preloaded?.erfDocs) {
     processErfDocs(preloaded.erfDocs);
-  } else if (adapter.listErfsForTenantPage) {
-    let cursor: string | undefined;
-    const seenCursors = new Set<string>();
-    do {
-      const page = await adapter.listErfsForTenantPage(ownerTenantId, pageSize, cursor);
-      processErfDocs(page.docs);
-      if (!page.nextCursor || seenCursors.has(page.nextCursor)) {
-        break;
+  } else {
+    const aoiBuckets = aoiToSpatialBuckets(aoi);
+    if (
+      adapter.getErfsForTenantBySpatialBuckets &&
+      aoiBuckets.length > 0 &&
+      aoiBuckets.length <= MAX_SPATIAL_BUCKET_QUERY_KEYS
+    ) {
+      const bucketedDocs = await adapter.getErfsForTenantBySpatialBuckets(
+        ownerTenantId,
+        aoiBuckets
+      );
+      if (bucketedDocs.length > 0) {
+        processErfDocs(bucketedDocs);
+      } else if (adapter.tenantHasSpatialBucketedErfs) {
+        let hasBuckets: boolean;
+        if (preloaded?.runCache?.tenantHasSpatialBuckets) {
+          hasBuckets = await preloaded.runCache.tenantHasSpatialBuckets(ownerTenantId);
+        } else if (preloaded?.tenantBucketProbeCache) {
+          let pendingProbe = preloaded.tenantBucketProbeCache.get(tenantCacheKey);
+          if (!pendingProbe) {
+            pendingProbe = adapter
+              .tenantHasSpatialBucketedErfs(ownerTenantId)
+              .catch((err: unknown) => {
+                preloaded.tenantBucketProbeCache?.delete(tenantCacheKey);
+                throw err;
+              });
+            preloaded.tenantBucketProbeCache.set(tenantCacheKey, pendingProbe);
+          }
+          hasBuckets = await pendingProbe;
+        } else {
+          hasBuckets = await adapter.tenantHasSpatialBucketedErfs(ownerTenantId);
+        }
+        if (!hasBuckets) {
+          processErfDocs(await loadFallbackTenantErfs());
+        }
+      } else {
+        processErfDocs(await loadFallbackTenantErfs());
       }
-      seenCursors.add(page.nextCursor);
-      cursor = page.nextCursor;
-    } while (cursor);
-  } else if (adapter.getErfsForTenant) {
-    const erfDocs = await adapter.getErfsForTenant(ownerTenantId);
-    processErfDocs(erfDocs);
+    } else {
+      processErfDocs(await loadFallbackTenantErfs());
+    }
   }
 
   return { records, ownerTenantId };
@@ -1664,10 +1820,15 @@ export async function evaluateWatchlistMonitoring(
     return sharedParcelsPromise;
   };
 
+  const registerLastSuccessAt: Partial<Record<MonitoredRegister, string>> = {};
+
   const registerOutcomes = await Promise.all(
     config.registers.map(async (register) => {
       const snapshotId = buildSnapshotId(watchlistId, register);
       const prevSnapshot = await options.adapter.getSnapshot(snapshotId);
+      if (prevSnapshot?.lastSuccessAt) {
+        registerLastSuccessAt[register] = prevSnapshot.lastSuccessAt;
+      }
 
       if (
         options.mode === 'scheduled' &&
@@ -1721,14 +1882,18 @@ export async function evaluateWatchlistMonitoring(
           ownerTenantId = (await runCache.getOwnerInfo(config.ownerUid)).tenantId;
         } else if (register === 'erf_valuations') {
           const ownerInfo = await runCache.getOwnerInfo(config.ownerUid);
-          const erfDocs = ownerInfo.exists
-            ? await runCache.getTenantErfs(ownerInfo.tenantId)
-            : [];
-          const result = await pollErfValuations(aoi, config.ownerUid, options.adapter, {
-            ownerExists: ownerInfo.exists,
-            ownerTenantId: ownerInfo.tenantId,
-            erfDocs,
-          });
+          const result = await pollErfValuations(
+            aoi,
+            config.ownerUid,
+            options.adapter,
+            options.erfPageSize ?? DEFAULT_ERFS_PAGE_SIZE,
+            {
+              ownerResolved: true,
+              ownerExists: ownerInfo.exists,
+              ownerTenantId: ownerInfo.tenantId,
+              runCache,
+            }
+          );
           currentRecords = result.records;
           ownerTenantId = result.ownerTenantId;
         }
@@ -1806,7 +1971,11 @@ export async function evaluateWatchlistMonitoring(
   const upstreamErrors: string[] = [];
   let baselineInitialized = false;
   const candidateEntries: Array<{ diff: RegisterDiffItem; ownerTenantId: string | null }> = [];
-  const pendingSnapshots: Array<{ snapshotId: string; snapshot: MonitorSnapshotDoc }> = [];
+  const pendingSnapshots: Array<{
+    register: MonitoredRegister;
+    snapshotId: string;
+    snapshot: MonitorSnapshotDoc;
+  }> = [];
 
   for (const outcome of registerOutcomes) {
     if (!outcome) continue;
@@ -1822,48 +1991,94 @@ export async function evaluateWatchlistMonitoring(
       truncatedRegisters.push(outcome.register);
     }
     if (outcome.pendingSnapshot) {
-      pendingSnapshots.push(outcome.pendingSnapshot);
+      pendingSnapshots.push({
+        register: outcome.register,
+        snapshotId: outcome.pendingSnapshot.snapshotId,
+        snapshot: outcome.pendingSnapshot.snapshot,
+      });
     }
     for (const diff of outcome.diffs) {
       candidateEntries.push({ diff, ownerTenantId: outcome.ownerTenantId });
     }
   }
 
-  const newMatchLogs: Array<Record<string, unknown>> = [];
+  let createdMatchLogs = 0;
   if (candidateEntries.length > 0) {
-    const existingHashes = await options.adapter.getExistingChangeHashes(watchlistId);
-    const seenHashes = new Set<string>(existingHashes);
-
-    for (const { diff, ownerTenantId } of candidateEntries) {
-      if (seenHashes.has(diff.changeHash)) {
-        continue;
+    if (options.adapter.createMatchLogIfAbsent) {
+      const seenHashes = new Set<string>();
+      for (const { diff, ownerTenantId } of candidateEntries) {
+        if (seenHashes.has(diff.changeHash)) {
+          continue;
+        }
+        seenHashes.add(diff.changeHash);
+        const entry: Record<string, unknown> = {
+          watchlistId,
+          ownerUid: config.ownerUid,
+          erfNumber: diff.erfNumber,
+          allotmentArea: diff.allotmentArea,
+          matchedAt: nowIso,
+          read: false,
+          sourceRegister: diff.sourceRegister,
+          changeSummary: diff.changeSummary,
+          changeHash: diff.changeHash,
+          retrievedAt: diff.retrievedAt,
+        };
+        if (ownerTenantId) {
+          entry.tenantId = ownerTenantId;
+        }
+        if (options.adapter.hasMatchLogByHash) {
+          const legacyExists = await options.adapter.hasMatchLogByHash(
+            watchlistId,
+            diff.changeHash
+          );
+          if (legacyExists) {
+            continue;
+          }
+        }
+        const docId = buildMatchLogDocId(watchlistId, diff.changeHash);
+        const created = await options.adapter.createMatchLogIfAbsent(docId, entry);
+        if (created) {
+          createdMatchLogs += 1;
+        }
       }
-      seenHashes.add(diff.changeHash);
-      const entry: Record<string, unknown> = {
-        watchlistId,
-        ownerUid: config.ownerUid,
-        erfNumber: diff.erfNumber,
-        allotmentArea: diff.allotmentArea,
-        matchedAt: nowIso,
-        read: false,
-        sourceRegister: diff.sourceRegister,
-        changeSummary: diff.changeSummary,
-        changeHash: diff.changeHash,
-        retrievedAt: diff.retrievedAt,
-      };
-      if (ownerTenantId) {
-        entry.tenantId = ownerTenantId;
-      }
-      newMatchLogs.push(entry);
-    }
+    } else {
+      const existingHashes = await options.adapter.getExistingChangeHashes(watchlistId);
+      const seenHashes = new Set<string>(existingHashes);
+      const newMatchLogs: Array<Record<string, unknown>> = [];
 
-    if (newMatchLogs.length > 0) {
-      await options.adapter.commitMatchLogs(newMatchLogs);
+      for (const { diff, ownerTenantId } of candidateEntries) {
+        if (seenHashes.has(diff.changeHash)) {
+          continue;
+        }
+        seenHashes.add(diff.changeHash);
+        const entry: Record<string, unknown> = {
+          watchlistId,
+          ownerUid: config.ownerUid,
+          erfNumber: diff.erfNumber,
+          allotmentArea: diff.allotmentArea,
+          matchedAt: nowIso,
+          read: false,
+          sourceRegister: diff.sourceRegister,
+          changeSummary: diff.changeSummary,
+          changeHash: diff.changeHash,
+          retrievedAt: diff.retrievedAt,
+        };
+        if (ownerTenantId) {
+          entry.tenantId = ownerTenantId;
+        }
+        newMatchLogs.push(entry);
+      }
+
+      if (newMatchLogs.length > 0) {
+        await options.adapter.commitMatchLogs(newMatchLogs);
+        createdMatchLogs = newMatchLogs.length;
+      }
     }
   }
 
-  for (const { snapshotId, snapshot } of pendingSnapshots) {
+  for (const { register, snapshotId, snapshot } of pendingSnapshots) {
     await options.adapter.saveSnapshot(snapshotId, snapshot);
+    registerLastSuccessAt[register] = nowIso;
   }
 
   return {
@@ -1873,8 +2088,9 @@ export async function evaluateWatchlistMonitoring(
     baselineInitialized,
     registersChecked,
     ...(truncatedRegisters.length > 0 ? { truncatedRegisters } : {}),
-    createdMatchLogs: newMatchLogs.length,
+    createdMatchLogs,
     upstreamErrors,
+    registerLastSuccessAt,
   };
 }
 
