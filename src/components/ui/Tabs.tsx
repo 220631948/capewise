@@ -77,7 +77,7 @@ const tabsTriggerVariants = cva(
         default:
           "rounded-lg px-3 py-2 text-sm font-semibold text-surface-600 hover:text-surface-900 data-[state=active]:bg-surface-50 data-[state=active]:text-surface-900 data-[state=active]:shadow-sm",
         drawer:
-          "group flex-1 min-w-0 px-1 py-1.5 shrink-0 text-xs font-semibold rounded-lg flex-col gap-0.5 border border-transparent text-fg-secondary hover:text-fg-primary hover:bg-muted data-[state=active]:bg-primary-500/15 data-[state=active]:text-primary-600 dark:data-[state=active]:text-primary-400 data-[state=active]:border-primary-500/30 data-[state=active]:shadow-2xs",
+          "group flex-1 min-w-0 px-0.5 py-1.5 text-xs font-semibold rounded-lg flex-col gap-0.5 border border-transparent text-fg-secondary hover:text-fg-primary hover:bg-muted data-[state=active]:bg-primary-500/15 data-[state=active]:text-primary-600 dark:data-[state=active]:text-primary-400 data-[state=active]:border-primary-500/30 data-[state=active]:shadow-2xs",
         underline:
           "shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-3 py-2 text-sm font-medium text-surface-500 hover:text-fg-primary hover:border-border-default data-[state=active]:border-primary-600 data-[state=active]:text-primary-600 dark:data-[state=active]:border-primary-400 dark:data-[state=active]:text-primary-400",
         segmented:

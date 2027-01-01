@@ -99,6 +99,7 @@ import { createDevelopmentPrecedentTool } from './developmentPrecedent';
 import { createHeritageLookupTool } from './heritageLookup';
 import { createDevelopmentPipelineTool } from './developmentPipeline';
 import { createGridCapacityTool } from './gridCapacity';
+import { createInfrastructureSitingTool } from './infrastructureSiting';
 import { createCoctMunicipalRatesTool } from './coctMunicipalRates';
 import { createBylawRagSearchTool } from './bylawRagSearch';
 import { valuationEstimateTool } from './valuationEstimate';
@@ -153,6 +154,7 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'heritage_lookup',
   'development_pipeline',
   'grid_capacity',
+  'infrastructure_siting_screen',
   'coct_municipal_rates',
   'bylaw_rag_search',
   'valuation_estimate',
@@ -266,6 +268,7 @@ export function createDefaultRegistry(
     buildToolWithEgressGuard(createHeritageLookupTool, deps),
     buildToolWithEgressGuard(createDevelopmentPipelineTool, deps),
     buildToolWithEgressGuard(createGridCapacityTool, deps),
+    buildToolWithEgressGuard(createInfrastructureSitingTool, deps),
     buildToolWithEgressGuard(createCoctMunicipalRatesTool, deps),
     buildToolWithEgressGuard(createBylawRagSearchTool, deps),
     widen(valuationEstimateTool),

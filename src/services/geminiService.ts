@@ -87,6 +87,7 @@ import type { ParcelRecord } from '@/types/domain';
 import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
+import { formatZarCompact } from '@/utils/formatters';
 import { isAbortError } from '@/utils/apiConfig';
 import {
   formatParcelCitation,
@@ -147,6 +148,18 @@ export interface GenerateTextRagContext {
   limit?: number;
 }
 
+export interface GroundingCitation {
+  type: 'bylaw' | 'workspace';
+  id: string;
+  source: string;
+  title: string;
+}
+
+export interface GenerateTextWithCitationsResult {
+  text: string;
+  groundingCitations: GroundingCitation[];
+}
+
 export interface GenerateTextOptions {
   onErrorStatus?: (reason: GenerateTextFailureReason, httpStatus?: number) => void;
   onHttpStatus?: (
@@ -154,6 +167,32 @@ export interface GenerateTextOptions {
     data?: { isQuotaExceeded?: boolean; error?: string } | null
   ) => void;
   ragContext?: GenerateTextRagContext;
+  onGroundingCitations?: (citations: GroundingCitation[]) => void;
+}
+
+/**
+ * Validates and defensively scrubs `groundingCitations` returned by `POST /api/gemini`
+ * so only typed statutory and workspace citation metadata reaches UI panels.
+ */
+export function sanitizeGroundingCitations(raw: unknown): GroundingCitation[] {
+  if (!Array.isArray(raw)) return [];
+  const out: GroundingCitation[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const scrubbed = geminiService.scrubParcelData(item as Record<string, unknown>) as Record<string, unknown>;
+    const type = scrubbed.type === 'bylaw' || scrubbed.type === 'workspace' ? scrubbed.type : null;
+    const id = typeof scrubbed.id === 'string' ? scrubbed.id.trim() : '';
+    const source = typeof scrubbed.source === 'string' ? scrubbed.source.trim() : '';
+    const title = typeof scrubbed.title === 'string' ? scrubbed.title.trim() : '';
+    if (!type || !id || !source) continue;
+    out.push({
+      type,
+      id,
+      source,
+      title: title || source,
+    });
+  }
+  return out;
 }
 
 export interface SpatialQueryFilters {
@@ -166,6 +205,14 @@ export interface SpatialQueryFilters {
   keyword?: string;
   withinProject?: boolean;
 }
+
+const GEMINI_COMPACT_ZAR_OPTIONS = {
+  fallback: 'N/A',
+  millionDecimals: 2,
+  trimTrailingZeros: false,
+  compactThousands: false,
+  spaceAfterSymbol: true,
+} as const;
 
 export interface ParcelInsightsContext {
   valuationResult?: unknown;
@@ -585,14 +632,6 @@ export function buildBoundedParcelInsightsPrompt(
   return prompt.slice(0, hardLimit);
 }
 
-function formatZarCompact(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return 'N/A';
-  if (value >= 1_000_000) {
-    return `R ${(value / 1_000_000).toFixed(2)}M`;
-  }
-  return `R ${Math.round(value).toLocaleString('en-ZA')}`;
-}
-
 function buildCitedParcelChips(features: Record<string, unknown>[], limit = 3): string[] {
   const chips: string[] = [];
   const seen = new Set<string>();
@@ -873,8 +912,8 @@ export const geminiService = {
       if (valuationSummary.count > 0) {
         lines.push(
           `- **Valued parcels:** ${valuationSummary.count} of ${parcelCount}`,
-          `- **Range:** ${formatZarCompact(valuationSummary.minZar)} – ${formatZarCompact(valuationSummary.maxZar)}`,
-          `- **Median valuation:** ${formatZarCompact(valuationSummary.medianZar)}`
+          `- **Range:** ${formatZarCompact(valuationSummary.minZar, GEMINI_COMPACT_ZAR_OPTIONS)} – ${formatZarCompact(valuationSummary.maxZar, GEMINI_COMPACT_ZAR_OPTIONS)}`,
+          `- **Median valuation:** ${formatZarCompact(valuationSummary.medianZar, GEMINI_COMPACT_ZAR_OPTIONS)}`
         );
       } else {
         lines.push(
@@ -978,7 +1017,7 @@ export const geminiService = {
       }
       if (valuationSummary.count > 0) {
         lines.push(
-          `- **Viewport median valuation:** ${formatZarCompact(valuationSummary.medianZar)}`
+          `- **Viewport median valuation:** ${formatZarCompact(valuationSummary.medianZar, GEMINI_COMPACT_ZAR_OPTIONS)}`
         );
       }
       if (parcelChips.length > 0) {
@@ -994,7 +1033,7 @@ export const geminiService = {
     ];
     if (valuationSummary.count > 0) {
       overviewLines.push(
-        `- **Valuations (${valuationSummary.count} valued):** Min ${formatZarCompact(valuationSummary.minZar)} | Median ${formatZarCompact(valuationSummary.medianZar)} | Max ${formatZarCompact(valuationSummary.maxZar)}`
+        `- **Valuations (${valuationSummary.count} valued):** Min ${formatZarCompact(valuationSummary.minZar, GEMINI_COMPACT_ZAR_OPTIONS)} | Median ${formatZarCompact(valuationSummary.medianZar, GEMINI_COMPACT_ZAR_OPTIONS)} | Max ${formatZarCompact(valuationSummary.maxZar, GEMINI_COMPACT_ZAR_OPTIONS)}`
       );
     }
     if (topZoningCategories.length > 0) {
@@ -1148,6 +1187,9 @@ export const geminiService = {
         options?.onErrorStatus?.('unavailable', response.status);
         return null;
       }
+      if (options?.onGroundingCitations) {
+        options.onGroundingCitations(sanitizeGroundingCitations(data.groundingCitations));
+      }
       return data.text;
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
@@ -1158,6 +1200,29 @@ export const geminiService = {
       options?.onErrorStatus?.('unavailable');
       return null;
     }
+  },
+
+  /**
+   * Generates text via `POST /api/gemini` and returns both the drafted text
+   * and any verified statutory/workspace `groundingCitations`.
+   * Delegates to `generateText` so existing callers and test mocks stay compatible.
+   */
+  async generateTextWithCitations(
+    prompt: string,
+    systemInstruction: string = SYSTEM_INSTRUCTION,
+    signal?: AbortSignal,
+    options?: GenerateTextOptions
+  ): Promise<GenerateTextWithCitationsResult | null> {
+    let groundingCitations: GroundingCitation[] = [];
+    const text = await this.generateText(prompt, systemInstruction, signal, {
+      ...options,
+      onGroundingCitations: (citations) => {
+        groundingCitations = citations;
+        options?.onGroundingCitations?.(citations);
+      },
+    });
+    if (!text) return null;
+    return { text, groundingCitations };
   },
 
   async generateAdvancedReport(prompt: string, enableThinking: boolean = true, enableSearch: boolean = true): Promise<string | null> {
