@@ -156,7 +156,7 @@ export function useLayerPreferences(enabled = true) {
       
       try {
         // Attempt IndexedDB first as a reliable offline-first cache
-        const localPrefs = await getLocalPreferences(user.uid);
+        const localPrefs = await getLocalPreferences<LayerPreferences>(user.uid);
         if (localPrefs && isMounted) {
           setPreferences(localPrefs);
         }
@@ -171,7 +171,7 @@ export function useLayerPreferences(enabled = true) {
         let snap;
         try {
           snap = await getDocWithRetry(prefRef);
-        } catch (_dbErr: any) {
+        } catch (_dbErr: unknown) {
           if (!localPrefs) {
             const cached = localStorage.getItem('capewise_layer_prefs_' + user.uid);
             if (cached) {

@@ -28,11 +28,16 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Extracted from dagValidator.ts to break the circular import
  *     chain registry -> stacSentinelNdvi -> dagValidator -> registry.
+ *   - 2026-12-31: Added corridor LineString and half-width validation helpers
+ *     with EPSG:4326 bounds, Null-Island [0, 0] rejection, and vertex count cap.
  *
  * AI AGENT NOTES:
  *   - Keep this module dependency-free; never import registry or tool modules.
  * ============================================================
  */
+
+export const MAX_CORRIDOR_VERTICES = 500;
+export const MAX_CORRIDOR_HALF_WIDTH_METERS = 5_000;
 
 export function validateCoordinates(lng: number, lat: number): string | null {
   if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
@@ -79,4 +84,107 @@ export function validateBbox(bbox: unknown): string | null {
     return 'Null-Island bounding box center near [0,0] is rejected by spatial guardrail';
   }
   return null;
+}
+
+export interface ParsedCorridorInput {
+  corridorCoordinates?: [number, number][];
+  corridorLineString?: {
+    type: 'LineString';
+    coordinates: [number, number][];
+  };
+  corridorHalfWidthMeters?: number;
+  error?: string;
+}
+
+export function validateCorridorCoordinates(
+  raw: unknown
+): { coordinates?: [number, number][]; error?: string } {
+  if (!Array.isArray(raw) || raw.length < 2) {
+    return {
+      error: 'Corridor geometry requires a WGS84 LineString with at least 2 [lng, lat] vertices',
+    };
+  }
+  if (raw.length > MAX_CORRIDOR_VERTICES) {
+    return {
+      error: `Corridor geometry exceeds maximum of ${MAX_CORRIDOR_VERTICES} vertices`,
+    };
+  }
+  const parsed: [number, number][] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const pt = raw[i];
+    if (!Array.isArray(pt) || pt.length !== 2) {
+      return { error: `Corridor vertex #${i + 1} must be a [lng, lat] tuple` };
+    }
+    const lng = pt[0];
+    const lat = pt[1];
+    if (typeof lng !== 'number' || typeof lat !== 'number') {
+      return { error: `Corridor vertex #${i + 1} must contain numeric [lng, lat] values` };
+    }
+    const coordErr = validateCoordinates(lng, lat);
+    if (coordErr) {
+      return { error: `Corridor vertex #${i + 1}: ${coordErr}` };
+    }
+    parsed.push([lng, lat]);
+  }
+  return { coordinates: parsed };
+}
+
+export function parseCorridorInput(body: Record<string, unknown>): ParsedCorridorInput {
+  const hasCoords = body.corridorCoordinates !== undefined && body.corridorCoordinates !== null;
+  const hasLineString = body.corridorLineString !== undefined && body.corridorLineString !== null;
+  const hasHalfWidth =
+    body.corridorHalfWidthMeters !== undefined && body.corridorHalfWidthMeters !== null;
+
+  let rawCoords: unknown;
+  if (hasCoords) {
+    rawCoords = body.corridorCoordinates;
+  } else if (hasLineString) {
+    const ls = body.corridorLineString as Record<string, unknown>;
+    if (!ls || typeof ls !== 'object' || ls.type !== 'LineString' || !Array.isArray(ls.coordinates)) {
+      return {
+        error: 'corridorLineString must be a GeoJSON LineString with a coordinates array',
+      };
+    }
+    rawCoords = ls.coordinates;
+  }
+
+  let validatedCoords: [number, number][] | undefined;
+  if (hasCoords || hasLineString) {
+    const coordResult = validateCorridorCoordinates(rawCoords);
+    if (coordResult.error) {
+      return { error: coordResult.error };
+    }
+    validatedCoords = coordResult.coordinates;
+  }
+
+  let validatedHalfWidth: number | undefined;
+  if (hasHalfWidth) {
+    const hw = body.corridorHalfWidthMeters;
+    if (
+      typeof hw !== 'number' ||
+      !Number.isFinite(hw) ||
+      hw <= 0 ||
+      hw > MAX_CORRIDOR_HALF_WIDTH_METERS
+    ) {
+      return {
+        error: `corridorHalfWidthMeters must be a positive finite number up to ${MAX_CORRIDOR_HALF_WIDTH_METERS}m`,
+      };
+    }
+    validatedHalfWidth = hw;
+  }
+
+  return {
+    ...(validatedCoords
+      ? {
+          corridorCoordinates: validatedCoords,
+          corridorLineString: {
+            type: 'LineString' as const,
+            coordinates: validatedCoords,
+          },
+        }
+      : {}),
+    ...(validatedHalfWidth !== undefined
+      ? { corridorHalfWidthMeters: validatedHalfWidth }
+      : {}),
+  };
 }
