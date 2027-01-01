@@ -38,6 +38,7 @@
  *   - searchDemoCadastreFallbackForOmniSearch()
  *
  * DEPENDENCIES:
+ *   - ../fixtures/cadastreDemoFixtures.ts (CADASTRE_PARCELS_STORE, type CadastreParcelRecord)
  *   - ../source_connectors/cctOpenDataClient.ts
  *   - ./offlineCadastreService.ts (isSyntheticSeedHydrationAllowed)
  *   - ./cadastreProvenance.ts (CADASTRE_PARCELS_STORE_PROVENANCE, OfflineCadastreRecordProvenance, isSyntheticFeatureOrRecord)
@@ -48,6 +49,8 @@
  *   Output: Live-first resolved parcel/dossier/suburb records or explicitly badged demo fixtures
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Imported CADASTRE_PARCELS_STORE and CadastreParcelRecord from
+ *     ../fixtures/cadastreDemoFixtures.ts after extracting demo fixtures out of cctOpenDataClient.ts.
  *   - 2026-12-31: Created unified live-first cadastre resolver and demo gate
  *     for MCP tools, MCP resources, and OmniSearch.
  *
@@ -60,10 +63,12 @@
 
 import {
   CADASTRE_PARCELS_STORE,
+  type CadastreParcelRecord,
+} from '../fixtures/cadastreDemoFixtures.ts';
+import {
   queryCCTParcelsByCoords,
   queryCCTZoningByCoords,
   searchCCTParcels,
-  type CadastreParcelRecord,
 } from '../source_connectors/cctOpenDataClient.ts';
 import { isSyntheticSeedHydrationAllowed } from './offlineCadastreService.ts';
 import {
