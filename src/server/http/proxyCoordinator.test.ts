@@ -587,6 +587,41 @@ describe('SingleFlightProxyCoordinator & /api/proxy handlers', () => {
     );
   });
 
+  test('rejects nominatim.openstreetmap.org with HTTP 403 and server.ts excludes it from allowedDomains', async () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    const allowlistMatch = serverSrc.match(/const allowedDomains = new Set\(\[([\s\S]*?)\]\);/);
+    assert.ok(allowlistMatch, 'server.ts must define allowedDomains Set');
+    assert.ok(
+      !allowlistMatch[1].includes("'nominatim.openstreetmap.org'") &&
+        !allowlistMatch[1].includes('"nominatim.openstreetmap.org"'),
+      'nominatim.openstreetmap.org must not be in /api/proxy allowedDomains'
+    );
+
+    const handlers = createProxyHandlers({
+      allowedDomains: TEST_ALLOWED_DOMAINS,
+      lookup: makePublicLookup(),
+      fetchImpl: async () => {
+        throw new Error('fetchImpl must not be called for blocked nominatim.openstreetmap.org host');
+      },
+    });
+
+    await withTestServer(
+      (app) => {
+        app.all('/api/proxy', handlers.preLimiterMiddleware, handlers.proxyHandler);
+      },
+      async (baseUrl) => {
+        const res = await fetch(
+          `${baseUrl}/api/proxy?url=${encodeURIComponent('https://nominatim.openstreetmap.org/search?q=Cape+Town&format=json')}`
+        );
+        assert.equal(res.status, 403);
+        assert.match(res.headers.get('content-type') ?? '', /^application\/json\b/i);
+        const body = (await res.json()) as { error: string; fallback: boolean };
+        assert.match(body.error, /Domain not allowlisted: nominatim\.openstreetmap\.org/);
+        assert.equal(body.fallback, true);
+      }
+    );
+  });
+
   test('refuses to serve upstream HTML, SVG, XHTML, or XML inline when requested with Accept: text/html', async () => {
     const disallowedCases = [
       { path: '/canary.html', contentType: 'text/html; charset=utf-8', body: '<script>alert(1)</script>' },
