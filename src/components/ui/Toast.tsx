@@ -126,7 +126,7 @@ const ToastClose = ({
     ref={ref}
     aria-label="Close notification"
     className={cn(
-      "absolute right-2 top-2 rounded-md p-1 min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-fg-secondary opacity-0 transition-opacity hover:text-fg-primary focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring group-hover:opacity-100 group-[.destructive]:text-state-error/80 group-[.destructive]:hover:text-state-error group-[.destructive]:focus-visible:ring-state-error",
+      "absolute right-2 top-2 rounded-md p-1 min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-fg-secondary opacity-0 transition-opacity hover:text-fg-primary focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring group-hover:opacity-100 group-[.destructive]:text-state-error group-[.destructive]:hover:text-state-error group-[.destructive]:focus-visible:ring-state-error",
       className
     )}
     toast-close=""

@@ -18,7 +18,7 @@
 #   - scripts/quality/security-gate.sh + gitleaks (fail-closed when absent)
 #   - git
 #   - node + the `typescript` package (AST classification, stages 3 and 3b)
-#   - npx + local eslint binary (stage 5)
+#   - node + local eslint package via scripts/qa/lint-staged-blobs.mjs (stage 5)
 #
 # CHANGE NOTES:
 #   - 2026-11-04: stage 4 added. Merge 0a781224 shipped 13 marker-bearing files to a
@@ -28,6 +28,8 @@
 #     targets so hook-dependency and lint errors fail immediately at commit time.
 #   - 2026-12-25: stages 3b and 6 added. Enforce staged user-facing jargon-leak
 #     containment and citation-drift checks when Markdown/adapter files are staged.
+#   - 2026-12-30: stages 4, 5, and 6 now inspect staged git index blobs directly
+#     (verify-no-conflict-markers --staged, lint-staged-blobs.mjs, verify-citation-drift --staged).
 # ============================================================
 set -euo pipefail
 
@@ -160,13 +162,17 @@ done < <(git diff --cached --name-only --diff-filter=ACMR -z)
 if [ "${#STAGED_LINT_FILES[@]}" -eq 0 ]; then
   echo "ℹ️  [Lint Gate] No staged lintable files — skipping staged ESLint."
 else
-  if ! command -v npx >/dev/null 2>&1 || [ ! -x node_modules/.bin/eslint ]; then
-    echo "⛔ [Lint Gate] BLOCKED — ESLint binary is unavailable (run npm ci to install dependencies)."
+  if [ ! -f scripts/qa/lint-staged-blobs.mjs ]; then
+    echo "⛔ [Lint Gate] BLOCKED — scripts/qa/lint-staged-blobs.mjs is missing."
     exit 2
   fi
-  echo "🧹 [Lint Gate] Running ESLint on ${#STAGED_LINT_FILES[@]} staged file(s)..."
+  if ! command -v node >/dev/null 2>&1 || [ ! -x node_modules/.bin/eslint ]; then
+    echo "⛔ [Lint Gate] BLOCKED — Node or ESLint binary is unavailable (run npm ci to install dependencies)."
+    exit 2
+  fi
+  echo "🧹 [Lint Gate] Running ESLint on ${#STAGED_LINT_FILES[@]} staged blob(s)..."
   LINT_RC=0
-  npx eslint --quiet -- "${STAGED_LINT_FILES[@]}" || LINT_RC=$?
+  node scripts/qa/lint-staged-blobs.mjs -- "${STAGED_LINT_FILES[@]}" || LINT_RC=$?
   case "$LINT_RC" in
     0)
       echo "✅ [Lint Gate] Staged ESLint check passed." ;;
@@ -183,9 +189,10 @@ else
 fi
 
 # 6. Citation-drift gate (Markdown & adapter files).
-# verify-citation-drift.mjs scans tracked working-tree files with git grep, so run it
-# when Markdown or root adapter files are staged to catch dead citations without adding
-# noise to code-only commits. Fails closed if the scanner is missing or exits non-zero.
+# verify-citation-drift.mjs --staged scans staged git index blobs via git grep --cached
+# and git show :<path>, so run it when Markdown or root adapter files are staged to catch
+# dead citations in the staged snapshot without adding noise to code-only commits.
+# Fails closed if the scanner is missing or exits non-zero.
 STAGED_DOC_FILES=()
 while IFS= read -r -d '' file; do
   case "$file" in
@@ -204,7 +211,7 @@ else
   fi
   echo "📚 [Citation Gate] Verifying instruction citations (${#STAGED_DOC_FILES[@]} staged doc file(s))..."
   CITE_RC=0
-  node scripts/qa/verify-citation-drift.mjs || CITE_RC=$?
+  node scripts/qa/verify-citation-drift.mjs --staged || CITE_RC=$?
   case "$CITE_RC" in
     0)
       echo "✅ [Citation Gate] Citation-drift check passed." ;;

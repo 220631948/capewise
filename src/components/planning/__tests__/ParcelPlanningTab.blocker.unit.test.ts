@@ -20,12 +20,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React, { act } from 'react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
 import type { ErfRecord } from '@/types/spatial';
 import { StatutoryHardBlockerService } from '@/services/permitwise/StatutoryHardBlockerService';
-import { ParcelPlanningTab } from '../ParcelPlanningTab';
+import type { ParcelPlanningTab as ParcelPlanningTabComponent } from '../ParcelPlanningTab';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -81,6 +81,7 @@ async function withDom(
     container: HTMLElement;
     mount: (element: React.ReactElement, authValue: AuthContextValue) => Promise<void>;
     flush: () => Promise<void>;
+    ParcelPlanningTab: typeof ParcelPlanningTabComponent;
   }) => Promise<void>
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -89,6 +90,15 @@ async function withDom(
 
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
+  const prevNode = (globalThis as Record<string, unknown>).Node;
+  const prevElement = (globalThis as Record<string, unknown>).Element;
+  const prevHTMLElement = (globalThis as Record<string, unknown>).HTMLElement;
+  const prevSVGElement = (globalThis as Record<string, unknown>).SVGElement;
+  const prevEvent = (globalThis as Record<string, unknown>).Event;
+  const prevCustomEvent = (globalThis as Record<string, unknown>).CustomEvent;
+  const prevEventTarget = (globalThis as Record<string, unknown>).EventTarget;
+  const prevNodeFilter = (globalThis as Record<string, unknown>).NodeFilter;
+  const prevMutationObserver = (globalThis as Record<string, unknown>).MutationObserver;
   const prevLocalStorage = (globalThis as Record<string, unknown>).localStorage;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
   const prevFetch = globalThis.fetch;
@@ -98,6 +108,15 @@ async function withDom(
 
   (globalThis as Record<string, unknown>).window = dom.window;
   (globalThis as Record<string, unknown>).document = dom.window.document;
+  (globalThis as Record<string, unknown>).Node = dom.window.Node;
+  (globalThis as Record<string, unknown>).Element = dom.window.Element;
+  (globalThis as Record<string, unknown>).HTMLElement = dom.window.HTMLElement;
+  (globalThis as Record<string, unknown>).SVGElement = dom.window.SVGElement;
+  (globalThis as Record<string, unknown>).Event = dom.window.Event;
+  (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+  (globalThis as Record<string, unknown>).EventTarget = dom.window.EventTarget;
+  (globalThis as Record<string, unknown>).NodeFilter = dom.window.NodeFilter;
+  (globalThis as Record<string, unknown>).MutationObserver = dom.window.MutationObserver;
   (globalThis as Record<string, unknown>).localStorage = dom.window.localStorage;
   (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   (globalThis as Record<string, unknown>).requestAnimationFrame =
@@ -112,7 +131,10 @@ async function withDom(
     json: async () => ({ error: 'unauthenticated' }),
   })) as unknown as typeof fetch;
 
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, { ParcelPlanningTab }] = await Promise.all([
+    import('react-dom/client'),
+    import('../ParcelPlanningTab'),
+  ]);
   const container = dom.window.document.getElementById('app')!;
   const root = createRoot(container);
 
@@ -136,7 +158,7 @@ async function withDom(
   };
 
   try {
-    await fn({ container, mount, flush });
+    await fn({ container, mount, flush, ParcelPlanningTab });
   } finally {
     await act(async () => {
       root.unmount();
@@ -144,6 +166,15 @@ async function withDom(
     globalThis.fetch = prevFetch;
     (globalThis as Record<string, unknown>).window = prevWindow;
     (globalThis as Record<string, unknown>).document = prevDocument;
+    (globalThis as Record<string, unknown>).Node = prevNode;
+    (globalThis as Record<string, unknown>).Element = prevElement;
+    (globalThis as Record<string, unknown>).HTMLElement = prevHTMLElement;
+    (globalThis as Record<string, unknown>).SVGElement = prevSVGElement;
+    (globalThis as Record<string, unknown>).Event = prevEvent;
+    (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+    (globalThis as Record<string, unknown>).EventTarget = prevEventTarget;
+    (globalThis as Record<string, unknown>).NodeFilter = prevNodeFilter;
+    (globalThis as Record<string, unknown>).MutationObserver = prevMutationObserver;
     (globalThis as Record<string, unknown>).localStorage = prevLocalStorage;
     (globalThis as Record<string, unknown>).getComputedStyle = prevGetComputedStyle;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRaf;
@@ -181,7 +212,7 @@ describe('ParcelPlanningTab StatutoryBlockerAlertCard Integration', () => {
       getIdToken: async () => 'firebase-id-token-123',
     } as unknown as AuthContextValue['user'];
 
-    await withDom(async ({ container, mount }) => {
+    await withDom(async ({ container, mount, ParcelPlanningTab }) => {
       await mount(
         React.createElement(ParcelPlanningTab, {
           feature: VALID_PARCEL,
@@ -223,7 +254,7 @@ describe('ParcelPlanningTab StatutoryBlockerAlertCard Integration', () => {
 
     const insufficientAssessment = StatutoryHardBlockerService.evaluate('C01600070000102900000', {});
 
-    await withDom(async ({ container, mount, flush }) => {
+    await withDom(async ({ container, mount, flush, ParcelPlanningTab }) => {
       await mount(
         React.createElement(ParcelPlanningTab, {
           feature: VALID_PARCEL,
@@ -264,7 +295,7 @@ describe('ParcelPlanningTab StatutoryBlockerAlertCard Integration', () => {
       } as unknown as Response;
     }) as unknown as typeof fetch;
 
-    await withDom(async ({ container, mount }) => {
+    await withDom(async ({ container, mount, ParcelPlanningTab }) => {
       // Guest user (no token)
       await mount(
         React.createElement(ParcelPlanningTab, {
@@ -329,7 +360,7 @@ describe('ParcelPlanningTab StatutoryBlockerAlertCard Integration', () => {
       getIdToken: async () => 'valid-token',
     } as unknown as AuthContextValue['user'];
 
-    await withDom(async ({ container, mount, flush }) => {
+    await withDom(async ({ container, mount, flush, ParcelPlanningTab }) => {
       await mount(
         React.createElement(ParcelPlanningTab, {
           feature: VALID_PARCEL,
@@ -386,7 +417,7 @@ describe('ParcelPlanningTab StatutoryBlockerAlertCard Integration', () => {
       getIdToken: async () => 'valid-token',
     } as unknown as AuthContextValue['user'];
 
-    await withDom(async ({ container, mount }) => {
+    await withDom(async ({ container, mount, ParcelPlanningTab }) => {
       await mount(
         React.createElement(ParcelPlanningTab, {
           feature: VALID_PARCEL,
@@ -429,5 +460,141 @@ describe('ParcelPlanningTab StatutoryBlockerAlertCard Integration', () => {
     const sectionCode = stripComments(sectionSource);
     assert.strictEqual(sectionCode.includes('§'), false);
     assert.strictEqual(sectionCode.includes('AGENTS.md'), false);
+  });
+
+  test('7. Guest Sign in trigger from StatutoryBlockerSection preserves active parcel route via returnTo and state.from', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map?erf=1029',
+    });
+    const g = globalThis as Record<string, unknown>;
+    const saved = new Map<string, unknown>();
+    for (const key of [
+      'window',
+      'document',
+      'Node',
+      'Element',
+      'HTMLElement',
+      'SVGElement',
+      'Event',
+      'CustomEvent',
+      'EventTarget',
+      'NodeFilter',
+      'MutationObserver',
+      'localStorage',
+      'getComputedStyle',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'IS_REACT_ACT_ENVIRONMENT',
+      'fetch',
+    ]) {
+      saved.set(key, g[key]);
+    }
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.Node = dom.window.Node;
+    g.Element = dom.window.Element;
+    g.HTMLElement = dom.window.HTMLElement;
+    g.SVGElement = dom.window.SVGElement;
+    g.Event = dom.window.Event;
+    g.CustomEvent = dom.window.CustomEvent;
+    g.EventTarget = dom.window.EventTarget;
+    g.NodeFilter = dom.window.NodeFilter;
+    g.MutationObserver = dom.window.MutationObserver;
+    g.localStorage = dom.window.localStorage;
+    g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+    g.requestAnimationFrame =
+      dom.window.requestAnimationFrame?.bind(dom.window) ??
+      ((cb: FrameRequestCallback) => setTimeout(cb, 0));
+    g.cancelAnimationFrame =
+      dom.window.cancelAnimationFrame?.bind(dom.window) ?? ((id: number) => clearTimeout(id));
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+    g.fetch = (async () => ({
+      status: 401,
+      json: async () => ({ error: 'unauthenticated' }),
+    })) as unknown as typeof fetch;
+
+    function SignInProbe() {
+      const loc = useLocation();
+      return React.createElement(
+        'div',
+        { 'data-testid': 'signin-probe' },
+        JSON.stringify({ pathname: loc.pathname, search: loc.search, state: loc.state })
+      );
+    }
+
+    try {
+      const [{ createRoot }, { ParcelPlanningTab }] = await Promise.all([
+        import('react-dom/client'),
+        import('../ParcelPlanningTab'),
+      ]);
+      const container = dom.window.document.getElementById('app')!;
+      const root = createRoot(container);
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: makeAuthValue(null) },
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/app/map?erf=1029'] },
+              React.createElement(
+                Routes,
+                null,
+                React.createElement(Route, {
+                  path: '/app/map',
+                  element: React.createElement(ParcelPlanningTab, {
+                    feature: VALID_PARCEL,
+                    blockerDebounceMs: 0,
+                  }),
+                }),
+                React.createElement(Route, {
+                  path: '/sign-in',
+                  element: React.createElement(SignInProbe),
+                })
+              )
+            )
+          )
+        );
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      const unauthWrap = container.querySelector('[data-testid="statutory-blocker-unauthorized"]');
+      assert.ok(unauthWrap, 'Unauthorized blocker card must render for guest');
+      const signInBtn = Array.from<Element>(unauthWrap.querySelectorAll('button')).find((b) =>
+        /sign in/i.test(b.textContent || '')
+      ) as HTMLButtonElement | undefined;
+      assert.ok(signInBtn, 'Sign in button must render inside unauthorized blocker card');
+
+      await act(async () => {
+        signInBtn.click();
+      });
+
+      const probe = container.querySelector('[data-testid="signin-probe"]');
+      assert.ok(probe?.textContent, 'Must navigate to canonical /sign-in route');
+      const nav = JSON.parse(probe.textContent) as {
+        pathname: string;
+        search: string;
+        state: { from?: { pathname?: string; search?: string } };
+      };
+      assert.strictEqual(nav.pathname, '/sign-in');
+      assert.strictEqual(
+        new URLSearchParams(nav.search).get('returnTo'),
+        '/app/map?erf=1029'
+      );
+      assert.strictEqual(nav.state?.from?.pathname, '/app/map');
+      assert.strictEqual(nav.state?.from?.search, '?erf=1029');
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      for (const [key, val] of saved.entries()) {
+        g[key] = val;
+      }
+      dom.window.close();
+    }
   });
 });

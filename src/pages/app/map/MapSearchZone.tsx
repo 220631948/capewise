@@ -99,7 +99,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
             "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap",
             showSpatialBuilder
               ? "bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/40 ring-1 ring-primary-500/30"
-              : "bg-elevated/90 text-fg-primary border-border-default/70 hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
+              : "bg-elevated/90 text-fg-primary border-border-control hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
           )}
         >
           <Sparkles className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
@@ -125,7 +125,7 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
               <button
                 type="button"
                 onClick={() => setActivePrimaryTool("none")}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-surface-400 hover:text-fg-secondary hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-fg-secondary hover:text-fg-primary hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Exit Tool Mode"
                 title="Exit Tool Mode (Escape)"
               >

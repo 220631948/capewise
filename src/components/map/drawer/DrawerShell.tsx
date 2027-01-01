@@ -189,7 +189,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
             variant="ghost"
             size="icon"
             onClick={handleClose}
-            className="min-h-[44px] min-w-[44px] text-surface-400 hover:text-fg-primary shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="min-h-[44px] min-w-[44px] text-fg-secondary hover:text-fg-primary shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label="Close parcel details drawer"
           >
             <X className="h-4 w-4" />

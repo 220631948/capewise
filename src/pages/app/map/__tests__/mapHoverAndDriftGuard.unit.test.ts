@@ -32,6 +32,20 @@ import {
   ParcelHoverTooltip,
 } from '@/components/map/ParcelHoverTooltip';
 import {
+  APP_ROOT_CONTAINER_ID,
+  CONTEXT_MENU_SIZE,
+  DEFAULT_FALLBACK_VIEWPORT_HEIGHT,
+  DEFAULT_FALLBACK_VIEWPORT_WIDTH,
+  DEFAULT_OVERLAY_PADDING,
+  DRAW_HINT_OFFSET,
+  DRAW_HINT_SIZE,
+  MAP_CONTAINER_ELEMENT_ID,
+  PARCEL_TOOLTIP_SIZE,
+  computeClampedOverlayPosition,
+  getMapContainerBounds,
+  getRelativeMapContainerBounds,
+} from '@/components/map/mapOverlayPosition';
+import {
   HOVER_HIGHLIGHT_PAINT,
   ParcelHoverHighlightLayer,
 } from '@/components/map/ParcelHoverHighlightLayer';
@@ -377,44 +391,180 @@ describe('hover leaf isolation & 60-frame pointer sweep render counts', () => {
     });
   });
 
-  it('clamps tooltip coordinates at right/top viewport edges and falls back to 1280px without window', () => {
-    // Normal in-bounds coordinates: +15x, -110y
+  it('clamps tooltip coordinates on all four edges and falls back to 1280x720 without window', () => {
+    // Normal in-bounds coordinates: +15x, -110y (within 1280x720, padding 12)
     assert.deepStrictEqual(computeClampedTooltipPosition(400, 310, 1280), {
       x: 415,
       y: 200,
     });
 
-    // Right-edge clamping: viewportWidth - 250 (1280 - 250 = 1030) and top floor 20
+    // Right-edge + top-edge clamping:
+    // maxX = 1280 - 256 (w-64) - 12 = 1012; minY = 12
     assert.deepStrictEqual(computeClampedTooltipPosition(1380, 0, 1280), {
-      x: 1030,
-      y: 20,
+      x: 1012,
+      y: 12,
     });
 
-    // Custom viewport width clamping
-    assert.deepStrictEqual(computeClampedTooltipPosition(800, 90, 900), {
-      x: 650,
-      y: 20,
+    // Left-edge + bottom-edge clamping:
+    // minX = 12; maxY = 720 - 240 - 12 = 468
+    assert.deepStrictEqual(computeClampedTooltipPosition(-50, 720, 1280), {
+      x: 12,
+      y: 468,
     });
 
-    // Non-DOM fallback when window is undefined uses 1280px default width
+    // Custom viewport width & height clamping
+    assert.deepStrictEqual(
+      computeClampedTooltipPosition(800, 600, 900, { viewportHeight: 500 }),
+      {
+        x: 900 - PARCEL_TOOLTIP_SIZE.width - DEFAULT_OVERLAY_PADDING,
+        y: 500 - PARCEL_TOOLTIP_SIZE.height - DEFAULT_OVERLAY_PADDING,
+      }
+    );
+
+    // Container offset translation (e.g. desktop left sidebar 283px + top header 56px)
+    const desktopMapBounds = { left: 283, top: 56, width: 997, height: 664 };
+    assert.deepStrictEqual(computeClampedTooltipPosition(100, 200, desktopMapBounds), {
+      x: 283 + 100 + 15,
+      y: 56 + 200 - 110,
+    });
+    // Left-edge clamp stays inside map canvas (never overlaps 283px sidebar)
+    assert.deepStrictEqual(computeClampedTooltipPosition(-40, 0, desktopMapBounds), {
+      x: 283 + DEFAULT_OVERLAY_PADDING,
+      y: 56 + DEFAULT_OVERLAY_PADDING,
+    });
+    // Bottom-right clamp stays inside map canvas with zero overflow
+    assert.deepStrictEqual(computeClampedTooltipPosition(995, 660, desktopMapBounds), {
+      x: 283 + 997 - PARCEL_TOOLTIP_SIZE.width - DEFAULT_OVERLAY_PADDING,
+      y: 56 + 664 - PARCEL_TOOLTIP_SIZE.height - DEFAULT_OVERLAY_PADDING,
+    });
+
+    // Non-DOM fallback when window is undefined uses 1280x720 default bounds
     const prevWindow = (globalThis as Record<string, unknown>).window;
+    const prevDocument = (globalThis as Record<string, unknown>).document;
     delete (globalThis as Record<string, unknown>).window;
+    delete (globalThis as Record<string, unknown>).document;
     try {
-      assert.deepStrictEqual(computeClampedTooltipPosition(1200, 150), {
-        x: 1030,
-        y: 40,
+      assert.deepStrictEqual(getMapContainerBounds(), {
+        left: 0,
+        top: 0,
+        width: DEFAULT_FALLBACK_VIEWPORT_WIDTH,
+        height: DEFAULT_FALLBACK_VIEWPORT_HEIGHT,
+      });
+      assert.deepStrictEqual(computeClampedTooltipPosition(1200, 700), {
+        x: DEFAULT_FALLBACK_VIEWPORT_WIDTH - PARCEL_TOOLTIP_SIZE.width - DEFAULT_OVERLAY_PADDING,
+        y: DEFAULT_FALLBACK_VIEWPORT_HEIGHT - PARCEL_TOOLTIP_SIZE.height - DEFAULT_OVERLAY_PADDING,
       });
     } finally {
       if (prevWindow !== undefined) {
         (globalThis as Record<string, unknown>).window = prevWindow;
       }
+      if (prevDocument !== undefined) {
+        (globalThis as Record<string, unknown>).document = prevDocument;
+      }
     }
   });
 
-  it('supports explicit feature override prop on ParcelHoverTooltip with clamped positioning', async () => {
+  it('positions context menu and draw hint via shared overlay helper with 4-edge clamping', async () => {
+    // Container-space draw hint clamping (right & bottom edges)
+    const mapBounds = { left: 283, top: 56, width: 997, height: 664 };
+    assert.deepStrictEqual(
+      computeClampedOverlayPosition({
+        point: { x: 980, y: 650 },
+        containerBounds: mapBounds,
+        overlaySize: DRAW_HINT_SIZE,
+        offset: DRAW_HINT_OFFSET,
+        padding: DEFAULT_OVERLAY_PADDING,
+        coordinateSpace: 'container',
+      }),
+      {
+        x: 997 - DRAW_HINT_SIZE.width - DEFAULT_OVERLAY_PADDING,
+        y: 664 - DRAW_HINT_SIZE.height - DEFAULT_OVERLAY_PADDING,
+      }
+    );
+    // Container-space draw hint left & top clamping
+    assert.deepStrictEqual(
+      computeClampedOverlayPosition({
+        point: { x: -20, y: -20 },
+        containerBounds: mapBounds,
+        overlaySize: DRAW_HINT_SIZE,
+        offset: DRAW_HINT_OFFSET,
+        padding: DEFAULT_OVERLAY_PADDING,
+        coordinateSpace: 'container',
+      }),
+      {
+        x: DEFAULT_OVERLAY_PADDING,
+        y: DEFAULT_OVERLAY_PADDING,
+      }
+    );
+
+    // Narrow/short container safely pins to minX/minY without negative coordinates
+    assert.deepStrictEqual(
+      computeClampedOverlayPosition({
+        point: { x: 100, y: 100 },
+        containerBounds: { left: 50, top: 20, width: 120, height: 80 },
+        overlaySize: CONTEXT_MENU_SIZE,
+        padding: DEFAULT_OVERLAY_PADDING,
+        coordinateSpace: 'viewport',
+      }),
+      {
+        x: 50 + DEFAULT_OVERLAY_PADDING,
+        y: 20 + DEFAULT_OVERLAY_PADDING,
+      }
+    );
+
+    // Relative container translation (#unified-map-wrapper inside #app-root-container)
+    await withDom(async () => {
+      const rootEl = document.createElement('div');
+      rootEl.id = APP_ROOT_CONTAINER_ID;
+      rootEl.getBoundingClientRect = () =>
+        ({ left: 0, top: 56, width: 1280, height: 664, right: 1280, bottom: 720, x: 0, y: 56, toJSON: () => ({}) }) as DOMRect;
+      const mapEl = document.createElement('div');
+      mapEl.id = MAP_CONTAINER_ELEMENT_ID;
+      mapEl.getBoundingClientRect = () =>
+        ({ left: 283, top: 56, width: 997, height: 664, right: 1280, bottom: 720, x: 283, y: 56, toJSON: () => ({}) }) as DOMRect;
+      rootEl.appendChild(mapEl);
+      document.body.appendChild(rootEl);
+
+      const relBounds = getRelativeMapContainerBounds(MAP_CONTAINER_ELEMENT_ID, APP_ROOT_CONTAINER_ID);
+      assert.deepStrictEqual(relBounds, { left: 283, top: 0, width: 997, height: 664 });
+
+      // Right-click in-bounds translates by sidebar width (283px)
+      assert.deepStrictEqual(
+        computeClampedOverlayPosition({
+          point: { x: 100, y: 120 },
+          containerBounds: relBounds,
+          overlaySize: CONTEXT_MENU_SIZE,
+          padding: DEFAULT_OVERLAY_PADDING,
+          coordinateSpace: 'viewport',
+        }),
+        { x: 383, y: 120 }
+      );
+
+      // Right-click near bottom-right corner clamps 208px menu inside visible bounds
+      assert.deepStrictEqual(
+        computeClampedOverlayPosition({
+          point: { x: 990, y: 655 },
+          containerBounds: relBounds,
+          overlaySize: CONTEXT_MENU_SIZE,
+          padding: DEFAULT_OVERLAY_PADDING,
+          coordinateSpace: 'viewport',
+        }),
+        {
+          x: 283 + 997 - CONTEXT_MENU_SIZE.width - DEFAULT_OVERLAY_PADDING,
+          y: 664 - CONTEXT_MENU_SIZE.height - DEFAULT_OVERLAY_PADDING,
+        }
+      );
+    });
+  });
+
+  it('supports explicit feature override prop on ParcelHoverTooltip with clamped positioning and z-tooltip', async () => {
     await withDom(async ({ container, mount }) => {
       Object.defineProperty(globalThis.window, 'innerWidth', {
         value: 1280,
+        configurable: true,
+      });
+      Object.defineProperty(globalThis.window, 'innerHeight', {
+        value: 720,
         configurable: true,
       });
 
@@ -448,7 +598,48 @@ describe('hover leaf isolation & 60-frame pointer sweep render counts', () => {
         '[data-testid="parcel-hover-tooltip-positioner"]'
       ) as HTMLElement | null;
       assert.ok(positioner, 'positioner mounts when explicit feature prop is provided');
-      assert.match(positioner.style.transform, /^translate3d\(1030px,\s*20px,\s*0(?:px)?\)$/);
+      assert.match(positioner.style.transform, /^translate3d\(1012px,\s*12px,\s*0(?:px)?\)$/);
+      assert.ok(
+        positioner.className.includes('z-[var(--z-tooltip,60)]'),
+        'tooltip positioner renders at z-[var(--z-tooltip,60)] above z-drawer (50)'
+      );
+      assert.ok(
+        positioner.className.includes('pointer-events-none'),
+        'outer tooltip positioner keeps pointer-events-none'
+      );
+      const card = container.querySelector('[data-testid="parcel-hover-card"]') as HTMLElement | null;
+      assert.ok(
+        card && card.className.includes('pointer-events-auto'),
+        'inner tooltip card keeps pointer-events-auto for WCAG 2.2 SC 1.4.13'
+      );
+
+      // Verify desktop sidebar offset translation when #unified-map-wrapper has a measured rect
+      const mapEl = document.createElement('div');
+      mapEl.id = MAP_CONTAINER_ELEMENT_ID;
+      mapEl.getBoundingClientRect = () =>
+        ({ left: 283, top: 56, width: 997, height: 664, right: 1280, bottom: 720, x: 283, y: 56, toJSON: () => ({}) }) as DOMRect;
+      document.body.appendChild(mapEl);
+
+      await mount(
+        React.createElement(ParcelHoverTooltip, {
+          feature: {
+            lngLat: { x: 100, y: 200 },
+            properties: {
+              ERF_NMBR: '7777',
+              ALLOTMENT_AREA: 'Oranjezicht',
+              ZONING: 'GR2',
+              VALUATION: 6_200_000,
+              SHAPE_AREA: 480,
+            },
+          },
+        })
+      );
+      assert.match(
+        positioner.style.transform,
+        /^translate3d\(398px,\s*146px,\s*0(?:px)?\)$/,
+        'tooltip translates canvas-relative point by #unified-map-wrapper left/top offset'
+      );
+
       const text = container.textContent || '';
       assert.ok(text.includes('Erf 7777'), 'tooltip displays override feature erf number');
       assert.ok(text.includes('Oranjezicht'), 'tooltip displays override feature suburb');
@@ -661,6 +852,35 @@ describe('MapPage.tsx static regression guard', () => {
     assert.ok(
       mapPageSrc.includes('reconcileCameraViewState(cur, next)'),
       'MapPage must commit viewState through reconcileCameraViewState functional updater'
+    );
+  });
+
+  it('uses shared overlay positioning helper for draw hint and context menu with 44px touch targets and static Disc3 icon', () => {
+    assert.ok(
+      mapPageSrc.includes('from "@/components/map/mapOverlayPosition"'),
+      'MapPage must import shared mapOverlayPosition helper'
+    );
+    assert.ok(
+      mapPageSrc.includes('overlaySize: DRAW_HINT_SIZE'),
+      'MapPage draw-mode cursor hint must clamp via computeClampedOverlayPosition'
+    );
+    assert.ok(
+      mapPageSrc.includes('overlaySize: CONTEXT_MENU_SIZE'),
+      'MapPage right-click context menu must translate & clamp via computeClampedOverlayPosition'
+    );
+    const contextMenuSectionStart = mapPageSrc.indexOf('key="custom-context-menu"');
+    const contextMenuSectionEnd = mapPageSrc.indexOf('Real-Time Context Menu Success Toast Notification');
+    assert.ok(contextMenuSectionStart !== -1 && contextMenuSectionEnd > contextMenuSectionStart);
+    const contextMenuSection = mapPageSrc.slice(contextMenuSectionStart, contextMenuSectionEnd);
+    const touchTargetButtons = contextMenuSection.match(/min-h-\[44px\]/g) ?? [];
+    assert.strictEqual(
+      touchTargetButtons.length,
+      4,
+      'all four context menu action buttons must enforce min-h-[44px] touch target height'
+    );
+    assert.ok(
+      !contextMenuSection.includes('animate-spin'),
+      'Start Radius Search Disc3 icon must not use idle animate-spin'
     );
   });
 });

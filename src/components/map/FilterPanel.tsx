@@ -367,7 +367,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close filters"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-fg-secondary hover:bg-muted rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-fg-secondary hover:text-fg-primary hover:bg-muted rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -473,7 +473,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                     'px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     selected
                       ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30'
-                      : 'bg-elevated/60 text-fg-secondary border-border-default/70 hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
+                      : 'bg-elevated/60 text-fg-secondary border-border-control hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
                   )}
                 >
                   {c}
@@ -481,7 +481,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               );
             })}
             {!loadingMunicipalities && availableMunicipalities.length === 0 && (
-              <span className="text-xs text-surface-400 italic">
+              <span className="text-xs text-fg-secondary italic">
                 No municipalities available.
               </span>
             )}
@@ -507,7 +507,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                     'px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     selected
                       ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30'
-                      : 'bg-elevated/60 text-fg-secondary border-border-default/70 hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
+                      : 'bg-elevated/60 text-fg-secondary border-border-control hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
                   )}
                 >
                   {zone}
@@ -705,7 +705,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             </Button>
           )}
           <Button
-            className="w-full min-h-[44px] flex items-center justify-center gap-2 border border-border-default/80 bg-elevated/60 text-fg-secondary hover:bg-muted rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-elevated/60 text-fg-secondary hover:bg-muted rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             variant="outline"
             onClick={handleSaveWatchlist}
           >

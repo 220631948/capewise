@@ -60,6 +60,7 @@ export interface InvitePreviewResponse {
   code?: string;
   tenantName?: string;
   role?: CanonicalRole;
+  customRoleName?: string | null;
   emailHint?: string | null;
   expiresAt?: string;
   error?: string;
@@ -222,6 +223,7 @@ export function buildInvitePreviewResponse(
       status: 'valid',
       tenantName,
       role: invite.role,
+      ...(invite.customRoleName ? { customRoleName: invite.customRoleName } : {}),
       emailHint: maskEmailHint(invite.targetEmail || invite.email),
       expiresAt: invite.expiresAt,
     },
