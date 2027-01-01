@@ -397,7 +397,7 @@ export function mergeParcelGeometries(parcels: AssembledParcel[]): {
           type: 'FeatureCollection' as const,
           features: [merged, parcels[i].geometry],
         };
-        const nextUnion = union(featureColl as any);
+        const nextUnion = union(featureColl as Parameters<typeof union>[0]);
         if (nextUnion) {
           merged = nextUnion as Feature<Polygon | MultiPolygon>;
         }

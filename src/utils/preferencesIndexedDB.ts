@@ -63,8 +63,8 @@ function openDB(): Promise<IDBDatabase> {
   dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
 
-    request.onupgradeneeded = (event: any) => {
-      const db = event.target.result;
+    request.onupgradeneeded = () => {
+      const db = request.result;
       if (!db.objectStoreNames.contains(PREFS_STORE_NAME)) {
         db.createObjectStore(PREFS_STORE_NAME, { keyPath: 'uid' });
       }
@@ -73,12 +73,12 @@ function openDB(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = (event: any) => {
-      resolve(event.target.result);
+    request.onsuccess = () => {
+      resolve(request.result);
     };
 
-    request.onerror = (event: any) => {
-      reject(event.target.error || new Error('Database error'));
+    request.onerror = () => {
+      reject(request.error || new Error('Database error'));
     };
   });
 
