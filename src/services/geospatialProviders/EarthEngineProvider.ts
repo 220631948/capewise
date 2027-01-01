@@ -38,6 +38,9 @@
  *     DiscoveredGeospatialLayer specs and tile URL templates
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated checkHealth() to parse structured JSON payloads on
+ *     non-2xx responses (such as HTTP 503 unavailable status) before falling
+ *     back to generic degraded status on non-JSON proxy errors.
  *   - 2026-12-30: Added live per-layer readiness parsing from /api/earth-engine/status
  *     so checkHealth() and discoverLayers() accurately reflect upstream probe
  *     failures, degraded states, and failover providers per layer.
@@ -100,20 +103,39 @@ export class EarthEngineProvider implements GeospatialDataProvider {
       const res = await fetch('/api/earth-engine/status');
       const latencyMs = Date.now() - startTime;
 
+      let data: Record<string, unknown> | null = null;
       if (!res.ok) {
-        this.isConfiguredOnServer = false;
-        this.hasCheckedHealth = true;
-        this.layerReadiness = {};
-        this.serverStatusMessage = `Backend returned status ${res.status}`;
-        return {
-          status: 'degraded',
-          message: `Backend satellite tile route returned HTTP ${res.status}`,
-          lastChecked: new Date().toISOString(),
-          latencyMs
-        };
+        try {
+          const parsed: unknown = await res.json();
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const candidate = parsed as Record<string, unknown>;
+            if (
+              typeof candidate.status === 'string' ||
+              typeof candidate.configured === 'boolean'
+            ) {
+              data = candidate;
+            }
+          }
+        } catch {
+          data = null;
+        }
+
+        if (!data) {
+          this.isConfiguredOnServer = false;
+          this.hasCheckedHealth = true;
+          this.layerReadiness = {};
+          this.serverStatusMessage = `Backend returned status ${res.status}`;
+          return {
+            status: 'degraded',
+            message: `Backend satellite tile route returned HTTP ${res.status}`,
+            lastChecked: new Date().toISOString(),
+            latencyMs
+          };
+        }
+      } else {
+        data = (await res.json()) as Record<string, unknown>;
       }
 
-      const data = await res.json();
       this.hasCheckedHealth = true;
       this.isConfiguredOnServer = Boolean(data.configured);
 
@@ -123,8 +145,9 @@ export class EarthEngineProvider implements GeospatialDataProvider {
           : {};
       this.layerReadiness = rawLayers;
 
+      const rawMessage = typeof data.message === 'string' ? data.message : '';
       this.serverStatusMessage =
-        data.message ||
+        rawMessage ||
         (this.isConfiguredOnServer
           ? 'Open STAC & COG tile service active on server'
           : 'Open STAC tile service is currently disabled or unavailable on the server.');
