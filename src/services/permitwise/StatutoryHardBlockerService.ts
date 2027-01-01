@@ -33,6 +33,28 @@ export type BlockerEvidenceStatus =
   | 'SERVER_VERIFIED_SPATIAL'
   | 'DEMO_FIXTURE_SPATIAL';
 
+export type StatutoryLayerCoverageStatus =
+  | 'UNKNOWN_COVERAGE'
+  | 'USER_SUPPLIED_UNVERIFIED'
+  | 'SERVER_VERIFIED_SPATIAL';
+
+export interface RoadReservationOverlapMetrics {
+  coverageStatus?: StatutoryLayerCoverageStatus;
+  severedAreaSqm?: number;
+  severedPercent?: number;
+  takingWidthMeters?: number;
+  isUneconomicRemnant?: boolean;
+  estimatedCompensationZar?: number;
+}
+
+export interface ServitudeOverlapMetrics {
+  coverageStatus?: StatutoryLayerCoverageStatus;
+  encumberedAreaSqm?: number;
+  encumberedPercent?: number;
+  corridorWidthMeters?: number;
+  servitudeType?: string;
+}
+
 export type AssessmentVerdict =
   | 'PROVISIONAL_SCENARIO_CAP'
   | 'AUTHORITATIVE_FATAL_BLOCKER'
@@ -105,6 +127,8 @@ export interface SpatialBlockerContext {
   isCoastalSetbackZone?: boolean;
   isFloodLineHazard?: boolean;
   hasRoadReservation?: boolean;
+  roadReservationMetrics?: RoadReservationOverlapMetrics;
+  servitudeOverlapMetrics?: ServitudeOverlapMetrics;
   hasCriticalInfrastructureMoratorium?: boolean;
   infrastructureTier?: string;
   slopePercentage?: number;
@@ -125,6 +149,8 @@ export interface StatutoryBlockerAssessment {
   statutoryNotices: string[];
   approvalPathway: string;
   evidenceStatus: BlockerEvidenceStatus;
+  roadReserveCoverageStatus?: StatutoryLayerCoverageStatus;
+  servitudeCoverageStatus?: StatutoryLayerCoverageStatus;
   evaluatedAt: string;
   advisoryDisclaimer: string;
 }
@@ -296,7 +322,27 @@ export class StatutoryHardBlockerService {
     });
 
     // 6. Transport: Gazetted Road Reserve Widening Reservation (FATAL_BLOCKER)
-    const isRoadFatal = Boolean(context?.hasRoadReservation);
+    const roadMetrics = context?.roadReservationMetrics;
+    const hasRoadMetricOverlap = Boolean(
+      roadMetrics && typeof roadMetrics.severedAreaSqm === 'number' && roadMetrics.severedAreaSqm > 0
+    );
+    const isRoadFatal = Boolean(context?.hasRoadReservation || hasRoadMetricOverlap);
+
+    const roadReserveCoverageStatus: StatutoryLayerCoverageStatus =
+      roadMetrics?.coverageStatus ??
+      (context?.hasRoadReservation !== undefined && evidenceStatus === 'SERVER_VERIFIED_SPATIAL'
+        ? 'SERVER_VERIFIED_SPATIAL'
+        : roadMetrics !== undefined || context?.hasRoadReservation === true
+          ? 'USER_SUPPLIED_UNVERIFIED'
+          : 'UNKNOWN_COVERAGE');
+
+    const roadMetricDetail = hasRoadMetricOverlap
+      ? ` Simulated/measured taking: ${roadMetrics!.severedAreaSqm!.toFixed(1)} m²${
+          typeof roadMetrics!.severedPercent === 'number'
+            ? ` (${roadMetrics!.severedPercent.toFixed(1)}% of erf)`
+            : ''
+        }${roadMetrics!.isUneconomicRemnant ? ' — uneconomic remnant flagged' : ''} [coverage: ${roadReserveCoverageStatus}].`
+      : '';
 
     findings.push({
       key: 'STATUTORY_ROAD_RESERVATION',
@@ -304,12 +350,45 @@ export class StatutoryHardBlockerService {
       statute: getStatutoryCitation('ROAD_RESERVE_WIDENING').fullCitation,
       severity: 'FATAL_BLOCKER',
       reason:
-        'A gazetted public road reservation traverses the site boundary. Compulsory acquisition for road reserve widening requires just and equitable compensation; proportional road-widening cession applies only as a lawful development condition.',
+        `A gazetted public road reservation traverses the site boundary. Compulsory acquisition for road reserve widening requires just and equitable compensation under Constitution Section 25(2)-(3) and Expropriation Act 13 of 2024; proportional road-widening cession applies only as a lawful development condition.${roadMetricDetail}`,
       active: isRoadFatal,
       scoreDeduction: 0,
       statutoryNotice: formatStatutoryNotice(
         'ROAD_RESERVE_WIDENING',
-        'Compulsory acquisition for road reserve widening requires just and equitable compensation; cession without compensation applies only as a proportional development condition.'
+        `Compulsory acquisition for road reserve widening requires just and equitable compensation; cession without compensation applies only as a proportional development condition.${roadMetricDetail}`
+      ),
+    });
+
+    // 6b. Servitude Corridor Encumbrance (CONDITIONAL_GATE when overlap metrics supplied)
+    const servitudeMetrics = context?.servitudeOverlapMetrics;
+    const hasServitudeOverlap = Boolean(
+      servitudeMetrics &&
+        typeof servitudeMetrics.encumberedAreaSqm === 'number' &&
+        servitudeMetrics.encumberedAreaSqm > 0
+    );
+    const servitudeCoverageStatus: StatutoryLayerCoverageStatus =
+      servitudeMetrics?.coverageStatus ??
+      (servitudeMetrics !== undefined ? 'USER_SUPPLIED_UNVERIFIED' : 'UNKNOWN_COVERAGE');
+
+    findings.push({
+      key: 'SERVITUDE_CORRIDOR_ENCUMBRANCE',
+      name: 'Registered / Simulated Servitude Corridor Encumbrance',
+      statute: getStatutoryCitation('MPBL_TITLE_DEED_CONVEYANCER').fullCitation,
+      severity: 'CONDITIONAL_GATE',
+      reason: hasServitudeOverlap
+        ? `Servitude corridor (${servitudeMetrics!.servitudeType ?? 'utility'}) encumbers ${servitudeMetrics!.encumberedAreaSqm!.toFixed(1)} m²${
+            typeof servitudeMetrics!.encumberedPercent === 'number'
+              ? ` (${servitudeMetrics!.encumberedPercent.toFixed(1)}% of erf)`
+              : ''
+          } [coverage: ${servitudeCoverageStatus}]. Permanent structures are restricted inside the servitude footprint; confirm title deed conditions.`
+        : `Authoritative municipal servitude GIS coverage is ${servitudeCoverageStatus}. Verify title deeds for registered stormwater, sewer, electrical, or access servitudes.`,
+      active: hasServitudeOverlap,
+      scoreDeduction: 10,
+      statutoryNotice: formatStatutoryNotice(
+        'MPBL_TITLE_DEED_CONVEYANCER',
+        hasServitudeOverlap
+          ? `Servitude corridor encumbers ${servitudeMetrics!.encumberedAreaSqm!.toFixed(1)} m² (${servitudeCoverageStatus}); building footprint and compensation/encumbrance review required.`
+          : `Servitude layer coverage is ${servitudeCoverageStatus}; conveyancer title deed check required.`
       ),
     });
 
@@ -499,6 +578,8 @@ export class StatutoryHardBlockerService {
       statutoryNotices,
       approvalPathway,
       evidenceStatus,
+      roadReserveCoverageStatus,
+      servitudeCoverageStatus,
       evaluatedAt: new Date().toISOString(),
       advisoryDisclaimer:
         'Advisory intelligence only. Automated screening cannot detect unmapped servitudes, private title deed covenants, or statutory restrictions absent from the ingested layers. No clearance, approval or compliance is implied.',

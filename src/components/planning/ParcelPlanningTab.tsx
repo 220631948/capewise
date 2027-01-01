@@ -145,6 +145,12 @@ const InfrastructureSitingPanel = lazy(() =>
   }))
 );
 
+const PartialTakingSimulator = lazy(() =>
+  import('./permitwise/PartialTakingSimulator').then((m) => ({
+    default: m.PartialTakingSimulator,
+  }))
+);
+
 const SubViewLoadingFallback: React.FC = () => (
   <div
     className="flex flex-col gap-3"
@@ -191,8 +197,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
     [onOpenCommercialCheckout],
   );
 
-  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029 / Adaptive Reuse / Infrastructure Siting)
-  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'infrastructure_siting' | 'feasibility_dossier'>('rights_matrix');
+  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029 / Adaptive Reuse / Infrastructure Siting / Partial Taking)
+  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'infrastructure_siting' | 'partial_taking' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Construction Year state for Section 34 NHRA Screener
@@ -372,7 +378,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         value={activeSubView}
         onValueChange={(value) =>
           setActiveSubView(
-            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'infrastructure_siting' | 'feasibility_dossier'
+            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'infrastructure_siting' | 'partial_taking' | 'feasibility_dossier'
           )
         }
         className="space-y-4"
@@ -423,6 +429,13 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-inverse data-[state=active]:border-primary-500"
           >
             Infrastructure Siting
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="partial_taking"
+            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
+          >
+            Partial Taking
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
@@ -485,6 +498,16 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         <TabsContent value="infrastructure_siting" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
             <InfrastructureSitingPanel feature={feature} />
+          </Suspense>
+        </TabsContent>
+
+        {/* Sub-View 5c: Partial Taking & Expropriation Compensation Simulator */}
+        <TabsContent value="partial_taking" className="mt-0">
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <PartialTakingSimulator
+              key={getParcelSimulatorIdentityKey(feature)}
+              parcel={feature}
+            />
           </Suspense>
         </TabsContent>
 
