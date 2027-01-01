@@ -36,6 +36,8 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Added prepaid credit pack banner with live balance display,
  *     1-credit deduction button label, and post-export checkStatus() refresh.
+ *   - 2026-12-30: Sent Bearer auth headers via fetchWithAuthRetry when calling
+ *     POST /api/permitwise/parcels/:sg26/dossier/compile.
  *   - 2026-12-29: Added optional "Include STR Hospitality Appendix" toggle for
  *     TIER_2_FEASIBILITY dossiers, forwarded to POST /dossier/compile without adding
  *     any runtime service or PDF engine imports.
@@ -69,7 +71,7 @@ import { auth } from '@/lib/firebase';
 import { downloadBlob, openPdfBytesForPreview } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
-import { resolveApiUrl } from '@/utils/apiConfig';
+import { fetchWithAuthRetry, resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -212,7 +214,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
     const compileDossier = async () => {
       try {
-        const resp = await fetch(
+        const resp = await fetchWithAuthRetry(
           resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(compileParcelId)}/dossier/compile`),
           {
             method: 'POST',
