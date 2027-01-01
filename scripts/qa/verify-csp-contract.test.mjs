@@ -47,6 +47,9 @@
  *     (sentinelCogSampler.ts, gridCapacityService.ts, developmentPipelineService.ts)
  *     in SERVER_ONLY_SRC_FILES so server-side citymaps.capetown.gov.za calls
  *     are not misclassified as browser fetches.
+ *   - 2026-12-31: Registered energyWheelingService.ts in SERVER_ONLY_SRC_FILES
+ *     because its citymaps.capetown.gov.za fetches run exclusively on the server
+ *     (energyWheelingRoutes.ts) while the browser uses energyWheelingClient.ts.
  * ============================================================
  */
 import { test } from 'node:test';
@@ -217,11 +220,12 @@ const SERVER_ONLY_SRC_DIRS = new Set([
   '__tests__',
 ]);
 
-// Server-only services located under src/services/ (imported only by server.ts / src/server/ / src/agent-core/).
+// Server-only services (or services whose external fetches run exclusively on the server via src/server/ / src/agent-core/).
 const SERVER_ONLY_SRC_FILES = new Set([
   'src/services/commercial/CommercialRecoveryEmailService.ts',
   'src/services/commercial/PaymentGatewayService.ts',
   'src/services/earthObservation/sentinelCogSampler.ts',
+  'src/services/infrastructure/energyWheelingService.ts',
   'src/services/infrastructure/gridCapacityService.ts',
   'src/services/planning/developmentPipelineService.ts',
   'src/services/tenancy/InviteEmailService.ts',
