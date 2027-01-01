@@ -276,7 +276,7 @@ export const LiquorScreenerPage: React.FC = () => {
   useRouteMeta({
     title: 'Cape Town WCLA Liquor Licensing Siting Screener — CapeWise GIS',
     description:
-      'Check Before You Sign the Lease: instant Cape Town WCLA Section 34(e) and Section 36 siting teaser with DMS 2015 zoning, CoCT 2013 Liquor By-law trading hours, and 500m sensitive-site counts.',
+      'Check Before You Sign the Lease: instant Cape Town WCLA Section 34(1)(e) and Section 36 siting teaser with DMS 2015 zoning, CoCT 2013 Liquor By-law trading hours, and 500m sensitive-site counts.',
   });
 
   const auth = useOptionalAuth();
@@ -610,7 +610,7 @@ export const LiquorScreenerPage: React.FC = () => {
                 </h2>
                 <p className="text-xs text-fg-secondary">
                   Search by Cape Town street address or erf number to auto-fill DMS zoning and run
-                  the live 500m WCLA Section 34(e) sensitive-site check.
+                  the live 500m WCLA Section 34(1)(e) sensitive-site check.
                 </p>
               </div>
 
@@ -886,7 +886,7 @@ export const LiquorScreenerPage: React.FC = () => {
                   <dd className="text-fg-primary font-semibold mt-0.5">{compliance.dmsItemReference}</dd>
                 </div>
                 <div className="p-3 rounded-xl bg-muted border border-border-default sm:col-span-2">
-                  <dt className="text-fg-secondary font-medium">WCLA Section 36(1)(b)-(c) Prerequisite</dt>
+                  <dt className="text-fg-secondary font-medium">WCLA Section 36(1)(b) Prerequisite</dt>
                   <dd className="text-fg-primary font-semibold mt-0.5">
                     {compliance.wclaSection36.requiredDocument}
                   </dd>
@@ -956,7 +956,7 @@ export const LiquorScreenerPage: React.FC = () => {
                   className="text-base font-bold text-fg-primary flex items-center gap-2"
                 >
                   <ShieldAlert className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
-                  500m WCLA Section 34(e) Sensitive-Site Teaser
+                  500m WCLA Section 34(1)(e) Sensitive-Site Teaser
                 </h2>
                 {resolvedParcel?.coordinates && (
                   <button
@@ -1105,7 +1105,7 @@ export const LiquorScreenerPage: React.FC = () => {
                   <Info className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
                     Look up a Cape Town street address or erf number on the left to run the live
-                    500m WCLA Section 34(e) sensitive-site teaser across schools, clinics, places
+                    500m WCLA Section 34(1)(e) sensitive-site teaser across schools, clinics, places
                     of worship, aged-care facilities, and rehabilitation centres.
                   </span>
                 </div>
