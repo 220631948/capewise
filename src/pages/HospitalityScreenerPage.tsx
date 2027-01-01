@@ -1233,6 +1233,12 @@ export const HospitalityScreenerPage: React.FC = () => {
             </span>
             <div className="flex flex-wrap items-center gap-4">
               <Link
+                to="/inclusionary-housing"
+                className="inline-flex min-h-[44px] items-center text-primary-400 hover:underline underline-offset-4"
+              >
+                Inclusionary &amp; SHRZ Screener
+              </Link>
+              <Link
                 to="/str-screener"
                 className="inline-flex min-h-[44px] items-center text-primary-400 hover:underline underline-offset-4"
               >

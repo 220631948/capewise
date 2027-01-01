@@ -2,32 +2,32 @@
  * ============================================================
  * FILE: src/services/planning/droughtGuidance.ts
  * PURPOSE:
- *   Pure, turf-free drought and water-stress guidance constant shared
- *   between ClimateResilienceService and the public /water-resilience
- *   screener.
+ *   Lightweight, Turf-free constant module exporting Cape Town drought and
+ *   bulk water stress resilience guidance shared by ClimateResilienceService
+ *   and public water resilience screeners without pulling spatial libraries
+ *   into public route chunks.
  *
  * RESPONSIBILITIES:
- *   - Export canonical DROUGHT_WATER_STRESS_GUIDANCE without pulling in
- *     spatial hazard services or @turf/* dependencies.
+ *   - Export frozen DROUGHT_WATER_STRESS_GUIDANCE HazardRiskFactor constant
  *
  * ARCHITECTURE ROLE:
- *   Leaf constant module consumed by ClimateResilienceService.ts and
- *   waterResilienceScreenerService.ts to preserve public lazy chunk
- *   boundaries.
+ *   Pure domain constant module consumed by ClimateResilienceService and
+ *   waterResilienceScreenerService. Zero I/O, zero spatial/Turf dependencies.
  *
  * KEY ELEMENTS:
- *   - DROUGHT_WATER_STRESS_GUIDANCE: Readonly<HazardRiskFactor>
+ *   - DROUGHT_WATER_STRESS_GUIDANCE
  *
  * DEPENDENCIES:
- *   - @/types/planning (type-only HazardRiskFactor)
+ *   - @/types/planning (HazardRiskFactor type only)
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted from src/services/planning/ClimateResilienceService.ts
- *     so waterResilienceScreenerService.ts does not transitively import
- *     EnvironmentalHazardService and vendor-turf.
+ *   - 2027-01-01: Extracted from ClimateResilienceService.ts so public
+ *     screeners (WaterResilienceScreenerPage) do not statically pull
+ *     EnvironmentalHazardService / vendor-turf into their route chunk.
  *
  * AI AGENT NOTES:
- *   - Never import @turf/*, EnvironmentalHazardService, or maplibre-gl here.
+ *   - Keep this module strictly free of @turf/*, MapLibre, and spatial
+ *     service imports so lazy chunk boundaries remain clean.
  * ============================================================
  */
 
