@@ -62,6 +62,21 @@ export interface GridCapacityToolInput {
   parcelSg26?: string;
 }
 
+export const GRID_CAPACITY_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    center: {
+      type: 'array',
+      items: { type: 'number' },
+      minItems: 2,
+      maxItems: 2,
+      description: '[lng, lat] in EPSG:4326',
+    },
+    parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
+  },
+  required: ['center'],
+};
+
 export function createGridCapacityTool(
   deps: AgentEngineDeps,
 ): CapeWiseTool<GridCapacityToolInput> {
@@ -69,20 +84,7 @@ export function createGridCapacityTool(
     name: 'grid_capacity',
     description:
       'Query live City of Cape Town Electricity Transmission (132kV/66kV) and Distribution substation capacity zones (ODP_SPLIT_12) at [lng, lat].',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        center: {
-          type: 'array',
-          items: { type: 'number' },
-          minItems: 2,
-          maxItems: 2,
-          description: '[lng, lat] in EPSG:4326',
-        },
-        parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
-      },
-      required: ['center'],
-    },
+    inputSchema: GRID_CAPACITY_INPUT_SCHEMA,
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,

@@ -251,6 +251,31 @@ export interface CctValuationsInput {
   maxFeatures?: number;
 }
 
+export const CCT_PARCELS_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+    polygonJson: { type: 'object' },
+    maxFeatures: { type: 'number', minimum: 1, maximum: 200 },
+  },
+};
+
+export const CCT_ZONING_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+  },
+  required: ['lngLat'],
+};
+
+export const CCT_VALUATIONS_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+    maxFeatures: { type: 'number', minimum: 1, maximum: 50 },
+  },
+};
+
 export function createCctFeatureTools(
   fetcher: typeof fetch
 ): CapeWiseTool[] {
@@ -258,14 +283,7 @@ export function createCctFeatureTools(
     name: 'cct_parcels',
     description:
       'Query City of Cape Town land parcels (Property layer) by point or polygon geometry.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        polygonJson: { type: 'object' },
-        maxFeatures: { type: 'number', minimum: 1, maximum: 200 },
-      },
-    },
+    inputSchema: CCT_PARCELS_INPUT_SCHEMA,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
@@ -317,13 +335,7 @@ export function createCctFeatureTools(
     name: 'cct_zoning',
     description:
       'Get City of Cape Town zoning scheme code for a [lng, lat] point.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-      },
-      required: ['lngLat'],
-    },
+    inputSchema: CCT_ZONING_INPUT_SCHEMA,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
@@ -363,13 +375,7 @@ export function createCctFeatureTools(
     name: 'cct_valuations',
     description:
       'Resolve the CoCT parcel registry record (erf, zoning, address, ward) for a point. Statutory valuation figures are NOT published on the Property FeatureServer.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        maxFeatures: { type: 'number', minimum: 1, maximum: 50 },
-      },
-    },
+    inputSchema: CCT_VALUATIONS_INPUT_SCHEMA,
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,

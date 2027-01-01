@@ -56,6 +56,14 @@ export interface ParcelLookupInput {
   lngLat?: LngLat;
 }
 
+export const PARCEL_LOOKUP_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    erfNo: { type: 'string' },
+    lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+  },
+};
+
 export function createParcelLookupTool(
   deps: AgentEngineDeps
 ): CapeWiseTool<ParcelLookupInput> {
@@ -63,13 +71,7 @@ export function createParcelLookupTool(
     name: 'parcel_lookup',
     description:
       'Look up a single Cape Town land parcel by erf number or [lng, lat] coordinates.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        erfNo: { type: 'string' },
-        lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-      },
-    },
+    inputSchema: PARCEL_LOOKUP_INPUT_SCHEMA,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,

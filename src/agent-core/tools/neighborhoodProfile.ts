@@ -117,6 +117,35 @@ function getFixturePlaces(center: [number, number]): PlaceRecord[] {
   });
 }
 
+export const NEIGHBORHOOD_PROFILE_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    center: {
+      type: 'array',
+      items: { type: 'number' },
+      minItems: 2,
+      maxItems: 2,
+      description: '[longitude, latitude] in EPSG:4326',
+    },
+    radiusMeters: {
+      type: 'number',
+      enum: [800, 1500, 3000],
+      default: 1500,
+      description: 'Search radius in meters. Must be 800, 1500, or 3000.',
+    },
+    parcelId: {
+      type: 'string',
+      description: 'Optional parcel identifier or ERF number for audit and tenant cache keying.',
+    },
+    categories: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Optional subset of amenity categories to evaluate.',
+    },
+  },
+  required: ['center'],
+};
+
 export function createNeighborhoodProfileTool(
   deps: AgentEngineDeps
 ): CapeWiseTool<NeighborhoodProfileToolInput> {
@@ -124,34 +153,7 @@ export function createNeighborhoodProfileTool(
     name: 'neighborhood_profile',
     description:
       'Analyze neighborhood amenities and accessibility indicators (education, healthcare, transit, food, shopping, parks) within an allowlisted radius (800m, 1500m, 3000m) around a WGS84 [lon, lat] point.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        center: {
-          type: 'array',
-          items: { type: 'number' },
-          minItems: 2,
-          maxItems: 2,
-          description: '[longitude, latitude] in EPSG:4326',
-        },
-        radiusMeters: {
-          type: 'number',
-          enum: [800, 1500, 3000],
-          default: 1500,
-          description: 'Search radius in meters. Must be 800, 1500, or 3000.',
-        },
-        parcelId: {
-          type: 'string',
-          description: 'Optional parcel identifier or ERF number for audit and tenant cache keying.',
-        },
-        categories: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Optional subset of amenity categories to evaluate.',
-        },
-      },
-      required: ['center'],
-    },
+    inputSchema: NEIGHBORHOOD_PROFILE_INPUT_SCHEMA,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,

@@ -70,6 +70,9 @@
  *   - 2027-01-01: Added missing static inputSchema entry for
  *     infrastructure_siting_screen in TOOL_INPUT_SCHEMAS to resolve registry
  *     schema drift after PR #1984 / PR #2001 merge.
+ *   - 2027-01-01: Replaced 17 inlined factory tool schemas in TOOL_INPUT_SCHEMAS
+ *     with direct imports of exported *_INPUT_SCHEMA constants from each factory
+ *     tool module to maintain a single source of truth.
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -85,26 +88,61 @@ import { createToolEgressFetch } from '../security/egressGuard';
 import { spatialBufferTool } from './spatialBuffer';
 import { spatialCorridorBufferTool } from './spatialCorridorBuffer';
 import { spatialIntersectionTool } from './spatialIntersection';
-import { createCctFeatureTools } from './cctFeatureTools';
-import { createParcelLookupTool } from './parcelLookup';
-import { createOsmQueryTool, MAX_OVERPASS_QUERY_LENGTH } from './osmQuery';
-import { createOsmGeocoderTool, MAX_GEOCODER_QUERY_LENGTH } from './osmGeocoder';
+import {
+  CCT_PARCELS_INPUT_SCHEMA,
+  CCT_VALUATIONS_INPUT_SCHEMA,
+  CCT_ZONING_INPUT_SCHEMA,
+  createCctFeatureTools,
+} from './cctFeatureTools';
+import { createParcelLookupTool, PARCEL_LOOKUP_INPUT_SCHEMA } from './parcelLookup';
+import { createOsmQueryTool, OSM_QUERY_INPUT_SCHEMA } from './osmQuery';
+import { createOsmGeocoderTool, OSM_GEOCODER_INPUT_SCHEMA } from './osmGeocoder';
 import { evidenceCompileTool } from './evidenceCompile';
-import { createStacSentinelNdviTool } from './stacSentinelNdvi';
+import {
+  createStacSentinelNdviTool,
+  STAC_SENTINEL_NDVI_INPUT_SCHEMA,
+} from './stacSentinelNdvi';
 import { envSolarTool } from './envSolar';
 import { envAirQualityTool } from './envAirQuality';
 import { geminiAreaSummaryTool } from './geminiAreaSummary';
-import { createNeighborhoodProfileTool } from './neighborhoodProfile';
-import { createTaxUdzSimulatorTool } from './taxUdzSimulator';
-import { createCctComparablesTool } from './cctComparables';
+import {
+  createNeighborhoodProfileTool,
+  NEIGHBORHOOD_PROFILE_INPUT_SCHEMA,
+} from './neighborhoodProfile';
+import {
+  createTaxUdzSimulatorTool,
+  TAX_UDZ_SIMULATOR_INPUT_SCHEMA,
+} from './taxUdzSimulator';
+import {
+  CCT_COMPARABLES_INPUT_SCHEMA,
+  createCctComparablesTool,
+} from './cctComparables';
 import { floodRiskTool } from './floodRisk';
-import { createDevelopmentPrecedentTool } from './developmentPrecedent';
-import { createHeritageLookupTool } from './heritageLookup';
-import { createDevelopmentPipelineTool } from './developmentPipeline';
-import { createGridCapacityTool } from './gridCapacity';
-import { createInfrastructureSitingTool } from './infrastructureSiting';
-import { createCoctMunicipalRatesTool } from './coctMunicipalRates';
-import { createBylawRagSearchTool } from './bylawRagSearch';
+import {
+  createDevelopmentPrecedentTool,
+  DEVELOPMENT_PRECEDENT_INPUT_SCHEMA,
+} from './developmentPrecedent';
+import {
+  createHeritageLookupTool,
+  HERITAGE_LOOKUP_INPUT_SCHEMA,
+} from './heritageLookup';
+import {
+  createDevelopmentPipelineTool,
+  DEVELOPMENT_PIPELINE_INPUT_SCHEMA,
+} from './developmentPipeline';
+import { createGridCapacityTool, GRID_CAPACITY_INPUT_SCHEMA } from './gridCapacity';
+import {
+  createInfrastructureSitingTool,
+  INFRASTRUCTURE_SITING_SCREEN_INPUT_SCHEMA,
+} from './infrastructureSiting';
+import {
+  COCT_MUNICIPAL_RATES_INPUT_SCHEMA,
+  createCoctMunicipalRatesTool,
+} from './coctMunicipalRates';
+import {
+  BYLAW_RAG_SEARCH_INPUT_SCHEMA,
+  createBylawRagSearchTool,
+} from './bylawRagSearch';
 import { valuationEstimateTool } from './valuationEstimate';
 import { siteAssemblyEvaluateTool } from './siteAssemblyEvaluate';
 import { parcelMcdaCompareTool } from './parcelMcdaCompare';
@@ -179,334 +217,28 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
   spatial_buffer: spatialBufferTool.inputSchema,
   spatial_corridor_buffer: spatialCorridorBufferTool.inputSchema,
   spatial_intersection: spatialIntersectionTool.inputSchema,
-  cct_parcels: {
-    type: 'object',
-    properties: {
-      lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-      polygonJson: { type: 'object' },
-      maxFeatures: { type: 'number', minimum: 1, maximum: 200 },
-    },
-  },
-  cct_zoning: {
-    type: 'object',
-    properties: {
-      lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-    },
-    required: ['lngLat'],
-  },
-  cct_valuations: {
-    type: 'object',
-    properties: {
-      lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-      maxFeatures: { type: 'number', minimum: 1, maximum: 50 },
-    },
-  },
-  parcel_lookup: {
-    type: 'object',
-    properties: {
-      erfNo: { type: 'string' },
-      lngLat: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-    },
-  },
-  osm_query: {
-    type: 'object',
-    properties: {
-      query: { type: 'string', maxLength: MAX_OVERPASS_QUERY_LENGTH },
-      timeoutSeconds: { type: 'number', minimum: 1, maximum: 60 },
-      maxElements: { type: 'number', minimum: 1, maximum: 500 },
-    },
-    required: ['query'],
-  },
-  osm_geocoder: {
-    type: 'object',
-    properties: {
-      query: { type: 'string', maxLength: MAX_GEOCODER_QUERY_LENGTH },
-      lat: { type: 'number' },
-      lon: { type: 'number' },
-      limit: { type: 'number', minimum: 1, maximum: 5 },
-    },
-  },
-  stac_sentinel_ndvi: {
-    type: 'object',
-    properties: {
-      bbox: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 4,
-        maxItems: 4,
-        description: 'Optional [minLng, minLat, maxLng, maxLat] in EPSG:4326',
-      },
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: 'Optional [lng, lat] center when bbox is omitted',
-      },
-      bufferMeters: {
-        type: 'number',
-        default: 40,
-        description: 'Sampling buffer radius around center in meters (15-250, default 40)',
-      },
-      daysLookback: {
-        type: 'number',
-        default: 60,
-        description: 'Days to look back for clear Sentinel-2 scenes (default 60)',
-      },
-      maxCloudCover: {
-        type: 'number',
-        default: 25,
-        description: 'Maximum scene cloud cover percent (0-100, default 25)',
-      },
-    },
-  },
+  cct_parcels: CCT_PARCELS_INPUT_SCHEMA,
+  cct_zoning: CCT_ZONING_INPUT_SCHEMA,
+  cct_valuations: CCT_VALUATIONS_INPUT_SCHEMA,
+  parcel_lookup: PARCEL_LOOKUP_INPUT_SCHEMA,
+  osm_query: OSM_QUERY_INPUT_SCHEMA,
+  osm_geocoder: OSM_GEOCODER_INPUT_SCHEMA,
+  stac_sentinel_ndvi: STAC_SENTINEL_NDVI_INPUT_SCHEMA,
   env_solar: envSolarTool.inputSchema,
   env_airquality: envAirQualityTool.inputSchema,
   gemini_area_summary: geminiAreaSummaryTool.inputSchema,
-  neighborhood_profile: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[longitude, latitude] in EPSG:4326',
-      },
-      radiusMeters: {
-        type: 'number',
-        enum: [800, 1500, 3000],
-        default: 1500,
-        description: 'Search radius in meters. Must be 800, 1500, or 3000.',
-      },
-      parcelId: {
-        type: 'string',
-        description: 'Optional parcel identifier or ERF number for audit and tenant cache keying.',
-      },
-      categories: {
-        type: 'array',
-        items: { type: 'string' },
-        description: 'Optional subset of amenity categories to evaluate.',
-      },
-    },
-    required: ['center'],
-  },
-  tax_udz_simulator: {
-    type: 'object',
-    properties: {
-      capexZar: {
-        type: 'number',
-        description: 'Qualifying capital expenditure in South African Rand (ZAR).',
-      },
-      projectType: {
-        type: 'string',
-        enum: ['refurbishment', 'new_erection', 'low_cost_residential'],
-        description: 'Development project classification under Section 13quad.',
-      },
-      coord: {
-        type: 'array',
-        items: { type: 'number' },
-        description: 'Coordinates as [longitude, latitude] in EPSG:4326.',
-      },
-      marginalTaxRatePercent: {
-        type: 'number',
-        description: 'Investor marginal tax rate percent (default 27% corporate).',
-      },
-      discountRatePercent: {
-        type: 'number',
-        description: 'Discount rate percent for NPV calculation (default 10%).',
-      },
-      parcelId: { type: 'string', description: 'Optional CapeWise parcel identifier.' },
-      erfNumber: { type: 'string', description: 'Optional Erf number.' },
-    },
-    required: ['capexZar', 'projectType'],
-  },
+  neighborhood_profile: NEIGHBORHOOD_PROFILE_INPUT_SCHEMA,
+  tax_udz_simulator: TAX_UDZ_SIMULATOR_INPUT_SCHEMA,
   evidence_compile: evidenceCompileTool.inputSchema,
-  cct_comparables: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[lon, lat] EPSG:4326 WGS84 center point',
-      },
-      radiusMeters: {
-        type: 'number',
-        default: 1000,
-        minimum: 100,
-        maximum: 10_000,
-        description: 'Search radius in metres around the center point',
-      },
-      maxFeatures: {
-        type: 'number',
-        default: 10,
-        minimum: 1,
-        maximum: 50,
-        description: 'Maximum number of comparable candidates to return',
-      },
-    },
-    required: ['center'],
-  },
+  cct_comparables: CCT_COMPARABLES_INPUT_SCHEMA,
   flood_risk: floodRiskTool.inputSchema,
-  development_precedent: {
-    type: 'object',
-    properties: {
-      erfNo: { type: 'string', description: 'Parcel erf number (e.g. "20488-RE" or "1737")' },
-      erfNumber: { type: 'string', description: 'Alias for erfNo' },
-      suburb: { type: 'string', description: 'Official suburb name (e.g. "HUNTERS CREEK", "WOODSTOCK")' },
-      parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
-    },
-  },
-  heritage_lookup: {
-    type: 'object',
-    properties: {
-      center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-      yearBuilt: {
-        type: 'number',
-        description: 'Optional user-supplied construction year for NHRA Section 34 review',
-      },
-      structureAgeYears: { type: 'number', description: 'Optional structure age in years' },
-    },
-    required: ['center'],
-  },
-  development_pipeline: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[lng, lat] in EPSG:4326',
-      },
-      parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
-      parcelKey: {
-        type: ['string', 'number'],
-        description: 'Optional CoCT SL_LAND_PRCL_SG_KEY for exact parcel matching',
-      },
-      radiusMeters: {
-        type: 'number',
-        default: 250,
-        description: 'Nearby search radius in meters (default 250, max 1000)',
-      },
-    },
-    required: ['center'],
-  },
-  grid_capacity: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[lng, lat] in EPSG:4326',
-      },
-      parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
-    },
-    required: ['center'],
-  },
-  infrastructure_siting_screen: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[lng, lat] in EPSG:4326',
-      },
-      profile: {
-        type: 'string',
-        enum: ['5g_mast', 'ev_charging_hub', 'grid_scale_bess'],
-        description: 'Infrastructure asset profile to screen',
-      },
-      zoningCode: {
-        type: 'string',
-        description: 'Optional CoCT DMS 2015 zoning code (e.g. GB4, GI1, MU2, SR1)',
-      },
-      parcelSg26: {
-        type: 'string',
-        description: 'Optional 26-char SG code for provenance',
-      },
-      erfAreaSqm: {
-        type: 'number',
-        description: 'Optional parcel extent in square metres',
-      },
-    },
-    required: ['center', 'profile'],
-  },
-  coct_municipal_rates: {
-    type: 'object',
-    properties: {
-      marketValueZar: {
-        type: 'number',
-        minimum: 0,
-        description:
-          'Property market valuation in South African Rand (ZAR). Optional when prompting after parcel lookup.',
-      },
-      category: {
-        type: 'string',
-        enum: ['residential', 'commercial', 'industrial', 'agricultural', 'community', 'pbo'],
-        description:
-          'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural, community, and pbo are gated pending statutory/tariff verification).',
-      },
-      zoningCode: {
-        type: 'string',
-        description:
-          'Optional CoCT DMS zoning code (e.g. GB1, MU2, GI1, SR1) or $step reference from cct_zoning.',
-      },
-      compareFy2025: {
-        type: 'boolean',
-        description:
-          'Include FY2025 baseline rates and exact monthly/annual ZAR delta (defaults to true).',
-      },
-      includeFixedUtilities: {
-        type: 'boolean',
-        description:
-          'Request Annexure 6 fixed utility charges (gated by ANNEXURE6_FIXED_UTILITIES_VERIFIED; defaults to true).',
-      },
-      meterSizeMm: {
-        type: 'number',
-        enum: [15, 20, 25, 32, 40, 50, 80, 100, 150],
-        description: 'Water meter diameter in millimetres (defaults to 15).',
-      },
-    },
-  },
-  bylaw_rag_search: {
-    type: 'object',
-    required: ['query'],
-    properties: {
-      query: { type: 'string', description: 'Keyword or statutory search query' },
-      zoningCodes: {
-        type: 'array',
-        items: { type: 'string' },
-        description: 'Optional DMS 2015 zoning codes (e.g. SR1, GR2, GB1, MU1)',
-      },
-      sectionRef: {
-        type: 'string',
-        description: 'Optional statutory section reference (e.g. Section 99, Section 42, Item 21)',
-      },
-      erfNumber: { type: 'string', description: 'Optional erf/parcel number for tenant notes lookup' },
-      suburb: { type: 'string', description: 'Optional suburb name' },
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: 'Optional EPSG:4326 [longitude, latitude] center for proximity search',
-      },
-      radiusMeters: {
-        type: 'number',
-        description: 'Optional proximity radius in meters around center',
-      },
-      includeBylaws: { type: 'boolean' },
-      includeWorkspaceNotes: { type: 'boolean' },
-      limit: { type: 'number' },
-    },
-  },
+  development_precedent: DEVELOPMENT_PRECEDENT_INPUT_SCHEMA,
+  heritage_lookup: HERITAGE_LOOKUP_INPUT_SCHEMA,
+  development_pipeline: DEVELOPMENT_PIPELINE_INPUT_SCHEMA,
+  grid_capacity: GRID_CAPACITY_INPUT_SCHEMA,
+  infrastructure_siting_screen: INFRASTRUCTURE_SITING_SCREEN_INPUT_SCHEMA,
+  coct_municipal_rates: COCT_MUNICIPAL_RATES_INPUT_SCHEMA,
+  bylaw_rag_search: BYLAW_RAG_SEARCH_INPUT_SCHEMA,
   valuation_estimate: valuationEstimateTool.inputSchema,
   site_assembly_evaluate: siteAssemblyEvaluateTool.inputSchema,
   parcel_mcda_compare: parcelMcdaCompareTool.inputSchema,

@@ -89,6 +89,41 @@ export interface StacSentinelNdviOutput {
   };
 }
 
+export const STAC_SENTINEL_NDVI_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    bbox: {
+      type: 'array',
+      items: { type: 'number' },
+      minItems: 4,
+      maxItems: 4,
+      description: 'Optional [minLng, minLat, maxLng, maxLat] in EPSG:4326',
+    },
+    center: {
+      type: 'array',
+      items: { type: 'number' },
+      minItems: 2,
+      maxItems: 2,
+      description: 'Optional [lng, lat] center when bbox is omitted',
+    },
+    bufferMeters: {
+      type: 'number',
+      default: 40,
+      description: 'Sampling buffer radius around center in meters (15-250, default 40)',
+    },
+    daysLookback: {
+      type: 'number',
+      default: 60,
+      description: 'Days to look back for clear Sentinel-2 scenes (default 60)',
+    },
+    maxCloudCover: {
+      type: 'number',
+      default: 25,
+      description: 'Maximum scene cloud cover percent (0-100, default 25)',
+    },
+  },
+};
+
 export function createStacSentinelNdviTool(
   deps?: Partial<AgentEngineDeps>,
 ): CapeWiseTool<StacSentinelNdviInput> {
@@ -96,40 +131,7 @@ export function createStacSentinelNdviTool(
     name: 'stac_sentinel_ndvi',
     description:
       'Sample real Sentinel-2 L2A Cloud Optimized GeoTIFF pixels via Element84 STAC to compute measured NDVI, NDWI, and NBR with SCL cloud/shadow masking over a bbox or center + bufferMeters.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        bbox: {
-          type: 'array',
-          items: { type: 'number' },
-          minItems: 4,
-          maxItems: 4,
-          description: 'Optional [minLng, minLat, maxLng, maxLat] in EPSG:4326',
-        },
-        center: {
-          type: 'array',
-          items: { type: 'number' },
-          minItems: 2,
-          maxItems: 2,
-          description: 'Optional [lng, lat] center when bbox is omitted',
-        },
-        bufferMeters: {
-          type: 'number',
-          default: 40,
-          description: 'Sampling buffer radius around center in meters (15-250, default 40)',
-        },
-        daysLookback: {
-          type: 'number',
-          default: 60,
-          description: 'Days to look back for clear Sentinel-2 scenes (default 60)',
-        },
-        maxCloudCover: {
-          type: 'number',
-          default: 25,
-          description: 'Maximum scene cloud cover percent (0-100, default 25)',
-        },
-      },
-    },
+    inputSchema: STAC_SENTINEL_NDVI_INPUT_SCHEMA,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,

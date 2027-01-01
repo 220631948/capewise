@@ -63,6 +63,30 @@ export interface DevelopmentPipelineToolInput {
   radiusMeters?: number;
 }
 
+export const DEVELOPMENT_PIPELINE_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    center: {
+      type: 'array',
+      items: { type: 'number' },
+      minItems: 2,
+      maxItems: 2,
+      description: '[lng, lat] in EPSG:4326',
+    },
+    parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
+    parcelKey: {
+      type: ['string', 'number'],
+      description: 'Optional CoCT SL_LAND_PRCL_SG_KEY for exact parcel matching',
+    },
+    radiusMeters: {
+      type: 'number',
+      default: 250,
+      description: 'Nearby search radius in meters (default 250, max 1000)',
+    },
+  },
+  required: ['center'],
+};
+
 export function createDevelopmentPipelineTool(
   deps: AgentEngineDeps,
 ): CapeWiseTool<DevelopmentPipelineToolInput> {
@@ -70,29 +94,7 @@ export function createDevelopmentPipelineTool(
     name: 'development_pipeline',
     description:
       'Query live City of Cape Town Submitted BDM (building plans) and LUM (land use) pipeline cases (ODP_SPLIT_11) at [lng, lat] within a configurable nearby radius.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        center: {
-          type: 'array',
-          items: { type: 'number' },
-          minItems: 2,
-          maxItems: 2,
-          description: '[lng, lat] in EPSG:4326',
-        },
-        parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
-        parcelKey: {
-          type: ['string', 'number'],
-          description: 'Optional CoCT SL_LAND_PRCL_SG_KEY for exact parcel matching',
-        },
-        radiusMeters: {
-          type: 'number',
-          default: 250,
-          description: 'Nearby search radius in meters (default 250, max 1000)',
-        },
-      },
-      required: ['center'],
-    },
+    inputSchema: DEVELOPMENT_PIPELINE_INPUT_SCHEMA,
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,

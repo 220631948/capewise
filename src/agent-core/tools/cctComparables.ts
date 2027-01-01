@@ -149,6 +149,34 @@ function normalizeComparable(
   };
 }
 
+export const CCT_COMPARABLES_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    center: {
+      type: 'array',
+      items: { type: 'number' },
+      minItems: 2,
+      maxItems: 2,
+      description: '[lon, lat] EPSG:4326 WGS84 center point',
+    },
+    radiusMeters: {
+      type: 'number',
+      default: 1000,
+      minimum: 100,
+      maximum: 10_000,
+      description: 'Search radius in metres around the center point',
+    },
+    maxFeatures: {
+      type: 'number',
+      default: 10,
+      minimum: 1,
+      maximum: 50,
+      description: 'Maximum number of comparable candidates to return',
+    },
+  },
+  required: ['center'],
+};
+
 export function createCctComparablesTool(
   fetcher: typeof fetch
 ): CapeWiseTool<CctComparablesInput> {
@@ -156,33 +184,7 @@ export function createCctComparablesTool(
     name: 'cct_comparables',
     description:
       'Find comparable properties near a Cape Town parcel by querying the CoCT Property FeatureServer for parcels within a radius. Returns erf number, zoning, address, suburb and ward for each candidate. Does not return sale prices or market values (not exposed by the upstream endpoint).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        center: {
-          type: 'array',
-          items: { type: 'number' },
-          minItems: 2,
-          maxItems: 2,
-          description: '[lon, lat] EPSG:4326 WGS84 center point',
-        },
-        radiusMeters: {
-          type: 'number',
-          default: 1000,
-          minimum: 100,
-          maximum: 10_000,
-          description: 'Search radius in metres around the center point',
-        },
-        maxFeatures: {
-          type: 'number',
-          default: 10,
-          minimum: 1,
-          maximum: 50,
-          description: 'Maximum number of comparable candidates to return',
-        },
-      },
-      required: ['center'],
-    },
+    inputSchema: CCT_COMPARABLES_INPUT_SCHEMA,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,

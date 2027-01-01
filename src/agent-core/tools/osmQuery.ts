@@ -102,6 +102,16 @@ const DEFAULT_MAX_ELEMENTS = 50;
 const MAX_ELEMENTS = 500;
 export const MAX_OVERPASS_QUERY_LENGTH = 2_000;
 
+export const OSM_QUERY_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    query: { type: 'string', maxLength: MAX_OVERPASS_QUERY_LENGTH },
+    timeoutSeconds: { type: 'number', minimum: 1, maximum: MAX_TIMEOUT_SECONDS },
+    maxElements: { type: 'number', minimum: 1, maximum: MAX_ELEMENTS },
+  },
+  required: ['query'],
+};
+
 const CAPE_TOWN_LAT_MIN = -34.6;
 const CAPE_TOWN_LAT_MAX = -33.3;
 const CAPE_TOWN_LNG_MIN = 18.1;
@@ -338,15 +348,7 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
     name: 'osm_query',
     description:
       'Query OpenStreetMap features (amenities, land-use, buildings, roads) via Overpass QL. Input is a raw Overpass QL query string.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        query: { type: 'string', maxLength: MAX_OVERPASS_QUERY_LENGTH },
-        timeoutSeconds: { type: 'number', minimum: 1, maximum: MAX_TIMEOUT_SECONDS },
-        maxElements: { type: 'number', minimum: 1, maximum: MAX_ELEMENTS },
-      },
-      required: ['query'],
-    },
+    inputSchema: OSM_QUERY_INPUT_SCHEMA,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
