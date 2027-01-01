@@ -83,6 +83,8 @@
  *     reported 112 violations and still passed. neutral-*, raw hex and the
  *     surface-950 ledger added; `token-exempt-file:` marker added for the
  *     printable A4 dossier (decision 6).
+ *   - 2026-12-31: Use `process.exitCode` instead of `process.exit()` so piped
+ *     stdout (>16 KiB) flushes completely before termination under parallel CI load.
  *   - 2026-10-28: Initial authoring.
  * AI AGENT NOTES:
  *   - Never widen an exemption to get a green run; exemptions carry a reason.
