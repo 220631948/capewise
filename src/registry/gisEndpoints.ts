@@ -192,6 +192,7 @@ const MONTH_NAME_TO_NUMBER: Readonly<Record<string, number>> = Object.freeze({
 
 const COCT_FAILOVER_COOLDOWN_MS = 5 * 60 * 1000;
 let esapqaCircuitOpenUntilMs = 0;
+let citymapsCircuitOpenUntilMs = 0;
 
 /** Returns the active Theme_Based base URL, switching to citymaps during the 5-minute failover window. */
 export function getActiveCoctThemeBase(nowMs = Date.now()): string {
@@ -205,8 +206,54 @@ export function tripCoctEsapqaFailover(nowMs = Date.now()): void {
   esapqaCircuitOpenUntilMs = nowMs + COCT_FAILOVER_COOLDOWN_MS;
 }
 
+/** Trips the 5-minute circuit breaker for citymaps.capetown.gov.za. */
+export function tripCoctCitymapsFailover(nowMs = Date.now()): void {
+  citymapsCircuitOpenUntilMs = nowMs + COCT_FAILOVER_COOLDOWN_MS;
+}
+
+/** Trips the 5-minute circuit breaker for whichever CoCT host matches `url`. */
+export function tripCoctHostFailover(url: string, nowMs = Date.now()): void {
+  if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+    tripCoctEsapqaFailover(nowMs);
+  } else if (url.startsWith(COCT_AGSEXT_FAILOVER_BASE)) {
+    tripCoctCitymapsFailover(nowMs);
+  }
+}
+
+/** Returns true if the CoCT host for `url` is currently inside its 5-minute failover cooldown. */
+export function isCoctHostCircuitOpen(url: string, nowMs = Date.now()): boolean {
+  if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+    return nowMs < esapqaCircuitOpenUntilMs;
+  }
+  if (url.startsWith(COCT_AGSEXT_FAILOVER_BASE)) {
+    return nowMs < citymapsCircuitOpenUntilMs;
+  }
+  return false;
+}
+
+/**
+ * Orders candidate CoCT host URLs so hosts with closed circuits are tried before
+ * hosts currently inside their 5-minute failover cooldown.
+ */
+export function orderCoctHostsByCircuit(
+  hosts: readonly string[],
+  nowMs = Date.now(),
+): string[] {
+  const healthy: string[] = [];
+  const coolingDown: string[] = [];
+  for (const host of hosts) {
+    if (isCoctHostCircuitOpen(host, nowMs)) {
+      coolingDown.push(host);
+    } else {
+      healthy.push(host);
+    }
+  }
+  return healthy.length > 0 ? [...healthy, ...coolingDown] : [...hosts];
+}
+
 export function resetCoctFailoverState(): void {
   esapqaCircuitOpenUntilMs = 0;
+  citymapsCircuitOpenUntilMs = 0;
 }
 
 /** Backwards-compatible alias for `resetCoctCatalogCache()` (for unit tests). */
@@ -236,9 +283,25 @@ function createCoctAbortError(message: string): Error {
   return err;
 }
 
+async function hasEsriErrorBody(res: Response): Promise<boolean> {
+  if (!res.ok || typeof res.clone !== 'function') {
+    return false;
+  }
+  try {
+    const text = await res.clone().text();
+    if (!text || text.trimStart()[0] !== '{') {
+      return false;
+    }
+    const parsed = JSON.parse(text) as { error?: unknown };
+    return Boolean(parsed && typeof parsed === 'object' && parsed.error);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Fetches a CoCT ArcGIS URL with automatic 5-minute esapqa <-> citymaps failover
- * on 5xx responses, network errors, or per-attempt timeouts.
+ * on 5xx responses, HTTP-200 Esri `{ error }` payloads, network errors, or per-attempt timeouts.
  */
 export async function fetchWithCoctFailover(
   url: string,
@@ -293,28 +356,24 @@ export async function fetchWithCoctFailover(
     return fetchAttempt(url);
   }
   const primary =
-    nowMs < esapqaCircuitOpenUntilMs && url.startsWith(COCT_AGSEXT_THEME_BASE)
+    isCoctHostCircuitOpen(url, nowMs) && !isCoctHostCircuitOpen(mirror, nowMs)
       ? mirror
       : url;
   const secondary = primary === url ? mirror : url;
 
   try {
     const res = await fetchAttempt(primary);
-    if (res.status >= 500 && res.status <= 599) {
+    if ((res.status >= 500 && res.status <= 599) || (await hasEsriErrorBody(res))) {
       if (externalSignal?.aborted) {
         throw externalSignal.reason ?? createCoctAbortError('The operation was aborted.');
       }
-      if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
-        tripCoctEsapqaFailover(nowMs);
-      }
+      tripCoctHostFailover(primary, nowMs);
       return await fetchAttempt(secondary);
     }
     return res;
   } catch (err) {
     if (externalSignal?.aborted) throw err;
-    if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
-      tripCoctEsapqaFailover(nowMs);
-    }
+    tripCoctHostFailover(primary, nowMs);
     return await fetchAttempt(secondary);
   }
 }
@@ -694,6 +753,7 @@ export const COCT_ODP_SPLIT_SERVERS = Object.freeze({
   split4: coctOdpSplitFeatureServer(4),
   split5: coctOdpSplitFeatureServer(5),
   split6: coctOdpSplitFeatureServer(6),
+  split11: coctOdpSplitFeatureServer(11),
   split12: coctOdpSplitFeatureServer(12),
 });
 
