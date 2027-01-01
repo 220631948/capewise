@@ -39,6 +39,8 @@
  *     Routed UI tree wrapped in providers, Google Maps APIProvider
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mounted public /micro-developer SSRU & PT1/PT2 yield screener
+ *     route (lazy-loaded MicroDeveloperScreenerPage) under AppRouteShell.
  *   - 2026-11-29 (landmark contract): LoadingFallback no longer renders a
  *     <main>. It is the fallback of the outer <Suspense> that wraps <Routes>,
  *     so it mounts INSIDE the layout's landmark. PublicLayout has no inner
@@ -159,6 +161,9 @@ const RatesCalculatorPage = lazy(() =>
 const SecondDwellingScreenerPage = lazy(() =>
   import('@/pages/SecondDwellingScreenerPage').then(m => ({ default: m.SecondDwellingScreenerPage }))
 );
+const MicroDeveloperScreenerPage = lazy(() =>
+  import('@/pages/MicroDeveloperScreenerPage').then(m => ({ default: m.MicroDeveloperScreenerPage }))
+);
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
@@ -173,6 +178,9 @@ const SellReadyPage = lazy(() =>
 );
 const HospitalityScreenerPage = lazy(() =>
   import('@/pages/HospitalityScreenerPage').then(m => ({ default: m.HospitalityScreenerPage }))
+);
+const SemigrationScreenerPage = lazy(() =>
+  import('@/pages/SemigrationScreenerPage').then(m => ({ default: m.SemigrationScreenerPage }))
 );
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
@@ -442,8 +450,10 @@ export default function App() {
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
                     <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
+                    <Route path="/micro-developer" element={<MicroDeveloperScreenerPage />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
+                    <Route path="/semigration-screener" element={<SemigrationScreenerPage />} />
                   </Route>
 
                   {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}
