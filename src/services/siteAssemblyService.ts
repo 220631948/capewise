@@ -618,7 +618,9 @@ export function calculateScenarioBulk(
   const maxHeightMeters =
     overrides?.maxHeightMeters !== undefined ? overrides.maxHeightMeters : envelope.maxHeightMeters;
   const maxCoveragePercent =
-    overrides?.maxCoveragePercent !== undefined ? overrides.maxCoveragePercent : envelope.coveragePct;
+    overrides?.maxCoveragePercent !== undefined
+      ? overrides.maxCoveragePercent
+      : (envelope.coveragePct ?? 100);
 
   // Use canonical SR1 band-aware GFA when FAR is not manually overridden
   const permissibleGlaSqm =
@@ -626,7 +628,7 @@ export function calculateScenarioBulk(
   const groundFloorFootprintSqm =
     overrides?.maxCoveragePercent !== undefined
       ? Math.round(safeArea * (maxCoveragePercent / 100))
-      : Math.round(envelope.maxCoverageSqm);
+      : Math.round(envelope.maxCoverageSqm ?? safeArea);
 
   // Floor count estimation (assuming ~3.2m floor-to-floor height)
   const estimatedStoreys =
