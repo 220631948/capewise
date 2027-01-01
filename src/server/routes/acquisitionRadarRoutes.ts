@@ -4,20 +4,21 @@
  * PURPOSE:
  *   Express routes for Acquisition & Disposal Radar:
  *   - GET /api/planning/acquisition-radar (dual-mode, rate-limited: verifies
- *     Bearer token when present for full ranked list; falls back to public top-3
- *     preview when absent; returns HTTP 401 on invalid/expired Authorization
- *     headers; fails closed with HTTP 200 and dataStatus: 'upstream-unavailable'
- *     until live joins are wired)
+ *     Bearer token when present and joins live CoCT datasets via
+ *     getLiveAcquisitionRadar, failing closed with HTTP 503 + no-store on
+ *     outage; falls back to public top-3 preview when absent; returns HTTP 401
+ *     on invalid/expired Authorization headers)
  *   - GET /api/planning/acquisition-radar/preview (backwards-compatible public
  *     alias, rate-limited; fails closed with HTTP 200 and
- *     dataStatus: 'upstream-unavailable' until live joins are wired)
+ *     dataStatus: 'upstream-unavailable' with zero seed rows)
  *
  * CHANGE NOTES:
  *   - 2026-12-31: Converted GET /api/planning/acquisition-radar to dual-mode with
  *     optional auth resolution and strict Cache-Control / Vary: Authorization headers.
  *   - 2026-12-31: Enforced default express-rate-limit middleware fallback on both
  *     Acquisition Radar routes so authorization is always rate-limited (CodeQL CWE-770).
- *   - 2026-12-31: Merged fail-closed upstream-unavailable responses from master (#2023).
+ *   - 2026-12-31: Wired authenticated path to async getLiveAcquisitionRadar() with
+ *     fail-closed HTTP 503 + Cache-Control: no-store on upstream outage.
  * ============================================================
  */
 
@@ -29,11 +30,19 @@ import {
   type RequestHandler,
 } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { getAcquisitionRadar } from '../../services/planning/acquisitionRadarService.ts';
+import {
+  getAcquisitionRadar,
+  getAcquisitionRadarPreview,
+  getLiveAcquisitionRadar,
+  type AcquisitionRadarResult,
+} from '../../services/planning/acquisitionRadarService.ts';
 
-export interface AcquisitionRadarRouteDependencies {
+export interface AcquisitionRadarRouteDeps {
+  getLiveRadar?: (opts: { suburb?: string; limit?: number }) => Promise<AcquisitionRadarResult>;
   getAcquisitionRadar?: typeof getAcquisitionRadar;
 }
+
+export type AcquisitionRadarRouteDependencies = AcquisitionRadarRouteDeps;
 
 function hasAuthorizationHeader(req: Request): boolean {
   const raw = req.headers.authorization;
@@ -73,12 +82,13 @@ export function createOptionalRadarAuthMiddleware(
 export function handleAcquisitionRadarPreview(
   req: Request,
   res: Response,
-  deps: AcquisitionRadarRouteDependencies = {},
+  deps: AcquisitionRadarRouteDeps = {},
 ): Response {
   try {
     const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
-    const fetchRadar = deps.getAcquisitionRadar ?? getAcquisitionRadar;
-    const result = fetchRadar({ suburb, authenticated: false });
+    const result = deps.getAcquisitionRadar
+      ? deps.getAcquisitionRadar({ suburb, authenticated: false })
+      : getAcquisitionRadarPreview({ suburb });
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.setHeader('Vary', 'Authorization');
     return res.status(200).json({ data: result });
@@ -92,26 +102,38 @@ export function handleAcquisitionRadarPreview(
   }
 }
 
-export function handleAcquisitionRadarFull(
+export async function handleAcquisitionRadarFull(
   req: Request,
   res: Response,
-  deps: AcquisitionRadarRouteDependencies = {},
-): Response {
+  deps: AcquisitionRadarRouteDeps = {},
+): Promise<Response> {
+  res.setHeader('Vary', 'Authorization');
   try {
     const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
     const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
     const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
-    const fetchRadar = deps.getAcquisitionRadar ?? getAcquisitionRadar;
-    const result = fetchRadar({ suburb, authenticated: true, limit });
+    const result = deps.getLiveRadar
+      ? await deps.getLiveRadar({ suburb, limit })
+      : deps.getAcquisitionRadar
+        ? deps.getAcquisitionRadar({ suburb, authenticated: true, limit })
+        : await getLiveAcquisitionRadar({ suburb, limit });
+
+    if (result.dataStatus === 'upstream-unavailable') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(503).json({
+        code: 'UPSTREAM_UNAVAILABLE',
+        message: 'Live City of Cape Town acquisition radar datasets are temporarily unavailable.',
+        data: result,
+      });
+    }
+
     res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('Vary', 'Authorization');
     return res.status(200).json({ data: result });
   } catch {
     res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('Vary', 'Authorization');
     return res.status(500).json({
       code: 'ACQUISITION_RADAR_ERROR',
-      message: 'Acquisition radar could not be assembled.',
+      message: 'Live acquisition radar rankings could not be assembled.',
     });
   }
 }
@@ -119,7 +141,7 @@ export function handleAcquisitionRadarFull(
 export function createAcquisitionRadarRouter(
   requireAuthMiddleware: RequestHandler,
   limiter?: RequestHandler,
-  deps: AcquisitionRadarRouteDependencies = {},
+  deps: AcquisitionRadarRouteDeps = {},
 ): Router {
   const router = Router();
   const optionalAuth = createOptionalRadarAuthMiddleware(requireAuthMiddleware);
@@ -135,14 +157,13 @@ export function createAcquisitionRadarRouter(
         error: 'Too many Acquisition Radar requests. Please wait a minute and try again.',
       },
     });
-
   router.get('/api/planning/acquisition-radar/preview', radarLimiter, (req, res) => {
     handleAcquisitionRadarPreview(req, res, deps);
   });
 
   const dualModeHandler: RequestHandler = (req, res) => {
     if (res.locals.acquisitionRadarAuthenticated === true) {
-      handleAcquisitionRadarFull(req, res, deps);
+      void handleAcquisitionRadarFull(req, res, deps);
       return;
     }
     handleAcquisitionRadarPreview(req, res, deps);
