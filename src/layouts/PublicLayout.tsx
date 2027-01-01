@@ -35,9 +35,10 @@
  *     drawer, and footer via getReadyPublicExplorerRoutes() + lightweight
  *     getPublicNavReadiness() helper so unreleased datasets are hidden.
  *   - 2026-12-31: Added /cad-preview navigation links across desktop nav, mobile drawer, and grouped footer Public Tools column using semantic tokens.
- *   - 2026-12-31: Wired buildAuthRouteUrl and state.from into desktop Sign In, Get Started,
- *     and mobile Sign In links on non-root/non-auth public routes, omitting returnTo on bare /,
- *     and preserving existing location.search/location.state on auth routes.
+ *   - 2026-12-31: Wired buildAuthRouteUrl, state.from, and useAuthRedirect().captureReturnContext
+ *     into desktop Sign In, Get Started, and mobile Sign In links on non-root/non-auth public
+ *     routes, omitting returnTo on bare /, preserving existing location.search/location.state
+ *     on auth routes, and clearing pending return context on sign-out.
  *   - 2026-12-30: Wired shared PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from
  *     src/config/publicNavCatalog.ts into a desktop Explorers menu (Escape-to-close),
  *     grouped mobile drawer section, and grouped footer columns (covering /app/suburbs,
@@ -77,6 +78,8 @@ import { ChevronDown, MapPin, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { MotionToggle } from '@/components/MotionToggle';
 import { useAuth } from '@/contexts/AuthContext';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
+import { clearAuthReturnContext } from '@/utils/authReturnContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
@@ -98,6 +101,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
 }) => {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const { captureReturnContext } = useAuthRedirect();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'explorers' | 'tools' | null>(null);
   const readyExplorerRoutes = useMemo(
@@ -188,6 +192,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
 
   const isAuthRoute = isExcludedReturnPath(location.pathname);
   const isBareLandingRoute = location.pathname === '/';
+  const shouldCapturePublicReturn = !isAuthRoute && !isBareLandingRoute;
   const signInLinkTo = isAuthRoute
     ? `/sign-in${location.search}`
     : isBareLandingRoute
@@ -368,6 +373,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 <Button 
                   onClick={async () => {
                     try {
+                      clearAuthReturnContext();
                       await logout();
                     } catch (err) {
                       console.error("Logout failed:", err);
@@ -382,10 +388,30 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
             ) : (
               <>
                 <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
-                  <Link to={signInLinkTo} state={authLinkState}>Sign In</Link>
+                  <Link
+                    to={signInLinkTo}
+                    state={authLinkState}
+                    onClick={() => {
+                      if (shouldCapturePublicReturn) {
+                        captureReturnContext(location);
+                      }
+                    }}
+                  >
+                    Sign In
+                  </Link>
                 </Button>
                 <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-                  <Link to={signUpLinkTo} state={authLinkState}>Get Started</Link>
+                  <Link
+                    to={signUpLinkTo}
+                    state={authLinkState}
+                    onClick={() => {
+                      if (shouldCapturePublicReturn) {
+                        captureReturnContext(location);
+                      }
+                    }}
+                  >
+                    Get Started
+                  </Link>
                 </Button>
               </>
             )}
@@ -485,7 +511,12 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                   <Link
                     to={signInLinkTo}
                     state={authLinkState}
-                    onClick={() => setMobileNavOpen(false)}
+                    onClick={() => {
+                      if (shouldCapturePublicReturn) {
+                        captureReturnContext(location);
+                      }
+                      setMobileNavOpen(false);
+                    }}
                     className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     Sign In
@@ -496,6 +527,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                     onClick={async () => {
                       setMobileNavOpen(false);
                       try {
+                        clearAuthReturnContext();
                         await logout();
                       } catch (err) {
                         console.error("Logout failed:", err);
