@@ -22,6 +22,10 @@
  *   - Single WebGL canvas budget: no secondary map instances
  *   - EPSG:4326 [longitude, latitude] coordinates only
  *   - Raster-DEM uses genuine tile PNG template (zero decode errors)
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Replaced deprecated React.MutableRefObject with React.RefObject
+ *     in CinematicMapViewportProps for React 19 ESLint compliance.
  * ============================================================
  */
 
@@ -69,11 +73,11 @@ interface CinematicMapViewportProps {
   attachCanvas: (nextCanvas: EventTarget | null) => void;
   reportMapError: (eventOrError: unknown) => MapLibreErrorReportResult;
   remountKey: number;
-  mapRef: React.MutableRefObject<maplibregl.Map | null>;
-  isReadyRef: React.MutableRefObject<boolean>;
-  interactiveRef: React.MutableRefObject<boolean>;
-  onReadyRef: React.MutableRefObject<(() => void) | undefined>;
-  setupTerrainAndSourcesRef: React.MutableRefObject<(() => void) | null>;
+  mapRef: React.RefObject<maplibregl.Map | null>;
+  isReadyRef: React.RefObject<boolean>;
+  interactiveRef: React.RefObject<boolean>;
+  onReadyRef: React.RefObject<(() => void) | undefined>;
+  setupTerrainAndSourcesRef: React.RefObject<(() => void) | null>;
   onMapReady: () => void;
 }
 
