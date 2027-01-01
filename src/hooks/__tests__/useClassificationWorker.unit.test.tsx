@@ -17,10 +17,12 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Web Worker classification offload verification.
+ *   - 2027-01-01: Switched debounce verification from wall-clock setTimeout sleeps
+ *     to node:test mock.timers so shard 1/4 does not flake under parallel CPU load.
  * ============================================================
  */
 
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
@@ -38,10 +40,6 @@ import {
   type ClassificationWorkerRequest,
   type ClassificationWorkerResponse,
 } from '@/workers/classificationWorker';
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 class MockClassificationWorker implements WorkerLike {
   public posted: ClassificationWorkerRequest[] = [];
@@ -117,76 +115,81 @@ describe('useClassificationWorker', () => {
       return null;
     };
 
-    await withDom(async (mount, unmount) => {
-      await mount(React.createElement(Harness));
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      await withDom(async (mount, unmount) => {
+        await mount(React.createElement(Harness));
 
-      const received: number[] = [];
+        const received: number[] = [];
 
-      // Rapid debounced slider drags -> only the last one should post to worker
-      await act(async () => {
-        api.classify(
-          { sampleValues, method: ClassificationMethod.NATURAL_BREAKS, classCount: 3 },
-          { onResult: (r) => received.push(r.classCount) }
-        );
-        api.classify(
-          { sampleValues, method: ClassificationMethod.NATURAL_BREAKS, classCount: 4 },
-          { onResult: (r) => received.push(r.classCount) }
-        );
-        api.classify(
-          { sampleValues, method: ClassificationMethod.NATURAL_BREAKS, classCount: 6 },
-          { onResult: (r) => received.push(r.classCount) }
-        );
+        // Rapid debounced slider drags -> only the last one should post to worker
+        await act(async () => {
+          api.classify(
+            { sampleValues, method: ClassificationMethod.NATURAL_BREAKS, classCount: 3 },
+            { onResult: (r) => received.push(r.classCount) }
+          );
+          api.classify(
+            { sampleValues, method: ClassificationMethod.NATURAL_BREAKS, classCount: 4 },
+            { onResult: (r) => received.push(r.classCount) }
+          );
+          api.classify(
+            { sampleValues, method: ClassificationMethod.NATURAL_BREAKS, classCount: 6 },
+            { onResult: (r) => received.push(r.classCount) }
+          );
+        });
+
+        assert.equal(worker.posted.length, 0, 'should not post synchronously during debounce');
+
+        await act(async () => {
+          mock.timers.tick(70);
+        });
+
+        assert.equal(worker.posted.length, 1, 'debounced burst must emit exactly one worker message');
+        const firstPosted = worker.posted[0];
+        assert.equal(firstPosted.classCount, 6);
+
+        // Now dispatch an immediate request (e.g. method switch) before firstPosted completes
+        await act(async () => {
+          api.classify(
+            { sampleValues, method: ClassificationMethod.QUANTILE, classCount: 5 },
+            { immediate: true, onResult: (r) => received.push(r.classCount) }
+          );
+        });
+
+        assert.equal(worker.posted.length, 2);
+        const secondPosted = worker.posted[1];
+        assert.ok(secondPosted.requestId > firstPosted.requestId);
+
+        // Compute real worker responses via handleClassificationWorkerMessage
+        let resp1!: ClassificationWorkerResponse;
+        let resp2!: ClassificationWorkerResponse;
+        handleClassificationWorkerMessage(firstPosted, (m) => { resp1 = m; });
+        handleClassificationWorkerMessage(secondPosted, (m) => { resp2 = m; });
+
+        // Deliver responses OUT OF ORDER: newer response arrives first, stale response arrives second
+        await act(async () => {
+          worker.emitResponse(resp2);
+        });
+        assert.equal(api.result?.method, ClassificationMethod.QUANTILE);
+        assert.equal(api.result?.classCount, 5);
+        assert.deepEqual(received, [5]);
+
+        await act(async () => {
+          worker.emitResponse(resp1);
+        });
+        // Stale response must be ignored!
+        assert.equal(api.result?.method, ClassificationMethod.QUANTILE);
+        assert.equal(api.result?.classCount, 5);
+        assert.deepEqual(received, [5]);
+
+        // Unmount must terminate the worker cleanly
+        assert.equal(worker.terminated, false);
+        await unmount();
+        assert.equal(worker.terminated, true, 'worker must be terminated on unmount');
       });
-
-      assert.equal(worker.posted.length, 0, 'should not post synchronously during debounce');
-
-      await act(async () => {
-        await sleep(70);
-      });
-
-      assert.equal(worker.posted.length, 1, 'debounced burst must emit exactly one worker message');
-      const firstPosted = worker.posted[0];
-      assert.equal(firstPosted.classCount, 6);
-
-      // Now dispatch an immediate request (e.g. method switch) before firstPosted completes
-      await act(async () => {
-        api.classify(
-          { sampleValues, method: ClassificationMethod.QUANTILE, classCount: 5 },
-          { immediate: true, onResult: (r) => received.push(r.classCount) }
-        );
-      });
-
-      assert.equal(worker.posted.length, 2);
-      const secondPosted = worker.posted[1];
-      assert.ok(secondPosted.requestId > firstPosted.requestId);
-
-      // Compute real worker responses via handleClassificationWorkerMessage
-      let resp1!: ClassificationWorkerResponse;
-      let resp2!: ClassificationWorkerResponse;
-      handleClassificationWorkerMessage(firstPosted, (m) => { resp1 = m; });
-      handleClassificationWorkerMessage(secondPosted, (m) => { resp2 = m; });
-
-      // Deliver responses OUT OF ORDER: newer response arrives first, stale response arrives second
-      await act(async () => {
-        worker.emitResponse(resp2);
-      });
-      assert.equal(api.result?.method, ClassificationMethod.QUANTILE);
-      assert.equal(api.result?.classCount, 5);
-      assert.deepEqual(received, [5]);
-
-      await act(async () => {
-        worker.emitResponse(resp1);
-      });
-      // Stale response must be ignored!
-      assert.equal(api.result?.method, ClassificationMethod.QUANTILE);
-      assert.equal(api.result?.classCount, 5);
-      assert.deepEqual(received, [5]);
-
-      // Unmount must terminate the worker cleanly
-      assert.equal(worker.terminated, false);
-      await unmount();
-      assert.equal(worker.terminated, true, 'worker must be terminated on unmount');
-    });
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   it('falls back cleanly to synchronous calculateBreaks when Worker is undefined', async () => {
