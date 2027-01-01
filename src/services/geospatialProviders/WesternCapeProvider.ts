@@ -60,8 +60,8 @@ import type {
 } from '@/types/geospatialProvider';
 import type { OpenDatasetItem } from '@/types/openData';
 import {
-  getOpenDatasetById,
-  queryOpenDatasetGeoJson
+  queryOpenDatasetGeoJson,
+  resolveOpenDatasetById
 } from '@/services/openDataCatalogService';
 import { WCG_SERVICES } from '@/registry/gisEndpoints';
 import {
@@ -186,8 +186,8 @@ export class WesternCapeProvider extends OpenDataGeospatialProvider<'western_cap
       whereClause?: string;
     }
   ): Promise<FeatureCollection> {
-    // ⚡ O(1) Map lookup instead of O(N) array search
-    const item = getOpenDatasetById(layerId);
+    // Resolve from unified catalog repository
+    const item = await resolveOpenDatasetById(layerId);
     if (item) {
       const payload = await queryOpenDatasetGeoJson(item, {
         bbox: options?.bbox,

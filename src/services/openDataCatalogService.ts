@@ -35,6 +35,7 @@
  *     Sanitized EPSG:4326 GeoJSON FeatureCollection and client download blobs
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced static OPEN_DATASETS_BY_ID with unified TTL-cached OpenDataCatalogRepository, added getDatasetCapabilities helper, routed tabular queries exclusively via queryOpenDatasetTable (f=json, returnGeometry=false), and added resultOffset / exceededTransferLimit pagination support.
  *   - 2026-12-29: Migrated retired CoCT /arcgis/Hosted/ and WCG /server/ URLs to live /agsext/Theme_Based/ and /server2/ endpoints; reclassified 4 tabular FeatureServers to geometryType 'table'; preserved null geometries for table queries and replaced silent error swallowing with typed OpenDatasetQueryError.
  *   - Connects to verified CoCT ArcGIS Online org nyYfO9SxHU2ChQd9 and esapqa.capetown.gov.za
  *   - Strict Hartebeesthoek94 / WGS84 outSR=4326 enforcement
@@ -47,9 +48,10 @@
  */
 
 import type {
+  DatasetCapabilities,
   OpenDatasetItem,
   OpenDatasetFeaturePayload,
-  OpenDatasetCategory,
+  OpenDatasetGeometryType,
   OpenDatasetTablePayload,
   OpenDatasetTableRow,
 } from '@/types/openData';
@@ -57,17 +59,20 @@ import type { Feature } from 'geojson';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
   COCT_AGOL_LAYERS,
-  COCT_AGOL_SERVICES_CATALOG_URL,
   COCT_ODP_LAYERS,
   WCG_SERVICES,
-  coctAgolFeatureServer,
 } from '@/registry/gisEndpoints';
+import {
+  OpenDataCatalogRepository,
+  type LiveCatalogFetchOptions,
+} from './openDataCatalogRepository';
 
 export type OpenDataQueryErrorCode =
   | 'HTTP_ERROR'
   | 'UPSTREAM_ERROR'
   | 'INVALID_RESPONSE'
-  | 'NETWORK_ERROR';
+  | 'NETWORK_ERROR'
+  | 'UNSUPPORTED_FORMAT';
 
 export class OpenDataQueryError extends Error {
   readonly code: OpenDataQueryErrorCode;
@@ -391,22 +396,53 @@ export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
 ];
 
 /**
- * ⚡ Performance Optimization:
- * Map index for O(1) dataset lookups by ID, avoiding linear O(N) searches across CURATED_OPEN_DATASETS.
+ * Derives allowed UI actions and service-level query/export capabilities from a dataset's geometryType.
  */
-const OPEN_DATASETS_BY_ID = new Map<string, OpenDatasetItem>(
-  CURATED_OPEN_DATASETS.map(item => [item.id, item])
-);
+export function getDatasetCapabilities(
+  datasetOrGeometry: Pick<OpenDatasetItem, 'geometryType'> | OpenDatasetGeometryType
+): DatasetCapabilities {
+  const geometryType =
+    typeof datasetOrGeometry === 'string'
+      ? datasetOrGeometry
+      : datasetOrGeometry.geometryType;
+  const isTabular = geometryType === 'table';
+  const isSpatial = !isTabular;
+
+  return {
+    isSpatial,
+    isTabular,
+    canAddToMap: isSpatial,
+    canExportGeoJson: isSpatial,
+    canExportCsv: true,
+    canOpenSpreadsheet: true,
+  };
+}
 
 /**
- * Fast O(1) lookup for curated open datasets by ID.
+ * Unified catalog repository merging curated datasets with a TTL-cached live ArcGIS Hub index.
+ */
+export const openDataCatalogRepository = new OpenDataCatalogRepository(CURATED_OPEN_DATASETS);
+
+/**
+ * Fast O(1) synchronous lookup across curated datasets and non-expired cached live datasets.
  */
 export function getOpenDatasetById(id: string): OpenDatasetItem | undefined {
-  return OPEN_DATASETS_BY_ID.get(id);
+  return openDataCatalogRepository.getDatasetById(id);
+}
+
+/**
+ * Resolves a dataset by ID across curated and live ArcGIS Hub catalogs, refreshing on cold miss for cct-live-* IDs.
+ */
+export async function resolveOpenDatasetById(
+  id: string,
+  options: Pick<LiveCatalogFetchOptions, 'fetchFn' | 'signal'> = {}
+): Promise<OpenDatasetItem | undefined> {
+  return openDataCatalogRepository.resolveDatasetById(id, options);
 }
 
 export interface QueryDatasetOptions {
   limit?: number;
+  offset?: number;
   bbox?: [number, number, number, number]; // [minLng, minLat, maxLng, maxLat]
   where?: string;
   signal?: AbortSignal;
@@ -455,28 +491,52 @@ export async function queryOpenDatasetTable(
   const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
   const fetchImpl = options.fetchFn ?? fetch;
 
-  const res = await fetchImpl(proxyUrl, { signal: options.signal });
-  if (!res.ok) {
+  let res: Response;
+  try {
+    res = await fetchImpl(proxyUrl, { signal: options.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new OpenDataQueryError(
+      `Network failure querying dataset "${dataset.title}": ${err instanceof Error ? err.message : 'Unable to reach proxy'}`,
+      { code: 'NETWORK_ERROR', datasetId: dataset.id, cause: err },
+    );
+  }
+
+  if (res.ok === false) {
     throw new OpenDataQueryError(
       `Municipal open data request failed (HTTP ${res.status}${res.statusText ? `: ${res.statusText}` : ''})`,
       { code: 'HTTP_ERROR', datasetId: dataset.id, status: res.status },
     );
   }
 
-  const data = await res.json();
-  if (data && typeof data === 'object' && 'error' in data && data.error) {
-    const errObj = data.error as { code?: number; message?: string };
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch (err) {
+    throw new OpenDataQueryError(
+      `Invalid JSON payload received for dataset "${dataset.title}"`,
+      { code: 'INVALID_RESPONSE', datasetId: dataset.id, cause: err },
+    );
+  }
+
+  if (data && typeof data === 'object' && 'error' in data && (data as { error?: unknown }).error) {
+    const errObj = (data as { error: { code?: number; message?: string } }).error;
+    const arcCode = typeof errObj.code === 'number' ? errObj.code : undefined;
     throw new OpenDataQueryError(
       errObj.message || `ArcGIS table query error for ${dataset.id}`,
       {
         code: 'UPSTREAM_ERROR',
         datasetId: dataset.id,
-        status: typeof errObj.code === 'number' ? errObj.code : undefined,
+        status: arcCode,
+        arcgisCode: arcCode,
       },
     );
   }
 
-  const rawFeatures = Array.isArray(data?.features) ? data.features : [];
+  const recordData = data as { features?: unknown[]; exceededTransferLimit?: boolean } | null;
+  const rawFeatures = Array.isArray(recordData?.features) ? recordData.features : [];
   const rows: OpenDatasetTableRow[] = [];
 
   for (const item of rawFeatures) {
@@ -500,7 +560,7 @@ export async function queryOpenDatasetTable(
     attribution: dataset.attribution,
     license: dataset.license,
     sourcePortal: dataset.sourcePortal,
-    exceededTransferLimit: Boolean(data?.exceededTransferLimit),
+    exceededTransferLimit: Boolean(recordData?.exceededTransferLimit),
   };
 }
 
@@ -530,41 +590,56 @@ export function tablePayloadToFeaturePayload(
     recordCount: tablePayload.recordCount,
     geometryType: 'table',
     color: tablePayload.color,
+    exceededTransferLimit: tablePayload.exceededTransferLimit,
+    rawRecordCount: tablePayload.recordCount,
   };
 }
 
 /**
  * Queries an Open Data FeatureServer endpoint via the backend /api/proxy.
- * Enforces EPSG:4326 outSR and rejects Null-Island / invalid geometries for spatial layers,
- * while preserving null-geometry attribute rows and omitting spatial bbox filters for tables.
+ * Delegates non-spatial tabular datasets exclusively to queryOpenDatasetTable (f=json, returnGeometry=false).
+ * For spatial layers, enforces EPSG:4326 outSR, supports resultOffset pagination, and rejects Null-Island / invalid geometries.
  * Throws OpenDataQueryError on network errors, non-OK HTTP responses, or ArcGIS error payloads.
  */
 export async function queryOpenDatasetGeoJson(
   dataset: OpenDatasetItem,
   options: QueryDatasetOptions = {}
 ): Promise<OpenDatasetFeaturePayload> {
+  const capabilities = getDatasetCapabilities(dataset);
+  if (capabilities.isTabular) {
+    const tablePayload = await queryOpenDatasetTable(dataset, {
+      limit: options.limit ?? 50,
+      where: options.where,
+      offset: options.offset,
+      signal: options.signal,
+      fetchFn: options.fetchFn,
+    });
+    return tablePayloadToFeaturePayload(tablePayload);
+  }
+
   const limit = options.limit || 50;
   const whereClause = options.where || '1=1';
-  const isTable = dataset.geometryType === 'table';
   const fetchImpl = options.fetchFn ?? fetch;
 
-  // Construct the ArcGIS query URL
+  // Construct the ArcGIS GeoJSON query URL for spatial datasets
   const queryParams = new URLSearchParams({
     where: whereClause,
     outFields: '*',
     f: 'geojson',
+    outSR: '4326',
     resultRecordCount: String(limit)
   });
 
-  if (!isTable) {
-    queryParams.append('outSR', '4326');
-    if (options.bbox) {
-      const [minLng, minLat, maxLng, maxLat] = options.bbox;
-      queryParams.append('geometry', `${minLng},${minLat},${maxLng},${maxLat}`);
-      queryParams.append('geometryType', 'esriGeometryEnvelope');
-      queryParams.append('spatialRel', 'esriSpatialRelIntersects');
-      queryParams.append('inSR', '4326');
-    }
+  if (typeof options.offset === 'number' && options.offset > 0) {
+    queryParams.append('resultOffset', String(Math.floor(options.offset)));
+  }
+
+  if (options.bbox) {
+    const [minLng, minLat, maxLng, maxLat] = options.bbox;
+    queryParams.append('geometry', `${minLng},${minLat},${maxLng},${maxLat}`);
+    queryParams.append('geometryType', 'esriGeometryEnvelope');
+    queryParams.append('spatialRel', 'esriSpatialRelIntersects');
+    queryParams.append('inSR', '4326');
   }
 
   const endpoint = `${dataset.serviceUrl}/${dataset.layerId}/query?${queryParams.toString()}`;
@@ -574,6 +649,9 @@ export async function queryOpenDatasetGeoJson(
   try {
     res = await fetchImpl(proxyUrl, { signal: options.signal });
   } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw err;
+    }
     throw new OpenDataQueryError(
       `Network failure querying dataset "${dataset.title}": ${err instanceof Error ? err.message : 'Unable to reach proxy'}`,
       {
@@ -631,7 +709,13 @@ export async function queryOpenDatasetGeoJson(
     );
   }
 
-  const featureCollection = data as { type?: string; features?: unknown[] } | null;
+  const featureCollection = data as {
+    type?: string;
+    features?: unknown[];
+    exceededTransferLimit?: boolean;
+    properties?: { exceededTransferLimit?: boolean };
+  } | null;
+
   if (!featureCollection || featureCollection.type !== 'FeatureCollection' || !Array.isArray(featureCollection.features)) {
     throw new OpenDataQueryError(
       `Unexpected payload format for dataset "${dataset.title}": expected GeoJSON FeatureCollection`,
@@ -642,26 +726,23 @@ export async function queryOpenDatasetGeoJson(
     );
   }
 
-  const validFeatures: Feature[] = isTable
-    ? featureCollection.features
-        .filter((f): f is Feature => Boolean(f && typeof f === 'object'))
-        .map(f => ({
-          ...f,
-          type: 'Feature' as const,
-          geometry: f.geometry ?? null,
-          properties: f.properties ?? {}
-        }))
-    : (featureCollection.features as Feature[]).filter((f: any) => {
-        if (!f?.geometry) return false;
-        if (f.geometry.type === 'Point') {
-          const [lng, lat] = f.geometry.coordinates;
-          if (typeof lng !== 'number' || typeof lat !== 'number') return false;
-          if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
-          // Western Cape / Cape Town bounds roughly [16..21, -36..-30]
-          return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
-        }
-        return true;
-      });
+  const rawRecordCount = featureCollection.features.length;
+  const exceededTransferLimit = Boolean(
+    featureCollection.exceededTransferLimit ||
+    featureCollection.properties?.exceededTransferLimit
+  );
+
+  const validFeatures: Feature[] = (featureCollection.features as Feature[]).filter((f: any) => {
+    if (!f?.geometry) return false;
+    if (f.geometry.type === 'Point') {
+      const [lng, lat] = f.geometry.coordinates;
+      if (typeof lng !== 'number' || typeof lat !== 'number') return false;
+      if (Math.abs(lng) < 0.001 && Math.abs(lat) < 0.001) return false; // Null Island
+      // Western Cape / Cape Town bounds roughly [16..21, -36..-30]
+      return lng >= 16 && lng <= 21 && lat >= -36 && lat <= -30;
+    }
+    return true;
+  });
 
   return {
     datasetId: dataset.id,
@@ -673,71 +754,37 @@ export async function queryOpenDatasetGeoJson(
     fetchedAt: new Date().toISOString(),
     recordCount: validFeatures.length,
     geometryType: dataset.geometryType,
-    color: dataset.color
+    color: dataset.color,
+    exceededTransferLimit,
+    rawRecordCount,
   };
 }
 
 /**
- * Searches the live City of Cape Town ArcGIS Online organization services catalog.
+ * Searches the live City of Cape Town ArcGIS Online organization services catalog
+ * via the unified TTL-cached catalog repository.
  */
-export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetItem[]> {
-  try {
-    const catalogEndpoint = COCT_AGOL_SERVICES_CATALOG_URL;
-    const proxyUrl = `/api/proxy?url=${encodeURIComponent(catalogEndpoint)}`;
-
-    const res = await fetch(proxyUrl);
-    if (!res.ok) return [];
-
-    const data = await res.json();
-    if (!data.services || !Array.isArray(data.services)) return [];
-
-    const lowerQuery = query.toLowerCase().trim();
-    
-    // Filter matching service names
-    const matches = data.services
-      .filter((s: { name: string; type: string }) => 
-        s.type === 'FeatureServer' && (!lowerQuery || s.name.toLowerCase().includes(lowerQuery))
-      )
-      .slice(0, 15);
-
-    return matches.map((s: { name: string; url?: string }) => {
-      const cleanTitle = s.name.replace(/_/g, ' ');
-      let category: OpenDatasetCategory = 'civic';
-      if (s.name.toLowerCase().includes('valuation') || s.name.toLowerCase().includes('rates')) category = 'valuation';
-      else if (s.name.toLowerCase().includes('zoning') || s.name.toLowerCase().includes('plan')) category = 'zoning';
-      else if (s.name.toLowerCase().includes('water') || s.name.toLowerCase().includes('electric') || s.name.toLowerCase().includes('service')) category = 'services';
-      else if (s.name.toLowerCase().includes('tree') || s.name.toLowerCase().includes('wetland') || s.name.toLowerCase().includes('air')) category = 'environmental';
-      else if (s.name.toLowerCase().includes('property') || s.name.toLowerCase().includes('parcels')) category = 'cadastre';
-
-      return {
-        id: `cct-live-${s.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-        title: cleanTitle,
-        category,
-        description: `Live official City of Cape Town ArcGIS FeatureServer for ${cleanTitle}. Available for spatial querying and vector overlay.`,
-        serviceUrl: s.url || coctAgolFeatureServer(s.name),
-        layerId: 0,
-        geometryType: s.name.toLowerCase().includes('station') || s.name.toLowerCase().includes('vendor') ? 'point' : 'polygon',
-        attribution: 'City of Cape Town — Live ArcGIS REST Directory',
-        updateCycle: 'Dynamic',
-        license: 'City of Cape Town Open Data Policy',
-        color: '#0e98d9',
-        recordCountEstimate: 'Dynamic remote feed',
-        featured: false,
-        tags: [cleanTitle.toLowerCase(), 'live', 'cct', 'arcgis'],
-        keyFields: ['OBJECTID', 'NAME'],
-        sourcePortal: 'City of Cape Town ODP' as const
-      };
-    });
-  } catch (err) {
-    console.error('[OpenDataCatalogService] Failed to search live ArcGIS Hub:', err);
-    return [];
-  }
+export async function searchLiveArcGisHub(
+  query: string,
+  options: LiveCatalogFetchOptions = {}
+): Promise<OpenDatasetItem[]> {
+  return openDataCatalogRepository.searchLiveDatasets(query, options);
 }
 
 /**
  * Triggers a browser download of the dataset as a GeoJSON file.
+ * Rejects non-spatial tabular payloads via capability validation.
  */
 export function exportDatasetToGeoJson(payload: OpenDatasetFeaturePayload): void {
+  if (!getDatasetCapabilities(payload.geometryType).canExportGeoJson) {
+    throw new OpenDataQueryError(
+      `Dataset "${payload.datasetTitle}" is tabular and cannot be exported as GeoJSON. Export CSV instead.`,
+      {
+        code: 'UNSUPPORTED_FORMAT',
+        datasetId: payload.datasetId,
+      }
+    );
+  }
   const blob = new Blob([JSON.stringify(payload.featureCollection, null, 2)], {
     type: 'application/geo+json;charset=utf-8'
   });

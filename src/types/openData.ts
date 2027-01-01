@@ -54,6 +54,19 @@ export type OpenDatasetCategory =
 
 export type OpenDatasetGeometryType = 'point' | 'line' | 'polygon' | 'table';
 
+export type OpenDataQueryMode = 'preview' | 'map' | 'spreadsheet' | 'export';
+
+export type OpenDataTruncationReason = 'safety_cap' | 'upstream_transfer_limit';
+
+export interface DatasetCapabilities {
+  isSpatial: boolean;
+  isTabular: boolean;
+  canAddToMap: boolean;
+  canExportGeoJson: boolean;
+  canExportCsv: boolean;
+  canOpenSpreadsheet: boolean;
+}
+
 export interface OpenDatasetItem {
   id: string;
   title: string;
@@ -81,6 +94,11 @@ export interface OpenDatasetFeaturePayload {
   recordCount: number;
   geometryType: OpenDatasetGeometryType;
   color: string;
+  exceededTransferLimit?: boolean;
+  truncated?: boolean;
+  truncationReason?: OpenDataTruncationReason;
+  pagesFetched?: number;
+  rawRecordCount?: number;
 }
 
 export type OpenDatasetTableRow = Record<string, unknown>;
