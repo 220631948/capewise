@@ -22,6 +22,7 @@ import { JSDOM } from 'jsdom';
 import { HospitalityScreenerPage } from '@/pages/HospitalityScreenerPage';
 import { STATUTORY_DISCLAIMER } from '@/services/permitwise/dms2015RulesMatrix';
 import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
+import { AuthContext } from '@/contexts/AuthContext';
 
 const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..', '..', '..');
 
@@ -100,8 +101,47 @@ describe('HospitalityScreenerPage Unit & Interactive Suite', () => {
     assert.ok(html.includes('City of Cape Town Open Data Portal'));
     assert.ok(html.includes(STATUTORY_DISCLAIMER));
     assert.ok(html.includes(DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel));
-    assert.ok(html.includes('/register-tenant'));
+    assert.ok(html.includes('/sign-up?plan=pro'));
+    assert.ok(!html.includes('/register-tenant'));
     assert.ok(html.includes('/#pricing'));
+  });
+
+  it('routes Pro workspace CTA by auth role (billing admin vs signed-in non-admin) without linking to /register-tenant', () => {
+    const adminAuth = {
+      user: { uid: 'admin-1', email: 'admin@firm.co.za' },
+      role: 'tenant_admin',
+      hasPermission: (perm: string) => perm === 'manage_billing',
+    } as unknown as React.ContextType<typeof AuthContext>;
+
+    const adminHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        { value: adminAuth },
+        React.createElement(MemoryRouter, null, React.createElement(HospitalityScreenerPage))
+      )
+    );
+    assert.ok(adminHtml.includes('/app/settings?tab=billing&amp;plan=pro'));
+    assert.ok(adminHtml.includes('Choose Pro'));
+    assert.ok(!adminHtml.includes('/register-tenant'));
+
+    const memberAuth = {
+      user: { uid: 'member-1', email: 'ops@firm.co.za' },
+      role: 'standard_user',
+      hasPermission: () => false,
+    } as unknown as React.ContextType<typeof AuthContext>;
+
+    const memberHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        { value: memberAuth },
+        React.createElement(MemoryRouter, null, React.createElement(HospitalityScreenerPage))
+      )
+    );
+    assert.ok(memberHtml.includes('href="/app/map"'));
+    assert.ok(memberHtml.includes('Open workspace'));
+    assert.ok(memberHtml.includes('Ask your workspace admin'));
+    assert.ok(!memberHtml.includes('/app/settings'));
+    assert.ok(!memberHtml.includes('/register-tenant'));
   });
 
   it('prefills liquor-licensed hospitality scenario from URL query parameters', () => {

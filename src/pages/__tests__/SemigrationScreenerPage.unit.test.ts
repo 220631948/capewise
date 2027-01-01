@@ -25,6 +25,7 @@ import {
   getPopiaWarrantyNotice,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CREDIT_PACK_CATALOG } from '@/services/billing/planCatalog';
+import { AuthContext } from '@/contexts/AuthContext';
 import {
   buildSemigrationScreenerPath,
   extractValidWgs84Origin,
@@ -118,6 +119,61 @@ describe('SemigrationScreenerPage Unit & Interactive Suite', () => {
     assert.ok(html.includes('99'));
     assert.ok(html.includes('/sign-up?pack=pack_5'));
     assert.ok(html.includes(getPopiaWarrantyNotice()));
+  });
+
+  it('routes Starter 5-Pack CTA using canManageBilling and manage_billing permission and avoids mislabeled non-admin billing text', () => {
+    const adminAuth = {
+      user: { uid: 'admin-1', email: 'admin@firm.co.za' },
+      role: 'tenant_admin',
+      hasPermission: (perm: string) => perm === 'manage_billing',
+    } as unknown as React.ContextType<typeof AuthContext>;
+
+    const adminHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        { value: adminAuth },
+        React.createElement(MemoryRouter, null, React.createElement(SemigrationScreenerPage))
+      )
+    );
+    assert.ok(adminHtml.includes('/app/settings?tab=billing&amp;pack=pack_5'));
+    assert.ok(adminHtml.includes('Buy 5 credits'));
+
+    const nonBillingAdminAuth = {
+      user: { uid: 'admin-2', email: 'ops@firm.co.za' },
+      role: 'tenant_admin',
+      hasPermission: () => false,
+    } as unknown as React.ContextType<typeof AuthContext>;
+
+    const nonBillingAdminHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        { value: nonBillingAdminAuth },
+        React.createElement(MemoryRouter, null, React.createElement(SemigrationScreenerPage))
+      )
+    );
+    assert.ok(nonBillingAdminHtml.includes('href="/app/map"'));
+    assert.ok(nonBillingAdminHtml.includes('Open workspace'));
+    assert.ok(!nonBillingAdminHtml.includes('Open Workspace Billing'));
+    assert.ok(!nonBillingAdminHtml.includes('/app/settings'));
+
+    const memberAuth = {
+      user: { uid: 'member-1', email: 'buyer@firm.co.za' },
+      role: 'standard_user',
+      hasPermission: () => false,
+    } as unknown as React.ContextType<typeof AuthContext>;
+
+    const memberHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        { value: memberAuth },
+        React.createElement(MemoryRouter, null, React.createElement(SemigrationScreenerPage))
+      )
+    );
+    assert.ok(memberHtml.includes('href="/app/map"'));
+    assert.ok(memberHtml.includes('Open workspace'));
+    assert.ok(memberHtml.includes('Ask your workspace admin'));
+    assert.ok(!memberHtml.includes('Open Workspace Billing'));
+    assert.ok(!memberHtml.includes('/app/settings'));
   });
 
   it('resolves an erf via useCommercialErfLookup, renders 6 amenity counts & scores, and launches lazy checkout modal', async () => {

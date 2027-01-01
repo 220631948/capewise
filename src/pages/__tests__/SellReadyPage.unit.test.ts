@@ -26,6 +26,7 @@ import {
   getPopiaWarrantyNotice,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { PLAN_CATALOG } from '@/services/billing/planCatalog';
+import { AuthContext } from '@/contexts/AuthContext';
 
 const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..', '..', '..');
 
@@ -154,8 +155,49 @@ describe('SellReadyPage Unit & Interactive Suite', () => {
     assert.ok(html.includes(`${PLAN_CATALOG.team.maxUsers} workspace seats`));
     assert.ok(html.includes(`${PLAN_CATALOG.team.exportQuota} monthly dossier`));
     assert.ok(html.includes(String(PLAN_CATALOG.team.monthlyPriceZar)));
-    assert.ok(html.includes('/register-tenant'));
+    assert.ok(html.includes('/sign-up?plan=team'));
+    assert.ok(!html.includes('/register-tenant'));
     assert.ok(html.includes('/#pricing'));
+  });
+
+  it('routes Team workspace CTA by auth role (billing admin vs signed-in non-admin) without linking to /register-tenant', async () => {
+    const SellReadyPage = await loadSellReadyPage();
+
+    const adminAuth = {
+      user: { uid: 'admin-1', email: 'admin@firm.co.za' },
+      role: 'tenant_admin',
+      hasPermission: (perm: string) => perm === 'manage_billing',
+    } as unknown as React.ContextType<typeof AuthContext>;
+
+    const adminHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        { value: adminAuth },
+        React.createElement(MemoryRouter, null, React.createElement(SellReadyPage))
+      )
+    );
+    assert.ok(adminHtml.includes('/app/settings?tab=billing&amp;plan=team'));
+    assert.ok(adminHtml.includes('Choose Team'));
+    assert.ok(!adminHtml.includes('/register-tenant'));
+
+    const memberAuth = {
+      user: { uid: 'member-1', email: 'agent@firm.co.za' },
+      role: 'standard_user',
+      hasPermission: () => false,
+    } as unknown as React.ContextType<typeof AuthContext>;
+
+    const memberHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        { value: memberAuth },
+        React.createElement(MemoryRouter, null, React.createElement(SellReadyPage))
+      )
+    );
+    assert.ok(memberHtml.includes('href="/app/map"'));
+    assert.ok(memberHtml.includes('Open workspace'));
+    assert.ok(memberHtml.includes('Ask your workspace admin'));
+    assert.ok(!memberHtml.includes('/app/settings'));
+    assert.ok(!memberHtml.includes('/register-tenant'));
   });
 
   it('prefills valuation, advance window, CoC toggles, Erf, and suburb from URL query parameters', async () => {

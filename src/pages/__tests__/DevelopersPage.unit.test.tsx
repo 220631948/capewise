@@ -15,6 +15,21 @@ import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { createRoot } from 'react-dom/client';
 import { DevelopersPage, MCP_TOOL_CATALOG } from '../DevelopersPage.tsx';
+import { AuthContext } from '@/contexts/AuthContext';
+
+type MockAuthValue = React.ContextType<typeof AuthContext>;
+
+function makeMockAuth(overrides: {
+  role: 'tenant_admin' | 'super_admin' | 'standard_user';
+  hasBillingPermission: boolean;
+}): MockAuthValue {
+  return {
+    user: { uid: 'dev-user-1', email: 'dev@firm.co.za' },
+    role: overrides.role,
+    claims: { role: overrides.role },
+    hasPermission: (perm: string) => perm === 'manage_billing' && overrides.hasBillingPermission,
+  } as unknown as MockAuthValue;
+}
 
 async function withDom(fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -129,5 +144,109 @@ describe('DevelopersPage (/developers)', () => {
     } finally {
       globalThis.fetch = prevFetch;
     }
+  });
+
+  it('routes guest, billing-admin, and signed-in non-admin CTAs with preserved returnTo and plan params', async () => {
+    // 1. Guest
+    await withDom(async ({ container }) => {
+      const root = createRoot(container);
+      await act(async () => {
+        root.render(
+          React.createElement(MemoryRouter, { initialEntries: ['/developers'] }, React.createElement(DevelopersPage)),
+        );
+      });
+
+      const heroCta = container.querySelector('[data-testid="developers-hero-api-key-cta"]') as HTMLAnchorElement | null;
+      const freeCta = container.querySelector('[data-testid="developer-plan-cta-free"]') as HTMLAnchorElement | null;
+      const proCta = container.querySelector('[data-testid="developer-plan-cta-pro"]') as HTMLAnchorElement | null;
+      const teamCta = container.querySelector('[data-testid="developer-plan-cta-team"]') as HTMLAnchorElement | null;
+      const enterpriseCta = container.querySelector('[data-testid="developer-plan-cta-enterprise"]') as HTMLAnchorElement | null;
+
+      assert.strictEqual(heroCta?.getAttribute('href'), '/sign-up?returnTo=%2Fapp%2Fsettings%3Ftab%3Dapi');
+      assert.ok(heroCta?.textContent?.includes('Create Free Sandbox Key'));
+      assert.strictEqual(freeCta?.getAttribute('href'), '/sign-up?returnTo=%2Fapp%2Fsettings%3Ftab%3Dapi');
+      assert.ok(freeCta?.textContent?.includes('Start Free Sandbox'));
+      assert.strictEqual(proCta?.getAttribute('href'), '/sign-up?plan=pro');
+      assert.strictEqual(teamCta?.getAttribute('href'), '/sign-up?plan=team');
+      assert.strictEqual(enterpriseCta?.getAttribute('href'), '/sign-up?plan=enterprise');
+
+      await act(async () => {
+        root.unmount();
+      });
+    });
+
+    // 2. Billing & workspace admin
+    await withDom(async ({ container }) => {
+      const root = createRoot(container);
+      const adminAuth = makeMockAuth({ role: 'tenant_admin', hasBillingPermission: true });
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: adminAuth },
+            React.createElement(MemoryRouter, { initialEntries: ['/developers'] }, React.createElement(DevelopersPage)),
+          ),
+        );
+      });
+
+      assert.strictEqual(
+        container.querySelector('[data-testid="developers-hero-api-key-cta"]')?.getAttribute('href'),
+        '/app/settings?tab=api',
+      );
+      assert.strictEqual(
+        container.querySelector('[data-testid="developer-plan-cta-free"]')?.getAttribute('href'),
+        '/app/settings?tab=api',
+      );
+      assert.strictEqual(
+        container.querySelector('[data-testid="developer-plan-cta-pro"]')?.getAttribute('href'),
+        '/app/settings?tab=billing&plan=pro',
+      );
+      assert.strictEqual(
+        container.querySelector('[data-testid="developer-plan-cta-team"]')?.getAttribute('href'),
+        '/app/settings?tab=billing&plan=team',
+      );
+      assert.strictEqual(
+        container.querySelector('[data-testid="developer-plan-cta-enterprise"]')?.getAttribute('href'),
+        '/app/settings?tab=billing&plan=enterprise',
+      );
+
+      await act(async () => {
+        root.unmount();
+      });
+    });
+
+    // 3. Signed-in non-admin (standard_user) never routes to /app/settings
+    await withDom(async ({ container }) => {
+      const root = createRoot(container);
+      const memberAuth = makeMockAuth({ role: 'standard_user', hasBillingPermission: false });
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: memberAuth },
+            React.createElement(MemoryRouter, { initialEntries: ['/developers'] }, React.createElement(DevelopersPage)),
+          ),
+        );
+      });
+
+      const ctaTestIds = [
+        'developers-hero-api-key-cta',
+        'developer-plan-cta-free',
+        'developer-plan-cta-pro',
+        'developer-plan-cta-team',
+        'developer-plan-cta-enterprise',
+      ];
+      for (const testId of ctaTestIds) {
+        const el = container.querySelector(`[data-testid="${testId}"]`) as HTMLAnchorElement | null;
+        assert.strictEqual(el?.getAttribute('href'), '/app/map', `${testId} must route non-admin to /app/map`);
+        assert.ok(el?.textContent?.includes('Open workspace'), `${testId} must label Open workspace for non-admin`);
+      }
+      assert.ok(!(container.innerHTML).includes('/app/settings'), 'Non-admin render must not link to /app/settings');
+      assert.ok((container.textContent ?? '').includes('Ask your workspace admin'));
+
+      await act(async () => {
+        root.unmount();
+      });
+    });
   });
 });

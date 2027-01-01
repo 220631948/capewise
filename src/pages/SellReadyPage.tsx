@@ -57,6 +57,8 @@
  *           conveyancer Team plan CTA
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Replaced bare /register-tenant Team CTA with shared
+ *     resolveSubscriptionPlanCta and isAuthenticatedBillingAdmin helpers.
  *   - 2026-12-30: Created dedicated public /sell-ready seller compliance
  *     screener and citation pack using semantic theme tokens.
  *
@@ -113,6 +115,10 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 import { formatZar } from '@/utils/formatters';
+import {
+  isAuthenticatedBillingAdmin,
+  resolveSubscriptionPlanCta,
+} from '@/utils/publicCtaRouting';
 import { inferRatesCategoryFromZoning } from '@/utils/ratesCalculatorUrl';
 import {
   buildSellReadyPath,
@@ -464,6 +470,12 @@ export const SellReadyPage: React.FC = () => {
   const tier1Spec = DOSSIER_TIERS.TIER_1_FACTUAL;
   const tier2Spec = DOSSIER_TIERS.TIER_2_FEASIBILITY;
   const teamPlan = PLAN_CATALOG.team;
+  const isAuthenticated = Boolean(user);
+  const isBillingAdmin = isAuthenticatedBillingAdmin(auth);
+  const teamPlanCta = resolveSubscriptionPlanCta(teamPlan, {
+    isAuthenticated,
+    isBillingAdmin,
+  });
   const popiaNotice = getPopiaWarrantyNotice();
 
   const checkoutMetadata = useMemo(
@@ -1203,20 +1215,24 @@ export const SellReadyPage: React.FC = () => {
                 ))}
               </ul>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link
-                  to="/register-tenant"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover px-5 py-2.5 text-xs font-bold text-fg-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  Start {teamPlan.name} Workspace ({formatZar(teamPlan.monthlyPriceZar, WHOLE_ZAR_OPTIONS)}/mo)
-                  <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                </Link>
-                <Link
-                  to="/#pricing"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-default bg-canvas px-4 py-2.5 text-xs font-semibold text-fg-secondary hover:border-primary-500 hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  Compare All Workspace Plans
-                </Link>
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link
+                    to={teamPlanCta.to}
+                    data-testid="sell-ready-team-cta"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover px-5 py-2.5 text-xs font-bold text-fg-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    {teamPlanCta.label}
+                    <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    to="/#pricing"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-default bg-canvas px-4 py-2.5 text-xs font-semibold text-fg-secondary hover:border-primary-500 hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    Compare All Workspace Plans
+                  </Link>
+                </div>
+                <p className="text-xs text-fg-secondary">{teamPlanCta.note}</p>
               </div>
             </section>
           </div>

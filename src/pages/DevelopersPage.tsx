@@ -30,10 +30,16 @@
  *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/services/billing/planCatalog (listPublicPlans)
  *   - @/utils/formatters (formatZar)
+ *   - @/utils/publicCtaRouting (isAuthenticatedBillingAdmin, isAuthenticatedWorkspaceAdmin, resolveApiKeyCta, resolveSubscriptionPlanCta)
  *
  * DATA FLOW:
  *   Input: User preset/parameter selection -> POST /api/mcp/sandbox
  *   Output: Live JSON preview, client config clipboard copy, and plan upgrade links
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Adopted shared resolveApiKeyCta and resolveSubscriptionPlanCta helpers
+ *     so guests preserve returnTo=/app/settings?tab=api and ?plan=<id>, and signed-in
+ *     non-admins route to /app/map with workspace-admin guidance.
  * ============================================================
  */
 
@@ -56,6 +62,12 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 import { formatZar } from '@/utils/formatters';
+import {
+  isAuthenticatedBillingAdmin,
+  isAuthenticatedWorkspaceAdmin,
+  resolveApiKeyCta,
+  resolveSubscriptionPlanCta,
+} from '@/utils/publicCtaRouting';
 
 export interface McpToolCatalogItem {
   name: string;
@@ -214,7 +226,10 @@ export const DevelopersPage: React.FC = () => {
       'Test the 11-tool CapeWise Geospatial MCP v2 server in a live read-only sandbox, copy Claude Desktop or Cursor configs, and compare ZAR API quotas.',
   });
 
-  const user = useOptionalAuth()?.user ?? null;
+  const auth = useOptionalAuth();
+  const isAuthenticated = Boolean(auth?.user);
+  const isBillingAdmin = isAuthenticatedBillingAdmin(auth);
+  const isWorkspaceAdmin = isAuthenticatedWorkspaceAdmin(auth);
   const plans = useMemo(() => listPublicPlans(), []);
 
   // Client snippet state
@@ -299,8 +314,15 @@ export const DevelopersPage: React.FC = () => {
     }
   };
 
-  const keyCtaHref = user ? '/app/settings?tab=api' : '/sign-up';
-  const keyCtaLabel = user ? 'Manage Workspace API Keys' : 'Create Free Sandbox Key';
+  const heroApiKeyCta = resolveApiKeyCta({
+    isAuthenticated,
+    isWorkspaceAdmin,
+  });
+  const sandboxCardCta = resolveApiKeyCta({
+    isAuthenticated,
+    isWorkspaceAdmin,
+    guestLabel: 'Start Free Sandbox',
+  });
 
   return (
     <div className="bg-canvas text-fg-primary">
@@ -327,11 +349,12 @@ export const DevelopersPage: React.FC = () => {
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Link
-                to={keyCtaHref}
+                to={heroApiKeyCta.to}
+                data-testid="developers-hero-api-key-cta"
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary-fill px-6 py-2.5 text-sm font-bold text-fg-on-primary shadow-lg transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 <Key className="h-4 w-4" aria-hidden="true" />
-                <span>{keyCtaLabel}</span>
+                <span>{heroApiKeyCta.label}</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <a
@@ -344,6 +367,9 @@ export const DevelopersPage: React.FC = () => {
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>
+            {isAuthenticated && !isWorkspaceAdmin && (
+              <p className="text-xs text-fg-secondary">{heroApiKeyCta.note}</p>
+            )}
           </div>
         </div>
       </section>
@@ -759,17 +785,34 @@ export const DevelopersPage: React.FC = () => {
                   </div>
                 </div>
 
-                <Link
-                  to={plan.id === 'free' ? keyCtaHref : user ? '/app/settings?tab=billing' : '/sign-up'}
-                  className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
-                    plan.popular
-                      ? 'bg-primary-fill text-fg-on-primary hover:opacity-90'
-                      : 'border border-border-control bg-muted text-fg-primary hover:bg-canvas'
-                  }`}
-                >
-                  <span>{plan.id === 'free' ? 'Start Free Sandbox' : `Choose ${plan.name}`}</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </Link>
+                {(() => {
+                  const cardCta =
+                    plan.id === 'free'
+                      ? sandboxCardCta
+                      : resolveSubscriptionPlanCta(plan, {
+                          isAuthenticated,
+                          isBillingAdmin,
+                        });
+                  return (
+                    <div className="space-y-2">
+                      <Link
+                        to={cardCta.to}
+                        data-testid={`developer-plan-cta-${plan.id}`}
+                        className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                          plan.popular
+                            ? 'bg-primary-fill text-fg-on-primary hover:opacity-90'
+                            : 'border border-border-control bg-muted text-fg-primary hover:bg-canvas'
+                        }`}
+                      >
+                        <span>{cardCta.label}</span>
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
+                      <p className="text-[11px] text-fg-secondary text-center leading-relaxed">
+                        {cardCta.note}
+                      </p>
+                    </div>
+                  );
+                })()}
               </div>
             ))}
           </div>

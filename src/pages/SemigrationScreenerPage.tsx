@@ -46,6 +46,8 @@
  *           lazy dossier checkout modal, and Starter 5-Pack shortlist CTA
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Adopted shared isAuthenticatedBillingAdmin and resolveCreditPackCta
+ *     helpers so non-admin users receive an Open workspace CTA with admin-request copy.
  *   - 2026-12-31: Created public /semigration-screener page with guest accessibility summary API.
  *
  * AI AGENT NOTES:
@@ -95,6 +97,10 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CREDIT_PACK_CATALOG } from '@/services/billing/planCatalog';
 import { formatZar } from '@/utils/formatters';
+import {
+  isAuthenticatedBillingAdmin,
+  resolveCreditPackCta,
+} from '@/utils/publicCtaRouting';
 import {
   buildSemigrationScreenerPath,
   buildSemigrationScreenerSearchParams,
@@ -208,8 +214,8 @@ export const SemigrationScreenerPage: React.FC = () => {
 
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
-  const userRole = auth?.claims?.role ?? null;
-  const isBillingAdmin = userRole === 'tenant_admin' || userRole === 'super_admin';
+  const isAuthenticated = Boolean(user);
+  const isBillingAdmin = isAuthenticatedBillingAdmin(auth);
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -427,16 +433,10 @@ export const SemigrationScreenerPage: React.FC = () => {
   const starterPack = CREDIT_PACK_CATALOG.pack_5;
   const popiaNotice = getPopiaWarrantyNotice();
 
-  const starterPackHref = isBillingAdmin
-    ? `/app/settings?tab=billing&pack=${encodeURIComponent(starterPack.id)}`
-    : user
-      ? '/app/map'
-      : `/sign-up?pack=${encodeURIComponent(starterPack.id)}`;
-  const starterPackCtaLabel = isBillingAdmin
-    ? `Buy ${starterPack.name} (${formatZar(starterPack.priceZar, WHOLE_ZAR_OPTIONS)})`
-    : user
-      ? 'Open Workspace Billing'
-      : `Get ${starterPack.name} (${formatZar(starterPack.priceZar, WHOLE_ZAR_OPTIONS)})`;
+  const starterPackCta = resolveCreditPackCta(starterPack, {
+    isAuthenticated,
+    isBillingAdmin,
+  });
 
   const isUnavailableStatus =
     summary !== null && (summary.status === 'unavailable' || summary.status === 'timeout');
@@ -986,17 +986,15 @@ export const SemigrationScreenerPage: React.FC = () => {
 
             <div className="space-y-2 pt-1">
               <Link
-                to={starterPackHref}
+                to={starterPackCta.to}
                 data-testid="shortlist-pack5-cta"
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-primary-500/50 bg-canvas hover:border-primary-500 px-5 py-2.5 text-xs font-bold text-fg-primary hover:text-primary-600 dark:hover:text-primary-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
-                {starterPackCtaLabel}
+                {starterPackCta.label}
                 <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
               </Link>
               <p className="text-[11px] text-fg-secondary text-center">
-                {isBillingAdmin
-                  ? 'Self-serve PayFast checkout in Settings > Billing. No recurring subscription.'
-                  : 'Create a free workspace to activate your prepaid 5-pack via PayFast.'}
+                {starterPackCta.note}
               </p>
             </div>
           </section>
