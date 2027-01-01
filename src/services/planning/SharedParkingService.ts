@@ -353,7 +353,7 @@ export class SharedParkingService {
     const warnings: string[] = [];
     const manualOverrideEnabled = Boolean(options.manualOverrideEnabled && options.manualParkingZone);
 
-    let effectiveParkingZone: ParkingZoneClassification = 'Standard';
+    let effectiveParkingZone: ParkingZoneClassification;
     let isManualOverride = false;
     let ptReductionDisabled = false;
 
