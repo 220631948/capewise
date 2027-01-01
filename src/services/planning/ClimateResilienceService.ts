@@ -687,6 +687,21 @@ async function querySentinelNdwiViaApi(
   }
 }
 
+/**
+ * Deterministic baseline drought & water-stress regulatory guidance exported for
+ * pure/zero-I/O consumers (e.g., standalone `/water-resilience` screener).
+ * Live parcel assessments in `ClimateResilienceService.assessParcelResilience`
+ * use live CoCT suburb water billing + Sentinel-2 NDWI screening and fail closed.
+ */
+export const DROUGHT_WATER_STRESS_GUIDANCE: Readonly<HazardRiskFactor> = Object.freeze({
+  hazard: 'drought_water_stress',
+  exposureRating: 'Moderate',
+  vulnerabilityScore: 50,
+  regulatoryConstraintNote: 'Water Strategy Resilience Tariff Framework.',
+  mitigationRequirement:
+    'Mandatory dual-plumbing readiness for greywater re-use and low-flow sanitary fixtures.',
+});
+
 export class ClimateResilienceService {
   /**
    * Conducts a multi-hazard climate and water-resilience assessment for a specific parcel.
@@ -1094,7 +1109,7 @@ export class ClimateResilienceService {
           },
           geometry: {
             type: rf.geometryType as 'Polygon',
-            coordinates: rf.coordinates as any
+            coordinates: rf.coordinates as GeoJSON.Position[][]
           }
         }));
 
