@@ -742,25 +742,43 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
 test('provincial farm dossier hydrates live NDVI & wildfire telemetry, applies Enterprise branding, and verifies in ledger', async () => {
   const farmLedger = new DossierVerificationLedger();
   const savedSeals: any[] = [];
+  const subDoc: Record<string, any> = {
+    tenantId: 'enterprise-farm-tenant',
+    planId: 'enterprise',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+    exportQuota: 500,
+    exportsUsed: 0,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
   const fakeDb = {
     runTransaction: async (fn: (tx: any) => Promise<any>) => {
       const tx = {
         get: async (ref: any) => ref.get(),
-        set: async (ref: any, data: any) => ref.set(data),
-        update: async (ref: any, data: any) => ref.set(data),
+        set: async (ref: any, data: any, options?: { merge?: boolean }) => ref.set(data, options),
+        update: async (ref: any, data: any) => ref.set(data, { merge: true }),
       };
       return fn(tx);
     },
     collection: (name: string) => ({
       doc: (id: string) => ({
         get: async () => {
-          if (name === 'subscriptions') {
-            return { exists: true, data: () => ({ planId: 'enterprise', status: 'active' }) };
+          if (name === 'subscriptions' && id === 'enterprise-farm-tenant') {
+            return { exists: true, data: () => ({ ...subDoc }) };
           }
           return { exists: false, data: () => undefined };
         },
-        set: async (record: any) => {
+        set: async (record: any, options?: { merge?: boolean }) => {
           if (name === 'report_seals') savedSeals.push(record);
+          if (name === 'subscriptions' && id === 'enterprise-farm-tenant') {
+            if (options?.merge) {
+              Object.assign(subDoc, record);
+            } else {
+              for (const key of Object.keys(subDoc)) delete subDoc[key];
+              Object.assign(subDoc, record);
+            }
+          }
         },
         collection: (sub: string) => ({
           doc: (subId: string) => ({
@@ -990,6 +1008,352 @@ test('provincial farm dossier degrades fail-soft when telemetry providers time o
       allText.includes(`VERIFY: https://capewise.io/verify/${json.shortCode}`),
       'Degraded but sealed PDF must still include registered VERIFY URL'
     );
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('provincial farm dossier enforces atomic pre-flight quota, propagates store errors, and preserves super_admin & token bypasses', async () => {
+  type DocData = Record<string, unknown>;
+  type MockDocRef = {
+    get: () => Promise<{ exists: boolean; data: () => DocData | undefined }>;
+    set: (data: DocData, options?: { merge?: boolean }) => Promise<void>;
+    collection: () => { doc: () => { get: () => Promise<{ exists: boolean; data: () => undefined }> } };
+  };
+  type MockTx = {
+    get: (ref: MockDocRef) => Promise<{ exists: boolean; data: () => DocData | undefined }>;
+    set: (ref: MockDocRef, data: DocData, options?: { merge?: boolean }) => Promise<void>;
+    update: (ref: MockDocRef, data: DocData) => Promise<void>;
+  };
+
+  const store = new Map<string, DocData>();
+  store.set('subscriptions/farm-tenant', {
+    tenantId: 'farm-tenant',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+    exportQuota: 2,
+    exportsUsed: 0,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  });
+
+  let txLock: Promise<void> = Promise.resolve();
+  let failTransaction = false;
+
+  const makeDocRef = (col: string, id: string): MockDocRef => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: DocData, options?: { merge?: boolean }) => {
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  const transactionalDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: MockTx) => Promise<T>): Promise<T> => {
+      if (failTransaction) {
+        throw new Error('FIRESTORE_TX_UNAVAILABLE');
+      }
+      const prev = txLock;
+      let release!: () => void;
+      txLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
+      try {
+        const tx: MockTx = {
+          get: async (ref) => ref.get(),
+          set: (ref, data, options) => ref.set(data, options),
+          update: (ref, data) => ref.set(data, { merge: true }),
+        };
+        return await updateFn(tx);
+      } finally {
+        release();
+      }
+    },
+  };
+
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.use((req, _res, next) => {
+    const reqWithAuth = req as unknown as Record<string, unknown>;
+    if (req.headers['x-test-super-admin'] === 'true') {
+      reqWithAuth.auth = { identity: { uid: 'sa-1', tenantId: 'farm-tenant', role: 'super_admin', isSuperAdmin: true } };
+    } else {
+      reqWithAuth.auth = { identity: { uid: 'u-1', tenantId: 'farm-tenant', role: 'standard_user', isSuperAdmin: false } };
+    }
+    if (req.headers['x-test-token-entitled'] === 'true') {
+      reqWithAuth.isTokenEntitled = true;
+    }
+    next();
+  });
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => transactionalDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'farm-tenant' }),
+    verificationLedger: new Map<string, Record<string, unknown>>(),
+    provincialFarmTelemetry: {
+      telemetryTimeoutMs: 50,
+      getParcelObservation: async () => ({
+        state: 'UNAVAILABLE' as const,
+        retrievedAt: Date.now(),
+        expiresAt: Date.now(),
+        latencyMs: 1,
+        fromCache: false,
+        data: null as any,
+      }),
+      getPropertyFireRisk: async () => ({
+        state: 'UNAVAILABLE' as const,
+        retrievedAt: Date.now(),
+        expiresAt: Date.now(),
+        latencyMs: 1,
+        fromCache: false,
+        data: null as any,
+      }),
+    },
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  const farmPayload = {
+    jurisdictionMode: 'provincial_farm',
+    PRCL_KEY: 'C01600000000004200000',
+    FARM_NAME: 'BOSCHENDAL',
+    PORTION_NO: '42',
+    coordinates: [18.97, -33.87],
+  };
+
+  try {
+    // 1. Fire 4 concurrent provincial farm requests against a 2-export quota
+    const concurrent = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(farmPayload),
+        }).then(async (res) => ({ status: res.status, body: (await res.json()) as { code?: string } }))
+      )
+    );
+    assert.equal(concurrent.filter((r) => r.status === 200).length, 2);
+    const blocked = concurrent.filter((r) => r.status === 402);
+    assert.equal(blocked.length, 2);
+    assert.equal(blocked[0].body.code, 'QUOTA_EXHAUSTED');
+
+    // 2. super_admin bypasses exhausted quota
+    const saRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-super-admin': 'true' },
+      body: JSON.stringify(farmPayload),
+    });
+    assert.equal(saRes.status, 200);
+
+    // 3. Per-parcel token unlock bypasses exhausted quota
+    const tokenRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-token-entitled': 'true' },
+      body: JSON.stringify(farmPayload),
+    });
+    assert.equal(tokenRes.status, 200);
+
+    // 4. Unexpected store errors fail closed with 503 QUOTA_STORE_UNAVAILABLE instead of being swallowed (for both provincial farm & CoCT)
+    failTransaction = true;
+    const errFarmRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(farmPayload),
+    });
+    assert.equal(errFarmRes.status, 503);
+    assert.equal(((await errFarmRes.json()) as { code?: string }).code, 'QUOTA_STORE_UNAVAILABLE');
+
+    const errCoctRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '1042', suburb: 'Claremont', zoningCode: 'SR1' }),
+    });
+    assert.equal(errCoctRes.status, 503);
+    assert.equal(((await errCoctRes.json()) as { code?: string }).code, 'QUOTA_STORE_UNAVAILABLE');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('dossier generate prints exact shortCode and id persisted in report_seals with matching pdfBinarySha256, and releases quota on saveSeal failure', async () => {
+  const crypto = await import('node:crypto');
+  type DocData = Record<string, unknown>;
+  const store = new Map<string, DocData>();
+  store.set('subscriptions/plan-seal-tenant', {
+    tenantId: 'plan-seal-tenant',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+    exportQuota: 10,
+    exportsUsed: 2,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  });
+  let failSealSave = false;
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: DocData, options?: { merge?: boolean }) => {
+        if (col === 'report_seals' && failSealSave) {
+          throw new Error('Forced planning saveSeal failure');
+        }
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  type MockDocRef = ReturnType<typeof makeDocRef>;
+  type MockTx = {
+    get: (ref: MockDocRef) => ReturnType<MockDocRef['get']>;
+    set: (ref: MockDocRef, data: DocData, options?: { merge?: boolean }) => Promise<void>;
+    update: (ref: MockDocRef, data: DocData) => Promise<void>;
+  };
+
+  const db = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: MockTx) => Promise<T>): Promise<T> => {
+      const tx: MockTx = {
+        get: async (ref) => ref.get(),
+        set: (ref, data, options) => ref.set(data, options),
+        update: (ref, data) => ref.set(data, { merge: true }),
+      };
+      return updateFn(tx);
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => db,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'plan-seal-tenant' }),
+    verificationLedger: new Map<string, Record<string, unknown>>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    // 1. Happy path: verify shortCode & id appear in PDF and pdfBinarySha256 matches delivered bytes
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        erfNumber: '7777',
+        suburb: 'Claremont',
+        zoningCode: 'SR1',
+        valuationZar: 4_800_000,
+      }),
+    });
+    assert.equal(res.status, 200);
+    const json = (await res.json()) as {
+      pdfBase64: string;
+      sha256Digest: string;
+      shortCode: string;
+      pdfBinarySha256: string;
+    };
+    const pdfBytes = new Uint8Array(Buffer.from(json.pdfBase64, 'base64'));
+    const computedPdfSha = crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
+
+    const persistedSeal = store.get(`report_seals/${json.sha256Digest}`);
+    assert.ok(persistedSeal, 'planning seal must be persisted in report_seals');
+    assert.equal(persistedSeal.id, json.sha256Digest);
+    assert.equal(persistedSeal.shortCode, json.shortCode);
+    assert.equal(persistedSeal.tenantId, 'plan-seal-tenant');
+    assert.equal(persistedSeal.pdfBinarySha256, computedPdfSha);
+    assert.equal(json.pdfBinarySha256, computedPdfSha);
+
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((o) => o.text).join(' ');
+    assert.ok(allText.includes(String(persistedSeal.shortCode)), 'planning PDF must print exact shortCode');
+    assert.ok(allText.includes(String(persistedSeal.id)), 'planning PDF must print exact seal id');
+    assert.equal(store.get('subscriptions/plan-seal-tenant')?.exportsUsed, 3);
+
+    // 2. Forced saveSeal failure: reservation must be released and exportsUsed unchanged
+    failSealSave = true;
+    const failRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        erfNumber: '7778',
+        suburb: 'Claremont',
+        zoningCode: 'SR1',
+        valuationZar: 4_800_000,
+      }),
+    });
+    assert.equal(failRes.status, 500);
+    assert.equal(
+      store.get('subscriptions/plan-seal-tenant')?.exportsUsed,
+      3,
+      'exportsUsed must remain unchanged after planning saveSeal failure'
+    );
+    assert.deepEqual(store.get('subscriptions/plan-seal-tenant')?.activeReservations, {});
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
