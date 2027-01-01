@@ -114,6 +114,7 @@ import {
   Plus,
   Landmark,
   Scale,
+  Monitor,
 } from 'lucide-react';
 import { MunicipalDisposalsPanel } from '@/components/planning/MunicipalDisposalsPanel';
 import { StudioScreeningPanel } from '@/components/planning/StudioScreeningPanel';
@@ -141,6 +142,12 @@ const AdaptiveReuseWorkbench = lazy(() =>
   })),
 );
 
+const OutdoorAdvertisingWorkbench = lazy(() =>
+  import('@/components/planning/OutdoorAdvertisingWorkbench').then((m) => ({
+    default: m.OutdoorAdvertisingWorkbench,
+  }))
+);
+
 type StudioTab =
   | 'observatory'
   | 'housing'
@@ -155,7 +162,26 @@ type StudioTab =
   | 'tax_udz'
   | 'disposals'
   | 'liquor_siting'
+  | 'outdoor_advertising'
   | 'adaptive_reuse';
+
+const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
+  'observatory',
+  'housing',
+  'infrastructure',
+  'accessibility',
+  'change',
+  'hotspots',
+  'climate',
+  'community',
+  'screening',
+  'reports',
+  'tax_udz',
+  'disposals',
+  'liquor_siting',
+  'outdoor_advertising',
+  'adaptive_reuse',
+]);
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
 
@@ -212,9 +238,28 @@ export const PlanningPage: React.FC = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  const incomingErf = (location.state as { selectedErf?: ParcelRecord } | null)?.selectedErf;
+  const locationState = location.state as
+    | { selectedErf?: ParcelRecord; initialTab?: StudioTab }
+    | null;
+  const incomingErf = locationState?.selectedErf;
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('observatory');
+  const resolvedInitialTab = useMemo<StudioTab>(() => {
+    const stateTab = locationState?.initialTab;
+    if (stateTab && VALID_STUDIO_TABS.has(stateTab)) {
+      return stateTab;
+    }
+    const queryTab = new URLSearchParams(location.search).get('tab') as StudioTab | null;
+    if (queryTab && VALID_STUDIO_TABS.has(queryTab)) {
+      return queryTab;
+    }
+    return 'observatory';
+  }, [location.search, locationState?.initialTab]);
+
+  const [activeTab, setActiveTab] = useState<StudioTab>(resolvedInitialTab);
+
+  useEffect(() => {
+    setActiveTab(resolvedInitialTab);
+  }, [resolvedInitialTab]);
   const [infraUnitsInput, setInfraUnitsInput] = useState<number>(120);
   const [infraBaselineUnits, setInfraBaselineUnits] = useState<number>(0);
   const [infraCommercialGlaM2, setInfraCommercialGlaM2] = useState<number>(0);
@@ -730,7 +775,8 @@ export const PlanningPage: React.FC = () => {
           { id: 'tax_udz', label: '11. SARS UDZ Tax Studio', icon: Percent },
           { id: 'disposals', label: '12. Municipal Disposals', icon: Landmark },
           { id: 'liquor_siting', label: '13. WCLA Liquor Siting', icon: Scale },
-          { id: 'adaptive_reuse', label: '14. Adaptive Reuse', icon: RefreshCw },
+          { id: 'outdoor_advertising', label: '14. Outdoor Advertising & DOOH', icon: Monitor },
+          { id: 'adaptive_reuse', label: '15. Adaptive Reuse', icon: RefreshCw },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -745,7 +791,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'adaptive_reuse'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'outdoor_advertising', 'adaptive_reuse'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -1890,7 +1936,31 @@ export const PlanningPage: React.FC = () => {
           </div>
         )}
 
-        {/* STUDIO 14: ADAPTIVE REUSE FEASIBILITY WORKBENCH */}
+        {/* STUDIO 14: OUTDOOR ADVERTISING & DOOH SITING WORKBENCH */}
+        {activeTab === 'outdoor_advertising' && (
+          <div
+            id="studio-panel-outdoor_advertising"
+            role="tabpanel"
+            aria-labelledby="studio-tab-outdoor_advertising"
+          >
+            <Suspense
+              fallback={
+                <div className="rounded-xl border border-border-default bg-elevated p-6 space-y-4">
+                  <Skeleton className="h-6 w-1/3" />
+                  <Skeleton className="h-48 w-full" />
+                </div>
+              }
+            >
+              <OutdoorAdvertisingWorkbench
+                activeParcel={activeParcel}
+                workspaceCenter={workspaceCenter}
+                selectedGeography={selectedGeography}
+              />
+            </Suspense>
+          </div>
+        )}
+
+        {/* STUDIO 15: ADAPTIVE REUSE FEASIBILITY WORKBENCH */}
         {activeTab === 'adaptive_reuse' && (
           <div
             id="studio-panel-adaptive_reuse"
