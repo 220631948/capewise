@@ -8,9 +8,9 @@
  * RESPONSIBILITIES:
  *   - Reject all 25 requiresAuth: true tools when ctx.userId is empty,
  *     whitespace, or 'anonymous' without invoking tool.handler.
- *   - Allow all 5 requiresAuth: false tools (coct_municipal_rates,
- *     tax_udz_simulator, flood_risk, env_airquality, env_solar) to run without
- *     an authenticated userId.
+ *   - Allow all 6 requiresAuth: false tools (coct_municipal_rates,
+ *     evidence_compile, tax_udz_simulator, flood_risk, env_airquality,
+ *     env_solar) to run without an authenticated userId.
  *   - Enforce HTTPS-only, exact hostname membership in tool.egress, and block
  *     all fetches when tool.egress is empty.
  *   - Verify relative URLs (e.g. /api/places/nearbySearch in
@@ -27,12 +27,23 @@
  *   - 2026-12-28: Created to cover requiresAuth and tool.egress enforcement.
  *   - 2026-12-29: Updated requiresAuth tool count from 15 to 18 after adding
  *     valuation_estimate, site_assembly_evaluate, and parcel_mcda_compare.
- *   - 2026-12-30: Updated requiresAuth tool count to 25 (30 total tools) after
- *     adding coct_development_charges, permitwise_prescreen, and
+ *   - 2026-12-30: Updated requiresAuth tool count to 20 and public tool count
+ *     to 6 after marking evidence_compile requiresAuth: false.
+ *   - 2026-12-30: Updated requiresAuth tool count to 25 (30 total tools) on
+ *     master after adding coct_development_charges, permitwise_prescreen, and
  *     parcel_potential_score alongside spatial_corridor_buffer.
  *   - 2026-12-30: Retired direct unit tests for the removed legacy egress
  *     wrapper; createToolEgressFetch is covered in
  *     src/agent-core/__tests__/authAndEgressGuard.test.ts.
+ *   - 2026-12-31: Updated requiresAuth tool count to 21 after merging
+ *     spatial_corridor_buffer from master (6 public tools unchanged).
+ *   - 2026-12-31: Updated requiresAuth tool count to 24 (30 total tools,
+ *     6 public including evidence_compile) after merging
+ *     coct_development_charges, permitwise_prescreen, and
+ *     parcel_potential_score from master.
+ *   - 2027-01-01: Updated requiresAuth tool count to 25 (31 total tools,
+ *     6 public including evidence_compile) after merging
+ *     infrastructure_siting_screen from master.
  * ============================================================
  */
 
@@ -75,7 +86,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 26 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
+  it('registry keeps 25 requiresAuth: true tools and 6 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -83,11 +94,12 @@ describe('AgentEngine.run requiresAuth guard', () => {
       .map((t) => t.name)
       .sort();
 
-    assert.strictEqual(authRequired.length, 26);
+    assert.strictEqual(authRequired.length, 25);
     assert.deepStrictEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
       'env_solar',
+      'evidence_compile',
       'flood_risk',
       'tax_udz_simulator',
     ]);
@@ -136,10 +148,10 @@ describe('AgentEngine.run requiresAuth guard', () => {
     }
   });
 
-  it('blocks all 26 requiresAuth: true tools when called with anonymous userId', async () => {
+  it('blocks all 25 requiresAuth: true tools when called with anonymous userId', async () => {
     const defaultRegistry = createDefaultRegistry(makeDeps());
     const authRequiredTools = defaultRegistry.filter((t) => t.requiresAuth);
-    assert.strictEqual(authRequiredTools.length, 26);
+    assert.strictEqual(authRequiredTools.length, 25);
 
     // Every auth-required tool, when wired under a deterministic planner step
     // name ('cct_zoning'), must be blocked before its handler runs.
@@ -215,8 +227,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
       (s) => s.toolName === 'evidence_compile'
     );
     if (udzEvidenceStep) {
-      assert.strictEqual(udzEvidenceStep.ok, false);
-      assert.match(udzEvidenceStep.error ?? '', /Authentication required/i);
+      assert.strictEqual(udzEvidenceStep.ok, true);
     }
 
     const floodRun = await engine.run(

@@ -8,9 +8,9 @@
  *
  * RESPONSIBILITIES:
  *   - Verify unauthenticated/anonymous/empty-tenant callers fail before
- *     tool.handler invocation or budget commitment for all 19 requiresAuth
+ *     tool.handler invocation or budget commitment for all 25 requiresAuth
  *     tools.
- *   - Verify all 5 requiresAuth:false tools succeed with empty userId.
+ *   - Verify all 6 requiresAuth:false tools succeed with empty userId.
  *   - Verify egress guard blocks empty egress lists, HTTP schemes, embedded
  *     credentials, unallowlisted hosts, relative paths, 3xx redirects, and
  *     private/loopback/link-local/CGNAT/ULA IP resolutions.
@@ -40,6 +40,17 @@
  *     valuation_estimate, site_assembly_evaluate, and parcel_mcda_compare.
  *   - 2026-12-30: Updated requiresAuth tool count from 18 to 19 after adding
  *     bylaw_rag_search.
+ *   - 2026-12-30: Updated requiresAuth tool count from 21 to 20 and public tool
+ *     count from 5 to 6 after marking evidence_compile requiresAuth: false.
+ *   - 2026-12-31: Updated requiresAuth tool count from 20 to 21 after merging
+ *     spatial_corridor_buffer from master (6 public tools unchanged).
+ *   - 2026-12-31: Updated requiresAuth tool count from 21 to 24 (30 total tools,
+ *     6 public including evidence_compile) after merging
+ *     coct_development_charges, permitwise_prescreen, and
+ *     parcel_potential_score from master.
+ *   - 2027-01-01: Updated requiresAuth tool count from 24 to 25 (31 total tools,
+ *     6 public including evidence_compile) after merging
+ *     infrastructure_siting_screen from master.
  *
  * AI AGENT NOTES:
  *   - Runs fully offline without real DNS or HTTP calls.
@@ -70,16 +81,17 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
 }
 
 describe('AgentEngine runtime requiresAuth enforcement', () => {
-  it('inventory matches expected 26 requiresAuth:true and 5 requiresAuth:false tools', () => {
+  it('inventory matches expected 25 requiresAuth:true and 6 requiresAuth:false tools', () => {
     const registry = createDefaultRegistry(makeBaseDeps());
     const authRequired = registry.filter((t) => t.requiresAuth).map((t) => t.name);
     const publicTools = registry.filter((t) => !t.requiresAuth).map((t) => t.name).sort();
 
-    assert.equal(authRequired.length, 26);
+    assert.equal(authRequired.length, 25);
     assert.deepEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
       'env_solar',
+      'evidence_compile',
       'flood_risk',
       'tax_udz_simulator',
     ]);
@@ -91,7 +103,7 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
       .filter((t) => t.requiresAuth)
       .map((t) => t.name);
 
-    assert.equal(authGatedToolNames.length, 26);
+    assert.equal(authGatedToolNames.length, 25);
 
     const badContexts: Array<{ label: string; ctx: AgentToolContext }> = [
       {
@@ -138,8 +150,7 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
         const spyEvidenceTool: CapeWiseTool = {
           ...realEvidenceCompile,
           handler: async () => {
-            handlerCalled = true;
-            return { content: [{ type: 'text', text: 'leaked' }], evidence: [] };
+            return { content: [{ type: 'text', text: 'compiled' }], evidence: [] };
           },
         };
 
@@ -161,10 +172,10 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
         );
         assert.equal(run.converged, false);
         assert.ok(run.stepResults.length >= 1);
-        for (const stepResult of run.stepResults) {
-          assert.equal(stepResult.ok, false);
-          assert.match(stepResult.error ?? '', /AUTH_REQUIRED/);
-        }
+        const gatedStep = run.stepResults.find((s) => s.toolName === 'cct_zoning');
+        assert.ok(gatedStep, `Expected cct_zoning step result for ${toolName}`);
+        assert.equal(gatedStep.ok, false);
+        assert.match(gatedStep.error ?? '', /AUTH_REQUIRED/);
       }
     }
   });
