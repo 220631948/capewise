@@ -64,6 +64,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (Nominatim gateway): removed nominatim.openstreetmap.org from /api/proxy
+ *     allowedDomains and wired Firestore persistent cache backing into the shared Nominatim gateway.
  *   - 2026-12-30 (self-serve POPIA export & account deletion): mounted
  *     GET /api/account/export and DELETE /api/account behind accountLimiter and
  *     requireAuth() via src/server/routes/accountRoutes.ts; accepted optional
@@ -654,9 +656,12 @@ import {
   type MapsMediaScope,
 } from './src/server/mapsMediaSignature.ts';
 import {
+  createAdminInviteHandler,
   createForcePasswordResetHandler,
   createImpersonateHandler,
   createStopImpersonationHandler,
+  type AdminInviteAuditEntry,
+  type ForcePasswordResetAuditEntry,
   type ImpersonationLogEntry,
 } from './src/server/routes/adminTargetHandlers.ts';
 import { createViewAsSessionValidator } from './src/server/viewAsSession.ts';
@@ -695,14 +700,13 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
+import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
-import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
+import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
-import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
-import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
@@ -712,6 +716,11 @@ import { createConfiguredAccessibilityScorecardService } from './src/server/acce
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
+import {
+  configureDefaultNominatimPersistentCache,
+  createFirestoreNominatimCache,
+  type FirestoreLike,
+} from './src/services/geocoding/nominatimGateway.ts';
 import { createImportRouter } from './src/server/routes/importRoutes.ts';
 import {
   createWeatherHandler,
@@ -720,6 +729,8 @@ import {
   createSeismicHandler,
   createEarthObservationGetHandler,
   createEarthObservationPostHandler,
+  createNearestFireStationHandler,
+  createSeasonalSpectralDeltaHandler,
   type ContextRouteDependencies
 } from './src/server/routes/contextRoutes.ts';
 import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
@@ -1894,6 +1905,9 @@ async function startServer() {
     max: 60,
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
   });
+  configureDefaultNominatimPersistentCache(
+    createFirestoreNominatimCache(() => getDb() as unknown as FirestoreLike | null),
+  );
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
@@ -2909,77 +2923,159 @@ async function startServer() {
     }
   });
 
-  app.post('/api/admin/invite', adminRequireRole(['tenant_admin', 'owner']), async (req, res) => {
-    const db = getDb();
-    if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
-
-    const { decodedToken, identity } = (req as AuthedRequest).auth;
-    const isSuper = identity.isSuperAdmin;
-    const callerTenantId = identity.tenantId ?? null;
-
-    const { email, displayName, role, tenantId } = req.body;
-
+  const writeAdminInviteAuditEvent = async (entry: AdminInviteAuditEntry) => {
     try {
-      if (!isSuper && callerTenantId !== tenantId) {
-        return res.status(403).json({ error: "Forbidden: Cannot invite user for a different tenant" });
-      }
-
-      // Role allowlist: unknown roles are rejected outright, and only a
-      // super_admin may mint super_admin (domain-global per AGENTS.md 3).
-      const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
-      if (!role || !ASSIGNABLE_ROLES.includes(role)) {
-        return res.status(400).json({ error: "Invalid role: must be standard_user, tenant_admin, or super_admin" });
-      }
-      if (!isSuper && role === 'super_admin') {
-        return res.status(403).json({ error: "Forbidden: Only super_admin can assign super_admin" });
-      }
-
-      // 1. Create user without password
-      const user = await getAdminAuth()!.createUser({
-        email,
-        displayName,
-        emailVerified: false,
-      });
-
-      // 2. Set custom claims for tenant isolation
-      await getAdminAuth()!.setCustomUserClaims(user.uid, { role, tenantId });
-
-      // 3. Log invite in /adminInvites collection
-      await db.collection('adminInvites').doc(user.uid).set({
-        email,
-        role,
-        tenantId,
-        invitedBy: decodedToken.uid,
-        status: 'pending',
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      // 4. Record the user in tenant mapping
-      await db.collection('tenantUsers').doc(user.uid).set({
-        tenantId,
-        role,
-        email,
-        createdAt: FieldValue.serverTimestamp()
-      });
-
-      // 5. Generate setup link
-      const inviteLink = await getAdminAuth()!.generatePasswordResetLink(email);
-
-      res.json({ success: true, inviteLink, message: "User invited successfully" });
-    } catch (err) {
-      console.error('Invite Error', err);
-      sendSafeError(res, err);
+      await getAuditLogService().logEvent(
+        {
+          ...(entry.tenantId ? { tenantId: entry.tenantId } : {}),
+          action: entry.action,
+          outcome: entry.outcome,
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user',
+          resourceId: entry.targetUid ?? undefined,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            requestedRole: entry.requestedRole,
+            deliveryChannel: entry.deliveryChannel,
+            ...(entry.reason ? { reason: entry.reason } : {}),
+          },
+        },
+        { strict: false },
+      );
+    } catch (auditErr) {
+      console.warn('[ADMIN_INVITE_AUDIT] Failed to record AuditLogService entry:', auditErr instanceof Error ? auditErr.name : 'AuditError');
     }
+  };
+
+  const adminInviteHandler = createAdminInviteHandler({
+    isInitialized: () => Boolean(getAdminApp() && getDb()),
+    createUser: (input) => getAdminAuth()!.createUser(input),
+    setCustomUserClaims: (uid, claims) => getAdminAuth()!.setCustomUserClaims(uid, claims),
+    recordInvite: async (uid, record) => {
+      await getDb()!.collection('adminInvites').doc(uid).set({
+        ...record,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    },
+    recordTenantUser: async (uid, record) => {
+      await getDb()!.collection('tenantUsers').doc(uid).set({
+        ...record,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    },
+    generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
+    sendInviteSetupEmail: async (payload) => {
+      const emailService = new InviteEmailService({ db: getDb() });
+      return emailService.sendPasswordResetEmail({
+        toEmail: payload.toEmail,
+        resetLink: payload.resetLink,
+        targetUid: payload.targetUid,
+        tenantId: payload.tenantId,
+        requestedByEmail: payload.requestedByEmail,
+        kind: 'admin_invite',
+        role: payload.role,
+        displayName: payload.displayName,
+      });
+    },
+    logAuditEvent: writeAdminInviteAuditEvent,
   });
+
+  const logDeniedInviteRoleEscalation = (req: express.Request, email: unknown, role: string) => {
+    const { decodedToken, identity } = (req as AuthedRequest).auth;
+    return writeAdminInviteAuditEvent({
+      action: 'admin.user.invited',
+      outcome: 'denied',
+      adminUid: decodedToken.uid,
+      adminEmail: identity.email ?? decodedToken.email ?? null,
+      adminRole: identity.role ?? null,
+      tenantId: identity.tenantId ?? null,
+      targetUid: null,
+      targetEmail: typeof email === 'string' && email.trim() ? email.trim() : null,
+      requestedRole: role,
+      deliveryChannel: null,
+      ip: req.ip ?? null,
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+      reason: 'role_escalation_forbidden',
+    });
+  };
+
+  app.post('/api/admin/invite', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), async (req, res, next) => {
+    const { identity } = (req as AuthedRequest).auth;
+    const isSuper = identity.isSuperAdmin;
+    const { email, role } = (req.body ?? {}) as { email?: string; role?: string };
+
+    // Role allowlist: unknown roles are rejected outright, and only a
+    // super_admin may mint super_admin (domain-global per AGENTS.md 3).
+    const ASSIGNABLE_ROLES = ['standard_user', 'tenant_admin', 'super_admin'];
+    if (!role || !ASSIGNABLE_ROLES.includes(role)) {
+      return res.status(400).json({ error: 'Invalid role: must be standard_user, tenant_admin, or super_admin' });
+    }
+    if (!isSuper && role === 'super_admin') {
+      await logDeniedInviteRoleEscalation(req, email, role);
+      return res.status(403).json({ error: 'Forbidden: Only super_admin can assign super_admin' });
+    }
+
+    return adminInviteHandler(req, res, next);
+  });
+
+  const writeForcePasswordResetAuditEvent = async (entry: ForcePasswordResetAuditEntry) => {
+    try {
+      await getAuditLogService().logEvent(
+        {
+          ...(entry.tenantId ? { tenantId: entry.tenantId } : {}),
+          action: entry.action,
+          outcome: entry.outcome,
+          actor: {
+            uid: entry.adminUid,
+            email: entry.adminEmail ?? undefined,
+            role: entry.adminRole ?? undefined,
+            rawIp: entry.ip ?? undefined,
+            userAgent: entry.userAgent ?? undefined,
+          },
+          resourceType: 'user',
+          resourceId: entry.targetUid,
+          metadata: {
+            targetUid: entry.targetUid,
+            targetEmail: entry.targetEmail,
+            justification: entry.justification,
+            deliveryChannel: entry.deliveryChannel,
+            ...(entry.reason ? { reason: entry.reason } : {}),
+          },
+        },
+        { strict: false },
+      );
+    } catch (auditErr) {
+      console.warn('[FORCE_PASSWORD_RESET_AUDIT] Failed to record AuditLogService entry:', auditErr instanceof Error ? auditErr.name : 'AuditError');
+    }
+  };
 
   const forcePasswordResetHandler = createForcePasswordResetHandler({
     isInitialized: () => Boolean(getAdminApp() && getDb()),
     getUser: (uid) => getAdminAuth()!.getUser(uid),
     revokeRefreshTokens: (uid) => getAdminAuth()!.revokeRefreshTokens(uid),
     generatePasswordResetLink: (email) => getAdminAuth()!.generatePasswordResetLink(email),
+    sendPasswordResetEmail: async (payload) => {
+      const emailService = new InviteEmailService({ db: getDb() });
+      return emailService.sendPasswordResetEmail({
+        toEmail: payload.toEmail,
+        resetLink: payload.resetLink,
+        targetUid: payload.targetUid,
+        tenantId: payload.tenantId,
+        requestedByEmail: payload.requestedByEmail,
+        kind: 'password_reset',
+      });
+    },
+    logAuditEvent: writeForcePasswordResetAuditEvent,
   });
 
-  app.post('/api/admin/force-password-reset', adminRequireRole(['tenant_admin', 'owner']), adminWriteLimiter, forcePasswordResetHandler);
+  app.post('/api/admin/force-password-reset', adminWriteLimiter, adminRequireRole(['tenant_admin', 'owner']), forcePasswordResetHandler);
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({ getDb });
   app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>
@@ -4209,66 +4305,14 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier(
-        {
-          erfNumber: erfNumber ? String(erfNumber) : null,
-          coordinates: [numLon, numLat],
-          address: address ?? null,
-          suburb: suburb ?? null,
-          zoningCode: zoningCode ?? null,
-          marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
-        },
-        {
-          resolveNearestFireStation: (coords) => findNearestFireStation(coords),
-          resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
-            const dLat = 40 / 111_320;
-            const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
-            const bbox: [number, number, number, number] = [
-              coords[0] - dLng,
-              coords[1] - dLat,
-              coords[0] + dLng,
-              coords[1] + dLat,
-            ];
-            const now = new Date();
-            const recent = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => now },
-            );
-            const priorDate = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
-            const prior = await searchAndSampleSentinelCog(
-              { bbox, daysLookback: 60, maxCloudCover: 25 },
-              { now: () => priorDate },
-            );
-            const recentNdvi = recent.indexComputed ? recent.ndvi?.mean ?? null : null;
-            const priorNdvi = prior.indexComputed ? prior.ndvi?.mean ?? null : null;
-            const recentNdwi = recent.indexComputed ? recent.ndwi?.mean ?? null : null;
-            const priorNdwi = prior.indexComputed ? prior.ndwi?.mean ?? null : null;
-            const recentNbr = recent.indexComputed ? recent.nbr?.mean ?? null : null;
-            const priorNbr = prior.indexComputed ? prior.nbr?.mean ?? null : null;
-            const delta = (a: number | null, b: number | null): number | null =>
-              a !== null && b !== null ? Number((a - b).toFixed(4)) : null;
-            const anyMeasured = recentNdvi !== null || priorNdvi !== null;
-            return {
-              status: anyMeasured ? 'measured' : 'unavailable',
-              recentNdvi,
-              recentNdwi,
-              recentNbr,
-              recentSceneDate: recent.acquisitionDate ?? null,
-              priorNdvi,
-              priorNdwi,
-              priorNbr,
-              priorSceneDate: prior.acquisitionDate ?? null,
-              ndviDelta: delta(recentNdvi, priorNdvi),
-              ndwiDelta: delta(recentNdwi, priorNdwi),
-              nbrDelta: delta(recentNbr, priorNbr),
-              attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
-              unavailableReason: anyMeasured
-                ? null
-                : (recent.indexUnavailableReason ?? 'No clear Sentinel-2 pixels available for seasonal comparison.'),
-            };
-          },
-        },
-      );
+      const dossier = await propertySpatialContextService.assemblePropertyDossier({
+        erfNumber: erfNumber ? String(erfNumber) : null,
+        coordinates: [numLon, numLat],
+        address: address ?? null,
+        suburb: suburb ?? null,
+        zoningCode: zoningCode ?? null,
+        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
+      });
 
       res.setHeader('content-type', 'application/json');
       res.setHeader('x-capewise-provenance', 'verified-multi-provider');
@@ -4279,12 +4323,21 @@ async function startServer() {
     }
   });
 
+  // Register server-only geospatial providers (CoCT Fire Stations + Sentinel-2 Seasonal Spectral Delta)
+  // so every dossier caller and public context proxy shares the same registry-managed adapters.
+  const {
+    nearestFireStationProvider,
+    seasonalSpectralDeltaProvider,
+  } = registerServerGeospatialProviders();
+
   // Environmental + geospatial context family (public, unauthenticated).
   // Handlers live in src/server/routes/contextRoutes.ts; registration stays inline here
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: stacSentinelProvider,
+    fireStationProvider: nearestFireStationProvider,
+    spectralDeltaProvider: seasonalSpectralDeltaProvider,
   };
 
   app.get('/api/context/weather', createWeatherHandler());
@@ -4298,6 +4351,18 @@ async function startServer() {
   app.get('/api/context/earth-observation', createEarthObservationGetHandler(contextRouteDeps));
 
   app.post('/api/context/earth-observation', createEarthObservationPostHandler(contextRouteDeps));
+
+  app.get(
+    '/api/context/nearest-fire-station',
+    proxyLimiter,
+    createNearestFireStationHandler(contextRouteDeps),
+  );
+
+  app.get(
+    '/api/context/seasonal-spectral-delta',
+    proxyLimiter,
+    createSeasonalSpectralDeltaHandler(contextRouteDeps),
+  );
 
   app.get('/api/map/style-config', (req, res) => {
     const tenantId = req.query.tenantId as string;
@@ -6930,6 +6995,12 @@ async function startServer() {
   const DOSSIER_VERIFICATION_LEDGER = new DossierVerificationLedger(
     DEFAULT_DOSSIER_LEDGER_MAX_ENTRIES,
     DEFAULT_DOSSIER_LEDGER_TTL_MS
+  );
+  app.use('/api/infrastructure/energy-wheeling', mapsLimiter);
+  app.use(
+    createEnergyWheelingRouter(requireAuth(), {
+      verificationLedger: DOSSIER_VERIFICATION_LEDGER,
+    }),
   );
 
   // 11. Spatial Multi-Criteria Suitability Evaluation API
@@ -9996,14 +10067,16 @@ async function startServer() {
     // dist/index.html or 404 without synchronous disk I/O.
     registerProductionMapSsrRoute(app, { distPath, cachedIndexHtml, renderMapShell });
 
-    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json) with dotfiles
-    // allowed while keeping arbitrary root dotfiles ignored below.
+    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json, mcp.json, api-catalog)
+    // with dotfiles allowed while keeping arbitrary root dotfiles ignored below.
     app.use('/.well-known', express.static(path.join(distPath, '.well-known'), {
       dotfiles: 'allow',
       index: false,
       fallthrough: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.json')) {
+        if (path.basename(filePath) === 'api-catalog') {
+          res.setHeader('Content-Type', 'application/linkset+json; charset=utf-8');
+        } else if (filePath.endsWith('.json')) {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
         }
       },
