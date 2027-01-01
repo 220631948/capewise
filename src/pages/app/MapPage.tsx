@@ -6230,6 +6230,8 @@ export const MapPage = () => {
                 showGeoprocessing={showGeoprocessing}
                 setShowGeoprocessing={setShowGeoprocessing}
                 centerCoordinate={selectedParcelCenter ?? undefined}
+                geoprocessingDataProvenance="live-cadastre"
+                onSelectParcelsFromGeoprocessing={(parcels) => setSpreadsheetParcels(parcels)}
                 activePolygon={drawings.find(d => d.id === selectedDrawingId)?.geometry ? { geometry: drawings.find(d => d.id === selectedDrawingId)?.geometry } : null}
                 onBufferGenerated={(buf) => setGeoprocessingBuffer(buf)}
                 onOpenSpreadsheet={(parcels) => {
