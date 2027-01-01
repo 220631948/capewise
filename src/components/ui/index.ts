@@ -38,6 +38,8 @@
  *     ScrollScene, progress) from disk and removed their notes from this barrel.
  *   - 2026-12-31: Added PageLoadingState accessibility primitive.
  *   - 2026-12-27: Added StatusBadge and InlineLink accessibility primitives.
+ *   - 2027-01-01: Deleted six zero-caller primitives (AnimatedSection, FloatingElement,
+ *     DepthCard, TiltCard, Spinner, Breadcrumb) from disk and removed their barrel re-exports.
  *
  * AI AGENT NOTES:
  *   - Add standard UI components here; heavy 3D modules and source-connected widgets (DataStatusBanner, ConnectionDashboard) must be imported directly
@@ -95,11 +97,7 @@ export {
 } from './Sheet';
 export { Drawer, DrawerTrigger, DrawerClose, DrawerPortal, DrawerOverlay, DrawerContent, DrawerHeader, DrawerFooter, DrawerTitle, DrawerDescription } from './Drawer';
 export { SourceBadge } from './SourceBadge';
-export { AnimatedSection } from './AnimatedSection';
-export { FloatingElement } from './FloatingElement';
 export { DataFreshnessPill } from './DataFreshnessPill';
-export { DepthCard } from './DepthCard';
-export { TiltCard } from './TiltCard';
 export { Textarea } from './Textarea';
 export { PermissionToggle } from './PermissionToggle';
 export { AlertDialog, AlertDialogTrigger, AlertDialogPortal, AlertDialogOverlay, AlertDialogContent, AlertDialogHeader, AlertDialogFooter, AlertDialogTitle, AlertDialogDescription, AlertDialogAction, AlertDialogCancel } from './AlertDialog';
@@ -110,7 +108,6 @@ export { Switch } from './Switch';
 export { Checkbox } from './Checkbox';
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './Tooltip';
 export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuGroup, DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuRadioGroup } from './DropdownMenu';
-export { Spinner } from './Spinner';
 export { IconButton } from './IconButton';
 export { ReorderControls } from './ReorderControls';
 export type { ReorderControlsProps, ReorderOrientation, ReorderDensity, ReorderDisplayMode } from './ReorderControls';
@@ -118,7 +115,6 @@ export { AccessibleResizeHandle, ResizePresetMenu } from './AccessibleResizeHand
 export type { AccessibleResizeHandleProps, ResizePresetMenuProps, ResizePresetOption } from './AccessibleResizeHandle';
 export { AccessibleChartContainer } from './AccessibleChartContainer';
 export type { AccessibleChartContainerProps, AccessibleChartTableData } from './AccessibleChartContainer';
-export { Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator, BreadcrumbEllipsis } from './Breadcrumb';
 export { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell, TableCaption } from './Table';
 export { Toast, ToastProvider, ToastViewport, ToastTitle, ToastDescription, ToastClose, ToastAction, toastIconMap } from './Toast';
 export { Toaster } from './Toaster';

@@ -38,7 +38,7 @@
  *   - react-map-gl/maplibre (Map, Source, Layer, NavigationControl,
  *     GeolocateControl, FullscreenControl, ScaleControl, useMap)
  *   - @/registry/mapLayerRegistry (UnifiedBaseStyle / registry categories)
- *   - @/components/ui (Skeleton, Spinner, EmptyState, Button)
+ *   - @/components/ui (Skeleton, EmptyState, Button)
  *   - lucide-react icons, @/lib/utils cn
  *   - maplibre-gl CSS already imported once by MapPage
  *
