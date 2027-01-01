@@ -22,7 +22,7 @@
  *   - sanitizeSurveyPhoto(rawBuffer)
  *
  * DEPENDENCIES:
- *   - crypto (createHash)
+ *   - crypto (webcrypto.subtle.digest)
  *   - sharp (asynchronous libvips worker-thread re-encoding)
  *
  * AI AGENT NOTES:
@@ -127,7 +127,8 @@ export async function sanitizeSurveyPhoto(rawBuffer: Buffer): Promise<SanitizedS
       throw new SurveyPhotoValidationError('Failed to re-encode survey photo.');
     }
 
-    const sha256Hash = crypto.createHash('sha256').update(sanitizedBuffer).digest('hex');
+    const digest = await crypto.webcrypto.subtle.digest('SHA-256', sanitizedBuffer);
+    const sha256Hash = Buffer.from(digest).toString('hex');
 
     return {
       buffer: sanitizedBuffer,
