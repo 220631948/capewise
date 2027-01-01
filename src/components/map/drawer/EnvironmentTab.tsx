@@ -58,6 +58,7 @@ import { EnvironmentalHazardCard } from '@/components/planning/EnvironmentalHaza
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { WildfireRiskCard } from '@/components/environmental/WildfireRiskCard';
+import { UrbanForestryBioNetCard } from '@/components/environmental/UrbanForestryBioNetCard';
 import {
   SpectralVegetationSection,
   type SpectralVegetationSectionProps,
@@ -260,6 +261,12 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
       <EnvironmentalHazardCard
         assessment={hazardAssessment}
         parcelSg26={sg26Code}
+      />
+
+      {/* Live Western Cape BioNet & Municipal LiDAR Tree Canopy Screener */}
+      <UrbanForestryBioNetCard
+        feature={feature}
+        ndviSceneDate={latestNdviScene?.acquisitionDate ?? null}
       />
 
       {/* Wildfire Exposure & Veld / WUI Screener */}

@@ -45,8 +45,133 @@
 
 import { ParcelClimateResilienceProfile, HazardRiskFactor } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
+import type { MultiPolygon, Polygon } from 'geojson';
 import { DatasetAdapterService } from './DatasetAdapterService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
+import {
+  BIONET_DATASET_ID,
+  TREE_CANOPIES_DATASET_ID,
+  evaluateForestryBiodiversityLive,
+  type ForestryBiodiversityDeps,
+  type ForestryBiodiversityResult,
+} from './forestryBiodiversityAdapter';
+
+export interface ClimateResilienceOptions {
+  forestryBiodiversity?: ForestryBiodiversityResult | null;
+  ndviMean?: number | null;
+  adapterDeps?: ForestryBiodiversityDeps;
+  timeoutMs?: number;
+}
+
+export function computeUrbanHeatIslandHazard(
+  ecology: ForestryBiodiversityResult | null,
+  ndviMean?: number | null
+): HazardRiskFactor {
+  const hasNdvi = typeof ndviMean === 'number' && Number.isFinite(ndviMean) && ndviMean >= -1 && ndviMean <= 1;
+  const canopy = ecology?.canopy ?? null;
+  const bioNetCat = ecology?.bioNetCategory ?? null;
+
+  if (!canopy && !hasNdvi) {
+    return {
+      hazard: 'urban_heat_island',
+      exposureRating: 'Moderate',
+      vulnerabilityScore: 55,
+      regulatoryConstraintNote:
+        'Live LiDAR tree canopy and BioNet layers were unavailable; urban heat island exposure is unverified and requires site-level canopy assessment under CoCT Climate Change Strategy (2021).',
+      mitigationRequirement:
+        'Verify existing site canopy cover on-site, retain mature indigenous trees, and apply permeable cool-surface landscaping prior to plan submission.',
+    };
+  }
+
+  let score: number;
+  if (canopy) {
+    const pct = canopy.canopyCoveragePct;
+    if (pct >= 40) score = 22;
+    else if (pct >= 25) score = 34;
+    else if (pct >= 12) score = 52;
+    else if (pct >= 5) score = 68;
+    else score = 80;
+  } else {
+    // Derived from measured Sentinel-2 NDVI alone when canopy layer was unavailable
+    const ndvi = ndviMean as number;
+    if (ndvi >= 0.45) score = 26;
+    else if (ndvi >= 0.3) score = 40;
+    else if (ndvi >= 0.15) score = 58;
+    else score = 74;
+  }
+
+  if (canopy && hasNdvi) {
+    const ndvi = ndviMean as number;
+    if (ndvi >= 0.45) score -= 8;
+    else if (ndvi >= 0.3) score -= 4;
+    else if (ndvi < 0.15) score += 10;
+  }
+
+  const isCba =
+    bioNetCat === 'CBA 1a' ||
+    bioNetCat === 'CBA 1b' ||
+    bioNetCat === 'CBA 1c' ||
+    bioNetCat === 'CBA 2';
+  const isEsa = bioNetCat === 'ESA 1' || bioNetCat === 'ESA 2';
+
+  if (isCba && canopy && canopy.canopyCoveragePct < 15) {
+    score += 5;
+  }
+
+  const vulnerabilityScore = Math.max(10, Math.min(95, Math.round(score)));
+  const exposureRating: HazardRiskFactor['exposureRating'] =
+    vulnerabilityScore >= 75
+      ? 'Critical'
+      : vulnerabilityScore >= 60
+        ? 'Severe'
+        : vulnerabilityScore >= 35
+          ? 'Moderate'
+          : 'Low';
+
+  const canopyDesc = canopy
+    ? `Measured LiDAR canopy cover is ${canopy.canopyCoveragePct}% (${canopy.canopyAreaSqm}m² across ${canopy.canopyPolygonCount} canopy polygon${canopy.canopyPolygonCount === 1 ? '' : 's'})`
+    : 'LiDAR canopy layer unavailable';
+  const ndviDesc = hasNdvi ? `; Sentinel-2 NDVI ${(ndviMean as number).toFixed(2)}` : '';
+  const bioNetDesc =
+    bioNetCat && bioNetCat !== 'NONE_MAPPED'
+      ? `; BioNet class ${bioNetCat}`
+      : '';
+
+  const mitigationParts: string[] = [];
+  if (canopy && canopy.canopyCoveragePct < 15) {
+    const targetCanopySqm = Math.max(25, Math.round(canopy.parcelAreaSqm * 0.2 - canopy.canopyAreaSqm));
+    const treesNeeded = Math.max(1, Math.ceil(targetCanopySqm / 25));
+    mitigationParts.push(
+      `Low parcel canopy (${canopy.canopyCoveragePct}%): plant at least ${treesNeeded} water-wise indigenous shade tree${treesNeeded === 1 ? '' : 's'} to reach a 20% urban cooling canopy target and specify high-albedo paving.`
+    );
+  } else if (canopy && canopy.canopyCoveragePct < 30) {
+    mitigationParts.push(
+      `Moderate parcel canopy (${canopy.canopyCoveragePct}%): retain existing mature trees and supplement open yard areas with indigenous drought-tolerant canopy species.`
+    );
+  } else if (canopy) {
+    mitigationParts.push(
+      `Strong existing canopy cover (${canopy.canopyCoveragePct}%): prioritize root-zone protection during construction and replace any unavoidable canopy loss at a ${canopy.replacementRatioUsed}:1 ratio.`
+    );
+  } else {
+    mitigationParts.push(
+      'Incorporate indigenous canopy planting and permeable cool-surface treatments aligned with measured vegetation vigor.'
+    );
+  }
+
+  if (isCba || isEsa) {
+    mitigationParts.push(
+      `Parcel intersects ${bioNetCat}: restrict landscaping to locally indigenous Cape Floristic Region species and avoid clearing remnant vegetation.`
+    );
+  }
+
+  return {
+    hazard: 'urban_heat_island',
+    exposureRating,
+    vulnerabilityScore,
+    regulatoryConstraintNote: `${canopyDesc}${ndviDesc}${bioNetDesc}. CoCT Climate Change Strategy (2021) Urban Greening Directive.`,
+    mitigationRequirement: mitigationParts.join(' '),
+  };
+}
 
 export const DROUGHT_WATER_STRESS_GUIDANCE: Readonly<HazardRiskFactor> = Object.freeze({
   hazard: 'drought_water_stress',
@@ -61,7 +186,10 @@ export class ClimateResilienceService {
   /**
    * Conducts a multi-hazard climate risk assessment for a specific parcel.
    */
-  public static async assessParcelResilience(parcel: ErfRecord): Promise<ParcelClimateResilienceProfile> {
+  public static async assessParcelResilience(
+    parcel: ErfRecord,
+    options?: ClimateResilienceOptions
+  ): Promise<ParcelClimateResilienceProfile> {
     const rawCenter = parcel.center as { lng?: number; lat?: number } | [number, number] | undefined;
     const rawLng = Array.isArray(rawCenter) ? rawCenter[0] : rawCenter?.lng;
     const rawLat = Array.isArray(rawCenter) ? rawCenter[1] : rawCenter?.lat;
@@ -217,14 +345,34 @@ export class ClimateResilienceService {
       mitigationRequirement: isMountainEdge ? 'Maintain 10m defensible brush clearing buffer and non-combustible roofing.' : 'Standard municipal fire safety compliance.'
     });
 
-    // 5. Urban Heat Island & Microclimate Stress
-    hazards.push({
-      hazard: 'urban_heat_island',
-      exposureRating: 'Moderate',
-      vulnerabilityScore: 45,
-      regulatoryConstraintNote: 'CoCT Climate Change Strategy (2021) Urban Greening Directive.',
-      mitigationRequirement: 'Mandatory minimum 1 indigenous shade tree per 150m² unbuilt site area.'
-    });
+    // 5. Urban Heat Island & Microclimate Stress (derived from live canopy, BioNet, and optional Sentinel-2 NDVI)
+    let ecologyResult: ForestryBiodiversityResult | null = options?.forestryBiodiversity ?? null;
+    if (ecologyResult === null && options?.forestryBiodiversity === undefined && coords) {
+      const rawGeom = (parcel as unknown as { geometry?: { type?: string; coordinates?: unknown } }).geometry;
+      const parcelGeom =
+        rawGeom && (rawGeom.type === 'Polygon' || rawGeom.type === 'MultiPolygon')
+          ? (rawGeom as Polygon | MultiPolygon)
+          : null;
+      ecologyResult = await evaluateForestryBiodiversityLive(
+        {
+          center: coords,
+          parcelGeometry: parcelGeom,
+          parcelAreaSqm: parcel.areaSqm ?? null,
+        },
+        {
+          timeoutMs: options?.timeoutMs ?? 2_500,
+          ...options?.adapterDeps,
+        }
+      );
+    }
+
+    const parcelNdvi =
+      options?.ndviMean ??
+      (typeof (parcel.properties as Record<string, unknown> | undefined)?.ndviMean === 'number'
+        ? ((parcel.properties as Record<string, unknown>).ndviMean as number)
+        : null);
+
+    hazards.push(computeUrbanHeatIslandHazard(ecologyResult, parcelNdvi));
 
     // 6. Drought & Bulk Water Stress
     hazards.push({ ...DROUGHT_WATER_STRESS_GUIDANCE });
@@ -277,7 +425,15 @@ export class ClimateResilienceService {
         environmental_hazards:
           hazardAssessment.datasetProvenance?.datasetVersion ?? 'CoCT-EnvironmentalHazards-Seed-2024.1',
         fire_index: 'CoCT-FireRisk-2024.1',
-        climate_strategy: 'CoCT-MSDF-2023.2'
+        climate_strategy: 'CoCT-MSDF-2023.2',
+        tree_canopies:
+          ecologyResult?.sourceStatus.treeCanopies === 'live'
+            ? TREE_CANOPIES_DATASET_ID
+            : 'unavailable',
+        biodiversity_network:
+          ecologyResult?.sourceStatus.bioNet === 'live'
+            ? BIONET_DATASET_ID
+            : 'unavailable',
       }
     };
   }

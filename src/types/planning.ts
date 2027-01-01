@@ -79,6 +79,7 @@ export interface DevelopmentProposalInput {
   parkingBaysProvided?: number;
   hasHeritageStructure?: boolean;
   hasTreesToFell?: boolean;
+  proposedClearedCanopySqm?: number;
   notes?: string;
 }
 
