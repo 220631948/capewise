@@ -639,4 +639,283 @@ describe('SpatialEvidenceLedger & PersistedParcelEvidenceAdapter', () => {
     assert.deepEqual(loaded.geometry?.geometry, SAMPLE_POLYGON);
     assert.deepEqual(loaded.centroid, [18.411, -33.908]);
   });
+
+  it('isolates NHRA Section 34 structure age across tenants on ledger cache hits and strips it from persisted records', async () => {
+    const ledger = new MemorySpatialEvidenceLedgerStore();
+    const currentNow = new Date('2026-12-30T10:00:00.000Z');
+    let arcgisCalls = 0;
+    let heritageCalls = 0;
+    let envCalls = 0;
+
+    const adapter = createPersistedParcelEvidenceAdapter({
+      ledger,
+      ttlMs: 24 * 60 * 60 * 1000,
+      fetchFn: (async () => {
+        arcgisCalls += 1;
+        return makeCoctParcelResponse(REAL_COCT_SG26, 'SR1', 680);
+      }) as unknown as typeof fetch,
+      now: () => currentNow,
+    });
+
+    const orchestrator = new PermitWiseScreeningOrchestrator({
+      adapter,
+      now: () => currentNow,
+      screenHeritage: async (_coords, opts) => {
+        heritageCalls += 1;
+        const age = opts?.structureAgeYears ?? null;
+        const is60 = age !== null ? age >= 60 : null;
+        return {
+          ...makeCleanHeritageResult(),
+          isStructureAge60Plus: is60,
+          structureAgeYears: age,
+          section34: {
+            yearBuilt: age !== null ? 2026 - age : null,
+            ageYears: age,
+            isStructureAge60Plus: is60,
+            source: age !== null ? (opts?.source ?? 'user-entered') : 'unverified',
+            section34Triggered: Boolean(is60),
+            advisoryNotice: 'NHRA §34 applies.',
+          },
+        };
+      },
+      screenEnvironmental: async () => {
+        envCalls += 1;
+        return makeCleanEnvironmentalResult();
+      },
+    });
+
+    // Tenant A (cold miss) supplies structureAgeYears = 80 -> Section 34 active for Tenant A
+    const tenantA = await orchestrator.screenParcel(REAL_COCT_SG26, {
+      userSpatialContext: { structureAgeYears: 80 },
+    });
+    assert.equal(tenantA.evidenceProvenance, 'SERVER_VERIFIED_SPATIAL');
+    assert.equal(tenantA.spatialContext.structureAgeYears, 80);
+    assert.equal(tenantA.spatialContext.isStructureAge60Plus, true);
+    const assessA = StatutoryHardBlockerService.evaluate(REAL_COCT_SG26, tenantA.spatialContext);
+    assert.equal(
+      assessA.findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR')?.active,
+      true
+    );
+
+    // Persisted ledger record must NOT contain caller-supplied Section 34 fields
+    const persisted = await ledger.get(REAL_COCT_SG26);
+    assert.ok(persisted?.heritageVerdict);
+    const rawPersistedHeritage = persisted.heritageVerdict as Record<string, unknown>;
+    assert.equal(rawPersistedHeritage.verdict, 'OUTSIDE_MAPPED_EXTENT');
+    assert.equal('structureAgeYears' in rawPersistedHeritage, false);
+    assert.equal('isStructureAge60Plus' in rawPersistedHeritage, false);
+    assert.equal('source' in rawPersistedHeritage, false);
+    assert.equal('section34' in rawPersistedHeritage, false);
+
+    // Tenant B (warm cache hit) omits structureAgeYears -> must NOT inherit Tenant A's 80-year age
+    const tenantB = await orchestrator.screenParcel(REAL_COCT_SG26);
+    assert.equal(tenantB.evidenceProvenance, 'SERVER_VERIFIED_SPATIAL');
+    assert.equal(tenantB.spatialContext.structureAgeYears, undefined);
+    assert.equal(tenantB.spatialContext.isStructureAge60Plus, undefined);
+    assert.equal(tenantB.spatialContext.subScreeners?.heritageScreener?.structureAgeYears, null);
+    assert.equal(tenantB.spatialContext.subScreeners?.heritageScreener?.isStructureAge60Plus, null);
+    const assessB = StatutoryHardBlockerService.evaluate(REAL_COCT_SG26, tenantB.spatialContext);
+    assert.equal(
+      assessB.findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR')?.active,
+      false
+    );
+
+    // Tenant C (warm cache hit) supplies structureAgeYears = 10 -> Section 34 inactive
+    const tenantC = await orchestrator.screenParcel(REAL_COCT_SG26, {
+      userSpatialContext: { structureAgeYears: 10 },
+    });
+    assert.equal(tenantC.spatialContext.structureAgeYears, 10);
+    assert.equal(tenantC.spatialContext.isStructureAge60Plus, false);
+    const assessC = StatutoryHardBlockerService.evaluate(REAL_COCT_SG26, tenantC.spatialContext);
+    assert.equal(
+      assessC.findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR')?.active,
+      false
+    );
+
+    // Tenant D (warm cache hit) supplies heritageOptions.yearBuilt = 1950 -> Section 34 active
+    const tenantD = await orchestrator.screenParcel(REAL_COCT_SG26, {
+      heritageOptions: { yearBuilt: 1950, source: 'user-entered' },
+    });
+    assert.equal(tenantD.spatialContext.isStructureAge60Plus, true);
+    assert.ok((tenantD.spatialContext.structureAgeYears ?? 0) >= 60);
+    const assessD = StatutoryHardBlockerService.evaluate(REAL_COCT_SG26, tenantD.spatialContext);
+    assert.equal(
+      assessD.findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR')?.active,
+      true
+    );
+
+    // Core upstream calls happened only once on cold miss
+    assert.equal(arcgisCalls, 1);
+    assert.equal(heritageCalls, 1);
+    assert.equal(envCalls, 1);
+  });
+
+  it('strips legacy Section 34 fields on read from pre-existing Firestore ledger documents', async () => {
+    const docs = new Map<string, Record<string, unknown>>([
+      [
+        REAL_COCT_SG26,
+        {
+          sg26: REAL_COCT_SG26,
+          zoningCode: 'SR1',
+          centroid: [18.411, -33.908],
+          heritageVerdict: {
+            verdict: 'OUTSIDE_MAPPED_EXTENT',
+            grade: 'Grade 3A',
+            datasetId: 'DATA-022',
+            dataSource: 'cct-odp-split3-live',
+            retrievedAt: '2026-12-30T10:00:00.000Z',
+            structureAgeYears: 85,
+            isStructureAge60Plus: true,
+            source: 'user-entered',
+            section34: {
+              yearBuilt: 1941,
+              ageYears: 85,
+              isStructureAge60Plus: true,
+              source: 'user-entered',
+            },
+          },
+          environmentalVerdict: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
+          sourceDatasets: { cadastre: 'coct-property-featureserver' },
+          verifiedAt: '2026-12-30T10:00:00.000Z',
+          expiresAt: '2026-12-31T10:00:00.000Z',
+          ttlMs: 86_400_000,
+        },
+      ],
+    ]);
+
+    const mockDb: FirestoreLikeDb = {
+      collection: () => ({
+        doc: (id: string) => ({
+          get: async () => ({
+            exists: docs.has(id),
+            data: () => docs.get(id),
+          }),
+          set: async (data: Record<string, unknown>) => {
+            docs.set(id, data);
+          },
+        }),
+      }),
+    };
+
+    const store = new FirestoreSpatialEvidenceLedgerStore({ getDb: () => mockDb });
+    const loaded = await store.get(REAL_COCT_SG26);
+    assert.ok(loaded?.heritageVerdict);
+    const hv = loaded.heritageVerdict as Record<string, unknown>;
+    assert.equal(hv.verdict, 'OUTSIDE_MAPPED_EXTENT');
+    assert.equal(hv.grade, 'Grade 3A');
+    assert.equal(hv.datasetId, 'DATA-022');
+    assert.equal(hv.dataSource, 'cct-odp-split3-live');
+    assert.equal(hv.retrievedAt, '2026-12-30T10:00:00.000Z');
+    assert.equal('structureAgeYears' in hv, false);
+    assert.equal('isStructureAge60Plus' in hv, false);
+    assert.equal('source' in hv, false);
+    assert.equal('section34' in hv, false);
+  });
+
+  it('enforces LRU capacity and TTL eviction in MemorySpatialEvidenceLedgerStore', async () => {
+    let clock = new Date('2026-12-30T10:00:00.000Z');
+    const store = new MemorySpatialEvidenceLedgerStore({
+      maxEntries: 2,
+      now: () => clock,
+    });
+
+    const makeRecord = (sg26: string, ttlMs = 60_000): SpatialEvidenceLedgerRecord => ({
+      sg26,
+      zoningCode: 'SR1',
+      sourceDatasets: { cadastre: 'coct-property-featureserver' },
+      verifiedAt: clock.toISOString(),
+      expiresAt: new Date(clock.getTime() + ttlMs).toISOString(),
+      ttlMs,
+    });
+
+    const sgA = 'C01600070000100100000';
+    const sgB = 'C01600070000100200000';
+    const sgC = 'C01600070000100300000';
+
+    await store.put(makeRecord(sgA));
+    await store.put(makeRecord(sgB));
+    assert.equal(store.size(), 2);
+
+    // Accessing sgA promotes it ahead of sgB so inserting sgC evicts sgB (LRU)
+    assert.ok(await store.get(sgA));
+    await store.put(makeRecord(sgC));
+    assert.equal(store.size(), 2);
+    assert.equal(await store.get(sgB), null, 'Least-recently-used entry must be evicted');
+    assert.ok(await store.get(sgA), 'Recently-accessed entry must remain');
+    assert.ok(await store.get(sgC), 'Newly-inserted entry must remain');
+
+    // Advancing clock past TTL evicts expired entries on get() and size()
+    clock = new Date('2026-12-30T10:01:01.000Z');
+    assert.equal(await store.get(sgA), null, 'Expired entry must return null');
+    assert.equal(store.size(), 0, 'Expired entries must be pruned from store size');
+  });
+
+  it('does not mirror successful Firestore writes, does not resurrect deleted docs, and still falls back on Firestore errors', async () => {
+    const docs = new Map<string, Record<string, unknown>>();
+    let failGet = false;
+    let failSet = false;
+
+    const mockDb: FirestoreLikeDb = {
+      collection: () => ({
+        doc: (id: string) => ({
+          get: async () => {
+            if (failGet) throw new Error('Firestore transient read failure');
+            return {
+              exists: docs.has(id),
+              data: () => docs.get(id),
+            };
+          },
+          set: async (data: Record<string, unknown>) => {
+            if (failSet) throw new Error('Firestore transient write failure');
+            docs.set(id, data);
+          },
+          delete: async () => {
+            docs.delete(id);
+          },
+        }),
+      }),
+    };
+
+    const fallbackStore = new MemorySpatialEvidenceLedgerStore();
+    const store = new FirestoreSpatialEvidenceLedgerStore({
+      getDb: () => mockDb,
+      fallbackStore,
+    });
+
+    const record: SpatialEvidenceLedgerRecord = {
+      sg26: REAL_COCT_SG26,
+      zoningCode: 'SR1',
+      centroid: [18.411, -33.908],
+      heritageVerdict: { verdict: 'OUTSIDE_MAPPED_EXTENT' },
+      environmentalVerdict: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
+      sourceDatasets: { cadastre: 'coct-property-featureserver' },
+      verifiedAt: '2026-12-30T10:00:00.000Z',
+      expiresAt: '2026-12-31T10:00:00.000Z',
+      ttlMs: 86_400_000,
+    };
+
+    // 1. Successful Firestore put() must NOT mirror into fallbackStore
+    await store.put(record);
+    assert.equal(fallbackStore.size(), 0, 'Successful Firestore write must not mirror into fallbackStore');
+
+    // 2. Even if fallbackStore held a stale copy, deleting the Firestore doc must return null (no resurrection)
+    await fallbackStore.put(record);
+    docs.delete(REAL_COCT_SG26);
+    assert.equal(
+      await store.get(REAL_COCT_SG26),
+      null,
+      'Deleted Firestore document must not resurrect from fallbackStore'
+    );
+
+    // 3. Transient Firestore errors during put() and get() must still fall back gracefully
+    fallbackStore.clear();
+    failSet = true;
+    await store.put(record);
+    assert.equal(fallbackStore.size(), 1, 'Failed Firestore write must fall back to fallbackStore');
+
+    failGet = true;
+    const recovered = await store.get(REAL_COCT_SG26);
+    assert.ok(recovered, 'Failed Firestore read must fall back to fallbackStore');
+    assert.equal(recovered.sg26, REAL_COCT_SG26);
+  });
 });
