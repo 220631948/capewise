@@ -77,6 +77,9 @@
  *     `watchlist_monitor_state` scheduling, Cloud Tasks fan-out, parallel register
  *     polling, deterministic keyed `match_logs`, and `(tenantId, spatialBuckets)`
  *     `erfs` queries with cached legacy fallback.
+ *   - 2026-12-30: Deferred match_logs hash reads until diffs exist, added run-scoped
+ *     promise caches for user/tenant erfs, projected Firestore queries with .select(),
+ *     and parallelized per-watchlist register polling via Promise.all.
  *   - 2026-12-29: Initial implementation of scheduled spatial monitoring agents.
  *
  * AI AGENT NOTES:
@@ -131,6 +134,32 @@ export const CCT_PARCEL_OUT_FIELDS = [
   'OFC_SBRB_NAME',
   'WARD_NAME',
   'LU_LGL_STS_DSCR',
+] as const;
+
+export const WATCHLIST_MONITORING_SELECT_FIELDS = [
+  'ownerUid',
+  'alertsEnabled',
+  'monitoringCadence',
+  'spatialAoi',
+  'monitoredRegisters',
+  'filters',
+] as const;
+
+export const ERF_VALUATION_SELECT_FIELDS = [
+  'tenantId',
+  'erfNumber',
+  'allotmentArea',
+  'askingPrice',
+  'lastValuation',
+  'landValue',
+  'geometry',
+  'location',
+  'centroid',
+  'coordinates',
+  'lng',
+  'lat',
+  'longitude',
+  'latitude',
 ] as const;
 
 export const MAX_RESULT_RECORD_COUNT = 200;
@@ -808,9 +837,12 @@ export interface PollErfValuationsOptions {
   ownerResolved?: boolean;
   ownerExists?: boolean;
   ownerTenantId?: string | null;
+  erfDocs?: SpatialErfDoc[];
   tenantErfCache?: Map<string, Promise<SpatialErfDoc[]>>;
   tenantBucketProbeCache?: Map<string, Promise<boolean>>;
 }
+
+export type PollErfValuationsPreloaded = PollErfValuationsOptions;
 
 export async function pollErfValuations(
   aoi: SpatialAoi,
@@ -819,8 +851,9 @@ export async function pollErfValuations(
   options?: PollErfValuationsOptions
 ): Promise<{ records: Record<string, NormalizedRegisterRecord>; ownerTenantId: string | null }> {
   let ownerTenantId: string | null = null;
-  if (options?.ownerResolved) {
+  if (options?.ownerResolved || options?.ownerExists !== undefined) {
     if (options.ownerExists === false) {
+      // Fail closed when owner user document is missing
       return { records: {}, ownerTenantId: null };
     }
     ownerTenantId = options.ownerTenantId ?? null;
@@ -841,7 +874,10 @@ export async function pollErfValuations(
     if (cache) {
       let pending = cache.get(tenantCacheKey);
       if (!pending) {
-        pending = adapter.getErfsForTenant(ownerTenantId);
+        pending = adapter.getErfsForTenant(ownerTenantId).catch((err: unknown) => {
+          cache.delete(tenantCacheKey);
+          throw err;
+        });
         cache.set(tenantCacheKey, pending);
       }
       return pending;
@@ -850,37 +886,48 @@ export async function pollErfValuations(
   };
 
   let erfDocs: SpatialErfDoc[];
-  const aoiBuckets = aoiToSpatialBuckets(aoi);
+  if (options?.erfDocs !== undefined) {
+    erfDocs = options.erfDocs;
+  } else {
+    const aoiBuckets = aoiToSpatialBuckets(aoi);
 
-  if (
-    adapter.getErfsForTenantBySpatialBuckets &&
-    aoiBuckets.length > 0 &&
-    aoiBuckets.length <= MAX_SPATIAL_BUCKET_QUERY_KEYS
-  ) {
-    const bucketedDocs = await adapter.getErfsForTenantBySpatialBuckets(ownerTenantId, aoiBuckets);
-    if (bucketedDocs.length > 0) {
-      erfDocs = bucketedDocs;
-    } else if (adapter.tenantHasSpatialBucketedErfs) {
-      let hasBuckets: boolean;
-      const probeCache = options?.tenantBucketProbeCache;
-      if (probeCache) {
-        let pendingProbe = probeCache.get(tenantCacheKey);
-        if (!pendingProbe) {
-          pendingProbe = adapter.tenantHasSpatialBucketedErfs(ownerTenantId);
-          probeCache.set(tenantCacheKey, pendingProbe);
+    if (
+      adapter.getErfsForTenantBySpatialBuckets &&
+      aoiBuckets.length > 0 &&
+      aoiBuckets.length <= MAX_SPATIAL_BUCKET_QUERY_KEYS
+    ) {
+      const bucketedDocs = await adapter.getErfsForTenantBySpatialBuckets(
+        ownerTenantId,
+        aoiBuckets
+      );
+      if (bucketedDocs.length > 0) {
+        erfDocs = bucketedDocs;
+      } else if (adapter.tenantHasSpatialBucketedErfs) {
+        let hasBuckets: boolean;
+        const probeCache = options?.tenantBucketProbeCache;
+        if (probeCache) {
+          let pendingProbe = probeCache.get(tenantCacheKey);
+          if (!pendingProbe) {
+            pendingProbe = adapter
+              .tenantHasSpatialBucketedErfs(ownerTenantId)
+              .catch((err: unknown) => {
+                probeCache.delete(tenantCacheKey);
+                throw err;
+              });
+            probeCache.set(tenantCacheKey, pendingProbe);
+          }
+          hasBuckets = await pendingProbe;
+        } else {
+          hasBuckets = await adapter.tenantHasSpatialBucketedErfs(ownerTenantId);
         }
-        hasBuckets = await pendingProbe;
+        erfDocs = hasBuckets ? [] : await readCachedTenantErfs();
       } else {
-        hasBuckets = await adapter.tenantHasSpatialBucketedErfs(ownerTenantId);
+        erfDocs = await readCachedTenantErfs();
       }
-      erfDocs = hasBuckets ? [] : await readCachedTenantErfs();
     } else {
       erfDocs = await readCachedTenantErfs();
     }
-  } else {
-    erfDocs = await readCachedTenantErfs();
   }
-
   const records: Record<string, NormalizedRegisterRecord> = {};
 
   for (const doc of erfDocs) {
@@ -1102,7 +1149,12 @@ export function createSpatialMonitoringFirestoreAdapter(
   return {
     getWatchlists: async () => {
       // Never query `.where('tenantId', ...)` on `watchlists` (ownerUid-scoped contract)
-      const snap = await db.collection('watchlists').get();
+      const collection = db.collection('watchlists');
+      const query =
+        typeof collection.select === 'function'
+          ? collection.select(...WATCHLIST_MONITORING_SELECT_FIELDS)
+          : collection;
+      const snap = await query.get();
       return snap.docs as SpatialWatchlistDoc[];
     },
     getWatchlistDoc: async (watchlistId: string) => {
@@ -1153,8 +1205,13 @@ export function createSpatialMonitoringFirestoreAdapter(
       await db.collection('watchlist_monitor_snapshots').doc(snapshotId).set(snapshot);
     },
     getErfsForTenant: async (tenantId: string | null) => {
-      const tenantKey = tenantId ?? '';
-      const snap = await db.collection('erfs').where('tenantId', '==', tenantKey).get();
+      // Legacy user without tenantId: only inspect legacy public erfs (tenantId == '')
+      const baseQuery = db.collection('erfs').where('tenantId', '==', tenantId ?? '');
+      const query =
+        typeof baseQuery.select === 'function'
+          ? baseQuery.select(...ERF_VALUATION_SELECT_FIELDS)
+          : baseQuery;
+      const snap = await query.get();
       return snap.docs as SpatialErfDoc[];
     },
     getErfsForTenantBySpatialBuckets: async (
@@ -1169,13 +1226,17 @@ export function createSpatialMonitoringFirestoreAdapter(
         chunks.push(spatialBuckets.slice(i, i + FIRESTORE_ARRAY_CONTAINS_ANY_LIMIT));
       }
       const snapshots = await Promise.all(
-        chunks.map((chunk) =>
-          db
+        chunks.map((chunk) => {
+          const baseQuery = db
             .collection('erfs')
             .where('tenantId', '==', tenantKey)
-            .where('spatialBuckets', 'array-contains-any', chunk)
-            .get()
-        )
+            .where('spatialBuckets', 'array-contains-any', chunk);
+          const query =
+            typeof baseQuery.select === 'function'
+              ? baseQuery.select(...ERF_VALUATION_SELECT_FIELDS)
+              : baseQuery;
+          return query.get();
+        })
       );
       for (const snap of snapshots) {
         for (const doc of snap.docs) {
@@ -1201,10 +1262,10 @@ export function createSpatialMonitoringFirestoreAdapter(
       return Array.isArray(sample?.spatialBuckets) && sample.spatialBuckets.length > 0;
     },
     getExistingChangeHashes: async (watchlistId: string) => {
-      const snap = await db
-        .collection('match_logs')
-        .where('watchlistId', '==', watchlistId)
-        .get();
+      const baseQuery = db.collection('match_logs').where('watchlistId', '==', watchlistId);
+      const query =
+        typeof baseQuery.select === 'function' ? baseQuery.select('changeHash') : baseQuery;
+      const snap = await query.get();
       const hashes = new Set<string>();
       for (const doc of snap.docs) {
         const hash = doc.data()?.changeHash;
@@ -1257,6 +1318,7 @@ interface ProcessWatchlistContext {
   timeoutMs: number;
   maxRecordCount: number;
   endpoints: typeof COCT_MONITORING_ENDPOINTS;
+  ownerInfoCache: Map<string, Promise<{ exists: boolean; tenantId: string | null }>>;
   tenantErfCache: Map<string, Promise<SpatialErfDoc[]>>;
   tenantBucketProbeCache: Map<string, Promise<boolean>>;
 }
@@ -1273,6 +1335,7 @@ async function processWatchlistDocument(
     timeoutMs,
     maxRecordCount,
     endpoints,
+    ownerInfoCache,
     tenantErfCache,
     tenantBucketProbeCache,
   } = ctx;
@@ -1359,11 +1422,15 @@ async function processWatchlistDocument(
   let upstreamErrors = 0;
 
   if (dueEntries.length > 0) {
-    // Resolve owner tenant once per watchlist invocation (shared across parallel register polls)
-    let ownerLookupPromise: Promise<{ exists: boolean; tenantId: string | null }> | null = null;
+    // Resolve owner tenant once per unique ownerUid across the run / parallel register polls
     const resolveOwner = (): Promise<{ exists: boolean; tenantId: string | null }> => {
-      if (!ownerLookupPromise) {
-        ownerLookupPromise = adapter.getUserDoc(config.ownerUid).then((userSnap) => {
+      const existing = ownerInfoCache.get(config.ownerUid);
+      if (existing) {
+        return existing;
+      }
+      const promise = adapter
+        .getUserDoc(config.ownerUid)
+        .then((userSnap) => {
           if (!userSnap || !userSnap.exists) {
             return { exists: false, tenantId: null };
           }
@@ -1373,17 +1440,22 @@ async function processWatchlistDocument(
               ? rawTenant.trim()
               : null;
           return { exists: true, tenantId };
+        })
+        .catch((err: unknown) => {
+          ownerInfoCache.delete(config.ownerUid);
+          throw err;
         });
-      }
-      return ownerLookupPromise;
+      ownerInfoCache.set(config.ownerUid, promise);
+      return promise;
     };
 
-    // Only load legacy hash set when the adapter does not support deterministic keyed writes
+    // Prefer deterministic keyed writes; defer legacy hash scan until candidate diffs exist
     const useKeyedLogs = Boolean(adapter.createMatchLogIfAbsent);
-    const seenHashes = useKeyedLogs
-      ? new Set<string>()
-      : new Set<string>(await adapter.getExistingChangeHashes(doc.id));
-    const legacyNewMatchLogs: Array<Record<string, unknown>> = [];
+    const keyedSeenHashes = new Set<string>();
+    const legacyCandidateEntries: Array<{
+      diff: RegisterDiffItem;
+      ownerTenantId: string | null;
+    }> = [];
 
     // Poll all due registers in parallel
     await Promise.all(
@@ -1451,27 +1523,26 @@ async function processWatchlistDocument(
           );
 
           for (const diff of diffs) {
-            if (seenHashes.has(diff.changeHash)) {
-              continue;
-            }
-            seenHashes.add(diff.changeHash);
-            const entry: Record<string, unknown> = {
-              watchlistId: doc.id,
-              ownerUid: config.ownerUid,
-              erfNumber: diff.erfNumber,
-              allotmentArea: diff.allotmentArea,
-              matchedAt: nowIso,
-              read: false,
-              sourceRegister: diff.sourceRegister,
-              changeSummary: diff.changeSummary,
-              changeHash: diff.changeHash,
-              retrievedAt: diff.retrievedAt,
-            };
-            if (ownerTenantId) {
-              entry.tenantId = ownerTenantId;
-            }
-
             if (useKeyedLogs && adapter.createMatchLogIfAbsent) {
+              if (keyedSeenHashes.has(diff.changeHash)) {
+                continue;
+              }
+              keyedSeenHashes.add(diff.changeHash);
+              const entry: Record<string, unknown> = {
+                watchlistId: doc.id,
+                ownerUid: config.ownerUid,
+                erfNumber: diff.erfNumber,
+                allotmentArea: diff.allotmentArea,
+                matchedAt: nowIso,
+                read: false,
+                sourceRegister: diff.sourceRegister,
+                changeSummary: diff.changeSummary,
+                changeHash: diff.changeHash,
+                retrievedAt: diff.retrievedAt,
+              };
+              if (ownerTenantId) {
+                entry.tenantId = ownerTenantId;
+              }
               if (adapter.hasMatchLogByHash) {
                 const legacyExists = await adapter.hasMatchLogByHash(doc.id, diff.changeHash);
                 if (legacyExists) {
@@ -1484,7 +1555,7 @@ async function processWatchlistDocument(
                 alertsWritten += 1;
               }
             } else {
-              legacyNewMatchLogs.push(entry);
+              legacyCandidateEntries.push({ diff, ownerTenantId });
             }
           }
 
@@ -1521,9 +1592,38 @@ async function processWatchlistDocument(
       })
     );
 
-    if (!useKeyedLogs && legacyNewMatchLogs.length > 0) {
-      await adapter.commitMatchLogs(legacyNewMatchLogs);
-      alertsWritten += legacyNewMatchLogs.length;
+    if (!useKeyedLogs && legacyCandidateEntries.length > 0) {
+      const existingHashes = await adapter.getExistingChangeHashes(doc.id);
+      const seenHashes = new Set<string>(existingHashes);
+      const legacyNewMatchLogs: Array<Record<string, unknown>> = [];
+
+      for (const { diff, ownerTenantId } of legacyCandidateEntries) {
+        if (seenHashes.has(diff.changeHash)) {
+          continue;
+        }
+        seenHashes.add(diff.changeHash);
+        const entry: Record<string, unknown> = {
+          watchlistId: doc.id,
+          ownerUid: config.ownerUid,
+          erfNumber: diff.erfNumber,
+          allotmentArea: diff.allotmentArea,
+          matchedAt: nowIso,
+          read: false,
+          sourceRegister: diff.sourceRegister,
+          changeSummary: diff.changeSummary,
+          changeHash: diff.changeHash,
+          retrievedAt: diff.retrievedAt,
+        };
+        if (ownerTenantId) {
+          entry.tenantId = ownerTenantId;
+        }
+        legacyNewMatchLogs.push(entry);
+      }
+
+      if (legacyNewMatchLogs.length > 0) {
+        await adapter.commitMatchLogs(legacyNewMatchLogs);
+        alertsWritten += legacyNewMatchLogs.length;
+      }
     }
   }
 
@@ -1610,6 +1710,7 @@ export async function runWatchlistMonitoringWorker(
     timeoutMs,
     maxRecordCount,
     endpoints,
+    ownerInfoCache: new Map<string, Promise<{ exists: boolean; tenantId: string | null }>>(),
     tenantErfCache: new Map<string, Promise<SpatialErfDoc[]>>(),
     tenantBucketProbeCache: new Map<string, Promise<boolean>>(),
   });
@@ -1698,6 +1799,8 @@ export async function runScheduledSpatialMonitoring(
     upstreamErrors: 0,
   };
 
+  // Run-scoped promise caches shared across all concurrent watchlists and parallel registers
+  const ownerInfoCache = new Map<string, Promise<{ exists: boolean; tenantId: string | null }>>();
   const tenantErfCache = new Map<string, Promise<SpatialErfDoc[]>>();
   const tenantBucketProbeCache = new Map<string, Promise<boolean>>();
   const watchlistDocs = await adapter.getWatchlists();
@@ -1711,6 +1814,7 @@ export async function runScheduledSpatialMonitoring(
       timeoutMs,
       maxRecordCount,
       endpoints,
+      ownerInfoCache,
       tenantErfCache,
       tenantBucketProbeCache,
     });
