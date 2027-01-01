@@ -58,7 +58,6 @@
  * ============================================================
  */
 
-import turfArea from '@turf/area';
 import turfBbox from '@turf/bbox';
 import booleanIntersects from '@turf/boolean-intersects';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
@@ -78,6 +77,7 @@ import type {
   StatutoryParcelProvenance,
 } from '@/source_connectors/cctOpenDataClient';
 import { getApiBaseUrl } from '@/utils/apiConfig';
+import { computeGeodesicAreaSqm } from '@/utils/geodesicArea';
 
 export const GEOPROCESSING_MAX_RECORDS = 200;
 export const GEOPROCESSING_DEBOUNCE_MS = 350;
@@ -460,25 +460,8 @@ export function normalizeCoctGeoJsonFeatureToParcel(raw: unknown): {
       ? props.LU_LGL_STS_DSCR.trim()
       : zoningCode;
 
-  const rawArea = Number(
-    props.Shape__Area ?? props.SHAPE_Area ?? props['SHAPE.STArea()'],
-  );
-  let extentM2: number | undefined;
-  if (Number.isFinite(rawArea) && rawArea >= 1) {
-    extentM2 = Math.round(rawArea);
-  } else if (
-    feature.geometry.type === 'Polygon' ||
-    feature.geometry.type === 'MultiPolygon'
-  ) {
-    try {
-      const computedArea = turfArea(feature);
-      if (Number.isFinite(computedArea) && computedArea > 0) {
-        extentM2 = Math.round(computedArea);
-      }
-    } catch {
-      // Leave extentM2 undefined if area calculation fails
-    }
-  }
+  const geodesicArea = computeGeodesicAreaSqm(feature.geometry);
+  const extentM2 = geodesicArea !== undefined ? Math.round(geodesicArea) : undefined;
 
   const rawVal = Number(
     props.MARKET_VALUATION ?? props.OFFICIAL_VALUE ?? props.VALUATION ?? 0,

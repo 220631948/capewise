@@ -129,6 +129,7 @@ import cleanCoords from '@turf/clean-coords';
 const turf = { point, buffer, centroid, rewind, cleanCoords };
 import { fetchJson } from '../lib/robustFetch';
 import { getApiBaseUrl } from '../utils/apiConfig';
+import { computeGeodesicAreaSqm } from '../utils/geodesicArea';
 import {
   hydrateLiveCadastreRecords,
   geoJsonFeaturesToCadastreSeeds,
@@ -2257,8 +2258,8 @@ export async function resolveParcelByErf(
       props.OFC_SBRB_NAME || props.Town_name || props.ALLOTMENT_AREA || props.WARD_NAME || 'Cape Town'
     ).trim();
     const municipality = String(props.MUNICNAME || 'City of Cape Town').trim();
-    const rawArea = Number(props.Shape__Area ?? props.SHAPE_Area ?? props.area_sqm);
-    const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+    const geodesicArea = computeGeodesicAreaSqm(feature.geometry);
+    const extentM2 = geodesicArea !== undefined ? Math.round(geodesicArea) : null;
     const zoningDescription = typeof props.ZONING === 'string' && props.ZONING.trim() ? props.ZONING.trim() : null;
 
     return {
@@ -2496,6 +2497,7 @@ export async function getLiveErfRecordById(
       } catch {
         // continue without zoning
       }
+      const geodesicAreaStrict = computeGeodesicAreaSqm(feature.geometry);
       const record = {
         id: `wcgp-${props.OBJECTID}`,
         objectId: props.OBJECTID,
@@ -2510,7 +2512,7 @@ export async function getLiveErfRecordById(
         zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Unknown',
         zoningScheme: 'DMS 2015',
         marketValuation: props.MARKET_VALUATION || props.VALUATION || null,
-        extentM2: props.Shape__Area != null ? Number(props.Shape__Area) : null,
+        extentM2: geodesicAreaStrict !== undefined ? Math.round(geodesicAreaStrict) : null,
         geometry: feature.geometry,
         parcelFeature: feature,
         zoningFeature: zoningFeature,
@@ -2554,6 +2556,7 @@ export async function getLiveErfRecordById(
         zoningProps = zoningFeature?.properties;
       }
 
+      const geodesicAreaById = computeGeodesicAreaSqm(feature.geometry);
       const record = {
         id: `wcgp-${props.OBJECTID}`,
         objectId: props.OBJECTID,
@@ -2568,7 +2571,7 @@ export async function getLiveErfRecordById(
         zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Residential',
         zoningScheme: 'DMS 2015',
         marketValuation: props.MARKET_VALUATION || props.VALUATION || null,
-        extentM2: props.Shape__Area != null ? Number(props.Shape__Area) : null,
+        extentM2: geodesicAreaById !== undefined ? Math.round(geodesicAreaById) : null,
         geometry: feature.geometry,
         parcelFeature: feature,
         zoningFeature: zoningFeature,
@@ -2618,12 +2621,13 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
       const zoningFeature = zoningData?.features?.[0];
       const zoningProps = zoningFeature?.properties;
 
+      const geodesicAreaCoords = computeGeodesicAreaSqm(feature.geometry);
       const record = {
         id: `wcgp-${props.OBJECTID}`,
         objectId: props.OBJECTID,
         erfNumber: props.TAG_VALUE || props.ERF_NMBR || props.PRTY_NMBR || props.erf_number || props.erfNumber || 'Unknown ERF',
-        // allotmentArea = actual erf area in m² from FeatureServer geometry field; suburb stored separately
-        allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
+        // allotmentArea = geodesic erf area in m² computed from WGS84 polygon geometry; suburb stored separately
+        allotmentArea: geodesicAreaCoords !== undefined ? `${Math.round(geodesicAreaCoords).toLocaleString()} m²` : 'Area not available',
         suburb: props.OFC_SBRB_NAME || null,
         municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
         address: props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : 
@@ -2655,11 +2659,12 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
       return record;
     } else if (mapFeature) {
       const props = mapFeature.properties;
+      const geodesicAreaMap = computeGeodesicAreaSqm(mapFeature.geometry);
       const record = {
         id: `wcgp-${props.OBJECTID || props.id || Math.random().toString(36).slice(2, 11)}`,
         objectId: props.OBJECTID || 1000,
         erfNumber: props.TAG_VALUE || props.erf_number || props.ERF_NMBR || props.PRTY_NMBR || props.erfNumber || 'Unknown ERF',
-        allotmentArea: props.Shape__Area ? `${Math.round(props.Shape__Area).toLocaleString()} m²` : 'Area not available',
+        allotmentArea: geodesicAreaMap !== undefined ? `${Math.round(geodesicAreaMap).toLocaleString()} m²` : 'Area not available',
         suburb: props.OFC_SBRB_NAME || null,
         municipality: props.MUNICNAME || props.Town_name || props.municipality || 'City of Cape Town',
         address: props.address || (props.ADRS_STRT_NAME ? `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}, ${props.ADRS_SBRB || ''}`.trim() : null),

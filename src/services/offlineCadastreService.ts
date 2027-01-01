@@ -80,6 +80,7 @@ import {
   OfflineCadastreRecordProvenance,
   isSyntheticFeatureOrRecord,
 } from './cadastreProvenance';
+import { computeGeodesicAreaSqm } from '../utils/geodesicArea';
 
 export { OfflineCadastreRecordProvenance };
 
@@ -2330,8 +2331,8 @@ export function geoJsonFeaturesToCadastreSeeds(
         ? props.LU_LGL_STS_DSCR.trim()
         : zoningRaw || undefined;
 
-    const rawArea = Number(props.Shape__Area ?? props.SHAPE_Area ?? props['SHAPE.STArea()']);
-    const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : undefined;
+    const geodesicArea = computeGeodesicAreaSqm(f.geometry);
+    const extentM2 = geodesicArea !== undefined ? Math.round(geodesicArea) : undefined;
     const rawVal = Number(props.MARKET_VALUATION ?? props.OFFICIAL_VALUE ?? props.VALUATION);
     const valuationZar = Number.isFinite(rawVal) && rawVal > 0 ? rawVal : undefined;
 

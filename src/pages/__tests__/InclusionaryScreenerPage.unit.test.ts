@@ -11,18 +11,19 @@
  * ============================================================
  */
 
-import { describe, it } from 'node:test';
+import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { InclusionaryScreenerPage } from '@/pages/InclusionaryScreenerPage';
 import {
   DOSSIER_TIERS,
   getPopiaWarrantyNotice,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CREDIT_PACK_CATALOG, PLAN_CATALOG } from '@/services/billing/planCatalog';
+
+let InclusionaryScreenerPage: typeof import('@/pages/InclusionaryScreenerPage').InclusionaryScreenerPage;
 
 function setupJsdom(url: string) {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -96,7 +97,41 @@ function setNativeInputValue(dom: JSDOM, el: HTMLInputElement, value: string) {
   el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 }
 
+async function waitForSelector(
+  doc: Document,
+  selector: string,
+  timeoutMs = 5000,
+  intervalMs = 50
+): Promise<Element | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const found = doc.querySelector(selector);
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return doc.querySelector(selector);
+}
+
 describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
+  before(async () => {
+    // @radix-ui/utils/can-use-dom caches `typeof window !== 'undefined'` once at module load.
+    // Mount JSDOM briefly during the initial dynamic import so Radix Dialog primitives
+    // (Portal, Presence, DismissableLayer, FocusScope) work in the interactive JSDOM test,
+    // then immediately restore globals so SSR tests run without DOM globals.
+    const { restore } = setupJsdom('http://localhost/inclusionary-housing');
+    try {
+      ({ InclusionaryScreenerPage } = await import('@/pages/InclusionaryScreenerPage'));
+    } finally {
+      restore();
+    }
+  });
+
   it('renders default public screener via SSR with stacked incentives, disclaimers, POPIA notice, and authoritative planCatalog pricing', () => {
     const html = renderToStaticMarkup(
       React.createElement(MemoryRouter, null, React.createElement(InclusionaryScreenerPage))
@@ -279,10 +314,9 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
 
       await act(async () => {
         orderBtn.click();
-        await new Promise((resolve) => setTimeout(resolve, 60));
       });
 
-      const dialog = dom.window.document.querySelector('[role="dialog"]');
+      const dialog = await waitForSelector(dom.window.document, '[role="dialog"]');
       assert.ok(dialog, 'Expected lazy-loaded CommercialSnapshotCheckoutModal dialog to open');
       assert.ok(
         dialog.textContent?.includes('4567') ||

@@ -64,6 +64,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import { computeGeodesicAreaSqm } from '../../utils/geodesicArea';
 import { isValidSg26, normalizeSg26 } from './sg26';
 import {
   DEFAULT_REFRESH_AHEAD_MS,
@@ -400,8 +401,8 @@ export class PersistedParcelEvidenceAdapter implements ParcelEvidenceAdapter {
       }
     }
 
-    const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()'] ?? props.AREA_SQM);
-    const areaSqm = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : undefined;
+    const geodesicArea = computeGeodesicAreaSqm(geometry ?? feature.geometry);
+    const areaSqm = geodesicArea !== undefined ? Math.round(geodesicArea) : undefined;
 
     const sourceDatasets: SpatialEvidenceSourceDatasets = {
       cadastre: 'coct-property-featureserver',
@@ -437,7 +438,16 @@ export class PersistedParcelEvidenceAdapter implements ParcelEvidenceAdapter {
 
     // 1. Fresh persisted ledger hit -> serve SERVER_VERIFIED_SPATIAL snapshot
     //    without repeating upstream ArcGIS queries.
-    if (!forceRefresh && existingRecord && isLedgerRecordFresh(existingRecord, currentNow)) {
+    //    Legacy records missing `areaMethod: 'geodesic_wgs84'` (which could not
+    //    be self-healed on read because stored `geometry` was absent) bypass the
+    //    cache and trigger a live CoCT hydration.
+    const hasVerifiedAreaMethod = existingRecord?.areaMethod === 'geodesic_wgs84';
+    if (
+      !forceRefresh &&
+      existingRecord &&
+      hasVerifiedAreaMethod &&
+      isLedgerRecordFresh(existingRecord, currentNow)
+    ) {
       if (isLedgerRecordExpiringSoon(existingRecord, currentNow, this.refreshAheadMs)) {
         this.scheduleBackgroundRefresh(normalizedSg26);
       }
@@ -503,7 +513,9 @@ export class PersistedParcelEvidenceAdapter implements ParcelEvidenceAdapter {
       const degradedRecord: AdaptedParcelRecord = {
         sg26: normalizedSg26,
         ...(existingRecord.zoningCode ? { zoningCode: existingRecord.zoningCode } : {}),
-        ...(existingRecord.areaSqm !== undefined ? { areaSqm: existingRecord.areaSqm } : {}),
+        ...(existingRecord.areaMethod === 'geodesic_wgs84' && existingRecord.areaSqm !== undefined
+          ? { areaSqm: existingRecord.areaSqm }
+          : {}),
         provenance: 'USER_SUPPLIED_UNVERIFIED',
         spatialFlags: Object.freeze({}),
       };

@@ -157,7 +157,7 @@ describe('1. Live CoCT Cadastre Erf Lookup & Suburb Disambiguation', () => {
     assert.equal(result.parcel.erfNumber, '55443');
     assert.equal(result.parcel.suburb, 'CLAREMONT');
     assert.equal(result.parcel.sg26Code, 'C01600070005544300000');
-    assert.equal(result.parcel.extentM2, 812);
+    assert.equal(result.parcel.extentM2, 41011);
     assert.equal(result.parcel.zoning, 'GR2');
     assert.equal(result.parcel.address, '12 GROVE AVENUE, CLAREMONT');
     assert.ok(result.parcel.coordinates);

@@ -67,7 +67,7 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
     assert.strictEqual(resolved.erfNumber, '55555');
     assert.strictEqual(resolved.suburb, 'CLAREMONT');
     assert.strictEqual(resolved.zoningCode, 'SR1');
-    assert.strictEqual(resolved.extentM2, 812);
+    assert.strictEqual(resolved.extentM2, 41011);
     assert.strictEqual(resolved.municipalValuationZar, null, 'Must never fabricate default R2.5M valuation for live parcels');
     assert.strictEqual(resolved.provenance, 'live-cadastre');
     assert.strictEqual(resolved.isDemoFixture, false);

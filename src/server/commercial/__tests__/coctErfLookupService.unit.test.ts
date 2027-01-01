@@ -148,10 +148,11 @@ describe('searchLiveCoctAddresses', () => {
     assert.strictEqual(results[0].suburb, 'CAMPS BAY');
     assert.strictEqual(results[0].address, "12 O'CONNOR ROAD, CAMPS BAY");
     assert.strictEqual(results[0].coordinates, null, 'Null Island [0, 0] must be dropped to null');
-    assert.strictEqual(results[0].extentM2, 615);
+    assert.strictEqual(results[0].extentM2, null, 'Null Island Point geometry must not fall back to Shape__Area');
     assert.strictEqual(results[0].source, 'coct-property-featureserver');
 
     assert.ok(Array.isArray(results[1].coordinates), 'valid polygon centroid must be preserved');
+    assert.strictEqual(results[1].extentM2, 10259, 'valid polygon must compute geodesic WGS84 area');
     assert.strictEqual(results[1].erfNumber, '1002', 'duplicate erfNumber+suburb must be skipped');
   });
 

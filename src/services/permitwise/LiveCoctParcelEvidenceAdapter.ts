@@ -13,7 +13,7 @@
  *     Property FeatureServer (returnGeometry=true, outSR=4326)
  *   - Emit SERVER_VERIFIED_SPATIAL provenance with validated EPSG:4326
  *     centroid coordinates, Polygon/MultiPolygon geometry, zoning code,
- *     and cadastral area (Shape__Area)
+ *     and geodesic WGS84 parcel area (computed from polygon geometry)
  *   - Optionally enrich missing zoning codes from CCT_OPEN_DATA_CONFIG.zoningEndpoint
  *     within a bounded timeout without failing parcel resolution
  *   - Cache verified parcel hits in memory for a short TTL (never caching errors)
@@ -60,6 +60,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   isValidLngLat,
 } from '../../utils/coordinateGuards';
+import { computeGeodesicAreaSqm } from '../../utils/geodesicArea';
 import { isValidSg26, normalizeSg26 } from './sg26';
 import type {
   AdaptedParcelRecord,
@@ -153,19 +154,6 @@ function extractValidatedCentroid(geom: Polygon | MultiPolygon): [number, number
   const avgLng = Number((sumLng / count).toFixed(6));
   const avgLat = Number((sumLat / count).toFixed(6));
   return isValidLngLat(avgLng, avgLat, NULL_ISLAND_EPSILON_1E4) ? [avgLng, avgLat] : null;
-}
-
-function parsePositiveFiniteNumber(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    return value;
-  }
-  if (typeof value === 'string' && value.trim().length > 0) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      return parsed;
-    }
-  }
-  return undefined;
 }
 
 function pickNonEmptyString(value: unknown): string | undefined {
@@ -374,7 +362,9 @@ export class LiveCoctParcelEvidenceAdapter implements ParcelEvidenceAdapter {
       zoningCode = await this.fetchZoningFallback(landParcelKey, coordinates);
     }
 
-    const areaSqm = parsePositiveFiniteNumber(props.Shape__Area);
+    const rawGeodesicArea = computeGeodesicAreaSqm(feature.geometry);
+    const areaSqm =
+      rawGeodesicArea !== undefined ? Math.round(rawGeodesicArea * 100) / 100 : undefined;
 
     const geometryFeature: Feature<Polygon | MultiPolygon> = {
       type: 'Feature',

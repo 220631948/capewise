@@ -1033,7 +1033,7 @@ describe('offlineCadastreService inverted index & top-K regression suite', () =>
     assert.equal(seeds[0].erfNumber, '55101');
     assert.equal(seeds[0].recordProvenance, OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE);
     assert.equal(typeof seeds[0].syncedAt, 'number');
-    assert.equal(seeds[0].extentM2, 612);
+    assert.equal(seeds[0].extentM2, 10261);
   });
 
   it('falls back cleanly to in-memory storage when IndexedDB fires onblocked during open', async () => {
