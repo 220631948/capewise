@@ -61,11 +61,11 @@ CHANGE NOTES:
 
 ```mermaid
 flowchart TD
-    T0["Task 0: Contract Verification<br/>src/types/valuationAppeal.ts"] --> T1["Task 1: Statutory Math Unit Tests<br/>coctFY2025() Rates & Rebates"]
-    T1 --> T2["Task 2: Comps Normalization Tests<br/>Distance & Date Filtering"]
-    T2 --> T3["Task 3: Form A/B Payload Validation<br/>MPRA Section 49 Payloads"]
-    T3 --> T4["Task 4: PDF Packet Compilation<br/>pdf-lib Pre-filled Form Assembly"]
-    T4 --> T5["Task 5: End-to-End Suite<br/>tsx --test scripts/pbi010.objection_pack.test.ts"]
+    T0["Task 0: Contract Verification\nsrc/types/valuationAppeal.ts"] --> T1["Task 1: Statutory Math Unit Tests\ncoctFY2025() Rates & Rebates"]
+    T1 --> T2["Task 2: Comps Normalization Tests\nDistance & Date Filtering"]
+    T2 --> T3["Task 3: Form A/B Payload Validation\nMPRA Section 49 Payloads"]
+    T3 --> T4["Task 4: PDF Packet Compilation\npdf-lib Pre-filled Form Assembly"]
+    T4 --> T5["Task 5: End-to-End Suite\ntsx --test scripts/pbi010.objection_pack.test.ts"]
 ```
 
 ### Execution Command:
