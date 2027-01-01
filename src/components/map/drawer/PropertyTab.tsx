@@ -78,14 +78,13 @@ import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { AccessibilityScorecardCard } from '@/components/property/AccessibilityScorecardCard';
+import { useParcelAccessibility } from '@/hooks/useParcelAccessibility';
 import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
 import { useToast } from '@/components/ui/useToast';
 import { AuthContext } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
-import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
-import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 import type { DrawerTabComponentProps } from './types';
 
 export function resolveParcelAreaSqm(feature: DrawerTabComponentProps['feature']): number | null {
@@ -168,16 +167,21 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   const featAny = feature as unknown as Record<string, unknown>;
   const resolvedAreaSqm = resolveParcelAreaSqm(feature);
-  const parcelCoords = resolveParcelCoordinates(feature);
-  const parcelSg26 = String(
-    (featAny.sg26 as string | undefined) ||
-      (feature.properties as Record<string, unknown> | undefined)?.sg26 ||
-      feature.id ||
-      feature.erfNumber ||
-      '',
-  ).trim();
   const { category: zoningCategoryLabel, code: zoningCodeLabel, rawCode: rawZoningCodeLabel } =
     resolveParcelZoningLabels(feature);
+  const parcelCoordinates = React.useMemo(
+    () => resolveParcelCoordinates(feature),
+    [feature]
+  );
+  const parcelSg26 = React.useMemo(() => {
+    const candidate =
+      featAny.sg26 ??
+      feature.properties?.SG26_CODE ??
+      feature.properties?.sg26 ??
+      feature.id ??
+      feature.erfNumber;
+    return candidate ? String(candidate) : null;
+  }, [featAny.sg26, feature.erfNumber, feature.id, feature.properties]);
 
   const activeUser = authCtx?.user ?? auth?.currentUser ?? null;
   const isAuthenticatedUser = Boolean(
@@ -185,47 +189,23 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   );
 
   const {
-    data: accessibilityScorecard,
+    scorecard: accessibilityScorecard,
     isLoading: isAccessibilityLoading,
     error: accessibilityError,
-  } = useParcelAsyncFetch<AccessibilityScorecard>({
-    parcelKey: parcelSg26 || null,
-    enabled: Boolean(parcelSg26 && parcelCoords && isAuthenticatedUser),
-    deps: [parcelCoords?.[0] ?? null, parcelCoords?.[1] ?? null, activeUser?.uid ?? null],
-    fetcher: async (signal) => {
-      if (!parcelCoords || !parcelSg26 || !activeUser || typeof activeUser.getIdToken !== 'function') {
+    retry: retryAccessibility,
+  } = useParcelAccessibility({
+    parcelSg26,
+    origin: parcelCoordinates,
+    enabled: Boolean(parcelSg26 && parcelCoordinates && isAuthenticatedUser),
+    getIdToken: async () => {
+      if (!activeUser || typeof activeUser.getIdToken !== 'function') {
         return null;
       }
-      const token = await activeUser.getIdToken().catch(() => null);
-      if (!token) {
+      try {
+        return await activeUser.getIdToken();
+      } catch {
         return null;
       }
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
-      };
-      const response = await fetch('/api/accessibility/scorecard', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          parcelSg26,
-          origin: parcelCoords,
-        }),
-        signal,
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => ({}))) as {
-          message?: string;
-          error?: string;
-        };
-        throw new Error(
-          payload.message ||
-            payload.error ||
-            `Accessibility scorecard request failed (HTTP ${response.status}).`,
-        );
-      }
-      return (await response.json()) as AccessibilityScorecard;
     },
   });
   return (
@@ -395,7 +375,8 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <AccessibilityScorecardCard
         scorecard={accessibilityScorecard}
         isLoading={isAccessibilityLoading}
-        error={accessibilityError?.message ?? null}
+        error={accessibilityError}
+        onRetry={retryAccessibility}
         className="mt-3"
       />
 

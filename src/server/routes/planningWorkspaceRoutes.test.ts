@@ -62,7 +62,8 @@ import {
   type PlanningBigQueryQueryOptions,
 } from './planningWorkspaceRoutes.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
-import { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService.ts';
+import { AccessibilityScorecardService, type AccessibilityScorecardRunner } from '../../services/urban/AccessibilityScorecardService.ts';
+import { CachedAccessibilityScorecardService } from '../../services/urban/CachedAccessibilityScorecardService.ts';
 import { LocalAmenityCatalog } from '../../services/urban/LocalAmenityCatalog.ts';
 import type {
   AccessibilityAmenity,
@@ -213,7 +214,7 @@ interface StartServerOptions {
   suburbs?: SuburbListItem[];
   fetchImpl?: typeof fetch;
   bqRows?: Array<{ feature_count?: number; amenity_count?: number }>;
-  accessibilityScorecardService?: Pick<AccessibilityScorecardService, 'computeScorecard'>;
+  accessibilityScorecardService?: AccessibilityScorecardRunner;
 }
 
 async function startTestServer(opts: StartServerOptions = {}) {
@@ -265,7 +266,6 @@ async function startTestServer(opts: StartServerOptions = {}) {
       cachedBq = c;
     },
     createBigQueryClient: () => mockBqClient,
-    accessibilityScorecardService: opts.accessibilityScorecardService,
     fetchImpl:
       opts.fetchImpl ??
       (async () =>
@@ -274,6 +274,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
           headers: { 'Content-Type': 'application/json' },
         })),
     isCommercialClearanceApproved: () => opts.commercialClearanceApproved ?? false,
+    accessibilityScorecardService: opts.accessibilityScorecardService,
     increment: (n: number) => ({ __inc: n }),
     now: () => FIXED_DATE,
   };
@@ -813,6 +814,69 @@ test('GET /api/planning/workspace returns explicit unavailable state with no syn
   assert.equal(acc.profile, null);
   assert.equal(acc.provenance.availability, 'unavailable');
   assert.ok(typeof acc.provenance.note === 'string' && acc.provenance.note.length > 0);
+});
+
+test('GET /api/planning/workspace uses injected cached accessibility facade and returns routed contours without synthetic squares', async () => {
+  let providerCalls = 0;
+  const makeOctagon = (center: [number, number], r: number, minutes: number): GeoJSON.Feature<GeoJSON.Polygon> => {
+    const ring: [number, number][] = [];
+    for (let i = 0; i <= 8; i++) {
+      const angle = (i * 2 * Math.PI) / 8;
+      ring.push([center[0] + r * Math.cos(angle), center[1] + r * Math.sin(angle)]);
+    }
+    return {
+      type: 'Feature',
+      properties: { minutes, geometryKind: 'routed-network' },
+      geometry: { type: 'Polygon', coordinates: [ring] },
+    };
+  };
+
+  const provider: AccessibilityNetworkProvider = {
+    async getContours(request) {
+      providerCalls += 1;
+      return {
+        status: 'available',
+        contours: {
+          minutes5: makeOctagon(request.origin, 0.003, 5),
+          minutes10: makeOctagon(request.origin, 0.006, 10),
+          minutes15: makeOctagon(request.origin, 0.009, 15),
+          networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+        },
+      };
+    },
+  };
+
+  const facade = new CachedAccessibilityScorecardService(
+    new AccessibilityScorecardService({
+      networkProvider: provider,
+      networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+    }),
+  );
+
+  const { baseUrl } = await startTestServer({
+    commercialClearanceApproved: false,
+    accessibilityScorecardService: facade,
+  });
+
+  const res1 = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point`);
+  assert.equal(res1.status, 200);
+  const body1 = (await res1.json()) as Record<string, any>;
+
+  assert.equal(body1.studios.accessibility.provenance.availability, 'live');
+  assert.equal(body1.studios.accessibility.provenance.version, 'OSM_WESTERN_CAPE_2026_Q4');
+  assert.ok(body1.studios.accessibility.profile);
+  assert.equal(body1.studios.accessibility.profile.status, 'available');
+  assert.equal(body1.studios.accessibility.profile.networkDatasetVersion, 'OSM_WESTERN_CAPE_2026_Q4');
+  assert.equal(body1.studios.accessibility.profile.isochroneBands.length, 3);
+  for (const band of body1.studios.accessibility.profile.isochroneBands) {
+    assert.equal(band.geometryKind, 'routed-network');
+    assert.equal(band.polygon[0].length, 9, 'Routed contour polygon must be preserved verbatim (not a 5-point square)');
+  }
+
+  // Second request for the same suburb reuses cached scorecard without another Valhalla call
+  const res2 = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point`);
+  assert.equal(res2.status, 200);
+  assert.equal(providerCalls, 1, 'Repeated workspace request for same suburb must hit cached accessibility facade');
 });
 
 test('GET /api/planning/workspace isolates agentActivities by verified tenantId and omits raw tenantId from messages', async () => {

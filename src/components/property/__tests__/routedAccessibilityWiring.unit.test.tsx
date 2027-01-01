@@ -38,7 +38,7 @@
  * ============================================================
  */
 
-import { describe, test } from 'node:test';
+import { describe, test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,6 +48,7 @@ import { JSDOM } from 'jsdom';
 import type { AuthContext } from '@/contexts/AuthContext';
 import type { WorkspaceContext } from '@/contexts/WorkspaceContext';
 import { usePlanningOverlays } from '@/pages/app/map/usePlanningOverlays';
+import { resetParcelAccessibilityCacheForTest } from '@/hooks/useParcelAccessibility';
 import type { DrawerTabComponentProps } from '@/components/map/drawer/types';
 import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 import type { ParcelPotentialProfile } from '@/types/planning';
@@ -347,16 +348,18 @@ function makePropertyTabProps(feature: ErfRecord): DrawerTabComponentProps {
 }
 
 describe('Routed accessibility surfaces wiring', () => {
-  test('PropertyTab calls POST /api/accessibility/scorecard, renders live scores and provenance, and aborts on unmount', async () => {
+  beforeEach(() => {
+    resetParcelAccessibilityCacheForTest();
+  });
+
+  test('PropertyTab calls POST /api/accessibility/scorecard, renders live scores and provenance, and aborts in-flight fetch on unmount', async () => {
     const requests: Array<{ url: string; method?: string; auth?: string; body?: string; signal?: AbortSignal | null }> = [];
-    let activeSignal: AbortSignal | null | undefined;
 
     await withDom(async ({ container, render, unmount }) => {
       const { PropertyTab } = await import('@/components/map/drawer/PropertyTab');
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.includes('/api/accessibility/scorecard')) {
-          activeSignal = init?.signal;
           requests.push({
             url,
             method: init?.method,
@@ -395,9 +398,31 @@ describe('Routed accessibility surfaces wiring', () => {
       assert.ok(text.includes('valhalla-wc-2026-q4'), 'Expected routed network dataset version');
       assert.ok(!text.includes('Straight-Line Estimate Notice'), 'Must not show hardcoded straight-line notice');
 
-      assert.equal(activeSignal?.aborted, false);
+      // Verify an in-flight request for a new parcel aborts cleanly on unmount
+      let pendingSignal: AbortSignal | null | undefined;
+      globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/api/accessibility/scorecard')) {
+          pendingSignal = init?.signal;
+          return new Promise<Response>(() => {});
+        }
+        return Promise.resolve({
+          ok: false,
+          status: 404,
+          json: async () => ({ error: 'not mocked' }),
+        } as unknown as Response);
+      }) as unknown as typeof fetch;
+
+      const secondParcel: ErfRecord = {
+        ...SAMPLE_PARCEL,
+        id: 'C01600070000103000000',
+        erfNumber: '1030',
+        properties: { sg26: 'C01600070000103000000' },
+      };
+      await render(React.createElement(PropertyTab, makePropertyTabProps(secondParcel)));
+      assert.equal(pendingSignal?.aborted, false);
       await unmount();
-      assert.equal(activeSignal?.aborted, true, 'In-flight AbortController must abort on unmount');
+      assert.equal(pendingSignal?.aborted, true, 'In-flight AbortController must abort on unmount');
     });
   });
 

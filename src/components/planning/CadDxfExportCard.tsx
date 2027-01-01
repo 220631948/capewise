@@ -15,7 +15,8 @@
  *     SUBSCRIPTION_REQUIRED) with actionable sign-in, Pro/Team upgrade, and R199/R450 Site Pack
  *     checkout actions via lazy-loaded CommercialSnapshotCheckoutModal.
  *   - Automatically trigger the 4-layer 3D DXF download after Site Pack checkout completes.
- *   - Display explicit Planning Profession Act Section 41 non-Professional Land Surveyor disclaimer.
+ *   - Validate DMS 2015 zoning via resolveExactDmsZoningParams (no silent SR1 fallback).
+ *   - Display canonical non-Professional Land Surveyor statutory disclaimer.
  *   - Strictly use semantic design tokens (zero legacy surface-* classes).
  *
  * ARCHITECTURE ROLE:
@@ -24,6 +25,9 @@
  * DEPENDENCIES:
  *   - react, react-router, lucide-react
  *   - @/types/spatial (ErfRecord)
+ *   - @/services/ZoningEnvelopeMassingService (DMS_ZONING_DATABASE, resolveExactDmsZoningParams)
+ *   - @/services/dossierStatutoryConstants (CAD_DXF_STATUTORY_DISCLAIMER)
+ *   - @/components/auth/ProgressiveAuthGateCard
  *   - @/components/ui/Button
  *   - @/components/commercial/CommercialSnapshotCheckoutModal (lazy)
  *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS, DossierProfile)
@@ -31,6 +35,8 @@
  *   - @/lib/utils (cn)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced silent SR1 zoning fallback with fail-closed validation
+ *     state and imported canonical CAD_DXF_STATUTORY_DISCLAIMER.
  *   - 2026-12-30: Replaced static auth_required warning with actionable Sign In, Pro/Team upgrade,
  *     and R199/R450 Site Pack checkout CTAs with automatic 3D DXF download on completion.
  *   - 2026-12-30: Created for Beyond Limits v4 Pillar 2A.
@@ -46,6 +52,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from
 import { Link } from 'react-router';
 import { Download, Eye, Lock, Compass, AlertTriangle, Sparkles, LogIn, ShoppingBag, Loader2 } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
+import { CAD_DXF_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
 import {
   ProgressiveAuthGateCard,
   type ProgressiveAuthGateMetric,
@@ -114,6 +121,8 @@ export interface CadDxfExportCardProps {
   onSignUp?: () => void;
   onExportDossier?: () => void;
   className?: string;
+  getCurrentUser?: () => { getIdToken: () => Promise<string> } | null;
+  fetchImpl?: typeof fetch;
 }
 
 function extractParcelRing(feature: ErfRecord): {
@@ -199,6 +208,8 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   onSignUp,
   onExportDossier,
   className,
+  getCurrentUser,
+  fetchImpl,
 }) => {
   const [mode, setMode] = useState<CoordinateMode>('local_metric');
   const [lo19AxisOrientation, setLo19AxisOrientation] =
@@ -256,7 +267,8 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     setGateState(null);
     try {
       const base = getApiBaseUrl();
-      const res = await fetch(`${base}/api/cad/dxf/preview`, {
+      const doFetch = fetchImpl ?? fetch;
+      const res = await doFetch(`${base}/api/cad/dxf/preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
@@ -278,7 +290,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setErrorMsg('Network error while generating 2D DXF preview.');
       return null;
     }
-  }, [requestBody, resolvedZoningCode, ring]);
+  }, [fetchImpl, requestBody, resolvedZoningCode, ring]);
 
   const handlePreview2D = useCallback(async () => {
     await fetchPreview2D('preview2d');
@@ -302,7 +314,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       setErrorMsg(null);
       setGateState(null);
 
-      const currentUser = auth?.currentUser;
+      const currentUser = getCurrentUser ? getCurrentUser() : auth?.currentUser;
       if (!currentUser && !sitePackOverride?.entitlementToken) {
         setStatus('auth_required');
         setGateState({
@@ -331,7 +343,8 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         }
 
         const base = getApiBaseUrl();
-        const res = await fetch(`${base}/api/cad/dxf/massing`, {
+        const doFetch = fetchImpl ?? fetch;
+        const res = await doFetch(`${base}/api/cad/dxf/massing`, {
           method: 'POST',
           headers,
           body: JSON.stringify({
@@ -415,7 +428,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         setActiveAction(null);
       }
     },
-    [erfSlug, requestBody, resolvedZoningCode, ring],
+    [erfSlug, fetchImpl, getCurrentUser, requestBody, resolvedZoningCode, ring],
   );
 
   const handleExport3D = useCallback(() => {
@@ -712,7 +725,10 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         )}
 
       {status === 'forbidden' && (
-        <div className="rounded-lg border border-border-default bg-muted p-2.5 text-[11px] text-fg-secondary flex items-center gap-2">
+        <div
+          data-testid="cad-dxf-export-forbidden"
+          className="rounded-lg border border-border-default bg-muted p-2.5 text-[11px] text-fg-secondary flex items-center gap-2"
+        >
           <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{errorMsg ?? 'Your account does not have permission to export the 3D Massing DXF.'}</span>
         </div>
@@ -797,7 +813,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 
       {/* Statutory Advisory Disclaimer */}
       <p className="text-[10px] leading-relaxed text-fg-secondary border-t border-border-default pt-2">
-        Advisory only (Planning Profession Act Section 41): derived from open cadastral boundaries and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor.
+        {CAD_DXF_STATUTORY_DISCLAIMER}
       </p>
 
       {checkoutOpen && (

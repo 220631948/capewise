@@ -88,7 +88,7 @@ import {
 import { InfrastructureDemandService } from '../../services/planning/InfrastructureDemandService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
 import { FifteenMinuteCityService } from '../../services/planning/FifteenMinuteCityService.ts';
-import { AccessibilityScorecardService } from '../../services/urban/AccessibilityScorecardService.ts';
+import type { AccessibilityScorecardRunner } from '../../services/urban/AccessibilityScorecardService.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
 import type { ParcelRecord } from '../../types/domain.ts';
@@ -177,11 +177,11 @@ export interface PlanningWorkspaceDependencies {
   getBigQueryClient?: () => PlanningBigQueryClientLike | null;
   setBigQueryClient?: (client: PlanningBigQueryClientLike) => void;
   createBigQueryClient?: () => PlanningBigQueryClientLike;
-  accessibilityScorecardService?: Pick<AccessibilityScorecardService, 'computeScorecard'>;
   fetchImpl?: typeof fetch;
   isCommercialClearanceApproved?: () => boolean;
   increment?: (n: number) => unknown;
   now?: () => Date;
+  accessibilityScorecardService?: AccessibilityScorecardRunner;
 }
 
 export function resetCommunityRateBucketsForTest(): void {
@@ -759,63 +759,76 @@ async function buildAccessibilityProfile(
   center: [number, number],
   suburb: string,
   activeParcel: ParcelRecord | null,
-  accessibilityService: Pick<AccessibilityScorecardService, 'computeScorecard'>,
+  accessibilityScorecardService: AccessibilityScorecardRunner | undefined,
   nowIso: string,
 ): Promise<{ profile: FifteenMinuteCityProfile | null; provenance: StudioProvenance }> {
+  if (!accessibilityScorecardService) {
+    return {
+      profile: null,
+      provenance: {
+        source: 'Pedestrian Street Network + Local Amenity Catalog',
+        custodian: 'OpenStreetMap Contributors (ODbL) & City of Cape Town',
+        lastUpdated: nowIso.slice(0, 10),
+        version: 'UNAVAILABLE',
+        availability: 'unavailable',
+        note: 'Pedestrian street-network routing service is not configured for this workspace.',
+      },
+    };
+  }
+
   const parcelSg26 = String(
-    (activeParcel as { sg26?: string } | null)?.sg26 ||
+    (activeParcel as (ParcelRecord & { sg26?: string }) | null)?.sg26 ||
       activeParcel?.id ||
-      `suburb-${normalizeName(suburb)}`,
+      `suburb:${normalizeName(suburb)}`,
   );
 
   try {
-    const scorecard = await accessibilityService.computeScorecard(parcelSg26, center);
-    const projected = FifteenMinuteCityService.profileFromScorecard(
+    const scorecard = await accessibilityScorecardService.computeScorecard(parcelSg26, center);
+    const profile = FifteenMinuteCityService.profileFromScorecard(
       scorecard,
       center,
       activeParcel?.id,
     );
 
-    if (scorecard.status !== 'available' || projected.status !== 'available') {
+    if (scorecard.status !== 'available') {
       return {
         profile: null,
         provenance: {
-          source: 'Pedestrian Street-Network Routing',
-          custodian: 'OpenStreetMap Contributors (ODbL) / CapeWise Routing',
+          source: 'Pedestrian Street Network + Local Amenity Catalog',
+          custodian: 'OpenStreetMap Contributors (ODbL) & City of Cape Town',
           lastUpdated: nowIso.slice(0, 10),
           version: scorecard.provenance.networkVersion,
           availability: 'unavailable',
           note:
             scorecard.unavailableReason ||
-            'Routed pedestrian street-network accessibility is currently unavailable for this geography.',
+            'Pedestrian street-network routing is currently unavailable for this geography.',
         },
       };
     }
 
     return {
-      profile: projected,
+      profile,
       provenance: {
-        source: 'Pedestrian Street-Network Routing + Local Amenity Catalog',
-        custodian: 'OpenStreetMap Contributors (ODbL) / City of Cape Town Open Data',
+        source: 'Pedestrian Street Network + Local Amenity Catalog',
+        custodian: 'OpenStreetMap Contributors (ODbL) & City of Cape Town',
         lastUpdated: nowIso.slice(0, 10),
         version: scorecard.provenance.networkVersion,
         availability: 'live',
-        note: `Routed 5/10/15-minute pedestrian street-network isochrones evaluated for ${suburb} (${scorecard.provenance.networkVersion}).`,
+        note: `Network-routed 5/10/15-minute pedestrian catchment for ${suburb} (${scorecard.provenance.networkVersion}).`,
       },
     };
   } catch (err: unknown) {
+    const reason =
+      err instanceof Error ? err.message : 'Pedestrian street-network routing request failed.';
     return {
       profile: null,
       provenance: {
-        source: 'Pedestrian Street-Network Routing',
-        custodian: 'OpenStreetMap Contributors (ODbL) / CapeWise Routing',
+        source: 'Pedestrian Street Network + Local Amenity Catalog',
+        custodian: 'OpenStreetMap Contributors (ODbL) & City of Cape Town',
         lastUpdated: nowIso.slice(0, 10),
-        version: 'unavailable',
+        version: 'UNAVAILABLE',
         availability: 'unavailable',
-        note:
-          err instanceof Error
-            ? err.message
-            : 'Routed pedestrian street-network accessibility evaluation failed.',
+        note: reason,
       },
     };
   }
@@ -1125,12 +1138,19 @@ export function createPlanningWorkspaceGetHandler(
           ? [activeParcel.center.lng, activeParcel.center.lat]
           : resolveSuburbCenter(resolvedSuburb));
 
-      // 2. Tenant-scoped Firestore reads + guarded BigQuery spatial summary in parallel
+      // 2. Tenant-scoped Firestore reads + guarded BigQuery spatial summary + cached accessibility in parallel
       const db = deps.getDb();
-      const [communityResult, changeResult, bqSummary] = await Promise.all([
+      const [communityResult, changeResult, bqSummary, accessibility] = await Promise.all([
         fetchTenantCommunitySubmissions(db, verified.tenantId, resolvedSuburb),
         fetchTenantChangeObservations(db, verified.tenantId, resolvedSuburb),
         queryBigQuerySpatialSummary(center, deps),
+        buildAccessibilityProfile(
+          center,
+          resolvedSuburb,
+          activeParcel,
+          deps.accessibilityScorecardService,
+          nowIso,
+        ),
       ]);
 
       // 3. Assemble studio payloads with explicit provenance
@@ -1140,15 +1160,6 @@ export function createPlanningWorkspaceGetHandler(
         suburbStats,
         infraUnits,
         verified.tenantId,
-        nowIso,
-      );
-      const accessibilityService =
-        deps.accessibilityScorecardService ?? new AccessibilityScorecardService();
-      const accessibility = await buildAccessibilityProfile(
-        center,
-        resolvedSuburb,
-        activeParcel,
-        accessibilityService,
         nowIso,
       );
       const climate = buildClimateProfile(

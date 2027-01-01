@@ -337,13 +337,13 @@ test('P0-R9: enrichment route requires explicit tenantId (no uid fallback)', () 
   );
   assert.match(
     serverContent,
-    /const enrichPropertyContextHandler = createEnrichPropertyContextHandler\(\{\s*getDb\b/,
-    'P0-R9 POST enrichment delegates to tenant-isolated handler'
+    /createEnrichPropertyContextHandler\(\s*\{[^}]*\bgetDb\b[^}]*\}\s*\)/,
+    'P0-R9 POST enrichment delegates to tenant-isolated handler with getDb'
   );
   assertContains(
-    'P0-R9 POST enrichment route mounts enrichPropertyContextHandler behind requireAuth()',
+    'P0-R9 POST enrichment mounts handler behind requireAuth()',
     serverContent,
-    "app.post('/api/property/context/enrich', requireAuth(), (req, res, next) =>"
+    "app.post('/api/property/context/enrich', requireAuth(),"
   );
   assertContains(
     'P0-R9 GET enrichment enforces fail-closed tenant access helper',

@@ -45,6 +45,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
@@ -160,8 +161,16 @@ before(async () => {
     resolvePlanningTenant: async () => ({ tenantId: 'char-test-tenant' }),
     verificationLedger: ledger,
   }));
+  const testDossierLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
+    testDossierLimiter,
     createPermitwiseDossierCompileHandler({
       planningError: (res, err) => {
         res.status(err?.status || 500).json({
@@ -169,6 +178,47 @@ before(async () => {
           error: 'Failed to compile feasibility dossier.',
           code: err?.code || 'PLANNING_ERROR',
         });
+      },
+      verifyAuthToken: async (idToken) => {
+        if (idToken === 'valid-workspace-session-credential') {
+          return { uid: 'workspace-user-1', email: 'analyst@capewise.io' };
+        }
+        throw new Error('INVALID_SESSION');
+      },
+      verifyEntitlementToken: (token) => {
+        if (token === 'entitled-tier1-match') {
+          return {
+            valid: true,
+            sg26: 'C016000000000000102900000',
+            profile: 'TIER_1_FACTUAL',
+            buyerEmail: 'guest@buyer.co.za',
+            sealId: 'seal-tier1-1029',
+            expiresAt: Date.now() + 60_000,
+          };
+        }
+        if (token === 'entitled-tier2-match') {
+          return {
+            valid: true,
+            sg26: 'C016000000000000102900000',
+            profile: 'TIER_2_FEASIBILITY',
+            buyerEmail: 'guest@buyer.co.za',
+            sealId: 'seal-tier2-1029',
+            expiresAt: Date.now() + 60_000,
+          };
+        }
+        if (token === 'entitled-wrong-parcel') {
+          return {
+            valid: true,
+            sg26: 'C016000000000000999900000',
+            profile: 'TIER_2_FEASIBILITY',
+            buyerEmail: 'guest@buyer.co.za',
+            expiresAt: Date.now() + 60_000,
+          };
+        }
+        if (token === 'entitled-expired') {
+          return { valid: false, reason: 'TOKEN_EXPIRED' };
+        }
+        return { valid: false, reason: 'MALFORMED' };
       },
     })
   );
@@ -201,7 +251,14 @@ test('dossier generate rejects Null Island with the original error contract', as
 });
 
 test('dossier generate returns an attested PDF and records the ledger entry', async () => {
-  const res = await post({ erfNumber: '1042', suburb: 'Retreat', zoningCode: 'SR1', valuationZar: 3500000 });
+  const res = await post({
+    erfNumber: '1042',
+    suburb: 'Retreat',
+    zoningCode: 'SR1',
+    extentM2: 750,
+    valuationZar: 3500000,
+    coordinates: [18.4721, -34.0542],
+  });
   assert.equal(res.status, 200);
   const json: any = await res.json();
   assert.equal(json.success, true);
@@ -210,6 +267,8 @@ test('dossier generate returns an attested PDF and records the ledger entry', as
   assert.match(json.filename, /^capewise_dossier_erf_1042_.*\.pdf$/);
   assert.equal(json.certificate.sha256Digest, json.sha256Digest);
   assert.equal(json.certificate.status, 'valid');
+  assert.equal(json.certificate.hasUserOverrides, false);
+  assert.deepEqual(json.certificate.overriddenFields, []);
   assert.equal(json.certificate.payloadFingerprint, json.sha256Digest.slice(0, 16));
   const pdf = Buffer.from(json.pdfBase64, 'base64').toString('latin1');
   assert.ok(pdf.startsWith('%PDF-'), 'payload must be a real PDF');
@@ -218,31 +277,42 @@ test('dossier generate returns an attested PDF and records the ledger entry', as
   assert.equal(json.metadata.monthlyRatesZar, expected.monthlyPropertyRatesZar);
 });
 
-async function postCompile(sg26: string, body: unknown) {
+async function postCompile(
+  sg26: string,
+  body: unknown,
+  extraHeaders: Record<string, string> = {}
+) {
   return realFetch(`${baseUrl}/api/permitwise/parcels/${encodeURIComponent(sg26)}/dossier/compile`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...extraHeaders },
     body: JSON.stringify(body),
   });
 }
 
-test('permitwise dossier compile returns sealed TIER_1_FACTUAL payload', async () => {
-  const res = await postCompile('C016000000000000102900000', {
-    profile: 'TIER_1_FACTUAL',
-    feature: {
-      id: 'erf-1029-claremont',
-      propertyId: 'C016000000000000102900000',
-      erfNumber: '1029',
-      suburb: 'Claremont',
-      zoning: 'SR1',
-      areaSqm: 850,
-      lastValuation: 3_500_000,
-      center: { lng: 18.465, lat: -33.985 },
+const AUTH_HEADER = { authorization: 'Bearer valid-workspace-session-credential' };
+
+test('permitwise dossier compile returns sealed TIER_1_FACTUAL payload for authenticated session', async () => {
+  const res = await postCompile(
+    'C016000000000000102900000',
+    {
+      profile: 'TIER_1_FACTUAL',
+      feature: {
+        id: 'erf-1029-claremont',
+        propertyId: 'C016000000000000102900000',
+        erfNumber: '1029',
+        suburb: 'Claremont',
+        zoning: 'SR1',
+        areaSqm: 850,
+        lastValuation: 3_500_000,
+        center: { lng: 18.465, lat: -33.985 },
+      },
     },
-  });
+    AUTH_HEADER
+  );
   assert.equal(res.status, 200);
   const payload: any = await res.json();
   assert.equal(payload.dossierProfile, 'TIER_1_FACTUAL');
+  assert.equal(payload.previewOnly, undefined);
   assert.equal(payload.property.erfNumber, '1029');
   assert.equal(payload.property.sg26Code, 'C016000000000000102900000');
   assert.match(payload.legalAndProvenance.cryptographicSealSha256, /^[0-9a-f]{64}$/);
@@ -254,12 +324,48 @@ test('permitwise dossier compile returns sealed TIER_1_FACTUAL payload', async (
   assert.equal(payload.municipalRates.promulgatedModel.monthlyRatesZar, expected.monthlyPropertyRatesZar);
 });
 
-test('permitwise dossier compile returns sealed TIER_2_FEASIBILITY payload with envelope and scoring', async () => {
+test('permitwise dossier compile returns sealed TIER_2_FEASIBILITY payload with envelope and scoring for authenticated session', async () => {
+  const res = await postCompile(
+    'C016000000000000102900000',
+    {
+      profile: 'TIER_2_FEASIBILITY',
+      opportunityScore: 84,
+      departuresCount: 2,
+      hardBlockers: ['Heritage Overlay'],
+      feature: {
+        id: 'erf-1029-claremont',
+        propertyId: 'C016000000000000102900000',
+        erfNumber: '1029',
+        suburb: 'Claremont',
+        zoning: 'SR1',
+        areaSqm: 850,
+        lastValuation: 4_200_000,
+        center: { lng: 18.465, lat: -33.985 },
+      },
+    },
+    AUTH_HEADER
+  );
+  assert.equal(res.status, 200);
+  const payload: any = await res.json();
+  assert.equal(payload.dossierProfile, 'TIER_2_FEASIBILITY');
+  assert.equal(payload.previewOnly, undefined);
+  assert.match(payload.legalAndProvenance.cryptographicSealSha256, /^[0-9a-f]{64}$/);
+  assert.match(payload.legalAndProvenance.shortCode, /^CW-[0-9A-F]{8}$/);
+  assert.ok(payload.statutoryEnvelope && typeof payload.statutoryEnvelope.permissibleGfaM2 === 'number');
+  assert.equal(payload.departures?.requiredDeparturesCount, 2);
+  assert.equal(payload.departures?.hardBlockersDetected, true);
+  assert.equal(payload.opportunityScoring?.score, 84);
+  const expected = coctFY2025(4_200_000, 'SR1');
+  assert.equal(payload.municipalRates.promulgatedModel.monthlyRatesZar, expected.monthlyPropertyRatesZar);
+});
+
+test('permitwise dossier compile restricts unauthenticated requests without entitlement token to redacted previewOnly summary', async () => {
   const res = await postCompile('C016000000000000102900000', {
     profile: 'TIER_2_FEASIBILITY',
-    opportunityScore: 84,
-    departuresCount: 2,
+    opportunityScore: 88,
+    departuresCount: 3,
     hardBlockers: ['Heritage Overlay'],
+    strHospitality: { enabled: true, guestBedrooms: 4, payingGuests: 8 },
     feature: {
       id: 'erf-1029-claremont',
       propertyId: 'C016000000000000102900000',
@@ -273,15 +379,92 @@ test('permitwise dossier compile returns sealed TIER_2_FEASIBILITY payload with 
   });
   assert.equal(res.status, 200);
   const payload: any = await res.json();
-  assert.equal(payload.dossierProfile, 'TIER_2_FEASIBILITY');
-  assert.match(payload.legalAndProvenance.cryptographicSealSha256, /^[0-9a-f]{64}$/);
-  assert.match(payload.legalAndProvenance.shortCode, /^CW-[0-9A-F]{8}$/);
-  assert.ok(payload.statutoryEnvelope && typeof payload.statutoryEnvelope.permissibleGfaM2 === 'number');
-  assert.equal(payload.departures?.requiredDeparturesCount, 2);
-  assert.equal(payload.departures?.hardBlockersDetected, true);
-  assert.equal(payload.opportunityScoring?.score, 84);
-  const expected = coctFY2025(4_200_000, 'SR1');
-  assert.equal(payload.municipalRates.promulgatedModel.monthlyRatesZar, expected.monthlyPropertyRatesZar);
+  assert.equal(payload.previewOnly, true);
+  assert.equal(payload.dossierProfile, 'TIER_1_FACTUAL');
+  assert.equal(payload.property.erfNumber, '1029');
+  assert.equal(payload.property.registeredOwner, 'Redacted (Preview Only)');
+  assert.equal(payload.statutoryEnvelope, undefined);
+  assert.equal(payload.departures, undefined);
+  assert.equal(payload.opportunityScoring, undefined);
+  assert.equal(payload.environmentalHazards, undefined);
+  assert.equal(payload.strHospitalityAppendix, undefined);
+  assert.equal(payload.legalAndProvenance.cryptographicSealSha256, '');
+  assert.equal(payload.legalAndProvenance.shortCode, 'PREVIEW-ONLY');
+  assert.deepEqual(payload.zoning.consentUses, []);
+  assert.deepEqual(payload.zoning.prohibitedUses, []);
+});
+
+test('permitwise dossier compile unlocks full payload with matching commercial entitlement token and fails closed on invalid tokens', async () => {
+  const baseBody = {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 79,
+    departuresCount: 1,
+    feature: {
+      id: 'erf-1029-claremont',
+      propertyId: 'C016000000000000102900000',
+      erfNumber: '1029',
+      suburb: 'Claremont',
+      zoning: 'SR1',
+      areaSqm: 850,
+      lastValuation: 4_200_000,
+      center: { lng: 18.465, lat: -33.985 },
+    },
+  };
+
+  // Matching Tier 2 entitlement token unlocks full Tier 2 payload without Bearer auth
+  const okTier2 = await postCompile('C016000000000000102900000', baseBody, {
+    'x-capewise-entitlement-token': 'entitled-tier2-match',
+  });
+  assert.equal(okTier2.status, 200);
+  const tier2Payload: any = await okTier2.json();
+  assert.equal(tier2Payload.previewOnly, undefined);
+  assert.equal(tier2Payload.dossierProfile, 'TIER_2_FEASIBILITY');
+  assert.match(tier2Payload.legalAndProvenance.shortCode, /^CW-[0-9A-F]{8}$/);
+  assert.ok(tier2Payload.statutoryEnvelope);
+
+  // Tier 1 entitlement token requesting Tier 2 fails closed with 403
+  const tierMismatch = await postCompile('C016000000000000102900000', baseBody, {
+    'x-capewise-entitlement-token': 'entitled-tier1-match',
+  });
+  assert.equal(tierMismatch.status, 403);
+  assert.equal(((await tierMismatch.json()) as any).code, 'ENTITLEMENT_PROFILE_MISMATCH');
+
+  // Mismatched parcel fails closed with 403
+  const parcelMismatch = await postCompile('C016000000000000102900000', baseBody, {
+    'x-capewise-entitlement-token': 'entitled-wrong-parcel',
+  });
+  assert.equal(parcelMismatch.status, 403);
+  assert.equal(((await parcelMismatch.json()) as any).code, 'ENTITLEMENT_PARCEL_MISMATCH');
+
+  // Expired token fails closed with 403
+  const expired = await postCompile('C016000000000000102900000', baseBody, {
+    'x-capewise-entitlement-token': 'entitled-expired',
+  });
+  assert.equal(expired.status, 403);
+  assert.equal(((await expired.json()) as any).code, 'TOKEN_EXPIRED');
+
+  // Malformed token fails closed with 403
+  const malformed = await postCompile('C016000000000000102900000', baseBody, {
+    'x-capewise-entitlement-token': 'not-a-valid-token',
+  });
+  assert.equal(malformed.status, 403);
+  assert.equal(((await malformed.json()) as any).code, 'MALFORMED');
+
+  // Invalid Bearer token without entitlement fails closed with 401 so fetchWithAuthRetry can refresh
+  const badBearer = await postCompile('C016000000000000102900000', baseBody, {
+    authorization: 'Bearer stale-expired-credential',
+  });
+  assert.equal(badBearer.status, 401);
+  assert.equal(((await badBearer.json()) as any).code, 'INVALID_AUTH_TOKEN');
+
+  // Adversarial whitespace-padded Bearer header parses in linear time (no ReDoS)
+  const t0 = performance.now();
+  const paddedBearer = await postCompile('C016000000000000102900000', baseBody, {
+    authorization: `Bearer${' '.repeat(4000)}stale-token`,
+  });
+  const elapsedMs = performance.now() - t0;
+  assert.equal(paddedBearer.status, 401);
+  assert.ok(elapsedMs < 2000, `Expected linear-time Bearer parsing, got ${elapsedMs.toFixed(1)}ms`);
 });
 
 test('permitwise dossier compile enforces strict payload validation', async () => {
@@ -405,7 +588,14 @@ test('dossier generate applies Enterprise white-label branding and falls back cl
     const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ erfNumber: '2048', suburb: 'Camps Bay', zoningCode: 'SR1', valuationZar: 8500000 }),
+      body: JSON.stringify({
+        erfNumber: '2048',
+        suburb: 'Camps Bay',
+        zoningCode: 'SR1',
+        extentM2: 880,
+        valuationZar: 8500000,
+        coordinates: [18.3775, -33.9508],
+      }),
     });
     assert.equal(res.status, 200);
     const json: any = await res.json();
@@ -424,7 +614,9 @@ test('dossier generate sanitizes Unicode WinAnsi inputs like "Sea Point ≥ 400m
     erfNumber: '4012',
     suburb: 'Sea Point ≥ 400m²',
     zoningCode: 'GR4',
+    extentM2: 640,
     valuationZar: 6200000,
+    coordinates: [18.3886, -33.9168],
   });
   assert.equal(res.status, 200);
   const json = (await res.json()) as { success: boolean; pdfBase64: string };
@@ -531,7 +723,9 @@ test('dossier generate meets WCAG 2.1 AA (>= 4.5:1) contrast for default and Ent
           erfNumber: '5100',
           suburb: 'Sea Point ≥ 400m²',
           zoningCode: 'GB1',
+          extentM2: 920,
           valuationZar: 7500000,
+          coordinates: [18.3891, -33.9174],
         }),
       });
       assert.equal(res.status, 200, `${tc.label} must return 200`);
@@ -707,7 +901,9 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
             erfNumber: String(3000 + idx),
             suburb: 'Claremont',
             zoningCode: 'SR1',
+            extentM2: 650,
             valuationZar: 3200000,
+            coordinates: [18.4652, -33.9835],
           }),
         }).then(async (res) => ({ status: res.status, body: (await res.json()) as any }))
       )
@@ -904,7 +1100,14 @@ test('provincial farm dossier enforces atomic pre-flight quota, propagates store
     const errCoctRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ erfNumber: '1042', suburb: 'Claremont', zoningCode: 'SR1' }),
+      body: JSON.stringify({
+        erfNumber: '1042',
+        suburb: 'Claremont',
+        zoningCode: 'SR1',
+        extentM2: 750,
+        valuationZar: 3500000,
+        coordinates: [18.466, -33.98],
+      }),
     });
     assert.equal(errCoctRes.status, 503);
     assert.equal(((await errCoctRes.json()) as { code?: string }).code, 'QUOTA_STORE_UNAVAILABLE');
@@ -1011,7 +1214,9 @@ test('dossier generate prints exact shortCode and id persisted in report_seals w
         erfNumber: '7777',
         suburb: 'Claremont',
         zoningCode: 'SR1',
+        extentM2: 650,
         valuationZar: 4_800_000,
+        coordinates: [18.4652, -33.9835],
       }),
     });
     assert.equal(res.status, 200);
@@ -1047,7 +1252,9 @@ test('dossier generate prints exact shortCode and id persisted in report_seals w
         erfNumber: '7778',
         suburb: 'Claremont',
         zoningCode: 'SR1',
+        extentM2: 650,
         valuationZar: 4_800_000,
+        coordinates: [18.4652, -33.9835],
       }),
     });
     assert.equal(failRes.status, 500);
@@ -1694,9 +1901,9 @@ test('provincial farm dossier allows super admins (role: super_admin or isSuperA
         body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
       });
       assert.equal(res.status, 200, `${tc.label}: super admin must bypass exhausted quota`);
-      const json: any = await res.json();
+      const json = (await res.json()) as { success?: boolean; certificate?: { status?: string } };
       assert.equal(json.success, true);
-      assert.equal(json.certificate.status, 'valid');
+      assert.equal(json.certificate?.status, 'valid');
       assert.equal(quotaTxCalled, false, `${tc.label}: recordExportUsage must not be called`);
       assert.equal(sealSaveCalled, true, `${tc.label}: seal must still be persisted`);
     } finally {
@@ -1716,7 +1923,7 @@ test('provincial farm dossier fails closed with HTTP 503 when Firestore saveSeal
       body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
     });
     assert.equal(res.status, 503);
-    const json: any = await res.json();
+    const json = (await res.json()) as { success?: boolean; code?: string; certificate?: unknown };
     assert.equal(json.success, false);
     assert.equal(json.code, 'SEAL_PERSISTENCE_UNAVAILABLE');
     assert.equal(json.certificate, undefined, 'must never return certificate.status: valid on seal write failure');
@@ -1743,7 +1950,7 @@ test('provincial farm dossier fails closed with HTTP 503 when Firestore quota tr
       body: JSON.stringify(SAMPLE_PROVINCIAL_FARM_BODY),
     });
     assert.equal(res.status, 503);
-    const json: any = await res.json();
+    const json = (await res.json()) as { success?: boolean; code?: string };
     assert.equal(json.success, false);
     assert.equal(json.code, 'QUOTA_STORE_UNAVAILABLE');
     assert.equal(sealSaveCalled, false, 'saveSeal must not be called when quota deduction fails');
@@ -1751,4 +1958,186 @@ test('provincial farm dossier fails closed with HTTP 503 when Firestore quota tr
   } finally {
     await srv.close();
   }
+});
+
+test('dossier generate returns HTTP 400 MISSING_PARCEL_ATTRIBUTES before reserving prepaid credits', async () => {
+  let creditTxCalled = false;
+  const creditDb = {
+    collection: () => ({
+      doc: () => ({
+        get: async () => ({ exists: false, data: () => undefined }),
+      }),
+    }),
+    runTransaction: async () => {
+      creditTxCalled = true;
+      throw new Error('Credit reservation must not execute for incomplete payloads');
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as express.Request & { entitlementSource?: string }).entitlementSource = 'credit_pack';
+    next();
+  });
+  app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => creditDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'credit-guard-tenant' }),
+    verificationLedger: new Map<string, Record<string, unknown>>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ erfNumber: '7777', suburb: 'Observatory' }),
+    });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as {
+      success?: boolean;
+      code?: string;
+      missingFields?: string[];
+    };
+    assert.equal(body.success, false);
+    assert.equal(body.code, 'MISSING_PARCEL_ATTRIBUTES');
+    assert.ok(Array.isArray(body.missingFields));
+    assert.ok(body.missingFields.includes('zoningCode'));
+    assert.ok(body.missingFields.includes('extentM2'));
+    assert.ok(body.missingFields.includes('valuationZar'));
+    assert.ok(body.missingFields.includes('coordinates'));
+    assert.equal(creditTxCalled, false, 'prepaid credit reservation must not run on HTTP 400 validation failure');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('dossier generate rejects user_override provenance on erfNumber or coordinates', async () => {
+  const res = await post({
+    erfNumber: '8080',
+    suburb: 'Woodstock',
+    zoningCode: 'MU2',
+    extentM2: 520,
+    valuationZar: 2800000,
+    coordinates: [18.4481, -33.9274],
+    provenance: {
+      erfNumber: 'user_override',
+    },
+  });
+  assert.equal(res.status, 400);
+  const body = (await res.json()) as { code?: string };
+  assert.equal(body.code, 'INVALID_PROVENANCE');
+});
+
+interface ProvenanceDossierResponse {
+  sha256Digest: string;
+  pdfBase64: string;
+  certificate: {
+    hasUserOverrides?: boolean;
+    overriddenFields?: string[];
+    attestationText?: string;
+  };
+  metadata: {
+    provenance?: Record<string, string>;
+  };
+}
+
+test('dossier generate hashes provenance into canonicalObject and prints assumption watermark only when user_override is present', async () => {
+  const basePayload = {
+    erfNumber: '6123',
+    suburb: 'Rondebosch',
+    zoningCode: 'GR2',
+    extentM2: 810,
+    valuationZar: 4900000,
+    coordinates: [18.4731, -33.9632],
+  };
+
+  // 1. Complete cadastral dossier — no assumption watermark
+  const cadastralRes = await post({
+    ...basePayload,
+    provenance: {
+      zoningCode: 'cadastral',
+      extentM2: 'cadastral',
+      valuationZar: 'cadastral',
+    },
+  });
+  assert.equal(cadastralRes.status, 200);
+  const cadastralJson = (await cadastralRes.json()) as ProvenanceDossierResponse;
+  assert.equal(cadastralJson.certificate.hasUserOverrides, false);
+  assert.deepEqual(cadastralJson.certificate.overriddenFields, []);
+  assert.equal(cadastralJson.metadata.provenance?.valuationZar, 'cadastral');
+
+  const cadastralLedgerEntry = ledger.get(cadastralJson.sha256Digest.toLowerCase());
+  assert.ok(cadastralLedgerEntry);
+  assert.ok(cadastralLedgerEntry.canonicalPayload.includes('"provenance"'));
+  assert.ok(cadastralLedgerEntry.canonicalPayload.includes('"valuationZar":"cadastral"'));
+
+  const cadastralPages = await extractPdfPageTextOps(
+    new Uint8Array(Buffer.from(cadastralJson.pdfBase64, 'base64'))
+  );
+  const cadastralText = cadastralPages.flat().map((o) => o.text).join(' ');
+  assert.ok(
+    !cadastralText.includes('ASSUMPTION WATERMARK'),
+    'Complete cadastral PDF must not include assumption watermark'
+  );
+
+  // 2. Dossier with user_override valuationZar and zoningCode — watermarked and provenance-hashed
+  const overrideRes = await post({
+    ...basePayload,
+    provenance: {
+      zoningCode: 'user_override',
+      extentM2: 'cadastral',
+      valuationZar: 'user_override',
+    },
+  });
+  assert.equal(overrideRes.status, 200);
+  const overrideJson = (await overrideRes.json()) as ProvenanceDossierResponse;
+  assert.equal(overrideJson.certificate.hasUserOverrides, true);
+  assert.deepEqual(overrideJson.certificate.overriddenFields, ['zoningCode', 'valuationZar']);
+  assert.match(overrideJson.certificate.attestationText ?? '', /user-supplied assumptions/i);
+  assert.equal(overrideJson.metadata.provenance?.zoningCode, 'user_override');
+  assert.equal(overrideJson.metadata.provenance?.valuationZar, 'user_override');
+  assert.equal(overrideJson.metadata.provenance?.extentM2, 'cadastral');
+  assert.notEqual(overrideJson.sha256Digest, cadastralJson.sha256Digest);
+
+  const overrideLedgerEntry = ledger.get(overrideJson.sha256Digest.toLowerCase());
+  assert.ok(overrideLedgerEntry);
+  assert.ok(overrideLedgerEntry.canonicalPayload.includes('"zoningCode":"user_override"'));
+  assert.ok(overrideLedgerEntry.canonicalPayload.includes('"valuationZar":"user_override"'));
+
+  const overridePages = await extractPdfPageTextOps(
+    new Uint8Array(Buffer.from(overrideJson.pdfBase64, 'base64'))
+  );
+  const overrideText = overridePages.flat().map((o) => o.text).join(' ');
+  assert.ok(
+    overrideText.includes('ASSUMPTION WATERMARK - CONTAINS USER-SUPPLIED OVERRIDES'),
+    'Overridden PDF must render visible assumption watermark banner'
+  );
+  assert.ok(
+    overrideText.includes('ZONING CODE [USER OVERRIDE]') &&
+      overrideText.includes('VALUATION (GV2025) [USER OVERRIDE]'),
+    'Overridden fields must be badged in Section 1 of the PDF'
+  );
+  assert.ok(
+    !overrideText.includes('PARCEL EXTENT [USER OVERRIDE]'),
+    'Cadastral extent must not be marked as user override'
+  );
 });

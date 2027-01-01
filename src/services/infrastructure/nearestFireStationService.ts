@@ -21,6 +21,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2B.
+ *   - 2026-12-31: Switched to per-attempt timeout budgets via fetchWithCoctFailover
+ *     and added module-level single-flight coalescing for cold-cache lookups.
  *   - 2026-12-31: Accept optional caller AbortSignal and timeoutMs budget with
  *     finally cleanup, and expose optional cached provenance flag.
  * ============================================================
@@ -62,10 +64,38 @@ interface FireStationPoint {
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_ATTEMPT_TIMEOUT_MS = 5_000;
+
+type StationLoadResult =
+  | { ok: true; items: FireStationPoint[] }
+  | { ok: false; unavailableReason: string };
+
 let cachedStations: { items: FireStationPoint[]; expiresAtMs: number } | null = null;
+let inFlightStationsLoad: Promise<StationLoadResult> | null = null;
+
+/** Clears cached fire stations and any in-flight lookup reference (for tests). */
+export function resetFireStationCache(): void {
+  cachedStations = null;
+  inFlightStationsLoad = null;
+}
 
 export function clearNearestFireStationCache(): void {
-  cachedStations = null;
+  resetFireStationCache();
+}
+
+function makeUnavailableSummary(
+  retrievedAt: string,
+  unavailableReason: string,
+): NearestFireStationSummary {
+  return {
+    status: 'unavailable',
+    name: null,
+    distanceMeters: null,
+    coordinates: null,
+    source: 'City of Cape Town Open Data Portal',
+    dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+    retrievedAt,
+    unavailableReason,
+  };
 }
 
 function isTimeoutOrAbortError(err: unknown): boolean {
@@ -77,6 +107,70 @@ function isTimeoutOrAbortError(err: unknown): boolean {
     return name === 'AbortError' || name === 'TimeoutError';
   }
   return false;
+}
+async function loadFireStations(
+  fetchImpl: typeof fetch,
+  nowMs: number,
+  attemptTimeoutMs: number,
+  useSharedCache: boolean,
+  callerSignal?: AbortSignal,
+): Promise<StationLoadResult> {
+  try {
+    const url =
+      `${COCT_ODP_LAYERS.fireStations.url}/query` +
+      `?where=1%3D1&outFields=FIRE_STN_NAME&outSR=4326&f=geojson&resultRecordCount=100`;
+    const res = await fetchWithCoctFailover(url, {
+      attemptTimeoutMs,
+      callerSignal,
+      fetchImpl,
+      nowMs,
+    });
+    if (!res.ok) {
+      return { ok: false, unavailableReason: `http_${res.status}` };
+    }
+    const json = (await res.json()) as {
+      error?: { code?: number; message?: string };
+      features?: Array<{
+        geometry?: { type?: string; coordinates?: unknown };
+        properties?: Record<string, unknown>;
+      }>;
+    };
+    if (json.error) {
+      return {
+        ok: false,
+        unavailableReason: `arcgis_error_${json.error.code ?? 'unknown'}`,
+      };
+    }
+    const items: FireStationPoint[] = [];
+    for (const f of json.features ?? []) {
+      const coords =
+        f.geometry?.type === 'Point' && Array.isArray(f.geometry.coordinates)
+          ? f.geometry.coordinates
+          : null;
+      if (!coords || typeof coords[0] !== 'number' || typeof coords[1] !== 'number') continue;
+      if (!isValidLngLat(coords[0], coords[1], NULL_ISLAND_EPSILON_1E4)) continue;
+      const p = f.properties ?? {};
+      const name = String(p.FIRE_STN_NAME ?? 'CoCT Fire Station').trim();
+      items.push({ name: name || 'CoCT Fire Station', coordinates: [coords[0], coords[1]] });
+    }
+    if (items.length === 0) {
+      return { ok: false, unavailableReason: 'empty_upstream' };
+    }
+    if (useSharedCache) {
+      cachedStations = { items, expiresAtMs: nowMs + CACHE_TTL_MS };
+    }
+    return { ok: true, items };
+  } catch (err) {
+    const unavailableReason = callerSignal?.aborted
+      ? 'aborted'
+      : isTimeoutOrAbortError(err)
+        ? 'timeout'
+        : 'upstream_error';
+    return {
+      ok: false,
+      unavailableReason,
+    };
+  }
 }
 function haversineMeters(a: [number, number], b: [number, number]): number {
   const R = 6_371_000;
@@ -99,166 +193,62 @@ export async function findNearestFireStation(
   const [lon, lat] = coordinates;
 
   if (!isValidLngLat(lon, lat, NULL_ISLAND_EPSILON_1E4)) {
-    return {
-      status: 'unavailable',
-      name: null,
-      distanceMeters: null,
-      coordinates: null,
-      source: 'City of Cape Town Open Data Portal',
-      dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
-      retrievedAt,
-      unavailableReason: 'invalid_coordinates',
-    };
+    return makeUnavailableSummary(retrievedAt, 'invalid_coordinates');
   }
 
-  let stations = cachedStations && cachedStations.expiresAtMs > nowMs ? cachedStations.items : null;
+  const customFetch = deps.fetchImpl;
+  const callerSignal = deps.signal;
+  let stations =
+    !customFetch && cachedStations && cachedStations.expiresAtMs > nowMs
+      ? cachedStations.items
+      : null;
   const fromCache = stations !== null;
 
   if (!stations) {
-    if (deps.signal?.aborted) {
-      return {
-        status: 'unavailable',
-        name: null,
-        distanceMeters: null,
-        coordinates: null,
-        source: 'City of Cape Town Open Data Portal',
-        dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
-        retrievedAt,
-        unavailableReason: 'aborted',
-      };
+    if (callerSignal?.aborted) {
+      return makeUnavailableSummary(retrievedAt, 'aborted');
     }
 
     let effectiveTimeoutMs: number | undefined;
     if (deps.timeoutMs !== undefined) {
       if (!Number.isFinite(deps.timeoutMs) || deps.timeoutMs <= 0) {
-        return {
-          status: 'unavailable',
-          name: null,
-          distanceMeters: null,
-          coordinates: null,
-          source: 'City of Cape Town Open Data Portal',
-          dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
-          retrievedAt,
-          unavailableReason: 'timeout',
-        };
+        return makeUnavailableSummary(retrievedAt, 'timeout');
       }
       effectiveTimeoutMs = Math.max(1, Math.floor(deps.timeoutMs));
     }
+
     const attemptTimeoutMs =
       effectiveTimeoutMs !== undefined
         ? Math.min(deps.attemptTimeoutMs ?? effectiveTimeoutMs, effectiveTimeoutMs)
         : (deps.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS);
-    const fetchImpl = deps.fetchImpl ?? fetch;
-    const controller = new AbortController();
-    let timedOut = false;
-    const timer =
-      effectiveTimeoutMs !== undefined
-        ? setTimeout(() => {
-            timedOut = true;
-            controller.abort();
-          }, effectiveTimeoutMs)
-        : null;
-    const onCallerAbort = () => controller.abort(deps.signal?.reason);
-    if (deps.signal) {
-      deps.signal.addEventListener('abort', onCallerAbort, { once: true });
-    }
-    try {
-      const url =
-        `${COCT_ODP_LAYERS.fireStations.url}/query` +
-        `?where=1%3D1&outFields=FIRE_STN_NAME&outSR=4326&f=geojson&resultRecordCount=100`;
-      const res = await fetchWithCoctFailover(
-        url,
-        {
-          attemptTimeoutMs,
-          callerSignal: controller.signal,
-          fetchImpl,
-          nowMs,
-        },
+
+    let loadResult: StationLoadResult;
+    if (!customFetch && !callerSignal) {
+      if (inFlightStationsLoad) {
+        loadResult = await inFlightStationsLoad;
+      } else {
+        const task = loadFireStations(fetch, nowMs, attemptTimeoutMs, true);
+        inFlightStationsLoad = task;
+        try {
+          loadResult = await task;
+        } finally {
+          inFlightStationsLoad = null;
+        }
+      }
+    } else {
+      loadResult = await loadFireStations(
+        customFetch ?? fetch,
+        nowMs,
+        attemptTimeoutMs,
+        !customFetch,
+        callerSignal,
       );
-      if (!res.ok) {
-        return {
-          status: 'unavailable',
-          name: null,
-          distanceMeters: null,
-          coordinates: null,
-          source: 'City of Cape Town Open Data Portal',
-          dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
-          retrievedAt,
-          unavailableReason: `http_${res.status}`,
-        };
-      }
-      const json = (await res.json()) as {
-        error?: { code?: number; message?: string };
-        features?: Array<{
-          geometry?: { type?: string; coordinates?: unknown };
-          properties?: Record<string, unknown>;
-        }>;
-      };
-      if (json.error) {
-        return {
-          status: 'unavailable',
-          name: null,
-          distanceMeters: null,
-          coordinates: null,
-          source: 'City of Cape Town Open Data Portal',
-          dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
-          retrievedAt,
-          unavailableReason: `arcgis_error_${json.error.code ?? 'unknown'}`,
-        };
-      }
-      const items: FireStationPoint[] = [];
-      for (const f of json.features ?? []) {
-        const coords = f.geometry?.type === 'Point' && Array.isArray(f.geometry.coordinates)
-          ? f.geometry.coordinates
-          : null;
-        if (!coords || typeof coords[0] !== 'number' || typeof coords[1] !== 'number') continue;
-        if (!isValidLngLat(coords[0], coords[1], NULL_ISLAND_EPSILON_1E4)) continue;
-        const p = f.properties ?? {};
-        const name = String(p.FIRE_STN_NAME ?? 'CoCT Fire Station').trim();
-        items.push({ name: name || 'CoCT Fire Station', coordinates: [coords[0], coords[1]] });
-      }
-      if (items.length === 0) {
-        return {
-          status: 'unavailable',
-          name: null,
-          distanceMeters: null,
-          coordinates: null,
-          source: 'City of Cape Town Open Data Portal',
-          dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
-          retrievedAt,
-          unavailableReason: 'empty_upstream',
-        };
-      }
-      stations = items;
-      if (!deps.fetchImpl) {
-        cachedStations = { items, expiresAtMs: nowMs + CACHE_TTL_MS };
-      }
-    } catch (err) {
-      const unavailableReason = timedOut
-        ? 'timeout'
-        : deps.signal?.aborted
-          ? 'aborted'
-          : isTimeoutOrAbortError(err) || controller.signal.aborted
-            ? 'timeout'
-            : 'upstream_error';
-      return {
-        status: 'unavailable',
-        name: null,
-        distanceMeters: null,
-        coordinates: null,
-        source: 'City of Cape Town Open Data Portal',
-        dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
-        retrievedAt,
-        unavailableReason,
-      };
-    } finally {
-      if (timer) {
-        clearTimeout(timer);
-      }
-      if (deps.signal) {
-        deps.signal.removeEventListener('abort', onCallerAbort);
-      }
     }
+
+    if (loadResult.ok === false) {
+      return makeUnavailableSummary(retrievedAt, loadResult.unavailableReason);
+    }
+    stations = loadResult.items;
   }
 
   let best = stations[0];
