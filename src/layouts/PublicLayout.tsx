@@ -31,6 +31,7 @@
  *     rendered public header/footer with routed child content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added /cad-preview navigation links across desktop nav, mobile drawer, and grouped footer Public Tools column using semantic tokens.
  *   - 2026-12-31: Wired buildAuthRouteUrl and state.from into desktop Sign In, Get Started,
  *     and mobile Sign In links on non-root/non-auth public routes, omitting returnTo on bare /,
  *     and preserving existing location.search/location.state on auth routes.
@@ -308,6 +309,18 @@ export const PublicLayout: React.FC = () => {
                       </Link>
                     ))}
                     <Link
+                      to="/cad-preview"
+                      onClick={() => setOpenMenu(null)}
+                      className="flex min-h-[44px] flex-col justify-center rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      <span className="text-xs font-bold text-fg-primary">
+                        CAD Preview
+                      </span>
+                      <span className="text-[11px] font-normal text-fg-secondary line-clamp-1">
+                        Preview 2D parcel setbacks and export AutoCAD DXF massing envelopes
+                      </span>
+                    </Link>
+                    <Link
                       to="/sell-ready"
                       onClick={() => setOpenMenu(null)}
                       className="flex min-h-[44px] flex-col justify-center rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -419,6 +432,13 @@ export const PublicLayout: React.FC = () => {
                   </Link>
                 ))}
                 <Link
+                  to="/cad-preview"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  CAD Preview
+                </Link>
+                <Link
                   to="/sell-ready"
                   onClick={() => setMobileNavOpen(false)}
                   className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
@@ -520,6 +540,7 @@ export const PublicLayout: React.FC = () => {
                   {tool.label}
                 </Link>
               ))}
+              <Link to="/cad-preview" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">CAD Preview</Link>
               <Link to="/sell-ready" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Sell Ready</Link>
               <Link to="/sources" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Data Catalog</Link>
             </div>
