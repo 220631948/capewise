@@ -491,6 +491,138 @@ describe('CommercialSuccessPage', () => {
     });
   });
 
+  it('shows R251 Upgrade to Tier 2 button for TIER_1_FACTUAL orders and hides it for TIER_2_FEASIBILITY orders', async () => {
+    const tier1Fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          sealId: 'seal-tier1-demo',
+          shortCode: 'CW-TIER1001',
+          entitlementToken: 'sample-download-claim-value',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          sg26: 'C01600070000102900000',
+          profile: 'TIER_1_FACTUAL',
+          amountZar: 199,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success?session_id=order-t1-1', tier1Fetch, async ({ container }) => {
+      const upgradeBtn = container.querySelector('[data-testid="success-upgrade-tier2-button"]');
+      assert.ok(upgradeBtn, 'TIER_1_FACTUAL order must render Upgrade to Tier 2 button');
+      assert.match(upgradeBtn.textContent || '', /Upgrade to Tier 2 \(R251\)/);
+    });
+
+    const tier2Fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          sealId: 'seal-tier2-demo',
+          shortCode: 'CW-TIER2001',
+          entitlementToken: 'sample-download-claim-value',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          sg26: 'C01600070000102900000',
+          profile: 'TIER_2_FEASIBILITY',
+          amountZar: 450,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success?session_id=order-t2-1', tier2Fetch, async ({ container }) => {
+      const upgradeBtn = container.querySelector('[data-testid="success-upgrade-tier2-button"]');
+      assert.strictEqual(
+        upgradeBtn,
+        null,
+        'TIER_2_FEASIBILITY order must hide Upgrade to Tier 2 button'
+      );
+    });
+  });
+
+  it('renders VAT summary and Download Tax Invoice (PDF) button for PAID orders and fetches invoice PDF', async () => {
+    const requestedUrls: string[] = [];
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('/status')) {
+        return new Response(
+          JSON.stringify({
+            status: 'PAID',
+            sealId: 'seal-paid-450',
+            shortCode: 'CW-PAID450',
+            entitlementToken: 'tok-paid-450',
+            erfNumber: '8801',
+            suburb: 'Sea Point',
+            amountZar: 450,
+            subtotalZar: 391.3,
+            vatZar: 58.7,
+            downloadUrl: '/api/commercial/artifacts/seal-paid-450/download?token=tok-paid-450',
+            invoiceDownloadUrl:
+              '/api/commercial/orders/pf_ord_paid450/invoice.pdf?token=tok-paid-450',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/invoice.pdf')) {
+        return new Response(Buffer.from('%PDF-1.7\n%mock-commercial-invoice'), {
+          status: 200,
+          headers: { 'Content-Type': 'application/pdf' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withSuccessPageDom(
+      '/commercial/success?session_id=pf_ord_paid450',
+      mockFetch,
+      async ({ dom, container }) => {
+        const invoiceBtn = container.querySelector(
+          '[data-testid="download-tax-invoice-btn"]'
+        ) as HTMLButtonElement | null;
+        assert.ok(invoiceBtn, 'PAID ready view must render Download Tax Invoice (PDF) button');
+        assert.match(invoiceBtn.textContent || '', /Download Tax Invoice \(PDF\)/i);
+        assert.match(container.textContent || '', /Subtotal \(Excl\. VAT\)/i);
+        assert.match(container.textContent || '', /VAT \(15%\)/i);
+
+        let downloadedName = '';
+        const origCreateElement = dom.window.document.createElement.bind(dom.window.document);
+        dom.window.URL.createObjectURL = () => 'blob:mock-invoice';
+        dom.window.URL.revokeObjectURL = () => {};
+        const prevGlobalUrl = globalThis.URL;
+        (globalThis as unknown as { URL: typeof dom.window.URL }).URL = dom.window.URL;
+        dom.window.document.createElement = ((tag: string, options?: ElementCreationOptions) => {
+          const el = origCreateElement(tag, options);
+          if (tag.toLowerCase() === 'a') {
+            el.click = () => {
+              downloadedName = (el as HTMLAnchorElement).download;
+            };
+          }
+          return el;
+        }) as typeof dom.window.document.createElement;
+
+        try {
+          await act(async () => {
+            invoiceBtn.click();
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+
+          assert.ok(
+            requestedUrls.some((u) =>
+              u.includes('/api/commercial/orders/pf_ord_paid450/invoice.pdf?token=tok-paid-450')
+            ),
+            'Clicking Download Tax Invoice (PDF) must fetch invoiceDownloadUrl'
+          );
+          assert.equal(downloadedName, 'capewise-tax-invoice-CW-PAID450.pdf');
+        } finally {
+          (globalThis as unknown as { URL: typeof prevGlobalUrl }).URL = prevGlobalUrl;
+        }
+      }
+    );
+  });
+
   it('preserves download retry and expired-token recovery when PDF download fails after entitlement loads', async () => {
     let downloadAttempts = 0;
     let returnExpired = false;
