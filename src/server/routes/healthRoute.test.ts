@@ -103,6 +103,21 @@ test('registerHealthRoute serves GET /api/health publicly (no auth middleware)',
   }
 });
 
+interface HealthResponsePayload {
+  status: string;
+  timestamp: string;
+  mode?: string;
+  hasAdmin: boolean;
+  routing?: {
+    configured: boolean;
+    healthy: boolean;
+    networkVersion: string | null;
+    engineVersion?: string | null;
+    latencyMs?: number | null;
+    reason?: string;
+  };
+}
+
 test('registerHealthRoute surfaces Valhalla routing health while preserving liveness fields', async () => {
   const prevNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = 'test';
@@ -125,7 +140,7 @@ test('registerHealthRoute surfaces Valhalla routing health while preserving live
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`);
     assert.equal(res.status, 200);
-    const body = (await res.json()) as Record<string, any>;
+    const body = (await res.json()) as HealthResponsePayload;
     assert.equal(body.status, 'ok');
     assert.equal(body.hasAdmin, true);
     assert.equal(typeof body.timestamp, 'string');
@@ -162,12 +177,12 @@ test('registerHealthRoute reports unconfigured routing without failing liveness'
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`);
     assert.equal(res.status, 200);
-    const body = (await res.json()) as Record<string, any>;
+    const body = (await res.json()) as HealthResponsePayload;
     assert.equal(body.status, 'ok');
     assert.equal(body.hasAdmin, false);
-    assert.equal(body.routing.configured, false);
-    assert.equal(body.routing.healthy, false);
-    assert.equal(body.routing.networkVersion, null);
+    assert.equal(body.routing?.configured, false);
+    assert.equal(body.routing?.healthy, false);
+    assert.equal(body.routing?.networkVersion, null);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
@@ -205,11 +220,11 @@ test('registerHealthRoute bounds slow routing health probes so container livenes
     const elapsedMs = Date.now() - start;
     assert.equal(res.status, 200);
     assert.ok(elapsedMs < 300, `Expected bounded liveness response < 300ms, got ${elapsedMs}ms`);
-    const body = (await res.json()) as Record<string, any>;
+    const body = (await res.json()) as HealthResponsePayload;
     assert.equal(body.status, 'ok');
-    assert.equal(body.routing.configured, true);
-    assert.equal(body.routing.healthy, false);
-    assert.match(body.routing.reason ?? '', /exceeded 25ms bound/);
+    assert.equal(body.routing?.configured, true);
+    assert.equal(body.routing?.healthy, false);
+    assert.match(body.routing?.reason ?? '', /exceeded 25ms bound/);
   } finally {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
