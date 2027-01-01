@@ -131,37 +131,40 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
     'exhausted-token': { uid: 'u-ex', email: 'ex@example.com', tenantId: 't-exhausted' },
   };
 
+  const activePeriodStart = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const activePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
   const subs: Record<string, SubscriptionRecord | null> = {
     't-pilot': {
       tenantId: 't-pilot',
       planId: 'free',
       status: 'active',
-      currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: '2027-01-01T00:00:00Z',
+      currentPeriodStart: activePeriodStart,
+      currentPeriodEnd: activePeriodEnd,
       exportQuota: 5,
       exportsUsed: 0,
-      updatedAt: '2026-12-01T00:00:00Z',
+      updatedAt: activePeriodStart,
     },
     't-nosub': null,
     't-pro': {
       tenantId: 't-pro',
       planId: 'pro',
       status: 'active',
-      currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: '2027-01-01T00:00:00Z',
+      currentPeriodStart: activePeriodStart,
+      currentPeriodEnd: activePeriodEnd,
       exportQuota: 50,
       exportsUsed: 3,
-      updatedAt: '2026-12-01T00:00:00Z',
+      updatedAt: activePeriodStart,
     },
     't-exhausted': {
       tenantId: 't-exhausted',
       planId: 'pro',
       status: 'active',
-      currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: '2027-01-01T00:00:00Z',
+      currentPeriodStart: activePeriodStart,
+      currentPeriodEnd: activePeriodEnd,
       exportQuota: 50,
       exportsUsed: 50,
-      updatedAt: '2026-12-01T00:00:00Z',
+      updatedAt: activePeriodStart,
     },
   };
 
