@@ -30,7 +30,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CURATED_OPEN_DATASETS } from '@/services/openDataCatalogService';
-import { COCT_ODP_LAYERS, WCG_SERVICES } from '@/registry/gisEndpoints';
+import {
+  COCT_AGSEXT_FAILOVER_BASE,
+  COCT_AGSEXT_THEME_BASE,
+  COCT_ODP_LAYERS,
+  WCG_SERVICES,
+} from '@/registry/gisEndpoints';
 import {
   WcgpAdminBoundariesSource,
   WcgpZoningSource,
@@ -160,9 +165,14 @@ describe('GIS contract snapshot offline parity', () => {
     assert.ok(electricity, 'electricity_substations must exist in MAP_LAYERS');
     assert.equal(electricity.geometryType, 'Polygon', 'electricity_substations must be Polygon');
 
+    const normalizeOdpUrl = (url: string) =>
+      url.startsWith(COCT_AGSEXT_FAILOVER_BASE)
+        ? `${COCT_AGSEXT_THEME_BASE}${url.slice(COCT_AGSEXT_FAILOVER_BASE.length)}`
+        : url;
+
     for (const layer of MAP_LAYERS) {
       if (!layer.url) continue;
-      const snap = snapByUrl.get(layer.url);
+      const snap = snapByUrl.get(normalizeOdpUrl(layer.url));
       if (!snap) continue;
       assert.equal(
         layer.geometryType,
