@@ -56,7 +56,7 @@ import {
   COCT_FY2025_STANDARD_FACTORS,
   SpatialComputationService,
 } from '@/services/SpatialComputationService';
-import { geminiService } from '@/services/geminiService';
+import { geminiService, type GroundingCitation } from '@/services/geminiService';
 import { downloadPdfBytes } from '@/utils/blobDownload';
 import type {
   ValuationRollCycle,
@@ -89,6 +89,7 @@ export interface MpraMotivationDraftOptions {
 export interface MpraMotivationDraftResult {
   text: string;
   source: 'gemini' | 'fallback' | 'error-fallback';
+  groundingCitations?: GroundingCitation[];
 }
 
 const QUOTA_OR_ERROR_RESPONSE_RE =
@@ -606,7 +607,26 @@ Structure the response with clear numbered headings (1. Valuation Discrepancy, 2
     const deterministicTemplate = this.buildDeterministicMpraMotivation(analysis, options);
     try {
       const prompt = this.buildMpraMotivationPrompt(analysis, options);
-      const aiResult = await geminiService.generateText(prompt);
+      let capturedCitations: GroundingCitation[] = [];
+      const normalizedZoning = analysis.zoningActual?.trim().toUpperCase() || undefined;
+      const aiResult = await geminiService.generateText(prompt, undefined, undefined, {
+        ragContext: {
+          enabled: true,
+          erfNumber: analysis.erfNumber,
+          suburb: analysis.suburb,
+          currentZoning: normalizedZoning,
+          zoningCodes: normalizedZoning ? [normalizedZoning] : undefined,
+          center: analysis.coordinates,
+          radiusMeters: 1200,
+          query: `MPRA Section 49 valuation objection ${normalizedZoning ?? ''} ${analysis.suburb} ${analysis.anomalyType} development rights bulk zoning`.trim(),
+          includeBylaws: true,
+          includeWorkspaceNotes: true,
+          limit: 6,
+        },
+        onGroundingCitations: (citations) => {
+          capturedCitations = citations;
+        },
+      });
       if (
         aiResult &&
         aiResult.trim().length > 50 &&
@@ -615,16 +635,19 @@ Structure the response with clear numbered headings (1. Valuation Discrepancy, 2
         return {
           text: ensureMpraAdvisoryDisclaimer(aiResult),
           source: 'gemini',
+          groundingCitations: capturedCitations,
         };
       }
       return {
         text: deterministicTemplate,
         source: 'fallback',
+        groundingCitations: [],
       };
     } catch {
       return {
         text: deterministicTemplate,
         source: 'error-fallback',
+        groundingCitations: [],
       };
     }
   }
