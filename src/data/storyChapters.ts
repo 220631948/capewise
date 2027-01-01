@@ -1,60 +1,71 @@
 /**
  * ============================================================
- * FILE: src/components/landing/spatialStoryChapters.ts
+ * FILE: src/data/storyChapters.ts
  * PURPOSE:
- *   Zero-React static metadata for the six "Cape Town Layer by Layer"
- *   spatial story chapters displayed on the CapeWise landing page.
- *   Decoupled from SpatialStorySection.tsx so Node CLI verifiers and
- *   offline unit tests can validate chapter deep-link datasetIds without
- *   importing React, motion/react, react-router, or UI components.
+ *   Zero-React static metadata for the six landing-page "Cape Town Layer by
+ *   Layer" spatial story chapters. Decoupled from SpatialStorySection.tsx so
+ *   Node CLI drift verifiers and offline tests can import chapter definitions
+ *   without pulling React, motion/react, react-router, or lucide-react.
  *
  * RESPONSIBILITIES:
- *   - Export StoryChapterIconKey, StoryChapterMetadata, and
- *     STORY_CHAPTER_METADATA (6 verified Cape Town corridors)
- *   - Keep verified EPSG:4326 [lng, lat] coordinates and Open Data
- *     datasetId deep links in a pure TypeScript module
+ *   - Export StoryCameraState, StoryChapterIconKey, StoryChapterData types
+ *   - Export STORY_CHAPTER_DATA with verified EPSG:4326 [lng, lat] centers
+ *     and CURATED_OPEN_DATASETS deep-link IDs
  *
  * ARCHITECTURE ROLE:
- *   Shared data module consumed by:
- *   - src/components/landing/SpatialStorySection.tsx (attaches Lucide icons)
- *   - scripts/verify-open-data-catalog.ts (Node CLI verification)
- *   - Offline contract tests
+ *   Pure data module consumed by src/components/landing/SpatialStorySection.tsx
+ *   (which attaches lucide-react Icon components) and
+ *   scripts/verify-open-data-catalog.ts (Node CLI drift verifier).
+ *
+ * KEY ELEMENTS:
+ *   - StoryCameraState
+ *   - StoryChapterIconKey
+ *   - StoryChapterData
+ *   - STORY_CHAPTER_DATA (6 chapters)
  *
  * DEPENDENCIES:
- *   - None (zero React or DOM dependencies)
+ *   - None (zero external or DOM/React dependencies)
+ *
+ * DATA FLOW:
+ *   Input:  none (static authored chapter catalog)
+ *   Output: Readonly array of chapter metadata records
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Extracted from SpatialStorySection.tsx so Node CLI
- *     drift verification runs cleanly without React or browser UI imports.
+ *   - 2026-12-30: Extracted from src/components/landing/SpatialStorySection.tsx
+ *     so scripts/verify-open-data-catalog.ts runs cleanly under Node without
+ *     React JSX runtime dependencies.
  * ============================================================
  */
 
+export interface StoryCameraState {
+  id: string;
+  center: [number, number];
+  zoom: number;
+  pitch: number;
+  bearing: number;
+}
+
 export type StoryChapterIconKey =
   | 'bus'
-  | 'building2'
+  | 'building-2'
   | 'briefcase'
   | 'shield-alert'
   | 'droplets'
   | 'map';
 
-export interface StoryChapterMetadata {
-  readonly id: string;
-  readonly label: string;
-  readonly heading: string;
-  readonly category: string;
-  readonly description: string;
-  readonly sourceNote: string;
-  readonly limitationNote: string;
-  /** Verified Open Data catalog id (openDataCatalogService.CURATED_OPEN_DATASETS). */
-  readonly datasetId: string;
-  readonly iconKey: StoryChapterIconKey;
-  readonly center: [number, number];
-  readonly zoom: number;
-  readonly pitch: number;
-  readonly bearing: number;
+export interface StoryChapterData extends StoryCameraState {
+  label: string;
+  heading: string;
+  category: string;
+  description: string;
+  sourceNote: string;
+  limitationNote: string;
+  /** Verified Open Data catalog ID in CURATED_OPEN_DATASETS for /app/map?dataset= deep links. */
+  datasetId: string;
+  iconKey: StoryChapterIconKey;
 }
 
-export const STORY_CHAPTER_METADATA: readonly StoryChapterMetadata[] = [
+export const STORY_CHAPTER_DATA: readonly StoryChapterData[] = [
   {
     id: 'transport',
     label: 'Transport & Rail',
@@ -64,8 +75,7 @@ export const STORY_CHAPTER_METADATA: readonly StoryChapterMetadata[] = [
     description:
       'Rail corridors, MyCiTi trunk routes, and the N2 freeway converge near the Central Station. The CapeWise buffer engine rings fixed distances around any selected erf to report intersecting transport infrastructure.',
     sourceNote: 'City of Cape Town Open Data · Transport & Urban Mobility',
-    limitationNote:
-      'Evaluates mapped spatial assets; live vehicle telemetry is not connected.',
+    limitationNote: 'Evaluates mapped spatial assets; live vehicle telemetry is not connected.',
     datasetId: 'cct-myciti-stations',
     center: [18.4241, -33.9249],
     zoom: 14,
@@ -76,7 +86,7 @@ export const STORY_CHAPTER_METADATA: readonly StoryChapterMetadata[] = [
     id: 'health-education',
     label: 'Health & Education',
     category: 'Social Facilities',
-    iconKey: 'building2',
+    iconKey: 'building-2',
     heading: 'Hospital & Tertiary Corridor',
     description:
       "Groote Schuur, the Red Cross Children's Hospital, and the University of Cape Town anchor this southern corridor. Evaluates catchment radius and accessibility to civic amenities.",
@@ -132,8 +142,7 @@ export const STORY_CHAPTER_METADATA: readonly StoryChapterMetadata[] = [
     description:
       'Table Mountain water catchments and sub-surface aquifers feeding the Peninsula network. Evaluates ecological buffer zones and municipal infrastructure proximity.',
     sourceNote: 'Department of Water and Sanitation & CoCT Water Services',
-    limitationNote:
-      'Rate and utility figures model base service tariffs from published tariff bands.',
+    limitationNote: 'Rate and utility figures model base service tariffs from published tariff bands.',
     datasetId: 'cct-wetlands',
     center: [18.4184, -33.9628],
     zoom: 11.5,

@@ -250,7 +250,7 @@ export const WcgpAdminBoundariesSource: MapSourceContract = {
   userMessages: [
     {
       type: 'info',
-      text: 'Verified Western Cape provincial district councils and local municipalities.'
+      text: 'Verified Western Cape provincial boundary and magisterial districts.'
     }
   ]
 };

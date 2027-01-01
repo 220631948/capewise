@@ -562,6 +562,18 @@
         "Shape__Length"
       ]
     },
+    "electricitySupplyAuthority": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer/3",
+      "upstreamName": "Electricity Supply Authority",
+      "geometryType": "Polygon",
+      "arcgisGeometryType": "esriGeometryPolygon",
+      "fields": [
+        "OBJECTID",
+        "Shape__Area",
+        "Shape__Length",
+        "SUPPLY_AUTHORITY"
+      ]
+    },
     "fireStations": {
       "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_5/FeatureServer/7",
       "upstreamName": "Fire Stations",
@@ -744,6 +756,33 @@
         "SURF_TYPE",
         "T_ZLEV",
         "TO_DRCT"
+      ]
+    },
+    "scenicDrives": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer/34",
+      "upstreamName": "Scenic Drives",
+      "geometryType": "LineString",
+      "arcgisGeometryType": "esriGeometryPolyline",
+      "fields": [
+        "LYR_NM",
+        "OBJECTID",
+        "SCN_DRV_NM",
+        "SCN_DRV_RFR",
+        "Shape__Length"
+      ]
+    },
+    "scenicRoutes": {
+      "url": "https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_6/FeatureServer/5",
+      "upstreamName": "Scenic Routes",
+      "geometryType": "LineString",
+      "arcgisGeometryType": "esriGeometryPolyline",
+      "fields": [
+        "CTGR",
+        "NMBR",
+        "OBJECTID",
+        "SGMN_NAME",
+        "Shape__Length",
+        "STDY_NAME"
       ]
     },
     "schools": {

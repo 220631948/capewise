@@ -60,11 +60,11 @@ import {
   Compass,
 } from "lucide-react";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
-import type { StoryCameraState } from "./SpatialStoryMap";
 import {
-  STORY_CHAPTER_METADATA,
+  STORY_CHAPTER_DATA,
+  type StoryChapterData,
   type StoryChapterIconKey,
-} from "./spatialStoryChapters";
+} from "@/data/storyChapters";
 
 const SpatialStoryMap = React.lazy(() =>
   import("./SpatialStoryMap").then((m) => ({ default: m.SpatialStoryMap }))
@@ -75,27 +75,18 @@ const STORY_CHAPTER_ICONS: Record<
   React.ComponentType<React.SVGProps<SVGSVGElement>>
 > = {
   bus: Bus,
-  building2: Building2,
+  "building-2": Building2,
   briefcase: Briefcase,
   "shield-alert": ShieldAlert,
   droplets: Droplets,
   map: MapIcon,
 };
 
-export interface StoryChapter extends StoryCameraState {
-  label: string;
-  heading: string;
-  category: string;
-  description: string;
-  sourceNote: string;
-  limitationNote: string;
-  // Verified Open Data catalog id (openDataCatalogService.CURATED_OPEN_DATASETS) that
-  // the chapter's /app/map?dataset= deep link loads onto the guest map (LPD-019).
-  datasetId: string;
+export interface StoryChapter extends StoryChapterData {
   Icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
 }
 
-export const STORY_CHAPTERS: StoryChapter[] = STORY_CHAPTER_METADATA.map((chapter) => ({
+export const STORY_CHAPTERS: StoryChapter[] = STORY_CHAPTER_DATA.map((chapter) => ({
   ...chapter,
   Icon: STORY_CHAPTER_ICONS[chapter.iconKey],
 }));

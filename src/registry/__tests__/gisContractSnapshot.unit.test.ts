@@ -37,7 +37,7 @@ import {
 } from '@/sources/WcgpSources';
 import { MAP_LAYERS } from '@/registry/mapLayerRegistry';
 import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '@/config/complianceFlags';
-import { STORY_CHAPTER_METADATA } from '@/components/landing/spatialStoryChapters';
+import { STORY_CHAPTER_DATA } from '@/data/storyChapters';
 import {
   parseWcgMapServerTileUrl,
   type GisContractSnapshot,
@@ -174,19 +174,19 @@ describe('GIS contract snapshot offline parity', () => {
 
   it('preserves Mode A compliance guardrails and keeps verify-open-data-catalog.ts React-free', () => {
     assert.equal(COCT_COMMERCIAL_CLEARANCE_APPROVED, false);
-    assert.equal(STORY_CHAPTER_METADATA.length, 6);
+    assert.equal(STORY_CHAPTER_DATA.length, 6);
 
     const stripComments = (src: string) =>
       src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 
     const storyDataCode = stripComments(
       readFileSync(
-        resolve(REPO_ROOT, 'src/components/landing/spatialStoryChapters.ts'),
+        resolve(REPO_ROOT, 'src/data/storyChapters.ts'),
         'utf8',
       ),
     );
-    assert.equal(/from ['"]react['"]/.test(storyDataCode), false, 'spatialStoryChapters.ts must not import react');
-    assert.equal(/from ['"](?:lucide-react|motion\/react|react-router)['"]/.test(storyDataCode), false, 'spatialStoryChapters.ts must not import UI libraries');
+    assert.equal(/from ['"]react['"]/.test(storyDataCode), false, 'storyChapters.ts must not import react');
+    assert.equal(/from ['"](?:lucide-react|motion\/react|react-router)['"]/.test(storyDataCode), false, 'storyChapters.ts must not import UI libraries');
 
     const verifierCode = stripComments(
       readFileSync(
@@ -197,7 +197,7 @@ describe('GIS contract snapshot offline parity', () => {
     assert.equal(
       verifierCode.includes('SpatialStorySection'),
       false,
-      'verify-open-data-catalog.ts must import spatialStoryChapters, not SpatialStorySection.tsx',
+      'verify-open-data-catalog.ts must import storyChapters, not SpatialStorySection.tsx',
     );
   });
 
