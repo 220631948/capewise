@@ -182,6 +182,11 @@ const HospitalityScreenerPage = lazy(() =>
 const LiquorScreenerPage = lazy(() =>
   import('@/pages/LiquorScreenerPage').then(m => ({ default: m.LiquorScreenerPage }))
 );
+const WaterResilienceScreenerPage = lazy(() =>
+  import('@/pages/WaterResilienceScreenerPage').then(m => ({
+    default: m.WaterResilienceScreenerPage,
+  }))
+);
 const SemigrationScreenerPage = lazy(() =>
   import('@/pages/SemigrationScreenerPage').then(m => ({ default: m.SemigrationScreenerPage }))
 );
@@ -457,6 +462,7 @@ export default function App() {
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
                     <Route path="/liquor-screener" element={<LiquorScreenerPage />} />
+                    <Route path="/water-resilience" element={<WaterResilienceScreenerPage />} />
                     <Route path="/semigration-screener" element={<SemigrationScreenerPage />} />
                   </Route>
 
