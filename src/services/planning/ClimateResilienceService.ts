@@ -47,7 +47,7 @@ import { ParcelClimateResilienceProfile, HazardRiskFactor } from '@/types/planni
 import { ErfRecord } from '@/types/spatial';
 import { DatasetAdapterService } from './DatasetAdapterService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
-import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/floodCatchmentRisk';
+import { DROUGHT_WATER_STRESS_GUIDANCE } from './droughtGuidance';
 
 export { DROUGHT_WATER_STRESS_GUIDANCE };
 

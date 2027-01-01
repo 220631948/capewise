@@ -43,9 +43,6 @@
  *     FloodAndWaterTableRiskResult with floodRiskTier, waterTableDepthEstimate, warnings, and recommendations.
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted turf-free catchment and water-table screening helpers
- *     into src/services/floodCatchmentRisk.ts and re-exported them here so
- *     public screener routes stay decoupled from EnvironmentalHazardService / Turf.
  *   - 2026-09-22: Added evaluateFloodAndWaterTableRisk and FloodAndWaterTableRiskResult
  *     for unified statutory flood line warnings, Cape Flats water table depth alerts,
  *     and engineering recommendations.
@@ -71,10 +68,10 @@ import { EnvironmentalHazardService } from './spatial/EnvironmentalHazardService
 import {
   CAPE_FLATS_LOW_LYING_SUBURBS,
   isCapeFlatsLowLyingCatchment,
-  evaluateCatchmentAndWaterTableRisk,
+  evaluateFloodAndWaterTableScreening,
   type FloodAndWaterTableRiskOptions,
   type FloodAndWaterTableRiskResult,
-} from './floodCatchmentRisk';
+} from './floodWaterTableScreening';
 
 export {
   CAPE_FLATS_LOW_LYING_SUBURBS,
@@ -212,8 +209,8 @@ function getRiskBand(score: number): RiskBand {
   return 'Low';
 }
 
-// Bounded Map lookup cache for O(1) memoized resolution during high-frequency
-// map feature interactions and detail drawer re-renders.
+// Bounded Map lookup cache for O(1) memoized resolution during search autocomplete,
+// high-frequency map feature mousemove hover frames, and detail drawer re-renders.
 const CACHE_LIMIT = 500;
 const floodRiskEvalCache = new Map<string, FloodAndWaterTableRiskResult>();
 
@@ -253,17 +250,17 @@ export function evaluateFloodAndWaterTableRisk(
     }
   }
 
-  const hazardAssessment = isProvincial
+  const resolvedHazardAssessment = isProvincial
     ? precomputedHazard
     : (precomputedHazard ?? EnvironmentalHazardService.evaluateCoordinate(coordinates));
 
-  const result = evaluateCatchmentAndWaterTableRisk(
+  const result = evaluateFloodAndWaterTableScreening(
     suburbOrAddress,
     elevationM,
     floodHazardArea,
     {
       ...options,
-      hazardAssessment,
+      hazardAssessment: resolvedHazardAssessment,
     }
   );
 
@@ -274,6 +271,9 @@ export function evaluateFloodAndWaterTableRisk(
     floodRiskEvalCache.set(key, result);
   }
 
-  return result;
+  return {
+    ...result,
+    recommendations: [...result.recommendations],
+  };
 }
 
