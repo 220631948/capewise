@@ -98,6 +98,7 @@ export const FORBIDDEN_STATIC_IMPORTS = [
       'DepartureDeltaSimulator',
       'OpportunityScoreCard',
       'Planning3DMassingView',
+      'InfrastructureSitingPanel',
     ],
   },
   {

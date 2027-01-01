@@ -75,9 +75,10 @@ export const GeographicScopeBar: React.FC<GeographicScopeBarProps> = ({
     return (
       <div
         data-overlay-id="geographic-scope-bar"
+        title="Citywide scope — no geographic filter"
         className="flex max-w-full items-start gap-2 bg-surface-50 dark:bg-surface-100 border border-border-default rounded-xl px-3 py-1.5 text-xs font-medium text-fg-secondary"
       >
-        <MapPin className="mt-0.5 h-3.5 w-3.5 text-surface-400 shrink-0" />
+        <MapPin className="mt-0.5 h-3.5 w-3.5 text-surface-400 shrink-0" aria-hidden="true" />
         <span className="min-w-0 whitespace-normal break-words leading-snug">Citywide scope — no geographic filter</span>
       </div>
     );
