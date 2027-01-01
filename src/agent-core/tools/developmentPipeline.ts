@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-031).
+ *   - 2026-12-31: Downgrade confidence to medium and note incomplete coverage on partialWarning or truncated.
  *
  * AI AGENT NOTES:
  *   - Keep relative imports; never import Express or Firebase here.
@@ -129,12 +130,19 @@ export function createDevelopmentPipelineTool(
         };
       }
 
+      const isIncomplete = Boolean(result.provenance.partialWarning || result.provenance.truncated);
+      const coverageNote = result.provenance.partialWarning
+        ? ` Incomplete coverage: ${result.provenance.partialWarning}`
+        : result.provenance.truncated
+          ? ' Incomplete coverage: results were truncated at the query page limit.'
+          : '';
+
       const summary =
         `Development pipeline (${result.radiusMeters}m radius): ` +
         `${result.summary.parcelBdmCount} parcel BDM, ${result.summary.parcelLumCount} parcel LUM; ` +
         `${result.summary.nearbyBdmCount} nearby BDM, ${result.summary.nearbyLumCount} nearby LUM ` +
         `(${result.summary.inCirculationCount} in circulation).` +
-        (result.provenance.partialWarning ? ` Note: ${result.provenance.partialWarning}` : '');
+        coverageNote;
 
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:development_pipeline`,
@@ -143,7 +151,7 @@ export function createDevelopmentPipelineTool(
         toolName: 'development_pipeline',
         capturedAt: result.provenance.retrievedAt,
         geometryType: 'point',
-        confidence: result.provenance.partialWarning ? 'medium' : 'high',
+        confidence: isIncomplete ? 'medium' : 'high',
         tier: 1,
         assertions: [summary],
       };

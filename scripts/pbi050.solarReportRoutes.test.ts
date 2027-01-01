@@ -150,7 +150,7 @@ const ACTIVE_PRO_SUB: SubscriptionRecord = {
   maxUsers: 5,
   monthlyPriceZar: 1499,
   currentPeriodStart: '2026-12-01T00:00:00.000Z',
-  currentPeriodEnd: '2027-01-01T00:00:00.000Z',
+  currentPeriodEnd: '2099-01-01T00:00:00.000Z',
   cancelAtPeriodEnd: false,
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-12-01T00:00:00.000Z',
