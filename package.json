@@ -14,6 +14,7 @@
     "start": "NODE_ENV=production node dist/server.cjs",
     "preview": "vite preview",
     "seed": "tsx scripts/seed.ts",
+    "seed:rag": "tsx scripts/seed-lexical-rag.ts",
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit && tsc -p scripts/learning/tsconfig.json --noEmit && tsc -p bin/tsconfig.json --noEmit",
     "lint": "eslint --max-warnings=1879 src/ server.ts bin/ scripts/learning/ scripts/qa/ scripts/data/ functions/src/ firestore.rules && npm run typecheck",
