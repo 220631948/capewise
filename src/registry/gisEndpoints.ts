@@ -65,6 +65,12 @@ export interface ArcGisLayerEndpoint {
   readonly url: string;
 }
 
+export interface ArcGisMapServerExportEndpoint {
+  readonly serviceUrl: string;
+  readonly layerIds: readonly number[];
+  readonly exportUrlTemplate: string;
+}
+
 /** City of Cape Town ArcGIS Online organization FeatureServer base. */
 export const COCT_AGOL_ORG_BASE =
   'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services';
@@ -82,19 +88,21 @@ export const COCT_AGSEXT_FAILOVER_BASE =
 
 export type CoctHubItemKey =
   | 'serviceRequests'
+  | 'suburbElectricityBilling'
   | 'suburbWaterBilling'
   | 'valuations2022_2025'
   | 'buildingPlans'
   | 'propertyDisposals';
 
 /**
- * Verified City of Cape Town ArcGIS Online item IDs for the 5 date-stamped
+ * Verified City of Cape Town ArcGIS Online item IDs for the 6 date-stamped
  * datasets. Runtime discovery queries `COCT_AGOL_SERVICES_CATALOG_URL` via
  * `COCT_AGOL_CATALOG_MATCHERS`; these IDs are retained for backwards-compatible
  * key typing and live Hub item drift probes.
  */
 export const COCT_HUB_ITEM_IDS: Readonly<Record<CoctHubItemKey, string | null>> = Object.freeze({
   serviceRequests: 'da3b6d46845e4671bde500e8de7e1d3e',
+  suburbElectricityBilling: 'f764cc3a7371414a914be4f64699618e',
   suburbWaterBilling: 'a3e3fda17c1e4ab8b94fa8cf3d2e2328',
   valuations2022_2025: 'a4c2a0c4bff74874b1c0e6105c50b516',
   buildingPlans: 'a9a32e2ecc074b318ee0ad136fb7e2af',
@@ -121,7 +129,7 @@ export interface ResolvedCoctCatalogService {
   readonly url: string;
 }
 
-/** Typed catalog matchers for all 5 date-stamped CoCT ArcGIS Online datasets. */
+/** Typed catalog matchers for all 6 date-stamped CoCT ArcGIS Online datasets. */
 export const COCT_AGOL_CATALOG_MATCHERS: Readonly<Record<CoctCatalogDatasetKey, CoctCatalogMatcher>> =
   Object.freeze({
     serviceRequests: Object.freeze({
@@ -129,6 +137,10 @@ export const COCT_AGOL_CATALOG_MATCHERS: Readonly<Record<CoctCatalogDatasetKey, 
       pattern: /^Service_Requests_/i,
       excludePattern: /(?:^|_)spatial$/i,
       preferPattern: /(?:_until_|_to_)/i,
+    }),
+    suburbElectricityBilling: Object.freeze({
+      key: 'suburbElectricityBilling',
+      pattern: /^Suburb_Level_Electricity_Billing_/i,
     }),
     suburbWaterBilling: Object.freeze({
       key: 'suburbWaterBilling',
@@ -186,6 +198,7 @@ const MONTH_NAME_TO_NUMBER: Readonly<Record<string, number>> = Object.freeze({
 
 const COCT_FAILOVER_COOLDOWN_MS = 5 * 60 * 1000;
 let esapqaCircuitOpenUntilMs = 0;
+let citymapsCircuitOpenUntilMs = 0;
 
 /** Returns the active Theme_Based base URL, switching to citymaps during the 5-minute failover window. */
 export function getActiveCoctThemeBase(nowMs = Date.now()): string {
@@ -199,8 +212,54 @@ export function tripCoctEsapqaFailover(nowMs = Date.now()): void {
   esapqaCircuitOpenUntilMs = nowMs + COCT_FAILOVER_COOLDOWN_MS;
 }
 
+/** Trips the 5-minute circuit breaker for citymaps.capetown.gov.za. */
+export function tripCoctCitymapsFailover(nowMs = Date.now()): void {
+  citymapsCircuitOpenUntilMs = nowMs + COCT_FAILOVER_COOLDOWN_MS;
+}
+
+/** Trips the 5-minute circuit breaker for whichever CoCT host matches `url`. */
+export function tripCoctHostFailover(url: string, nowMs = Date.now()): void {
+  if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+    tripCoctEsapqaFailover(nowMs);
+  } else if (url.startsWith(COCT_AGSEXT_FAILOVER_BASE)) {
+    tripCoctCitymapsFailover(nowMs);
+  }
+}
+
+/** Returns true if the CoCT host for `url` is currently inside its 5-minute failover cooldown. */
+export function isCoctHostCircuitOpen(url: string, nowMs = Date.now()): boolean {
+  if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+    return nowMs < esapqaCircuitOpenUntilMs;
+  }
+  if (url.startsWith(COCT_AGSEXT_FAILOVER_BASE)) {
+    return nowMs < citymapsCircuitOpenUntilMs;
+  }
+  return false;
+}
+
+/**
+ * Orders candidate CoCT host URLs so hosts with closed circuits are tried before
+ * hosts currently inside their 5-minute failover cooldown.
+ */
+export function orderCoctHostsByCircuit(
+  hosts: readonly string[],
+  nowMs = Date.now(),
+): string[] {
+  const healthy: string[] = [];
+  const coolingDown: string[] = [];
+  for (const host of hosts) {
+    if (isCoctHostCircuitOpen(host, nowMs)) {
+      coolingDown.push(host);
+    } else {
+      healthy.push(host);
+    }
+  }
+  return healthy.length > 0 ? [...healthy, ...coolingDown] : [...hosts];
+}
+
 export function resetCoctFailoverState(): void {
   esapqaCircuitOpenUntilMs = 0;
+  citymapsCircuitOpenUntilMs = 0;
 }
 
 /** Backwards-compatible alias for `resetCoctCatalogCache()` (for unit tests). */
@@ -219,9 +278,25 @@ export function getCoctFailoverMirrorUrl(url: string): string | null {
   return null;
 }
 
+async function hasEsriErrorBody(res: Response): Promise<boolean> {
+  if (!res.ok || typeof res.clone !== 'function') {
+    return false;
+  }
+  try {
+    const text = await res.clone().text();
+    if (!text || text.trimStart()[0] !== '{') {
+      return false;
+    }
+    const parsed = JSON.parse(text) as { error?: unknown };
+    return Boolean(parsed && typeof parsed === 'object' && parsed.error);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Fetches a CoCT ArcGIS URL with automatic 5-minute esapqa <-> citymaps failover
- * on 5xx responses or network timeouts.
+ * on 5xx responses, HTTP-200 Esri `{ error }` payloads, or network timeouts.
  */
 export async function fetchWithCoctFailover(
   url: string,
@@ -234,25 +309,21 @@ export async function fetchWithCoctFailover(
     return fetchImpl(url, init);
   }
   const primary =
-    nowMs < esapqaCircuitOpenUntilMs && url.startsWith(COCT_AGSEXT_THEME_BASE)
+    isCoctHostCircuitOpen(url, nowMs) && !isCoctHostCircuitOpen(mirror, nowMs)
       ? mirror
       : url;
   const secondary = primary === url ? mirror : url;
 
   try {
     const res = await fetchImpl(primary, init);
-    if (res.status >= 500 && res.status <= 599) {
-      if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
-        tripCoctEsapqaFailover(nowMs);
-      }
+    if ((res.status >= 500 && res.status <= 599) || (await hasEsriErrorBody(res))) {
+      tripCoctHostFailover(primary, nowMs);
       return fetchImpl(secondary, init);
     }
     return res;
   } catch (err) {
     if (init?.signal?.aborted) throw err;
-    if (primary.startsWith(COCT_AGSEXT_THEME_BASE)) {
-      tripCoctEsapqaFailover(nowMs);
-    }
+    tripCoctHostFailover(primary, nowMs);
     return fetchImpl(secondary, init);
   }
 }
@@ -379,7 +450,7 @@ function compareCatalogCandidates(
   return a.name > b.name ? -1 : 1;
 }
 /**
- * Deterministically selects the canonical FeatureServer for each of the 5
+ * Deterministically selects the canonical FeatureServer for each of the 6
  * date-stamped CoCT AGOL datasets from a raw catalog `services` list.
  */
 export function selectCoctCatalogServices(
@@ -592,6 +663,18 @@ function makeLayerEndpoint(serviceUrl: string, layerId: number): ArcGisLayerEndp
   });
 }
 
+function makeMapServerExportEndpoint(
+  serviceUrl: string,
+  layerIds: readonly number[],
+): ArcGisMapServerExportEndpoint {
+  const frozenIds = Object.freeze([...layerIds]);
+  return Object.freeze({
+    serviceUrl,
+    layerIds: frozenIds,
+    exportUrlTemplate: `${serviceUrl}/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:${frozenIds.join(',')}&size=256,256&format=png32&transparent=true&f=image`,
+  });
+}
+
 /** Canonical CoCT ArcGIS Online FeatureServer roots. */
 export const COCT_AGOL_SERVICES = Object.freeze({
   property: coctAgolFeatureServer('Property'),
@@ -601,6 +684,7 @@ export const COCT_AGOL_SERVICES = Object.freeze({
   wetlands: coctAgolFeatureServer('Wetlands'),
   buildingPlans: coctAgolFeatureServer('Building_Plan_Approvals_2014_to_2025'),
   serviceRequests: coctAgolFeatureServer('Service_Requests_2023_until_20_May_2026'),
+  suburbElectricityBilling: coctAgolFeatureServer('Suburb_Level_Electricity_Billing_2021_to_March_2026'),
   suburbWaterBilling: coctAgolFeatureServer('Suburb_Level_Water_Billing_2021_to_March_2026'),
   airQualityPm10: coctAgolFeatureServer('Air_Quality___Particulate_Matter(PM10)_2022_to_2024'),
   propertyDisposals: coctAgolFeatureServer('Property_Disposals_Jan_2025_to_June_2026'),
@@ -616,6 +700,7 @@ export const COCT_AGOL_LAYERS = Object.freeze({
   wetlands: makeLayerEndpoint(COCT_AGOL_SERVICES.wetlands, 0),
   buildingPlans: makeLayerEndpoint(COCT_AGOL_SERVICES.buildingPlans, 0),
   serviceRequests: makeLayerEndpoint(COCT_AGOL_SERVICES.serviceRequests, 0),
+  suburbElectricityBilling: makeLayerEndpoint(COCT_AGOL_SERVICES.suburbElectricityBilling, 0),
   suburbWaterBilling: makeLayerEndpoint(COCT_AGOL_SERVICES.suburbWaterBilling, 0),
   airQualityPm10: makeLayerEndpoint(COCT_AGOL_SERVICES.airQualityPm10, 0),
   propertyDisposals: makeLayerEndpoint(COCT_AGOL_SERVICES.propertyDisposals, 0),
@@ -630,12 +715,14 @@ export const COCT_ODP_SPLIT_SERVERS = Object.freeze({
   split4: coctOdpSplitFeatureServer(4),
   split5: coctOdpSplitFeatureServer(5),
   split6: coctOdpSplitFeatureServer(6),
+  split11: coctOdpSplitFeatureServer(11),
   split12: coctOdpSplitFeatureServer(12),
 });
 
 /** Canonical CoCT /agsext/ Theme_Based layer endpoints. */
 export const COCT_ODP_LAYERS = Object.freeze({
   electricitySubstations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split1, 0),
+  electricitySupplyAuthority: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split1, 3),
   libraries: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split1, 15),
   sportsGrounds: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split2, 1),
   parks: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split2, 3),
@@ -646,14 +733,23 @@ export const COCT_ODP_LAYERS = Object.freeze({
   suburbWards: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split5, 6),
   fireStations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split5, 7),
   addressPoints: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 1),
+  scenicRoutes: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 5),
   parkingPt1: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 6),
   roadCenterline: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 8),
   mycitiStops: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 10),
   taxiRoutes: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 11),
   railway: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 5),
   trainStations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 6),
+  scenicDrives: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 34),
   schools: makeLayerEndpoint(coctThemeMapServer('Community_Services'), 6),
 });
+
+const WCG_ADMIN_BOUNDARIES_MAP_SERVER = wcgMapServer(
+  'SpatialDataWarehouse/AfriGIS_MainAdminBoundaries',
+);
+const WCG_PROVINCIAL_SDF_MAP_SERVER = wcgMapServer(
+  'DEADP/WC_Provincial_Spatial_Development_Frameworks',
+);
 
 /** Canonical Western Cape Government /server2/ endpoints. */
 export const WCG_SERVICES = Object.freeze({
@@ -662,5 +758,15 @@ export const WCG_SERVICES = Object.freeze({
   planningCadastre: makeLayerEndpoint(
     wcgMapServer('SpatialDataWarehouse/SG_PlanningCadastre'),
     2,
+  ),
+  adminBoundariesMapServer: WCG_ADMIN_BOUNDARIES_MAP_SERVER,
+  provincialSpatialDevelopmentFrameworksMapServer: WCG_PROVINCIAL_SDF_MAP_SERVER,
+  adminBoundaries: makeMapServerExportEndpoint(
+    WCG_ADMIN_BOUNDARIES_MAP_SERVER,
+    [16, 18],
+  ),
+  provincialSpatialDevelopmentFrameworks: makeMapServerExportEndpoint(
+    WCG_PROVINCIAL_SDF_MAP_SERVER,
+    [24, 26, 28, 32, 33, 34],
   ),
 });
