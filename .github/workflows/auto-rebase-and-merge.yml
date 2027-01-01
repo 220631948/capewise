@@ -60,6 +60,10 @@
 #   - Exact JSON array membership checks for opt-out labels
 #
 # CHANGE NOTES:
+#   - 2026-12-30: integrated shared pairwise competing PR conflict
+#     detector (`scripts/qa/detect-competing-prs.mjs`) in both PR-event
+#     and sweep jobs to prevent dual-arming conflicting PRs and disarm
+#     lower-priority competing peers while preserving existing guards.
 #   - 2026-12-31: enabled squash auto-merge by default on all
 #     non-draft PRs (immediate on PR events + sweep on push/schedule/
 #     dispatch), skipping only drafts and explicit opt-out labels
@@ -139,8 +143,16 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: read
 
     steps:
+      - name: Checkout default branch for shared scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+
       - name: Check GitHub App token configuration
         id: check_app_token
         shell: bash
@@ -303,6 +315,57 @@ jobs:
             exit 0
           fi
 
+          # Fail-closed competing-PR conflict gate before arming or keeping auto-merge armed.
+          if [[ ! -f scripts/qa/detect-competing-prs.mjs ]]; then
+            echo "::warning::scripts/qa/detect-competing-prs.mjs not found on default branch; failing closed and skipping auto-merge."
+            exit 0
+          fi
+
+          GATE_EXIT=0
+          GATE_JSON=$(node scripts/qa/detect-competing-prs.mjs \
+            --repo "$REPO" \
+            --pr "$PR_NUMBER" \
+            --format json) || GATE_EXIT=$?
+
+          if [[ $GATE_EXIT -ne 0 ]] || ! printf '%s\n' "$GATE_JSON" | jq -e 'type == "object" and (.decision | type == "string")' >/dev/null 2>&1; then
+            echo "::warning::PR #$PR_NUMBER: competing-PR detector failed (exit $GATE_EXIT); failing closed and skipping auto-merge."
+            exit 0
+          fi
+
+          GATE_DECISION=$(printf '%s\n' "$GATE_JSON" | jq -r '.decision')
+          if [[ "$GATE_DECISION" != "allow" ]]; then
+            GATE_BLOCKED_BY=$(printf '%s\n' "$GATE_JSON" | jq -r '.blockedBy // .winner // "peer"')
+            GATE_REASON=$(printf '%s\n' "$GATE_JSON" | jq -r '.reason // "Competing PR conflict detected"')
+            echo "::notice::PR #$PR_NUMBER blocked from auto-merge by competing PR #${GATE_BLOCKED_BY}: $GATE_REASON"
+            if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+              disable_auto_merge "$PR_NUMBER" "competing PR #${GATE_BLOCKED_BY}" || true
+            fi
+
+            BLOCK_COMMENT=$(printf '%s\n' "$GATE_JSON" | jq -r '.blockCommentBody // empty')
+            if [[ -n "$BLOCK_COMMENT" ]]; then
+              EXISTING_COMMENT=$(gh api \
+                "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100" \
+                --jq '[.[] | select(.body | contains("<!-- jules-automerge-competing-block -->"))] | .[0] // empty' \
+                2>/dev/null || echo "")
+              if [[ -z "$EXISTING_COMMENT" ]]; then
+                gh pr comment "$PR_NUMBER" \
+                  --repo "$REPO" \
+                  --body "$BLOCK_COMMENT" \
+                  >/dev/null 2>&1 || true
+              else
+                EXISTING_ID=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.id // empty')
+                EXISTING_BODY=$(printf '%s\n' "$EXISTING_COMMENT" | jq -r '.body // ""')
+                if [[ -n "$EXISTING_ID" && "$EXISTING_BODY" != "$BLOCK_COMMENT" ]]; then
+                  gh api -X PATCH \
+                    "repos/${REPO}/issues/comments/${EXISTING_ID}" \
+                    -f body="$BLOCK_COMMENT" \
+                    >/dev/null 2>&1 || true
+                fi
+              fi
+            fi
+            exit 0
+          fi
+
           if [[ "$HAS_AUTOMERGE" == "true" ]]; then
             echo "PR #$PR_NUMBER already has native auto-merge enabled."
             exit 0
@@ -331,6 +394,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: read
 
     steps:
       - name: Checkout default branch for shared scripts
@@ -459,8 +523,10 @@ jobs:
           PRS_FILE="$WORK_DIR/prs.json"
           AUTOMERGE_STATUS_FILE="$WORK_DIR/automerge-status.jsonl"
           NEWLY_ARMED_FILE="$WORK_DIR/newly-armed.txt"
+          DISARMED_FILE="$WORK_DIR/disarmed.txt"
           : > "$AUTOMERGE_STATUS_FILE"
           : > "$NEWLY_ARMED_FILE"
+          : > "$DISARMED_FILE"
 
           if [[ -n "$TARGET_PR_NUMBER" ]]; then
             if [[ ! "$TARGET_PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
@@ -476,6 +542,25 @@ jobs:
               --repo "$REPO" \
               --base master \
               --page-size 20 > "$PRS_FILE"
+          fi
+
+          COMPETING_CHECK_OK=false
+          COMPETING_JSON='{"gateByPr":{}}'
+          if [[ -f scripts/qa/detect-competing-prs.mjs ]]; then
+            COMPETING_EXIT=0
+            COMPETING_OUT=$(node scripts/qa/detect-competing-prs.mjs \
+              --repo "$REPO" \
+              --base master \
+              --format json \
+              --compact) || COMPETING_EXIT=$?
+            if [[ $COMPETING_EXIT -eq 0 ]] && printf '%s\n' "$COMPETING_OUT" | jq -e 'type == "object" and (.gateByPr | type == "object")' >/dev/null 2>&1; then
+              COMPETING_JSON="$COMPETING_OUT"
+              COMPETING_CHECK_OK=true
+            else
+              echo "::warning::Competing PR overlap detector failed during sweep (exit ${COMPETING_EXIT}); failing closed for new auto-merge arming."
+            fi
+          else
+            echo "::warning::scripts/qa/detect-competing-prs.mjs not found on default branch; failing closed for new auto-merge arming."
           fi
 
           TOTAL_PRS=$(jq 'length' "$PRS_FILE")
@@ -528,6 +613,7 @@ jobs:
                 if disable_auto_merge "$PR_NUM" "opt-out label"; then
                   AM_STATUS="Disarmed (opt-out label)"
                   AUTOMERGE_DISARMED_COUNT=$((AUTOMERGE_DISARMED_COUNT + 1))
+                  echo "$PR_NUM" >> "$DISARMED_FILE"
                 else
                   AM_STATUS="Disarm failed (see logs)"
                   ERROR_COUNT=$((ERROR_COUNT + 1))
@@ -542,6 +628,7 @@ jobs:
                   if disable_auto_merge "$PR_NUM" "Dependabot manual-review label"; then
                     AM_STATUS="Disarmed (Dependabot manual-review)"
                     AUTOMERGE_DISARMED_COUNT=$((AUTOMERGE_DISARMED_COUNT + 1))
+                    echo "$PR_NUM" >> "$DISARMED_FILE"
                   else
                     AM_STATUS="Disarm failed (see logs)"
                     ERROR_COUNT=$((ERROR_COUNT + 1))
@@ -561,6 +648,7 @@ jobs:
                   if disable_auto_merge "$PR_NUM" "file list fetch failed (fail-closed)"; then
                     AM_STATUS="Disarmed (file list fetch failed)"
                     AUTOMERGE_DISARMED_COUNT=$((AUTOMERGE_DISARMED_COUNT + 1))
+                    echo "$PR_NUM" >> "$DISARMED_FILE"
                   else
                     AM_STATUS="Disarm failed (see logs)"
                     ERROR_COUNT=$((ERROR_COUNT + 1))
@@ -573,6 +661,7 @@ jobs:
                     if disable_auto_merge "$PR_NUM" "Dependabot PR outside managed path allowlist"; then
                       AM_STATUS="Disarmed (Dependabot outside allowlist)"
                       AUTOMERGE_DISARMED_COUNT=$((AUTOMERGE_DISARMED_COUNT + 1))
+                      echo "$PR_NUM" >> "$DISARMED_FILE"
                     else
                       AM_STATUS="Disarm failed (see logs)"
                       ERROR_COUNT=$((ERROR_COUNT + 1))
@@ -586,22 +675,48 @@ jobs:
                 AM_STATUS="Skipped (Dependabot lane — managed by dependabot-automerge.yml)"
                 AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
               fi
-            elif [[ "$HAS_AUTOMERGE" == "true" ]]; then
-              AM_STATUS="Already armed"
-              AUTOMERGE_ALREADY_COUNT=$((AUTOMERGE_ALREADY_COUNT + 1))
-            else
-              ENABLE_RC=0
-              enable_auto_merge "$PR_NUM" || ENABLE_RC=$?
-              if [[ $ENABLE_RC -eq 0 ]]; then
-                AM_STATUS="Enabled (squash)"
-                AUTOMERGE_ENABLED_COUNT=$((AUTOMERGE_ENABLED_COUNT + 1))
-                echo "$PR_NUM" >> "$NEWLY_ARMED_FILE"
-              elif [[ $ENABLE_RC -eq 2 ]]; then
-                AM_STATUS="Clean (ready to merge)"
+            elif [[ "$COMPETING_CHECK_OK" != "true" ]]; then
+              if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+                AM_STATUS="Already armed (overlap check unavailable)"
                 AUTOMERGE_ALREADY_COUNT=$((AUTOMERGE_ALREADY_COUNT + 1))
               else
-                AM_STATUS="Enable failed (see logs)"
-                ERROR_COUNT=$((ERROR_COUNT + 1))
+                AM_STATUS="Skipped (overlap check failed, fail-closed)"
+                AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
+              fi
+            else
+              COMPETING_DECISION=$(printf '%s\n' "$COMPETING_JSON" | jq -r --arg key "$PR_NUM" '.gateByPr[$key].decision // "allow"')
+              COMPETING_WINNER=$(printf '%s\n' "$COMPETING_JSON" | jq -r --arg key "$PR_NUM" '.gateByPr[$key].blockedBy // .gateByPr[$key].winner // "peer"')
+              if [[ "$COMPETING_DECISION" != "allow" ]]; then
+                if [[ "$HAS_AUTOMERGE" == "true" ]]; then
+                  if disable_auto_merge "$PR_NUM" "competing PR conflict (winner #${COMPETING_WINNER})"; then
+                    AM_STATUS="Disarmed (competing PR #${COMPETING_WINNER})"
+                    AUTOMERGE_DISARMED_COUNT=$((AUTOMERGE_DISARMED_COUNT + 1))
+                    echo "$PR_NUM" >> "$DISARMED_FILE"
+                  else
+                    AM_STATUS="Disarm failed (see logs)"
+                    ERROR_COUNT=$((ERROR_COUNT + 1))
+                  fi
+                else
+                  AM_STATUS="Deferred (competing PR #${COMPETING_WINNER})"
+                  AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
+                fi
+              elif [[ "$HAS_AUTOMERGE" == "true" ]]; then
+                AM_STATUS="Already armed"
+                AUTOMERGE_ALREADY_COUNT=$((AUTOMERGE_ALREADY_COUNT + 1))
+              else
+                ENABLE_RC=0
+                enable_auto_merge "$PR_NUM" || ENABLE_RC=$?
+                if [[ $ENABLE_RC -eq 0 ]]; then
+                  AM_STATUS="Enabled (squash)"
+                  AUTOMERGE_ENABLED_COUNT=$((AUTOMERGE_ENABLED_COUNT + 1))
+                  echo "$PR_NUM" >> "$NEWLY_ARMED_FILE"
+                elif [[ $ENABLE_RC -eq 2 ]]; then
+                  AM_STATUS="Clean (ready to merge)"
+                  AUTOMERGE_ALREADY_COUNT=$((AUTOMERGE_ALREADY_COUNT + 1))
+                else
+                  AM_STATUS="Enable failed (see logs)"
+                  ERROR_COUNT=$((ERROR_COUNT + 1))
+                fi
               fi
             fi
 
@@ -618,17 +733,25 @@ jobs:
             NEWLY_ARMED_JSON=$(jq -R 'tonumber' "$NEWLY_ARMED_FILE" | jq -s '.')
           fi
 
+          DISARMED_JSON='[]'
+          if [[ -s "$DISARMED_FILE" ]]; then
+            DISARMED_JSON=$(jq -R 'tonumber' "$DISARMED_FILE" | jq -s '.')
+          fi
+
           # Phase B: Update BEHIND PR branches in controlled batches.
           # Priority: (1) auto-merge-enabled first, (2) BEHIND mergeStateStatus first,
           # (3) oldest createdAt first, (4) lowest PR number first.
           SORTED_PRS_FILE="$WORK_DIR/sorted-prs.jsonl"
-          jq -c --argjson newly "$NEWLY_ARMED_JSON" '
+          jq -c --argjson newly "$NEWLY_ARMED_JSON" --argjson disarmed "$DISARMED_JSON" '
             map(
               . as $pr
               | . + {
                 effectiveAutoMerge: (
-                  ($pr.autoMergeRequest != null) or
-                  (($newly | index($pr.number)) != null)
+                  (
+                    ($pr.autoMergeRequest != null) or
+                    (($newly | index($pr.number)) != null)
+                  ) and
+                  (($disarmed | index($pr.number)) == null)
                 )
               }
             )
@@ -732,8 +855,8 @@ jobs:
             echo "### Summary"
             echo "- Auto-merge newly enabled (squash): $AUTOMERGE_ENABLED_COUNT"
             echo "- Auto-merge already armed / clean: $AUTOMERGE_ALREADY_COUNT"
-            echo "- Auto-merge disarmed (opt-out label): $AUTOMERGE_DISARMED_COUNT"
-            echo "- Auto-merge skipped (draft / fork / opt-out): $AUTOMERGE_SKIPPED_COUNT"
+            echo "- Auto-merge disarmed (opt-out label / competing PR): $AUTOMERGE_DISARMED_COUNT"
+            echo "- Auto-merge skipped (draft / fork / opt-out / competing PR): $AUTOMERGE_SKIPPED_COUNT"
             echo "- Branches updated with master: $UPDATED_COUNT / $MAX_UPDATES"
             echo "- Branches deferred by batch cap: $DEFERRED_COUNT"
             echo "- Already up-to-date: $UP_TO_DATE_COUNT"
