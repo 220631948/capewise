@@ -35,6 +35,9 @@
  *     PropertyFireRiskSummary with nearest fire distance, active count, and risk level
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Preserved real acq_datetime / acq_date timestamps from
+ *     /api/context/fires in fetchActiveHotspots() instead of fabricating
+ *     new Date().toISOString() when timestamps are omitted.
  *   - 2026-12-28: Propagate upstream FIRMS errors and missing API_BASE_URL cleanly
  *     to DataGovernor with AbortSignal.timeout, preserve 0-km nearestFireDistanceKm,
  *     and replace hardcoded checkHealth() with a bounded live endpoint probe.
@@ -68,7 +71,7 @@ export interface FireHotspotRecord {
   coordinates: [number, number]; // [lon, lat]
   brightnessKelvin: number;
   confidence: 'nominal' | 'low' | 'high';
-  acquisitionDate: string;
+  acquisitionDate: string | null;
   satellite: string;
   distanceKmToParcel?: number;
 }
@@ -311,8 +314,11 @@ export class FirmsFireProvider implements GeospatialDataProvider {
       geometry?: { coordinates?: unknown[] };
       properties?: {
         brightness?: number;
+        bright_ti4?: number;
         confidence?: FireHotspotRecord['confidence'];
-        acq_date?: string;
+        acq_datetime?: string | null;
+        acq_date?: string | null;
+        acq_time?: string | null;
         satellite?: string;
       };
     }
@@ -336,9 +342,9 @@ export class FirmsFireProvider implements GeospatialDataProvider {
       .map((f, idx: number) => ({
         id: f.id || `hotspot_${idx}`,
         coordinates: [f.geometry.coordinates[0], f.geometry.coordinates[1]] as [number, number],
-        brightnessKelvin: f.properties?.brightness || 320,
+        brightnessKelvin: f.properties?.brightness ?? f.properties?.bright_ti4 ?? 320,
         confidence: f.properties?.confidence || 'nominal',
-        acquisitionDate: f.properties?.acq_date || new Date().toISOString(),
+        acquisitionDate: f.properties?.acq_datetime || f.properties?.acq_date || null,
         satellite: f.properties?.satellite || 'VIIRS'
       }));
   }
