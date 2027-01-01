@@ -505,7 +505,7 @@ import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRunti
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { createEngine } from './src/agent-core/index.ts';
+import { createEngine, parseCorridorInput } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
 import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
@@ -5361,6 +5361,11 @@ async function startServer() {
         }
       }
 
+      const parsedCorridor = parseCorridorInput(body as Record<string, unknown>);
+      if (parsedCorridor.error) {
+        return res.status(400).json({ error: parsedCorridor.error, code: 'INVALID_CORRIDOR' });
+      }
+
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
       const isSuperAdmin =
@@ -5400,8 +5405,11 @@ async function startServer() {
             typeof body.radiusMeters === 'number' && body.radiusMeters > 0
               ? body.radiusMeters
               : undefined,
-            erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
-            suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
+          erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
+          suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
+          corridorCoordinates: parsedCorridor.corridorCoordinates,
+          corridorLineString: parsedCorridor.corridorLineString,
+          corridorHalfWidthMeters: parsedCorridor.corridorHalfWidthMeters,
         },
         {
           userId: verifiedUserId,

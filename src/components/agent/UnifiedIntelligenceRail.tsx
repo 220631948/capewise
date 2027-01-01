@@ -53,6 +53,8 @@
  *     submission with fresh runId minting, session_status handling, dedicated
  *     Resume Stream recovery with viewport fallback, and server-side cancel
  *     propagation via POST /api/agent/stream/cancel.
+ *   - 2026-12-31: Forwarded drawn corridorCoordinates and corridorHalfWidthMeters
+ *     to /api/agent/stream and surfaced visible planner fallback notices.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
@@ -102,6 +104,8 @@ interface UnifiedIntelligenceRailProps {
   isOpen: boolean;
   onClose: () => void;
   viewportCenter?: [number, number]; // [lng, lat]
+  corridorCoordinates?: readonly (readonly [number, number])[] | null;
+  corridorHalfWidthMeters?: number;
   onSaveToWorkspace?: (features: FeatureCollection, title: string) => void;
   initialQuery?: string;
 }
@@ -157,6 +161,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   isOpen,
   onClose,
   viewportCenter,
+  corridorCoordinates,
+  corridorHalfWidthMeters,
   onSaveToWorkspace,
   initialQuery,
 }) => {
@@ -343,6 +349,16 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           // not Last-Event-ID, because CORS allowedHeaders omits that header).
           runId: resumeRunIdRef.current ?? undefined,
         };
+        if (Array.isArray(corridorCoordinates) && corridorCoordinates.length >= 2) {
+          requestPayload.corridorCoordinates = corridorCoordinates;
+          if (
+            typeof corridorHalfWidthMeters === 'number' &&
+            Number.isFinite(corridorHalfWidthMeters) &&
+            corridorHalfWidthMeters > 0
+          ) {
+            requestPayload.corridorHalfWidthMeters = corridorHalfWidthMeters;
+          }
+        }
         if (canResume && lastEventIdRef.current >= 0) {
           requestPayload.lastEventId = lastEventIdRef.current;
         }
@@ -548,7 +564,15 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         }
       }
     },
-    [runStatus, viewportCenter, clearScratchpad, setScratchpadFeatures, clearResumeState]
+    [
+      runStatus,
+      viewportCenter,
+      corridorCoordinates,
+      corridorHalfWidthMeters,
+      clearScratchpad,
+      setScratchpadFeatures,
+      clearResumeState,
+    ]
   );
 
   const handleResume = useCallback(() => {
@@ -690,6 +714,15 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         {connectionNotice && (
           <InlineAlert variant="warning" title="Connection Interrupted">
             <p>{connectionNotice}</p>
+          </InlineAlert>
+        )}
+
+        {currentPlan?.plannerFallback && (
+          <InlineAlert variant="warning" title="Planner Fallback Active">
+            <p>
+              Standard rule-based planning was used because AI planning could not complete (
+              {currentPlan.plannerFallback.code}): {currentPlan.plannerFallback.reason}
+            </p>
           </InlineAlert>
         )}
 
