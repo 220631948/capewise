@@ -29,6 +29,8 @@
  *   Output: status codes and JSON bodies asserted against the pre-move shape.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Removed imports and direct unit assertions for deleted unused
+ *     farm telemetry sanitizers; kept HTTP round-trip and INVALID_EO_PAYLOAD tests.
  *   - 2026-12-30: Added provincial farm unit tests covering Enterprise branding,
  *     non-Enterprise fallback, atomic quota exhaustion (HTTP 402), super-admin
  *     bypass (role and isSuperAdmin), and fail-closed Firestore errors (HTTP 503).
@@ -50,8 +52,6 @@ import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
   createPlanningDossierHandler,
   createPermitwiseDossierCompileHandler,
-  sanitizeProvincialFarmNdviInput,
-  sanitizeProvincialFarmWildfireInput,
 } from './planningDossierRoutes.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
@@ -1096,42 +1096,6 @@ test('dossier generate prints exact shortCode and id persisted in report_seals w
 });
 
 test('provincial farm dossier generate validates ndvi/wildfire payloads, renders telemetry, and registers seal in ledger', async () => {
-  // Unit validation checks for type safety and length limits
-  assert.equal(sanitizeProvincialFarmNdviInput(null), null);
-  assert.equal(sanitizeProvincialFarmNdviInput({ cloudCoverPercent: 12 }), null);
-  const sanitizedNdvi = sanitizeProvincialFarmNdviInput({
-    sceneId: 'S2A_'.repeat(60),
-    acquisitionDate: '2026-12-20T08:30:00Z',
-    cloudCoverPercent: 12.5,
-    ndviScore: 0.71,
-    sceneCount: 4,
-  });
-  assert.ok(sanitizedNdvi);
-  assert.equal(sanitizedNdvi.sceneId?.length, 120);
-  assert.equal(sanitizedNdvi.ndviScore, 0.71);
-  assert.equal(
-    sanitizeProvincialFarmNdviInput({
-      acquisitionDate: '2026-12-20',
-      cloudCoverPercent: 999,
-      ndviScore: 5,
-    })?.cloudCoverPercent,
-    null
-  );
-
-  assert.equal(sanitizeProvincialFarmWildfireInput({ riskTier: 'UNAVAILABLE' }), null);
-  assert.equal(sanitizeProvincialFarmWildfireInput({ riskTier: 'UNKNOWN_TIER' }), null);
-  const sanitizedWildfire = sanitizeProvincialFarmWildfireInput({
-    riskTier: 'high',
-    activeFiresWithin10km: 3,
-    historicalFiresWithin5km: 7,
-    nearestFireDistanceMeters: 2400,
-    wuiDistanceMeters: -10,
-  });
-  assert.ok(sanitizedWildfire);
-  assert.equal(sanitizedWildfire.riskTier, 'HIGH');
-  assert.equal(sanitizedWildfire.activeFiresWithin10km, 3);
-  assert.equal(sanitizedWildfire.wuiDistanceMeters, null);
-
   // Full HTTP round-trip for provincial farm with valid telemetry
   const res = await post({
     jurisdictionMode: 'provincial_farm',

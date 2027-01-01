@@ -41,6 +41,8 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Removed unused provincial farm NDVI/wildfire sanitizer helpers
+ *     superseded by validateProvincialFarmNdviPayload and validateProvincialFarmWildfirePayload.
  *   - 2026-12-31: Removed silent synthetic parcel defaults (Erf 1042, GB1, 750 m2, R3.5M).
  *     Enforced HTTP 400 MISSING_PARCEL_ATTRIBUTES validation before credit reservation,
  *     included per-field provenance in canonicalObject before SHA-256 hashing, and
@@ -129,75 +131,6 @@ import {
 import type { DossierOverridableField } from '../../types/dossier.ts';
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
-
-const SANITIZED_WILDFIRE_RISK_TIERS = new Set(['LOW', 'MODERATE', 'HIGH', 'EXTREME']);
-
-function sanitizeBoundedString(value: unknown, maxLen: number): string | null {
-  if (typeof value !== 'string') return null;
-  let cleaned = '';
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    cleaned += code < 0x20 || code === 0x7f ? ' ' : value[i];
-  }
-  const trimmed = cleaned.trim();
-  if (!trimmed) return null;
-  return trimmed.slice(0, maxLen);
-}
-
-function sanitizeFiniteRange(value: unknown, min: number, max: number): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  if (value < min || value > max) return null;
-  return value;
-}
-
-function sanitizeNonNegativeInt(value: unknown, max: number): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  const rounded = Math.round(value);
-  if (rounded < 0 || rounded > max) return null;
-  return rounded;
-}
-
-export function sanitizeProvincialFarmNdviInput(raw: unknown): ProvincialFarmNdviSnapshot | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return null;
-  }
-  const obj = raw as Record<string, unknown>;
-  const sceneId = sanitizeBoundedString(obj.sceneId, 120);
-  const acquisitionDate = sanitizeBoundedString(obj.acquisitionDate, 40);
-  if (!acquisitionDate && !sceneId) {
-    return null;
-  }
-
-  return {
-    sceneId,
-    acquisitionDate,
-    cloudCoverPercent: sanitizeFiniteRange(obj.cloudCoverPercent, 0, 100),
-    ndviScore: sanitizeFiniteRange(obj.ndviScore, -1, 1),
-    sceneCount: sanitizeNonNegativeInt(obj.sceneCount, 10_000),
-    previousAcquisitionDate: sanitizeBoundedString(obj.previousAcquisitionDate, 40),
-    retrievedAt: sanitizeBoundedString(obj.retrievedAt, 40),
-  };
-}
-
-export function sanitizeProvincialFarmWildfireInput(raw: unknown): ProvincialFarmWildfireSnapshot | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return null;
-  }
-  const obj = raw as Record<string, unknown>;
-  const rawTier = sanitizeBoundedString(obj.riskTier, 24)?.toUpperCase() ?? null;
-  if (!rawTier || !SANITIZED_WILDFIRE_RISK_TIERS.has(rawTier)) {
-    return null;
-  }
-
-  return {
-    riskTier: rawTier,
-    activeFiresWithin10km: sanitizeNonNegativeInt(obj.activeFiresWithin10km, 100_000),
-    historicalFiresWithin5km: sanitizeNonNegativeInt(obj.historicalFiresWithin5km, 100_000),
-    nearestFireDistanceMeters: sanitizeFiniteRange(obj.nearestFireDistanceMeters, 0, 5_000_000),
-    wuiDistanceMeters: sanitizeFiniteRange(obj.wuiDistanceMeters, 0, 5_000_000),
-    queriedAt: sanitizeBoundedString(obj.queriedAt, 40),
-  };
-}
 
 export type PlanningDossierError = Error & { status?: number; code?: string };
 
