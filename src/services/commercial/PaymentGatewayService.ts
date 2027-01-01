@@ -1149,22 +1149,31 @@ export class PaymentGatewayService {
         uid: params.uid ?? null,
         createdAt: new Date().toISOString(),
       };
-      const intentsCol = this.db.collection(COMMERCIAL_CHECKOUT_INTENTS_COLLECTION);
-      const writes: Promise<unknown>[] = [intentsCol.doc(reference).set(intentRecord)];
-      if (session.sessionId && session.sessionId !== reference) {
-        writes.push(intentsCol.doc(session.sessionId).set(intentRecord));
-      }
       let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
       try {
-        await Promise.race([
-          Promise.all(writes),
-          new Promise<never>((_, reject) => {
-            timeoutHandle = setTimeout(() => reject(new Error('CHECKOUT_INTENT_PERSIST_TIMEOUT')), 2000);
-            if (typeof timeoutHandle.unref === 'function') {
-              timeoutHandle.unref();
-            }
-          }),
-        ]);
+        const intentsCol = this.db.collection(COMMERCIAL_CHECKOUT_INTENTS_COLLECTION);
+        const refDoc = typeof intentsCol?.doc === 'function' ? intentsCol.doc(reference) : null;
+        const writes: Promise<unknown>[] = [];
+        if (refDoc && typeof refDoc.set === 'function') {
+          writes.push(refDoc.set(intentRecord));
+        }
+        if (session.sessionId && session.sessionId !== reference && typeof intentsCol?.doc === 'function') {
+          const sessionDoc = intentsCol.doc(session.sessionId);
+          if (sessionDoc && typeof sessionDoc.set === 'function') {
+            writes.push(sessionDoc.set(intentRecord));
+          }
+        }
+        if (writes.length > 0) {
+          await Promise.race([
+            Promise.all(writes),
+            new Promise<never>((_, reject) => {
+              timeoutHandle = setTimeout(() => reject(new Error('CHECKOUT_INTENT_PERSIST_TIMEOUT')), 2000);
+              if (typeof timeoutHandle.unref === 'function') {
+                timeoutHandle.unref();
+              }
+            }),
+          ]);
+        }
       } catch (err) {
         console.warn('[PaymentGatewayService] Failed to persist checkout intent (webhook will fail closed to no_pi):', err);
       } finally {
