@@ -1099,8 +1099,8 @@ const ParcelDetailPageContent = () => {
             </TabsContent>
           ) : error ? (
             <TabsContent value={activeTab} className="mt-0">
-              <ErrorState 
-                headingAs="h2"
+              <ErrorState
+                headingLevel={2}
                 title={error.includes("could not be found") ? "Parcel Record Not Found" : "Data Acquisition Failed"}
                 description={error}
                 onRetry={retry}
