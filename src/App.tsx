@@ -39,6 +39,8 @@
  *     Routed UI tree wrapped in providers, Google Maps APIProvider
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mounted public /micro-developer SSRU & PT1/PT2 yield screener
+ *     route (lazy-loaded MicroDeveloperScreenerPage) under AppRouteShell.
  *   - 2026-12-30: Removed services/arrears from APP_ROUTE_COMPONENTS so
  *     /app/services/arrears redirects to /app/services/billing via
  *     renderManifestRouteElement, passing redirectedFrom in router state.
@@ -161,6 +163,9 @@ const RatesCalculatorPage = lazy(() =>
 );
 const SecondDwellingScreenerPage = lazy(() =>
   import('@/pages/SecondDwellingScreenerPage').then(m => ({ default: m.SecondDwellingScreenerPage }))
+);
+const MicroDeveloperScreenerPage = lazy(() =>
+  import('@/pages/MicroDeveloperScreenerPage').then(m => ({ default: m.MicroDeveloperScreenerPage }))
 );
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
@@ -452,6 +457,7 @@ export default function App() {
                     <Route path="/verify/:sealId" element={<VerifyReportPage />} />
                     <Route path="/rates" element={<RatesCalculatorPage />} />
                     <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
+                    <Route path="/micro-developer" element={<MicroDeveloperScreenerPage />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
                     <Route path="/semigration-screener" element={<SemigrationScreenerPage />} />
