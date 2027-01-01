@@ -72,6 +72,7 @@ import {
   createSeasonalSpectralDeltaHandler,
   type StacObservationProvider,
 } from './contextRoutes.ts';
+import { clearOpenAqLocationCache } from '../connectors/openAqV3Connector.ts';
 
 // Captured BEFORE any test replaces globalThis.fetch. All client requests in
 // this file must go through realFetch, never through the global.
@@ -116,6 +117,7 @@ function jsonClient(path: string, body: unknown) {
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+  clearOpenAqLocationCache();
   server?.close();
   server = undefined;
 });
@@ -395,7 +397,7 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
     assert.equal(calls.length, 3, 'modelled + location + latest = three upstream calls');
     assert.equal(
       calls[1],
-      'https://api.openaq.org/v3/locations?coordinates=-33.92,18.42&radius=10000&limit=15',
+      'https://api.openaq.org/v3/locations?coordinates=-33.92,18.42&radius=10000&limit=25',
       'locations query must use v3 multi-station limit and omit legacy sort/order params',
     );
     assert.doesNotMatch(calls[1], /[?&](sort|order)=/);
@@ -473,7 +475,7 @@ test('air-quality falls back to next closest valid OpenAQ station when nearest i
     assert.equal(calls.length, 3, 'ineligible candidates must be skipped before /latest');
     assert.equal(
       calls[1],
-      'https://api.openaq.org/v3/locations?coordinates=-33.92,18.42&radius=10000&limit=15',
+      'https://api.openaq.org/v3/locations?coordinates=-33.92,18.42&radius=10000&limit=25',
     );
     assert.match(calls[2], /^https:\/\/api\.openaq\.org\/v3\/locations\/1003\/latest$/);
   } finally {
@@ -793,6 +795,113 @@ test('air-quality still answers modelled data when the OpenAQ lookup itself fail
     assert.equal(body.measured, null);
     assert.equal(body.current.usAqi, 41);
     assert.deepEqual(body.warnings, [], 'an OpenAQ failure is swallowed, not surfaced as a modelled warning');
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality sends v3 multi-station query without legacy sort/order and falls back in parallel when nearest station fails', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+    const freshIso = STATION_ISO(30 * 60 * 1000);
+    const staleIso = STATION_ISO(30 * 60 * 60 * 1000);
+    const seenUrls: string[] = [];
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      const parsedUrl = new URL(url);
+      seenUrls.push(url);
+      if (parsedUrl.hostname === 'air-quality-api.open-meteo.com') {
+        return new Response(
+          JSON.stringify({
+            current: {
+              time: '2026-11-06T06:00', us_aqi: 41, pm2_5: 8.2, pm10: 12.1,
+              nitrogen_dioxide: 5, ozone: 60, sulphur_dioxide: 1, carbon_monoxide: 220,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (parsedUrl.hostname === 'api.openaq.org' && parsedUrl.pathname === '/v3/locations') {
+        return new Response(
+          JSON.stringify({
+            results: [
+              // Closest (0 km) but stale datetimeLast -> pre-filtered out
+              {
+                id: 1001,
+                name: 'Stale Nearest',
+                coordinates: { latitude: -33.92, longitude: 18.42 },
+                datetimeLast: { utc: staleIso },
+                sensors: [{ id: 11, parameter: { name: 'pm25' } }],
+              },
+              // Second closest (~1.1 km) -> HTTP 500 on /latest
+              {
+                id: 1002,
+                name: 'Failing Station',
+                coordinates: { latitude: -33.93, longitude: 18.42 },
+                datetimeLast: { utc: freshIso },
+                sensors: [{ id: 12, parameter: { name: 'pm25' } }],
+              },
+              // Third closest (~2.2 km) -> valid fresh reading
+              {
+                id: 1003,
+                name: 'Fallback Valid Station',
+                coordinates: { latitude: -33.94, longitude: 18.42 },
+                datetimeLast: { utc: freshIso },
+                sensors: [{ id: 13, parameter: { name: 'pm25' } }],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (parsedUrl.hostname === 'api.openaq.org' && parsedUrl.pathname === '/v3/locations/1002/latest') {
+        return new Response('upstream error', { status: 500 });
+      }
+      if (parsedUrl.hostname === 'api.openaq.org' && parsedUrl.pathname === '/v3/locations/1003/latest') {
+        return new Response(
+          JSON.stringify({
+            results: [{ sensorsId: 13, value: 14.8, datetime: { utc: freshIso }, locationsId: 1003 }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    }) as unknown as typeof fetch;
+
+    const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      measured: { stationId: number; stationName: string; parameters: { pm25?: number } } | null;
+      evidenceBadge: { tier: number; label: string; source: string };
+    };
+
+    const locUrl = new URL(seenUrls.find((u) => u.includes('/v3/locations?'))!);
+    assert.equal(locUrl.searchParams.get('coordinates'), '-33.92,18.42');
+    assert.equal(locUrl.searchParams.get('radius'), '10000');
+    assert.equal(Number(locUrl.searchParams.get('limit')), 25);
+    assert.equal(locUrl.searchParams.has('sort'), false, 'must not send legacy v2 sort param');
+    assert.equal(locUrl.searchParams.has('order'), false, 'must not send legacy v2 order param');
+
+    assert.ok(body.measured !== null, 'must fall back to next valid measured station');
+    assert.equal(body.measured.stationId, 1003);
+    assert.equal(body.measured.stationName, 'Fallback Valid Station');
+    assert.equal(body.measured.parameters.pm25, 14.8);
+    assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
+
+    // Repeat request in the same 0.01° grid cell reuses cached /v3/locations metadata
+    const countBeforeRepeat = seenUrls.filter((u) => u.includes('/v3/locations?')).length;
+    const repeatRes = await client('/api/context/air-quality?lat=-33.921&lon=18.421');
+    assert.equal(repeatRes.status, 200);
+    const repeatBody = (await repeatRes.json()) as {
+      measured: { stationId: number } | null;
+      evidenceBadge: { tier: number; label: string; source: string };
+    };
+    assert.equal(repeatBody.measured?.stationId, 1003);
+    assert.deepEqual(repeatBody.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
+    const countAfterRepeat = seenUrls.filter((u) => u.includes('/v3/locations?')).length;
+    assert.equal(countAfterRepeat, countBeforeRepeat, 'repeat request in same grid cell must reuse cached /v3/locations');
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
