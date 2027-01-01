@@ -48,7 +48,7 @@
  */
 
 import { DEAL_STAGE_LABELS } from '@/types/domain';
-import { geminiService } from '@/services/geminiService';
+import { geminiService, type GroundingCitation } from '@/services/geminiService';
 import { formatZar } from '@/utils/formatters';
 import {
   DEAL_DOSSIER_ZAR_OPTIONS,
@@ -64,6 +64,7 @@ export const IC_MEMO_STATUTORY_ADVISORY_DISCLAIMER =
 export interface DealExecutiveSummaryDraftResult {
   text: string;
   source: 'gemini' | 'fallback' | 'error-fallback';
+  groundingCitations?: GroundingCitation[];
 }
 
 const QUOTA_OR_ERROR_RESPONSE_RE =
@@ -243,7 +244,32 @@ export async function draftDealExecutiveSummary(
 
   try {
     const prompt = buildDealExecutiveSummaryPrompt(deal, ratesData, zoningInfo, ddSummary);
-    const aiResult = await geminiService.generateText(prompt);
+    let capturedCitations: GroundingCitation[] = [];
+    const verifiedZoningCode =
+      zoningInfo.isVerified && zoningInfo.zoningCode
+        ? zoningInfo.zoningCode.trim().toUpperCase()
+        : undefined;
+    const erfNumber =
+      typeof deal.erfNumber === 'string' && deal.erfNumber.trim()
+        ? deal.erfNumber.trim()
+        : deal.parcelId;
+    const suburb = typeof deal.suburb === 'string' && deal.suburb.trim() ? deal.suburb.trim() : undefined;
+    const aiResult = await geminiService.generateText(prompt, undefined, undefined, {
+      ragContext: {
+        enabled: true,
+        erfNumber,
+        suburb,
+        currentZoning: verifiedZoningCode,
+        zoningCodes: verifiedZoningCode ? [verifiedZoningCode] : undefined,
+        query: `Cape Town DMS 2015 underwriting ${verifiedZoningCode ?? 'zoning verification'} ${suburb ?? ''} bulk development rules rates due diligence`.trim(),
+        includeBylaws: true,
+        includeWorkspaceNotes: true,
+        limit: 6,
+      },
+      onGroundingCitations: (citations) => {
+        capturedCitations = citations;
+      },
+    });
     if (
       aiResult &&
       aiResult.trim().length > 50 &&
@@ -252,16 +278,19 @@ export async function draftDealExecutiveSummary(
       return {
         text: ensureAdvisoryDisclaimer(aiResult),
         source: 'gemini',
+        groundingCitations: capturedCitations,
       };
     }
     return {
       text: deterministicTemplate,
       source: 'fallback',
+      groundingCitations: [],
     };
   } catch {
     return {
       text: deterministicTemplate,
       source: 'error-fallback',
+      groundingCitations: [],
     };
   }
 }
