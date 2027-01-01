@@ -36,7 +36,8 @@
  * DEPENDENCIES:
  *   - react (useEffect, useRef, useState)
  *   - @/lib/algolia (searchClient, PROPERTIES_INDEX, buildAlgoliaFilters, buildAuthHeaders)
- *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE)
+ *   - @/services/offlineCadastreService (isSyntheticSeedHydrationAllowed)
+ *   - @/services/liveCadastreResolver (searchDemoCadastreFallbackForOmniSearch)
  *   - @/utils/apiConfig (fetchWithAuthRetry, isAbortError)
  *   - @/hooks/useErfSearch (useErfSearch, ParcelRecord)
  *
@@ -48,6 +49,9 @@
  *     results, googleResults, erfResults, erfAuthNotice, isSearching, isGoogleSearching
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Gated demo cadastre fallback behind isSyntheticSeedHydrationAllowed()
+ *     via liveCadastreResolver, preserved onSearchError reporting on provider failure,
+ *     and excluded synthetic fallback hits from searchCacheRef.
  *   - 2026-12-28: Replaced local isAbortError definition with import/re-export from @/utils/apiConfig.
  *   - 2026-12-26: Extracted unified async search lifecycle from OmniSearchPalette
  *     with shared AbortController, monotonic generation guard, composite LRU/dedup
@@ -67,8 +71,8 @@ import {
   buildAlgoliaFilters,
   buildAuthHeaders,
 } from '@/lib/algolia';
-import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
 import { isSyntheticSeedHydrationAllowed } from '@/services/offlineCadastreService';
+import { searchDemoCadastreFallbackForOmniSearch } from '@/services/liveCadastreResolver';
 import { fetchWithAuthRetry, isAbortError } from '@/utils/apiConfig';
 import { useErfSearch, type ParcelRecord } from '@/hooks/useErfSearch';
 
@@ -531,59 +535,33 @@ export function useOmniSearchController({
 
         if (isStale()) return;
 
-        // Direct Tier 2 demo fixture match restricted strictly to explicit demo mode
+        // Gated Tier 2 demo cadastre fallback only when explicit demo mode is enabled
+        let usedDemoFallback = false;
         if (hits.length === 0 && isSyntheticSeedHydrationAllowed()) {
-          const matchedParcels = CADASTRE_PARCELS_STORE.filter(
-            (p) =>
-              p.address.toLowerCase().includes(cleanQuery) ||
-              p.erfNumber.toLowerCase().includes(cleanQuery) ||
-              p.suburb.toLowerCase().includes(cleanQuery) ||
-              p.allotmentArea.toLowerCase().includes(cleanQuery),
-          );
-          if (matchedParcels.length > 0) {
-            hits = matchedParcels
-              .map((p) => {
-                const record = p as unknown as Record<string, unknown>;
-                const extent = (record.extentM2 ?? record.extentSqm ?? record.areaSqm) as number | undefined;
-                return guard({
-                  objectID: p.id,
-                  id: p.id,
-                  name: p.address,
-                  formattedAddress: p.address,
-                  erfNumber: p.erfNumber,
-                  suburb: p.suburb,
-                  municipality: p.municipality,
-                  zoning: p.zoningCode,
-                  zoningDescription: p.zoningDescription,
-                  lastValuation: p.valuationZar,
-                  valuationZar: p.valuationZar,
-                  extentM2: record.extentM2 as number | undefined,
-                  extentSqm: extent,
-                  areaSqm: extent,
-                  center: p.center,
-                  lng: p.center.lng,
-                  lat: p.center.lat,
-                  geometry: { type: 'Polygon', coordinates: p.coordinates },
-                });
-              })
-              .filter((h): h is OmniSearchHit => Boolean(h));
+          const demoHits = searchDemoCadastreFallbackForOmniSearch(cleanQuery)
+            .map((hit) => guard(hit as unknown as OmniSearchHit))
+            .filter((h): h is OmniSearchHit => Boolean(h));
+          if (demoHits.length > 0) {
+            hits = demoHits;
+            usedDemoFallback = true;
           }
         }
 
         if (isStale()) return;
 
-        if (providerFailed && hits.length === 0) {
-          // Do not cache failed responses and clear in-flight tracker so retries execute cleanly
+        if (providerFailed) {
+          // Do not cache failed responses and clear in-flight tracker so retries execute cleanly.
+          // Always surface provider outages via onSearchError even if explicit demo fallback supplied hits.
           if (inFlightKeyRef.current === requestKey) {
             inFlightKeyRef.current = null;
           }
-          setResults([]);
+          setResults(hits);
           onSearchErrorRef.current?.(lastError);
           return;
         }
 
-        // Only cache successful provider lookups (not degraded error fallbacks)
-        if (!providerFailed) {
+        // Only cache live provider lookups (never degraded error responses or synthetic demo fallbacks)
+        if (!usedDemoFallback) {
           searchCacheRef.current.delete(requestKey);
           searchCacheRef.current.set(requestKey, hits);
           if (searchCacheRef.current.size > MAX_CACHE_ENTRIES) {

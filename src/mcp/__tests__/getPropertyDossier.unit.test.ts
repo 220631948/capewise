@@ -439,6 +439,35 @@ describe('MCP get_property_dossier — coordinate-only cadastre resolution and p
       {
         queryParcelsByCoords: async () => ({ type: 'FeatureCollection', features: [] }),
         queryZoningByCoords: async () => ({ type: 'FeatureCollection', features: [] }),
+        searchParcels: async (term: string) => ({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              id: 99124,
+              geometry: {
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [18.4241, -33.9249],
+                    [18.4245, -33.9249],
+                    [18.4245, -33.9252],
+                    [18.4241, -33.9249],
+                  ],
+                ],
+              },
+              properties: {
+                OBJECTID: 99124,
+                TAG_VALUE: term,
+                OFC_SBRB_NAME: 'CAPE TOWN CITY CENTRE',
+                ADR_NO: '12',
+                STR_NAME: 'HERTZOG',
+                LU_STR_NAME_TYPE: 'BOULEVARD',
+                INT_ZONE_CODE: 'GB7',
+              },
+            },
+          ],
+        }),
         dossierHooks: stubHooks,
       },
       {
