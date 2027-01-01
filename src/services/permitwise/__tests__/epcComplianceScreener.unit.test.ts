@@ -187,6 +187,9 @@ describe('epcComplianceScreener', () => {
       retrievedAt: '2026-12-30T00:00:00.000Z',
       provenance: 'cct-odp-suburb-billing-electricity',
       note: null,
+      billingClasses: [],
+      byBillingClass: {},
+      redactedQuantityCount: 0,
       points: [
         {
           period: '2026-01',
