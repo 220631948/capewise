@@ -674,6 +674,7 @@ test('19. MapPage and its eager hooks/zones have no static imports of the four d
 
   for (const forbidden of [
     /(?:^|\/)MapPresetSelector$/,
+    /(?:^|\/)LayerAttributionBar$/,
     /(?:^|\/)siteAssemblyService$/,
     /(?:^|\/)spatialAnalysisBus$/,
   ]) {
@@ -684,6 +685,11 @@ test('19. MapPage and its eager hooks/zones have no static imports of the four d
       `MapPage.tsx must not statically import ${forbidden}: found "${match}"`,
     );
   }
+
+  assert.ok(
+    mapPageSpecifiers.some((s) => /(?:^|\/)mapPresets$/.test(s)),
+    'MapPage.tsx must import SYSTEM_PRESETS synchronously from mapPresets',
+  );
 
   const layerAttrValueImport = mapPageValueSpecifiers.find((s) => /(?:^|\/)LayerAttributionBar$/.test(s));
   assert.equal(
@@ -747,6 +753,20 @@ test('20. SYSTEM_PRESETS is synchronously available from mapPresets.ts and defer
   assert.strictEqual(assemblyA, assemblyB, 'concurrent siteAssemblyService loads must share one promise');
   assert.strictEqual(peekSiteAssemblyService(), assemblyA);
   assert.equal(typeof assemblyA.mergeParcelGeometries, 'function');
+
+  const merged = assemblyA.mergeParcelGeometries([
+    {
+      id: 'erf-test-1',
+      erfNumber: '1001',
+      suburb: 'Claremont',
+      areaSqm: 500,
+      currentZoning: 'SR1',
+      currentValuationZar: 2_500_000,
+      geometry: asFeature(CONVEX_PARCEL),
+    } as any,
+  ]);
+  assert.ok(merged.mergedGeometry, 'mergeParcelGeometries must return a merged geometry');
+  assert.equal(merged.combinedAreaSqm, 500);
 
   const [busA, busB] = await Promise.all([
     loadSpatialAnalysisBus(),

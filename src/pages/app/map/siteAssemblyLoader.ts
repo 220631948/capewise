@@ -18,7 +18,7 @@
  *   Pure module (no DOM, no React hooks) mirroring planningOverlayLoader.ts.
  *
  * KEY ELEMENTS:
- *   - SiteAssemblyService interface
+ *   - SiteAssemblyService interface (with SiteAssemblyServiceHelpers alias)
  *   - peekSiteAssemblyService()
  *   - loadSiteAssemblyService()
  *
@@ -44,6 +44,8 @@
 export interface SiteAssemblyService {
   mergeParcelGeometries: typeof import('@/services/siteAssemblyService').mergeParcelGeometries;
 }
+
+export type SiteAssemblyServiceHelpers = SiteAssemblyService;
 
 let siteAssemblyService: SiteAssemblyService | null = null;
 let siteAssemblyServiceRequest: Promise<SiteAssemblyService> | null = null;

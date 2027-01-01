@@ -624,7 +624,7 @@ import {
   type RenderedFeatureLike,
 } from "@/hooks/useMunicipalityFilter";
 import { resolveTableIdsToFeatures } from "@/components/map/workspace/tableMapSync";
-import { type ActiveInjectedLayer } from "@/components/map/LayerAttributionBar";
+import type { ActiveInjectedLayer, DiscoveredGeospatialLayer } from "@/types/geospatialProvider";
 import {
   HISTORICAL_RASTER_LAYER_ID,
   RASTER_SOURCE_PREFIX,
@@ -640,7 +640,6 @@ import {
   upsertRasterLayer,
   type ActiveRasterLayer,
 } from "./map/rasterLayerRegistry";
-import type { DiscoveredGeospatialLayer } from "@/types/geospatialProvider";
 
 import { useAutoSaveProjectMap } from "@/hooks/useAutoSaveProjectMap";
 import { useMapSessionPersistence, migrateLegacyLayerId } from "@/hooks/useMapSessionPersistence";
@@ -701,6 +700,12 @@ export {
   loadPlanningOverlayServices,
   type PlanningOverlayServices,
 } from './map/planningOverlayLoader';
+export {
+  peekSiteAssemblyService,
+  loadSiteAssemblyService,
+  type SiteAssemblyService,
+  type SiteAssemblyServiceHelpers,
+} from './map/siteAssemblyLoader';
 
 /**
  * Annotation marker anchor builder and types, extracted to
@@ -2643,7 +2648,9 @@ export const MapPage = () => {
         }
       })
       .catch((err) => {
-        console.warn('[MapPage] Failed to load siteAssemblyService for 3D massing:', err);
+        if (!cancelled) {
+          console.warn('[MapPage] Failed to load siteAssemblyService for 3D massing:', err);
+        }
       });
     return () => {
       cancelled = true;
