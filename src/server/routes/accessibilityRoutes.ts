@@ -25,7 +25,8 @@ import { Router, type Request, type Response } from 'express';
 import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags';
 import {
   AccessibilityScorecardService,
-  UpstreamRoutingError
+  UpstreamRoutingError,
+  type AccessibilityScorecardRunner,
 } from '../../services/urban/AccessibilityScorecardService';
 import { ValidationError } from '../../services/spatial-validation.service';
 import { sendSafeError } from '../http/sendSafeError';
@@ -83,7 +84,7 @@ export function toPublicAccessibilitySummary(
 }
 
 export function createAccessibilityRouter(
-  service = new AccessibilityScorecardService(),
+  service: AccessibilityScorecardRunner = new AccessibilityScorecardService(),
   requireAuthMiddleware?: (req: Request, res: Response, next: () => void) => unknown,
   options: AccessibilityRouterOptions = {}
 ): Router {
