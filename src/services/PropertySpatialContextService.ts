@@ -53,6 +53,8 @@
  *   - 2026-12-29: Made parcel identity and statutory planning fields nullable so missing
  *     parcel data stays null, coctFY2025 runs only with valuation + zoning, flood catchment
  *     baseline requires a non-null suburb, and unresolved cadastre provenance reports UNVERIFIED.
+ *   - 2026-12-30: Added nearestFireStation and seasonalSpectralDelta enrichment hook entries
+ *     to provenanceTrail with explicit source, license, lifecycleState, and retrievedAt metadata.
  *
  * AI AGENT NOTES:
  *   - Never omit statutory CoCT advisory disclaimers on municipal rates
@@ -72,7 +74,7 @@ import type { PropertyEarthObservationSummary } from '@/services/geospatialProvi
 import type { NearestFireStationSummary } from '@/services/infrastructure/nearestFireStationService';
 
 export interface SeasonalSpectralDelta {
-  status: 'measured' | 'unavailable';
+  status: 'measured' | 'partial' | 'unavailable';
   recentNdvi: number | null;
   recentNdwi: number | null;
   recentNbr: number | null;
@@ -217,6 +219,8 @@ export class PropertySpatialContextService {
     const seismicProvider = this.registry.getSeismicProvider();
     const transportProvider = this.registry.getTransportProvider();
     const eoProvider = this.registry.getStacSentinelProvider();
+    const nearestFireStationProvider = this.registry.getNearestFireStationProvider();
+    const seasonalSpectralDeltaProvider = this.registry.getSeasonalSpectralDeltaProvider();
 
     const [weatherRes, fireRes, seismicRes, transportRes, eoRes, fireStationRes, spectralDeltaRes] = await Promise.allSettled([
       weatherProvider ? weatherProvider.getObservation(lon, lat) : Promise.reject('Weather provider unconfigured'),
@@ -224,8 +228,16 @@ export class PropertySpatialContextService {
       seismicProvider ? seismicProvider.getPropertySeismicRisk(lon, lat) : Promise.reject('Seismic provider unconfigured'),
       transportProvider ? transportProvider.getPropertyTransitSummary(lon, lat, 800) : Promise.reject('Transport provider unconfigured'),
       eoProvider ? eoProvider.getParcelObservation(lon, lat) : Promise.reject('EO provider unconfigured'),
-      hooks?.resolveNearestFireStation ? hooks.resolveNearestFireStation([lon, lat]) : Promise.resolve(null),
-      hooks?.resolveSeasonalSpectralDelta ? hooks.resolveSeasonalSpectralDelta([lon, lat]) : Promise.resolve(null),
+      hooks?.resolveNearestFireStation
+        ? hooks.resolveNearestFireStation([lon, lat])
+        : nearestFireStationProvider
+          ? nearestFireStationProvider.getNearestFireStation(lon, lat)
+          : Promise.resolve(null),
+      hooks?.resolveSeasonalSpectralDelta
+        ? hooks.resolveSeasonalSpectralDelta([lon, lat])
+        : seasonalSpectralDeltaProvider
+          ? seasonalSpectralDeltaProvider.getSeasonalSpectralDelta(lon, lat)
+          : Promise.resolve(null),
     ]);
 
     const nearestFireStation =
@@ -315,6 +327,12 @@ export class PropertySpatialContextService {
     // 5. Build Provenance Trail
     const nowIso = new Date().toISOString();
     const hasResolvedCadastre = erf !== null;
+    const fireStationAvailable = nearestFireStation?.status === 'available';
+    const fireStationSource = nearestFireStation?.source || 'City of Cape Town Open Data Portal';
+    const fireStationDataset = nearestFireStation?.dataset || 'ODP_SPLIT_5/7 (Fire Stations)';
+    const spectralDeltaMeasured = seasonalSpectralDelta?.status === 'measured';
+    const spectralDeltaPartial = seasonalSpectralDelta?.status === 'partial';
+    const spectralDeltaSource = 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling';
     const provenanceTrail: DossierProvenanceItem[] = [
       {
         layer: 'Statutory Municipal Cadastre & Valuation',
@@ -369,6 +387,32 @@ export class PropertySpatialContextService {
         lifecycleState: transportState,
         retrievedAt: nowIso,
         confidence: transportData ? 'CORROBORATED' : 'INFERRED'
+      },
+      {
+        layer: 'Nearest Fire Station Proximity',
+        source: `${fireStationSource} (${fireStationDataset})`,
+        license: 'OGL-CCT Open Government Licence',
+        attribution: `${fireStationSource} — ${fireStationDataset} (OGL-CCT)`,
+        lifecycleState: fireStationAvailable ? 'LIVE' : 'UNAVAILABLE',
+        retrievedAt: nearestFireStation?.retrievedAt || nowIso,
+        confidence: fireStationAvailable ? 'CONFIRMED' : 'UNVERIFIED'
+      },
+      {
+        layer: 'Sentinel-2 Seasonal Spectral Delta (COG)',
+        source: spectralDeltaSource,
+        license: 'Copernicus Open Access / CC BY 4.0',
+        attribution: seasonalSpectralDelta?.attribution || spectralDeltaSource,
+        lifecycleState: spectralDeltaMeasured
+          ? 'LIVE'
+          : spectralDeltaPartial
+            ? 'RECENT'
+            : 'UNAVAILABLE',
+        retrievedAt: nowIso,
+        confidence: spectralDeltaMeasured
+          ? 'CONFIRMED'
+          : spectralDeltaPartial
+            ? 'PROBABLE'
+            : 'UNVERIFIED'
       }
     ];
 
