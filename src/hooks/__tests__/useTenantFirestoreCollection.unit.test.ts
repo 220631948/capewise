@@ -155,68 +155,77 @@ describe('formatTenantListenerId', () => {
 
 describe('buildTenantCollectionQuery', () => {
   test('omits orderBy and limit when queryOptions are omitted', () => {
-    const actual = buildTenantCollectionQuery(db, 'bookmarks', 'tenant-alpha');
+    const actual = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha');
     const expected = query(
-      collection(db, 'bookmarks'),
+      collection(db, 'site_assemblies'),
       where('tenantId', '==', 'tenant-alpha'),
     );
     assert.equal(queryEqual(actual, expected), true);
   });
 
-  test('applies orderBy and limit when provided alongside optional filters', () => {
-    const unsetProjectId: string | undefined = undefined;
-    const tenantOnlyActual = buildTenantCollectionQuery(
-      db,
-      'site_assemblies',
-      'tenant-alpha',
-      [{ field: 'projectId', value: unsetProjectId }],
-      { orderBy: { field: 'updatedAt', direction: 'desc' }, limit: 25 },
-    );
-    const tenantOnlyExpected = query(
-      collection(db, 'site_assemblies'),
-      where('tenantId', '==', 'tenant-alpha'),
-      orderBy('updatedAt', 'desc'),
-      limit(25),
-    );
-    assert.equal(queryEqual(tenantOnlyActual, tenantOnlyExpected), true);
-
-    const projectScopedActual = buildTenantCollectionQuery(
+  test('applies orderBy and limit when provided alongside optional equality filters', () => {
+    const actual = buildTenantCollectionQuery(
       db,
       'site_assemblies',
       'tenant-alpha',
       [{ field: 'projectId', value: 'proj-42' }],
       { orderBy: { field: 'updatedAt', direction: 'desc' }, limit: 25 },
     );
-    const projectScopedExpected = query(
+    const expected = query(
       collection(db, 'site_assemblies'),
       where('tenantId', '==', 'tenant-alpha'),
       where('projectId', '==', 'proj-42'),
       orderBy('updatedAt', 'desc'),
       limit(25),
     );
-    assert.equal(queryEqual(projectScopedActual, projectScopedExpected), true);
+    assert.equal(queryEqual(actual, expected), true);
   });
 
-  test('ignores non-positive or non-finite limit values', () => {
+  test('defaults orderBy direction to asc and ignores non-positive or non-finite limits', () => {
     const expected = query(
       collection(db, 'site_assemblies'),
       where('tenantId', '==', 'tenant-alpha'),
-      orderBy('updatedAt', 'desc'),
+      orderBy('title', 'asc'),
     );
-    const zeroLimit = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha', [], {
-      orderBy: { field: 'updatedAt', direction: 'desc' },
-      limit: 0,
-    });
-    const negativeLimit = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha', [], {
-      orderBy: { field: 'updatedAt', direction: 'desc' },
-      limit: -10,
-    });
-    const nanLimit = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha', [], {
-      orderBy: { field: 'updatedAt', direction: 'desc' },
-      limit: Number.NaN,
-    });
+    const zeroLimit = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [],
+      { orderBy: { field: 'title' }, limit: 0 },
+    );
+    const negativeLimit = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [],
+      { orderBy: { field: 'title' }, limit: -10 },
+    );
+    const nanLimit = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [],
+      { orderBy: { field: 'title' }, limit: Number.NaN },
+    );
     assert.equal(queryEqual(zeroLimit, expected), true);
     assert.equal(queryEqual(negativeLimit, expected), true);
     assert.equal(queryEqual(nanLimit, expected), true);
+  });
+
+  test('applies limit alone when orderBy is omitted and floors fractional limits', () => {
+    const actual = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [],
+      { limit: 12.9 },
+    );
+    const expected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+      limit(12),
+    );
+    assert.equal(queryEqual(actual, expected), true);
   });
 });

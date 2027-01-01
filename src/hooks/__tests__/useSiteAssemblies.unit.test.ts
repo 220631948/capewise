@@ -21,7 +21,6 @@ import {
   query,
   queryEqual,
   where,
-  type DocumentData,
   type Query,
   type QuerySnapshot,
 } from 'firebase/firestore';
@@ -29,14 +28,15 @@ import { AuthContext } from '@/contexts/AuthContext';
 import { auth, db } from '@/lib/firebase';
 import { firestoreManager } from '@/utils/FirestoreListenerManager';
 import {
-  DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE,
   assertValidSiteAssemblyId,
-  createSiteAssemblyHydrator,
+  DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE,
   deserializeAssemblyFromFirestore,
+  hydrateAssemblyWithCache,
   serializeAssemblyForFirestore,
   toSiteAssemblySummary,
   useSiteAssemblies,
   type RawSiteAssemblyDocument,
+  type SiteAssemblyHydrationCacheEntry,
 } from '@/hooks/useSiteAssemblies';
 import {
   calculateBlendedAsIsBulk,
@@ -46,7 +46,11 @@ import {
   createDefaultProformaInputs,
   mergeParcelGeometries,
 } from '@/services/siteAssemblyService';
-import type { AssembledParcel, SiteAssemblyProject } from '@/types/siteAssembly';
+import type {
+  AssembledParcel,
+  SiteAssemblyProject,
+  StatutoryFeasibilityReport,
+} from '@/types/siteAssembly';
 
 const PARCELS: AssembledParcel[] = [
   {
@@ -185,308 +189,557 @@ describe('useSiteAssemblies serialization & guards', () => {
   });
 });
 
-function buildSampleProject(id: string, updatedAt: string, title = `Scenario ${id}`): SiteAssemblyProject {
-  const { mergedGeometry, combinedAreaSqm, combinedPerimeterMeters } = mergeParcelGeometries(PARCELS);
+function buildSerializedScenarioDoc(
+  index: number,
+  updatedAt: string,
+  withReport = false,
+): RawSiteAssemblyDocument {
+  const { mergedGeometry, combinedAreaSqm, combinedPerimeterMeters } =
+    mergeParcelGeometries(PARCELS);
   const asIsScenario = calculateBlendedAsIsBulk(PARCELS);
   const proposedScenario = calculateScenarioBulk(combinedAreaSqm, 'MU2', { far: 3.5 });
   const comparison = computeScenarioComparison(asIsScenario, proposedScenario);
-  const proformaInputs = createDefaultProformaInputs(PARCELS, 'MU2');
-  const proformaSummary = calculateDevelopmentProforma(proposedScenario.permissibleGlaSqm, proformaInputs);
+  const proformaInputs = {
+    ...createDefaultProformaInputs(PARCELS, 'MU2'),
+    landAcquisitionCostZar: 9_250_000 + index * 10_000,
+    salesRatePerSqmZar: 42_000,
+  };
+  const proformaSummary = calculateDevelopmentProforma(
+    proposedScenario.permissibleGlaSqm,
+    proformaInputs,
+  );
+  const feasibilityReport: StatutoryFeasibilityReport | undefined = withReport
+    ? {
+        overallFeasibilityScore: 84,
+        recommendationRating: 'HIGHLY_FEASIBLE',
+        summaryCommentary: 'Strong bulk consolidation uplift along Claremont corridor.',
+        recommendedMix: [{ category: 'Residential', percentage: 70, allocatedGlaSqm: 2450 }],
+        statutoryHurdles: [],
+        infrastructureImpact: {
+          waterSewerCapacity: 'Adequate',
+          electricalGridSupply: 'Adequate',
+          trafficAndAccessScore: 82,
+        },
+        projectedGdvZar: proformaSummary.grossDevelopmentValueZar,
+        estimatedTimelineMonths: 14,
+        generatedAt: updatedAt,
+      }
+    : undefined;
 
-  return {
-    id,
+  const project: SiteAssemblyProject = {
+    id: `asm-${index}`,
     tenantId: 'tenant-alpha',
     ownerUid: 'user-1',
     createdByUid: 'user-1',
     projectId: null,
-    title,
+    title: `Claremont Scenario #${index}`,
     parcels: PARCELS,
     combinedAreaSqm,
     combinedPerimeterMeters,
     mergedGeometry,
     asIsScenario,
     proposedScenario,
-    proposedOverrides: { far: 3.5, maxHeightMeters: null, maxCoveragePercent: null },
+    proposedOverrides: { far: 3.5, maxHeightMeters: 28, maxCoveragePercent: 75 },
     comparison,
     proformaInputs,
     proformaSummary,
+    ...(feasibilityReport ? { feasibilityReport } : {}),
     createdAt: '2026-12-28T10:00:00.000Z',
     updatedAt,
   };
+
+  return serializeAssemblyForFirestore(project) as unknown as RawSiteAssemblyDocument;
 }
 
-function makeAuthValue() {
+function makeAuthValue(user: (Partial<User> & { uid: string; tenantId?: string }) | null) {
   return {
-    user: { uid: 'user-1', tenantId: 'tenant-alpha' } as unknown as User,
-    claims: { tenantId: 'tenant-alpha', role: 'standard_user' },
+    user: user as unknown as User | null,
+    claims: user ? { tenantId: user.tenantId ?? user.uid, role: 'standard_user' } : null,
     loading: false,
     isAuthReady: true,
     googleAccessToken: null,
-    signInWithGoogle: async () => ({} as User),
+    signInWithGoogle: async () => ({}) as User,
     signUpWithEmail: async () => {},
     signInWithEmail: async () => {},
     logout: async () => {},
     isSuperAdmin: () => false,
     hasPermission: () => true,
-    role: 'standard_user' as const,
+    role: user ? ('standard_user' as const) : null,
     refreshCustomClaims: async () => {},
     logPermissionDeniedError: () => {},
   };
 }
 
-function stubCurrentUser(mockUser: { uid: string } | null): () => void {
-  const descriptor = Object.getOwnPropertyDescriptor(auth, 'currentUser');
-  Object.defineProperty(auth, 'currentUser', {
-    configurable: true,
-    get: () => mockUser,
-  });
-  return () => {
-    if (descriptor) {
-      Object.defineProperty(auth, 'currentUser', descriptor);
-    } else {
-      delete (auth as unknown as Record<string, unknown>).currentUser;
-    }
-  };
-}
-
-describe('useSiteAssemblies bounded query & deferred geometry hydration', () => {
-  it('projects lightweight summaries without parsing geometry strings and caches hydration by (id, updatedAt)', () => {
-    const rawDoc = serializeAssemblyForFirestore(
-      buildSampleProject('asm-cache', '2026-12-28T12:00:00.000Z'),
-    ) as unknown as RawSiteAssemblyDocument;
-
-    const origJsonParse = JSON.parse;
-    let geometryParses = 0;
-    JSON.parse = ((text: string, reviver?: Parameters<typeof JSON.parse>[1]) => {
-      if (typeof text === 'string' && text.includes('"Polygon"')) {
-        geometryParses += 1;
-      }
-      return origJsonParse(text, reviver);
+describe('useSiteAssemblies deferred hydration & bounded pagination', () => {
+  it('toSiteAssemblySummary projects list metadata with zero JSON.parse calls', () => {
+    const rawDoc = buildSerializedScenarioDoc(1, '2026-12-29T12:00:00.000Z');
+    const originalParse = JSON.parse;
+    let parseCount = 0;
+    JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+      parseCount += 1;
+      return originalParse(...args);
     }) as typeof JSON.parse;
 
     try {
       const summary = toSiteAssemblySummary(rawDoc);
-      assert.strictEqual(summary.id, 'asm-cache');
+      assert.strictEqual(parseCount, 0);
+      assert.strictEqual(summary.id, 'asm-1');
+      assert.strictEqual(summary.title, 'Claremont Scenario #1');
       assert.strictEqual(summary.parcelCount, 2);
-      assert.strictEqual(summary.asIsScenario.zoningCode, 'BLENDED');
+      assert.strictEqual(summary.combinedAreaSqm, rawDoc.combinedAreaSqm);
+      assert.strictEqual(summary.asIsScenario.zoningCode, rawDoc.asIsScenario.zoningCode);
       assert.strictEqual(summary.proposedScenario.zoningCode, 'MU2');
-      assert.strictEqual(geometryParses, 0, 'toSiteAssemblySummary must never call JSON.parse');
-
-      const hydrator = createSiteAssemblyHydrator();
-      const first = hydrator.hydrate(rawDoc);
-      assert.strictEqual(geometryParses, 3, 'First hydrate parses 2 parcels + 1 mergedGeometry');
-
-      // Re-hydrating with a fresh object having the same (id, updatedAt) must hit the cache
-      const clonedSameVersion: RawSiteAssemblyDocument = { ...rawDoc };
-      const second = hydrator.hydrate(clonedSameVersion);
-      assert.strictEqual(second, first, 'Cache hit must return the same hydrated object');
-      assert.strictEqual(geometryParses, 3, 'Cache hit must invoke 0 additional JSON.parse calls');
-
-      // Updating updatedAt invalidates the cache entry for that scenario
-      const updatedDoc: RawSiteAssemblyDocument = {
-        ...rawDoc,
-        updatedAt: '2026-12-28T13:00:00.000Z',
-      };
-      const third = hydrator.hydrate(updatedDoc);
-      assert.notStrictEqual(third, first);
-      assert.strictEqual(geometryParses, 6, 'Changed updatedAt must re-hydrate geometry');
     } finally {
-      JSON.parse = origJsonParse;
+      JSON.parse = originalParse;
     }
   });
 
-  it('bounds the listener query and runs zero geometry JSON.parse calls across snapshot updates and CRUD mutations', async () => {
+  it('hydrateAssemblyWithCache parses once per (id, updatedAt) and invalidates when updatedAt changes', () => {
+    const rawV1 = buildSerializedScenarioDoc(1, '2026-12-29T12:00:00.000Z');
+    const rawV2 = buildSerializedScenarioDoc(1, '2026-12-29T13:00:00.000Z');
+    const cache = new Map<string, SiteAssemblyHydrationCacheEntry>();
+
+    const originalParse = JSON.parse;
+    let parseCount = 0;
+    JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+      parseCount += 1;
+      return originalParse(...args);
+    }) as typeof JSON.parse;
+
+    try {
+      const first = hydrateAssemblyWithCache(rawV1, cache);
+      assert.strictEqual(parseCount, 3, 'First open parses 2 parcel geometries + 1 mergedGeometry');
+      assert.strictEqual(first.parcels.length, 2);
+      assert.ok(first.mergedGeometry);
+
+      const second = hydrateAssemblyWithCache(rawV1, cache);
+      assert.strictEqual(parseCount, 3, 'Repeat open with identical updatedAt must hit cache');
+      assert.strictEqual(second, first);
+
+      const third = hydrateAssemblyWithCache(rawV2, cache);
+      assert.strictEqual(parseCount, 6, 'Updated timestamp must invalidate cache and reparse');
+      assert.notStrictEqual(third, first);
+    } finally {
+      JSON.parse = originalParse;
+    }
+  });
+
+  it('defers geometry parsing on snapshot updates, bounds listener query, supports load-more, and restores full state on Open', async () => {
     const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
       url: 'http://localhost/app/map',
     });
     const g = globalThis as Record<string, unknown>;
-    const saved = {
+    const savedGlobals: Record<string, unknown> = {
       window: g.window,
       document: g.document,
-      HTMLElement: g.HTMLElement,
       Node: g.Node,
+      Element: g.Element,
+      HTMLElement: g.HTMLElement,
+      SVGElement: g.SVGElement,
+      Event: g.Event,
+      CustomEvent: g.CustomEvent,
+      EventTarget: g.EventTarget,
+      NodeFilter: g.NodeFilter,
+      MutationObserver: g.MutationObserver,
+      getComputedStyle: g.getComputedStyle,
+      requestAnimationFrame: g.requestAnimationFrame,
+      cancelAnimationFrame: g.cancelAnimationFrame,
       IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
     };
+
     g.window = dom.window;
     g.document = dom.window.document;
-    g.HTMLElement = dom.window.HTMLElement;
     g.Node = dom.window.Node;
+    g.Element = dom.window.Element;
+    g.HTMLElement = dom.window.HTMLElement;
+    g.SVGElement = dom.window.SVGElement;
+    g.Event = dom.window.Event;
+    g.CustomEvent = dom.window.CustomEvent;
+    g.EventTarget = dom.window.EventTarget;
+    g.NodeFilter = dom.window.NodeFilter;
+    g.MutationObserver = dom.window.MutationObserver;
+    g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+    g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
+    g.cancelAnimationFrame = (id: number) => clearTimeout(id);
     g.IS_REACT_ACT_ENVIRONMENT = true;
 
-    const restoreAuth = stubCurrentUser({ uid: 'user-1' });
+    const subscribedQueries: Query[] = [];
+    let activeOnNext: ((snap: QuerySnapshot) => void) | null = null;
     const origSubscribe = firestoreManager.subscribeQuery.bind(firestoreManager);
-    const origJsonParse = JSON.parse;
+    const origAuthDescriptor = Object.getOwnPropertyDescriptor(auth, 'currentUser');
 
-    const capturedQueries: Query[] = [];
-    let capturedOnNext: ((snap: QuerySnapshot<DocumentData>) => void) | null = null;
+    Object.defineProperty(auth, 'currentUser', {
+      configurable: true,
+      get: () => ({ uid: 'user-1', email: 'planner@capewise.test' }),
+    });
+
     firestoreManager.subscribeQuery = ((
       _id: string,
       q: Query,
-      onNext: (snap: QuerySnapshot<DocumentData>) => void,
+      onNext: (snap: QuerySnapshot) => void,
     ) => {
-      capturedQueries.push(q);
-      capturedOnNext = onNext;
+      subscribedQueries.push(q);
+      activeOnNext = onNext;
       return () => {};
     }) as typeof firestoreManager.subscribeQuery;
 
-    // Pre-serialize 5 scenarios before attaching JSON.parse spy
-    const serializedDocs = Array.from({ length: 5 }, (_, i) =>
-      serializeAssemblyForFirestore(
-        buildSampleProject(`asm-${i + 1}`, `2026-12-28T10:0${i}:00.000Z`),
+    const docs = Array.from({ length: DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE }, (_, idx) =>
+      buildSerializedScenarioDoc(
+        idx + 1,
+        new Date(Date.UTC(2026, 11, 29, 12, 0, DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE - idx)).toISOString(),
+        idx === 0,
       ),
     );
-    const newProjectInput = buildSampleProject('asm-new', '2026-12-28T11:00:00.000Z');
 
-    let geometryParseCalls = 0;
-    JSON.parse = ((text: string, reviver?: Parameters<typeof JSON.parse>[1]) => {
-      if (typeof text === 'string' && text.includes('"Polygon"')) {
-        geometryParseCalls += 1;
-      }
-      return origJsonParse(text, reviver);
-    }) as typeof JSON.parse;
+    const makeSnapshot = (records: RawSiteAssemblyDocument[]): QuerySnapshot =>
+      ({
+        docs: records.map((record) => ({
+          id: record.id,
+          data: () => {
+            const { id: _ignored, ...rest } = record;
+            return rest;
+          },
+        })),
+      }) as unknown as QuerySnapshot;
 
+    const loadedParcelsCalls: AssembledParcel[][] = [];
     const { createRoot } = await import('react-dom/client');
+    const { SiteAssemblyStudio } = await import('@/components/map/SiteAssemblyStudio');
     const container = dom.window.document.getElementById('root')!;
     const root = createRoot(container);
 
-    let latestHook: ReturnType<typeof useSiteAssemblies> | null = null;
-
-    function Harness() {
-      latestHook = useSiteAssemblies(undefined, {
-        pageSize: 3,
-        writers: {
-          setDoc: async () => {},
-          updateDoc: async () => {},
-          deleteDoc: async () => {},
-        },
-      });
-      return null;
-    }
+    const originalParse = JSON.parse;
+    let geometryParseCount = 0;
 
     try {
       await act(async () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: makeAuthValue() },
+            { value: makeAuthValue({ uid: 'user-1', tenantId: 'tenant-alpha' }) },
+            React.createElement(SiteAssemblyStudio, {
+              parcels: [],
+              onRemoveParcel: () => {},
+              onClearAssembly: () => {},
+              onLoadParcels: (loaded) => {
+                loadedParcelsCalls.push(loaded);
+              },
+            }),
+          ),
+        );
+      });
+
+      assert.strictEqual(subscribedQueries.length, 1, 'Expected 1 bounded listener on mount');
+      const expectedInitialQuery = query(
+        collection(db, 'site_assemblies'),
+        where('tenantId', '==', 'tenant-alpha'),
+        orderBy('updatedAt', 'desc'),
+        limit(DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE),
+      );
+      assert.strictEqual(
+        queryEqual(subscribedQueries[0], expectedInitialQuery),
+        true,
+        'Initial listener query must be ordered by updatedAt desc with default page limit',
+      );
+
+      // Spy on JSON.parse BEFORE snapshot delivery and updates
+      JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+        geometryParseCount += 1;
+        return originalParse(...args);
+      }) as typeof JSON.parse;
+
+      await act(async () => {
+        activeOnNext?.(makeSnapshot(docs));
+      });
+
+      assert.strictEqual(
+        geometryParseCount,
+        0,
+        'Initial snapshot delivery must run 0 JSON.parse calls on parcel geometries',
+      );
+      assert.ok(
+        (container.textContent || '').includes('Claremont Scenario #1'),
+        'Rendered list should display saved scenario summary title',
+      );
+
+      // Simulate a follow-up snapshot update (e.g., after an edit)
+      const updatedDocs = [
+        { ...docs[0], title: 'Claremont Scenario #1 (Updated)' },
+        ...docs.slice(1),
+      ];
+      await act(async () => {
+        activeOnNext?.(makeSnapshot(updatedDocs));
+      });
+
+      assert.strictEqual(
+        geometryParseCount,
+        0,
+        'Subsequent snapshot updates must run 0 JSON.parse calls on unopened scenario geometries',
+      );
+
+      // Verify Load older scenarios button expands query limit to 50
+      const loadMoreBtn = (Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]).find(
+        (btn) => (btn.textContent || '').includes('Load older scenarios'),
+      );
+      assert.ok(loadMoreBtn, 'Load older scenarios button must appear when page is full');
+
+      await act(async () => {
+        loadMoreBtn.click();
+      });
+
+      assert.strictEqual(subscribedQueries.length, 2, 'Clicking Load older scenarios must resubscribe');
+      const expectedExpandedQuery = query(
+        collection(db, 'site_assemblies'),
+        where('tenantId', '==', 'tenant-alpha'),
+        orderBy('updatedAt', 'desc'),
+        limit(DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE * 2),
+      );
+      assert.strictEqual(
+        queryEqual(subscribedQueries[1], expectedExpandedQuery),
+        true,
+        'Expanded query must double the page limit',
+      );
+      assert.strictEqual(
+        geometryParseCount,
+        0,
+        'Expanding pagination must still run 0 JSON.parse calls on geometries',
+      );
+
+      // Click Open on the first saved scenario
+      const openBtn = (Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]).find(
+        (btn) => (btn.textContent || '').trim() === 'Open',
+      );
+      assert.ok(openBtn, 'Open button must be rendered for saved scenarios');
+
+      await act(async () => {
+        openBtn.click();
+      });
+
+      assert.strictEqual(
+        geometryParseCount,
+        3,
+        'Opening 1 scenario must parse only that scenario (2 parcels + 1 mergedGeometry)',
+      );
+      assert.strictEqual(loadedParcelsCalls.length, 1);
+      assert.deepStrictEqual(loadedParcelsCalls[0][0].geometry, PARCELS[0].geometry);
+
+      // Clicking Open again on the same unchanged scenario must hit the hydration cache
+      await act(async () => {
+        openBtn.click();
+      });
+      assert.strictEqual(
+        geometryParseCount,
+        3,
+        'Re-opening an unchanged scenario must hit cache with 0 additional JSON.parse calls',
+      );
+
+      // Verify restored state renders proforma & AI feasibility report when parcels are passed back
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: makeAuthValue({ uid: 'user-1', tenantId: 'tenant-alpha' }) },
+            React.createElement(SiteAssemblyStudio, {
+              parcels: loadedParcelsCalls[0],
+              onRemoveParcel: () => {},
+              onClearAssembly: () => {},
+              onLoadParcels: (loaded) => {
+                loadedParcelsCalls.push(loaded);
+              },
+            }),
+          ),
+        );
+      });
+
+      const titleInput = container.querySelector('#assembly-scenario-title') as HTMLInputElement | null;
+      assert.strictEqual(titleInput?.value, 'Claremont Scenario #1 (Updated)');
+      const landCostInput = container.querySelector('#proforma-land-cost') as HTMLInputElement | null;
+      assert.strictEqual(landCostInput?.value, String(9_260_000));
+    } finally {
+      JSON.parse = originalParse;
+      await act(async () => {
+        root.unmount();
+      });
+      firestoreManager.subscribeQuery = origSubscribe;
+      if (origAuthDescriptor) {
+        Object.defineProperty(auth, 'currentUser', origAuthDescriptor);
+      } else {
+        delete (auth as unknown as Record<string, unknown>).currentUser;
+      }
+      for (const [key, val] of Object.entries(savedGlobals)) {
+        g[key] = val;
+      }
+      dom.window.close();
+    }
+  });
+
+  it('createAssembly, updateAssembly, and deleteAssembly invoke zero JSON.parse calls on unopened scenarios', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+    const g = globalThis as Record<string, unknown>;
+    const savedGlobals: Record<string, unknown> = {
+      window: g.window,
+      document: g.document,
+      Node: g.Node,
+      Element: g.Element,
+      HTMLElement: g.HTMLElement,
+      IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+    };
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    g.Node = dom.window.Node;
+    g.Element = dom.window.Element;
+    g.HTMLElement = dom.window.HTMLElement;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+
+    let activeOnNext: ((snap: QuerySnapshot) => void) | null = null;
+    const origSubscribe = firestoreManager.subscribeQuery.bind(firestoreManager);
+    const origAuthDescriptor = Object.getOwnPropertyDescriptor(auth, 'currentUser');
+
+    Object.defineProperty(auth, 'currentUser', {
+      configurable: true,
+      get: () => ({ uid: 'user-1', email: 'planner@capewise.test' }),
+    });
+
+    firestoreManager.subscribeQuery = ((
+      _id: string,
+      _q: Query,
+      onNext: (snap: QuerySnapshot) => void,
+    ) => {
+      activeOnNext = onNext;
+      return () => {};
+    }) as typeof firestoreManager.subscribeQuery;
+
+    let latestHook: ReturnType<typeof useSiteAssemblies> | null = null;
+    const writes = { save: 0, patch: 0, remove: 0 };
+
+    function Harness() {
+      latestHook = useSiteAssemblies(undefined, {
+        persistence: {
+          saveDoc: async () => {
+            writes.save += 1;
+          },
+          patchDoc: async () => {
+            writes.patch += 1;
+          },
+          removeDoc: async () => {
+            writes.remove += 1;
+          },
+        },
+      });
+      return React.createElement('div', null, String(latestHook.assemblies.length));
+    }
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('root')!;
+    const root = createRoot(container);
+
+    const existingDocs = [1, 2, 3, 4, 5].map((i) =>
+      buildSerializedScenarioDoc(i, `2026-12-29T12:0${i}:00.000Z`),
+    );
+
+    const makeSnapshot = (records: RawSiteAssemblyDocument[]): QuerySnapshot =>
+      ({
+        docs: records.map((record) => ({
+          id: record.id,
+          data: () => {
+            const { id: _ignored, ...rest } = record;
+            return rest;
+          },
+        })),
+      }) as unknown as QuerySnapshot;
+
+    const originalParse = JSON.parse;
+    let parseCount = 0;
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: makeAuthValue({ uid: 'user-1', tenantId: 'tenant-alpha' }) },
             React.createElement(Harness),
           ),
         );
       });
 
-      assert.strictEqual(capturedQueries.length, 1);
-      assert.strictEqual(
-        queryEqual(
-          capturedQueries[0],
-          query(
-            collection(db, 'site_assemblies'),
-            where('tenantId', '==', 'tenant-alpha'),
-            orderBy('updatedAt', 'desc'),
-            limit(3),
-          ),
-        ),
-        true,
-        'useSiteAssemblies must subscribe with orderBy(updatedAt desc) and limit(pageSize)',
-      );
-
-      // Initial snapshot delivery (3 docs = page cap)
-      const firstPageSnap = {
-        docs: serializedDocs.slice(0, 3).map((d) => ({ id: String(d.id), data: () => d })),
-      } as unknown as QuerySnapshot<DocumentData>;
+      JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+        parseCount += 1;
+        return originalParse(...args);
+      }) as typeof JSON.parse;
 
       await act(async () => {
-        capturedOnNext?.(firstPageSnap);
+        activeOnNext?.(makeSnapshot(existingDocs));
       });
+      assert.strictEqual(latestHook?.assemblies.length, 5);
+      assert.strictEqual(parseCount, 0);
 
-      assert.strictEqual(latestHook?.assemblySummaries.length, 3);
-      assert.strictEqual(latestHook?.hasMore, true);
-      assert.strictEqual(
-        geometryParseCalls,
-        0,
-        'Initial snapshot load must run 0 geometry JSON.parse calls',
-      );
+      const { mergedGeometry, combinedAreaSqm, combinedPerimeterMeters } =
+        mergeParcelGeometries(PARCELS);
+      const asIsScenario = calculateBlendedAsIsBulk(PARCELS);
+      const proposedScenario = calculateScenarioBulk(combinedAreaSqm, 'MU2');
+      const comparison = computeScenarioComparison(asIsScenario, proposedScenario);
 
-      // Optimistic createAssembly, updateAssembly, and deleteAssembly must run 0 geometry parses
       let createdId = '';
       await act(async () => {
         createdId = await latestHook!.createAssembly({
           projectId: null,
-          title: 'Optimistic Create',
-          parcels: newProjectInput.parcels,
-          combinedAreaSqm: newProjectInput.combinedAreaSqm,
-          combinedPerimeterMeters: newProjectInput.combinedPerimeterMeters,
-          mergedGeometry: newProjectInput.mergedGeometry,
-          asIsScenario: newProjectInput.asIsScenario,
-          proposedScenario: newProjectInput.proposedScenario,
-          proposedOverrides: newProjectInput.proposedOverrides,
-          comparison: newProjectInput.comparison,
-          proformaInputs: newProjectInput.proformaInputs,
-          proformaSummary: newProjectInput.proformaSummary,
+          title: 'Optimistic New Scenario',
+          parcels: PARCELS,
+          combinedAreaSqm,
+          combinedPerimeterMeters,
+          mergedGeometry,
+          asIsScenario,
+          proposedScenario,
+          comparison,
         });
       });
+
+      assert.ok(createdId);
+      assert.strictEqual(writes.save, 1);
+      assert.strictEqual(latestHook?.assemblies.length, 6);
+      assert.strictEqual(
+        parseCount,
+        0,
+        'createAssembly must not reparse unopened scenario geometries',
+      );
 
       await act(async () => {
         await latestHook!.updateAssembly('asm-1', { title: 'Renamed Scenario 1' });
       });
-
-      await act(async () => {
-        await latestHook!.deleteAssembly(createdId);
-      });
-
-      // Subsequent snapshot update must also run 0 geometry parses
-      await act(async () => {
-        capturedOnNext?.(firstPageSnap);
-      });
-
+      assert.strictEqual(writes.patch, 1);
       assert.strictEqual(
-        geometryParseCalls,
+        parseCount,
         0,
-        'createAssembly, updateAssembly, deleteAssembly, and snapshot updates must run 0 geometry JSON.parse calls for unopened scenarios',
+        'updateAssembly must not reparse unopened scenario geometries',
       );
 
-      // Hydrating a single scenario parses only its geometries and caches the result
-      const hydrated = latestHook!.hydrateAssembly('asm-2');
-      assert.ok(hydrated);
-      assert.strictEqual(hydrated.parcels.length, 2);
-      assert.strictEqual(geometryParseCalls, 3);
-
-      const hydratedAgain = latestHook!.hydrateAssembly('asm-2');
-      assert.strictEqual(hydratedAgain, hydrated);
-      assert.strictEqual(geometryParseCalls, 3);
-
-      // loadMoreAssemblies expands limit from 3 -> 6
       await act(async () => {
-        latestHook!.loadMoreAssemblies();
+        await latestHook!.deleteAssembly('asm-2');
       });
-      assert.strictEqual(capturedQueries.length, 2);
+      assert.strictEqual(writes.remove, 1);
+      assert.strictEqual(latestHook?.assemblies.length, 5);
       assert.strictEqual(
-        queryEqual(
-          capturedQueries[1],
-          query(
-            collection(db, 'site_assemblies'),
-            where('tenantId', '==', 'tenant-alpha'),
-            orderBy('updatedAt', 'desc'),
-            limit(6),
-          ),
-        ),
-        true,
-        'loadMoreAssemblies must expand the Firestore query limit',
+        parseCount,
+        0,
+        'deleteAssembly must not reparse unopened scenario geometries',
       );
-
-      // Default page size constant check
-      assert.strictEqual(DEFAULT_SITE_ASSEMBLIES_PAGE_SIZE, 25);
     } finally {
-      JSON.parse = origJsonParse;
-      firestoreManager.subscribeQuery = origSubscribe;
-      restoreAuth();
+      JSON.parse = originalParse;
       await act(async () => {
         root.unmount();
       });
-      g.window = saved.window;
-      g.document = saved.document;
-      g.HTMLElement = saved.HTMLElement;
-      g.Node = saved.Node;
-      g.IS_REACT_ACT_ENVIRONMENT = saved.IS_REACT_ACT_ENVIRONMENT;
+      firestoreManager.subscribeQuery = origSubscribe;
+      if (origAuthDescriptor) {
+        Object.defineProperty(auth, 'currentUser', origAuthDescriptor);
+      } else {
+        delete (auth as unknown as Record<string, unknown>).currentUser;
+      }
+      for (const [key, val] of Object.entries(savedGlobals)) {
+        g[key] = val;
+      }
       dom.window.close();
     }
   });

@@ -49,13 +49,13 @@
  *     3D envelope state updates, PDF/CSV/GeoJSON downloads
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated saved scenarios list to render lightweight SiteAssemblySummary
+ *     rows, hydrate geometries on demand via hydrateAssembly when clicking Open, and
+ *     display a Load older scenarios pagination button when more scenarios exist.
  *   - 2026-12-28: Replaced single-parcel As-Is baseline with calculateBlendedAsIsBulk
  *     for 2+ parcels, added non-contiguous warning banner, interactive Development
  *     Proforma section, tenant-scoped Firestore scenario save/load/update/delete,
  *     and proforma/blended-baseline CSV & PDF export payloads.
- *   - 2026-12-30: Switched saved scenarios list to lightweight summaries from
- *     useSiteAssemblies, deferring parcel geometry hydration until Open and
- *     adding a load-more control when additional saved scenarios exist.
  *   - Strictly adheres to Tailwind 4 primary-*, surface-50..900, state-*, and
  *     focus-ring token contracts.
  *
@@ -184,13 +184,13 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
   const { user = null } = useOptionalAuth() ?? {};
   const {
-    assemblySummaries: savedScenarios,
-    hydrateAssembly,
-    hasMore: hasMoreScenarios,
-    isLoadingMore: isLoadingMoreScenarios,
-    loadMoreAssemblies,
+    assemblies: savedScenarios,
     isLoading: isLoadingScenarios,
+    isLoadingMore: isLoadingMoreScenarios,
+    hasMore: hasMoreScenarios,
     error: scenariosError,
+    loadMoreAssemblies,
+    hydrateAssembly,
     createAssembly,
     updateAssembly,
     deleteAssembly,
@@ -390,7 +390,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     if (!scenario) {
       toast({
         title: 'Unable to Load Scenario',
-        description: `Could not locate saved data for "${summary.title}".`,
+        description: `Could not locate "${summary.title}" in the workspace.`,
         variant: 'destructive',
       });
       return;
@@ -636,11 +636,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
         {hasMoreScenarios && (
           <button
             type="button"
-            onClick={loadMoreAssemblies}
             disabled={isLoadingMoreScenarios}
-            className="w-full min-h-8 px-3 py-1.5 rounded-lg border border-surface-200 bg-surface-100 hover:bg-surface-200 text-[11px] font-semibold text-surface-700 transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            onClick={loadMoreAssemblies}
+            className="w-full inline-flex items-center justify-center gap-1.5 min-h-7 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-muted hover:bg-elevated text-fg-secondary border border-border-control transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
-            {isLoadingMoreScenarios ? 'Loading older scenarios…' : 'Load older scenarios'}
+            <span>{isLoadingMoreScenarios ? 'Loading older scenarios…' : 'Load older scenarios'}</span>
           </button>
         )}
       </div>

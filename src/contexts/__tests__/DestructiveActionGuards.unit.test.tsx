@@ -311,13 +311,16 @@ describe('DestructiveActionProvider guards across all eight audited controls', (
       ];
 
       const mockUseSiteAssemblies = () => ({
-        assemblySummaries: scenarios.map((scenario) => ({
+        assemblies: scenarios.map((scenario) => ({
           id: scenario.id,
+          tenantId: scenario.tenantId,
+          projectId: scenario.projectId,
           title: scenario.title,
           parcelCount: scenario.parcels.length,
           combinedAreaSqm: scenario.combinedAreaSqm,
           asIsScenario: { zoningCode: scenario.asIsScenario.zoningCode },
           proposedScenario: { zoningCode: scenario.proposedScenario.zoningCode },
+          createdAt: scenario.createdAt,
           updatedAt: scenario.updatedAt,
         })),
         hydrateAssembly: (id: string) => scenarios.find((scenario) => scenario.id === id) ?? null,
