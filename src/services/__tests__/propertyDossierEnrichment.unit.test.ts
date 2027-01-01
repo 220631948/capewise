@@ -461,18 +461,18 @@ describe('PropertySpatialContextService — fail-loud enrichment hooks and prove
       'Element84 STAC request aborted',
     );
 
-    // Provenance entries stamped UNAVAILABLE + INFERRED
-    const fireStationProv = dossier.provenanceTrail.find((p) => p.layer === 'Nearest Municipal Fire Station');
+    // Provenance entries stamped UNAVAILABLE + UNVERIFIED
+    const fireStationProv = dossier.provenanceTrail.find((p) => p.layer === 'Nearest Fire Station Proximity');
     const spectralProv = dossier.provenanceTrail.find(
-      (p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta (180-Day)',
+      (p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta (COG)',
     );
     assert.ok(fireStationProv, 'Fire station provenance entry must be present');
     assert.equal(fireStationProv.lifecycleState, 'UNAVAILABLE');
-    assert.equal(fireStationProv.confidence, 'INFERRED');
+    assert.equal(fireStationProv.confidence, 'UNVERIFIED');
 
     assert.ok(spectralProv, 'Seasonal spectral delta provenance entry must be present');
     assert.equal(spectralProv.lifecycleState, 'UNAVAILABLE');
-    assert.equal(spectralProv.confidence, 'INFERRED');
+    assert.equal(spectralProv.confidence, 'UNVERIFIED');
 
     // Structured server logs emitted for both rejected hooks
     const hookLogs = loggedWarnings.filter(
@@ -489,7 +489,7 @@ describe('PropertySpatialContextService — fail-loud enrichment hooks and prove
 
     const service = PropertySpatialContextService.getInstance();
 
-    // 1. Omitted hooks (client-side fallback path): no false hook failure logs, no extra provenance items
+    // 1. Omitted hooks (client-side fallback path): no false hook failure logs, UNAVAILABLE/UNVERIFIED provenance
     const clientFallbackDossier = await service.assemblePropertyDossier({
       erfNumber: '11111',
       coordinates: CAPE_TOWN_COORDS,
@@ -499,14 +499,16 @@ describe('PropertySpatialContextService — fail-loud enrichment hooks and prove
     });
     assert.equal(clientFallbackDossier.environmentalContext.nearestFireStation, null);
     assert.equal(clientFallbackDossier.environmentalContext.seasonalSpectralDelta, null);
-    assert.equal(
-      clientFallbackDossier.provenanceTrail.find((p) => p.layer === 'Nearest Municipal Fire Station'),
-      undefined,
+    const omittedFireStationProv = clientFallbackDossier.provenanceTrail.find(
+      (p) => p.layer === 'Nearest Fire Station Proximity',
     );
-    assert.equal(
-      clientFallbackDossier.provenanceTrail.find((p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta (180-Day)'),
-      undefined,
+    const omittedSpectralProv = clientFallbackDossier.provenanceTrail.find(
+      (p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta (COG)',
     );
+    assert.equal(omittedFireStationProv?.lifecycleState, 'UNAVAILABLE');
+    assert.equal(omittedFireStationProv?.confidence, 'UNVERIFIED');
+    assert.equal(omittedSpectralProv?.lifecycleState, 'UNAVAILABLE');
+    assert.equal(omittedSpectralProv?.confidence, 'UNVERIFIED');
     const falseHookLogs = loggedWarnings.filter(
       (entry) => typeof entry[0] === 'string' && entry[0].includes('[PropertySpatialContextService] Enrichment hook'),
     );
@@ -556,10 +558,10 @@ describe('PropertySpatialContextService — fail-loud enrichment hooks and prove
     );
 
     const fireStationProv = enrichedDossier.provenanceTrail.find(
-      (p) => p.layer === 'Nearest Municipal Fire Station',
+      (p) => p.layer === 'Nearest Fire Station Proximity',
     );
     const spectralProv = enrichedDossier.provenanceTrail.find(
-      (p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta (180-Day)',
+      (p) => p.layer === 'Sentinel-2 Seasonal Spectral Delta (COG)',
     );
     assert.equal(fireStationProv?.lifecycleState, 'CACHED');
     assert.equal(fireStationProv?.confidence, 'CONFIRMED');
