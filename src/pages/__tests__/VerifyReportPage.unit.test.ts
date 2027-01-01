@@ -29,8 +29,6 @@ function installDomGlobals(url = 'http://localhost/verify') {
       matches: false,
       media: '',
       onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
       addEventListener: () => {},
       removeEventListener: () => {},
       dispatchEvent: () => false,
