@@ -58,6 +58,8 @@
  *     their named imports via no-restricted-syntax for src/ TS/TSX files.
  *   - 2026-12-25: blocked deprecated React 19 forwardRef (React.forwardRef and
  *     named forwardRef imports from react) via no-restricted-syntax for src/ TS/TSX files.
+ *   - 2026-12-31: blocked deprecated React 19 MutableRefObject (React.MutableRefObject
+ *     and named MutableRefObject imports from react) via no-restricted-syntax for src/ TS/TSX files.
  *
  * AI AGENT NOTES:
  *   - Keep custom-rules registration intact; do not re-enable no-unused-vars.
@@ -146,6 +148,10 @@ export default defineConfig(
             'React.FormEvent is deprecated in React 19. Use React.SubmitEvent, React.ChangeEvent, React.InputEvent, or React.SyntheticEvent instead.',
         },
         {
+          selector: "TSQualifiedName[left.name='React'][right.name='MutableRefObject']",
+          message: 'React.MutableRefObject is deprecated in React 19. Use React.RefObject instead.',
+        },
+        {
           selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='ElementRef']",
           message: 'ElementRef is deprecated in React 19. Import ComponentRef from "react" instead.',
         },
@@ -153,6 +159,10 @@ export default defineConfig(
           selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='FormEvent']",
           message:
             'FormEvent is deprecated in React 19. Import SubmitEvent, ChangeEvent, InputEvent, or SyntheticEvent from "react" instead.',
+        },
+        {
+          selector: "ImportDeclaration[source.value='react'] ImportSpecifier[imported.name='MutableRefObject']",
+          message: 'MutableRefObject is deprecated in React 19. Import RefObject from "react" instead.',
         },
         {
           selector: "MemberExpression[object.name='React'][property.name='forwardRef']",
