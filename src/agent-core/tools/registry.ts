@@ -67,8 +67,9 @@
  *     CoCT FY2026/27 post-SAPOA and FY2025 municipal rates calculator).
  *   - 2026-12-30: Removed unused legacy hostname-only egress wrapper helper
  *     superseded by createToolEgressFetch.
- *   - 2027-01-01: Added missing static TOOL_INPUT_SCHEMAS entry for
- *     infrastructure_siting_screen to keep registry drift guard synchronized.
+ *   - 2027-01-01: Added missing static inputSchema entry for
+ *     infrastructure_siting_screen in TOOL_INPUT_SCHEMAS to resolve registry
+ *     schema drift after PR #1984 / PR #2001 merge.
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its

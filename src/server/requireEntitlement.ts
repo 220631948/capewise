@@ -7,18 +7,24 @@
  * ARCHITECTURE:
  *   1. Chained AFTER requireAuth(). If unauthenticated, delegates downstream so
  *      requireAuth handles 401 (R1 defense).
- *   2. Inspects req.auth.token.plan first (low latency custom claims).
- *   3. If token claim is absent or non-pro, falls back to injected getSubscription(tenantId)
- *      to ensure eventually consistent claims do not lock out paying tenants.
- *   4. Blocks access with 402 Payment Required if plan/quota is insufficient.
+ *   2. Always queries injected getSubscription(tenantId) from SubscriptionStore
+ *      (never trusts potentially stale JWT plan claims) and validates period
+ *      entitlement via isSubscriptionEntitledForPeriod.
+ *   3. Blocks access with 402 Payment Required if plan/period/quota is insufficient.
  * ============================================================
  */
 
 import type { Request, Response, NextFunction } from 'express';
-import type { SubscriptionRecord, PlanTier } from '../services/billing/types.js';
+import {
+  isSubscriptionEntitledForPeriod,
+  type SubscriptionRecord,
+  type PlanTier,
+} from '../services/billing/types.js';
+import { isFreePlanPeriodExpired } from '../services/billing/SubscriptionStore.js';
 
 export interface EntitlementDeps {
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
+  now?: () => Date | number;
 }
 
 export interface EntitlementOptions {
@@ -51,16 +57,7 @@ export function createRequireEntitlement(
       return next();
     }
 
-    // 3. Fast-path: Token custom claim check
-    const tokenPlan = req.auth.token?.plan as PlanTier | undefined;
-    const isProTierToken = tokenPlan === 'pro' || tokenPlan === 'team' || tokenPlan === 'enterprise';
-
-    // If quota check is requested, we must inspect usage state in store regardless of token tier
-    if (isProTierToken && !options.enforceQuota) {
-      return next();
-    }
-
-    // 4. Fallback path: Query SubscriptionStore
+    // 3. Authoritative path: Always query SubscriptionStore (never trust stale JWT plan claims)
     try {
       const subscription = await deps.getSubscription(tenantId);
 
@@ -73,7 +70,10 @@ export function createRequireEntitlement(
         return;
       }
 
-      if (subscription.status !== 'active') {
+      const nowValue = deps.now ? deps.now() : Date.now();
+      const nowMs = nowValue instanceof Date ? nowValue.getTime() : nowValue;
+
+      if (!isSubscriptionEntitledForPeriod(subscription, nowMs)) {
         res.status(402).json({
           error: `Subscription is ${subscription.status}. Payment required.`,
           code: 'SUBSCRIPTION_INACTIVE',
@@ -98,7 +98,11 @@ export function createRequireEntitlement(
 
       // Check quota exhaustion if requested
       if (options.enforceQuota) {
-        const used = subscription.exportsUsed || 0;
+        const isFreePeriodExpired =
+          subscription.planId === 'free' &&
+          subscription.status === 'active' &&
+          isFreePlanPeriodExpired(subscription.currentPeriodEnd, nowMs);
+        const used = isFreePeriodExpired ? 0 : subscription.exportsUsed || 0;
         const quota = subscription.exportQuota || 0;
         if (used >= quota) {
           res.status(402).json({
@@ -113,7 +117,7 @@ export function createRequireEntitlement(
       }
 
       return next();
-    } catch (err: any) {
+    } catch {
       res.status(500).json({
         error: 'Failed to verify commercial entitlement',
         code: 'ENTITLEMENT_CHECK_FAILED',
