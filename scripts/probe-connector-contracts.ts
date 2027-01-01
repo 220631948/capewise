@@ -37,6 +37,8 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Created to catch upstream BigQuery `planet_features` and OpenAQ v3
  *     schema drift before deployment.
+ *   - 2026-12-30: Switched OpenAQ v3 probe to shared `buildOpenAqV3LocationsUrl`
+ *     and `rankEligibleOpenAqV3Locations` candidate selection.
  * ============================================================
  */
 
@@ -50,6 +52,8 @@ import {
   OPENAQ_V3_BASE_URL,
   OpenAqV3LatestResponseSchema,
   OpenAqV3LocationsResponseSchema,
+  buildOpenAqV3LocationsUrl,
+  rankEligibleOpenAqV3Locations,
 } from '../src/server/connectors/openAqV3Connector.ts';
 
 export type ProbeStatus = 'passed' | 'failed' | 'skipped';
@@ -151,7 +155,9 @@ export interface OpenAqSchemaProbeOptions {
   lat?: number;
   lon?: number;
   radiusMeters?: number;
+  limit?: number;
   timeoutMs?: number;
+  nowMs?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -178,7 +184,12 @@ export async function runOpenAqV3SchemaProbe(
   const headers = { 'X-API-Key': apiKey };
   const outcomes: SingleProbeOutcome[] = [];
 
-  const locationsUrl = `${OPENAQ_V3_BASE_URL}/locations?coordinates=${lat},${lon}&radius=${radiusMeters}&limit=1&sort=distance&order=asc`;
+  const locationsUrl = buildOpenAqV3LocationsUrl({
+    lat,
+    lon,
+    radiusMeters,
+    limit: opts.limit,
+  });
   try {
     const locRes = await fetchFn(locationsUrl, {
       headers,
@@ -210,8 +221,15 @@ export async function runOpenAqV3SchemaProbe(
       detail: `Validated /v3/locations schema (${parsedLocations.data.results.length} location(s) returned)`,
     });
 
-    const firstLoc = parsedLocations.data.results[0];
-    if (!firstLoc) {
+    const eligibleLocations = rankEligibleOpenAqV3Locations({
+      queryLat: lat,
+      queryLon: lon,
+      locations: parsedLocations.data.results,
+      nowMs: opts.nowMs,
+      maxDistanceKm: radiusMeters / 1000,
+    });
+    const targetLoc = eligibleLocations[0] ?? parsedLocations.data.results[0];
+    if (!targetLoc) {
       outcomes.push({
         name: 'openaq:v3_latest',
         status: 'skipped',
@@ -220,7 +238,7 @@ export async function runOpenAqV3SchemaProbe(
       return outcomes;
     }
 
-    const latestUrl = `${OPENAQ_V3_BASE_URL}/locations/${encodeURIComponent(String(firstLoc.id))}/latest`;
+    const latestUrl = `${OPENAQ_V3_BASE_URL}/locations/${encodeURIComponent(String(targetLoc.id))}/latest`;
     const latestRes = await fetchFn(latestUrl, {
       headers,
       signal: AbortSignal.timeout(timeoutMs),
@@ -229,7 +247,7 @@ export async function runOpenAqV3SchemaProbe(
       outcomes.push({
         name: 'openaq:v3_latest',
         status: 'failed',
-        detail: `GET /v3/locations/${firstLoc.id}/latest returned HTTP ${latestRes.status}`,
+        detail: `GET /v3/locations/${targetLoc.id}/latest returned HTTP ${latestRes.status}`,
       });
       return outcomes;
     }
@@ -248,7 +266,7 @@ export async function runOpenAqV3SchemaProbe(
     outcomes.push({
       name: 'openaq:v3_latest',
       status: 'passed',
-      detail: `Validated /v3/locations/${firstLoc.id}/latest schema (${parsedLatest.data.results.length} sensor reading(s))`,
+      detail: `Validated /v3/locations/${targetLoc.id}/latest schema (${parsedLatest.data.results.length} sensor reading(s))`,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

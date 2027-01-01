@@ -167,7 +167,7 @@ export function buildMapParcelPath(
     params.set('erf', trimmedErf);
   }
   if (trimmedSuburb) {
-    params.set('suburb', trimmedSuburb);
+    params.set('allotmentArea', trimmedSuburb);
   }
   if (trimmedSg26) {
     params.set('sg26', trimmedSg26);

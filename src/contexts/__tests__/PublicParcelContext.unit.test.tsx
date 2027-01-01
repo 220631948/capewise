@@ -135,7 +135,8 @@ describe('PublicParcelContext', () => {
     const mapPlanningHref = builders.buildMapLink({ tab: 'planning' });
     assert.ok(mapPlanningHref.startsWith('/app/map?'));
     assert.ok(mapPlanningHref.includes('erf=1029'));
-    assert.ok(mapPlanningHref.includes('suburb=Retreat'));
+    assert.ok(mapPlanningHref.includes('allotmentArea=Retreat'));
+    assert.ok(!mapPlanningHref.includes('suburb='));
     assert.ok(mapPlanningHref.includes('sg26=C01600070000102900000'));
     assert.ok(mapPlanningHref.includes('tab=planning'));
 

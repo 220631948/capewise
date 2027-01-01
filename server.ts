@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (self-serve POPIA export & account deletion): mounted
+ *     GET /api/account/export and DELETE /api/account behind accountLimiter and
+ *     requireAuth() via src/server/routes/accountRoutes.ts; accepted optional
+ *     privacyMode ('no_pi' | 'standard') on POST /api/commercial/checkout/snapshot.
  *   - 2026-12-28 (bounded trust proxy + limiter checks): configured Express `trust proxy`
  *     immediately after `express()` via `resolveTrustProxySetting(process.env)` (default `1` in
  *     production, `false` outside production, fail-fast on permissive/invalid values) and removed
@@ -386,20 +390,20 @@ import {
   getAdminApp,
   getAdminAuth,
   getAdminDb,
+  getAdminStorage,
 } from './src/server/firebaseAdmin.ts';
-import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
 import {
-  invalidateLayerTileCache,
-  buildLayerTileCacheKey,
-  setTileCacheEntry,
-} from './src/server/http/tileCache.ts';
+  createAccountExportHandler,
+  createAccountDeleteHandler,
+  type AccountBlobItem,
+  type FirestoreDbLike,
+} from './src/server/routes/accountRoutes.ts';
+import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
-import geojsonvt from 'geojson-vt';
-import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
@@ -484,6 +488,7 @@ import {
   startTenantOverlayWorker,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
+import { createImportedLayerTileService } from './src/server/tiles/importedLayerTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -543,13 +548,18 @@ import {
   type DossierProfile,
 } from './src/services/commercial/PaymentGatewayService.ts';
 import { TransactionLedger } from './src/services/billing/TransactionLedger.ts';
+import { CreditBalanceStore } from './src/services/billing/CreditBalanceStore.ts';
 import {
   PLAN_CATALOG,
+  getPlanPriceZar,
+  isBillingCycle,
+  isCreditPackId,
   isPaidPlanTier,
+  listCreditPacks,
   listPublicPlans,
   calculateVatBreakdownZar,
 } from './src/services/billing/planCatalog.ts';
-import { isPlanTier } from './src/services/billing/types.ts';
+import { isPlanTier, type BillingCycle } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
@@ -614,7 +624,7 @@ async function dispatchCommercialReceiptEmailSafely(params: {
     );
   }
 }
-import { canManageBilling, normalizeRole } from './src/lib/roles.ts';
+import { canManageBilling } from './src/lib/roles.ts';
 import { createRequireEntitlement } from "./src/server/requireEntitlement.ts";
 import { sectionalTitleService } from './src/services/property/SectionalTitleService.ts';
 import { sectionalTitleIngestService } from './src/services/property/SectionalTitleIngestService.ts';
@@ -656,6 +666,7 @@ import {
   TenantInviteService,
   FirestoreTenantInviteStore,
   TenantInviteError,
+  createFirestoreCustomRoleResolver,
 } from './src/services/tenancy/TenantInviteService.ts';
 import {
   buildInvitePreviewResponse,
@@ -681,6 +692,8 @@ import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
+import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
+import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
 import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
@@ -1151,8 +1164,18 @@ async function startServer() {
     return new AuditLogService(new FirestoreAuditLogStore(getDb()));
   };
 
+  const CANONICAL_ROLE_DISPLAY_NAMES: Record<string, string> = {
+    super_admin: 'Super Admin',
+    tenant_admin: 'Tenant Admin',
+    standard_user: 'Standard User',
+  };
+
   const getTenantInviteService = (): TenantInviteService => {
-    return new TenantInviteService(new FirestoreTenantInviteStore(getDb()));
+    const db = getDb();
+    return new TenantInviteService(
+      new FirestoreTenantInviteStore(db),
+      createFirestoreCustomRoleResolver(db)
+    );
   };
 
   // PBI-032/PBI-039: Commercial payment gateway instance.
@@ -1234,7 +1257,6 @@ async function startServer() {
     'services6.arcgis.com',
     'esapqa.capetown.gov.za',
     'opendata.arcgis.com',
-    'nominatim.openstreetmap.org',
     'overpass-api.de',
     'overpass.kumi.systems',
     'api.opencagedata.com',
@@ -1852,6 +1874,13 @@ async function startServer() {
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
+  const importedLayerTileService = createImportedLayerTileService({
+    referenceProviders: {
+      provincial_cadastre: () => getProvincialCadastreGeoJson() as GeoJSON.FeatureCollection,
+      coct_udz: () => COCT_UDZ_GEOJSON as GeoJSON.FeatureCollection,
+    },
+  });
+
   // CSV import — authenticated, rate-limited.
   const importLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
@@ -1859,7 +1888,13 @@ async function startServer() {
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
   });
   app.use('/api/import', importLimiter, requireAuth());
-  app.use(createImportRouter({ getDb, getAdminApp }));
+  app.use(createImportRouter({
+    getDb,
+    getAdminApp,
+    invalidateLayerTileCache: (layerIds) => {
+      importedLayerTileService.invalidateLayers(layerIds);
+    },
+  }));
 
   app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
@@ -2204,6 +2239,7 @@ async function startServer() {
           resourceId: invite.code,
           metadata: {
             role: invite.role,
+            ...(invite.customRoleId ? { customRoleId: invite.customRoleId, customRoleName: invite.customRoleName ?? null } : {}),
             maxUses: invite.maxUses,
             targetEmail: invite.targetEmail || null,
           },
@@ -2213,6 +2249,7 @@ async function startServer() {
       }
 
       const inviteUrl = `/join?invite=${encodeURIComponent(invite.code)}`;
+      const roleName = invite.customRoleName || CANONICAL_ROLE_DISPLAY_NAMES[invite.role] || invite.role;
       return res.status(201).json({
         success: true,
         invite,
@@ -2221,6 +2258,9 @@ async function startServer() {
         expiresAt: invite.expiresAt,
         maxUses: invite.maxUses,
         role: invite.role,
+        roleName,
+        customRoleId: invite.customRoleId ?? null,
+        customRoleName: invite.customRoleName ?? null,
         tenantId: invite.tenantId,
       });
     } catch (err) {
@@ -2351,11 +2391,13 @@ async function startServer() {
       const db = getDb()!;
       const { decodedToken, identity } = (req as AuthedRequest).auth;
       const emailRaw = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-      const requestedRoleRaw = typeof req.body?.role === 'string' ? req.body.role.trim() : 'standard_user';
+      const requestedRoleRaw =
+        typeof req.body?.role === 'string' && req.body.role.trim() !== ''
+          ? req.body.role.trim()
+          : 'standard_user';
       const resolvedTenantId = getAuthorizedTenantId(res);
 
-    const normalizedRequestedRole = normalizeRole(requestedRoleRaw);
-    if (normalizedRequestedRole === 'super_admin' && !identity.isSuperAdmin) {
+    if (requestedRoleRaw === 'super_admin' && !identity.isSuperAdmin) {
       return res.status(403).json({ error: 'Cannot invite super_admin role', code: 'ROLE_ESCALATION_FORBIDDEN' });
     }
 
@@ -2392,12 +2434,13 @@ async function startServer() {
       const invite = await inviteService.createInvite(requester, {
         tenantId: resolvedTenantId,
         tenantName: typeof tenantData.name === 'string' && tenantData.name ? tenantData.name : resolvedTenantId,
-        role: normalizedRequestedRole,
+        role: requestedRoleRaw,
         maxUses: 1,
         expiresInHours: 72,
         targetEmail: emailRaw,
       });
 
+      const roleName = invite.customRoleName || CANONICAL_ROLE_DISPLAY_NAMES[invite.role] || invite.role;
       const originHeader = typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')
         ? req.headers.origin
         : (process.env.APP_BASE_URL || 'https://capewise.co.za');
@@ -2410,7 +2453,7 @@ async function startServer() {
         toEmail: emailRaw,
         tenantId: resolvedTenantId,
         tenantName: invite.tenantName,
-        role: invite.role,
+        role: roleName,
         claimUrl,
         invitedByEmail: decodedToken.email ?? null,
         expiresAt: invite.expiresAt,
@@ -2432,6 +2475,7 @@ async function startServer() {
           metadata: {
             targetEmail: emailRaw,
             role: invite.role,
+            ...(invite.customRoleId ? { customRoleId: invite.customRoleId, customRoleName: invite.customRoleName ?? null } : {}),
             deliveryChannel: dispatch.channel,
           },
         });
@@ -2445,6 +2489,10 @@ async function startServer() {
         code: invite.code,
         inviteUrl,
         claimUrl,
+        role: invite.role,
+        roleName,
+        customRoleId: invite.customRoleId ?? null,
+        customRoleName: invite.customRoleName ?? null,
         emailDispatched: dispatch.dispatched,
         deliveryChannel: dispatch.channel,
         expiresAt: invite.expiresAt,
@@ -2955,7 +3003,7 @@ async function startServer() {
   });
 
   const requireSubscriptionCheckoutTenant: express.RequestHandler = (req, res, next) => {
-    if (req.body?.planId === undefined) {
+    if (req.body?.planId === undefined && req.body?.packId === undefined) {
       next();
       return;
     }
@@ -2979,6 +3027,77 @@ async function startServer() {
       const uid = authReq.auth?.identity?.uid || authReq.auth?.decodedToken?.uid;
       const buyerEmail = authReq.auth?.identity?.email || authReq.auth?.decodedToken?.email || body.buyerEmail || 'buyer@capewise.co.za';
 
+      // One-off prepaid dossier credit-pack checkout flow (packId: 'pack_5' | 'pack_15' | 'pack_50')
+      if (body.packId !== undefined) {
+        const tenantId = getAuthorizedTenantId(res);
+
+        if (!isCreditPackId(body.packId)) {
+          return res.status(400).json({
+            error: "Invalid credit pack. Choose pack_5, pack_15, or pack_50.",
+            code: "INVALID_CREDIT_PACK",
+          });
+        }
+
+        const provider = resolvePaymentProvider(process.env);
+        if (!provider) {
+          return res.status(503).json({
+            error: "Payment gateway not configured",
+            code: "PSP_NOT_CONFIGURED",
+          });
+        }
+
+        const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+        const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+          body.returnUrl,
+          '/app/settings?tab=billing&billing=success',
+          checkoutUrlConfig,
+        );
+        if (!validatedReturnUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const validatedCancelUrl = resolveOptionalCheckoutRedirectUrl(
+          body.cancelUrl,
+          '/app/settings?tab=billing&billing=cancelled',
+          checkoutUrlConfig,
+        );
+        if (!validatedCancelUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid cancelUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+        const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
+
+        try {
+          const paymentService = getPaymentGatewayService(db);
+          if (!paymentService) {
+            return res.status(503).json({
+              error: 'Payment gateway not configured',
+              code: 'PSP_NOT_CONFIGURED',
+            });
+          }
+          const session = await paymentService.createCreditPackCheckoutSession({
+            packId: body.packId,
+            tenantId,
+            userId: String(uid || ''),
+            buyerEmail: String(buyerEmail),
+            returnUrl: validatedReturnUrl.url,
+            cancelUrl: validatedCancelUrl.url,
+            notifyUrl,
+          });
+          return res.json(session);
+        } catch (err: any) {
+          if (err?.message === 'PSP_NOT_CONFIGURED') {
+            return res.status(503).json({ error: "Payment gateway not configured", code: "PSP_NOT_CONFIGURED" });
+          }
+          console.error('[Billing] Failed to create credit pack checkout session:', err);
+          return sendSafeError(res, err, { message: "Failed to create credit pack checkout session" });
+        }
+      }
+
       // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
       if (body.planId !== undefined) {
         const tenantId = getAuthorizedTenantId(res);
@@ -2990,6 +3109,10 @@ async function startServer() {
         });
       }
 
+      const billingCycle: BillingCycle = isBillingCycle(body.billingCycle)
+        ? body.billingCycle
+        : 'monthly';
+
       const provider = resolvePaymentProvider(process.env);
       if (!provider) {
         return res.status(503).json({
@@ -2999,9 +3122,12 @@ async function startServer() {
       }
 
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+      const defaultSuccessPath = body.paymentMethodUpdate
+        ? '/app/settings?tab=billing&billing=card_updated'
+        : '/app/settings?tab=billing&billing=success';
       const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
         body.returnUrl,
-        '/app/settings?tab=billing&billing=success',
+        defaultSuccessPath,
         checkoutUrlConfig,
       );
       if (!validatedReturnUrl.ok) {
@@ -3039,11 +3165,13 @@ async function startServer() {
           await subStore.recordPendingPlanReplacement(
             tenantId,
             body.planId,
-            existingSub.gatewaySubscriptionToken
+            existingSub.gatewaySubscriptionToken,
+            billingCycle
           );
         }
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: body.planId,
+          billingCycle,
           tenantId,
           userId: String(uid || ''),
           buyerEmail: String(buyerEmail),
@@ -3171,6 +3299,45 @@ async function startServer() {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
 
+      const isCreditPackWebhook = payload.custom_str3 === 'credit_pack';
+
+      if (isCreditPackWebhook) {
+        const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
+        const packId = payload.custom_str2 || payload.packId;
+        const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
+        const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
+        const normalizedStatus =
+          rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+
+        const creditStore = new CreditBalanceStore({ db });
+        const grantResult = await Promise.race([
+          creditStore.grantCreditsFromPayment({
+            tenantId,
+            packId,
+            gatewayPaymentId,
+            gatewayId: provider.name || 'payfast',
+            status: normalizedStatus,
+            correlationId: gatewayPaymentId,
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
+          ),
+        ]);
+
+        if (!grantResult.success && grantResult.message === 'INVALID_CREDIT_PACK') {
+          return res.status(400).json({ error: 'Invalid credit pack', code: 'INVALID_CREDIT_PACK' });
+        }
+
+        return res.status(200).json({
+          received: true,
+          success: grantResult.success,
+          alreadyProcessed: grantResult.alreadyProcessed,
+          creditsGranted: grantResult.creditsGranted ?? 0,
+          creditBalance: grantResult.creditBalance,
+          invoiceNumber: grantResult.transaction?.invoiceNumber,
+        });
+      }
+
       const isSubscriptionWebhook =
         payload.custom_str3 === 'subscription' ||
         String(payload.subscription_type || '') === '1' ||
@@ -3179,6 +3346,12 @@ async function startServer() {
       if (isSubscriptionWebhook) {
         const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
         const planId = payload.custom_str2 || payload.planId;
+        const billingCycle: BillingCycle =
+          payload.custom_str4 === 'annual' ||
+          payload.billingCycle === 'annual' ||
+          String(payload.frequency || '') === '6'
+            ? 'annual'
+            : 'monthly';
         const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
         const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
         const normalizedStatus =
@@ -3195,6 +3368,7 @@ async function startServer() {
           processor.process({
             tenantId,
             planId,
+            billingCycle,
             gatewayPaymentId,
             gatewayId: provider.name || 'payfast',
             status: normalizedStatus,
@@ -3315,6 +3489,7 @@ async function startServer() {
       const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.query.token;
       const token = typeof rawToken === 'string' ? rawToken.trim() : '';
       const subStore = new SubscriptionStore({ db });
+      const creditStore = new CreditBalanceStore({ db });
 
       const withFirestoreTimeout = <T>(promise: Promise<T>): Promise<T> => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -3332,6 +3507,10 @@ async function startServer() {
         verifyEntitlementToken: (t) => paymentService.verifyEntitlementToken(t),
         checkCommercialTransaction: (params) => withFirestoreTimeout(paymentService.checkEntitlement(params)),
         getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+        getCreditBalance: async (tId) => {
+          const rec = await withFirestoreTimeout(creditStore.getBalance(tId));
+          return rec.balance;
+        },
       });
 
       const result = await resolver.resolve({
@@ -3383,9 +3562,18 @@ async function startServer() {
 
     try {
       const subStore = new SubscriptionStore({ db });
-      const [storedSub, tenantSnap] = await Promise.all([
+      const creditStore = new CreditBalanceStore({ db });
+      const [storedSub, tenantSnap, creditBalance] = await Promise.all([
         subStore.getSubscription(tenantId),
         db.collection('tenants').doc(tenantId).get(),
+        creditStore.getBalance(tenantId).catch(() => ({
+          tenantId,
+          balance: 0,
+          reserved: 0,
+          lifetimeGranted: 0,
+          lifetimeConsumed: 0,
+          updatedAt: null,
+        })),
       ]);
 
       const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
@@ -3400,10 +3588,12 @@ async function startServer() {
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
+            billingCycle: storedSub.billingCycle || (planId === 'free' ? undefined : 'monthly'),
             exportsUsed: isFreeRolledOver ? 0 : Number(storedSub.exportsUsed || 0),
             exportQuota: storedSub.exportQuota ?? plan.exportQuota,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
+            annualPriceZar: storedSub.annualPriceZar ?? plan.annualPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
           })
         : {
@@ -3416,6 +3606,7 @@ async function startServer() {
             exportsUsed: 0,
             maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
             monthlyPriceZar: 0,
+            annualPriceZar: 0,
             cancelAtPeriodEnd: false,
             canceledAt: null,
             hasGatewayMandate: false,
@@ -3430,7 +3621,9 @@ async function startServer() {
       res.json({
         subscription,
         seatUsage,
+        creditBalance,
         plans: listPublicPlans(),
+        creditPacks: listCreditPacks(),
         pspConfigured: resolvePaymentProvider(process.env) !== null,
       });
     } catch (err) {
@@ -3489,12 +3682,32 @@ async function startServer() {
 
       try {
         const subStore = new SubscriptionStore({ db });
-        const existing = await subStore.getSubscription(tenantId);
+        const [existing, tenantSnap] = await Promise.all([
+          subStore.getSubscription(tenantId),
+          db.collection('tenants').doc(tenantId).get(),
+        ]);
         if (!existing || existing.planId === 'free') {
           return res.status(400).json({
             error: "No active paid subscription to cancel.",
             code: "NO_ACTIVE_PAID_SUBSCRIPTION",
           });
+        }
+
+        // Enforce Free tier seat limit when downgrading to Free
+        if (req.body?.downgradeToFree === true) {
+          const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
+          const currentUsers = Number(tenantData.currentUsers ?? 1);
+          const freeMaxUsers = PLAN_CATALOG.free.maxUsers;
+          if (currentUsers > freeMaxUsers) {
+            const seatsToFree = currentUsers - freeMaxUsers;
+            return res.status(409).json({
+              error: `Cannot downgrade to ${PLAN_CATALOG.free.name} (${freeMaxUsers} seats max) while ${currentUsers} workspace seats are active. Remove at least ${seatsToFree} member${seatsToFree === 1 ? '' : 's'} first.`,
+              code: "SEAT_LIMIT_EXCEEDED",
+              currentUsers,
+              targetMaxUsers: freeMaxUsers,
+              seatsToFree,
+            });
+          }
         }
 
         const token = existing.gatewaySubscriptionToken?.trim() || '';
@@ -3696,14 +3909,24 @@ async function startServer() {
         ]);
 
         const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
-        if (currentPlanId === targetPlan.id && existing?.status === 'active') {
+        const currentBillingCycle: BillingCycle = existing?.billingCycle === 'annual' ? 'annual' : 'monthly';
+        const targetBillingCycle: BillingCycle = isBillingCycle(body.billingCycle)
+          ? body.billingCycle
+          : currentBillingCycle;
+        if (
+          currentPlanId === targetPlan.id &&
+          currentBillingCycle === targetBillingCycle &&
+          existing?.status === 'active'
+        ) {
           return res.status(400).json({
-            error: `Workspace is already on the ${targetPlan.name} plan.`,
+            error: `Workspace is already on the ${targetPlan.name} (${targetBillingCycle}) plan.`,
             code: "SAME_PLAN",
           });
         }
 
         const currentPlan = PLAN_CATALOG[currentPlanId];
+        const targetAmountZar = getPlanPriceZar(targetPlan.id, targetBillingCycle);
+        const targetFrequency = targetBillingCycle === 'annual' ? 6 : 3;
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
@@ -3733,18 +3956,22 @@ async function startServer() {
         const existingToken = existing?.gatewaySubscriptionToken?.trim() || '';
 
         // Path A: In-place PayFast recurring mandate update when an active paid mandate token exists
+        // Note: switching between monthly and annual cycles routes through replacement checkout
+        // so PayFast issues a fresh mandate with the new frequency without unsupported mid-cycle proration.
         if (
           existing &&
           existing.planId !== 'free' &&
           existing.status === 'active' &&
           existingToken &&
+          currentBillingCycle === targetBillingCycle &&
           typeof provider.updateSubscriptionAmount === 'function'
         ) {
           let pspRes;
           try {
             pspRes = await provider.updateSubscriptionAmount({
               token: existingToken,
-              amountZar: targetPlan.monthlyPriceZar,
+              amountZar: targetAmountZar,
+              frequency: targetFrequency,
             });
           } catch (pspErr) {
             if (pspErr?.message === 'PSP_NOT_CONFIGURED') {
@@ -3767,7 +3994,11 @@ async function startServer() {
             });
           }
 
-          const updated = await subStore.updateSubscriptionPlan(tenantId, targetPlan.id);
+          const updated = await subStore.updateSubscriptionPlan(
+            tenantId,
+            targetPlan.id,
+            targetBillingCycle
+          );
 
           try {
             await getAuditLogService().logEvent({
@@ -3785,8 +4016,10 @@ async function startServer() {
               metadata: {
                 fromPlanId: currentPlanId,
                 toPlanId: targetPlan.id,
+                billingCycle: targetBillingCycle,
                 direction,
                 mode: 'in_place',
+                amountZar: targetAmountZar,
                 monthlyPriceZar: targetPlan.monthlyPriceZar,
                 maxUsers: targetPlan.maxUsers,
                 exportQuota: targetPlan.exportQuota,
@@ -3801,7 +4034,7 @@ async function startServer() {
             mode: 'in_place',
             direction,
             subscription: sanitizeSubscriptionForClient(updated),
-            message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetPlan.monthlyPriceZar}/mo).`,
+            message: `Plan ${direction === 'downgrade' ? 'downgraded' : 'upgraded'} to ${targetPlan.name} (R${targetAmountZar}/${targetBillingCycle === 'annual' ? 'yr' : 'mo'}).`,
           });
         }
 
@@ -3839,7 +4072,12 @@ async function startServer() {
         }
 
         if (existing) {
-          await subStore.recordPendingPlanReplacement(tenantId, targetPlan.id, existingToken || null);
+          await subStore.recordPendingPlanReplacement(
+            tenantId,
+            targetPlan.id,
+            existingToken || null,
+            targetBillingCycle
+          );
         }
 
         const returnUrl = validatedReturnUrl.url;
@@ -3848,6 +4086,7 @@ async function startServer() {
 
         const session = await paymentService.createSubscriptionCheckoutSession({
           planId: targetPlan.id,
+          billingCycle: targetBillingCycle,
           tenantId,
           userId: String(decodedToken.uid || ''),
           buyerEmail: String(decodedToken.email || body.buyerEmail || 'buyer@capewise.co.za'),
@@ -3911,19 +4150,44 @@ async function startServer() {
       try {
         const subStore = new SubscriptionStore({ db });
         const ledger = new TransactionLedger({ db });
-        const [subscription, invoices] = await Promise.all([
+        const creditStore = new CreditBalanceStore({ db });
+        const [subscription, invoices, creditBalance] = await Promise.all([
           subStore.getSubscription(tenantId),
           ledger.listByTenant(tenantId, 20),
+          creditStore.getBalance(tenantId).catch(() => ({
+            tenantId,
+            balance: 0,
+            reserved: 0,
+            lifetimeGranted: 0,
+            lifetimeConsumed: 0,
+            updatedAt: null,
+          })),
         ]);
+
+        const isPaidActive = Boolean(
+          subscription &&
+            subscription.planId !== 'free' &&
+            subscription.status === 'active' &&
+            !subscription.cancelAtPeriodEnd
+        );
 
         return res.json({
           portalUrl: "/app/settings?tab=billing",
           subscription: sanitizeSubscriptionForClient(subscription),
+          creditBalance,
           invoicesCount: invoices.length,
           capabilities: {
             canUpgrade: true,
             canCancel: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
+            canDowngradeToFree: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
             canDownloadInvoices: true,
+            canUpdatePaymentMethod: isPaidActive,
+            canPurchaseCreditPacks: true,
+          },
+          actions: {
+            paymentMethodUpdateEndpoint: "/api/billing/create-checkout-session",
+            cancelEndpoint: "/api/billing/subscription/cancel",
+            invoicesEndpoint: "/api/billing/invoices",
           },
         });
       } catch (err) {
@@ -4759,7 +5023,6 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(TRANSPARENT_PNG);
   });
-  const tileCache: Record<string, any> = {};
   const propertyTileService = createPropertyTileService({
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
   });
@@ -4827,7 +5090,7 @@ async function startServer() {
             f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
           }
           cachedProvincialCadastreGeoJson = data;
-          invalidateLayerTileCache(tileCache, [
+          importedLayerTileService.invalidateLayers([
             'wcg-provincial-cadastre',
             'provincial_cadastre',
             'wcg_cadastre',
@@ -4851,68 +5114,42 @@ async function startServer() {
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;
 
-    // Set cache headers
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    res.setHeader('Content-Type', 'application/x-protobuf');
-    
-    // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
-    // non-admin buckets and one tenant never renders another tenant's layer tiles.
-    const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
-    
     try {
-      let tileIndex = tileCache[cacheKey];
-      if (!tileIndex) {
-        let geojson: unknown = null;
-        const db = getDb();
-        if (db) {
-          try {
-            const doc = await db.collection('imported_geojson').doc(layerId).get();
-            if (doc.exists) {
-              const data = doc.data();
-              // Tenant ownership check: only the owning tenant (or super_admin)
-              // can render an imported layer's vector tiles.
-              if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {
-                return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });
-              }
-              geojson = data?.geojson;
-              if (!geojson && data?.features) {
-                geojson = { type: 'FeatureCollection', features: data.features };
-              }
-            }
-          } catch (e) {
-            console.warn('[Vector Tiles] Firestore lookup error for', layerId, e);
-          }
-        }
+      const result = await importedLayerTileService.getTilePbf({
+        db: getDb() as any,
+        layerId,
+        z,
+        x,
+        y,
+        callerTenant,
+        isSuper,
+      });
 
-        // Fallback for Western Cape provincial cadastre & regional farms
-        if (!geojson && (layerId === 'wcg-provincial-cadastre' || layerId === 'provincial_cadastre' || layerId === 'wcg_cadastre')) {
-          geojson = getProvincialCadastreGeoJson();
-        }
-
-        // Fallback for CoCT Urban Development Zone (UDZ) boundaries
-        if (!geojson && (layerId === 'cct-udz-boundary' || layerId === 'udz')) {
-          geojson = COCT_UDZ_GEOJSON;
-        }
-
-        if (!geojson) {
-          // Return 204 No Content for unpopulated layers so MapLibre does not record 404 network errors
-          return res.status(204).end();
-        }
-        
-        tileIndex = new geojsonvt(geojson as GeoJSON.FeatureCollection, { maxZoom: 20, indexMaxZoom: 7 });
-        setTileCacheEntry(tileCache, cacheKey, tileIndex);
+      if (result.status === 'invalid_coords') {
+        return res.status(400).json({
+          error: result.error,
+          code: 'INVALID_TILE_COORDINATES',
+        });
       }
-      
-      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
-      if (!tile) {
-         return res.status(204).end();
+
+      if (result.status === 'forbidden') {
+        return res.status(403).json({
+          error: result.error,
+          code: result.code,
+        });
       }
-      
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
-      res.send(pbfBuffer);
+
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('Content-Type', 'application/x-protobuf');
+
+      if (result.status === 'empty') {
+        return res.status(204).end();
+      }
+
+      return res.send(result.pbf);
     } catch (err) {
       console.error('Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
+      return res.status(500).send('Tile generation failed');
     }
   });
 
@@ -5800,6 +6037,82 @@ async function startServer() {
   // Handler lives in src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
   app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
 
+  // Self-serve POPIA data export & re-authenticated account deletion.
+  const accountLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: {
+      success: false,
+      error: 'Too many account requests. Please wait a few minutes and try again.',
+      code: 'RATE_LIMITED',
+    },
+  });
+
+  const accountRouteDeps = {
+    getDb: () => getDb() as unknown as FirestoreDbLike | null,
+    getAdminAuth,
+    listUserBlobs: async (uid: string): Promise<AccountBlobItem[]> => {
+      const cfg = getAzureStorageConfig();
+      if (!cfg) return [];
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) return [];
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const container = service.getContainerClient(cfg.container);
+      const prefix = `users/${uid}/`;
+      const items: AccountBlobItem[] = [];
+      for await (const blob of container.listBlobsFlat({ prefix })) {
+        items.push({
+          name: blob.name,
+          sizeBytes: typeof blob.properties?.contentLength === 'number' ? blob.properties.contentLength : null,
+          contentType: blob.properties?.contentType ?? null,
+          lastModified: blob.properties?.lastModified ? blob.properties.lastModified.toISOString() : null,
+        });
+      }
+      return items;
+    },
+    purgeUserBlobs: async (uid: string): Promise<{ deletedCount: number; configured: boolean }> => {
+      const cfg = getAzureStorageConfig();
+      if (!cfg) return { deletedCount: 0, configured: false };
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) return { deletedCount: 0, configured: false };
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const container = service.getContainerClient(cfg.container);
+      const prefix = `users/${uid}/`;
+      let deletedCount = 0;
+      for await (const blob of container.listBlobsFlat({ prefix })) {
+        const result = await container.getBlockBlobClient(blob.name).deleteIfExists();
+        if (result.succeeded) deletedCount += 1;
+      }
+      return { deletedCount, configured: true };
+    },
+    purgeUserAvatars: async (uid: string): Promise<{ deletedCount: number; configured: boolean }> => {
+      const adminStorage = getAdminStorage();
+      const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.VITE_FIREBASE_STORAGE_BUCKET || '';
+      if (!adminStorage || !bucketName) {
+        return { deletedCount: 0, configured: false };
+      }
+      try {
+        const bucket = adminStorage.bucket(bucketName);
+        const [files] = await bucket.getFiles({ prefix: `avatars/${uid}/` });
+        let deletedCount = 0;
+        for (const file of files) {
+          await file.delete({ ignoreNotFound: true });
+          deletedCount += 1;
+        }
+        return { deletedCount, configured: true };
+      } catch (err: unknown) {
+        const code = typeof err === 'object' && err !== null && 'code' in err ? Number((err as { code?: unknown }).code) : 0;
+        if (code === 404 || /bucket.*does not exist|not found/i.test(String(err))) {
+          return { deletedCount: 0, configured: false };
+        }
+        throw err;
+      }
+    },
+  };
+
+  app.get('/api/account/export', accountLimiter, requireAuth(), createAccountExportHandler(accountRouteDeps));
+  app.delete('/api/account', accountLimiter, requireAuth(), createAccountDeleteHandler(accountRouteDeps));
+
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
   // SECURITY: planning routes are authenticated when a Bearer token is
@@ -6631,6 +6944,7 @@ async function startServer() {
 
     const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
+    const creditStore = new CreditBalanceStore({ db });
 
     const withFirestoreTimeout = <T>(promise: Promise<T>): Promise<T> => {
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -6652,6 +6966,10 @@ async function startServer() {
         ? (params) => withFirestoreTimeout(paymentService.checkEntitlement(params))
         : undefined,
       getSubscription: (tId) => withFirestoreTimeout(subStore.getSubscription(tId)),
+      getCreditBalance: async (tId) => {
+        const rec = await withFirestoreTimeout(creditStore.getBalance(tId));
+        return rec.balance;
+      },
     });
 
     try {
@@ -7688,16 +8006,49 @@ async function startServer() {
     }
   });
 
+  // 4a-iii. Public hospitality 500m sensitive-use proximity & nearest fire-station screen.
+  // Queries live CoCT ODP schools, health facilities, and fire stations with failover;
+  // rejects invalid or [0, 0] coordinates and fails closed per layer on upstream outages.
+  app.get('/api/commercial/hospitality/proximity', planningLimiter, async (req, res) => {
+    try {
+      const rawLng = req.query.lng ?? req.query.lon;
+      const rawLat = req.query.lat;
+      const lng = typeof rawLng === 'string' && rawLng.trim() !== '' ? Number(rawLng) : Number.NaN;
+      const lat = typeof rawLat === 'string' && rawLat.trim() !== '' ? Number(rawLat) : Number.NaN;
+
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 longitude and latitude coordinates are required.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const rawRadius =
+        typeof req.query.radiusMeters === 'string' && req.query.radiusMeters.trim() !== ''
+          ? Number(req.query.radiusMeters)
+          : undefined;
+
+      const result = await screenHospitalityProximity([lng, lat], {
+        radiusMeters: Number.isFinite(rawRadius) ? rawRadius : undefined,
+      });
+      return res.json(result);
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
+      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, privacyMode } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
         });
       }
+      const normalizedPrivacyMode: 'no_pi' | 'standard' =
+        privacyMode === 'standard' ? 'standard' : 'no_pi';
 
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
       const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
@@ -7731,6 +8082,7 @@ async function startServer() {
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
+        privacyMode: normalizedPrivacyMode,
       });
 
       res.json(session);
@@ -8737,8 +9089,45 @@ async function startServer() {
       });
 
       const { tenantId, tenantName, role } = invite;
+      let resolvedCustomRoleId: string | null = null;
+      let resolvedCustomRoleName: string | null = null;
+      let resolvedCrudPermissions: string[] | null = null;
+      let customRoleFallbackNotice: string | null = null;
 
-      console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}`);
+      if (typeof invite.customRoleId === 'string' && invite.customRoleId.trim()) {
+        const requestedCustomRoleId = invite.customRoleId.trim();
+        try {
+          const customRoleSnap = await db
+            .collection('tenants')
+            .doc(tenantId)
+            .collection('roles')
+            .doc(requestedCustomRoleId)
+            .get();
+          if (customRoleSnap.exists) {
+            const customRoleData = customRoleSnap.data() || {};
+            resolvedCustomRoleId = requestedCustomRoleId;
+            resolvedCustomRoleName =
+              typeof customRoleData.name === 'string' && customRoleData.name.trim()
+                ? customRoleData.name.trim()
+                : (invite.customRoleName || requestedCustomRoleId);
+            resolvedCrudPermissions = Array.isArray(customRoleData.permissions)
+              ? customRoleData.permissions.filter((p: unknown): p is string => typeof p === 'string')
+              : [];
+          } else {
+            customRoleFallbackNotice =
+              'The custom role assigned to this invitation is no longer active. You have been assigned the Standard User role.';
+            console.warn(
+              `[API Invite] Custom role "${requestedCustomRoleId}" missing in tenant "${tenantId}" during redemption for UID ${uid}; falling back to standard_user.`
+            );
+          }
+        } catch (customRoleErr) {
+          customRoleFallbackNotice =
+            'The custom role assigned to this invitation could not be loaded. You have been assigned the Standard User role.';
+          console.warn('[API Invite] Failed to resolve custom role during redemption:', customRoleErr);
+        }
+      }
+
+      console.log(`[API Invite] Token validated. Binding UID: ${uid} to Tenant: ${tenantId} (${tenantName}) with Role: ${role}${resolvedCustomRoleId ? ` (customRoleId: ${resolvedCustomRoleId})` : ''}`);
 
       // Perform atomic server-side provisioning of all user and tenant documents
       const batch = db.batch();
@@ -8761,6 +9150,9 @@ async function startServer() {
         photoURL: decodedToken.picture || null,
         role,
         roles: [role],
+        customRoleId: resolvedCustomRoleId,
+        customRoleName: resolvedCustomRoleName,
+        ...(resolvedCrudPermissions !== null ? { crudPermissions: resolvedCrudPermissions } : {}),
         tenantId,
         workspaceType: 'organization',
         status: 'active',
@@ -8774,6 +9166,8 @@ async function startServer() {
         uid,
         fullName: decodedToken.name || decodedToken.email?.split('@')[0] || 'Cape Analyst',
         role,
+        customRoleId: resolvedCustomRoleId,
+        customRoleName: resolvedCustomRoleName,
         tenantId,
         tenantName,
         workspaceType: 'organization',
@@ -8865,6 +9259,11 @@ async function startServer() {
         tenantId,
         tenantName,
         role,
+        customRoleId: resolvedCustomRoleId,
+        customRoleName: resolvedCustomRoleName,
+        ...(customRoleFallbackNotice
+          ? { customRoleFallback: true, notice: customRoleFallbackNotice }
+          : {}),
         upgradedFromPersonalWorkspace: isPersonalWorkspaceUpgrade,
         customToken
       });
