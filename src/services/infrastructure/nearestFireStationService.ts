@@ -21,6 +21,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Initial authoring for Beyond Limits v4 Pillar 2B.
+ *   - 2026-12-31: Accept optional caller AbortSignal and timeoutMs budget with
+ *     finally cleanup, and expose optional cached provenance flag.
  * ============================================================
  */
 
@@ -42,6 +44,15 @@ export interface NearestFireStationSummary {
   dataset: string;
   retrievedAt: string;
   unavailableReason: string | null;
+  cached?: boolean;
+}
+
+export interface FindNearestFireStationDeps {
+  fetchImpl?: typeof fetch;
+  nowMs?: number;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  attemptTimeoutMs?: number;
 }
 
 interface FireStationPoint {
@@ -67,7 +78,6 @@ function isTimeoutOrAbortError(err: unknown): boolean {
   }
   return false;
 }
-
 function haversineMeters(a: [number, number], b: [number, number]): number {
   const R = 6_371_000;
   const dLat = ((b[1] - a[1]) * Math.PI) / 180;
@@ -82,12 +92,7 @@ function haversineMeters(a: [number, number], b: [number, number]): number {
 
 export async function findNearestFireStation(
   coordinates: [number, number],
-  deps: {
-    fetchImpl?: typeof fetch;
-    nowMs?: number;
-    attemptTimeoutMs?: number;
-    signal?: AbortSignal;
-  } = {},
+  deps: FindNearestFireStationDeps = {},
 ): Promise<NearestFireStationSummary> {
   const nowMs = deps.nowMs ?? Date.now();
   const retrievedAt = new Date(nowMs).toISOString();
@@ -107,10 +112,56 @@ export async function findNearestFireStation(
   }
 
   let stations = cachedStations && cachedStations.expiresAtMs > nowMs ? cachedStations.items : null;
+  const fromCache = stations !== null;
 
   if (!stations) {
+    if (deps.signal?.aborted) {
+      return {
+        status: 'unavailable',
+        name: null,
+        distanceMeters: null,
+        coordinates: null,
+        source: 'City of Cape Town Open Data Portal',
+        dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+        retrievedAt,
+        unavailableReason: 'aborted',
+      };
+    }
+
+    let effectiveTimeoutMs: number | undefined;
+    if (deps.timeoutMs !== undefined) {
+      if (!Number.isFinite(deps.timeoutMs) || deps.timeoutMs <= 0) {
+        return {
+          status: 'unavailable',
+          name: null,
+          distanceMeters: null,
+          coordinates: null,
+          source: 'City of Cape Town Open Data Portal',
+          dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+          retrievedAt,
+          unavailableReason: 'timeout',
+        };
+      }
+      effectiveTimeoutMs = Math.max(1, Math.floor(deps.timeoutMs));
+    }
+    const attemptTimeoutMs =
+      effectiveTimeoutMs !== undefined
+        ? Math.min(deps.attemptTimeoutMs ?? effectiveTimeoutMs, effectiveTimeoutMs)
+        : (deps.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS);
     const fetchImpl = deps.fetchImpl ?? fetch;
-    const attemptTimeoutMs = deps.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer =
+      effectiveTimeoutMs !== undefined
+        ? setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, effectiveTimeoutMs)
+        : null;
+    const onCallerAbort = () => controller.abort(deps.signal?.reason);
+    if (deps.signal) {
+      deps.signal.addEventListener('abort', onCallerAbort, { once: true });
+    }
     try {
       const url =
         `${COCT_ODP_LAYERS.fireStations.url}/query` +
@@ -119,7 +170,7 @@ export async function findNearestFireStation(
         url,
         {
           attemptTimeoutMs,
-          callerSignal: deps.signal,
+          callerSignal: controller.signal,
           fetchImpl,
           nowMs,
         },
@@ -183,6 +234,13 @@ export async function findNearestFireStation(
         cachedStations = { items, expiresAtMs: nowMs + CACHE_TTL_MS };
       }
     } catch (err) {
+      const unavailableReason = timedOut
+        ? 'timeout'
+        : deps.signal?.aborted
+          ? 'aborted'
+          : isTimeoutOrAbortError(err) || controller.signal.aborted
+            ? 'timeout'
+            : 'upstream_error';
       return {
         status: 'unavailable',
         name: null,
@@ -191,8 +249,15 @@ export async function findNearestFireStation(
         source: 'City of Cape Town Open Data Portal',
         dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
         retrievedAt,
-        unavailableReason: isTimeoutOrAbortError(err) ? 'timeout' : 'upstream_error',
+        unavailableReason,
       };
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+      if (deps.signal) {
+        deps.signal.removeEventListener('abort', onCallerAbort);
+      }
     }
   }
 
@@ -215,5 +280,6 @@ export async function findNearestFireStation(
     dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
     retrievedAt,
     unavailableReason: null,
+    cached: fromCache,
   };
 }

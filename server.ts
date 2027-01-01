@@ -64,6 +64,13 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (billing webhook sealed dossier fulfillment): added idempotency fast-path,
+ *     Azure Blob availability guard (503 ARTIFACT_STORAGE_UNAVAILABLE), optional live CoCT
+ *     enrichment, fulfillAndStoreSealedDossier, and corrected PayFast custom_str1..5 parsing
+ *     in POST /api/billing/webhook, plus ReportSealStore.getSealById existence guards in
+ *     dispatchCommercialReceiptEmailSafely and POST /api/commercial/recovery/request.
+ *     NOTE: POST /api/billing/webhook and POST /api/commercial/webhook/payment remain separate
+ *     single-parcel webhook handlers and require follow-up consolidation to avoid future parity drift.
  *   - 2026-12-30 (Nominatim gateway): removed nominatim.openstreetmap.org from /api/proxy
  *     allowedDomains and wired Firestore persistent cache backing into the shared Nominatim gateway.
  *   - 2026-12-30 (self-serve POPIA export & account deletion): mounted
@@ -509,11 +516,12 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
-import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
+import { ReportSealStore, type ReportSealStoreDeps } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
   SubscriptionStore,
+  countActiveTenantUsers,
   isFreePlanPeriodExpired,
   sanitizeSubscriptionForClient,
 } from "./src/services/billing/SubscriptionStore.ts";
@@ -581,7 +589,7 @@ import {
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
 
 async function dispatchCommercialReceiptEmailSafely(params: {
-  db: CommercialRecoveryEmailServiceDeps['db'];
+  db: CommercialRecoveryEmailServiceDeps['db'] & ReportSealStoreDeps['db'];
   transactionId: string;
   buyerEmail: string;
   sealId: string;
@@ -593,9 +601,31 @@ async function dispatchCommercialReceiptEmailSafely(params: {
   amountZar?: number;
   alreadyProcessed?: boolean;
 }): Promise<void> {
-  if (params.alreadyProcessed || !params.entitlementToken || !params.sealId) {
+  if (params.alreadyProcessed || !params.entitlementToken || !params.sealId || !params.db) {
     return;
   }
+
+  let verifiedSealShortCode: string | undefined;
+  try {
+    const sealStore = new ReportSealStore({ db: params.db });
+    const existingSeal = await sealStore.getSealById(params.sealId);
+    if (!existingSeal) {
+      const safeSealId = String(params.sealId).replace(/[\r\n]/g, '');
+      console.warn(
+        `[Commercial Receipt] Skipping receipt email for missing seal=${safeSealId}`
+      );
+      return;
+    }
+    verifiedSealShortCode = existingSeal.shortCode;
+  } catch (sealErr: unknown) {
+    const msg = sealErr instanceof Error ? sealErr.message : String(sealErr);
+    const safeSealId = String(params.sealId).replace(/[\r\n]/g, '');
+    console.error(
+      `[Commercial Receipt] Seal verification failed for seal=${safeSealId}: ${msg}`
+    );
+    return;
+  }
+
   const apiBaseUrl = (
     process.env.API_BASE_URL ||
     process.env.APP_BASE_URL ||
@@ -607,7 +637,9 @@ async function dispatchCommercialReceiptEmailSafely(params: {
     'https://capewise.co.za'
   ).replace(/\/$/, '');
   const shortCode =
-    params.shortCode || `CW-${params.sealId.slice(0, 8).toUpperCase()}`;
+    params.shortCode ||
+    verifiedSealShortCode ||
+    `CW-${params.sealId.slice(0, 8).toUpperCase()}`;
   const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(params.sealId)}/download?token=${encodeURIComponent(params.entitlementToken)}`;
   const verificationUrl = `${appBaseUrl}/verify/${encodeURIComponent(params.sealId)}`;
 
@@ -716,6 +748,11 @@ import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRo
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
+import {
+  PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+  createPropertyDossierEnrichmentHooks,
+  resolveDossierProvenanceHeader,
+} from './src/server/routes/propertyDossierEnrichment.ts';
 import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
@@ -726,6 +763,7 @@ import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
+import { createIndustrialScorecardHandler } from './src/server/routes/industrialScorecardRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -3456,6 +3494,36 @@ async function startServer() {
     }
   });
 
+  // Shared helper: construct and reuse Azure Blob artifact store for commercial sealed dossiers
+  let cachedCommercialBlobStore: {
+    connectionString: string;
+    container: string;
+    store: AzureArtifactBlobStore;
+  } | null = null;
+
+  const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
+    const cfg = getAzureStorageConfig();
+    if (!cfg) {
+      cachedCommercialBlobStore = null;
+      return null;
+    }
+    if (
+      !cachedCommercialBlobStore ||
+      cachedCommercialBlobStore.connectionString !== cfg.connectionString ||
+      cachedCommercialBlobStore.container !== cfg.container
+    ) {
+      cachedCommercialBlobStore = {
+        connectionString: cfg.connectionString,
+        container: cfg.container,
+        store: new AzureArtifactBlobStore({
+          connectionString: cfg.connectionString,
+          container: cfg.container,
+        }),
+      };
+    }
+    return cachedCommercialBlobStore.store;
+  };
+
   // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
   app.post("/api/billing/webhook", async (req, res) => {
     const db = getDb();
@@ -3581,7 +3649,7 @@ async function startServer() {
           received: true,
           success: subResult.success,
           alreadyProcessed: subResult.alreadyProcessed,
-          subscription: subResult.subscription,
+          subscription: sanitizeSubscriptionForClient(subResult.subscription),
           invoiceNumber: subResult.transaction?.invoiceNumber,
         });
       }
@@ -4051,9 +4119,9 @@ async function startServer() {
 
       try {
         const subStore = new SubscriptionStore({ db });
-        const [existing, tenantSnap] = await Promise.all([
+        const [existing, currentUsers] = await Promise.all([
           subStore.getSubscription(tenantId),
-          db.collection('tenants').doc(tenantId).get(),
+          countActiveTenantUsers(db, tenantId),
         ]);
 
         const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
@@ -4078,9 +4146,7 @@ async function startServer() {
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
-        // Enforce active workspace seat limit before downgrading
-        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        // Enforce authoritative active workspace seat limit from users collection before downgrading
         if (currentUsers > targetPlan.maxUsers) {
           const seatsToFree = currentUsers - targetPlan.maxUsers;
           return res.status(409).json({
@@ -4379,17 +4445,51 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier({
-        erfNumber: erfNumber ? String(erfNumber) : null,
-        coordinates: [numLon, numLat],
-        address: address ?? null,
-        suburb: suburb ?? null,
-        zoningCode: zoningCode ?? null,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
-      });
+      const enrichmentController = new AbortController();
+      const budgetTimer = setTimeout(() => {
+        const timeoutErr = new Error(
+          `Property dossier enrichment exceeded ${PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS}ms budget`,
+        );
+        timeoutErr.name = 'AbortError';
+        enrichmentController.abort(timeoutErr);
+      }, PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS);
+
+      const onResponseClose = () => {
+        if (!res.writableEnded) {
+          const disconnectErr = new Error('Client disconnected before property dossier completed');
+          disconnectErr.name = 'AbortError';
+          enrichmentController.abort(disconnectErr);
+        }
+      };
+      res.on('close', onResponseClose);
+
+      let dossier;
+      try {
+        dossier = await propertySpatialContextService.assemblePropertyDossier(
+          {
+            erfNumber: erfNumber ? String(erfNumber) : null,
+            coordinates: [numLon, numLat],
+            address: address ?? null,
+            suburb: suburb ?? null,
+            zoningCode: zoningCode ?? null,
+            marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
+          },
+          createPropertyDossierEnrichmentHooks({
+            signal: enrichmentController.signal,
+            budgetMs: PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+          }),
+        );
+      } finally {
+        clearTimeout(budgetTimer);
+        res.off('close', onResponseClose);
+      }
+
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
 
       res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'verified-multi-provider');
+      res.setHeader('x-capewise-provenance', resolveDossierProvenanceHeader(dossier.provenanceTrail));
       return res.json(dossier);
     } catch (err) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
@@ -6222,8 +6322,12 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
-  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
+  const {
+    service: accessibilityScorecardService,
+    routingProvider: valhallaRoutingProvider,
+  } = createConfiguredAccessibilityScorecardService();
   app.use('/api/accessibility/scorecard', mapsLimiter);
+  app.use('/api/accessibility/public-summary', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
   app.use('/api/raster/stac', mapsLimiter);
   app.use(createNdviRouter());
@@ -6688,6 +6792,20 @@ async function startServer() {
       planningError(res, err);
     }
   });
+
+  // Industrial & Data-Centre Parcel Siting Scorecard API
+  app.get(
+    '/api/planning/parcel/:id/industrial-scorecard',
+    planningLimiter,
+    requireAuth(),
+    createIndustrialScorecardHandler({
+      resolveParcel: (parcelId) => resolvePlanningParcel(parcelId),
+      assertPlanningId,
+      scorecardDeps: {
+        routingProvider: valhallaRoutingProvider,
+      },
+    }),
+  );
 
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
   app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
@@ -8210,35 +8328,8 @@ async function startServer() {
   // Profile B: R450 Feasibility + 3D Massing (mathematical pre-feasibility)
   // ---------------------------------------------------------------------------
 
-  // Helper: construct and reuse Azure Blob artifact store for commercial sealed dossiers
-  let cachedCommercialBlobStore: {
-    connectionString: string;
-    container: string;
-    store: AzureArtifactBlobStore;
-  } | null = null;
-
-  const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
-    const cfg = getAzureStorageConfig();
-    if (!cfg) {
-      cachedCommercialBlobStore = null;
-      return null;
-    }
-    if (
-      !cachedCommercialBlobStore ||
-      cachedCommercialBlobStore.connectionString !== cfg.connectionString ||
-      cachedCommercialBlobStore.container !== cfg.container
-    ) {
-      cachedCommercialBlobStore = {
-        connectionString: cfg.connectionString,
-        container: cfg.container,
-        store: new AzureArtifactBlobStore({
-          connectionString: cfg.connectionString,
-          container: cfg.container,
-        }),
-      };
-    }
-    return cachedCommercialBlobStore.store;
-  };
+  // getCommercialBlobStore is defined above POST /api/billing/webhook so both
+  // billing and commercial fulfillment routes share the same Azure Blob store helper.
 
   // 4a. Pre-payment erf lookup — live City of Cape Town ArcGIS cadastre query.
   // Fails closed with 409 when multiple suburbs share the same erf number, and
@@ -8828,6 +8919,11 @@ async function startServer() {
           }
         }
 
+        const candidateTxs: Array<Record<string, unknown>> = [];
+        if (matchedTx) {
+          candidateTxs.push(matchedTx);
+        }
+
         if (!matchedTx && erfQuery) {
           const normalizedErf = erfQuery.replace(/^erf\s*/i, '').trim();
           if (normalizedErf) {
@@ -8842,25 +8938,33 @@ async function startServer() {
               .sort((a: Record<string, unknown>, b: Record<string, unknown>) =>
                 String(b.paidAt || '').localeCompare(String(a.paidAt || ''))
               );
-            matchedTx = erfMatches[0];
+            candidateTxs.push(...erfMatches);
           }
         }
 
-        if (matchedTx && typeof matchedTx.sealId === 'string') {
-          const candidateSealId = matchedTx.sealId.trim();
-          const seal = candidateSealId ? await sealStore.getSealById(candidateSealId) : null;
-          if (seal) {
-            resolvedSealId = seal.id;
-            resolvedShortCode =
-              seal.shortCode || `CW-${seal.id.slice(0, 8).toUpperCase()}`;
-            resolvedParcelId =
-              seal.parcelId ||
-              (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
-          } else {
+        matchedTx = undefined;
+        for (const candidateTx of candidateTxs) {
+          if (typeof candidateTx.sealId !== 'string') continue;
+          const candidateSealId = candidateTx.sealId.trim();
+          if (!candidateSealId) continue;
+          const seal = await sealStore.getSealById(candidateSealId);
+          if (!seal) {
+            const safeSealId = String(candidateSealId).replace(/[\r\n]/g, '');
             console.warn(
-              `[Commercial Recovery] Skipping recovery link for tx=${String(matchedTx.pspReference || 'unknown')}: backing seal ${candidateSealId || 'missing'} not found in /report_seals`
+              `[Commercial Recovery] Skipping transaction with missing seal=${safeSealId}`
             );
+            continue;
           }
+          matchedTx = candidateTx;
+          resolvedSealId = seal.id || candidateSealId;
+          resolvedShortCode =
+            seal.shortCode || `CW-${resolvedSealId.slice(0, 8).toUpperCase()}`;
+          resolvedParcelId =
+            seal.parcelId ||
+            (typeof candidateTx.sg26 === 'string' && candidateTx.sg26.trim()
+              ? candidateTx.sg26.trim()
+              : undefined);
+          break;
         }
       }
 
