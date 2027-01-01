@@ -10,10 +10,16 @@
  *   - Normalize canonical (`spatialAoi`, `monitoredRegisters`, `monitoringCadence`)
  *     and legacy (`filters.bbox`, `filters.externalRegisters`) watchlist configs
  *   - Enforce outbound HTTPS host allowlist (`services6.arcgis.com`,
- *     `esapqa.capetown.gov.za`), EPSG:4326 coordinate guards, bounded timeouts,
+ *     `citymaps.capetown.gov.za`, `esapqa.capetown.gov.za`), EPSG:4326
+ *     coordinate guards, bounded timeouts, bounded `resultOffset` pagination,
  *     and `resultRecordCount <= 200`
- *   - Poll CoCT Building Plan Approvals, HPOZ Gazettes, CoCT Property & Zoning,
- *     and cursor-paginated tenant-scoped Firestore `erfs` valuations
+ *   - Resolve intersecting CoCT cadastre parcels (`Property/FeatureServer/0`)
+ *     with fail-closed geometry checks before querying the non-spatial
+ *     Building Plan Approvals table via sanitized batched `ERF_Number IN (...)`
+ *     clauses and `(ERF_Number, normalizedSuburb)` post-filtering
+ *   - Poll CoCT Building Plan Approvals, HPOZ Gazettes (citymaps primary with
+ *     sequential esapqa fallback), CoCT Property & Zoning, and cursor-paginated
+ *     tenant-scoped Firestore `erfs` valuations
  *   - Compute deterministic 64-character SHA-256 `changeHash` diffs against
  *     unified `watchlist_monitor_snapshots/{watchlistId}__{register}` baselines
  *   - Preserve prior snapshot baselines on upstream failures so transient CoCT
@@ -28,6 +34,7 @@
  * KEY ELEMENTS:
  *   - evaluateWatchlistMonitoring, extractWatchlistMonitoringConfig
  *   - computeDeterministicHash, computeRegisterDiff, buildSnapshotId, isWatchlistDue
+ *   - normalizeErfNumber, normalizeSuburbLabel, resolveIntersectingParcels
  *   - pollBuildingPlans, pollHpozRegister, pollCoctPropertyAndZoning, pollErfValuations
  *   - SpatialMonitoringDbAdapter, MonitorSnapshotDoc, WatchlistEvaluationResult
  *
@@ -41,6 +48,12 @@
  *           and structured WatchlistEvaluationResult summaries
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Replaced spatial Building_Plan_Approvals queries with a two-stage
+ *     cadastre spatial join (`Property/FeatureServer/0` -> batched `ERF_Number IN (...)`
+ *     with `returnGeometry=false`, `orderByFields`, and `(ERF_Number, normalizedSuburb)`
+ *     post-filtering), added bounded `resultOffset` pagination with truncation metadata,
+ *     added `citymaps.capetown.gov.za` -> `esapqa.capetown.gov.za` HPOZ failover, and
+ *     enforced fail-closed geometry checks on all spatial layers.
  *   - 2026-12-31: Integrated PR #1880 hardening into the shared core:
  *     deterministic `match_logs` IDs (`buildDeterministicMatchLogId`),
  *     compacted/size-bounded `watchlist_monitor_snapshots` records,
@@ -71,19 +84,29 @@ import {
 
 export const ALLOWED_MONITORING_HOSTS = new Set<string>([
   'services6.arcgis.com',
+  'citymaps.capetown.gov.za',
   'esapqa.capetown.gov.za',
 ]);
+
+export interface CoctMonitoringEndpoints {
+  readonly buildingPlans: string;
+  readonly hpoz: string | readonly string[];
+  readonly property: string;
+  readonly zoning: string;
+}
 
 export const COCT_MONITORING_ENDPOINTS = {
   buildingPlans:
     'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Building_Plan_Approvals_2014_to_2025/FeatureServer/0/query',
-  hpoz:
+  hpoz: [
+    'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query',
     'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_3/FeatureServer/3/query',
+  ] as const,
   property:
     'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Property/FeatureServer/0/query',
   zoning:
     'https://services6.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Zoning/FeatureServer/0/query',
-} as const;
+} as const satisfies CoctMonitoringEndpoints;
 
 export const CCT_PARCEL_OUT_FIELDS = [
   'SL_LAND_PRCL_KEY',
@@ -125,6 +148,11 @@ export const ERF_VALUATION_SELECT_FIELDS = [
 ] as const;
 
 export const MAX_RESULT_RECORD_COUNT = 200;
+export const MAX_BUILDING_PLAN_ERF_BATCH_SIZE = 100;
+export const DEFAULT_MAX_REGISTER_PAGES = 5;
+export const DEFAULT_MAX_REGISTER_RECORDS = 1_000;
+export const BUILDING_PLANS_ORDER_BY_FIELDS =
+  'Approval_Date DESC, Submission_Date DESC, ObjectId DESC';
 export const MAX_SNAPSHOT_RECORDS = 250;
 export const MAX_SNAPSHOT_BYTES = 512 * 1024;
 const MAX_SNAPSHOT_FIELD_LENGTH = 200;
@@ -172,6 +200,7 @@ export interface MonitorSnapshotDoc {
   lastSuccessAt?: string;
   lastError?: string | null;
   status: 'ok' | 'error';
+  truncated?: boolean;
 }
 
 export interface SpatialWatchlistDoc {
@@ -256,8 +285,9 @@ export interface WatchlistEvaluationOptions {
   nowDate: Date;
   timeoutMs: number;
   maxRecordCount: number;
+  maxPages?: number;
   erfPageSize?: number;
-  endpoints: typeof COCT_MONITORING_ENDPOINTS;
+  endpoints: CoctMonitoringEndpoints;
   overrides?: WatchlistEvaluationOverrides;
   runCache?: SpatialMonitoringRunCache;
 }
@@ -271,6 +301,7 @@ export interface WatchlistEvaluationResult {
   invalidAoiError?: string;
   baselineInitialized: boolean;
   registersChecked: MonitoredRegister[];
+  truncatedRegisters?: MonitoredRegister[];
   createdMatchLogs: number;
   upstreamErrors: string[];
 }
@@ -303,6 +334,44 @@ export function clampRecordCount(limit?: number): number {
     return MAX_RESULT_RECORD_COUNT;
   }
   return Math.min(Math.floor(limit), MAX_RESULT_RECORD_COUNT);
+}
+
+export function clampMaxPages(maxPages?: number): number {
+  if (typeof maxPages !== 'number' || !Number.isFinite(maxPages) || maxPages <= 0) {
+    return DEFAULT_MAX_REGISTER_PAGES;
+  }
+  return Math.max(1, Math.min(Math.floor(maxPages), 20));
+}
+
+/**
+ * Strictly validates and normalizes a cadastral/register ERF number to a plain
+ * positive integer string so untrusted upstream strings can never inject SQL
+ * into ArcGIS `ERF_Number IN (...)` predicates. Accepts plain digits or CoCT
+ * remainder suffixes such as "20459-RE".
+ */
+export function normalizeErfNumber(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const raw = String(value).trim();
+  if (raw.length === 0) return null;
+  const match = /^(\d+)(?:\s*-\s*RE)?$/i.exec(raw);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return null;
+  return String(parsed);
+}
+
+/**
+ * Normalizes municipal suburb labels across CoCT datasets (e.g. "NYANGA (CAPE)"
+ * vs "NYANGA") by stripping trailing parenthetical qualifiers, collapsing
+ * whitespace, and uppercasing.
+ */
+export function normalizeSuburbLabel(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .trim()
+    .replace(/\s*\(.*\)\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
 }
 
 export function buildSnapshotId(watchlistId: string, register: MonitoredRegister): string {
@@ -608,6 +677,19 @@ export function computeRegisterDiff(
   return diffs;
 }
 
+function normalizeEndpointCandidates(endpoint: string | readonly string[]): string[] {
+  const candidates = (typeof endpoint === 'string' ? [endpoint] : [...endpoint])
+    .map((u) => u.trim())
+    .filter((u) => u.length > 0);
+  if (candidates.length === 0) {
+    throw new Error('No monitoring endpoint URL configured');
+  }
+  for (const candidate of candidates) {
+    assertAllowedOutboundHost(candidate);
+  }
+  return candidates;
+}
+
 async function fetchCoctJson(
   endpointUrl: string,
   params: URLSearchParams,
@@ -631,6 +713,106 @@ async function fetchCoctJson(
   return payload;
 }
 
+async function fetchCoctJsonWithFailover(
+  endpoints: string | readonly string[],
+  params: URLSearchParams,
+  fetchImpl: typeof fetch,
+  timeoutMs: number
+): Promise<{ payload: Record<string, unknown>; endpointUsed: string }> {
+  const candidates = normalizeEndpointCandidates(endpoints);
+  let lastError: unknown;
+  for (const candidate of candidates) {
+    try {
+      const payload = await fetchCoctJson(candidate, params, fetchImpl, timeoutMs);
+      return { payload, endpointUsed: candidate };
+    } catch (err: unknown) {
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('CoCT upstream request failed across all configured endpoints');
+}
+
+interface PaginatedFetchResult {
+  features: Record<string, unknown>[];
+  truncated: boolean;
+  pagesFetched: number;
+}
+
+async function fetchCoctPaginatedFeatures(
+  endpoints: string | readonly string[],
+  baseParams: URLSearchParams,
+  options: {
+    fetchImpl: typeof fetch;
+    timeoutMs: number;
+    maxPages?: number;
+    maxRecords?: number;
+  }
+): Promise<PaginatedFetchResult> {
+  const maxPages = clampMaxPages(options.maxPages);
+  const maxRecords = Math.max(1, Math.floor(options.maxRecords ?? DEFAULT_MAX_REGISTER_RECORDS));
+  const candidates = normalizeEndpointCandidates(endpoints);
+  let orderedCandidates = candidates;
+  const collected: Record<string, unknown>[] = [];
+  let offset = 0;
+  let pagesFetched = 0;
+  let truncated = false;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const params = new URLSearchParams(baseParams);
+    if (offset > 0) {
+      params.set('resultOffset', String(offset));
+    } else {
+      params.delete('resultOffset');
+    }
+
+    const { payload, endpointUsed } = await fetchCoctJsonWithFailover(
+      orderedCandidates,
+      params,
+      options.fetchImpl,
+      options.timeoutMs
+    );
+    pagesFetched += 1;
+
+    // Prefer the last-known-good host on subsequent pages while preserving fallback candidates
+    if (orderedCandidates.length > 1 && orderedCandidates[0] !== endpointUsed) {
+      orderedCandidates = [
+        endpointUsed,
+        ...orderedCandidates.filter((candidate) => candidate !== endpointUsed),
+      ];
+    }
+
+    const pageFeatures = Array.isArray(payload.features)
+      ? payload.features.filter(
+          (item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')
+        )
+      : [];
+
+    for (const feature of pageFeatures) {
+      if (collected.length >= maxRecords) {
+        truncated = true;
+        break;
+      }
+      collected.push(feature);
+    }
+
+    const exceeded = payload.exceededTransferLimit === true;
+    if (!exceeded) {
+      break;
+    }
+
+    if (pageFeatures.length === 0 || collected.length >= maxRecords || page + 1 >= maxPages) {
+      truncated = true;
+      break;
+    }
+
+    offset += pageFeatures.length;
+  }
+
+  return { features: collected, truncated, pagesFetched };
+}
+
 function extractFeatureAttrs(feature: Record<string, unknown>): Record<string, unknown> {
   if (feature.properties && typeof feature.properties === 'object') {
     return feature.properties as Record<string, unknown>;
@@ -641,6 +823,80 @@ function extractFeatureAttrs(feature: Record<string, unknown>): Record<string, u
   return {};
 }
 
+export interface ResolvedParcelQueryResult {
+  features: Record<string, unknown>[];
+  erfToSuburbs: Map<string, Set<string>>;
+  truncated: boolean;
+}
+
+export async function resolveIntersectingParcels(
+  aoi: SpatialAoi,
+  deps: {
+    fetchImpl: typeof fetch;
+    timeoutMs: number;
+    maxRecordCount: number;
+    maxPages?: number;
+    propertyEndpoint: string;
+  }
+): Promise<ResolvedParcelQueryResult> {
+  const esriQuery = aoiToEsriQueryGeometry(aoi);
+  const recordLimit = clampRecordCount(deps.maxRecordCount);
+  const maxPages = clampMaxPages(deps.maxPages);
+
+  const propertyParams = new URLSearchParams({
+    where: '1=1',
+    outFields: CCT_PARCEL_OUT_FIELDS.join(','),
+    geometryType: esriQuery.geometryType,
+    spatialRel: 'esriSpatialRelIntersects',
+    geometry: esriQuery.geometry,
+    inSR: '4326',
+    outSR: '4326',
+    returnGeometry: 'true',
+    resultRecordCount: String(recordLimit),
+    f: 'geojson',
+  });
+
+  const { features: rawFeatures, truncated } = await fetchCoctPaginatedFeatures(
+    deps.propertyEndpoint,
+    propertyParams,
+    {
+      fetchImpl: deps.fetchImpl,
+      timeoutMs: deps.timeoutMs,
+      maxPages,
+      maxRecords: maxPages * recordLimit,
+    }
+  );
+
+  const intersectingFeatures: Record<string, unknown>[] = [];
+  const erfToSuburbs = new Map<string, Set<string>>();
+
+  for (const feature of rawFeatures) {
+    // Fail closed: spatial cadastre parcels must carry valid geometry intersecting the AOI
+    if (!feature.geometry || !geometryIntersectsAoi(feature.geometry, aoi)) {
+      continue;
+    }
+    intersectingFeatures.push(feature);
+
+    const attrs = extractFeatureAttrs(feature);
+    const normalizedErf = normalizeErfNumber(attrs.PRTY_NMBR);
+    const normalizedSuburb = normalizeSuburbLabel(attrs.OFC_SBRB_NAME);
+    if (normalizedErf && normalizedSuburb) {
+      let suburbs = erfToSuburbs.get(normalizedErf);
+      if (!suburbs) {
+        suburbs = new Set<string>();
+        erfToSuburbs.set(normalizedErf, suburbs);
+      }
+      suburbs.add(normalizedSuburb);
+    }
+  }
+
+  return {
+    features: intersectingFeatures,
+    erfToSuburbs,
+    truncated,
+  };
+}
+
 export async function pollBuildingPlans(
   aoi: SpatialAoi,
   deps: {
@@ -648,69 +904,134 @@ export async function pollBuildingPlans(
     timeoutMs: number;
     maxRecordCount: number;
     endpoint: string;
+    propertyEndpoint?: string;
+    preloadedParcels?: ResolvedParcelQueryResult;
+    maxPages?: number;
     filters?: Record<string, unknown>;
+    meta?: { truncated: boolean };
   }
 ): Promise<Record<string, NormalizedRegisterRecord>> {
-  const esriQuery = aoiToEsriQueryGeometry(aoi);
-  const params = new URLSearchParams({
-    where: '1=1',
-    outFields: [
-      'Case_ID',
-      'ERF_Number',
-      'Suburb',
-      'Case_Type',
-      'Type_of_Work_Description',
-      'Submission_Date',
-      'Approval_Date',
-      'Commencement_Date',
-      'Completion_Date',
-      'Building_Work_Value',
-    ].join(','),
-    geometryType: esriQuery.geometryType,
-    spatialRel: 'esriSpatialRelIntersects',
-    geometry: esriQuery.geometry,
-    inSR: '4326',
-    outSR: '4326',
-    returnGeometry: 'true',
-    resultRecordCount: String(clampRecordCount(deps.maxRecordCount)),
-    f: 'json',
-  });
+  const maxPages = clampMaxPages(deps.maxPages);
+  const recordLimit = clampRecordCount(deps.maxRecordCount);
+  const maxRecords = maxPages * recordLimit;
 
-  const payload = await fetchCoctJson(deps.endpoint, params, deps.fetchImpl, deps.timeoutMs);
-  const features = Array.isArray(payload.features) ? payload.features : [];
+  const parcelResolution =
+    deps.preloadedParcels ??
+    (await resolveIntersectingParcels(aoi, {
+      fetchImpl: deps.fetchImpl,
+      timeoutMs: deps.timeoutMs,
+      maxRecordCount: recordLimit,
+      maxPages,
+      propertyEndpoint: deps.propertyEndpoint ?? COCT_MONITORING_ENDPOINTS.property,
+    }));
+
+  let truncated = parcelResolution.truncated;
+  const erfNumbers = Array.from(parcelResolution.erfToSuburbs.keys()).sort(
+    (a, b) => Number(a) - Number(b)
+  );
+
+  if (erfNumbers.length === 0) {
+    if (deps.meta) {
+      deps.meta.truncated = truncated;
+    }
+    return {};
+  }
+
   const records: Record<string, NormalizedRegisterRecord> = {};
   const filters = deps.filters ?? {};
+  let remainingPages = maxPages;
+  let remainingRecords = maxRecords;
 
-  for (const rawFeature of features) {
-    if (!rawFeature || typeof rawFeature !== 'object') continue;
-    const feature = rawFeature as Record<string, unknown>;
-    if (feature.geometry && !geometryIntersectsAoi(feature.geometry, aoi)) {
-      continue;
+  for (let i = 0; i < erfNumbers.length; i += MAX_BUILDING_PLAN_ERF_BATCH_SIZE) {
+    if (remainingPages <= 0 || remainingRecords <= 0) {
+      truncated = true;
+      break;
     }
-    const attrs = extractFeatureAttrs(feature);
-    const caseId = asNonEmptyString(attrs.Case_ID ?? attrs.OBJECTID);
-    const erfNumber = asNonEmptyString(attrs.ERF_Number) ?? 'Unknown';
-    const suburb = asNonEmptyString(attrs.Suburb) ?? 'Cape Town';
-    if (!matchesAllotmentFilter(filters, suburb)) {
-      continue;
-    }
-    const recordKey = caseId ? `bp:${caseId}` : `bp:${erfNumber}:${suburb}`;
 
-    records[recordKey] = {
-      recordKey,
-      erfNumber,
-      allotmentArea: suburb,
-      fields: {
-        caseId,
-        caseType: asNonEmptyString(attrs.Case_Type),
-        workDescription: asNonEmptyString(attrs.Type_of_Work_Description),
-        submissionDate: formatIsoOrValue(attrs.Submission_Date),
-        approvalDate: formatIsoOrValue(attrs.Approval_Date),
-        commencementDate: formatIsoOrValue(attrs.Commencement_Date),
-        completionDate: formatIsoOrValue(attrs.Completion_Date),
-        buildingWorkValue: asFiniteNumber(attrs.Building_Work_Value),
-      },
-    };
+    const batch = erfNumbers
+      .slice(i, i + MAX_BUILDING_PLAN_ERF_BATCH_SIZE)
+      .filter((erf) => /^\d+$/.test(erf));
+    if (batch.length === 0) continue;
+
+    // Non-spatial ArcGIS Table query: omit spatial parameters and order newest first
+    const params = new URLSearchParams({
+      where: `ERF_Number IN (${batch.join(',')})`,
+      outFields: [
+        'Case_ID',
+        'ERF_Number',
+        'Suburb',
+        'Case_Type',
+        'Type_of_Work_Description',
+        'Submission_Date',
+        'Approval_Date',
+        'Commencement_Date',
+        'Completion_Date',
+        'Building_Work_Value',
+      ].join(','),
+      orderByFields: BUILDING_PLANS_ORDER_BY_FIELDS,
+      returnGeometry: 'false',
+      resultRecordCount: String(recordLimit),
+      f: 'json',
+    });
+
+    const pageResult = await fetchCoctPaginatedFeatures(deps.endpoint, params, {
+      fetchImpl: deps.fetchImpl,
+      timeoutMs: deps.timeoutMs,
+      maxPages: remainingPages,
+      maxRecords: remainingRecords,
+    });
+
+    remainingPages -= pageResult.pagesFetched;
+    remainingRecords -= pageResult.features.length;
+    if (pageResult.truncated) {
+      truncated = true;
+    }
+
+    for (const feature of pageResult.features) {
+      const attrs = extractFeatureAttrs(feature);
+      const normalizedErf = normalizeErfNumber(attrs.ERF_Number);
+      if (!normalizedErf) {
+        continue;
+      }
+      const allowedSuburbs = parcelResolution.erfToSuburbs.get(normalizedErf);
+      if (!allowedSuburbs || allowedSuburbs.size === 0) {
+        continue;
+      }
+
+      const suburbRaw = asNonEmptyString(attrs.Suburb);
+      const normalizedSuburb = normalizeSuburbLabel(suburbRaw);
+      if (!normalizedSuburb || !allowedSuburbs.has(normalizedSuburb)) {
+        continue;
+      }
+
+      const suburb = suburbRaw ?? normalizedSuburb;
+      if (!matchesAllotmentFilter(filters, suburb)) {
+        continue;
+      }
+
+      const caseId = asNonEmptyString(attrs.Case_ID ?? attrs.OBJECTID);
+      const recordKey = caseId ? `bp:${caseId}` : `bp:${normalizedErf}:${normalizedSuburb}`;
+
+      records[recordKey] = {
+        recordKey,
+        erfNumber: normalizedErf,
+        allotmentArea: suburb,
+        fields: {
+          caseId,
+          caseType: asNonEmptyString(attrs.Case_Type),
+          workDescription: asNonEmptyString(attrs.Type_of_Work_Description),
+          submissionDate: formatIsoOrValue(attrs.Submission_Date),
+          approvalDate: formatIsoOrValue(attrs.Approval_Date),
+          commencementDate: formatIsoOrValue(attrs.Commencement_Date),
+          completionDate: formatIsoOrValue(attrs.Completion_Date),
+          buildingWorkValue: asFiniteNumber(attrs.Building_Work_Value),
+        },
+      };
+    }
+  }
+
+  if (deps.meta) {
+    deps.meta.truncated = truncated;
   }
 
   return records;
@@ -722,10 +1043,14 @@ export async function pollHpozRegister(
     fetchImpl: typeof fetch;
     timeoutMs: number;
     maxRecordCount: number;
-    endpoint: string;
+    endpoint: string | readonly string[];
+    maxPages?: number;
+    meta?: { truncated: boolean };
   }
 ): Promise<Record<string, NormalizedRegisterRecord>> {
   const esriQuery = aoiToEsriQueryGeometry(aoi);
+  const recordLimit = clampRecordCount(deps.maxRecordCount);
+  const maxPages = clampMaxPages(deps.maxPages);
   const params = new URLSearchParams({
     where: '1=1',
     outFields:
@@ -737,17 +1062,24 @@ export async function pollHpozRegister(
     outSR: '4326',
     returnGeometry: 'true',
     geometryPrecision: '6',
-    resultRecordCount: String(clampRecordCount(deps.maxRecordCount)),
+    resultRecordCount: String(recordLimit),
     f: 'geojson',
   });
 
-  const payload = await fetchCoctJson(deps.endpoint, params, deps.fetchImpl, deps.timeoutMs);
-  const features = Array.isArray(payload.features) ? payload.features : [];
+  const { features, truncated } = await fetchCoctPaginatedFeatures(deps.endpoint, params, {
+    fetchImpl: deps.fetchImpl,
+    timeoutMs: deps.timeoutMs,
+    maxPages,
+    maxRecords: maxPages * recordLimit,
+  });
+
+  if (deps.meta) {
+    deps.meta.truncated = truncated;
+  }
+
   const records: Record<string, NormalizedRegisterRecord> = {};
 
-  for (const rawFeature of features) {
-    if (!rawFeature || typeof rawFeature !== 'object') continue;
-    const feature = rawFeature as Record<string, unknown>;
+  for (const feature of features) {
     if (!feature.geometry || !geometryIntersectsAoi(feature.geometry, aoi)) {
       continue;
     }
@@ -783,25 +1115,16 @@ export async function pollCoctPropertyAndZoning(
     maxRecordCount: number;
     propertyEndpoint: string;
     zoningEndpoint: string;
+    preloadedParcels?: ResolvedParcelQueryResult | Promise<ResolvedParcelQueryResult>;
+    maxPages?: number;
     filters?: Record<string, unknown>;
+    meta?: { truncated: boolean };
   }
 ): Promise<Record<string, NormalizedRegisterRecord>> {
   const esriQuery = aoiToEsriQueryGeometry(aoi);
-  const recordLimit = String(clampRecordCount(deps.maxRecordCount));
+  const recordLimit = clampRecordCount(deps.maxRecordCount);
+  const maxPages = clampMaxPages(deps.maxPages);
   const filters = deps.filters ?? {};
-
-  const propertyParams = new URLSearchParams({
-    where: '1=1',
-    outFields: CCT_PARCEL_OUT_FIELDS.join(','),
-    geometryType: esriQuery.geometryType,
-    spatialRel: 'esriSpatialRelIntersects',
-    geometry: esriQuery.geometry,
-    inSR: '4326',
-    outSR: '4326',
-    returnGeometry: 'true',
-    resultRecordCount: recordLimit,
-    f: 'geojson',
-  });
 
   const zoningParams = new URLSearchParams({
     where: '1=1',
@@ -812,23 +1135,37 @@ export async function pollCoctPropertyAndZoning(
     inSR: '4326',
     outSR: '4326',
     returnGeometry: 'true',
-    resultRecordCount: recordLimit,
+    resultRecordCount: String(recordLimit),
     f: 'geojson',
   });
 
-  const [propertyPayload, zoningPayload] = await Promise.all([
-    fetchCoctJson(deps.propertyEndpoint, propertyParams, deps.fetchImpl, deps.timeoutMs),
-    fetchCoctJson(deps.zoningEndpoint, zoningParams, deps.fetchImpl, deps.timeoutMs),
+  const [parcelResolution, zoningPageResult] = await Promise.all([
+    deps.preloadedParcels
+      ? Promise.resolve(deps.preloadedParcels)
+      : resolveIntersectingParcels(aoi, {
+          fetchImpl: deps.fetchImpl,
+          timeoutMs: deps.timeoutMs,
+          maxRecordCount: recordLimit,
+          maxPages,
+          propertyEndpoint: deps.propertyEndpoint,
+        }),
+    fetchCoctPaginatedFeatures(deps.zoningEndpoint, zoningParams, {
+      fetchImpl: deps.fetchImpl,
+      timeoutMs: deps.timeoutMs,
+      maxPages,
+      maxRecords: maxPages * recordLimit,
+    }),
   ]);
+
+  if (deps.meta) {
+    deps.meta.truncated = parcelResolution.truncated || zoningPageResult.truncated;
+  }
 
   const records: Record<string, NormalizedRegisterRecord> = {};
   const parcelKeyToRecordKey = new Map<string, string>();
 
-  const propertyFeatures = Array.isArray(propertyPayload.features) ? propertyPayload.features : [];
-  for (const rawFeature of propertyFeatures) {
-    if (!rawFeature || typeof rawFeature !== 'object') continue;
-    const feature = rawFeature as Record<string, unknown>;
-    if (feature.geometry && !geometryIntersectsAoi(feature.geometry, aoi)) {
+  for (const feature of parcelResolution.features) {
+    if (!feature.geometry || !geometryIntersectsAoi(feature.geometry, aoi)) {
       continue;
     }
     const attrs = extractFeatureAttrs(feature);
@@ -858,11 +1195,9 @@ export async function pollCoctPropertyAndZoning(
     };
   }
 
-  const zoningFeatures = Array.isArray(zoningPayload.features) ? zoningPayload.features : [];
-  for (const rawFeature of zoningFeatures) {
-    if (!rawFeature || typeof rawFeature !== 'object') continue;
-    const feature = rawFeature as Record<string, unknown>;
-    if (feature.geometry && !geometryIntersectsAoi(feature.geometry, aoi)) {
+  for (const feature of zoningPageResult.features) {
+    // Fail closed: spatial zoning features must carry valid geometry intersecting the AOI
+    if (!feature.geometry || !geometryIntersectsAoi(feature.geometry, aoi)) {
       continue;
     }
     const attrs = extractFeatureAttrs(feature);
@@ -1313,6 +1648,22 @@ export async function evaluateWatchlistMonitoring(
   const runCache =
     options.runCache ?? createSpatialMonitoringRunCache(options.adapter, options.erfPageSize);
 
+  // Lazily share a single Stage 1 cadastre parcel lookup across building_plans and
+  // coct_property_zoning within the same watchlist evaluation.
+  let sharedParcelsPromise: Promise<ResolvedParcelQueryResult> | null = null;
+  const getSharedParcels = (): Promise<ResolvedParcelQueryResult> => {
+    if (!sharedParcelsPromise) {
+      sharedParcelsPromise = resolveIntersectingParcels(aoi, {
+        fetchImpl: options.fetchImpl,
+        timeoutMs: options.timeoutMs,
+        maxRecordCount: options.maxRecordCount,
+        maxPages: options.maxPages,
+        propertyEndpoint: options.endpoints.property,
+      });
+    }
+    return sharedParcelsPromise;
+  };
+
   const registerOutcomes = await Promise.all(
     config.registers.map(async (register) => {
       const snapshotId = buildSnapshotId(watchlistId, register);
@@ -1328,14 +1679,20 @@ export async function evaluateWatchlistMonitoring(
       try {
         let currentRecords: Record<string, NormalizedRegisterRecord> = {};
         let ownerTenantId: string | null = null;
+        const pollMeta = { truncated: false };
 
         if (register === 'building_plans') {
+          const preloadedParcels = await getSharedParcels();
           currentRecords = await pollBuildingPlans(aoi, {
             fetchImpl: options.fetchImpl,
             timeoutMs: options.timeoutMs,
             maxRecordCount: options.maxRecordCount,
+            maxPages: options.maxPages,
             endpoint: options.endpoints.buildingPlans,
+            propertyEndpoint: options.endpoints.property,
+            preloadedParcels,
             filters: config.filters,
+            meta: pollMeta,
           });
           ownerTenantId = (await runCache.getOwnerInfo(config.ownerUid)).tenantId;
         } else if (register === 'hpoz_gazette') {
@@ -1343,17 +1700,23 @@ export async function evaluateWatchlistMonitoring(
             fetchImpl: options.fetchImpl,
             timeoutMs: options.timeoutMs,
             maxRecordCount: options.maxRecordCount,
+            maxPages: options.maxPages,
             endpoint: options.endpoints.hpoz,
+            meta: pollMeta,
           });
           ownerTenantId = (await runCache.getOwnerInfo(config.ownerUid)).tenantId;
         } else if (register === 'coct_property_zoning') {
+          // Pass the shared cadastre parcel promise directly so Zoning runs concurrently with Property
           currentRecords = await pollCoctPropertyAndZoning(aoi, {
             fetchImpl: options.fetchImpl,
             timeoutMs: options.timeoutMs,
             maxRecordCount: options.maxRecordCount,
+            maxPages: options.maxPages,
             propertyEndpoint: options.endpoints.property,
             zoningEndpoint: options.endpoints.zoning,
+            preloadedParcels: getSharedParcels(),
             filters: config.filters,
+            meta: pollMeta,
           });
           ownerTenantId = (await runCache.getOwnerInfo(config.ownerUid)).tenantId;
         } else if (register === 'erf_valuations') {
@@ -1390,6 +1753,7 @@ export async function evaluateWatchlistMonitoring(
           lastSuccessAt: nowIso,
           lastError: null,
           status: 'ok',
+          ...(pollMeta.truncated ? { truncated: true } : {}),
         };
 
         return {
@@ -1398,6 +1762,7 @@ export async function evaluateWatchlistMonitoring(
           ownerTenantId,
           diffs,
           pendingSnapshot: { snapshotId, snapshot: nextSnapshot },
+          truncated: pollMeta.truncated,
           upstreamError: null as string | null,
         };
       } catch (err: unknown) {
@@ -1429,6 +1794,7 @@ export async function evaluateWatchlistMonitoring(
           ownerTenantId: null as string | null,
           diffs: [] as RegisterDiffItem[],
           pendingSnapshot: null as { snapshotId: string; snapshot: MonitorSnapshotDoc } | null,
+          truncated: false,
           upstreamError: `${register}: ${message}`,
         };
       }
@@ -1436,6 +1802,7 @@ export async function evaluateWatchlistMonitoring(
   );
 
   const registersChecked: MonitoredRegister[] = [];
+  const truncatedRegisters: MonitoredRegister[] = [];
   const upstreamErrors: string[] = [];
   let baselineInitialized = false;
   const candidateEntries: Array<{ diff: RegisterDiffItem; ownerTenantId: string | null }> = [];
@@ -1450,6 +1817,9 @@ export async function evaluateWatchlistMonitoring(
     if (outcome.upstreamError) {
       upstreamErrors.push(outcome.upstreamError);
       continue;
+    }
+    if (outcome.truncated) {
+      truncatedRegisters.push(outcome.register);
     }
     if (outcome.pendingSnapshot) {
       pendingSnapshots.push(outcome.pendingSnapshot);
@@ -1502,6 +1872,7 @@ export async function evaluateWatchlistMonitoring(
     skipped: false,
     baselineInitialized,
     registersChecked,
+    ...(truncatedRegisters.length > 0 ? { truncatedRegisters } : {}),
     createdMatchLogs: newMatchLogs.length,
     upstreamErrors,
   };
