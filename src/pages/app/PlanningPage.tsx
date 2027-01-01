@@ -113,6 +113,7 @@ import {
   ShieldAlert,
   Plus,
   Landmark,
+  HeartPulse,
   Scale,
   Monitor,
 } from 'lucide-react';
@@ -130,10 +131,21 @@ import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+const SocialFacilitySitingWorkbench = lazy(() =>
+  import('@/components/planning/SocialFacilitySitingWorkbench').then((m) => ({
+    default: m.SocialFacilitySitingWorkbench,
+  }))
+);
 const LiquorSitingWorkbench = lazy(() =>
   import('@/components/property/LiquorSitingWorkbench').then((m) => ({
     default: m.LiquorSitingWorkbench,
-  }))
+  })),
+);
+
+const AdaptiveReuseWorkbench = lazy(() =>
+  import('@/components/planning/AdaptiveReuseWorkbench').then((m) => ({
+    default: m.AdaptiveReuseWorkbench,
+  })),
 );
 
 const OutdoorAdvertisingWorkbench = lazy(() =>
@@ -156,7 +168,9 @@ type StudioTab =
   | 'tax_udz'
   | 'disposals'
   | 'liquor_siting'
-  | 'outdoor_advertising';
+  | 'outdoor_advertising'
+  | 'adaptive_reuse'
+  | 'social_facility';
 
 const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
   'observatory',
@@ -173,6 +187,8 @@ const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
   'disposals',
   'liquor_siting',
   'outdoor_advertising',
+  'adaptive_reuse',
+  'social_facility',
 ]);
 
 const CAPE_TOWN_FALLBACK_CENTER: [number, number] = [18.4241, -33.9249];
@@ -768,6 +784,8 @@ export const PlanningPage: React.FC = () => {
           { id: 'disposals', label: '12. Municipal Disposals', icon: Landmark },
           { id: 'liquor_siting', label: '13. WCLA Liquor Siting', icon: Scale },
           { id: 'outdoor_advertising', label: '14. Outdoor Advertising & DOOH', icon: Monitor },
+          { id: 'adaptive_reuse', label: '15. Adaptive Reuse', icon: RefreshCw },
+          { id: 'social_facility', label: '16. Social Facility Siting', icon: HeartPulse },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -782,7 +800,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'outdoor_advertising'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'outdoor_advertising', 'adaptive_reuse', 'social_facility'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -1946,6 +1964,64 @@ export const PlanningPage: React.FC = () => {
                 activeParcel={activeParcel}
                 workspaceCenter={workspaceCenter}
                 selectedGeography={selectedGeography}
+              />
+            </Suspense>
+          </div>
+        )}
+
+        {/* STUDIO 15: ADAPTIVE REUSE FEASIBILITY WORKBENCH */}
+        {activeTab === 'adaptive_reuse' && (
+          <div
+            id="studio-panel-adaptive_reuse"
+            role="tabpanel"
+            aria-labelledby="studio-tab-adaptive_reuse"
+            className="space-y-6"
+          >
+            <Suspense
+              fallback={
+                <div className="space-y-3" role="status" aria-busy="true" aria-label="Loading adaptive reuse workbench">
+                  <Skeleton className="h-24 w-full rounded-xl" />
+                  <Skeleton className="h-48 w-full rounded-xl" />
+                </div>
+              }
+            >
+              <AdaptiveReuseWorkbench
+                feature={activeParcel}
+                fallbackCoord={workspaceCenter}
+                suburbLabel={selectedGeography}
+                onNavigateMapZone={() =>
+                  navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })
+                }
+              />
+            </Suspense>
+          </div>
+        )}
+
+        {/* STUDIO 16: ECD & PRIMARY CLINIC SOCIAL FACILITY SITING WORKBENCH */}
+        {activeTab === 'social_facility' && (
+          <div id="studio-panel-social_facility" role="tabpanel" aria-labelledby="studio-tab-social_facility">
+            <Suspense
+              fallback={
+                <div className="space-y-4">
+                  <Skeleton className="h-64 w-full rounded-xl" />
+                  <Skeleton className="h-64 w-full rounded-xl" />
+                </div>
+              }
+            >
+              <SocialFacilitySitingWorkbench
+                selectedSuburb={selectedGeography}
+                activeParcel={
+                  activeParcel
+                    ? {
+                        erfNumber: activeParcel.erfNumber ? String(activeParcel.erfNumber) : null,
+                        zoning: activeParcel.zoning ?? null,
+                        areaSqm: activeParcel.areaSqm ?? null,
+                        suburb: activeParcel.suburb ?? selectedGeography,
+                        coordinates: extractValidLngLat(activeParcel),
+                      }
+                    : null
+                }
+                workspaceCenter={workspaceCenter}
               />
             </Suspense>
           </div>

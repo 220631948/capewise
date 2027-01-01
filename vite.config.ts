@@ -90,6 +90,10 @@
  *     Rolldown never assigns the shared dynamic-import preload helper to the lazy
  *     `vendor-motion` chunk (which otherwise forces `index-*.js` and `index.html`
  *     to eagerly preload `vendor-motion`).
+ *   - 2026-12-30: Added `shareLocationQueryWorkerPlugin` (build-only, pre-enforce)
+ *     to emit `src/workers/locationQueryWorker.ts` inside the main Rolldown build
+ *     graph so the ES module worker reuses `vendor-turf` instead of duplicating
+ *     jsts/polyclip in an isolated IIFE bundle.
  *
  * AI AGENT NOTES:
  *   - Keep the `@` alias consistent with tsconfig paths (tsconfig.json).
@@ -112,7 +116,63 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
+
+const LOCATION_QUERY_WORKER_ENTRY = path.resolve(
+  import.meta.dirname,
+  'src/workers/locationQueryWorker.ts',
+);
+const LOCATION_QUERY_WORKER_CLIENT = path.resolve(
+  import.meta.dirname,
+  'src/services/locationQueryWorkerClient.ts',
+);
+const LOCATION_QUERY_WORKER_URL_RE =
+  /new\s+URL\(\s*['"]\.\.\/workers\/locationQueryWorker\.ts['"]\s*,\s*import\.meta\.url\s*\)/;
+
+/**
+ * Emits `src/workers/locationQueryWorker.ts` as an ES module entry chunk inside
+ * the main Vite/Rolldown build graph so it shares `vendor-turf` instead of being
+ * compiled by Vite's isolated worker sub-build into a standalone IIFE.
+ *
+ * Runs only during production builds (`apply: 'build'`) with `enforce: 'pre'`
+ * so Vite dev mode continues serving the TypeScript worker source with HMR.
+ */
+function shareLocationQueryWorkerPlugin(): Plugin {
+  let workerChunkRefId: string | null = null;
+  const normalizedClientId = LOCATION_QUERY_WORKER_CLIENT.split(path.sep).join('/');
+
+  return {
+    name: 'capewise-share-location-query-worker',
+    apply: 'build',
+    enforce: 'pre',
+    buildStart() {
+      workerChunkRefId = this.emitFile({
+        type: 'chunk',
+        id: LOCATION_QUERY_WORKER_ENTRY,
+        name: 'locationQueryWorker',
+      });
+    },
+    transform(code, id) {
+      const normalizedId = id.split('?')[0].split(path.sep).join('/');
+      if (normalizedId !== normalizedClientId) return null;
+      if (!workerChunkRefId) {
+        this.error('locationQueryWorker chunk reference was not emitted in buildStart.');
+      }
+      if (!LOCATION_QUERY_WORKER_URL_RE.test(code)) {
+        this.error(
+          'Expected new URL(\'../workers/locationQueryWorker.ts\', import.meta.url) in src/services/locationQueryWorkerClient.ts.',
+        );
+      }
+      return {
+        code: code.replace(
+          LOCATION_QUERY_WORKER_URL_RE,
+          `import.meta.ROLLUP_FILE_URL_${workerChunkRefId}`,
+        ),
+        map: null,
+      };
+    },
+  };
+}
 
 /** Route a node_modules id to a named chunk, or return undefined to use default. */
 function manualChunks(id: string): string | undefined {
@@ -241,7 +301,7 @@ export default defineConfig(() => {
   // Base configuration
   return {
     base: '/',
-    plugins: [react(), tailwindcss()],
+    plugins: [shareLocationQueryWorkerPlugin(), react(), tailwindcss()],
     build: {
       outDir: 'dist',
       assetsDir: 'assets',

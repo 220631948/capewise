@@ -43,6 +43,10 @@
  * CHANGE NOTES:
  *   - Created to persist server-verified CoCT parcel geometries and
  *     sub-screener snapshots with explicit TTL expiry.
+ *   - Hardened PersistedHeritageVerdict sanitization to strip request-local
+ *     NHRA Section 34 fields, bounded MemorySpatialEvidenceLedgerStore with
+ *     LRU + TTL eviction, and stopped FirestoreSpatialEvidenceLedgerStore from
+ *     mirroring successful writes or resurrecting deleted Firestore records.
  *
  * AI AGENT NOTES:
  *   - Never store user IDs, tenant IDs, emails, or principal-to-parcel
@@ -62,8 +66,12 @@ import type { SubScreenerAdapters } from './StatutoryHardBlockerService';
 
 export const DEFAULT_SPATIAL_EVIDENCE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const DEFAULT_REFRESH_AHEAD_MS = 2 * 60 * 60 * 1000; // 2 hours before expiry
+export const DEFAULT_MEMORY_LEDGER_MAX_ENTRIES = 500;
 
-export type PersistedHeritageVerdict = NonNullable<SubScreenerAdapters['heritageScreener']> & {
+export type PersistedHeritageVerdict = Pick<
+  NonNullable<SubScreenerAdapters['heritageScreener']>,
+  'verdict' | 'grade'
+> & {
   datasetId?: string;
   dataSource?: string;
   retrievedAt?: string;
@@ -186,7 +194,24 @@ function sanitizeLedgerRecord(record: SpatialEvidenceLedgerRecord): SpatialEvide
     clean.areaSqm = record.areaSqm;
   }
   if (record.heritageVerdict) {
-    clean.heritageVerdict = { ...record.heritageVerdict };
+    const rawHeritage = record.heritageVerdict as Record<string, unknown>;
+    const cleanHeritage: Record<string, unknown> = {};
+    if (typeof rawHeritage.verdict === 'string' && rawHeritage.verdict.length > 0) {
+      cleanHeritage.verdict = rawHeritage.verdict;
+    }
+    if (typeof rawHeritage.grade === 'string' && rawHeritage.grade.trim().length > 0) {
+      cleanHeritage.grade = rawHeritage.grade.trim();
+    }
+    if (typeof rawHeritage.datasetId === 'string' && rawHeritage.datasetId.length > 0) {
+      cleanHeritage.datasetId = rawHeritage.datasetId;
+    }
+    if (typeof rawHeritage.dataSource === 'string' && rawHeritage.dataSource.length > 0) {
+      cleanHeritage.dataSource = rawHeritage.dataSource;
+    }
+    if (typeof rawHeritage.retrievedAt === 'string' && rawHeritage.retrievedAt.length > 0) {
+      cleanHeritage.retrievedAt = rawHeritage.retrievedAt;
+    }
+    clean.heritageVerdict = cleanHeritage;
   }
   if (record.environmentalVerdict) {
     clean.environmentalVerdict = {
@@ -200,24 +225,99 @@ function sanitizeLedgerRecord(record: SpatialEvidenceLedgerRecord): SpatialEvide
   return clean as unknown as SpatialEvidenceLedgerRecord;
 }
 
+export interface MemorySpatialEvidenceLedgerStoreOptions {
+  maxEntries?: number;
+  ttlMs?: number;
+  now?: () => Date;
+}
+
+interface MemoryLedgerEntry {
+  record: SpatialEvidenceLedgerRecord;
+  expiresAtMs: number;
+}
+
 /**
- * In-memory spatial evidence ledger store (used for unit tests, local dev,
- * and L1 fallback when Firestore is unavailable).
+ * Bounded in-memory spatial evidence ledger store with LRU and TTL eviction
+ * (used for unit tests, local dev, and L1 fallback when Firestore is unavailable).
  */
 export class MemorySpatialEvidenceLedgerStore implements ISpatialEvidenceLedgerStore {
-  private readonly records = new Map<string, SpatialEvidenceLedgerRecord>();
+  private readonly records = new Map<string, MemoryLedgerEntry>();
+  private readonly maxEntries: number;
+  private readonly maxTtlMs: number;
+  private readonly now: () => Date;
+
+  constructor(options: MemorySpatialEvidenceLedgerStoreOptions = {}) {
+    const configuredMax = options.maxEntries;
+    this.maxEntries =
+      typeof configuredMax === 'number' && Number.isFinite(configuredMax) && configuredMax >= 1
+        ? Math.floor(configuredMax)
+        : DEFAULT_MEMORY_LEDGER_MAX_ENTRIES;
+
+    const configuredTtl = options.ttlMs;
+    this.maxTtlMs =
+      typeof configuredTtl === 'number' && Number.isFinite(configuredTtl) && configuredTtl > 0
+        ? Math.floor(configuredTtl)
+        : DEFAULT_SPATIAL_EVIDENCE_TTL_MS;
+
+    this.now = options.now ?? (() => new Date());
+  }
+
+  private pruneExpired(nowMs: number): void {
+    for (const [key, entry] of this.records.entries()) {
+      if (nowMs >= entry.expiresAtMs) {
+        this.records.delete(key);
+      }
+    }
+  }
 
   public async get(sg26: string): Promise<SpatialEvidenceLedgerRecord | null> {
     const key = normalizeSg26(sg26);
     if (!key) return null;
     const found = this.records.get(key);
-    return found ? sanitizeLedgerRecord(found) : null;
+    if (!found) return null;
+
+    const nowMs = this.now().getTime();
+    if (nowMs >= found.expiresAtMs) {
+      this.records.delete(key);
+      return null;
+    }
+
+    // Refresh LRU recency on hit
+    this.records.delete(key);
+    this.records.set(key, found);
+    return sanitizeLedgerRecord(found.record);
   }
 
   public async put(record: SpatialEvidenceLedgerRecord): Promise<void> {
     const clean = sanitizeLedgerRecord(record);
     if (!clean.sg26) return;
-    this.records.set(clean.sg26, clean);
+
+    const nowMs = this.now().getTime();
+    this.pruneExpired(nowMs);
+
+    const recordTtlMs =
+      typeof clean.ttlMs === 'number' && Number.isFinite(clean.ttlMs) && clean.ttlMs > 0
+        ? clean.ttlMs
+        : this.maxTtlMs;
+    const boundedTtlMs = Math.min(recordTtlMs, this.maxTtlMs);
+    const parsedExpiresMs = Date.parse(clean.expiresAt);
+    const expiresAtMs =
+      Number.isFinite(parsedExpiresMs) && parsedExpiresMs > nowMs
+        ? Math.min(parsedExpiresMs, nowMs + boundedTtlMs)
+        : nowMs + boundedTtlMs;
+
+    // Delete existing key first so re-insertion refreshes LRU order
+    if (this.records.has(clean.sg26)) {
+      this.records.delete(clean.sg26);
+    }
+
+    while (this.records.size >= this.maxEntries) {
+      const oldestKey = this.records.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.records.delete(oldestKey);
+    }
+
+    this.records.set(clean.sg26, { record: clean, expiresAtMs });
   }
 
   public async delete(sg26: string): Promise<void> {
@@ -231,6 +331,7 @@ export class MemorySpatialEvidenceLedgerStore implements ISpatialEvidenceLedgerS
   }
 
   public size(): number {
+    this.pruneExpired(this.now().getTime());
     return this.records.size;
   }
 }
@@ -309,7 +410,7 @@ export class FirestoreSpatialEvidenceLedgerStore implements ISpatialEvidenceLedg
     try {
       const snap = await db.collection(this.collectionName).doc(key).get();
       if (!snap.exists) {
-        return this.fallbackStore.get(key);
+        return null;
       }
       const raw = snap.data();
       if (!raw || typeof raw !== 'object') {
@@ -362,10 +463,11 @@ export class FirestoreSpatialEvidenceLedgerStore implements ISpatialEvidenceLedg
     const clean = sanitizeLedgerRecord(record);
     if (!clean.sg26) return;
 
-    await this.fallbackStore.put(clean);
-
     const db = this.resolveDb();
-    if (!db) return;
+    if (!db) {
+      await this.fallbackStore.put(clean);
+      return;
+    }
 
     const payload: Record<string, unknown> = {
       sg26: clean.sg26,
@@ -399,7 +501,8 @@ export class FirestoreSpatialEvidenceLedgerStore implements ISpatialEvidenceLedg
         .doc(clean.sg26)
         .set(stripUndefinedDeep(payload) as Record<string, unknown>);
     } catch {
-      // Fallback store already holds the sanitized snapshot; never crash request path
+      // Persist to bounded fallback store only when Firestore write fails; never crash request path
+      await this.fallbackStore.put(clean);
     }
   }
 
