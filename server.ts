@@ -5347,14 +5347,17 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(TRANSPARENT_PNG);
   });
+  const allowDemoTileFixtures = process.env.CAPEWISE_DEMO_MODE === 'true';
   const propertyTileService = createPropertyTileService({
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
+    allowDemoFixtures: allowDemoTileFixtures,
   });
 
   const propertiesTileFallbackHandler = createPropertiesTileFallbackHandler({
     getDb: () => getDb() as any,
     parcelsStore: CADASTRE_PARCELS_STORE,
     propertyTileService,
+    allowDemoFixtures: allowDemoTileFixtures,
   });
 
   app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res, next) => {
