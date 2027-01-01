@@ -40,16 +40,16 @@ describe('PermitWise & Hospitality Liquor Screening', () => {
   it('1. Resolves DMS 2015 alcohol land-use entries and aliases via matchLandUseIntent without false collisions', () => {
     assert.deepEqual(
       [...LIQUOR_STATUTORY_USES],
-      ['Sale of alcoholic beverages', 'Liquor shop', 'Place of entertainment', 'Tavern'],
+      ['Business premises', 'Place of entertainment', 'Sale of alcoholic beverages'],
     );
 
     // Alias resolution
-    assert.equal(resolveStatutoryUseName('bottle store'), 'Liquor shop');
-    assert.equal(resolveStatutoryUseName('liquor store'), 'Liquor shop');
+    assert.equal(resolveStatutoryUseName('bottle store'), 'Business premises');
+    assert.equal(resolveStatutoryUseName('liquor store'), 'Business premises');
     assert.equal(resolveStatutoryUseName('pub'), 'Place of entertainment');
     assert.equal(resolveStatutoryUseName('cocktail bar'), 'Place of entertainment');
-    assert.equal(resolveStatutoryUseName('shebeen'), 'Tavern');
-    assert.equal(resolveStatutoryUseName('tavern'), 'Tavern');
+    assert.equal(resolveStatutoryUseName('shebeen'), 'Place of entertainment');
+    assert.equal(resolveStatutoryUseName('tavern'), 'Place of entertainment');
     assert.equal(resolveStatutoryUseName('restaurant alcohol service'), 'Sale of alcoholic beverages');
     assert.equal(resolveStatutoryUseName('on-consumption'), 'Sale of alcoholic beverages');
 
@@ -62,45 +62,54 @@ describe('PermitWise & Hospitality Liquor Screening', () => {
     // Deterministic zone classifications
     const gb1LiquorShop = matchLandUseIntent('bottle store', 'GB1');
     assert.ok(gb1LiquorShop);
-    assert.equal(gb1LiquorShop.statutoryUseName, 'Liquor shop');
+    assert.equal(gb1LiquorShop.statutoryUseName, 'Business premises');
     assert.equal(gb1LiquorShop.regulatoryStatus, 'PRIMARY_RIGHT');
     assert.match(gb1LiquorShop.policyReference, /CoCT MPBL Item 59\(a\)/);
 
     const mu1Alcohol = matchLandUseIntent('restaurant alcohol service', 'MU1');
     assert.ok(mu1Alcohol);
     assert.equal(mu1Alcohol.statutoryUseName, 'Sale of alcoholic beverages');
-    assert.equal(mu1Alcohol.regulatoryStatus, 'ADDITIONAL_USE');
-    assert.match(mu1Alcohol.policyReference, /CoCT MPBL Item 63\(b\)/);
+    assert.equal(mu1Alcohol.regulatoryStatus, 'PRIMARY_RIGHT');
+    assert.match(mu1Alcohol.policyReference, /CoCT MPBL Item 63\(a\)/);
 
-    const lb2LiquorShop = matchLandUseIntent('liquor shop', 'LB2');
-    assert.ok(lb2LiquorShop);
-    assert.equal(lb2LiquorShop.regulatoryStatus, 'CONSENT_REQUIRED');
-    assert.match(lb2LiquorShop.policyReference, /CoCT MPBL Item 55\(c\)/);
+    const lb2Entertainment = matchLandUseIntent('tavern', 'LB2');
+    assert.ok(lb2Entertainment);
+    assert.equal(lb2Entertainment.statutoryUseName, 'Place of entertainment');
+    assert.equal(lb2Entertainment.regulatoryStatus, 'CONSENT_REQUIRED');
 
     const sr2Tavern = matchLandUseIntent('tavern', 'SR2');
     assert.ok(sr2Tavern);
-    assert.equal(sr2Tavern.regulatoryStatus, 'CONSENT_REQUIRED');
-    assert.match(sr2Tavern.policyReference, /CoCT MPBL Item 26\(c\)/);
+    assert.equal(sr2Tavern.regulatoryStatus, 'REZONING_REQUIRED');
 
     const sr1Tavern = matchLandUseIntent('tavern', 'SR1');
     assert.ok(sr1Tavern);
     assert.equal(sr1Tavern.regulatoryStatus, 'REZONING_REQUIRED');
   });
 
-  it('2. Maps base zones to CoCT 2013 Liquor By-law Category 1 to 4 trading hours and fails closed on unknown zones', () => {
-    assert.equal(Object.keys(COCT_LIQUOR_TRADING_HOURS_CATEGORIES).length, 4);
+  it('2. Maps base zones to CoCT 2013 Liquor By-law Category 1 to 6 trading hours and fails closed on unknown zones', () => {
+    assert.equal(Object.keys(COCT_LIQUOR_TRADING_HOURS_CATEGORIES).length, 6);
 
     const cat1 = resolveCoctLiquorTradingHours('SR1');
     assert.ok(cat1);
     assert.equal(cat1.categoryNumber, 1);
     assert.match(cat1.onConsumptionStandard, /11:00 – 23:00/);
-    assert.match(cat1.extendedTradingSection6, /Section 6/);
-    assert.match(cat1.wclaSection59Note, /Section 59/);
+    assert.match(cat1.offConsumptionStandard, /09:00 – 18:00/);
+    assert.match(cat1.extendedTradingSection6, /Section 6\(5\)/);
+    assert.match(cat1.wclaSection59Note, /Section 59\(1\)/);
 
     const cat2 = resolveCoctLiquorTradingHours('MU1');
     assert.ok(cat2);
     assert.equal(cat2.categoryNumber, 2);
     assert.match(cat2.onConsumptionStandard, /11:00 – 00:00/);
+    assert.match(cat2.extendedTradingSection6, /Section 6\(5\)/);
+
+    const cat2Lb1 = resolveCoctLiquorTradingHours('LB1');
+    assert.ok(cat2Lb1);
+    assert.equal(cat2Lb1.categoryNumber, 2);
+
+    const cat2Mu2 = resolveCoctLiquorTradingHours('MU2');
+    assert.ok(cat2Mu2);
+    assert.equal(cat2Mu2.categoryNumber, 2);
 
     const cat3 = resolveCoctLiquorTradingHours('GB4');
     assert.ok(cat3);
@@ -147,7 +156,7 @@ describe('PermitWise & Hospitality Liquor Screening', () => {
     assert.equal(gb2Hotel.liquorScreening.status, 'PERMITTED_PRIMARY');
     assert.equal(gb2Hotel.liquorScreening.tradingHours?.categoryNumber, 3);
     assert.equal(gb2Hotel.liquorScreening.wclaSection36Prerequisite.satisfiedByBaseZoning, true);
-    assert.equal(gb2Hotel.liquorScreening.useBreakdown.length, 4);
+    assert.equal(gb2Hotel.liquorScreening.useBreakdown.length, 3);
 
     // StrHospitalityComplianceService: Fail-closed when zoning unavailable
     const missing = evaluateStrHospitalityCompliance({

@@ -161,6 +161,12 @@ const SecondDwellingScreenerPage = lazy(() =>
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
+const DevelopersPage = lazy(() =>
+  import('@/pages/DevelopersPage').then(m => ({ default: m.DevelopersPage }))
+);
+const CadPreviewPage = lazy(() =>
+  import('@/pages/CadPreviewPage').then(m => ({ default: m.CadPreviewPage }))
+);
 const SellReadyPage = lazy(() =>
   import('@/pages/SellReadyPage').then(m => ({ default: m.SellReadyPage }))
 );
@@ -229,6 +235,7 @@ const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m 
 const HeritagePage = lazy(() => import('@/pages/app/HeritagePage').then(m => ({ default: m.HeritagePage })));
 const ValuationAppealsPage = lazy(() => import('@/pages/app/ValuationAppealsPage').then(m => ({ default: m.ValuationAppealsPage })));
 const SolarPage = lazy(() => import('@/pages/app/SolarPage').then(m => ({ default: m.SolarPage })));
+const EnergyWheelingPage = lazy(() => import('@/pages/app/EnergyWheelingPage').then(m => ({ default: m.EnergyWheelingPage })));
 const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
 const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
 
@@ -276,6 +283,7 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   heritage: HeritagePage,
   appeals: ValuationAppealsPage,
   solar: SolarPage,
+  'energy-wheeling': EnergyWheelingPage,
   'planning/wizard': RezoningWizard,
   workspaces: WorkspacesPage,
 };
@@ -415,6 +423,8 @@ export default function App() {
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
                     </Route>
                     <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
+                    <Route path="/developers" element={<DevelopersPage />} />
+                    <Route path="/cad-preview" element={<CadPreviewPage />} />
                     <Route path="/sell-ready" element={<SellReadyPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />

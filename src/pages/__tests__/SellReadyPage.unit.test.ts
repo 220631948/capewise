@@ -7,6 +7,9 @@
  *   Annexure 6 utility gating, 5-CoC readiness checklist with registry
  *   citations, URL query sync, lazy R199/R450 checkout modal launch with
  *   POPIA notice, and conveyancer Team CTA catalog values.
+ * CHANGE NOTES:
+ *   - 2026-12-31: Bind globalThis.HTMLFormElement in setupJsdom so Radix Switch
+ *     form-reset effects do not throw ReferenceError under Node JSDOM.
  * ============================================================
  */
 
@@ -36,8 +39,10 @@ function setupJsdom(url: string) {
     window: g.window,
     document: g.document,
     HTMLElement: g.HTMLElement,
-    HTMLInputElement: g.HTMLInputElement,
     HTMLFormElement: g.HTMLFormElement,
+    HTMLInputElement: g.HTMLInputElement,
+    HTMLButtonElement: g.HTMLButtonElement,
+    DocumentFragment: g.DocumentFragment,
     SVGElement: g.SVGElement,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
@@ -56,8 +61,10 @@ function setupJsdom(url: string) {
   g.window = dom.window;
   g.document = dom.window.document;
   g.HTMLElement = dom.window.HTMLElement;
-  g.HTMLInputElement = dom.window.HTMLInputElement;
   g.HTMLFormElement = dom.window.HTMLFormElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
+  g.HTMLButtonElement = dom.window.HTMLButtonElement;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.SVGElement = dom.window.SVGElement;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
