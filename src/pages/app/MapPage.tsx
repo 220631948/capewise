@@ -933,7 +933,9 @@ export const MapPage = () => {
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
 
   // Linear corridor trenching & wayleave conflict screener state (lazy service load)
-  const [isCorridorPanelOpen, setIsCorridorPanelOpen] = useState(false);
+  const [isCorridorPanelOpen, setIsCorridorPanelOpen] = useState(
+    () => searchParams.get('tool') === 'corridor'
+  );
   const [corridorCoordinates, setCorridorCoordinates] = useState<CorridorLngLat[] | null>(null);
   const [corridorHalfWidthMeters, setCorridorHalfWidthMeters] = useState<number>(15);
   const [isCorridorScreening, setIsCorridorScreening] = useState(false);

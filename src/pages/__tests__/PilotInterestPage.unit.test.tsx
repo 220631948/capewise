@@ -180,4 +180,33 @@ describe('PilotInterestPage', () => {
       }
     );
   });
+
+  it('hydrates sanitized note query parameter from corridor wayleave B2B CTAs', async () => {
+    const encodedNote = encodeURIComponent(
+      'Interested in CapeWise Team workspace. Corridor: Century City | Length: 1.40 km'
+    );
+    await withPilotDom(
+      `/pilot?intent=team_workspace&suburb=Century%20City&source=wayleave_screener&note=${encodedNote}`,
+      async ({ dom, container, fetchCalls }) => {
+        const noteInput = container.querySelector('#pilot-note') as HTMLTextAreaElement | null;
+        const emailInput = container.querySelector('#pilot-email') as HTMLInputElement | null;
+        const form = container.querySelector('form') as HTMLFormElement | null;
+
+        assert.ok(noteInput?.value.includes('Century City'), 'note textarea must prefill from query param');
+        assert.ok(emailInput && form, 'email input and form must render');
+
+        await act(async () => {
+          setInputValue(dom, emailInput, 'lead@fno.co.za');
+        });
+        await act(async () => {
+          form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        assert.strictEqual(fetchCalls.length, 1);
+        assert.strictEqual(fetchCalls[0].url, '/api/leads/interest');
+        assert.strictEqual(fetchCalls[0].body.source, 'wayleave_screener');
+        assert.ok(String(fetchCalls[0].body.note).includes('Century City'));
+      }
+    );
+  });
 });

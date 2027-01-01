@@ -46,11 +46,14 @@
  * ============================================================
  */
 
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CreditCard,
   Download,
+  FileSpreadsheet,
+  FileText,
   HelpCircle,
   Loader2,
   PenTool,
@@ -60,6 +63,10 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
+import { CorridorB2bUpsellCard } from '@/components/corridor/CorridorB2bUpsellCard';
+import type { CorridorDossierEntitlement } from '@/components/commercial/CorridorDossierCheckoutModal';
 import { getApiBaseUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
@@ -68,7 +75,17 @@ import {
   type CorridorWayleaveScreeningResult,
   type WayleaveLayerCheck,
 } from '@/services/corridor/corridorWayleaveService';
+import {
+  buildCorridorBoqCsv,
+  generateCorridorAnalyticalPdf,
+} from '@/services/corridor/corridorWayleaveExport';
 import type { DxfCoordinateMode } from '@/services/cad/dxfEnvelopeExporter';
+
+const CorridorDossierCheckoutModal = lazy(() =>
+  import('@/components/commercial/CorridorDossierCheckoutModal').then((m) => ({
+    default: m.CorridorDossierCheckoutModal,
+  })),
+);
 
 export interface CorridorWayleavePanelProps {
   coordinates: readonly CorridorLngLat[] | null;
@@ -124,9 +141,47 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
   onClear,
   onClose,
 }) => {
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
   const [coordinateMode, setCoordinateMode] = useState<DxfCoordinateMode>('local_metric');
   const [isExportingDxf, setIsExportingDxf] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [entitlement, setEntitlement] = useState<CorridorDossierEntitlement | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const singleDossierTier = DOSSIER_TIERS.TIER_1_FACTUAL;
+
+  const handleDownloadAnalyticalPdf = async () => {
+    if (!result || !entitlement) return;
+    setIsExportingPdf(true);
+    setExportError(null);
+    try {
+      const pdfBytes = await generateCorridorAnalyticalPdf(result, {
+        buyerEmail: entitlement.buyerEmail || null,
+        sealShortCode: entitlement.shortCode,
+      });
+      const copy = new Uint8Array(pdfBytes);
+      const blob = new Blob([copy.buffer], { type: 'application/pdf' });
+      downloadBlob(blob, `capewise-wayleave-${entitlement.shortCode.toLowerCase()}.pdf`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Unable to export analytical PDF.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleDownloadBoqCsv = () => {
+    if (!result || !entitlement) return;
+    setExportError(null);
+    try {
+      const csv = buildCorridorBoqCsv(result, { sealShortCode: entitlement.shortCode });
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      downloadBlob(blob, `capewise-wayleave-boq-${entitlement.shortCode.toLowerCase()}.csv`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Unable to export BoQ CSV.');
+    }
+  };
 
   const handleExportDxf = async () => {
     if (!coordinates || coordinates.length < 2) return;
@@ -449,6 +504,64 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
                 </p>
               )}
             </div>
+
+            {/* Paid Analytical Dossier Checkout (PDF + BoQ CSV) */}
+            <div className="rounded-xl border border-primary-500/40 bg-canvas p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-fg-primary">
+                  Analytical Wayleave Dossier
+                </span>
+                <span className="font-mono text-[11px] font-bold text-primary-600 dark:text-primary-400">
+                  {singleDossierTier.shortLabel}
+                </span>
+              </div>
+              <p className="text-[11px] text-fg-secondary leading-snug">
+                Clean analytical PDF conflict report &amp; homes-passed BoQ CSV for tender packs (no
+                raw municipal vectors).
+              </p>
+              {entitlement ? (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleDownloadAnalyticalPdf();
+                    }}
+                    disabled={isExportingPdf}
+                    data-testid="corridor-panel-download-pdf"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary-fill px-2.5 py-2 text-[11px] font-semibold text-fg-on-primary hover:bg-primary-fill-hover disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{isExportingPdf ? 'PDF…' : 'PDF Report'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadBoqCsv}
+                    data-testid="corridor-panel-download-csv"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-control bg-elevated px-2.5 py-2 text-[11px] font-semibold text-fg-primary hover:border-primary-500 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>BoQ CSV</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsCheckoutOpen(true)}
+                  data-testid="corridor-panel-checkout-cta"
+                  className="w-full inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill px-3 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Buy Analytical Dossier ({singleDossierTier.shortLabel})</span>
+                </button>
+              )}
+            </div>
+
+            {/* Secondary B2B Team & Enterprise Upsell */}
+            <CorridorB2bUpsellCard
+              source="corridor_map_panel"
+              result={result}
+              variant="compact"
+            />
           </div>
         )}
 
@@ -457,6 +570,20 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
           {CORRIDOR_WAYLEAVE_DISCLAIMER}
         </p>
       </div>
+
+      {isCheckoutOpen && result && (
+        <Suspense fallback={null}>
+          <CorridorDossierCheckoutModal
+            isOpen={isCheckoutOpen}
+            onClose={() => setIsCheckoutOpen(false)}
+            result={result}
+            source="corridor_map_panel"
+            user={user}
+            existingEntitlement={entitlement}
+            onEntitlementVerified={(verified) => setEntitlement(verified)}
+          />
+        </Suspense>
+      )}
     </section>
   );
 };
