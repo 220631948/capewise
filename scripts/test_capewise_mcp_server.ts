@@ -101,7 +101,7 @@ async function runAllTests() {
 
   const toolList = await client.listTools();
   const toolNames = toolList.tools.map((t) => t.name);
-  const expectedToolCount = 6 + REGISTERED_TOOL_NAMES.size + 1;
+  const expectedToolCount = 6 + REGISTERED_TOOL_NAMES.size + 1 + 3;
 
   assert(
     toolList.tools.length === expectedToolCount,

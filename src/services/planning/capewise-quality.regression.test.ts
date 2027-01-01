@@ -510,7 +510,7 @@ async function main(): Promise<void> {
       assert.equal(out.success, false, `${tool} must be denied`);
       assert.match(out.error ?? '', /forbidden|Security Violation/);
     }
-    const log = PlanningAgentRuntime.getActivityLog();
+    const log = PlanningAgentRuntime.getActivityLog(CTX.tenantId);
     assert.ok(log.length > 0 && log[0].status === 'rejected_policy');
 
     const okBuf = await PlanningAgentRuntime.executeTool(
@@ -559,7 +559,7 @@ async function main(): Promise<void> {
       assert.equal(res.code, 'NOT_IMPLEMENTED', `deferred tool ${deferredTool} must return NOT_IMPLEMENTED code`);
       assert.match(res.error ?? '', /not implemented/i);
       assert.equal(res.result, undefined, `deferred tool ${deferredTool} must not return a fabricated result`);
-      const latestLog = PlanningAgentRuntime.getActivityLog()[0];
+      const latestLog = PlanningAgentRuntime.getActivityLog(CTX.tenantId)[0];
       assert.equal(latestLog.toolInvoked, deferredTool);
       assert.equal(latestLog.status, 'warning');
     }
@@ -819,17 +819,18 @@ async function main(): Promise<void> {
 
   // 28. DMS 2015 Statutory Development Rights Envelope calculation
   await check('zoning/dms2015-statutory-development-envelope', () => {
-    // SR1 (540m2 - Retreat Road fixture)
+    // SR1 (540m2 - Retreat Road fixture; DMS Item 22 >500-650m² area band)
     const sr1Params = getDmsZoningParams('SR1');
     const sr1Bulk = calculateStatutoryBulk({ parcelAreaM2: 540, zoningCode: 'SR1' });
-    assert.equal(sr1Bulk.floorFactor, 1.0);
+    assert.equal(sr1Bulk.floorFactor, 0.83);
     assert.equal(sr1Bulk.maxPermissibleHeightMeters, 10.0);
-    assert.equal(sr1Bulk.maxCoveragePercent, 50);
-    assert.equal(sr1Bulk.gfaM2, 540);
-    assert.equal(sr1Bulk.maxCoverageFootprintM2, 270);
+    assert.equal(sr1Bulk.maxCoveragePercent, 60);
+    assert.equal(sr1Bulk.gfaM2, 450);
+    assert.equal(sr1Bulk.maxCoverageFootprintM2, 324);
     assert.equal(sr1Params.category, 'Single Residential');
     assert.equal(sr1Params.setbacks.streetMeters, 3.5);
-    assert.equal(sr1Params.setbacks.commonBoundaryMeters, 1.5);
+    assert.equal(sr1Params.setbacks.commonBoundaryMeters, 3.0);
+    assert.equal(sr1Bulk.setbacks.commonBoundaryMeters, 1.5);
     assert.ok(sr1Params.primaryUses.includes('Dwelling house'));
 
     // SR1 statutory 1500m² GFA cap on large parcel (2400m²)

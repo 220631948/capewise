@@ -18,6 +18,7 @@
  * KEY ELEMENTS:
  *   - ScreenerParkingZone
  *   - SecondDwellingQueryInput
+ *   - ScreenerMapHrefInput
  *   - parseScreenerZoning
  *   - parseScreenerErfArea
  *   - parseScreenerExistingGfa
@@ -25,15 +26,17 @@
  *   - isSingleResidentialZone
  *   - buildSecondDwellingSearchParams
  *   - buildSecondDwellingPath
+ *   - buildScreenerMapHref
  *
  * DEPENDENCIES:
  *   - Pure TypeScript (no DOM or window dependencies)
  *
  * DATA FLOW:
  *   Input: URLSearchParams values or screener state snapshot
- *   Output: Validated screener inputs or canonical /second-dwelling URL path
+ *   Output: Validated screener inputs, canonical /second-dwelling path, or stateful /app/map href
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added buildScreenerMapHref to preserve erf, suburb, and sg26 on /app/map handoffs.
  *   - 2026-12-28: Created for public /second-dwelling MPBL §35 screener.
  *
  * AI AGENT NOTES:
@@ -154,10 +157,38 @@ export function buildSecondDwellingSearchParams(
   return params;
 }
 
+export interface ScreenerMapHrefInput {
+  erf?: string | null;
+  suburb?: string | null;
+  sg26?: string | null;
+}
+
 /**
  * Builds a shareable /second-dwelling?... path.
  */
 export function buildSecondDwellingPath(input: SecondDwellingQueryInput): string {
   const query = buildSecondDwellingSearchParams(input).toString();
   return query ? `/second-dwelling?${query}` : '/second-dwelling';
+}
+
+/**
+ * Builds a stateful /app/map?... handoff link preserving active parcel parameters
+ * alongside tab=planning, falling back to /app/map?tab=planning when no parcel is active.
+ */
+export function buildScreenerMapHref(input: ScreenerMapHrefInput = {}): string {
+  const params = new URLSearchParams();
+  const erf = typeof input.erf === 'string' ? input.erf.trim() : '';
+  if (erf) {
+    params.set('erf', erf);
+  }
+  const suburb = typeof input.suburb === 'string' ? input.suburb.trim() : '';
+  if (suburb) {
+    params.set('suburb', suburb);
+  }
+  const sg26 = typeof input.sg26 === 'string' ? input.sg26.trim().toUpperCase() : '';
+  if (sg26) {
+    params.set('sg26', sg26);
+  }
+  params.set('tab', 'planning');
+  return `/app/map?${params.toString()}`;
 }

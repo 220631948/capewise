@@ -37,6 +37,7 @@ export interface BaselineParcelYield {
   erfNumber: string;
   areaSqm: number;
   zoningCode: string;
+  zoningResolutionStatus?: 'EXACT' | 'UNMAPPED_FALLBACK' | 'MISSING_INPUT';
   permissibleGfaSqm: number;
   floorFactor: number;
   maxCoverageSqm: number;

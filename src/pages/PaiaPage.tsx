@@ -90,7 +90,7 @@ export const PaiaPage: React.FC = () => {
             <p className="font-semibold text-state-warning">
               Pre-Launch Draft (Not Legal Advice — Pending Legal Review)
             </p>
-            <p className="text-xs leading-relaxed text-state-warning/90">
+            <p className="text-xs leading-relaxed text-state-warning">
               This manual is a pre-launch transparency draft published prior to formal corporate registration
               finalisation and Information Regulator officer filing. Confirmed statutory contact details
               and formal prescribed forms will be updated here upon commercial release.
@@ -141,8 +141,9 @@ export const PaiaPage: React.FC = () => {
             <li>
               <strong className="text-surface-100">Transactional Email &amp; Workspace Integrations:</strong>{' '}
               Workspace invitation and commercial dossier recovery email delivery records (via Resend or
-              configured outbound webhooks) and user-initiated workspace integration requests such as
-              Google Meet space creation.
+              configured outbound webhooks) and incremental, user-initiated Google Meet space creation
+              (Google Workspace OAuth is limited strictly to Meet-only scope on request; tokens are kept
+              in memory and revoked on sign-out).
             </li>
             <li>
               <strong className="text-surface-100">Geocoding &amp; Mapping Lookups:</strong>{' '}

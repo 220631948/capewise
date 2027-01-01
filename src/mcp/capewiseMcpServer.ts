@@ -52,6 +52,8 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-31: Extracted queryC3ServiceVelocity() with indexed Suburb equality filter,
+ *     12s timeout, HTTP 200 ArcGIS json.error reporting, and TimeoutError/AbortError handling.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -93,6 +95,159 @@ import { stacSentinelProvider } from '../services/geospatialProviders/StacSentin
 import { getSuburbList } from '../services/suburbRegistryService.ts';
 import { geminiService } from '../services/geminiService.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from './jsonSchemaToZod.ts';
+import {
+  COCT_AGOL_LAYERS,
+  COCT_ODP_LAYERS,
+  getActiveCoctThemeBase,
+  resolveCoctHubServiceUrl,
+} from '../registry/gisEndpoints.ts';
+
+export const MCP_SERVER_VERSION = '2.0.0';
+export const MCP_MAX_RESPONSE_BYTES = 32_000; // ~8k-token budget guard
+
+export type McpTier = 'core' | 'all';
+
+export function getActiveMcpTier(env: NodeJS.ProcessEnv = process.env): McpTier {
+  const raw = String(env.CAPEWISE_MCP_TIER ?? 'all').trim().toLowerCase();
+  return raw === 'core' ? 'core' : 'all';
+}
+
+export interface ZeroInventionValue<T> {
+  value: T | null;
+  source: string;
+  retrieved_at: string;
+  reason: string | null;
+}
+
+export function makeZeroInventionEnvelope<T>(
+  value: T | null,
+  source: string,
+  reason: string | null = null,
+  retrievedAt = new Date().toISOString(),
+): ZeroInventionValue<T> {
+  return {
+    value,
+    source,
+    retrieved_at: retrievedAt,
+    reason,
+  };
+}
+
+export function enforceMcpResponseBudget(payload: string, maxBytes = MCP_MAX_RESPONSE_BYTES): string {
+  if (Buffer.byteLength(payload, 'utf8') <= maxBytes) return payload;
+  return JSON.stringify(
+    {
+      _truncated: true,
+      _maxBytes: maxBytes,
+      _notice: 'Response truncated to stay within the 8k-token MCP budget. Narrow your query or add a suburb/limit filter.',
+      preview: payload.slice(0, Math.max(256, maxBytes - 512)),
+    },
+    null,
+    2,
+  );
+}
+
+export interface C3ServiceVelocityResult extends ZeroInventionValue<number> {
+  suburb: string;
+}
+
+const C3_VELOCITY_TIMEOUT_MS = 12_000;
+
+function isTimeoutOrAbortError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null || !('name' in err)) {
+    return false;
+  }
+  const name = String((err as { name?: unknown }).name);
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+/**
+ * Queries City of Cape Town open Service Requests for aggregate suburb count
+ * using an indexed Suburb equality filter and zero-invention provenance envelope.
+ */
+export async function queryC3ServiceVelocity(
+  suburb: string,
+  deps: {
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    retrievedAt?: string;
+    nowMs?: number;
+  } = {},
+): Promise<C3ServiceVelocityResult> {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const timeoutMs = deps.timeoutMs ?? C3_VELOCITY_TIMEOUT_MS;
+  const retrievedAt = deps.retrievedAt ?? new Date().toISOString();
+  const safeSuburb = suburb.replace(/'/g, "''").toUpperCase();
+  try {
+    const serviceUrl = await resolveCoctHubServiceUrl(
+      'serviceRequests',
+      COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
+      fetchImpl,
+      deps.nowMs,
+    );
+    const layerUrl = `${serviceUrl.replace(/\/0$/, '')}/0/query?where=Suburb%3D%27${encodeURIComponent(safeSuburb)}%27&returnCountOnly=true&f=json`;
+    const res = await fetchImpl(layerUrl, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) {
+      return {
+        suburb,
+        ...makeZeroInventionEnvelope(null, 'coct-c3-service-requests', `http_${res.status}`, retrievedAt),
+      };
+    }
+    const json = (await res.json()) as {
+      count?: number;
+      error?: { code?: number | string; message?: string };
+    };
+    if (json.error) {
+      return {
+        suburb,
+        ...makeZeroInventionEnvelope(
+          null,
+          'coct-c3-service-requests',
+          `arcgis_error_${json.error.code ?? 'unknown'}`,
+          retrievedAt,
+        ),
+      };
+    }
+    const count = typeof json.count === 'number' && Number.isFinite(json.count) ? json.count : null;
+    return {
+      suburb,
+      ...makeZeroInventionEnvelope(
+        count,
+        'coct-c3-service-requests',
+        count === null ? 'count_unavailable' : null,
+        retrievedAt,
+      ),
+    };
+  } catch (err) {
+    return {
+      suburb,
+      ...makeZeroInventionEnvelope(
+        null,
+        'coct-c3-service-requests',
+        isTimeoutOrAbortError(err) ? 'timeout' : 'upstream_error',
+        retrievedAt,
+      ),
+    };
+  }
+}
+
+/** Extracts a Polygon ring's first coordinate ONLY when real Polygon geometry is present. Never fabricates coordinates. */
+export function extractRemotePolygonCoord(
+  geometry: { type?: string; coordinates?: unknown } | null | undefined,
+): [number, number] | null {
+  if (!geometry || geometry.type !== 'Polygon' || !Array.isArray(geometry.coordinates)) {
+    return null;
+  }
+  const firstRing = geometry.coordinates[0];
+  if (!Array.isArray(firstRing) || !Array.isArray(firstRing[0])) return null;
+  const lon = firstRing[0][0];
+  const lat = firstRing[0][1];
+  if (typeof lon !== 'number' || typeof lat !== 'number' || !Number.isFinite(lon) || !Number.isFinite(lat)) {
+    return null;
+  }
+  if (Math.abs(lon) < 1e-4 && Math.abs(lat) < 1e-4) return null;
+  return [lon, lat];
+}
 
 /**
  * Principal/tenant/session context bound to an MCP transport session.
@@ -466,10 +621,17 @@ export function createCapewiseMcpServerWithDeps(
 ): McpServer {
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
-  const server = new McpServer({
-    name: 'capewise-mcp',
-    version: '1.0.0',
-  });
+  const server = new McpServer(
+    {
+      name: 'capewise-mcp',
+      version: MCP_SERVER_VERSION,
+    },
+    {
+      instructions:
+        'CapeWise Urban Property Intelligence MCP v2. Interchange coordinates are strictly WGS84 EPSG:4326 [longitude, latitude] (reject [0, 0]). Never invent missing valuations, coordinates, or zoning codes — inspect { value, source, retrieved_at, reason } envelopes. All rates, zoning, heritage, and CAD outputs are advisory only (non-PLS / Planning Profession Act Section 41).',
+    },
+  );
+  const activeTier = getActiveMcpTier();
 
   const actorLabel = actorContext
     ? `actor=${actorContext.userId}|tenant=${actorContext.tenantId || 'none'}|role=${actorContext.role || 'none'}|session=${actorContext.sessionId || 'none'}`
@@ -528,7 +690,10 @@ export function createCapewiseMcpServerWithDeps(
         zoningCode: string | null;
         zoningDescription: string | null;
         valuationZar: number | null;
-        coordinates: [number, number];
+        coordinates: [number, number] | null;
+        coordinateProvenance?: ZeroInventionValue<[number, number]>;
+        coordinateWarning?: string;
+        splitZoningDisclosure?: string | null;
         extentM2: number | null;
         provenance: 'cct-cadastre-demonstrator' | 'cct-remote-unverified';
       }> = [];
@@ -566,10 +731,12 @@ export function createCapewiseMcpServerWithDeps(
           if (cctRes?.features && Array.isArray(cctRes.features)) {
             for (const f of cctRes.features) {
               const props = f.properties || {};
-              const coords =
-                f.geometry?.type === 'Polygon' && f.geometry.coordinates?.[0]?.[0]
-                  ? f.geometry.coordinates[0][0]
-                  : [18.472, -34.058];
+              const realCoords = extractRemotePolygonCoord(f.geometry);
+              const coordEnvelope = makeZeroInventionEnvelope<[number, number]>(
+                realCoords,
+                'cct-remote-property-featureserver',
+                realCoords ? null : 'missing_polygon_geometry',
+              );
               const zoning = props.ZONING ? String(props.ZONING) : null;
               const extent = typeof props.Shape__Area === 'number' && props.Shape__Area > 0
                 ? Number(props.Shape__Area)
@@ -577,6 +744,7 @@ export function createCapewiseMcpServerWithDeps(
               const valuation = typeof props.VALUATION === 'number' && props.VALUATION > 0
                 ? Number(props.VALUATION)
                 : null;
+              const isSplitZoning = Boolean(props.SPLIT_ZONING || String(zoning ?? '').includes('/'));
 
               matches.push({
                 id: String(props.OBJECTID || f.id || 'cct-remote'),
@@ -589,7 +757,14 @@ export function createCapewiseMcpServerWithDeps(
                 zoningCode: zoning,
                 zoningDescription: zoning,
                 valuationZar: valuation,
-                coordinates: [coords[0], coords[1]],
+                coordinates: coordEnvelope.value,
+                coordinateProvenance: coordEnvelope,
+                coordinateWarning: realCoords
+                  ? 'Representative polygon vertex (verify against street address if snapping <15m).'
+                  : 'Remote feature lacked simple Polygon geometry; coordinates omitted to avoid fabrication.',
+                splitZoningDisclosure: isSplitZoning
+                  ? 'Parcel may carry split zoning under CoCT DMS 2015; verify ODP_SPLIT_4/1 before design.'
+                  : null,
                 extentM2: extent,
                 provenance: 'cct-remote-unverified',
               });
@@ -1397,15 +1572,23 @@ export function createCapewiseMcpServerWithDeps(
         const first = remote?.features?.[0];
         if (first) {
           const props = (first.properties ?? {}) as Record<string, unknown>;
-          const coords =
-            first.geometry?.type === 'Polygon' && first.geometry.coordinates?.[0]?.[0]
-              ? first.geometry.coordinates[0][0]
-              : [18.472, -34.058];
-          const [lng, lat] = assertValidCoordinates(coords[0], coords[1]);
+          const realCoords = extractRemotePolygonCoord(first.geometry);
+          const validatedCoords = realCoords
+            ? assertValidCoordinates(realCoords[0], realCoords[1])
+            : null;
+          const coordEnvelope = makeZeroInventionEnvelope<[number, number]>(
+            validatedCoords,
+            'cct-remote-property-featureserver',
+            validatedCoords ? null : 'missing_polygon_geometry',
+          );
           const scrubbed = scrubPayloadDeep({
             ...props,
             erfNumber: String(props.TAG_VALUE || props.PRTY_NMBR || erfNumber),
-            coordinates: [lng, lat],
+            coordinates: coordEnvelope.value,
+            coordinateProvenance: coordEnvelope,
+            coordinateWarning: validatedCoords
+              ? 'Representative polygon vertex (verify against street address if snapping <15m).'
+              : 'Remote feature lacked simple Polygon geometry; coordinates omitted to avoid fabrication.',
             provenance: 'cct-remote-unverified',
           });
           return {
@@ -1413,14 +1596,16 @@ export function createCapewiseMcpServerWithDeps(
               {
                 uri: uri.href,
                 mimeType: 'application/json',
-                text: JSON.stringify(
-                  {
-                    actor: actorLabel,
-                    parcel: scrubbed,
-                    statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
-                  },
-                  null,
-                  2
+                text: enforceMcpResponseBudget(
+                  JSON.stringify(
+                    {
+                      actor: actorLabel,
+                      parcel: scrubbed,
+                      statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
+                    },
+                    null,
+                    2,
+                  ),
                 ),
               },
             ],
@@ -1748,6 +1933,193 @@ export function createCapewiseMcpServerWithDeps(
         ],
       };
     }
+  );
+
+  // ==========================================================================
+  // MCP v2 HEALTH, EXTENDED TOOLS, RESOURCES & COMPARE PROMPT
+  // ==========================================================================
+  server.registerTool(
+    'capewise_health',
+    {
+      title: 'CapeWise MCP Server Health & Capabilities',
+      description:
+        'Reports MCP v2 server version, active tool tier (core|all), spatial invariants, CoCT Theme_Based failover mirror status, and dataset registry pointers.',
+      inputSchema: {},
+    },
+    async () => {
+      const payload = {
+        status: 'ok',
+        server: 'capewise-mcp',
+        version: MCP_SERVER_VERSION,
+        tier: activeTier,
+        spatialInvariants: {
+          interchangeCrs: 'EPSG:4326',
+          coordinateOrder: '[longitude, latitude]',
+          rejectNullIsland: true,
+        },
+        activeCoctThemeBase: getActiveCoctThemeBase(),
+        responseBudgetBytes: MCP_MAX_RESPONSE_BYTES,
+        timestamp: new Date().toISOString(),
+      };
+      return {
+        content: [{ type: 'text', text: enforceMcpResponseBudget(JSON.stringify(payload, null, 2)) }],
+      };
+    },
+  );
+
+  if (activeTier === 'all') {
+    server.registerTool(
+      'c3_service_velocity',
+      {
+        title: 'CoCT C3 Service Request Velocity',
+        description:
+          'Queries City of Cape Town open Service Requests via Hub Item ID resolution to measure aggregate counts for a suburb with zero-invention provenance.',
+        inputSchema: {
+          suburb: z.string().trim().min(2).max(80).describe('Official CoCT suburb name'),
+        },
+      },
+      async ({ suburb }) => {
+        const result = await queryC3ServiceVelocity(suburb);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: enforceMcpResponseBudget(JSON.stringify(result, null, 2)),
+            },
+          ],
+        };
+      },
+    );
+
+    server.registerTool(
+      'suburb_stress_profile',
+      {
+        title: 'Suburb Infrastructure Stress Profile (Metadata Envelope)',
+        description:
+          'Returns suburb-level valuation and infrastructure stress provenance pointer with explicit n >= 200 leaderboard floor and n < 5 suppression rules.',
+        inputSchema: {
+          suburb: z.string().trim().min(2).max(80).describe('Cape Town suburb name'),
+        },
+      },
+      async ({ suburb }) => {
+        const retrievedAt = new Date().toISOString();
+        const payload = {
+          suburb,
+          statisticalRules: {
+            leaderboardMinSample: 200,
+            suppressionThreshold: 5,
+            industrialDenominatorQuarantine: true,
+          },
+          explorerUrl: `https://capewise-fd-dev.web.app/app/suburbs`,
+          dataEnvelope: makeZeroInventionEnvelope(
+            null,
+            'capewise-suburb-stress-registry',
+            'use_http_api_suburbs_stress_endpoint_for_aggregated_series',
+            retrievedAt,
+          ),
+        };
+        return {
+          content: [{ type: 'text', text: enforceMcpResponseBudget(JSON.stringify(payload, null, 2)) }],
+        };
+      },
+    );
+  }
+
+  server.registerResource(
+    'capewise-datasets-index',
+    'capewise://datasets/index',
+    {
+      title: 'CapeWise Canonical Open-Data Endpoints Index',
+      description: 'Verified City of Cape Town ArcGIS Online and ODP_SPLIT layer endpoints with failover status.',
+      mimeType: 'application/json',
+    },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'application/json',
+          text: enforceMcpResponseBudget(
+            JSON.stringify(
+              {
+                version: MCP_SERVER_VERSION,
+                activeCoctThemeBase: getActiveCoctThemeBase(),
+                agolLayers: Object.fromEntries(
+                  Object.entries(COCT_AGOL_LAYERS).map(([k, v]) => [k, v.url]),
+                ),
+                odpLayers: Object.fromEntries(
+                  Object.entries(COCT_ODP_LAYERS).map(([k, v]) => [k, v.url]),
+                ),
+                policy: 'City of Cape Town Open Data Policy 27781 v3',
+                excludedDatasets: ['2024 Household Survey microdata'],
+              },
+              null,
+              2,
+            ),
+          ),
+        },
+      ],
+    }),
+  );
+
+  server.registerResource(
+    'capewise-dms-2015-reference',
+    'capewise://reference/dms-2015',
+    {
+      title: 'Cape Town DMS 2015 Reference & Advisory Notice',
+      description: 'Statutory reference summary for Cape Town DMS 2015 zoning envelopes and PPA Section 41 disclaimer.',
+      mimeType: 'application/json',
+    },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'application/json',
+          text: JSON.stringify(
+            {
+              scheme: 'City of Cape Town Municipal Planning By-law — DMS 2015',
+              disclaimer: DMS_STATUTORY_DISCLAIMER,
+              dxfDisclaimer:
+                'ADVISORY ONLY (Planning Profession Act Section 41): Derived from open cadastral boundaries and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor (PLS).',
+              note: 'Restricted zoning_dms polygons (ODP_SPLIT_5/0) are never redistributed inside exported DXF files.',
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    }),
+  );
+
+  server.registerPrompt(
+    'compare_parcels',
+    {
+      title: 'Compare Two Cape Town Parcels',
+      description:
+        'Side-by-side comparison of two Cape Town erven across DMS 2015 bulk envelope, municipal rates, development pipeline, grid capacity, and Sentinel-2 vegetation metrics.',
+      argsSchema: {
+        erfA: z.string().min(1).describe('First erf number'),
+        erfB: z.string().min(1).describe('Second erf number'),
+        suburb: z.string().min(1).optional().describe('Optional suburb context'),
+      },
+    },
+    ({ erfA, erfB, suburb }) => ({
+      description: `Compare Erf ${erfA} vs Erf ${erfB}${suburb ? ` in ${suburb}` : ''}.`,
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: [
+              `Compare Cape Town Erf ${erfA} and Erf ${erfB}${suburb ? ` in ${suburb}` : ''}.`,
+              '1. Fetch both via `capewise://parcels/{erf}` (flag missing polygon geometry via `coordinateProvenance.reason`; never invent coordinates).',
+              '2. Compare DMS 2015 bulk envelopes using `compute_zoning_envelope` and municipal rates using `calculate_municipal_rates`.',
+              '3. Check `development_pipeline`, `grid_capacity`, and `get_satellite_ndvi` when authenticated.',
+              '4. Present a concise side-by-side markdown table citing provenance and Planning Profession Act Section 41 advisory disclaimers.',
+            ].join('\n'),
+          },
+        },
+      ],
+    }),
   );
 
   return server;

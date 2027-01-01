@@ -158,12 +158,12 @@ export const AnnotationEditor: React.FC<AnnotationEditorProps> = ({
           icon={X}
           label="Close annotation editor"
           onClick={onClose}
-          className="text-surface-400 hover:text-surface-900"
+          className="text-fg-secondary hover:text-surface-900"
         />
       </CardHeader>
       <CardContent className="p-4 space-y-4">
         <div className="space-y-1">
-          <CardDescription className="text-[10px] font-bold uppercase tracking-wider text-surface-400">
+          <CardDescription className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
             Target: {targetType.replace('-', ' ')}
           </CardDescription>
           {sourceRefs.length === 0 && (

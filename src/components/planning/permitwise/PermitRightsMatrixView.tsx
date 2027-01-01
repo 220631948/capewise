@@ -36,6 +36,8 @@
  *   Output: Interactive statutory land-use rights exploration and signup triggers
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated all three sign-in triggers to navigate to canonical /sign-in
+ *     with state.from and a validated returnTo query parameter so active parcel context is preserved.
  *   - 2026-12-29: Wired STR hospitality synonym search (airbnb, short-term rental, holiday let,
  *     serviced apartment, self-catering) to resolve to Bed and breakfast establishment, Guest house,
  *     and Hotel while preserving the guest paywall for additional and consent use schedules.
@@ -52,9 +54,10 @@
  */
 
 import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
 import { useAuth } from '@/contexts/AuthContext';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 import {
   getDmsZoningRules,
   matchLandUseIntent,
@@ -99,8 +102,14 @@ type FilterCategory = 'ALL' | 'PRIMARY' | 'ADDITIONAL' | 'CONSENT';
 
 export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ feature }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const isAuthenticated = !!user;
+  const handleSignIn = () => {
+    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
+      state: { from: location },
+    });
+  };
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<FilterCategory>('ALL');
@@ -456,7 +465,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               className={`px-2.5 py-1 min-h-[32px] text-[11px] font-semibold rounded-full transition-colors cursor-pointer border ${
                 selectedFilter === cat
                   ? 'bg-primary-500 text-white border-primary-500'
-                  : 'bg-muted text-fg-secondary border-border-default hover:border-border-default'
+                  : 'bg-muted text-fg-secondary border-border-control'
               }`}
             >
               {cat === 'ALL'
@@ -505,7 +514,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <Button
                 size="sm"
                 variant="default"
-                onClick={() => navigate('/signin')}
+                onClick={handleSignIn}
                 className="text-[11px] min-h-[44px] px-3 bg-primary-500 hover:bg-primary-600 text-surface-50 shrink-0 cursor-pointer"
               >
                 Sign In
@@ -674,8 +683,8 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => navigate('/signin')}
-                      className="text-xs font-semibold min-h-[44px] px-4 border-border-default text-fg-primary cursor-pointer"
+                      onClick={handleSignIn}
+                      className="text-xs font-semibold min-h-[44px] px-4 text-fg-primary cursor-pointer"
                     >
                       Sign in
                     </Button>
@@ -721,7 +730,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         </div>
                         <p className="text-[10px] text-surface-500">{item.description}</p>
                         {item.citation && (
-                          <span className="text-caption font-mono text-surface-400 block">
+                          <span className="text-caption font-mono text-fg-secondary block">
                             Citation: {item.citation.citation}
                           </span>
                         )}
@@ -748,7 +757,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             <p className="text-[11px] text-fg-secondary">
               {intentMatch.explanation}
             </p>
-            <div className="text-[10px] font-mono text-surface-400 flex items-center gap-2">
+            <div className="text-[10px] font-mono text-fg-secondary flex items-center gap-2">
               <span>By-law: {intentMatch.policyReference}</span>
               {intentMatch.applicationType && (
                 <span>• Application: {intentMatch.applicationType}</span>
@@ -806,7 +815,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     {use.useName}
                   </span>
                   {use.sectionReference && (
-                    <span className="text-[10px] font-mono text-surface-400">
+                    <span className="text-[10px] font-mono text-fg-secondary">
                       {use.sectionReference}
                     </span>
                   )}
@@ -846,7 +855,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                           {use.useName}
                         </span>
                         {use.sectionReference && (
-                          <span className="text-[10px] font-mono text-surface-400">
+                          <span className="text-[10px] font-mono text-fg-secondary">
                             {use.sectionReference}
                           </span>
                         )}
@@ -891,7 +900,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                         <span className="text-xs font-bold text-fg-primary">
                           {use.useName}
                         </span>
-                        <span className="text-[10px] font-mono text-surface-400">
+                        <span className="text-[10px] font-mono text-fg-secondary">
                           {use.applicationType || 'Section 42(i)'}
                         </span>
                       </div>
@@ -940,7 +949,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => navigate('/signin')}
+                onClick={handleSignIn}
                 className="text-xs font-semibold min-h-[44px] px-4 border-border-control bg-elevated text-fg-primary hover:bg-muted cursor-pointer"
               >
                 Sign in to unlock full matrix

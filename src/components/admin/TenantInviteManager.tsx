@@ -30,6 +30,8 @@
  *   - @/components/ui/useToast
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Aligned role selector with canonical and workspace custom roles
+ *     via getTenantRoles and surfaced customRoleName in the invitations table.
  *   - 2026-11-29 Wave 3 token sweep (case 2): the four form controls and the
  *     invite-table card moved from bg-white to bg-surface-50 to satisfy the
  *     surface token contract. The table card sits on a bg-surface-50 wrapper,
@@ -57,12 +59,15 @@ import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { useToast } from '@/components/ui/useToast';
 import { cn } from '@/lib/utils';
+import { buildCanonicalSystemTenantRoles, getTenantRoles, type TenantRole } from '@/lib/tenancy';
 
 export interface TenantInviteItem {
   code: string;
   tenantId: string;
   tenantName: string;
   role: 'standard_user' | 'tenant_admin' | 'super_admin';
+  customRoleId?: string | null;
+  customRoleName?: string | null;
   targetEmail?: string | null;
   email?: string | null;
   active: boolean;
@@ -74,11 +79,18 @@ export interface TenantInviteItem {
   revokedAt?: string | null;
 }
 
-export const TenantInviteManager: React.FC = () => {
+export interface TenantInviteManagerProps {
+  loadRoles?: (tenantId: string) => Promise<TenantRole[]>;
+}
+
+export const TenantInviteManager: React.FC<TenantInviteManagerProps> = ({
+  loadRoles = getTenantRoles,
+}) => {
   const { profile, isSuperAdmin } = useProfile();
   const { toast } = useToast();
 
   const [invites, setInvites] = useState<TenantInviteItem[]>([]);
+  const [availableRoles, setAvailableRoles] = useState<TenantRole[]>(() => buildCanonicalSystemTenantRoles());
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [revokingCode, setRevokingCode] = useState<string | null>(null);
@@ -86,12 +98,48 @@ export const TenantInviteManager: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Create form state
-  const [role, setRole] = useState<'standard_user' | 'tenant_admin' | 'super_admin'>('standard_user');
+  const [role, setRole] = useState<string>('standard_user');
   const [maxUses, setMaxUses] = useState(1);
   const [expiresInHours, setExpiresInHours] = useState(72);
   const [targetEmail, setTargetEmail] = useState('');
   const [tenantName, setTenantName] = useState('');
   const [targetTenantId, setTargetTenantId] = useState('');
+
+  const effectiveRoleTenantId = (isSuperAdmin && targetTenantId.trim()) || profile?.tenantId || '';
+
+  useEffect(() => {
+    let active = true;
+    async function fetchAvailableRoles() {
+      if (!effectiveRoleTenantId || (loadRoles === getTenantRoles && !auth.currentUser)) {
+        if (active) setAvailableRoles(buildCanonicalSystemTenantRoles());
+        return;
+      }
+      try {
+        const fetched = await loadRoles(effectiveRoleTenantId);
+        if (active) {
+          setAvailableRoles(fetched);
+        }
+      } catch {
+        if (active) {
+          setAvailableRoles(buildCanonicalSystemTenantRoles());
+        }
+      }
+    }
+    fetchAvailableRoles();
+    return () => {
+      active = false;
+    };
+  }, [effectiveRoleTenantId, loadRoles]);
+
+  const eligibleSystemRoles = useMemo(
+    () => availableRoles.filter((r) => r.isSystem && (isSuperAdmin || r.id !== 'super_admin')),
+    [availableRoles, isSuperAdmin]
+  );
+
+  const eligibleCustomRoles = useMemo(
+    () => availableRoles.filter((r) => !r.isSystem),
+    [availableRoles]
+  );
 
   const fetchInvites = useCallback(async () => {
     setLoading(true);
@@ -320,13 +368,22 @@ export const TenantInviteManager: React.FC = () => {
             <select
               id="invite-role-select"
               value={role}
-              onChange={(e) => setRole(e.target.value as any)}
+              onChange={(e) => setRole(e.target.value)}
               className="w-full text-xs rounded-lg border border-border-control bg-surface-50 px-3 py-2 text-surface-900 focus:outline-none focus:ring-2 focus:ring-primary-500"
             >
-              <option value="standard_user">Standard User (Analyst)</option>
-              <option value="tenant_admin">Tenant Administrator</option>
-              {isSuperAdmin && (
-                <option value="super_admin">Platform Super Admin</option>
+              {eligibleSystemRoles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+              {eligibleCustomRoles.length > 0 && (
+                <optgroup label="Workspace Custom Roles">
+                  {eligibleCustomRoles.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </optgroup>
               )}
             </select>
           </div>
@@ -373,6 +430,7 @@ export const TenantInviteManager: React.FC = () => {
             <input
               id="invite-target-email"
               type="email"
+              autoComplete="off"
               placeholder="analyst@domain.co.za"
               value={targetEmail}
               onChange={(e) => setTargetEmail(e.target.value)}
@@ -440,7 +498,7 @@ export const TenantInviteManager: React.FC = () => {
             <tbody className="divide-y divide-surface-100 font-sans">
               {invites.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-surface-400 text-xs italic">
+                  <td colSpan={8} className="px-4 py-8 text-center text-fg-secondary text-xs italic">
                     {loading ? 'Loading invitations...' : 'No invitations found for this organization.'}
                   </td>
                 </tr>
@@ -460,21 +518,21 @@ export const TenantInviteManager: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 text-surface-700">
                         <div className="font-medium">{inv.tenantName}</div>
-                        <div className="text-[10px] text-surface-400 font-mono">{inv.tenantId}</div>
+                        <div className="text-[10px] text-fg-secondary font-mono">{inv.tenantId}</div>
                       </td>
                       <td className="px-4 py-3">
                         <span className={cn(
                           "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
                           inv.role === 'super_admin' ? "bg-state-error-bg text-state-error" :
                           inv.role === 'tenant_admin' ? "bg-state-warning-bg text-state-warning" :
-                          "bg-primary-100 text-primary-800"
+                          "bg-primary-tint-strong text-fg-primary-tint"
                         )}>
-                          {inv.role.replace('_', ' ')}
+                          {inv.customRoleName || inv.role.replace('_', ' ')}
                         </span>
                       </td>
                       <td className="px-4 py-3 tabular-nums">
                         <span className="font-semibold text-surface-800">{inv.usedCount}</span>
-                        <span className="text-surface-400"> / {inv.maxUses}</span>
+                        <span className="text-fg-secondary"> / {inv.maxUses}</span>
                       </td>
                       <td className="px-4 py-3 text-surface-600">
                         {inv.targetEmail || inv.email ? (
@@ -483,7 +541,7 @@ export const TenantInviteManager: React.FC = () => {
                             {inv.targetEmail || inv.email}
                           </span>
                         ) : (
-                          <span className="text-surface-400 italic">Open</span>
+                          <span className="text-fg-secondary italic">Open</span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-surface-500 tabular-nums">

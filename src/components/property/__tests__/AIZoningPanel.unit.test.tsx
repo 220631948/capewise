@@ -92,11 +92,18 @@ describe('resolveExactDmsZoningParams', () => {
   });
 
   it('returns null for unmapped zoning codes instead of defaulting to SR1', () => {
-    for (const code of ['CO1', 'OS1', 'AG', 'TR1', 'N/A', '', 'Unknown']) {
+    for (const code of ['AG', 'TR1', 'RU', 'UT', 'N/A', '', 'Unknown']) {
       assert.strictEqual(
         resolveExactDmsZoningParams(code),
         null,
         `expected ${code || '(empty)'} to return null`,
+      );
+    }
+    for (const mapped of ['CO1', 'CO2', 'OS1', 'OS2', 'OS3']) {
+      assert.strictEqual(
+        resolveExactDmsZoningParams(mapped)?.code,
+        mapped,
+        `expected ${mapped} to resolve from DMS_ZONING_DATABASE`,
       );
     }
   });
@@ -193,8 +200,8 @@ describe('buildDeterministicDmsFallback', () => {
     }
   });
 
-  it('fails closed with an explicit statutory verification notice for unmapped codes (CO1, OS1, AG, TR1)', () => {
-    for (const code of ['CO1', 'OS1', 'AG', 'TR1']) {
+  it('fails closed with an explicit statutory verification notice for unmapped codes (AG, TR1, RU, UT)', () => {
+    for (const code of ['AG', 'TR1', 'RU', 'UT']) {
       const output = buildDeterministicDmsFallback({
         zoningCode: code,
         zoningCategory: 'Special / Other',
@@ -361,10 +368,10 @@ describe('AIZoningPanel component lifecycle', () => {
       await act(async () => {
         root.render(
           React.createElement(AIZoningPanel, {
-            zoningCode: 'CO1',
-            zoningCategory: 'Community',
+            zoningCode: 'TR1',
+            zoningCategory: 'Transport',
             municipality: 'Athlone',
-            parcelData: { id: 'erf-co1', erfNumber: '888', properties: { SHAPE_Area: 2000 } },
+            parcelData: { id: 'erf-tr1', erfNumber: '888', properties: { SHAPE_Area: 2000 } },
           }),
         );
         await flushMicrotasks();
@@ -372,7 +379,7 @@ describe('AIZoningPanel component lifecycle', () => {
 
       assert.ok(
         env.container.textContent?.includes('Statutory Verification Required — Unmapped Zoning Code'),
-        'must render fail-closed unmapped notice for CO1 on quota exhaustion',
+        'must render fail-closed unmapped notice for TR1 on quota exhaustion',
       );
     } finally {
       geminiService.generateText = originalGenerateText;

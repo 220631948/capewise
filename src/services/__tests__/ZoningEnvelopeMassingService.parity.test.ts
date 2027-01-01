@@ -1,0 +1,373 @@
+// FILE: src/services/__tests__/ZoningEnvelopeMassingService.parity.test.ts
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  DMS_ZONING_DATABASE,
+  calculateStatutoryBulk,
+  getDmsZoningParams,
+} from '../ZoningEnvelopeMassingService';
+import { dmsScheduleRepository } from '../permitwise/DmsScheduleRepository';
+import { resolveZoneEnvelope } from '../permitwise/dms2015Registry';
+import { ConsolidationYieldService } from '../permitwise/ConsolidationYieldService';
+import { PlanningScreeningService } from '../planning/PlanningScreeningService';
+
+const FLOAT_EPSILON = 1e-6;
+
+function assertApprox(actual: number, expected: number, label: string) {
+  assert.ok(
+    Math.abs(actual - expected) <= FLOAT_EPSILON,
+    `${label}: expected ${expected}, received ${actual}`,
+  );
+}
+
+const CONTIGUOUS_PARCEL_1 = {
+  type: 'Feature' as const,
+  properties: { erfNumber: '1001' },
+  geometry: {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [18.4230, -33.9240],
+        [18.4240, -33.9240],
+        [18.4240, -33.9250],
+        [18.4230, -33.9250],
+        [18.4230, -33.9240],
+      ],
+    ],
+  },
+};
+
+const CONTIGUOUS_PARCEL_2 = {
+  type: 'Feature' as const,
+  properties: { erfNumber: '1002' },
+  geometry: {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [18.4240, -33.9240],
+        [18.4250, -33.9240],
+        [18.4250, -33.9250],
+        [18.4240, -33.9250],
+        [18.4240, -33.9240],
+      ],
+    ],
+  },
+};
+
+test('DMS_ZONING_DATABASE matches dmsScheduleRepository on every canonical zone', () => {
+  const canonicalCodes = [...dmsScheduleRepository.zoneCodes].sort();
+  const massingCodes = Object.keys(DMS_ZONING_DATABASE).sort();
+
+  assert.deepEqual(
+    massingCodes,
+    canonicalCodes,
+    'DMS_ZONING_DATABASE zone keys must exactly match dmsScheduleRepository canonical zone codes',
+  );
+
+  for (const code of canonicalCodes) {
+    const canonical = dmsScheduleRepository.getZoneRules(code);
+    assert.ok(canonical, `Expected canonical rules for ${code}`);
+
+    const massing = DMS_ZONING_DATABASE[code];
+    assert.ok(massing, `Expected DMS_ZONING_DATABASE entry for ${code}`);
+
+    assertApprox(
+      massing.floorFactor,
+      canonical.maxFloorFactor ?? 0,
+      `${code} floorFactor`,
+    );
+    assertApprox(
+      massing.maxCoveragePercent,
+      canonical.maxCoveragePct ?? 0,
+      `${code} maxCoveragePercent`,
+    );
+    assertApprox(
+      massing.maxPermissibleHeightMeters,
+      canonical.maxHeightM ?? 0,
+      `${code} maxPermissibleHeightMeters (wall-plate)`,
+    );
+    assertApprox(
+      massing.setbacks.streetMeters,
+      canonical.streetSetbackM ?? 0,
+      `${code} setbacks.streetMeters`,
+    );
+    assertApprox(
+      massing.setbacks.commonBoundaryMeters,
+      canonical.commonSetbackM ?? 0,
+      `${code} setbacks.commonBoundaryMeters`,
+    );
+    assertApprox(
+      massing.setbacks.rearMeters,
+      canonical.rearSetbackM ?? canonical.commonSetbackM ?? 0,
+      `${code} setbacks.rearMeters`,
+    );
+  }
+});
+
+test('getDmsZoningParams resolves newly synced CO1-CO2 and OS1-OS3 zones', () => {
+  for (const code of ['CO1', 'CO2', 'OS1', 'OS2', 'OS3']) {
+    const params = getDmsZoningParams(code);
+    assert.ok(params, `Expected ${code} to resolve in getDmsZoningParams`);
+    assert.equal(params.code, code);
+  }
+});
+
+test('calculateStatutoryBulk resolves SR1 across all 7 Item 22 erf area bands', () => {
+  const sampleAreas = [150, 250, 450, 600, 800, 1500, 2500];
+  const sr1Bands = dmsScheduleRepository.getSr1AreaBands();
+  assert.equal(sr1Bands.length, 7, 'Expected 7 SR1 Item 22 area bands');
+
+  for (const areaM2 of sampleAreas) {
+    const canonical = dmsScheduleRepository.resolveEnvelope('SR1', areaM2);
+    assert.ok(canonical, `Expected canonical SR1 envelope for ${areaM2}m²`);
+
+    const bulk = calculateStatutoryBulk({ parcelAreaM2: areaM2, zoningCode: 'SR1' });
+    assert.ok(bulk, `Expected statutory bulk for SR1 at ${areaM2}m²`);
+
+    assertApprox(
+      bulk.gfaM2,
+      Math.round(canonical.permissibleGfaSqm),
+      `SR1 ${areaM2}m² gfaM2`,
+    );
+    assertApprox(
+      bulk.maxCoveragePercent,
+      canonical.coveragePct,
+      `SR1 ${areaM2}m² maxCoveragePercent`,
+    );
+    assertApprox(
+      bulk.maxCoverageFootprintM2,
+      Math.round(canonical.maxCoverageSqm),
+      `SR1 ${areaM2}m² maxCoverageFootprintM2`,
+    );
+    assertApprox(
+      bulk.setbacks.streetMeters,
+      canonical.streetSetbackM,
+      `SR1 ${areaM2}m² street setback`,
+    );
+    assertApprox(
+      bulk.setbacks.commonBoundaryMeters,
+      canonical.commonSetbackM,
+      `SR1 ${areaM2}m² common boundary setback`,
+    );
+    assertApprox(
+      bulk.setbacks.rearMeters,
+      canonical.rearSetbackM,
+      `SR1 ${areaM2}m² rear setback`,
+    );
+    assertApprox(
+      bulk.maxPermissibleHeightMeters,
+      canonical.maxHeightMeters,
+      `SR1 ${areaM2}m² wall-plate height`,
+    );
+  }
+});
+
+test('resolveZoneEnvelope sets resolutionStatus for EXACT, UNMAPPED_FALLBACK, and MISSING_INPUT', () => {
+  const exact = resolveZoneEnvelope('GR2', 600);
+  assert.equal(exact.resolutionStatus, 'EXACT');
+  assertApprox(exact.floorFactor, 1.0, 'GR2 floorFactor');
+
+  const exactSr1 = resolveZoneEnvelope('SR1', 550);
+  assert.equal(exactSr1.resolutionStatus, 'EXACT');
+  assertApprox(exactSr1.permissibleGfaSqm, 450, 'SR1 550m² GFA');
+
+  const unmapped = resolveZoneEnvelope('AG', 1000);
+  assert.equal(unmapped.resolutionStatus, 'UNMAPPED_FALLBACK');
+
+  const missingNull = resolveZoneEnvelope(null, 500);
+  assert.equal(missingNull.resolutionStatus, 'MISSING_INPUT');
+
+  const missingBlank = resolveZoneEnvelope('   ', 500);
+  assert.equal(missingBlank.resolutionStatus, 'MISSING_INPUT');
+});
+
+test('ConsolidationYieldService gates residential dwelling counts to 0 for non-residential zones', () => {
+  for (const nonResidentialCode of ['OS1', 'GI1', 'CO1', 'GB1']) {
+    const result = ConsolidationYieldService.evaluateYield({
+      parcels: [
+        {
+          sg26: 'C01600000000000100000',
+          erfNumber: '1001',
+          allotmentArea: 'CAPE TOWN',
+          areaSqm: 800,
+          zoningCode: nonResidentialCode,
+          geometry: CONTIGUOUS_PARCEL_1,
+        },
+        {
+          sg26: 'C01600000000000200000',
+          erfNumber: '1002',
+          allotmentArea: 'CAPE TOWN',
+          areaSqm: 800,
+          zoningCode: nonResidentialCode,
+          geometry: CONTIGUOUS_PARCEL_2,
+        },
+      ],
+    });
+
+    assert.equal(result.ok, true, `${nonResidentialCode} evaluation should succeed`);
+    assert.equal(
+      result.baseline.parcels[0].maxDwellingUnits,
+      0,
+      `${nonResidentialCode} baseline parcel 1 should have 0 residential dwelling units`,
+    );
+    assert.equal(
+      result.baseline.parcels[1].maxDwellingUnits,
+      0,
+      `${nonResidentialCode} baseline parcel 2 should have 0 residential dwelling units`,
+    );
+    assert.equal(
+      result.baseline.totalDwellingUnits,
+      0,
+      `${nonResidentialCode} baseline total dwelling units should be 0`,
+    );
+    assert.equal(
+      result.consolidated.maxDwellingUnits,
+      0,
+      `${nonResidentialCode} consolidated yield should have 0 residential dwelling units`,
+    );
+    assert.equal(
+      result.baseline.parcels[0].zoningResolutionStatus,
+      'EXACT',
+      `${nonResidentialCode} should resolve with EXACT status`,
+    );
+  }
+});
+
+test('ConsolidationYieldService surfaces UNMAPPED_ZONING_FALLBACK advisories for unmapped or missing zoning', () => {
+  const unmappedResult = ConsolidationYieldService.evaluateYield({
+    parcels: [
+      {
+        sg26: 'C01600000000001000000',
+        erfNumber: '1010',
+        allotmentArea: 'CAPE TOWN',
+        areaSqm: 900,
+        zoningCode: 'AG',
+        geometry: CONTIGUOUS_PARCEL_1,
+      },
+      {
+        sg26: 'C01600000000001100000',
+        erfNumber: '1011',
+        allotmentArea: 'CAPE TOWN',
+        areaSqm: 900,
+        zoningCode: 'TR1',
+        geometry: CONTIGUOUS_PARCEL_2,
+      },
+    ],
+  });
+
+  assert.equal(unmappedResult.ok, true);
+  assert.equal(unmappedResult.baseline.parcels[0].zoningResolutionStatus, 'UNMAPPED_FALLBACK');
+  assert.equal(unmappedResult.baseline.parcels[1].zoningResolutionStatus, 'UNMAPPED_FALLBACK');
+  assert.equal(unmappedResult.baseline.parcels[0].maxDwellingUnits, 0);
+  assert.equal(unmappedResult.consolidated.maxDwellingUnits, 0);
+  assert.ok(
+    unmappedResult.lift.advisories.some((a) => a.includes('UNMAPPED_ZONING_FALLBACK')),
+    'Expected UNMAPPED_ZONING_FALLBACK advisory for unmapped zoning codes',
+  );
+  assert.ok(
+    unmappedResult.lift.advisories.some(
+      (a) =>
+        a.includes('UNMAPPED_ZONING_FALLBACK') &&
+        /do not represent verified statutory entitlements/i.test(a),
+    ),
+    'Fallback advisory must explicitly state it does not represent verified statutory entitlements',
+  );
+
+  const missingResult = ConsolidationYieldService.evaluateYield({
+    parcels: [
+      {
+        sg26: 'C01600000000001200000',
+        erfNumber: '1012',
+        allotmentArea: 'CAPE TOWN',
+        areaSqm: 500,
+        zoningCode: '',
+        geometry: CONTIGUOUS_PARCEL_1,
+      },
+      {
+        sg26: 'C01600000000001300000',
+        erfNumber: '1013',
+        allotmentArea: 'CAPE TOWN',
+        areaSqm: 500,
+        zoningCode: '',
+        geometry: CONTIGUOUS_PARCEL_2,
+      },
+    ],
+  });
+
+  assert.equal(missingResult.ok, true);
+  assert.equal(missingResult.baseline.parcels[0].zoningResolutionStatus, 'MISSING_INPUT');
+  assert.equal(missingResult.baseline.parcels[0].maxDwellingUnits, 0);
+  assert.equal(missingResult.consolidated.maxDwellingUnits, 0);
+  assert.ok(
+    missingResult.lift.advisories.some((a) => a.includes('UNMAPPED_ZONING_FALLBACK')),
+    'Expected UNMAPPED_ZONING_FALLBACK advisory for missing zoning input',
+  );
+});
+
+test('PlanningScreeningService emits insufficient_data for missing zoning, missing area, and UNKNOWN_COVERAGE heritage', () => {
+  const baseProposal = {
+    projectName: 'Fail-Closed Screening Test',
+    proposedLandUse: 'Residential',
+    estimatedFloorAreaM2: 300,
+    proposedHeightMeters: 7.5,
+    proposedStoreys: 2,
+    proposedUnits: 2,
+    proposedParkingBays: 2,
+  };
+
+  const missingZoningResult = PlanningScreeningService.evaluateProposal(
+    {
+      id: 'erf-1234',
+      erfNumber: '1234',
+      suburb: 'Sea Point',
+      areaSqm: 500,
+      zoning: '',
+      latitude: -33.9188,
+      longitude: 18.3878,
+    } as any,
+    baseProposal as any,
+  );
+
+  const farCheckMissingZone = missingZoningResult.ruleEvaluations.find((c) => c.ruleId === 'MPBL-FAR-01');
+  const heightCheckMissingZone = missingZoningResult.ruleEvaluations.find((c) => c.ruleId === 'MPBL-HEIGHT-02');
+  const parkingCheckMissingZone = missingZoningResult.ruleEvaluations.find((c) => c.ruleId === 'MPBL-PARK-03');
+  assert.equal(farCheckMissingZone?.status, 'insufficient_data');
+  assert.equal(heightCheckMissingZone?.status, 'insufficient_data');
+  assert.equal(parkingCheckMissingZone?.status, 'insufficient_data');
+  assert.equal(missingZoningResult.overallStatus, 'insufficient_data');
+
+  const missingAreaResult = PlanningScreeningService.evaluateProposal(
+    {
+      id: 'erf-1235',
+      erfNumber: '1235',
+      suburb: 'Sea Point',
+      areaSqm: 0,
+      zoning: 'GR2',
+      latitude: -33.9188,
+      longitude: 18.3878,
+    } as any,
+    baseProposal as any,
+  );
+
+  const farCheckMissingArea = missingAreaResult.ruleEvaluations.find((c) => c.ruleId === 'MPBL-FAR-01');
+  assert.equal(farCheckMissingArea?.status, 'insufficient_data');
+  assert.equal(missingAreaResult.overallStatus, 'insufficient_data');
+
+  const unknownHeritageResult = PlanningScreeningService.evaluateProposal(
+    {
+      id: 'erf-1236',
+      erfNumber: '1236',
+      suburb: 'Sea Point',
+      areaSqm: 500,
+      zoning: 'GR2',
+      latitude: 0,
+      longitude: 0,
+    } as any,
+    baseProposal as any,
+  );
+
+  const heritageCheck = unknownHeritageResult.ruleEvaluations.find((c) => c.ruleId === 'NHRA-HERITAGE-04');
+  assert.equal(heritageCheck?.status, 'insufficient_data');
+  assert.equal(unknownHeritageResult.overallStatus, 'insufficient_data');
+});
