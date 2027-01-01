@@ -12,7 +12,7 @@
  *   - Reject auth-only paths (/sign-in, /signin, /login, /sign-up, /signup,
  *     /register-tenant) as return targets to prevent redirect loops
  *   - Read and prioritize URL ?returnTo= (and legacy ?next=), then router
- *     location.state.from, then ?plan=<tier>, then fallback (/app/map)
+ *     location.state.from, then ?plan=<tier> / ?pack=<id> (+ ?cycle=), then fallback (/app/map)
  *   - Restore full internal destinations including pathname, search, and hash
  *   - Build canonical /sign-in and /sign-up URLs with encoded ?returnTo= targets
  *
@@ -43,18 +43,24 @@
  *   - resolveInternalReturnDestination
  *   - isInviteJoinReturnDestination
  *   - parseRequestedPaidPlan
+ *   - parseRequestedCreditPack
+ *   - parseRequestedBillingCycle
  *   - resolveBillingPlanReturnPath
  *   - resolvePostAuthDestination
  *   - resolvePostAuthNavigation
  *
  * DEPENDENCIES:
- *   - ../services/billing/planCatalog.js (isPaidPlanTier, PaidPlanTier)
+ *   - ../services/billing/planCatalog.js (isBillingCycle, isCreditPackId, isPaidPlanTier, PaidPlanTier)
+ *   - ../services/billing/types.js (BillingCycle, CreditPackId)
  *
  * DATA FLOW:
  *   Input: router location.state?.from (object or string), optional location.search, and fallback path
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added parseRequestedCreditPack and parseRequestedBillingCycle and updated
+ *     resolveBillingPlanReturnPath to preserve validated credit pack (?pack=) and annual/monthly
+ *     billing cycle (?cycle=) query parameters through post-auth redirects.
  *   - 2026-12-31: Added acquisition_radar entry to UPGRADE_SOURCE_META so
  *     Acquisition Radar sign-up flows preserve acquisition source context.
  *   - 2026-12-31: Exported isExcludedReturnPath and added resolvePostAuthNavigation so
@@ -78,7 +84,13 @@
  * ============================================================
  */
 
-import { isPaidPlanTier, type PaidPlanTier } from '../services/billing/planCatalog.js';
+import {
+  isBillingCycle,
+  isCreditPackId,
+  isPaidPlanTier,
+  type PaidPlanTier,
+} from '../services/billing/planCatalog.js';
+import type { BillingCycle, CreditPackId } from '../services/billing/types.js';
 
 export interface ReturnLocationLike {
   pathname?: unknown;
@@ -369,14 +381,37 @@ export function parseRequestedPaidPlan(search: string | null | undefined): PaidP
   return isPaidPlanTier(rawPlan) ? rawPlan : null;
 }
 
+export function parseRequestedCreditPack(search: string | null | undefined): CreditPackId | null {
+  if (typeof search !== 'string' || !search.trim()) return null;
+  const rawPack = new URLSearchParams(search).get('pack')?.trim().toLowerCase() ?? '';
+  return isCreditPackId(rawPack) ? rawPack : null;
+}
+
+export function parseRequestedBillingCycle(search: string | null | undefined): BillingCycle | null {
+  if (typeof search !== 'string' || !search.trim()) return null;
+  const rawCycle = new URLSearchParams(search).get('cycle')?.trim().toLowerCase() ?? '';
+  return isBillingCycle(rawCycle) ? rawCycle : null;
+}
+
 export function resolveBillingPlanReturnPath(search: string | null | undefined): string | null {
   const plan = parseRequestedPaidPlan(search);
-  if (!plan) return null;
+  const pack = parseRequestedCreditPack(search);
+  if (!plan && !pack) return null;
 
+  const cycle = parseRequestedBillingCycle(search);
   const params = new URLSearchParams({
     tab: 'billing',
-    plan,
   });
+
+  if (plan) {
+    params.set('plan', plan);
+    if (cycle) {
+      params.set('cycle', cycle);
+    }
+  }
+  if (pack) {
+    params.set('pack', pack);
+  }
 
   if (typeof search === 'string' && search.trim()) {
     const incoming = new URLSearchParams(search);
