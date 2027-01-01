@@ -34,6 +34,8 @@
  *     ToolResult with a summary {count, matchedIds, bbox} + Tier-0 evidence
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added MAX_INTERSECTION_PARCELS cap, structured parcels/buffer
+ *     inputSchema, and buffer geometry validation before booleanIntersects runs.
  *   - 2026-11-01 (PERF-005): `bbox`, `booleanIntersects` and `featureCollection`
  *     now come from their `@turf/*` subpackages instead of the `@turf/turf`
  *     barrel (tree-shaking). Same v7 functions and signatures.
@@ -70,6 +72,8 @@ export interface SpatialIntersectionSummary {
   bbox: ReturnType<typeof bbox> | null;
 }
 
+export const MAX_INTERSECTION_PARCELS = 2_000;
+
 export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> = {
   name: 'spatial_intersection',
   description:
@@ -77,8 +81,36 @@ export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> = {
   inputSchema: {
     type: 'object',
     properties: {
-      parcels: { type: 'object' },
-      buffer: { type: 'object' },
+      parcels: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['FeatureCollection'] },
+          features: {
+            type: 'array',
+            maxItems: MAX_INTERSECTION_PARCELS,
+            items: { type: 'object' },
+          },
+        },
+        required: ['features'],
+        additionalProperties: true,
+      },
+      buffer: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['Feature'] },
+          geometry: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['Polygon', 'MultiPolygon'] },
+              coordinates: { type: 'array', minItems: 1 },
+            },
+            required: ['type', 'coordinates'],
+            additionalProperties: true,
+          },
+        },
+        required: ['geometry'],
+        additionalProperties: true,
+      },
     },
     required: ['parcels', 'buffer'],
   },
@@ -87,8 +119,25 @@ export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> = {
   requiresAuth: true,
   egress: [],
   handler: (input, ctx: AgentToolContext): ToolResult => {
-    if (!input.parcels.features || !Array.isArray(input.parcels.features)) {
+    if (!input.parcels || !Array.isArray(input.parcels.features)) {
       throw new Error('parcels must be a GeoJSON FeatureCollection');
+    }
+    if (input.parcels.features.length > MAX_INTERSECTION_PARCELS) {
+      throw new Error(
+        `parcels.features exceeds maximum of ${MAX_INTERSECTION_PARCELS} features (received ${input.parcels.features.length})`
+      );
+    }
+    const bufferGeometry = input.buffer?.geometry;
+    if (
+      !bufferGeometry ||
+      typeof bufferGeometry !== 'object' ||
+      (bufferGeometry.type !== 'Polygon' && bufferGeometry.type !== 'MultiPolygon') ||
+      !Array.isArray(bufferGeometry.coordinates) ||
+      bufferGeometry.coordinates.length === 0
+    ) {
+      throw new Error(
+        'buffer must be a GeoJSON Feature with a Polygon or MultiPolygon geometry'
+      );
     }
     const matched = input.parcels.features.filter((feature) =>
       booleanIntersects(
