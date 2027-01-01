@@ -44,7 +44,7 @@ regexes = [
     # src/services/permitwise/statutoryCitationRegistry.ts (and consumers) — typed
     # StatutoryCitationKey enum identifiers assigned to `key:` / `citationKey:` (generic-api-key
     # rule false positives due to uppercase+digit entropy), not credentials.
-    '''^(NHRA_SECTION_(27|34)|COASTAL_CPZ_100M_EIA|MPBL_SECTION_(42_(A_REZONING|B_DEPARTURE|I_CONSENT_USE)|70_PRE_APP|99_(ADJUDICATION|2_CRITERIA|3_DEPARTURE|MSDF))|DMS_ITEM_137_PARKING|DMRE_EPC_SANS_1544|MSA_SECTION_118_RATES_CLEARANCE|COCT_WATER_BYLAW_SECTION_14_COC)$''',
+    '''^(NHRA_SECTION_(27|34)|COASTAL_CPZ_100M_EIA|MPBL_SECTION_(42_(A_REZONING|B_DEPARTURE|I_CONSENT_USE)|70_PRE_APP|99_(ADJUDICATION|2_CRITERIA|3_DEPARTURE|MSDF))|DMS_ITEM_137_PARKING|DMRE_EPC_SANS_1544|MSA_SECTION_118_RATES_CLEARANCE|COCT_WATER_BYLAW_SECTION_14_COC|WCLA_(SECTION_(34_1_(A_PUBLIC_INTEREST|E_(PROTECTED_GROUPS|I_RESIDENTS|II_AGED_CARE|III_SCHOOLS|IV_REHABILITATION|V_WORSHIP))|36_1_B_ZONING|59_1_TRADING_HOURS)|REGULATIONS_2011))$''',
     # scripts/pbi015.sectional_title_tenant_seed.test.ts — synthetic test
     # idempotencyKey literal for STA s32(4) altered-quota contract test
     # (generic-api-key rule). Intentional fixture value, not a credential.
