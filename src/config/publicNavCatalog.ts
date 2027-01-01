@@ -188,6 +188,15 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['semigration', 'semigration-screener', 'relocation', 'schools', 'commute', 'myciti', 'transit', 'walkability'],
   },
   {
+    path: '/wayleave-screener',
+    fullPath: '/wayleave-screener',
+    canonicalTarget: '/wayleave-screener',
+    label: 'Wayleave Screener',
+    shortLabel: 'Wayleave',
+    description: 'Screen linear fibre and civil trench corridors for trench length, homes passed, and wayleave conflicts',
+    keywords: ['wayleave', 'wayleave-screener', 'corridor', 'fibre', 'trench', 'homes passed', 'civil', 'ducting'],
+  },
+  {
     path: '/verify',
     fullPath: '/verify',
     canonicalTarget: '/verify',
