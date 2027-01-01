@@ -51,6 +51,8 @@
  *     execution to stop in-flight work and suppress events after cancellation.
  *   - 2026-12-28: Added pre-execution requiresAuth check in AgentEngine.run
  *     to block empty or 'anonymous' ctx.userId before invoking tool.handler.
+ *   - 2026-12-31: Enforced numeric minimum/maximum, enum, and recursive nested
+ *     object/array validation in validateToolInput.
  *
  * AI AGENT NOTES:
  *   - The $step input resolver must fail fast on missing references.
