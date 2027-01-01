@@ -43,9 +43,8 @@
  *   Output: Pass/fail drift-guard assertions
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Updated PublicLayout footer check to also resolve readiness-gated
- *     readyExplorerRoutes backed by getReadyPublicExplorerRoutes() from
- *     src/config/publicNavCatalog.ts.
+ *   - 2027-01-01: Support getReadyPublicExplorerRoutes()-backed readyExplorerRoutes.map
+ *     in PublicLayout footer parity check (following PR #2131 readiness gating).
  *   - 2026-12-31: Updated PublicLayout footer check to resolve catalog-backed
  *     PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from src/config/publicNavCatalog.ts.
  *   - 2026-12-30: Created to prevent sitemap, robots.txt, Firebase Hosting
