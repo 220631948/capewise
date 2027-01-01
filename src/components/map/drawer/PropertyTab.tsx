@@ -78,6 +78,7 @@ import { ParcelOverlaysList } from '@/components/property/ParcelOverlaysList';
 import { ParcelNextActionPanel } from '@/components/property/ParcelNextActionPanel';
 import { ParcelNotesPanel } from '@/components/property/ParcelNotesPanel';
 import { AccessibilityScorecardCard } from '@/components/property/AccessibilityScorecardCard';
+import { useParcelAccessibility } from '@/hooks/useParcelAccessibility';
 import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
@@ -165,6 +166,30 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   const resolvedAreaSqm = resolveParcelAreaSqm(feature);
   const { category: zoningCategoryLabel, code: zoningCodeLabel, rawCode: rawZoningCodeLabel } =
     resolveParcelZoningLabels(feature);
+  const parcelCoordinates = React.useMemo(
+    () => resolveParcelCoordinates(feature),
+    [feature]
+  );
+  const parcelSg26 = React.useMemo(() => {
+    const candidate =
+      featAny.sg26 ??
+      feature.properties?.SG26_CODE ??
+      feature.properties?.sg26 ??
+      feature.id ??
+      feature.erfNumber;
+    return candidate ? String(candidate) : null;
+  }, [featAny.sg26, feature.erfNumber, feature.id, feature.properties]);
+
+  const {
+    scorecard: accessibilityScorecard,
+    isLoading: isAccessibilityLoading,
+    error: accessibilityError,
+    retry: retryAccessibility,
+  } = useParcelAccessibility({
+    parcelSg26,
+    origin: parcelCoordinates,
+    enabled: Boolean(parcelSg26 && parcelCoordinates),
+  });
   return (
     <div className={cn("space-y-4", className)}>
       {/* Enhanced Property Overview Card */}
@@ -329,7 +354,13 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
       <ParcelNotesPanel parcel={feature as unknown as Record<string, unknown>} className="mt-3" />
 
       {/* PBI-053: 15-Minute City & Transit Accessibility Scorecard */}
-      <AccessibilityScorecardCard scorecard={null} className="mt-3" />
+      <AccessibilityScorecardCard
+        scorecard={accessibilityScorecard}
+        isLoading={isAccessibilityLoading}
+        error={accessibilityError}
+        onRetry={retryAccessibility}
+        className="mt-3"
+      />
 
       {/* Raw Source Attributes Expander */}
       <details className="group">

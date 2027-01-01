@@ -48,7 +48,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { APP_ROUTE_TABLE, PUBLIC_TOOL_ROUTE_TABLE } from '../appRouteTable';
-import { PUBLIC_TOOL_CATALOG, PUBLIC_TOOL_ROUTES } from '../publicNavCatalog';
+import {
+  PUBLIC_TOOL_CATALOG,
+  PUBLIC_TOOL_ROUTES,
+  getReadyPublicExplorerRoutes,
+} from '../publicNavCatalog';
 import {
   APP_ROUTE_MANIFEST,
   APP_ROUTE_MANIFEST_BY_PATH,
@@ -58,8 +62,12 @@ import {
   getMapRailQuickJumps,
   getSidebarGroups,
   isArrearsDatasetReady,
+  isMunicipalArrearsServiceReady,
   searchManifestRoutes,
 } from '../routeManifest';
+import { getPublicNavReadiness, isPublicMunicipalArrearsReady } from '../publicNavReadiness';
+import { CCT_OPEN_DATA_CONFIG } from '../cctOpenDataConfig';
+import { layerDataRights } from '@/registry/mapLayerRegistry';
 
 const REPO_ROOT = path.resolve(process.cwd());
 
@@ -768,6 +776,55 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.ok(
       publicLayoutSource.includes('PUBLIC_TOOL_ROUTES.map'),
       'src/layouts/PublicLayout.tsx must render all public tools from PUBLIC_TOOL_ROUTES',
+    );
+  });
+
+  it('keeps lightweight public readiness helper in parity with isMunicipalArrearsServiceReady()', () => {
+    assert.strictEqual(
+      isPublicMunicipalArrearsReady(),
+      isMunicipalArrearsServiceReady(),
+      'isPublicMunicipalArrearsReady() must agree with isMunicipalArrearsServiceReady() so public and workspace gates cannot drift',
+    );
+
+    const arrearsDatasets = [
+      CCT_OPEN_DATA_CONFIG.municipalArrearsDataset,
+      CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset,
+    ];
+    for (const dataset of arrearsDatasets) {
+      assert.strictEqual(
+        dataset.rights,
+        layerDataRights(dataset.rightsLayerId),
+        `CCT_OPEN_DATA_CONFIG rights for ${dataset.rightsLayerId} must match mapLayerRegistry`,
+      );
+    }
+
+    const defaultReadyPaths = getReadyPublicExplorerRoutes(getPublicNavReadiness()).map(
+      (entry) => entry.fullPath,
+    );
+    assert.deepStrictEqual(defaultReadyPaths, [
+      '/app/suburbs',
+      '/app/heritage',
+      '/app/services/billing',
+      '/app/services/valuations',
+    ]);
+
+    const overriddenReadyPaths = getReadyPublicExplorerRoutes(
+      getPublicNavReadiness({ municipalArrearsReady: true }),
+    ).map((entry) => entry.fullPath);
+    assert.ok(
+      overriddenReadyPaths.includes('/app/services/arrears'),
+      'getReadyPublicExplorerRoutes must expose /app/services/arrears when municipalArrearsReady is true',
+    );
+
+    const readinessSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/config/publicNavReadiness.ts'),
+      'utf8',
+    );
+    assert.ok(
+      !/from\s+['"][^'"]*(?:lucide-react|@radix-ui|mapLayerRegistry|routeManifest)['"]/.test(
+        readinessSource,
+      ),
+      'src/config/publicNavReadiness.ts must not import Lucide, Radix, mapLayerRegistry, or routeManifest',
     );
   });
 });
