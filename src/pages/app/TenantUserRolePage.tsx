@@ -242,7 +242,8 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20">
+      <div role="status" aria-live="polite" className="p-8 max-w-4xl mx-auto flex justify-center py-20">
+        <h1 className="sr-only">Loading team member permissions</h1>
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
       </div>
     );
@@ -251,7 +252,8 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
   if (error && !user) {
     return (
       <div className="p-8 max-w-4xl mx-auto">
-        <InlineAlert variant="error" title="Failed to load team member" className="p-6 text-sm">
+        <InlineAlert variant="error" className="p-6 text-sm">
+          <h1 className="font-semibold text-base">Failed to load team member</h1>
           <p>{error}</p>
           <div className="mt-4 flex flex-wrap gap-3">
             <Button type="button" onClick={loadUserData}>Retry</Button>

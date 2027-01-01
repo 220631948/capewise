@@ -77,9 +77,9 @@
  */
 
 import React, { lazy, Suspense, useContext, useState, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import { ErfRecord } from '@/types/spatial';
-import { buildAuthRouteUrl } from '@/utils/returnPath';
 import { ParcelPotentialProfile } from '@/types/planning';
 import { AuthContext } from '@/contexts/AuthContext';
 import { auth } from '@/lib/firebase';
@@ -167,19 +167,15 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 }) => {
   const navigate = useNavigate();
   const authCtx = useContext(AuthContext);
-  const location = useLocation();
+  const { redirectToSignIn, redirectToSignUp } = useAuthRedirect();
 
   const handleSignIn = React.useCallback(() => {
-    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
-      state: { from: location },
-    });
-  }, [navigate, location]);
+    redirectToSignIn();
+  }, [redirectToSignIn]);
 
   const handleSignUp = React.useCallback(() => {
-    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location }), {
-      state: { from: location },
-    });
-  }, [navigate, location]);
+    redirectToSignUp();
+  }, [redirectToSignUp]);
 
   const handleExportDossier = React.useMemo(
     () => (onOpenCommercialCheckout ? () => onOpenCommercialCheckout() : undefined),
