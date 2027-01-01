@@ -2,12 +2,14 @@
  * ============================================================
  * FILE: scripts/verify-open-data-catalog.ts
  * PURPOSE:
- *   Standalone live drift-verification script for CapeWise's curated
- *   Open Data catalog, WesternCapeProvider health endpoint, WCG MapServer
- *   sources, COCT_ODP_LAYERS / mapLayerRegistry geometry contracts, and
- *   landing page STORY_CHAPTER_DATA deep links.
+ *   Standalone live drift-verification and snapshot-refresh CLI for
+ *   CapeWise's curated Open Data catalog, WesternCapeProvider health
+ *   endpoint, WCG MapServer raster sources, COCT_ODP_LAYERS /
+ *   mapLayerRegistry geometry contracts, and landing page
+ *   STORY_CHAPTER_DATA deep links.
  *
  * RESPONSIBILITIES:
+ *   - Run cleanly under Node without importing React or browser UI libraries
  *   - Probe all CURATED_OPEN_DATASETS metadata (?f=json) and query
  *     (?f=geojson&resultRecordCount=1) endpoints against live upstream servers
  *   - Validate HTTP 200 status, non-error ArcGIS JSON, expected geometryType
@@ -22,23 +24,28 @@
  *     geometryType matches every registered entry in mapLayerRegistry.ts
  *   - Probe non-null COCT_HUB_ITEM_IDS against ArcGIS Online item metadata
  *   - Probe CoCT AGOL services catalog (COCT_AGOL_SERVICES_CATALOG_URL) and
- *     verify all 5 date-stamped dataset matchers resolve expected FeatureServer roots
+ *     verify all date-stamped dataset matchers resolve expected FeatureServer roots
  *   - Verify every STORY_CHAPTER_DATA deep link resolves to a passing spatial
  *     dataset in CURATED_OPEN_DATASETS
  *   - Validate every registered connector `outFields` projection from
  *     `CCT_CONNECTOR_FIELD_PROJECTIONS` against live ArcGIS `?f=json` layer metadata
- *   - Emit a structured summary report (table or --json) and exit non-zero
- *     on any contract violation
+ *     so missing/renamed upstream fields fail before deployment
+ *   - Compare live upstream metadata against committed
+ *     src/registry/gisContractSnapshot.json and report exact field, layer-ID,
+ *     and geometry diffs
+ *   - Support --write-snapshot for deterministic, sorted-key local refreshes
  *
  * ARCHITECTURE ROLE:
- *   Manual / scheduled drift-detection CLI (intentionally excluded from
- *   offline PR unit tests so municipal server outages do not break CI).
+ *   Manual / scheduled drift-detection CLI (excluded from offline PR unit
+ *   tests so municipal outages do not block PRs).
  *
  * KEY ELEMENTS:
  *   - mapArcGisMetadataToGeometryType()
  *   - mapArcGisGeometryToRegistryType()
  *   - parseMapServerExportLayerIds()
  *   - probeCuratedDataset()
+ *   - probeWcgMapServerSource()
+ *   - probeCoctOdpLayer()
  *   - validateConnectorFieldsAgainstMetadata()
  *   - probeConnectorFieldProjection()
  *   - probeWcgHealth()
@@ -47,9 +54,12 @@
  *   - probeCoctHubItems()
  *   - probeCoctCatalogDiscovery()
  *   - verifyStoryChapters()
+ *   - buildSnapshotFromProbes()
+ *   - diffSnapshots()
  *   - runVerification()
  *
  * DEPENDENCIES:
+ *   - node:fs, node:path, node:url
  *   - ../src/services/openDataCatalogService (CURATED_OPEN_DATASETS)
  *   - ../src/registry/gisEndpoints (COCT_HUB_ITEM_IDS, COCT_ODP_LAYERS, WCG_SERVICES, COCT_AGOL_SERVICES_CATALOG_URL, COCT_AGOL_CATALOG_MATCHERS, COCT_AGOL_SERVICES, selectCoctCatalogServices)
  *   - ../src/registry/mapLayerRegistry (MAP_LAYERS)
@@ -58,27 +68,20 @@
  *   - ../src/source_connectors/cctOpenDataClient (CCT_CONNECTOR_FIELD_PROJECTIONS)
  *   - ../src/types/openData (OpenDatasetGeometryType, OpenDatasetItem)
  *
- * DATA FLOW:
- *   Input:  Live ArcGIS REST endpoints + CLI flags (--json, --timeout=<ms>)
- *   Output: Structured pass/fail report on stdout; exit code 0 iff all checks pass
- *
  * CHANGE NOTES:
  *   - 2026-12-31: Wired into `package.json` as `smoke:open-data` and scheduled
  *     daily via `.github/workflows/open-data-drift-check.yml`.
- *   - 2026-12-31: Added live CoCT AGOL catalog discovery probe (`probeCoctCatalogDiscovery`)
- *     validating all 5 date-stamped dataset matchers in text and `--json` reports.
- *   - 2026-12-30: Decoupled from SpatialStorySection.tsx (imports zero-React
- *     src/data/storyChapters.ts), added exact-case keyFields validation against
- *     meta.fields, added WcgpSources.ts MapServer layer-ID checks, added
- *     COCT_ODP_LAYERS vs mapLayerRegistry.ts geometryType contract checks, and
- *     injected fetchFn for offline unit testing.
- *   - 2026-12-30: Extended to audit every registered connector `outFields`
- *     projection in `CCT_CONNECTOR_FIELD_PROJECTIONS` against live ArcGIS
- *     layer metadata (`?f=json`) and fail when any projected field is missing.
- *   - 2026-12-29: Created to detect upstream GIS URL, title, and geometry-type
- *     drift across all 16 curated datasets, WCG health, and 6 story chapters.
+ *   - 2026-12-31: Merged live CoCT AGOL catalog discovery probe (`probeCoctCatalogDiscovery`)
+ *     validating all date-stamped dataset matchers in text and `--json` reports.
  *   - 2026-12-31: Added probeCoctHubItems() to verify non-null COCT_HUB_ITEM_IDS
  *     resolve to valid services6.arcgis.com URLs without json.error.
+ *   - 2026-12-30: Decoupled from React story component (imports zero-React
+ *     src/data/storyChapters.ts), added exact-case keyFields validation,
+ *     WcgpSources MapServer layer-ID checks, COCT_ODP_LAYERS / mapLayerRegistry
+ *     geometry checks, committed snapshot diffing, --write-snapshot mode,
+ *     --report=<path> output, fetchFn injection, and connector `outFields`
+ *     projection validation via `CCT_CONNECTOR_FIELD_PROJECTIONS`.
+ *   - 2026-12-29: Initial drift verification script.
  *
  * AI AGENT NOTES:
  *   - Run manually via `npm run smoke:open-data` or `npm run verify:gis-catalog`
@@ -88,6 +91,9 @@
  * ============================================================
  */
 
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CURATED_OPEN_DATASETS } from '../src/services/openDataCatalogService';
 import {
   COCT_AGOL_CATALOG_MATCHERS,
@@ -116,6 +122,62 @@ import {
 import type { MapSourceContract } from '../src/contracts/MapSourceContract';
 import type { OpenDatasetGeometryType, OpenDatasetItem } from '../src/types/openData';
 
+const __filename = fileURLToPath(import.meta.url);
+const REPO_ROOT = resolve(dirname(__filename), '..');
+export const SNAPSHOT_PATH = resolve(REPO_ROOT, 'src/registry/gisContractSnapshot.json');
+
+export type { RegistryGeometryType };
+
+export interface CuratedDatasetSnapshotEntry {
+  serviceUrl: string;
+  layerId: number;
+  upstreamName: string;
+  geometryType: OpenDatasetGeometryType;
+  arcgisGeometryType: string | null;
+  fields: string[];
+  keyFields: string[];
+}
+
+export interface WcgMapServerSnapshotEntry {
+  serviceUrl: string;
+  requestedLayerIds: number[];
+  availableLayerIds: number[];
+  layers: Array<{ id: number; name: string }>;
+}
+
+export interface CoctOdpLayerSnapshotEntry {
+  url: string;
+  upstreamName: string;
+  geometryType: Exclude<RegistryGeometryType, 'unknown'>;
+  arcgisGeometryType: string;
+  fields: string[];
+}
+
+export interface GisContractSnapshot {
+  schemaVersion: 1;
+  curatedDatasets: Record<string, CuratedDatasetSnapshotEntry>;
+  wcgMapServers: Record<string, WcgMapServerSnapshotEntry>;
+  coctOdpLayers: Record<string, CoctOdpLayerSnapshotEntry>;
+}
+
+export interface SnapshotDiffEntry {
+  section: 'curatedDatasets' | 'wcgMapServers' | 'coctOdpLayers';
+  id: string;
+  kind:
+    | 'added_entry'
+    | 'removed_entry'
+    | 'fields_changed'
+    | 'geometry_changed'
+    | 'layer_ids_changed'
+    | 'endpoint_changed'
+    | 'name_changed';
+  details: string;
+  added?: Array<string | number>;
+  removed?: Array<string | number>;
+  expected?: string | null;
+  actual?: string | null;
+}
+
 export interface DatasetProbeResult {
   id: string;
   declaredTitle: string;
@@ -125,9 +187,26 @@ export interface DatasetProbeResult {
   queryHttpStatus: number | null;
   declaredGeometryType: OpenDatasetGeometryType;
   actualGeometryType: OpenDatasetGeometryType | 'unknown';
+  arcgisGeometryType: string | null;
+  upstreamFields: string[];
   declaredKeyFields: string[];
   missingKeyFields: string[];
   featureCount: number;
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
+export interface CoctOdpLayerProbeResult {
+  key: string;
+  url: string;
+  httpStatus: number | null;
+  upstreamName: string | null;
+  arcgisGeometryType: string | null;
+  actualGeometryType: RegistryGeometryType | 'unknown';
+  upstreamFields: string[];
+  registryMatches: Array<{ layerId: string; declaredGeometryType: string }>;
+  mismatchedRegistryLayers: Array<{ layerId: string; declaredGeometryType: string }>;
   passed: boolean;
   errors: string[];
   latencyMs: number;
@@ -147,11 +226,13 @@ export interface WcgMapServerProbeResult {
   sourceId: string;
   label: string;
   status: MapSourceContract['status'];
+  serviceUrl: string;
   mapServerUrl: string;
   httpStatus: number | null;
   requestedLayerIds: number[];
   availableLayerIds: number[];
   missingLayerIds: number[];
+  layers: Array<{ id: number; name: string }>;
   passed: boolean;
   errors: string[];
   latencyMs: number;
@@ -237,16 +318,18 @@ export interface CoctCatalogDiscoveryProbeResult {
 }
 export interface DriftVerificationReport {
   timestamp: string;
+  snapshotPath: string;
   summary: {
     datasetsTotal: number;
     datasetsPassed: number;
     missingKeyFieldsTotal: number;
-    connectorProjectionsTotal: number;
-    connectorProjectionsPassed: number;
     wcgHealthPassed: boolean;
     wcgMapServersTotal: number;
     wcgMapServersPassed: number;
     missingWcgLiveLayerIdsTotal: number;
+    coctOdpLayersTotal: number;
+    coctOdpLayersPassed: number;
+    geometryMismatchesTotal: number;
     odpLayersTotal: number;
     odpLayersPassed: number;
     odpGeometryMismatchesTotal: number;
@@ -257,16 +340,22 @@ export interface DriftVerificationReport {
     coctCatalogDatasetsPassed: number;
     storyChaptersTotal: number;
     storyChaptersPassed: number;
+    connectorProjectionsTotal: number;
+    connectorProjectionsPassed: number;
+    snapshotDiffCount: number;
+    codeChecksPassed: boolean;
     allPassed: boolean;
   };
   wcgHealth: WcgHealthProbeResult;
   wcgMapServers: WcgMapServerProbeResult[];
   odpRegistryGeometries: OdpRegistryGeometryProbeResult[];
+  coctOdpLayers: CoctOdpLayerProbeResult[];
   hubItems: CoctHubItemProbeResult[];
   coctCatalogDiscovery: CoctCatalogDiscoveryProbeResult;
   datasets: DatasetProbeResult[];
-  connectorProjections: ConnectorProjectionProbeResult[];
   storyChapters: StoryChapterCheckResult[];
+  connectorProjections: ConnectorProjectionProbeResult[];
+  snapshotDiffs: SnapshotDiffEntry[];
 }
 
 export function mapArcGisMetadataToGeometryType(meta: {
@@ -305,6 +394,23 @@ export function mapArcGisGeometryToRegistryType(
   }
 }
 
+export function parseWcgMapServerTileUrl(tileUrl: string): {
+  serviceUrl: string;
+  requestedLayerIds: number[];
+} {
+  const exportIdx = tileUrl.indexOf('/export');
+  const serviceUrl = exportIdx >= 0 ? tileUrl.slice(0, exportIdx) : tileUrl;
+  const layersMatch = tileUrl.match(/[?&]layers=show:([0-9,]+)/i);
+  const requestedLayerIds = layersMatch
+    ? layersMatch[1]
+        .split(',')
+        .map((part) => Number(part.trim()))
+        .filter((n) => Number.isInteger(n) && n >= 0)
+        .sort((a, b) => a - b)
+    : [];
+  return { serviceUrl, requestedLayerIds };
+}
+
 export function parseMapServerExportLayerIds(tileUrl: string): {
   mapServerUrl: string | null;
   layerIds: number[];
@@ -338,22 +444,55 @@ export function parseMapServerExportLayerIds(tileUrl: string): {
   return { mapServerUrl, layerIds };
 }
 
+function sortStrings(values: readonly string[]): string[] {
+  return Array.from(new Set(values)).sort((a, b) => a.localeCompare(b));
+}
+
+function sortNumbers(values: readonly number[]): number[] {
+  return Array.from(new Set(values)).sort((a, b) => a - b);
+}
+
+function sortObjectKeys<T>(record: Record<string, T>): Record<string, T> {
+  const sorted: Record<string, T> = {};
+  for (const key of Object.keys(record).sort((a, b) => a.localeCompare(b))) {
+    sorted[key] = record[key];
+  }
+  return sorted;
+}
+
 async function fetchJsonWithTimeout(
   url: string,
   timeoutMs: number,
   fetchFn: typeof fetch = fetch,
+  maxAttempts = 2,
 ): Promise<{ status: number; ok: boolean; body: unknown }> {
-  const res = await fetchFn(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: { Accept: 'application/json' },
-  });
-  let body: unknown = null;
-  try {
-    body = await res.json();
-  } catch {
-    body = null;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetchFn(url, {
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { Accept: 'application/json' },
+      });
+      if (res.status >= 500 && res.status <= 599 && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 500 * attempt));
+        continue;
+      }
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        body = null;
+      }
+      return { status: res.status, ok: res.ok, body };
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 500 * attempt));
+        continue;
+      }
+    }
   }
-  return { status: res.status, ok: res.ok, body };
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 export async function probeCuratedDataset(
@@ -371,6 +510,8 @@ export async function probeCuratedDataset(
   let queryHttpStatus: number | null = null;
   let actualTitle: string | null = null;
   let actualGeometryType: OpenDatasetGeometryType | 'unknown' = 'unknown';
+  let arcgisGeometryType: string | null = null;
+  let upstreamFields: string[] = [];
   let featureCount = 0;
   const declaredKeyFields = [...dataset.keyFields];
   let missingKeyFields: string[] = [];
@@ -393,7 +534,7 @@ export async function probeCuratedDataset(
         name?: string;
         type?: string;
         geometryType?: string | null;
-        fields?: Array<{ name?: string }>;
+        fields?: Array<{ name?: unknown }>;
         error?: { code?: number; message?: string };
       };
       if (meta.error) {
@@ -403,30 +544,32 @@ export async function probeCuratedDataset(
         if (!actualTitle) {
           errors.push('Metadata response missing layer name/title');
         }
+        arcgisGeometryType = typeof meta.geometryType === 'string' ? meta.geometryType : null;
         actualGeometryType = mapArcGisMetadataToGeometryType(meta);
         if (actualGeometryType !== dataset.geometryType) {
           errors.push(
             `Geometry mismatch: declared "${dataset.geometryType}", upstream reported "${actualGeometryType}" (type=${meta.type ?? 'n/a'}, geometryType=${meta.geometryType ?? 'null'})`,
           );
         }
-        if (declaredKeyFields.length > 0) {
-          if (!Array.isArray(meta.fields)) {
-            missingKeyFields = [...declaredKeyFields];
+        if (!Array.isArray(meta.fields) || meta.fields.length === 0) {
+          missingKeyFields = [...declaredKeyFields];
+          errors.push(
+            declaredKeyFields.length > 0
+              ? `Metadata response missing fields array; unable to verify keyFields: ${missingKeyFields.join(', ')}`
+              : 'Metadata response missing fields array',
+          );
+        } else {
+          upstreamFields = sortStrings(
+            meta.fields
+              .map((f) => (typeof f?.name === 'string' ? f.name : ''))
+              .filter(Boolean),
+          );
+          const fieldSet = new Set(upstreamFields);
+          missingKeyFields = declaredKeyFields.filter((field) => !fieldSet.has(field));
+          if (missingKeyFields.length > 0) {
             errors.push(
-              `Metadata response missing fields array; unable to verify keyFields: ${missingKeyFields.join(', ')}`,
+              `Missing keyFields in upstream meta.fields (exact-case): ${missingKeyFields.join(', ')}`,
             );
-          } else {
-            const liveFieldNames = new Set(
-              meta.fields
-                .map((f) => (typeof f?.name === 'string' ? f.name : ''))
-                .filter(Boolean),
-            );
-            missingKeyFields = declaredKeyFields.filter((field) => !liveFieldNames.has(field));
-            if (missingKeyFields.length > 0) {
-              errors.push(
-                `Missing keyFields in upstream meta.fields (exact-case): ${missingKeyFields.join(', ')}`,
-              );
-            }
           }
         }
       }
@@ -481,9 +624,93 @@ export async function probeCuratedDataset(
     queryHttpStatus,
     declaredGeometryType: dataset.geometryType,
     actualGeometryType,
+    arcgisGeometryType,
+    upstreamFields,
     declaredKeyFields,
     missingKeyFields,
     featureCount,
+    passed: errors.length === 0,
+    errors,
+    latencyMs: Date.now() - start,
+  };
+}
+
+export async function probeCoctOdpLayer(
+  key: string,
+  url: string,
+  timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
+): Promise<CoctOdpLayerProbeResult> {
+  const start = Date.now();
+  const errors: string[] = [];
+  let httpStatus: number | null = null;
+  let upstreamName: string | null = null;
+  let arcgisGeometryType: string | null = null;
+  let actualGeometryType: RegistryGeometryType | 'unknown' = 'unknown';
+  let upstreamFields: string[] = [];
+
+  const registryMatches = MAP_LAYERS.filter((layer) => layer.url === url).map((layer) => ({
+    layerId: layer.id,
+    declaredGeometryType: layer.geometryType,
+  }));
+  let mismatchedRegistryLayers: Array<{ layerId: string; declaredGeometryType: string }> = [];
+
+  try {
+    const res = await fetchJsonWithTimeout(`${url}?f=json`, timeoutMs, fetchFn);
+    httpStatus = res.status;
+    if (!res.ok) {
+      errors.push(`ODP layer metadata returned HTTP ${res.status}`);
+    } else if (!res.body || typeof res.body !== 'object') {
+      errors.push('ODP layer metadata returned non-JSON payload');
+    } else {
+      const meta = res.body as {
+        name?: string;
+        geometryType?: string | null;
+        fields?: Array<{ name?: unknown }>;
+        error?: { code?: number; message?: string };
+      };
+      if (meta.error) {
+        errors.push(`ODP ArcGIS error ${meta.error.code ?? ''}: ${meta.error.message ?? 'unknown'}`);
+      } else {
+        upstreamName = typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : null;
+        arcgisGeometryType = typeof meta.geometryType === 'string' ? meta.geometryType : null;
+        actualGeometryType = mapArcGisGeometryToRegistryType(arcgisGeometryType);
+        if (actualGeometryType === 'unknown') {
+          errors.push(`Unsupported upstream geometryType "${arcgisGeometryType ?? 'null'}"`);
+        }
+        if (Array.isArray(meta.fields)) {
+          upstreamFields = sortStrings(
+            meta.fields
+              .map((f) => (typeof f?.name === 'string' ? f.name : ''))
+              .filter(Boolean),
+          );
+        }
+        if (actualGeometryType !== 'unknown') {
+          mismatchedRegistryLayers = registryMatches.filter(
+            (m) => m.declaredGeometryType !== actualGeometryType,
+          );
+          for (const mismatch of mismatchedRegistryLayers) {
+            errors.push(
+              `mapLayerRegistry "${mismatch.layerId}" declares geometryType="${mismatch.declaredGeometryType}", upstream reported "${actualGeometryType}" (${arcgisGeometryType})`,
+            );
+          }
+        }
+      }
+    }
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : String(err));
+  }
+
+  return {
+    key,
+    url,
+    httpStatus,
+    upstreamName,
+    arcgisGeometryType,
+    actualGeometryType,
+    upstreamFields,
+    registryMatches,
+    mismatchedRegistryLayers,
     passed: errors.length === 0,
     errors,
     latencyMs: Date.now() - start,
@@ -564,6 +791,7 @@ export async function probeWcgMapServerSource(
   let httpStatus: number | null = null;
   let availableLayerIds: number[] = [];
   let missingLayerIds: number[] = [];
+  let layers: Array<{ id: number; name: string }> = [];
 
   if (!mapServerUrl) {
     errors.push(`Source "${source.id}" tile URL does not contain a /MapServer/export endpoint`);
@@ -587,9 +815,20 @@ export async function probeWcgMapServerSource(
         } else if (!Array.isArray(meta.layers)) {
           errors.push('MapServer metadata missing layers array');
         } else {
-          availableLayerIds = meta.layers
-            .map((layer) => layer.id)
-            .filter((id): id is number => typeof id === 'number' && Number.isInteger(id));
+          layers = meta.layers
+            .filter(
+              (layer): layer is { id: number; name: string } =>
+                typeof layer?.id === 'number' &&
+                Number.isInteger(layer.id) &&
+                typeof layer?.name === 'string',
+            )
+            .map((layer) => ({ id: layer.id, name: layer.name.trim() }))
+            .sort((a, b) => a.id - b.id);
+          availableLayerIds = sortNumbers(
+            meta.layers
+              .map((layer) => layer.id)
+              .filter((id): id is number => typeof id === 'number' && Number.isInteger(id)),
+          );
           const availableSet = new Set(availableLayerIds);
           missingLayerIds = requestedLayerIds.filter((id) => !availableSet.has(id));
           if (missingLayerIds.length > 0) {
@@ -615,11 +854,13 @@ export async function probeWcgMapServerSource(
     sourceId: source.id,
     label: source.label,
     status: source.status,
+    serviceUrl: mapServerUrl ?? tileUrl,
     mapServerUrl: mapServerUrl ?? tileUrl,
     httpStatus,
     requestedLayerIds,
     availableLayerIds,
     missingLayerIds,
+    layers,
     passed,
     errors,
     latencyMs: Date.now() - start,
@@ -1012,10 +1253,234 @@ export async function probeCoctCatalogDiscovery(
   };
 }
 
-export async function runVerification(
-  timeoutMs = 20000,
-  fetchFn: typeof fetch = fetch,
-): Promise<DriftVerificationReport> {
+export function buildSnapshotFromProbes(
+  datasets: DatasetProbeResult[],
+  wcgMapServers: WcgMapServerProbeResult[],
+  coctOdpLayers: CoctOdpLayerProbeResult[],
+): GisContractSnapshot {
+  const curatedMap: Record<string, CuratedDatasetSnapshotEntry> = {};
+  const datasetById = new Map(CURATED_OPEN_DATASETS.map((d) => [d.id, d]));
+  for (const probe of datasets) {
+    const ds = datasetById.get(probe.id);
+    if (!ds || probe.actualGeometryType === 'unknown' || !probe.actualTitle) continue;
+    curatedMap[probe.id] = {
+      serviceUrl: ds.serviceUrl,
+      layerId: ds.layerId,
+      upstreamName: probe.actualTitle,
+      geometryType: probe.actualGeometryType,
+      arcgisGeometryType: probe.arcgisGeometryType,
+      fields: sortStrings(probe.upstreamFields),
+      keyFields: sortStrings(ds.keyFields),
+    };
+  }
+
+  const wcgMap: Record<string, WcgMapServerSnapshotEntry> = {};
+  for (const probe of wcgMapServers) {
+    wcgMap[probe.sourceId] = {
+      serviceUrl: probe.serviceUrl,
+      requestedLayerIds: sortNumbers(probe.requestedLayerIds),
+      availableLayerIds: sortNumbers(probe.availableLayerIds),
+      layers: [...probe.layers].sort((a, b) => a.id - b.id),
+    };
+  }
+
+  const odpMap: Record<string, CoctOdpLayerSnapshotEntry> = {};
+  for (const probe of coctOdpLayers) {
+    if (probe.actualGeometryType === 'unknown' || !probe.arcgisGeometryType || !probe.upstreamName) {
+      continue;
+    }
+    odpMap[probe.key] = {
+      url: probe.url,
+      upstreamName: probe.upstreamName,
+      geometryType: probe.actualGeometryType,
+      arcgisGeometryType: probe.arcgisGeometryType,
+      fields: sortStrings(probe.upstreamFields),
+    };
+  }
+
+  return {
+    schemaVersion: 1,
+    curatedDatasets: sortObjectKeys(curatedMap),
+    wcgMapServers: sortObjectKeys(wcgMap),
+    coctOdpLayers: sortObjectKeys(odpMap),
+  };
+}
+
+export function diffSnapshots(
+  committed: GisContractSnapshot | null,
+  live: GisContractSnapshot,
+): SnapshotDiffEntry[] {
+  const diffs: SnapshotDiffEntry[] = [];
+  if (!committed) {
+    diffs.push({
+      section: 'curatedDatasets',
+      id: '*',
+      kind: 'removed_entry',
+      details: 'Committed snapshot src/registry/gisContractSnapshot.json does not exist',
+    });
+    return diffs;
+  }
+
+  // 1. curatedDatasets
+  const curatedIds = sortStrings([
+    ...Object.keys(committed.curatedDatasets ?? {}),
+    ...Object.keys(live.curatedDatasets),
+  ]);
+  for (const id of curatedIds) {
+    const exp = committed.curatedDatasets?.[id];
+    const act = live.curatedDatasets[id];
+    if (!exp) {
+      diffs.push({ section: 'curatedDatasets', id, kind: 'added_entry', details: `Dataset "${id}" present live but missing from snapshot` });
+      continue;
+    }
+    if (!act) {
+      diffs.push({ section: 'curatedDatasets', id, kind: 'removed_entry', details: `Dataset "${id}" missing from live probe` });
+      continue;
+    }
+    if (exp.serviceUrl !== act.serviceUrl || exp.layerId !== act.layerId) {
+      diffs.push({
+        section: 'curatedDatasets',
+        id,
+        kind: 'endpoint_changed',
+        details: `Endpoint changed from ${exp.serviceUrl}/${exp.layerId} to ${act.serviceUrl}/${act.layerId}`,
+        expected: `${exp.serviceUrl}/${exp.layerId}`,
+        actual: `${act.serviceUrl}/${act.layerId}`,
+      });
+    }
+    if (exp.geometryType !== act.geometryType || exp.arcgisGeometryType !== act.arcgisGeometryType) {
+      diffs.push({
+        section: 'curatedDatasets',
+        id,
+        kind: 'geometry_changed',
+        details: `Geometry changed from ${exp.geometryType} (${exp.arcgisGeometryType}) to ${act.geometryType} (${act.arcgisGeometryType})`,
+        expected: `${exp.geometryType} (${exp.arcgisGeometryType})`,
+        actual: `${act.geometryType} (${act.arcgisGeometryType})`,
+      });
+    }
+    if (exp.upstreamName !== act.upstreamName) {
+      diffs.push({
+        section: 'curatedDatasets',
+        id,
+        kind: 'name_changed',
+        details: `Upstream name changed from "${exp.upstreamName}" to "${act.upstreamName}"`,
+        expected: exp.upstreamName,
+        actual: act.upstreamName,
+      });
+    }
+    const expFields = new Set(exp.fields);
+    const actFields = new Set(act.fields);
+    const addedFields = act.fields.filter((f) => !expFields.has(f));
+    const removedFields = exp.fields.filter((f) => !actFields.has(f));
+    if (addedFields.length > 0 || removedFields.length > 0) {
+      diffs.push({
+        section: 'curatedDatasets',
+        id,
+        kind: 'fields_changed',
+        details: `Fields drifted (added: [${addedFields.join(', ')}], removed: [${removedFields.join(', ')}])`,
+        added: addedFields,
+        removed: removedFields,
+      });
+    }
+  }
+
+  // 2. wcgMapServers
+  const wcgIds = sortStrings([
+    ...Object.keys(committed.wcgMapServers ?? {}),
+    ...Object.keys(live.wcgMapServers),
+  ]);
+  for (const id of wcgIds) {
+    const exp = committed.wcgMapServers?.[id];
+    const act = live.wcgMapServers[id];
+    if (!exp) {
+      diffs.push({ section: 'wcgMapServers', id, kind: 'added_entry', details: `WCG MapServer "${id}" missing from snapshot` });
+      continue;
+    }
+    if (!act) {
+      diffs.push({ section: 'wcgMapServers', id, kind: 'removed_entry', details: `WCG MapServer "${id}" missing from live probe` });
+      continue;
+    }
+    const expLayerIds = new Set(exp.availableLayerIds);
+    const actLayerIds = new Set(act.availableLayerIds);
+    const addedIds = act.availableLayerIds.filter((lid) => !expLayerIds.has(lid));
+    const removedIds = exp.availableLayerIds.filter((lid) => !actLayerIds.has(lid));
+    if (addedIds.length > 0 || removedIds.length > 0) {
+      diffs.push({
+        section: 'wcgMapServers',
+        id,
+        kind: 'layer_ids_changed',
+        details: `Available MapServer layer IDs drifted (added: [${addedIds.join(', ')}], removed: [${removedIds.join(', ')}])`,
+        added: addedIds,
+        removed: removedIds,
+      });
+    }
+  }
+
+  // 3. coctOdpLayers
+  const odpIds = sortStrings([
+    ...Object.keys(committed.coctOdpLayers ?? {}),
+    ...Object.keys(live.coctOdpLayers),
+  ]);
+  for (const id of odpIds) {
+    const exp = committed.coctOdpLayers?.[id];
+    const act = live.coctOdpLayers[id];
+    if (!exp) {
+      diffs.push({ section: 'coctOdpLayers', id, kind: 'added_entry', details: `COCT_ODP_LAYERS "${id}" missing from snapshot` });
+      continue;
+    }
+    if (!act) {
+      diffs.push({ section: 'coctOdpLayers', id, kind: 'removed_entry', details: `COCT_ODP_LAYERS "${id}" missing from live probe` });
+      continue;
+    }
+    if (exp.geometryType !== act.geometryType || exp.arcgisGeometryType !== act.arcgisGeometryType) {
+      diffs.push({
+        section: 'coctOdpLayers',
+        id,
+        kind: 'geometry_changed',
+        details: `Geometry changed from ${exp.geometryType} (${exp.arcgisGeometryType}) to ${act.geometryType} (${act.arcgisGeometryType})`,
+        expected: `${exp.geometryType} (${exp.arcgisGeometryType})`,
+        actual: `${act.geometryType} (${act.arcgisGeometryType})`,
+      });
+    }
+    const expFields = new Set(exp.fields);
+    const actFields = new Set(act.fields);
+    const addedFields = act.fields.filter((f) => !expFields.has(f));
+    const removedFields = exp.fields.filter((f) => !actFields.has(f));
+    if (addedFields.length > 0 || removedFields.length > 0) {
+      diffs.push({
+        section: 'coctOdpLayers',
+        id,
+        kind: 'fields_changed',
+        details: `Fields drifted (added: [${addedFields.join(', ')}], removed: [${removedFields.join(', ')}])`,
+        added: addedFields,
+        removed: removedFields,
+      });
+    }
+  }
+
+  return diffs;
+}
+
+export function loadCommittedSnapshot(snapshotPath = SNAPSHOT_PATH): GisContractSnapshot | null {
+  if (!existsSync(snapshotPath)) return null;
+  return JSON.parse(readFileSync(snapshotPath, 'utf8')) as GisContractSnapshot;
+}
+
+export function serializeSnapshot(snapshot: GisContractSnapshot): string {
+  return `${JSON.stringify(snapshot, null, 2)}\n`;
+}
+
+export async function runVerification(options?: {
+  timeoutMs?: number;
+  writeSnapshot?: boolean;
+  snapshotPath?: string;
+  fetchFn?: typeof fetch;
+}): Promise<{ report: DriftVerificationReport; liveSnapshot: GisContractSnapshot }> {
+  const timeoutMs = options?.timeoutMs ?? 20000;
+  const writeSnapshot = options?.writeSnapshot ?? false;
+  const snapshotPath = options?.snapshotPath ?? SNAPSHOT_PATH;
+  const fetchFn = options?.fetchFn ?? fetch;
+
+  const odpEntries = Object.entries(COCT_ODP_LAYERS).sort(([a], [b]) => a.localeCompare(b));
   const metadataCache = new Map<
     string,
     Promise<{ status: number | null; ok: boolean; body: unknown }>
@@ -1024,6 +1489,7 @@ export async function runVerification(
     wcgHealth,
     wcgMapServers,
     odpRegistryGeometries,
+    coctOdpLayers,
     hubItems,
     coctCatalogDiscovery,
     datasets,
@@ -1032,6 +1498,7 @@ export async function runVerification(
     probeWcgHealth(timeoutMs, fetchFn),
     probeWcgMapServerSources(WCG_MAPSERVER_SOURCES, timeoutMs, fetchFn),
     probeOdpRegistryGeometries(COCT_ODP_LAYERS, MAP_LAYERS, timeoutMs, fetchFn),
+    Promise.all(odpEntries.map(([key, ep]) => probeCoctOdpLayer(key, ep.url, timeoutMs, fetchFn))),
     probeCoctHubItems(timeoutMs, fetchFn),
     probeCoctCatalogDiscovery(timeoutMs, fetchFn),
     Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs, fetchFn))),
@@ -1052,62 +1519,94 @@ export async function runVerification(
   const missingWcgLiveLayerIdsTotal = wcgMapServers
     .filter((s) => s.status === 'live')
     .reduce((sum, s) => sum + s.missingLayerIds.length, 0);
+  const coctOdpLayersPassed = coctOdpLayers.filter((l) => l.passed).length;
+  const geometryMismatchesTotal =
+    datasets.filter((d) => d.actualGeometryType !== d.declaredGeometryType).length +
+    coctOdpLayers.reduce((sum, l) => sum + l.mismatchedRegistryLayers.length, 0);
   const odpLayersPassed = odpRegistryGeometries.filter((o) => o.passed).length;
   const odpGeometryMismatchesTotal = odpRegistryGeometries.reduce(
     (sum, o) => sum + o.mismatches.length,
     0,
   );
   const hubItemsPassed = hubItems.filter((h) => h.passed).length;
-  const connectorProjectionsPassed = connectorProjections.filter((p) => p.passed).length;
   const storyChaptersPassed = storyChapters.filter((c) => c.passed).length;
-  const allPassed =
+  const connectorProjectionsPassed = connectorProjections.filter((p) => p.passed).length;
+
+  const codeChecksPassed =
     wcgHealth.passed &&
     wcgMapServersPassed === wcgMapServers.length &&
     odpLayersPassed === odpRegistryGeometries.length &&
+    coctOdpLayersPassed === coctOdpLayers.length &&
     hubItemsPassed === hubItems.length &&
     coctCatalogDiscovery.passed &&
     datasetsPassed === datasets.length &&
-    connectorProjectionsPassed === connectorProjections.length &&
-    storyChaptersPassed === storyChapters.length;
+    storyChaptersPassed === storyChapters.length &&
+    connectorProjectionsPassed === connectorProjections.length;
+
+  const liveSnapshot = buildSnapshotFromProbes(datasets, wcgMapServers, coctOdpLayers);
+
+  let snapshotDiffs: SnapshotDiffEntry[] = [];
+  if (writeSnapshot) {
+    if (codeChecksPassed) {
+      writeFileSync(snapshotPath, serializeSnapshot(liveSnapshot), 'utf8');
+    }
+  } else {
+    const committed = loadCommittedSnapshot(snapshotPath);
+    snapshotDiffs = diffSnapshots(committed, liveSnapshot);
+  }
+
+  const allPassed = codeChecksPassed && snapshotDiffs.length === 0;
 
   return {
-    timestamp: new Date().toISOString(),
-    summary: {
-      datasetsTotal: datasets.length,
-      datasetsPassed,
-      missingKeyFieldsTotal,
-      connectorProjectionsTotal: connectorProjections.length,
-      connectorProjectionsPassed,
-      wcgHealthPassed: wcgHealth.passed,
-      wcgMapServersTotal: wcgMapServers.length,
-      wcgMapServersPassed,
-      missingWcgLiveLayerIdsTotal,
-      odpLayersTotal: odpRegistryGeometries.length,
-      odpLayersPassed,
-      odpGeometryMismatchesTotal,
-      hubItemsTotal: hubItems.length,
-      hubItemsPassed,
-      coctCatalogDiscoveryPassed: coctCatalogDiscovery.passed,
-      coctCatalogDatasetsTotal: coctCatalogDiscovery.datasetsTotal,
-      coctCatalogDatasetsPassed: coctCatalogDiscovery.datasetsPassed,
-      storyChaptersTotal: storyChapters.length,
-      storyChaptersPassed,
-      allPassed,
+    liveSnapshot,
+    report: {
+      timestamp: new Date().toISOString(),
+      snapshotPath,
+      summary: {
+        datasetsTotal: datasets.length,
+        datasetsPassed,
+        missingKeyFieldsTotal,
+        wcgHealthPassed: wcgHealth.passed,
+        wcgMapServersTotal: wcgMapServers.length,
+        wcgMapServersPassed,
+        missingWcgLiveLayerIdsTotal,
+        coctOdpLayersTotal: coctOdpLayers.length,
+        coctOdpLayersPassed,
+        geometryMismatchesTotal,
+        odpLayersTotal: odpRegistryGeometries.length,
+        odpLayersPassed,
+        odpGeometryMismatchesTotal,
+        hubItemsTotal: hubItems.length,
+        hubItemsPassed,
+        coctCatalogDiscoveryPassed: coctCatalogDiscovery.passed,
+        coctCatalogDatasetsTotal: coctCatalogDiscovery.datasetsTotal,
+        coctCatalogDatasetsPassed: coctCatalogDiscovery.datasetsPassed,
+        storyChaptersTotal: storyChapters.length,
+        storyChaptersPassed,
+        connectorProjectionsTotal: connectorProjections.length,
+        connectorProjectionsPassed,
+        snapshotDiffCount: snapshotDiffs.length,
+        codeChecksPassed,
+        allPassed,
+      },
+      wcgHealth,
+      wcgMapServers,
+      odpRegistryGeometries,
+      coctOdpLayers,
+      hubItems,
+      coctCatalogDiscovery,
+      datasets,
+      storyChapters,
+      connectorProjections,
+      snapshotDiffs,
     },
-    wcgHealth,
-    wcgMapServers,
-    odpRegistryGeometries,
-    hubItems,
-    coctCatalogDiscovery,
-    datasets,
-    connectorProjections,
-    storyChapters,
   };
 }
 
-function formatTextReport(report: DriftVerificationReport): string {
+function formatTextReport(report: DriftVerificationReport, writeSnapshot: boolean): string {
   const lines: string[] = [];
-  lines.push(`=== CapeWise Open Data Catalog Drift Verification (${report.timestamp}) ===`);
+  lines.push(`=== CapeWise GIS Schema & Contract Verification (${report.timestamp}) ===`);
+  lines.push(`Mode: ${writeSnapshot ? 'WRITE SNAPSHOT' : 'DRIFT CHECK'}`);
   lines.push('');
   lines.push(
     `WCG Health: ${report.wcgHealth.passed ? 'PASS' : 'FAIL'} | HTTP ${report.wcgHealth.httpStatus ?? 'ERR'} | folders=${report.wcgHealth.foldersCount} services=${report.wcgHealth.servicesCount} | ${report.wcgHealth.latencyMs}ms`,
@@ -1178,15 +1677,29 @@ function formatTextReport(report: DriftVerificationReport): string {
 
   lines.push('');
   lines.push(
-    `Curated Datasets (${report.summary.datasetsPassed}/${report.summary.datasetsTotal} passed, missing keyFields=${report.summary.missingKeyFieldsTotal}):`,
+    `Curated Datasets (${report.summary.datasetsPassed}/${report.summary.datasetsTotal} passed, missingKeyFields=${report.summary.missingKeyFieldsTotal}):`,
   );
   for (const ds of report.datasets) {
     const status = ds.passed ? 'PASS' : 'FAIL';
     lines.push(
-      `  [${status}] ${ds.id.padEnd(26)} | meta=${String(ds.metaHttpStatus ?? 'ERR').padEnd(3)} query=${String(ds.queryHttpStatus ?? 'ERR').padEnd(3)} | geom=${ds.declaredGeometryType}/${ds.actualGeometryType} | missingFields=${ds.missingKeyFields.length} | rows=${ds.featureCount} | title="${ds.actualTitle ?? 'n/a'}" (${ds.latencyMs}ms)`,
+      `  [${status}] ${ds.id.padEnd(26)} | meta=${String(ds.metaHttpStatus ?? 'ERR').padEnd(3)} query=${String(ds.queryHttpStatus ?? 'ERR').padEnd(3)} | geom=${ds.declaredGeometryType}/${ds.actualGeometryType} | fields=${ds.upstreamFields.length} missingKeys=${ds.missingKeyFields.length} | rows=${ds.featureCount} (${ds.latencyMs}ms)`,
     );
     if (ds.errors.length > 0) {
       lines.push(`         Errors: ${ds.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `COCT_ODP_LAYERS & mapLayerRegistry (${report.summary.coctOdpLayersPassed}/${report.summary.coctOdpLayersTotal} passed, geometryMismatches=${report.summary.geometryMismatchesTotal}):`,
+  );
+  for (const odp of report.coctOdpLayers) {
+    const status = odp.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${odp.key.padEnd(24)} | HTTP ${odp.httpStatus ?? 'ERR'} | geom=${odp.actualGeometryType.padEnd(10)} | registryLayers=${odp.registryMatches.length} (${odp.latencyMs}ms)`,
+    );
+    if (odp.errors.length > 0) {
+      lines.push(`         Errors: ${odp.errors.join('; ')}`);
     }
   }
 
@@ -1218,6 +1731,24 @@ function formatTextReport(report: DriftVerificationReport): string {
     }
   }
 
+  if (!writeSnapshot) {
+    lines.push('');
+    lines.push(`Snapshot Diffs (${report.summary.snapshotDiffCount}):`);
+    if (report.snapshotDiffs.length === 0) {
+      lines.push('  None — live upstream schemas match committed snapshot.');
+    } else {
+      for (const diff of report.snapshotDiffs) {
+        lines.push(`  [DRIFT] ${diff.section}.${diff.id} (${diff.kind}): ${diff.details}`);
+      }
+    }
+  } else if (report.summary.codeChecksPassed) {
+    lines.push('');
+    lines.push(`Wrote deterministic snapshot to ${report.snapshotPath}`);
+  } else {
+    lines.push('');
+    lines.push('Skipped writing snapshot because live code-contract checks failed.');
+  }
+
   lines.push('');
   lines.push(`OVERALL: ${report.summary.allPassed ? 'PASS' : 'FAIL'}`);
   return lines.join('\n');
@@ -1226,14 +1757,22 @@ function formatTextReport(report: DriftVerificationReport): string {
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const jsonOutput = args.includes('--json');
+  const writeSnapshot = args.includes('--write-snapshot');
   const timeoutArg = args.find((a) => a.startsWith('--timeout='));
   const timeoutMs = timeoutArg ? Number(timeoutArg.split('=')[1]) || 20000 : 20000;
+  const reportArg = args.find((a) => a.startsWith('--report='));
+  const reportPath = reportArg ? resolve(process.cwd(), reportArg.slice('--report='.length)) : null;
 
-  const report = await runVerification(timeoutMs);
+  const { report } = await runVerification({ timeoutMs, writeSnapshot });
+
+  if (reportPath) {
+    writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  }
+
   if (jsonOutput) {
     console.log(JSON.stringify(report, null, 2));
   } else {
-    console.log(formatTextReport(report));
+    console.log(formatTextReport(report, writeSnapshot));
   }
 
   if (!report.summary.allPassed) {

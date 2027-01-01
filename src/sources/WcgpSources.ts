@@ -182,7 +182,7 @@ export const WcgpZoningSource: MapSourceContract = {
   mapLibreSource: {
     type: 'raster',
     tiles: [
-      `${WCG_SERVICES.provincialSpatialDevelopmentFrameworksMapServer}/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:26,28&size=256,256&format=png32&transparent=true&f=image`
+      WCG_SERVICES.provincialSpatialDevelopmentFrameworks.exportUrlTemplate
     ],
     tileSize: 256
   },
@@ -224,7 +224,7 @@ export const WcgpAdminBoundariesSource: MapSourceContract = {
   mapLibreSource: {
     type: 'raster',
     tiles: [
-      `${WCG_SERVICES.adminBoundariesMapServer}/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:16,18&size=256,256&format=png32&transparent=true&f=image`
+      WCG_SERVICES.adminBoundaries.exportUrlTemplate
     ],
     tileSize: 256,
     attribution: 'Western Cape Government'
