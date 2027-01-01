@@ -33,7 +33,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-032).
- *   - 2026-12-31: Bypass shared TTL cache when partialWarning is set (keep inFlight coalescing).
+ *   - 2026-12-31: Consolidated onto shared coctOdpQueryClient with 30s degraded TTL,
+ *                 shared circuit breaker failover, and bounded pagination.
  *
  * AI AGENT NOTES:
  *   - Keep free of Express, Firebase, and Node Buffer-only imports.
@@ -45,6 +46,16 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import {
+  COCT_AGSEXT_FAILOVER_BASE,
+  COCT_ODP_SPLIT_SERVERS,
+} from '../../registry/gisEndpoints';
+import {
+  DEGRADED_CACHE_TTL_MS,
+  createTwoTierTtlCache,
+  queryCoctOdpLayer,
+  type CoctOdpQueryResult,
+} from '../coctOdpQueryClient';
 import type {
   DistributionCapacityZone,
   GridCapacityResult,
@@ -58,13 +69,13 @@ import {
 } from './wheelingEligibilityService';
 
 export const ODP_SPLIT_12_HOSTS = [
-  'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer',
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_12/FeatureServer',
+  `${COCT_AGSEXT_FAILOVER_BASE}/ODP_SPLIT_12/FeatureServer`,
+  COCT_ODP_SPLIT_SERVERS.split12,
 ] as const;
 
 export const ODP_SPLIT_1_HOSTS = [
-  'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer',
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer',
+  `${COCT_AGSEXT_FAILOVER_BASE}/ODP_SPLIT_1/FeatureServer`,
+  COCT_ODP_SPLIT_SERVERS.split1,
 ] as const;
 
 const TX_LAYER_ID = 36;
@@ -72,6 +83,10 @@ const DX_LAYER_ID = 37;
 const SUPPLY_AUTHORITY_LAYER_ID = 3;
 const SUBSTATIONS_LAYER_ID = 0;
 const SUBSTATIONS_SEARCH_RADIUS_METERS = 5_000;
+const TX_SOURCE_ID = 'ODP_SPLIT_12/FeatureServer/36';
+const DX_SOURCE_ID = 'ODP_SPLIT_12/FeatureServer/37';
+const SUPPLY_AUTHORITY_SOURCE_ID = 'ODP_SPLIT_1/FeatureServer/3';
+const SUBSTATIONS_SOURCE_ID = 'ODP_SPLIT_1/FeatureServer/0';
 const TX_OUT_FIELDS = 'OBJECTID,Status,Voltage_kV,Instld_MVA,NumSpreBkr,Year,Substation';
 const DX_OUT_FIELDS =
   'OBJECTID,MAINSUBSTATION,VOLTAGE,Instld_MVA,Firm_MVA,Firm,Spare,Trfr,NumSpreBkr,TX_DX,I3ph_kA1,I3ph_kA2,Year';
@@ -79,6 +94,7 @@ const SUPPLY_AUTHORITY_OUT_FIELDS = 'OBJECTID,SUPPLY_AUTHORITY';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 1_500_000;
+const MAX_PAGES = 3;
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 256;
 
@@ -118,17 +134,14 @@ export interface GridCapacityQuery {
   parcelSg26?: string | null;
 }
 
-interface CacheEntry {
-  expiresAt: number;
-  value: GridCapacityResult;
-}
-
-const cache = new Map<string, CacheEntry>();
-const inFlight = new Map<string, Promise<GridCapacityResult>>();
+const cache = createTwoTierTtlCache<GridCapacityResult>({
+  healthyTtlMs: CACHE_TTL_MS,
+  degradedTtlMs: DEGRADED_CACHE_TTL_MS,
+  maxEntries: CACHE_MAX_ENTRIES,
+});
 
 export function clearGridCapacityCache(): void {
   cache.clear();
-  inFlight.clear();
 }
 
 function toFiniteNumber(value: unknown): number | null {
@@ -180,19 +193,14 @@ interface RawEsriFeature {
   } | null;
 }
 
-interface LayerOutcome {
-  ok: boolean;
-  features: RawEsriFeature[];
-  reason?: 'timeout' | 'upstream_error' | 'invalid_response';
-}
-
-async function queryLayerWithFailover(
+async function queryLayer(
   layerId: number,
   outFields: string,
   coords: [number, number],
   deps: Required<Pick<GridCapacityDependencies, 'fetchImpl' | 'timeoutMs' | 'hosts'>>,
+  nowMs: number,
   options?: { returnGeometry?: boolean; distanceMeters?: number; resultRecordCount?: number },
-): Promise<LayerOutcome> {
+): Promise<CoctOdpQueryResult<RawEsriFeature>> {
   const params = new URLSearchParams({
     where: '1=1',
     geometry: `${coords[0]},${coords[1]}`,
@@ -214,54 +222,16 @@ async function queryLayerWithFailover(
     params.set('resultRecordCount', String(options.resultRecordCount));
   }
 
-  let lastReason: 'timeout' | 'upstream_error' | 'invalid_response' = 'upstream_error';
-  for (const host of deps.hosts) {
-    const url = `${host}/${layerId}/query?${params.toString()}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), deps.timeoutMs);
-    try {
-      const res = await deps.fetchImpl(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        lastReason = 'upstream_error';
-        continue;
-      }
-      const text = await res.text();
-      if (text.length > MAX_RESPONSE_BYTES) {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      let json: unknown;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      if (!json || typeof json !== 'object') {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      const payload = json as { error?: unknown; features?: unknown };
-      if (payload.error) {
-        lastReason = 'upstream_error';
-        continue;
-      }
-      if (!Array.isArray(payload.features)) {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      return { ok: true, features: payload.features as RawEsriFeature[] };
-    } catch (err) {
-      lastReason = err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'upstream_error';
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  return { ok: false, features: [], reason: lastReason };
+  return queryCoctOdpLayer<RawEsriFeature>({
+    hosts: deps.hosts,
+    layerId,
+    params,
+    fetchImpl: deps.fetchImpl,
+    timeoutMs: deps.timeoutMs,
+    maxResponseBytes: MAX_RESPONSE_BYTES,
+    maxPages: MAX_PAGES,
+    nowMs,
+  });
 }
 
 function resolveSupplyAuthorityFromFeatures(features: readonly RawEsriFeature[]): {
@@ -322,12 +292,6 @@ function mapDistribution(features: RawEsriFeature[]): DistributionCapacityZone[]
   });
 }
 
-function evictCacheIfFull(): void {
-  if (cache.size < CACHE_MAX_ENTRIES) return;
-  const oldest = cache.keys().next().value;
-  if (oldest !== undefined) cache.delete(oldest);
-}
-
 export async function queryGridCapacity(
   query: GridCapacityQuery,
   deps: GridCapacityDependencies = {},
@@ -345,13 +309,14 @@ export async function queryGridCapacity(
       : null;
 
   const nowDate = (deps.now ?? (() => new Date()))();
+  const nowMs = nowDate.getTime();
   const key = `${coords[0].toFixed(4)},${coords[1].toFixed(4)}`;
-  const cached = cache.get(key);
-  if (cached && cached.expiresAt > nowDate.getTime()) {
-    return { ...cached.value, parcelSg26 };
+  const cached = cache.get(key, nowMs);
+  if (cached) {
+    return { ...cached, parcelSg26 };
   }
 
-  const existing = inFlight.get(key);
+  const existing = cache.getInFlight(key);
   if (existing) {
     const shared = await existing;
     return { ...shared, parcelSg26 };
@@ -371,19 +336,21 @@ export async function queryGridCapacity(
 
   const task = (async (): Promise<GridCapacityResult> => {
     const [txRes, dxRes, saRes, subRes] = await Promise.all([
-      queryLayerWithFailover(TX_LAYER_ID, TX_OUT_FIELDS, coords, resolvedDeps),
-      queryLayerWithFailover(DX_LAYER_ID, DX_OUT_FIELDS, coords, resolvedDeps),
-      queryLayerWithFailover(
+      queryLayer(TX_LAYER_ID, TX_OUT_FIELDS, coords, resolvedDeps, nowMs),
+      queryLayer(DX_LAYER_ID, DX_OUT_FIELDS, coords, resolvedDeps, nowMs),
+      queryLayer(
         SUPPLY_AUTHORITY_LAYER_ID,
         SUPPLY_AUTHORITY_OUT_FIELDS,
         coords,
         split1Deps,
+        nowMs,
       ),
-      queryLayerWithFailover(
+      queryLayer(
         SUBSTATIONS_LAYER_ID,
         '*',
         coords,
         split1Deps,
+        nowMs,
         {
           returnGeometry: true,
           distanceMeters: SUBSTATIONS_SEARCH_RADIUS_METERS,
@@ -400,10 +367,10 @@ export async function queryGridCapacity(
       licence: 'City of Cape Town Open Data Terms of Use',
       retrievedAt,
       sourcesQueried: [
-        'ODP_SPLIT_12/FeatureServer/36',
-        'ODP_SPLIT_12/FeatureServer/37',
-        'ODP_SPLIT_1/FeatureServer/3',
-        'ODP_SPLIT_1/FeatureServer/0',
+        TX_SOURCE_ID,
+        DX_SOURCE_ID,
+        SUPPLY_AUTHORITY_SOURCE_ID,
+        SUBSTATIONS_SOURCE_ID,
       ],
     };
 
@@ -414,6 +381,12 @@ export async function queryGridCapacity(
     const nearestSubstation = subRes.ok
       ? findNearestSubstation(coords, subRes.features as readonly RawSubstationFeature[])
       : null;
+
+    const failedSources: string[] = [];
+    if (!txRes.ok) failedSources.push(TX_SOURCE_ID);
+    if (!dxRes.ok) failedSources.push(DX_SOURCE_ID);
+    if (!saRes.ok) failedSources.push(SUPPLY_AUTHORITY_SOURCE_ID);
+    if (!subRes.ok) failedSources.push(SUBSTATIONS_SOURCE_ID);
 
     if (!txRes.ok && !dxRes.ok) {
       return {
@@ -428,7 +401,7 @@ export async function queryGridCapacity(
         supplyAreaNote:
           supplyAuthority === 'ESKOM' ? GRID_ESKOM_SUPPLY_NOTE : GRID_UNMAPPED_SUPPLY_NOTE,
         statutoryNotice: GRID_CAPACITY_STATUTORY_NOTICE,
-        provenance: baseProvenance,
+        provenance: { ...baseProvenance, failedSources },
         unavailableReason: txRes.reason ?? dxRes.reason ?? 'upstream_error',
       };
     }
@@ -436,24 +409,24 @@ export async function queryGridCapacity(
     const transmissionZones = txRes.ok ? mapTransmission(txRes.features) : [];
     const distributionZones = dxRes.ok ? mapDistribution(dxRes.features) : [];
     const hasHit = transmissionZones.length > 0 || distributionZones.length > 0;
+    const truncated = txRes.truncated || dxRes.truncated;
 
-    const partialWarnings: string[] = [];
+    const warnings: string[] = [];
     if (!txRes.ok) {
-      partialWarnings.push(
-        'Transmission capacity layer (132kV/66kV) was unreachable; showing distribution only.',
-      );
+      warnings.push('Transmission capacity layer (132kV/66kV) was unreachable; showing distribution only.');
     }
     if (!dxRes.ok) {
-      partialWarnings.push(
-        'Distribution substation layer was unreachable; showing transmission only.',
-      );
+      warnings.push('Distribution substation layer was unreachable; showing transmission only.');
     }
     if (!saRes.ok) {
-      partialWarnings.push(
+      warnings.push(
         'Electricity supply authority boundary layer was unreachable; supply jurisdiction could not be confirmed.',
       );
     }
-    const partialWarning = partialWarnings.length > 0 ? partialWarnings.join(' ') : undefined;
+    if (truncated) {
+      warnings.push('Upstream electricity capacity results exceeded the pagination limit; returned zones may be truncated.');
+    }
+    const partialWarning = warnings.length > 0 ? warnings.join(' ') : undefined;
 
     const supplyAreaNote =
       supplyAuthority === 'ESKOM'
@@ -461,6 +434,13 @@ export async function queryGridCapacity(
         : hasHit
           ? GRID_MAPPED_SUPPLY_NOTE
           : GRID_UNMAPPED_SUPPLY_NOTE;
+
+    const provenance = {
+      ...baseProvenance,
+      ...(partialWarning ? { partialWarning } : {}),
+      ...(truncated ? { truncated: true } : {}),
+      ...(failedSources.length > 0 ? { failedSources } : {}),
+    };
 
     const result: GridCapacityResult = {
       evidenceTier: hasHit ? 'TIER_1_OFFICIAL_GRID_CAPACITY' : 'NO_MAPPED_CAPACITY_ZONE',
@@ -473,20 +453,18 @@ export async function queryGridCapacity(
       distributionZones,
       supplyAreaNote,
       statutoryNotice: GRID_CAPACITY_STATUTORY_NOTICE,
-      provenance: partialWarning ? { ...baseProvenance, partialWarning } : baseProvenance,
+      provenance,
     };
 
-    if (!partialWarning) {
-      evictCacheIfFull();
-      cache.set(key, { expiresAt: nowDate.getTime() + CACHE_TTL_MS, value: result });
-    }
+    const degraded = Boolean(partialWarning || truncated || failedSources.length > 0);
+    cache.set(key, result, nowMs, { degraded });
     return result;
   })();
 
-  inFlight.set(key, task);
+  cache.setInFlight(key, task);
   try {
     return await task;
   } finally {
-    inFlight.delete(key);
+    cache.deleteInFlight(key);
   }
 }
