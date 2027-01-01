@@ -2,31 +2,32 @@
  * ============================================================
  * FILE: src/services/planning/droughtGuidance.ts
  * PURPOSE:
- *   Canonical, Turf-free City of Cape Town drought water-stress
- *   resilience guidance constant shared between ClimateResilienceService
- *   and public lightweight screeners such as waterResilienceScreenerService.
+ *   Lightweight, Turf-free constant module exporting Cape Town drought and
+ *   bulk water stress resilience guidance shared by ClimateResilienceService
+ *   and public water resilience screeners without pulling spatial libraries
+ *   into public route chunks.
  *
  * RESPONSIBILITIES:
- *   - Export frozen DROUGHT_WATER_STRESS_GUIDANCE HazardRiskFactor constant.
+ *   - Export frozen DROUGHT_WATER_STRESS_GUIDANCE HazardRiskFactor constant
  *
  * ARCHITECTURE ROLE:
- *   Lightweight constant module preserving lazy chunk isolation for public
- *   routes (e.g. /water-resilience) so they do not statically pull in
- *   ClimateResilienceService -> EnvironmentalHazardService -> vendor-turf.
+ *   Pure domain constant module consumed by ClimateResilienceService and
+ *   waterResilienceScreenerService. Zero I/O, zero spatial/Turf dependencies.
  *
  * KEY ELEMENTS:
  *   - DROUGHT_WATER_STRESS_GUIDANCE
  *
  * DEPENDENCIES:
- *   - @/types/planning (type-only: HazardRiskFactor)
+ *   - @/types/planning (HazardRiskFactor type only)
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted DROUGHT_WATER_STRESS_GUIDANCE from
- *     ClimateResilienceService.ts to keep WaterResilienceScreenerPage
- *     isolated from vendor-turf static imports.
+ *   - 2027-01-01: Extracted from ClimateResilienceService.ts so public
+ *     screeners (WaterResilienceScreenerPage) do not statically pull
+ *     EnvironmentalHazardService / vendor-turf into their route chunk.
  *
  * AI AGENT NOTES:
- *   - Keep this module strictly free of runtime spatial or GIS imports.
+ *   - Keep this module strictly free of @turf/*, MapLibre, and spatial
+ *     service imports so lazy chunk boundaries remain clean.
  * ============================================================
  */
 

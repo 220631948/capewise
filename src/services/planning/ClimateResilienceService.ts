@@ -35,9 +35,6 @@
  *     ParcelClimateResilienceProfile with composite risk score and hazard factors
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted DROUGHT_WATER_STRESS_GUIDANCE into
- *     src/services/planning/droughtGuidance.ts and re-exported here so
- *     Turf-free public screeners do not pull in EnvironmentalHazardService.
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Integrates CoCT 1:50 / 1:100 flood catchment lines and Table Mountain WUI fire risk.
  *
