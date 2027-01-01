@@ -47,6 +47,10 @@
  *     DELETE /api/account -> JSON summary of deleted resources or 403/409/500 structured error
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Parallelized independent cleanup stages with Promise.allSettled,
+ *     replaced serial per-document collection deletes with paginated 500-op
+ *     Firestore WriteBatch commits, and added runBoundedAsyncPool for bounded
+ *     storage deletion concurrency.
  *   - 2026-12-31: Added GET /api/account/deletion-preflight, HTTP 409 blocker
  *     enforcement for SOLE_WORKSPACE_ADMIN and ACTIVE_PAID_SUBSCRIPTION, and
  *     atomic transactional decrement of tenants/{tenantId}.currentUsers.
@@ -68,6 +72,8 @@ import { isPlanTier } from '../../services/billing/types';
 export type AccountRouteHandler = (req: Request, res: Response) => Promise<Response>;
 
 export const RECENT_AUTH_WINDOW_SECONDS = 5 * 60;
+export const FIRESTORE_DELETE_BATCH_SIZE = 500;
+export const STORAGE_DELETE_CONCURRENCY = 10;
 
 const WORKSPACE_ADMIN_ROLES = new Set(['tenant_admin', 'owner']);
 
@@ -132,6 +138,17 @@ export interface FirestoreDocRefLike {
   update?: (data: Record<string, unknown>) => Promise<unknown>;
 }
 
+export interface FirestoreQueryLike {
+  select: (...fields: string[]) => FirestoreQueryLike;
+  limit: (limit: number) => FirestoreQueryLike;
+  get: () => Promise<FirestoreQuerySnapLike>;
+}
+
+export interface FirestoreWriteBatchLike {
+  delete: (docRef: { delete: () => Promise<unknown> }) => unknown;
+  commit: () => Promise<unknown>;
+}
+
 export interface FirestoreTransactionLike {
   get: (docRef: FirestoreDocRefLike) => Promise<FirestoreDocSnapLike>;
   delete: (docRef: FirestoreDocRefLike) => unknown;
@@ -141,10 +158,9 @@ export interface FirestoreTransactionLike {
 export interface FirestoreDbLike {
   collection: (name: string) => {
     doc: (id: string) => FirestoreDocRefLike;
-    where: (field: string, op: '==', value: string) => {
-      get: () => Promise<FirestoreQuerySnapLike>;
-    };
+    where: (field: string, op: '==', value: string) => FirestoreQueryLike;
   };
+  batch: () => FirestoreWriteBatchLike;
   runTransaction: <T>(updateFunction: (transaction: FirestoreTransactionLike) => Promise<T>) => Promise<T>;
 }
 
@@ -212,19 +228,81 @@ async function deleteDocIfExists(db: FirestoreDbLike, collectionName: string, do
   }
 }
 
+export async function runBoundedAsyncPool<T, R>(
+  items: Iterable<T> | AsyncIterable<T>,
+  worker: (item: T) => Promise<R>,
+  concurrency: number = STORAGE_DELETE_CONCURRENCY,
+): Promise<R[]> {
+  const limit = Math.max(1, Math.floor(concurrency));
+  const results: R[] = [];
+  const inFlight = new Set<Promise<void>>();
+  let firstError: unknown = null;
+  let hasError = false;
+
+  try {
+    for await (const item of items) {
+      if (hasError) break;
+      const task = Promise.resolve()
+        .then(() => worker(item))
+        .then(
+          (res) => {
+            results.push(res);
+          },
+          (err: unknown) => {
+            if (!hasError) {
+              hasError = true;
+              firstError = err;
+            }
+          },
+        )
+        .finally(() => {
+          inFlight.delete(task);
+        });
+
+      inFlight.add(task);
+      if (inFlight.size >= limit) {
+        await Promise.race(inFlight);
+      }
+    }
+  } finally {
+    await Promise.all(inFlight);
+  }
+
+  if (hasError) {
+    throw firstError;
+  }
+  return results;
+}
+
 async function deleteOwnedCollectionDocs(
   db: FirestoreDbLike,
   collectionName: string,
   ownerField: string,
   uid: string,
 ): Promise<number> {
-  const snap = await db.collection(collectionName).where(ownerField, '==', uid).get();
-  if (!snap || snap.empty || !Array.isArray(snap.docs)) return 0;
+  const pageQuery = db
+    .collection(collectionName)
+    .where(ownerField, '==', uid)
+    .select()
+    .limit(FIRESTORE_DELETE_BATCH_SIZE);
 
   let deleted = 0;
-  for (const docSnap of snap.docs) {
-    await docSnap.ref.delete();
-    deleted += 1;
+  while (true) {
+    const snap = await pageQuery.get();
+    if (!snap || snap.empty || !Array.isArray(snap.docs) || snap.docs.length === 0) {
+      break;
+    }
+
+    const batch = db.batch();
+    for (const docSnap of snap.docs) {
+      batch.delete(docSnap.ref);
+    }
+    await batch.commit();
+    deleted += snap.docs.length;
+
+    if (snap.docs.length < FIRESTORE_DELETE_BATCH_SIZE) {
+      break;
+    }
   }
   return deleted;
 }
@@ -534,56 +612,74 @@ export function createAccountDeleteHandler(deps: AccountRoutesDeps): AccountRout
         authDeleted: false,
       };
 
-      // Step 1a: Atomically remove users/{uid} and decrement tenants/{tenantId}.currentUsers (clamped at 0).
-      // Idempotent on retry: if users/{uid} was already deleted, currentUsers is not decremented twice.
-      try {
-        const userResult = await deleteUserDocAndDecrementTenantSeat(db, uid);
-        if (userResult.userDocDeleted) summary.firestoreDocsDeleted += 1;
-        summary.tenantSeatDecremented = userResult.tenantSeatDecremented;
-      } catch {
+      // Steps 1-4: Launch all 8 independent Firestore and storage cleanup units concurrently.
+      // users/{uid} removal and tenants/{tenantId}.currentUsers decrement remain atomic and idempotent.
+      const [
+        usersResult,
+        userProfilesResult,
+        layerPreferencesResult,
+        savedProjectsResult,
+        bookmarksResult,
+        watchlistsResult,
+        azureBlobsResult,
+        firebaseAvatarsResult,
+      ] = await Promise.allSettled([
+        deleteUserDocAndDecrementTenantSeat(db, uid),
+        deleteDocIfExists(db, 'user_profiles', uid),
+        deleteDocIfExists(db, 'layer_preferences', uid),
+        deleteOwnedCollectionDocs(db, 'saved_projects', 'ownerUid', uid),
+        deleteOwnedCollectionDocs(db, 'bookmarks', 'ownerUid', uid),
+        deleteOwnedCollectionDocs(db, 'watchlists', 'ownerUid', uid),
+        deps.purgeUserBlobs(uid),
+        deps.purgeUserAvatars(uid),
+      ]);
+
+      if (usersResult.status === 'fulfilled') {
+        if (usersResult.value.userDocDeleted) summary.firestoreDocsDeleted += 1;
+        summary.tenantSeatDecremented = usersResult.value.tenantSeatDecremented;
+      } else {
         failedSteps.push('firestore:users');
       }
 
-      // Step 1b: Remove remaining primary user documents (idempotent).
-      for (const collectionName of ['user_profiles', 'layer_preferences'] as const) {
-        try {
-          const removed = await deleteDocIfExists(db, collectionName, uid);
-          if (removed) summary.firestoreDocsDeleted += 1;
-        } catch {
-          failedSteps.push(`firestore:${collectionName}`);
-        }
+      if (userProfilesResult.status === 'fulfilled') {
+        if (userProfilesResult.value) summary.firestoreDocsDeleted += 1;
+      } else {
+        failedSteps.push('firestore:user_profiles');
       }
 
-      // Step 2: Remove user-owned collections (idempotent).
-      try {
-        summary.savedProjectsDeleted = await deleteOwnedCollectionDocs(db, 'saved_projects', 'ownerUid', uid);
-      } catch {
+      if (layerPreferencesResult.status === 'fulfilled') {
+        if (layerPreferencesResult.value) summary.firestoreDocsDeleted += 1;
+      } else {
+        failedSteps.push('firestore:layer_preferences');
+      }
+
+      if (savedProjectsResult.status === 'fulfilled') {
+        summary.savedProjectsDeleted = savedProjectsResult.value;
+      } else {
         failedSteps.push('firestore:saved_projects');
       }
-      try {
-        summary.bookmarksDeleted = await deleteOwnedCollectionDocs(db, 'bookmarks', 'ownerUid', uid);
-      } catch {
+
+      if (bookmarksResult.status === 'fulfilled') {
+        summary.bookmarksDeleted = bookmarksResult.value;
+      } else {
         failedSteps.push('firestore:bookmarks');
       }
-      try {
-        summary.watchlistsDeleted = await deleteOwnedCollectionDocs(db, 'watchlists', 'ownerUid', uid);
-      } catch {
+
+      if (watchlistsResult.status === 'fulfilled') {
+        summary.watchlistsDeleted = watchlistsResult.value;
+      } else {
         failedSteps.push('firestore:watchlists');
       }
 
-      // Step 3: Purge private Azure Blob uploads under users/{uid}/.
-      try {
-        const blobResult = await deps.purgeUserBlobs(uid);
-        summary.azureBlobsDeleted = blobResult.deletedCount;
-      } catch {
+      if (azureBlobsResult.status === 'fulfilled') {
+        summary.azureBlobsDeleted = azureBlobsResult.value.deletedCount;
+      } else {
         failedSteps.push('storage:azure_blobs');
       }
 
-      // Step 4: Purge Firebase Storage avatars under avatars/{uid}/.
-      try {
-        const avatarResult = await deps.purgeUserAvatars(uid);
-        summary.avatarsDeleted = avatarResult.deletedCount;
-      } catch {
+      if (firebaseAvatarsResult.status === 'fulfilled') {
+        summary.avatarsDeleted = firebaseAvatarsResult.value.deletedCount;
+      } else {
         failedSteps.push('storage:firebase_avatars');
       }
 
