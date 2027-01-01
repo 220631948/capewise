@@ -7822,6 +7822,9 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
+  // PermitWise Liquor Siting Sensitive-Site Screening (WCLA Section 34(1)(e))
+  app.use(createLiquorSitingRouter(requireAuth({ structuredErrors: true }), planningLimiter));
+
   // PermitWise Feasibility Assessment Job Queue & Status Polling (PBI-034 / FEAT-PERM-001)
   // Asynchronous execution queue for multi-second GIS spatial analyses
   // ---------------------------------------------------------------------------
@@ -7840,8 +7843,6 @@ async function startServer() {
     planningLimiter,
     createPermitwiseDossierCompileHandler({ planningError })
   );
-
-  app.use(createLiquorSitingRouter(requireAuth({ structuredErrors: true }), planningLimiter));
 
   // PBI-032: authenticated registration of the client-computed feasibility
   // dossier into the cryptographic seal ledger so /api/reports/verify/:sealId
