@@ -49,6 +49,7 @@ import {
   COCT_CATALOG_POSITIVE_TTL_MS,
   COCT_HUB_ITEM_IDS,
   COCT_ODP_LAYERS,
+  WCG_MIRROR_FALLBACK_BY_PRIMARY_URL,
   WCG_SERVER2_BASE,
   WCG_SERVICES,
   resetCoctCatalogCache,
@@ -65,7 +66,7 @@ import {
 } from '@/services/openDataCatalogService';
 import { WesternCapeProvider } from '@/services/geospatialProviders/WesternCapeProvider';
 import { STORY_CHAPTERS } from '@/components/landing/SpatialStorySection';
-import { MAP_LAYERS } from '@/registry/mapLayerRegistry';
+import { MAP_LAYERS, getVectorLayerConfig } from '@/registry/mapLayerRegistry';
 import { WcgpAdminBoundariesSource, WcgpZoningSource } from '@/sources/WcgpSources';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
@@ -664,5 +665,32 @@ describe('CoCT AGOL live catalog discovery (resolveCoctHubServiceUrl)', () => {
       const itemId = COCT_HUB_ITEM_IDS[key];
       assert.ok(typeof itemId === 'string' && /^[a-f0-9]{32}$/.test(itemId), `Expected 32-char hex ID for ${key}`);
     }
+  });
+
+  it('chains WCG SpatialDataWarehouse secondary mirrors without altering primary CoCT layer URLs', () => {
+    const expectedPairs: Array<{ layerId: string; primary: string; mirror: string }> = [
+      { layerId: 'schools', primary: COCT_ODP_LAYERS.schools.url, mirror: WCG_SERVICES.schools.url },
+      { layerId: 'health_care', primary: COCT_ODP_LAYERS.health.url, mirror: WCG_SERVICES.healthFacilities.url },
+      { layerId: 'libraries', primary: COCT_ODP_LAYERS.libraries.url, mirror: WCG_SERVICES.libraries.url },
+      { layerId: 'sports_grounds', primary: COCT_ODP_LAYERS.sportsGrounds.url, mirror: WCG_SERVICES.sportsGroundsCapeTown.url },
+      { layerId: 'taxi_routes', primary: COCT_ODP_LAYERS.taxiRoutes.url, mirror: WCG_SERVICES.taxiRoutes.url },
+      { layerId: 'train_stations', primary: COCT_ODP_LAYERS.trainStations.url, mirror: WCG_SERVICES.trainStations.url },
+      { layerId: 'odp_myciti_stops', primary: COCT_ODP_LAYERS.mycitiStops.url, mirror: WCG_SERVICES.mycitiStops.url },
+    ];
+
+    for (const { layerId, primary, mirror } of expectedPairs) {
+      assert.ok(mirror.startsWith(`${WCG_SERVER2_BASE}/`), `Expected WCG mirror for ${layerId}`);
+      assert.equal(WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[primary], mirror);
+      const cfg = getVectorLayerConfig(layerId);
+      assert.ok(cfg, `Expected VectorLayerConfig for ${layerId}`);
+      assert.equal(cfg.url, primary, `${layerId} must preserve canonical primary URL`);
+      assert.equal(cfg.fallbackUrl, mirror, `${layerId} must attach WCG secondary mirror URL`);
+    }
+
+    // Coastal polyline layer must NOT be mapped as a fallback for inland flood-hazard polygons
+    assert.equal(
+      WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url],
+      undefined,
+    );
   });
 });
