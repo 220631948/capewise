@@ -87,7 +87,7 @@
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate, useLocation } from 'react-router';
-import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText } from 'lucide-react';
+import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText, Monitor } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
   DropdownMenu,
@@ -171,6 +171,11 @@ const LiquorSitingWorkbench = lazy(() =>
 const BulkServicesDcEstimator = lazy(() =>
   import('@/components/planning/BulkServicesDcEstimator').then((m) => ({
     default: m.BulkServicesDcEstimator,
+  }))
+);
+const EnergyWheelingSummaryPanel = lazy(() =>
+  import('@/components/infrastructure/EnergyWheelingSummaryPanel').then((m) => ({
+    default: m.EnergyWheelingSummaryPanel,
   }))
 );
 const InclusionaryIncentiveCalculator = lazy(() =>
@@ -276,6 +281,7 @@ const ParcelDetailPageContent = () => {
       'str_hospitality',
       'tax_udz',
       'bulk_services_dc',
+      'energy_wheeling',
       'inclusionary',
       'risk',
       'market',
@@ -648,6 +654,7 @@ const ParcelDetailPageContent = () => {
     { id: 'liquor_siting', label: 'Liquor Siting (WCLA)' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
+    { id: 'energy_wheeling', label: 'Energy Wheeling' },
     { id: 'inclusionary', label: 'Inclusionary Calculator' },
     { id: 'risk', label: 'Risk Analysis' },
     { id: 'market', label: 'Market & Valuation' },
@@ -844,6 +851,29 @@ const ParcelDetailPageContent = () => {
                   </div>
                 </>
               )}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isParcelActionDisabled}
+                onClick={() => {
+                  if (!parcelData) return;
+                  const qs = new URLSearchParams({ tab: 'outdoor_advertising' });
+                  if (parcelData.id) qs.set('erf', String(parcelData.id));
+                  if (parcelData.suburb || parcelData.allotmentArea) {
+                    qs.set('suburb', String(parcelData.suburb || parcelData.allotmentArea));
+                  }
+                  navigate(`/app/planning?${qs.toString()}`, {
+                    state: {
+                      selectedErf: parcelData,
+                      initialTab: 'outdoor_advertising',
+                    },
+                  });
+                }}
+                className="min-h-[44px]"
+              >
+                <Monitor className="w-4 h-4 mr-2" aria-hidden="true" />
+                Outdoor Advertising
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -1302,6 +1332,20 @@ const ParcelDetailPageContent = () => {
                     : null
                 }
                 officialRollValue={officialRollValue ?? null}
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="energy_wheeling" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-64" />}>
+              <EnergyWheelingSummaryPanel
+                coordinates={
+                  parcelData?.center
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : null
+                }
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+                parcelSg26={parcelData?.id ?? null}
               />
             </Suspense>
           </TabsContent>
