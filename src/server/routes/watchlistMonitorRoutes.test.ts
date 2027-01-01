@@ -2,8 +2,7 @@
  * ============================================================
  * FILE: src/server/routes/watchlistMonitorRoutes.test.ts
  * PURPOSE:
- *   Integration tests for `POST /api/watchlists/monitor/run` and
- *   `POST /api/watchlists/monitor/batch`:
+ *   Integration tests for `POST /api/watchlists/monitor/run`:
  *   - Unauthenticated requests receive HTTP 401
  *   - Cross-user watchlist IDs are rejected with HTTP 403
  *   - Invalid, degenerate, and Null-Island bboxes return HTTP 400
@@ -11,12 +10,11 @@
  *     esriGeometryEnvelope (inSR=4326, outSR=4326), creating unread match_logs
  *     with sourceRegister, changeSummary, retrievedAt, and verified tenantId
  *   - Re-running with identical upstream responses creates 0 duplicate match_logs
- *   - Batch route fails closed with HTTP 503 when secret is unset, 401 on wrong
- *     secret, and processes bounded batches with cursor pagination
+ *   - Deprecated `POST /api/watchlists/monitor/batch` is not mounted (HTTP 404)
  *
  * RESPONSIBILITIES:
  *   - Verify HTTP status codes, authz boundaries, spatial validation,
- *     upstream query parameters, deduplication, and batch pagination
+ *     upstream query parameters, deduplication, and batch route removal
  *
  * ARCHITECTURE ROLE:
  *   Automated route & service contract test for watchlist spatial monitoring.
@@ -39,6 +37,9 @@
  *     caps, non-merge state writes, `FieldPath.documentId()` deleted-cursor
  *     pagination, concurrent register queries, and time-bounded batching.
  *   - 2026-12-29: Initial test suite for Express bbox watchlist monitoring.
+ *   - 2026-12-30: Added regression tests for bounded concurrency, parallel
+ *     register polling, deterministic ordering, and in-flight tenantCache
+ *     coalescing/eviction.
  * ============================================================
  */
 
@@ -533,106 +534,25 @@ describe('Watchlist monitoring Express routes', () => {
     assert.equal(snapshots.size, 2);
   });
 
-  it('fails closed with 503 when scheduler secret is unset, 401 on wrong secret, and paginates bounded batches', async () => {
+  it('does not expose deprecated POST /api/watchlists/monitor/batch (returns 404 instead of 503)', async () => {
     const { store } = createInMemoryStore({
-      watchlists: [
-        {
-          id: 'wl-1',
-          ownerUid: 'alice',
-          name: 'WL 1',
-          alertsEnabled: true,
-          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
-        },
-        {
-          id: 'wl-2',
-          ownerUid: 'bob',
-          name: 'WL 2',
-          alertsEnabled: true,
-          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
-        },
-        {
-          id: 'wl-3-disabled',
-          ownerUid: 'bob',
-          name: 'WL 3 Disabled',
-          alertsEnabled: false,
-          filters: { bbox: [18.36, -33.97, 18.40, -33.93], externalRegisters: ['building_plans'] },
-        },
-      ],
-      userTenants: { alice: 'tenant-a', bob: 'tenant-b' },
+      watchlists: [],
+      userTenants: {},
     });
 
-    // Unset secret -> HTTP 503
-    const unconfiguredRouter = createWatchlistMonitorRouter({
+    const router = createWatchlistMonitorRouter({
       getStore: () => store,
       requireAuthMiddleware: createFakeAuthMiddleware(),
-      getSchedulerSecret: () => undefined,
       fetchImpl: createStubCoctFetch([]),
     });
 
-    await withTestServer(unconfiguredRouter, async (baseUrl) => {
+    await withTestServer(router, async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/watchlists/monitor/batch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ limit: 1 }),
       });
-      assert.equal(res.status, 503);
-    });
-
-    // Configured secret -> 401 on wrong secret, 200 with pagination on valid secret
-    const configuredRouter = createWatchlistMonitorRouter({
-      getStore: () => store,
-      requireAuthMiddleware: createFakeAuthMiddleware(),
-      getSchedulerSecret: () => 'super-secret-cron-token',
-      fetchImpl: createStubCoctFetch([]),
-      now: () => new Date('2026-12-29T10:00:00.000Z'),
-    });
-
-    await withTestServer(configuredRouter, async (baseUrl) => {
-      const badRes = await fetch(`${baseUrl}/api/watchlists/monitor/batch`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-watchlist-monitor-secret': 'wrong-token',
-        },
-        body: JSON.stringify({ limit: 1 }),
-      });
-      assert.equal(badRes.status, 401);
-
-      const page1Res = await fetch(`${baseUrl}/api/watchlists/monitor/batch`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-watchlist-monitor-secret': 'super-secret-cron-token',
-        },
-        body: JSON.stringify({ limit: 1 }),
-      });
-      assert.equal(page1Res.status, 200);
-      const page1 = (await page1Res.json()) as {
-        processed: number;
-        createdMatchLogs: number;
-        nextCursor: string | null;
-      };
-      assert.equal(page1.processed, 1);
-      assert.equal(page1.createdMatchLogs, 1);
-      assert.equal(page1.nextCursor, 'wl-1');
-
-      const page2Res = await fetch(`${baseUrl}/api/watchlists/monitor/batch`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-watchlist-monitor-secret': 'super-secret-cron-token',
-        },
-        body: JSON.stringify({ limit: 1, cursor: page1.nextCursor }),
-      });
-      assert.equal(page2Res.status, 200);
-      const page2 = (await page2Res.json()) as {
-        processed: number;
-        createdMatchLogs: number;
-        nextCursor: string | null;
-      };
-      assert.equal(page2.processed, 1);
-      assert.equal(page2.createdMatchLogs, 1);
-      assert.equal(page2.nextCursor, null);
+      assert.equal(res.status, 404);
     });
   });
 
@@ -1050,5 +970,320 @@ describe('Watchlist monitoring Express routes', () => {
         'HTTP 200 ArcGIS error payload must populate upstreamErrors instead of silently returning zero changes',
       );
     });
+  });
+});
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+describe('Watchlist monitoring concurrency and parallel register polling', () => {
+  it('bounds batch concurrency, overlaps I/O, preserves input order, and isolates per-watchlist errors', async () => {
+    const watchlists: StoredWatchlist[] = Array.from({ length: 12 }, (_, idx) => {
+      const id = `wl-${String(idx + 1).padStart(2, '0')}`;
+      return {
+        id,
+        ownerUid: `user-${idx % 4}`,
+        name: `Watchlist ${idx + 1}`,
+        alertsEnabled: true,
+        filters: {
+          bbox: [18.36, -33.97, 18.40, -33.93],
+          externalRegisters: ['building_plans'],
+        },
+      };
+    });
+
+    const { store: baseStore } = createInMemoryStore({
+      watchlists,
+      userTenants: {
+        'user-0': 'tenant-0',
+        'user-1': 'tenant-1',
+        'user-2': 'tenant-2',
+        'user-3': 'tenant-3',
+      },
+    });
+
+    let activeWatchlists = 0;
+    let maxActiveWatchlists = 0;
+    let activeFetches = 0;
+    let maxActiveFetches = 0;
+
+    const store: WatchlistMonitorStore = {
+      ...baseStore,
+      getSnapshot: async (snapshotId) => {
+        const watchlistId = snapshotId.split('__')[0];
+        // Vary latency so later watchlists finish before earlier ones
+        const num = Number(watchlistId.slice(3));
+        await delay(num % 2 === 0 ? 10 : 25);
+        if (watchlistId === 'wl-04' || watchlistId === 'wl-09') {
+          throw new Error(`simulated snapshot read failure for ${watchlistId}`);
+        }
+        return await baseStore.getSnapshot(snapshotId);
+      },
+      saveSnapshot: async (snapshotId, snapshot) => {
+        try {
+          await baseStore.saveSnapshot(snapshotId, snapshot);
+        } finally {
+          activeWatchlists -= 1;
+        }
+      },
+    };
+
+    const baseFetch = createStubCoctFetch([]);
+    const delayedFetch: typeof fetch = (async (input, init) => {
+      activeWatchlists += 1;
+      maxActiveWatchlists = Math.max(maxActiveWatchlists, activeWatchlists);
+      activeFetches += 1;
+      maxActiveFetches = Math.max(maxActiveFetches, activeFetches);
+      try {
+        await delay(20);
+        return await baseFetch(input, init);
+      } finally {
+        activeFetches -= 1;
+      }
+    }) as typeof fetch;
+
+    const summary = await runBatchWatchlistMonitor(
+      { limit: 12 },
+      {
+        store,
+        fetchImpl: delayedFetch,
+        now: () => new Date('2026-12-30T10:00:00.000Z'),
+        concurrency: 3,
+      },
+    );
+
+    assert.equal(summary.processed, 12);
+    assert.equal(summary.results.length, 10);
+    assert.equal(summary.errors.length, 2);
+    assert.equal(summary.createdMatchLogs, 10);
+
+    // Must overlap I/O (> 1) while never exceeding the configured concurrency cap (3)
+    assert.ok(
+      maxActiveWatchlists > 1 && maxActiveWatchlists <= 3,
+      `Expected 1 < maxActiveWatchlists <= 3, got ${maxActiveWatchlists}`,
+    );
+    assert.ok(
+      maxActiveFetches > 1 && maxActiveFetches <= 3,
+      `Expected 1 < maxActiveFetches <= 3, got ${maxActiveFetches}`,
+    );
+
+    // Input order must be preserved for both results and errors
+    assert.deepEqual(
+      summary.results.map((r) => r.watchlistId),
+      ['wl-01', 'wl-02', 'wl-03', 'wl-05', 'wl-06', 'wl-07', 'wl-08', 'wl-10', 'wl-11', 'wl-12'],
+    );
+    assert.deepEqual(
+      summary.errors.map((e) => e.watchlistId),
+      ['wl-04', 'wl-09'],
+    );
+    assert.match(summary.errors[1].error, /simulated snapshot read failure for wl-09/);
+  });
+
+  it('overlaps Firestore snapshot reads and register queries while preserving deterministic merge order', async () => {
+    const { store: baseStore, matchLogs, snapshots } = createInMemoryStore({
+      watchlists: [
+        {
+          id: 'wl-parallel',
+          ownerUid: 'alice',
+          name: 'Parallel Registers',
+          alertsEnabled: true,
+          filters: {
+            bbox: [18.36, -33.97, 18.40, -33.93],
+            externalRegisters: ['building_plans', 'zoning'],
+          },
+        },
+      ],
+      userTenants: { alice: 'tenant-a' },
+    });
+
+    let activeReads = 0;
+    let maxActiveReads = 0;
+    const store: WatchlistMonitorStore = {
+      ...baseStore,
+      getSnapshot: async (snapshotId) => {
+        activeReads += 1;
+        maxActiveReads = Math.max(maxActiveReads, activeReads);
+        try {
+          await delay(25);
+          return await baseStore.getSnapshot(snapshotId);
+        } finally {
+          activeReads -= 1;
+        }
+      },
+    };
+
+    const baseFetch = createStubCoctFetch([]);
+    let activeRegisterFetches = 0;
+    let maxActiveRegisterFetches = 0;
+    const settlementOrder: string[] = [];
+
+    const staggeredFetch: typeof fetch = (async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      activeRegisterFetches += 1;
+      maxActiveRegisterFetches = Math.max(maxActiveRegisterFetches, activeRegisterFetches);
+      try {
+        // Make building_plans noticeably slower than zoning so zoning settles first
+        if (url.includes('Building_Plan_Approvals')) {
+          await delay(40);
+          settlementOrder.push('building_plans');
+        } else {
+          await delay(5);
+          if (url.includes('/Zoning/FeatureServer/0/query')) {
+            settlementOrder.push('zoning');
+          }
+        }
+        return await baseFetch(input, init);
+      } finally {
+        activeRegisterFetches -= 1;
+      }
+    }) as typeof fetch;
+
+    const summary = await runUserWatchlistMonitor(
+      { ownerUid: 'alice', watchlistId: 'wl-parallel' },
+      {
+        store,
+        fetchImpl: staggeredFetch,
+        now: () => new Date('2026-12-30T10:00:00.000Z'),
+      },
+    );
+
+    assert.equal(summary.checkedWatchlists, 1);
+    assert.equal(summary.createdMatchLogs, 2);
+
+    // Per-register snapshot reads must overlap in parallel
+    assert.equal(
+      maxActiveReads,
+      2,
+      `Expected per-register getSnapshot reads to run in parallel, got max=${maxActiveReads}`,
+    );
+
+    // building_plans + coct_property_zoning (property + zoning) must overlap in flight
+    assert.ok(
+      maxActiveRegisterFetches >= 2,
+      `Expected register fetches to overlap concurrently, got max=${maxActiveRegisterFetches}`,
+    );
+
+    // Confirm zoning actually finished before building_plans in wall-clock time
+    assert.deepEqual(settlementOrder, ['zoning', 'building_plans']);
+
+    // Merge order must remain deterministic: building_plans then coct_property_zoning
+    assert.deepEqual(
+      matchLogs.map((entry) => entry.sourceRegister),
+      ['building_plans', 'coct_property_zoning'],
+    );
+    const bpSnap = snapshots.get(buildSnapshotId('wl-parallel', 'building_plans'));
+    const zoningSnap = snapshots.get(buildSnapshotId('wl-parallel', 'coct_property_zoning'));
+    assert.ok(bpSnap);
+    assert.ok(zoningSnap);
+    assert.ok('bp:BP-2026-001' in bpSnap.records);
+    assert.ok('parcel:PRCL-99' in zoningSnap.records);
+  });
+
+  it('coalesces concurrent /users/{ownerUid} reads in createFirestoreWatchlistMonitorStore and evicts rejected entries', async () => {
+    const watchlistsData = Array.from({ length: 6 }, (_, idx) => ({
+      id: `wl-u-${idx + 1}`,
+      data: () => ({
+        ownerUid: 'alice',
+        name: `Alice WL ${idx + 1}`,
+        alertsEnabled: true,
+        filters: {
+          bbox: [18.36, -33.97, 18.40, -33.93],
+          externalRegisters: ['building_plans'],
+        },
+      }),
+    }));
+
+    const userReadsByUid = new Map<string, number>();
+    let failBobOnce = true;
+
+    const fakeDb = {
+      collection: (name: string) => {
+        if (name === 'watchlists') {
+          return {
+            where: () => ({
+              limit: () => ({
+                get: async () => ({ docs: watchlistsData }),
+              }),
+            }),
+          };
+        }
+        if (name === 'users') {
+          return {
+            doc: (uid: string) => ({
+              get: async () => {
+                userReadsByUid.set(uid, (userReadsByUid.get(uid) ?? 0) + 1);
+                await delay(20);
+                if (uid === 'bob' && failBobOnce) {
+                  failBobOnce = false;
+                  throw new Error('transient Firestore error');
+                }
+                return {
+                  exists: true,
+                  data: () => ({ tenantId: `tenant-${uid}` }),
+                };
+              },
+            }),
+          };
+        }
+        if (name === 'watchlist_monitor_snapshots') {
+          return {
+            doc: () => ({
+              get: async () => ({ exists: false }),
+              set: async () => undefined,
+            }),
+          };
+        }
+        if (name === 'match_logs') {
+          return {
+            where: () => ({
+              orderBy: () => ({
+                limit: () => ({
+                  get: async () => ({ docs: [] }),
+                }),
+              }),
+            }),
+            doc: () => ({ id: 'log-id' }),
+          };
+        }
+        throw new Error(`Unexpected collection ${name}`);
+      },
+      batch: () => ({
+        set: () => undefined,
+        commit: async () => undefined,
+      }),
+    } as unknown as Firestore;
+
+    const store = createFirestoreWatchlistMonitorStore(fakeDb);
+    const summary = await runUserWatchlistMonitor(
+      { ownerUid: 'alice' },
+      {
+        store,
+        fetchImpl: createStubCoctFetch([]),
+        now: () => new Date('2026-12-30T10:00:00.000Z'),
+      },
+    );
+
+    assert.equal(summary.checkedWatchlists, 6);
+    assert.deepEqual(
+      summary.results.map((r) => r.watchlistId),
+      ['wl-u-1', 'wl-u-2', 'wl-u-3', 'wl-u-4', 'wl-u-5', 'wl-u-6'],
+    );
+    // All 6 concurrent watchlists for alice must share exactly one /users/alice Firestore read
+    assert.equal(userReadsByUid.get('alice'), 1);
+
+    // Concurrent calls on a failing lookup share the in-flight rejection, then cache evicts it
+    const [bobFirst, bobSecond] = await Promise.allSettled([
+      store.getUserTenantId('bob'),
+      store.getUserTenantId('bob'),
+    ]);
+    assert.equal(bobFirst.status, 'rejected');
+    assert.equal(bobSecond.status, 'rejected');
+    assert.equal(userReadsByUid.get('bob'), 1);
+
+    // Subsequent lookup after eviction must retry Firestore and succeed
+    const bobRetry = await store.getUserTenantId('bob');
+    assert.equal(bobRetry, 'tenant-bob');
+    assert.equal(userReadsByUid.get('bob'), 2);
   });
 });

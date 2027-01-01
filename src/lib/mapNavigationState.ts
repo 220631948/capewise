@@ -60,7 +60,7 @@ import {
   type ParcelRecord,
 } from '@/types/domain';
 import type { Drawing } from '@/hooks/useDrawings';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
 
 export interface MapCameraHandoffIntent {
   mode: 'camera';
