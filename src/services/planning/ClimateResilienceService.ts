@@ -48,6 +48,15 @@ import { ErfRecord } from '@/types/spatial';
 import { DatasetAdapterService } from './DatasetAdapterService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 
+export const DROUGHT_WATER_STRESS_GUIDANCE: Readonly<HazardRiskFactor> = Object.freeze({
+  hazard: 'drought_water_stress',
+  exposureRating: 'Moderate',
+  vulnerabilityScore: 50,
+  regulatoryConstraintNote: 'Water Strategy Resilience Tariff Framework.',
+  mitigationRequirement:
+    'Mandatory dual-plumbing readiness for greywater re-use and low-flow sanitary fixtures.',
+});
+
 export class ClimateResilienceService {
   /**
    * Conducts a multi-hazard climate risk assessment for a specific parcel.
@@ -218,13 +227,7 @@ export class ClimateResilienceService {
     });
 
     // 6. Drought & Bulk Water Stress
-    hazards.push({
-      hazard: 'drought_water_stress',
-      exposureRating: 'Moderate',
-      vulnerabilityScore: 50,
-      regulatoryConstraintNote: 'Water Strategy Resilience Tariff Framework.',
-      mitigationRequirement: 'Mandatory dual-plumbing readiness for greywater re-use and low-flow sanitary fixtures.'
-    });
+    hazards.push({ ...DROUGHT_WATER_STRESS_GUIDANCE });
 
     // Compute Composite Score (0-100, where 100 is critical risk).
     // Severe or Critical statutory flood/coastal intersections escalate the composite
@@ -297,7 +300,7 @@ export class ClimateResilienceService {
           },
           geometry: {
             type: rf.geometryType as 'Polygon',
-            coordinates: rf.coordinates as any
+            coordinates: rf.coordinates as GeoJSON.Position[][]
           }
         }));
 

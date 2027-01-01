@@ -42,7 +42,7 @@
 export interface SyncQueueItem {
   id: string;
   uid: string;
-  updates: any;
+  updates: Record<string, unknown>;
   timestamp: number;
 }
 
@@ -63,8 +63,8 @@ function openDB(): Promise<IDBDatabase> {
   dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
 
-    request.onupgradeneeded = (event: any) => {
-      const db = event.target.result;
+    request.onupgradeneeded = (event: IDBVersionChangeEvent) => {
+      const db = (event.target as IDBOpenDBRequest).result;
       if (!db.objectStoreNames.contains(PREFS_STORE_NAME)) {
         db.createObjectStore(PREFS_STORE_NAME, { keyPath: 'uid' });
       }
@@ -73,12 +73,12 @@ function openDB(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = (event: any) => {
-      resolve(event.target.result);
+    request.onsuccess = (event: Event) => {
+      resolve((event.target as IDBOpenDBRequest).result);
     };
 
-    request.onerror = (event: any) => {
-      reject(event.target.error || new Error('Database error'));
+    request.onerror = (event: Event) => {
+      reject((event.target as IDBOpenDBRequest).error || new Error('Database error'));
     };
   });
 
@@ -90,7 +90,7 @@ function openDB(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-export async function getLocalPreferences(uid: string): Promise<any> {
+export async function getLocalPreferences<T = Record<string, unknown>>(uid: string): Promise<T | null> {
   try {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -112,7 +112,7 @@ export async function getLocalPreferences(uid: string): Promise<any> {
   }
 }
 
-export async function saveLocalPreferences(uid: string, preferences: any): Promise<void> {
+export async function saveLocalPreferences(uid: string, preferences: object): Promise<void> {
   try {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -133,7 +133,7 @@ export async function saveLocalPreferences(uid: string, preferences: any): Promi
   }
 }
 
-export async function addToSyncQueue(uid: string, updates: any): Promise<void> {
+export async function addToSyncQueue(uid: string, updates: object): Promise<void> {
   try {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -143,7 +143,7 @@ export async function addToSyncQueue(uid: string, updates: any): Promise<void> {
       const item: SyncQueueItem = {
         id,
         uid,
-        updates,
+        updates: updates as Record<string, unknown>,
         timestamp: Date.now()
       };
       const request = store.put(item);
