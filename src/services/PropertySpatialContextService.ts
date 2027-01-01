@@ -75,7 +75,7 @@ import type { PropertyEarthObservationSummary } from '@/services/geospatialProvi
 import type { NearestFireStationSummary } from '@/services/infrastructure/nearestFireStationService';
 
 export interface SeasonalSpectralDelta {
-  status: 'measured' | 'unavailable';
+  status: 'measured' | 'partial' | 'unavailable';
   recentNdvi: number | null;
   recentNdwi: number | null;
   recentNbr: number | null;
@@ -221,6 +221,8 @@ export class PropertySpatialContextService {
     const seismicProvider = this.registry.getSeismicProvider();
     const transportProvider = this.registry.getTransportProvider();
     const eoProvider = this.registry.getStacSentinelProvider();
+    const nearestFireStationProvider = this.registry.getNearestFireStationProvider();
+    const seasonalSpectralDeltaProvider = this.registry.getSeasonalSpectralDeltaProvider();
 
     const [weatherRes, fireRes, seismicRes, transportRes, eoRes, fireStationRes, spectralDeltaRes] = await Promise.allSettled([
       weatherProvider ? weatherProvider.getObservation(lon, lat) : Promise.reject('Weather provider unconfigured'),
@@ -234,8 +236,16 @@ export class PropertySpatialContextService {
             })
           : eoProvider.getParcelObservation(lon, lat)
         : Promise.reject('EO provider unconfigured'),
-      hooks?.resolveNearestFireStation ? hooks.resolveNearestFireStation([lon, lat]) : Promise.resolve(null),
-      hooks?.resolveSeasonalSpectralDelta ? hooks.resolveSeasonalSpectralDelta([lon, lat]) : Promise.resolve(null),
+      hooks?.resolveNearestFireStation
+        ? hooks.resolveNearestFireStation([lon, lat])
+        : nearestFireStationProvider
+          ? nearestFireStationProvider.getNearestFireStation(lon, lat)
+          : Promise.resolve(null),
+      hooks?.resolveSeasonalSpectralDelta
+        ? hooks.resolveSeasonalSpectralDelta([lon, lat])
+        : seasonalSpectralDeltaProvider
+          ? seasonalSpectralDeltaProvider.getSeasonalSpectralDelta(lon, lat)
+          : Promise.resolve(null),
     ]);
 
     const nearestFireStation =
@@ -329,6 +339,7 @@ export class PropertySpatialContextService {
     const fireStationSource = nearestFireStation?.source || 'City of Cape Town Open Data Portal';
     const fireStationDataset = nearestFireStation?.dataset || 'ODP_SPLIT_5/7 (Fire Stations)';
     const spectralDeltaMeasured = seasonalSpectralDelta?.status === 'measured';
+    const spectralDeltaPartial = seasonalSpectralDelta?.status === 'partial';
     const spectralDeltaSource = 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling';
     const provenanceTrail: DossierProvenanceItem[] = [
       {
@@ -399,9 +410,17 @@ export class PropertySpatialContextService {
         source: spectralDeltaSource,
         license: 'Copernicus Open Access / CC BY 4.0',
         attribution: seasonalSpectralDelta?.attribution || spectralDeltaSource,
-        lifecycleState: spectralDeltaMeasured ? 'LIVE' : 'UNAVAILABLE',
+        lifecycleState: spectralDeltaMeasured
+          ? 'LIVE'
+          : spectralDeltaPartial
+            ? 'RECENT'
+            : 'UNAVAILABLE',
         retrievedAt: nowIso,
-        confidence: spectralDeltaMeasured ? 'CONFIRMED' : 'UNVERIFIED'
+        confidence: spectralDeltaMeasured
+          ? 'CONFIRMED'
+          : spectralDeltaPartial
+            ? 'PROBABLE'
+            : 'UNVERIFIED'
       }
     ];
 

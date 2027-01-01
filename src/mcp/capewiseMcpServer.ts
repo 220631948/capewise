@@ -101,7 +101,9 @@ import {
   PropertySpatialContextService,
   type DossierEnrichmentHooks,
 } from '../services/PropertySpatialContextService.ts';
-import { createServerDossierEnrichmentHooks } from '../server/services/dossierEnrichmentHooks.ts';
+import { registerServerGeospatialProviders } from '../services/geospatialProviders/registerServerProviders.ts';
+
+registerServerGeospatialProviders();
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
@@ -802,7 +804,10 @@ export function createCapewiseMcpServerWithDeps(
     deps?.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
   const resolveCoctHubServiceUrlImpl = deps?.resolveCoctHubServiceUrl ?? resolveCoctHubServiceUrl;
   const runtimeEnv = deps?.env ?? process.env;
-  const dossierHooks = deps?.dossierHooks ?? createServerDossierEnrichmentHooks();
+  const dossierHooks: DossierEnrichmentHooks = {
+    reflectanceSampler: createCogReflectanceSampler(),
+    ...deps?.dossierHooks,
+  };
   const server = new McpServer(
     {
       name: 'capewise-mcp',
