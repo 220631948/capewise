@@ -61,6 +61,7 @@ export interface ApiKeyMetadata {
   keyPrefix: string;
   last4: string;
   createdAt: string;
+  lastUsedAt?: string | null;
 }
 
 export interface CreatedApiKeyResponse extends ApiKeyMetadata {
@@ -74,6 +75,19 @@ interface StoredApiKeyDoc {
   tokenHash: string;
   keyPrefix: string;
   last4: string;
+  status: 'active' | 'revoked';
+  createdBy: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+}
+
+export interface StoredApiKeyHashDoc {
+  keyId: string;
+  tenantId: string;
+  name: string;
+  keyPrefix: string;
   status: 'active' | 'revoked';
   createdBy: string | null;
   createdAt: string;
@@ -132,6 +146,7 @@ function toPublicMetadata(id: string, data: Record<string, unknown>): ApiKeyMeta
     keyPrefix: typeof data.keyPrefix === 'string' ? data.keyPrefix : TOKEN_PREFIX,
     last4: typeof data.last4 === 'string' ? data.last4 : '',
     createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
+    lastUsedAt: typeof data.lastUsedAt === 'string' ? data.lastUsedAt : null,
   };
 }
 
@@ -209,17 +224,35 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
       status: 'active',
       createdBy: authz.identity.uid,
       createdAt: nowIso,
+      lastUsedAt: null,
+      revokedAt: null,
+      revokedBy: null,
+    };
+
+    const hashRecord: StoredApiKeyHashDoc = {
+      keyId,
+      tenantId: authz.tenantId,
+      name: rawName,
+      keyPrefix,
+      status: 'active',
+      createdBy: authz.identity.uid,
+      createdAt: nowIso,
       revokedAt: null,
       revokedBy: null,
     };
 
     try {
-      await db
+      const keyDocRef = db
         .collection('tenants')
         .doc(authz.tenantId)
         .collection('api_keys')
-        .doc(keyId)
-        .set(record);
+        .doc(keyId);
+      const hashDocRef = db.collection('api_key_hashes').doc(tokenHash);
+
+      const batch = db.batch();
+      batch.set(keyDocRef, record);
+      batch.set(hashDocRef, hashRecord);
+      await batch.commit();
 
       const responseKey: CreatedApiKeyResponse = {
         id: keyId,
@@ -228,6 +261,7 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
         keyPrefix,
         last4,
         createdAt: nowIso,
+        lastUsedAt: null,
       };
 
       return res.status(201).json({ key: responseKey });
@@ -275,11 +309,32 @@ export function createRevokeApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
       }
 
       const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
-      await docRef.update({
+      const tokenHash =
+        typeof data.tokenHash === 'string' && data.tokenHash.trim().length > 0
+          ? data.tokenHash.trim()
+          : null;
+
+      const batch = db.batch();
+      batch.update(docRef, {
         status: 'revoked',
         revokedAt: nowIso,
         revokedBy: authz.identity.uid,
       });
+      if (tokenHash) {
+        const hashDocRef = db.collection('api_key_hashes').doc(tokenHash);
+        batch.set(
+          hashDocRef,
+          {
+            keyId: rawId,
+            tenantId: authz.tenantId,
+            status: 'revoked',
+            revokedAt: nowIso,
+            revokedBy: authz.identity.uid,
+          },
+          { merge: true },
+        );
+      }
+      await batch.commit();
 
       return res.json({ success: true, id: rawId });
     } catch (err: unknown) {
