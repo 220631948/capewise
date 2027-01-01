@@ -58,6 +58,15 @@ import {
   isMcpSessionOwner,
   isMcpSessionExpired,
 } from '../src/server/mcpSessionOwnership.ts';
+import {
+  buildMcpQuotaExceededRpcError,
+  checkAndIncrementTenantMcpQuota,
+  countMcpToolCalls,
+  extractRpcRequestId,
+  getUtcMonthKey,
+  resolveMcpQuotaSubject,
+  type McpQuotaServiceDeps,
+} from '../src/server/mcpQuotaService.ts';
 
 // ---------------------------------------------------------------------------
 // 1. Unit tests for src/server/mcpSessionOwnership.ts
@@ -253,7 +262,7 @@ describe('mcpSessionOwnership unit checks', () => {
 // ---------------------------------------------------------------------------
 interface TestUser {
   uid: string;
-  tenantId: string;
+  tenantId: string | null;
   role: string;
   isSuperAdmin: boolean;
 }
@@ -268,6 +277,12 @@ const TEST_TOKENS: Record<string, TestUser> = {
   'token-user-b': {
     uid: 'user-b-other',
     tenantId: 'tenant-beta',
+    role: 'standard_user',
+    isSuperAdmin: false,
+  },
+  'token-tenantless': {
+    uid: 'user-solo-free',
+    tenantId: null,
     role: 'standard_user',
     isSuperAdmin: false,
   },
@@ -316,7 +331,7 @@ async function initializeMcpSession(
   return { sessionId, responseText };
 }
 
-function createTestMcpApp(opts: { failIdentityResolution?: boolean } = {}) {
+function createTestMcpApp(opts: { failIdentityResolution?: boolean; quotaDeps?: McpQuotaServiceDeps } = {}) {
   const app = express();
   app.use(express.json());
 
@@ -400,6 +415,39 @@ function createTestMcpApp(opts: { failIdentityResolution?: boolean } = {}) {
       const caller = extractMcpCallerPrincipal(result.decoded);
       if (!isMcpSessionOwner(session, caller)) {
         return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
+      }
+
+      if (opts.quotaDeps) {
+        const toolCallCount = countMcpToolCalls(req.body);
+        if (toolCallCount > 0) {
+          const subject = resolveMcpQuotaSubject(session, null);
+          if (subject.kind === 'forbidden') {
+            return res.status(403).json({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: 'Forbidden: Unable to resolve metered MCP caller principal' },
+              id: extractRpcRequestId(req.body),
+            });
+          }
+          if (subject.kind === 'metered') {
+            try {
+              const quotaCheck = await checkAndIncrementTenantMcpQuota(subject.subjectId, opts.quotaDeps, {
+                isSuperAdmin: Boolean(result.decoded?.isSuperAdmin),
+                callCount: toolCallCount,
+              });
+              if (!quotaCheck.allowed) {
+                return res
+                  .status(429)
+                  .json(buildMcpQuotaExceededRpcError(quotaCheck.status, extractRpcRequestId(req.body)));
+              }
+            } catch {
+              return res.status(503).json({
+                jsonrpc: '2.0',
+                error: { code: -32000, message: 'Service Unavailable: Unable to verify tenant MCP quota' },
+                id: extractRpcRequestId(req.body),
+              });
+            }
+          }
+        }
       }
 
       await session.transport.handleRequest(req, res, req.body);
@@ -827,6 +875,178 @@ describe('MCP Streamable HTTP session ownership integration', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  test('Batch tools/call at 99/100 returns 429, tenantless Bearer is metered, and quota read errors return 503', async () => {
+    const fixedNow = new Date('2026-12-30T12:00:00.000Z');
+    const month = getUtcMonthKey(fixedNow);
+    const quotaDocs = new Map<string, Record<string, unknown>>([
+      ['tenant-alpha/system_internal/quotaUsage', { mcpCalls: { [month]: 99 } }],
+    ]);
+    let failQuotaRead = false;
+    let txTail: Promise<unknown> = Promise.resolve();
+
+    const applyPatch = (prev: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> => {
+      const next = { ...prev };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v && typeof v === 'object' && !Array.isArray(v) && '__inc' in (v as Record<string, unknown>)) {
+          const prevNum = typeof next[k] === 'number' ? (next[k] as number) : 0;
+          next[k] = prevNum + Number((v as Record<string, unknown>).__inc);
+        } else if (v && typeof v === 'object' && !Array.isArray(v)) {
+          next[k] = applyPatch(
+            next[k] && typeof next[k] === 'object' ? (next[k] as Record<string, unknown>) : {},
+            v as Record<string, unknown>,
+          );
+        } else {
+          next[k] = v;
+        }
+      }
+      return next;
+    };
+
+    const fakeDb = {
+      async runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+        const exec = async () => {
+          const writes: Array<() => Promise<void>> = [];
+          const tx = {
+            get: (ref: { get: () => Promise<any> }) => ref.get(),
+            set: (ref: { set: (p: Record<string, unknown>) => Promise<void> }, p: Record<string, unknown>) => {
+              writes.push(() => ref.set(p));
+              return tx;
+            },
+          };
+          const out = await fn(tx);
+          for (const w of writes) await w();
+          return out;
+        };
+        const next = txTail.then(exec, exec);
+        txTail = next.catch(() => {});
+        return next;
+      },
+      collection(name: string) {
+        if (name === 'subscriptions') {
+          return {
+            doc: () => ({
+              async get() {
+                return { exists: false, data: () => undefined };
+              },
+            }),
+          };
+        }
+        return {
+          doc(tenantId: string) {
+            return {
+              collection(sub: string) {
+                return {
+                  doc(docId: string) {
+                    const key = `${tenantId}/${sub}/${docId}`;
+                    return {
+                      async get() {
+                        if (failQuotaRead) throw new Error('14 UNAVAILABLE');
+                        const d = quotaDocs.get(key);
+                        return { exists: Boolean(d), data: () => (d ? { ...d } : undefined) };
+                      },
+                      async set(payload: Record<string, unknown>) {
+                        const prev = quotaDocs.get(key) ?? {};
+                        quotaDocs.set(key, applyPatch(prev, payload));
+                      },
+                    };
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const quotaDeps: McpQuotaServiceDeps = {
+      getDb: () => fakeDb,
+      increment: (n: number) => ({ __inc: n }),
+      now: () => fixedNow,
+      captureException: (() => 'evt-test') as any,
+    };
+
+    const { app, mcpTransports } = createTestMcpApp({ quotaDeps });
+    const { server, baseUrl } = await startEphemeralServer(app);
+
+    try {
+      // 1. Batch of 5 tools/call at 99/100 quota must return HTTP 429 without incrementing
+      const { sessionId: alphaSession } = await initializeMcpSession(baseUrl, {
+        authorization: 'Bearer token-user-a',
+      });
+      const batchPayload = Array.from({ length: 5 }, (_, idx) => ({
+        jsonrpc: '2.0',
+        id: 100 + idx,
+        method: 'tools/call',
+        params: {
+          name: 'compute_zoning_envelope',
+          arguments: { zoningCode: 'SR1', parcelAreaM2: 500 },
+        },
+      }));
+      const batchRes = await fetch(`${baseUrl}/api/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          authorization: 'Bearer token-user-a',
+          'mcp-session-id': alphaSession,
+          'mcp-protocol-version': '2025-03-26',
+        },
+        body: JSON.stringify(batchPayload),
+      });
+      assert.equal(batchRes.status, 429);
+      const batchJson = (await batchRes.json()) as { error: { code: number; data: { remaining: number } } };
+      assert.equal(batchJson.error.code, -32029);
+      assert.equal(batchJson.error.data.remaining, 1);
+      assert.equal(
+        (quotaDocs.get('tenant-alpha/system_internal/quotaUsage') as { mcpCalls: Record<string, number> }).mcpCalls[month],
+        99,
+      );
+
+      // 2. Tenantless Bearer caller must be metered against user:<uid> (not 0 quota writes)
+      const { sessionId: soloSession } = await initializeMcpSession(baseUrl, {
+        authorization: 'Bearer token-tenantless',
+      });
+      const soloRes = await fetch(`${baseUrl}/api/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          authorization: 'Bearer token-tenantless',
+          'mcp-session-id': soloSession,
+          'mcp-protocol-version': '2025-03-26',
+        },
+        body: JSON.stringify(TOOL_CALL_PAYLOAD),
+      });
+      assert.equal(soloRes.status, 200);
+      const soloQuota = quotaDocs.get('user:user-solo-free/system_internal/quotaUsage') as
+        | { mcpCalls: Record<string, number> }
+        | undefined;
+      assert.equal(soloQuota?.mcpCalls?.[month], 1);
+
+      // 3. Quota read failure must return HTTP 503 fail-closed (not 200)
+      failQuotaRead = true;
+      const failRes = await fetch(`${baseUrl}/api/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          authorization: 'Bearer token-user-a',
+          'mcp-session-id': alphaSession,
+          'mcp-protocol-version': '2025-03-26',
+        },
+        body: JSON.stringify(TOOL_CALL_PAYLOAD),
+      });
+      assert.equal(failRes.status, 503);
+      const failJson = (await failRes.json()) as { error: { code: number } };
+      assert.equal(failJson.error.code, -32000);
+    } finally {
+      for (const rec of mcpTransports.values()) {
+        await rec.transport.close().catch(() => {});
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -869,5 +1089,23 @@ test('server.ts binds MCP Streamable HTTP sessions to their opening caller and e
     serverContent,
     /userId:\s*`apikey:\$\{result\.tenantApiKey\.keyId\}`[\s\S]*?tenantId:\s*result\.tenantApiKey\.tenantId[\s\S]*?role:\s*'api_key'[\s\S]*?isSuperAdmin:\s*false/,
     'POST /api/mcp must bind tenant API key actorContext strictly to apikey:<keyId>, verified tenantId, role api_key, and isSuperAdmin false'
+  );
+
+  assert.match(
+    serverContent,
+    /const\s+toolCallCount\s*=\s*countMcpToolCalls\(req\.body\)/,
+    'POST /api/mcp must count every tools/call item in single and batched JSON-RPC payloads'
+  );
+
+  assert.match(
+    serverContent,
+    /resolveMcpQuotaSubject\(session,\s*result\.tenantApiKey\?\.tenantId\s*\?\?\s*null\)/,
+    'POST /api/mcp must resolve metered quota subjects for tenant and tenantless Bearer callers'
+  );
+
+  assert.match(
+    serverContent,
+    /err\s+instanceof\s+McpQuotaUnavailableError/,
+    'POST /api/mcp session initialization must fail closed with HTTP 503 on McpQuotaUnavailableError'
   );
 });

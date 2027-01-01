@@ -748,9 +748,11 @@ import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewis
 import {
   buildMcpQuotaExceededRpcError,
   checkAndIncrementTenantMcpQuota,
+  countMcpToolCalls,
   createGetMcpUsageHandler,
   extractRpcRequestId,
-  isMcpToolCallPayload,
+  McpQuotaUnavailableError,
+  resolveMcpQuotaSubject,
   resolveTenantMcpPlan,
   type McpQuotaServiceDeps,
 } from './src/server/mcpQuotaService.ts';
@@ -5716,6 +5718,7 @@ async function startServer() {
   const mcpQuotaDeps: McpQuotaServiceDeps = {
     getDb,
     increment: (n: number) => FieldValue.increment(n),
+    captureException: captureServerException,
   };
 
   const extractMcpApiKeyHeader = (req: express.Request): string | undefined => {
@@ -5832,6 +5835,7 @@ async function startServer() {
       getDb,
       getAdminApp,
       increment: (n: number) => FieldValue.increment(n),
+      captureException: captureServerException,
     }),
   );
 
@@ -5856,23 +5860,45 @@ async function startServer() {
         return res.status(403).json(MCP_SESSION_FORBIDDEN_BODY);
       }
 
-      const meteredTenantId = session.tenantId ?? result.tenantApiKey?.tenantId ?? null;
-      if (meteredTenantId && isMcpToolCallPayload(req.body)) {
-        try {
-          const isSuperAdmin = Boolean((result.decoded as { isSuperAdmin?: boolean } | undefined)?.isSuperAdmin);
-          const quotaCheck = await checkAndIncrementTenantMcpQuota(meteredTenantId, mcpQuotaDeps, { isSuperAdmin });
-          if (!quotaCheck.allowed) {
-            return res
-              .status(429)
-              .json(buildMcpQuotaExceededRpcError(quotaCheck.status, extractRpcRequestId(req.body)));
-          }
-        } catch (err: unknown) {
-          console.error('[MCP HTTP] Failed to evaluate monthly MCP quota:', err);
-          return res.status(503).json({
+      const toolCallCount = countMcpToolCalls(req.body);
+      if (toolCallCount > 0) {
+        const quotaSubject = resolveMcpQuotaSubject(session, result.tenantApiKey?.tenantId ?? null);
+        if (quotaSubject.kind === 'forbidden') {
+          return res.status(403).json({
             jsonrpc: '2.0',
-            error: { code: -32000, message: 'Service Unavailable: Unable to verify tenant MCP quota' },
+            error: { code: -32000, message: 'Forbidden: Unable to resolve metered MCP caller principal' },
             id: extractRpcRequestId(req.body),
           });
+        }
+        if (quotaSubject.kind === 'metered') {
+          try {
+            const isSuperAdmin = Boolean((result.decoded as { isSuperAdmin?: boolean } | undefined)?.isSuperAdmin);
+            const quotaCheck = await checkAndIncrementTenantMcpQuota(quotaSubject.subjectId, mcpQuotaDeps, {
+              isSuperAdmin,
+              callCount: toolCallCount,
+            });
+            if (!quotaCheck.allowed) {
+              return res
+                .status(429)
+                .json(buildMcpQuotaExceededRpcError(quotaCheck.status, extractRpcRequestId(req.body)));
+            }
+          } catch (err: unknown) {
+            console.error('[MCP HTTP] Failed to evaluate monthly MCP quota:', err);
+            if (!(err instanceof McpQuotaUnavailableError)) {
+              try {
+                captureServerException(err, {
+                  tags: { component: 'mcp_http', operation: 'post_mcp_quota_check' },
+                });
+              } catch {
+                // Telemetry must never break the fail-closed 503 response.
+              }
+            }
+            return res.status(503).json({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: 'Service Unavailable: Unable to verify tenant MCP quota' },
+              id: extractRpcRequestId(req.body),
+            });
+          }
         }
       }
 
@@ -5935,7 +5961,10 @@ async function startServer() {
             planTier: tenantPlan.id,
             mcpToolTier: tenantPlan.mcpToolTier,
           };
-        } catch {
+        } catch (err: unknown) {
+          if (err instanceof McpQuotaUnavailableError) {
+            throw err;
+          }
           // Identity resolution failure does not block MCP access; actor stays
           // unbound so tools operate on public reference data only.
           // ownerUid remains strictly bound to result.decoded.uid below.
@@ -5981,6 +6010,17 @@ async function startServer() {
       }
       if (transport) {
         void transport.close().catch(() => {});
+      }
+      if (err instanceof McpQuotaUnavailableError) {
+        console.error('[MCP HTTP] Quota service unavailable during session initialization:', err);
+        if (!res.headersSent) {
+          res.status(503).json({
+            jsonrpc: '2.0',
+            error: { code: -32000, message: 'Service Unavailable: Unable to verify tenant MCP plan' },
+            id: extractRpcRequestId(req.body),
+          });
+        }
+        return;
       }
       console.error('[MCP HTTP] Failed to initialize Streamable HTTP transport:', err);
       if (!res.headersSent) {
