@@ -582,6 +582,14 @@ describe('Municipal services connectors, registry, and pages', () => {
     assert.ok(renderedText.includes('Consumption (kL)'), 'Water panel must label Consumption (kL)');
     assert.ok(renderedText.includes('Consumption (kWh)'), 'Electricity panel must label Consumption (kWh)');
     assert.ok(
+      renderedText.includes('All classes · 2026-08'),
+      'Chart subtitle must include active billing class and dynamic period bounds',
+    );
+    assert.ok(
+      !renderedText.includes('2021-01'),
+      'BillingExplorerPage must not display hardcoded 2021-01 period range',
+    );
+    assert.ok(
       env.container.querySelector('[data-testid="redacted-quantity-note"]'),
       'Expected redacted-quantity suppression note when "*" rows are present',
     );
