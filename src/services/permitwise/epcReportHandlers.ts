@@ -42,16 +42,30 @@ import {
   type EpcOccupancyClass,
   type EpcOwnershipType,
 } from './epcComplianceScreener';
+import type { Response as ExpressResponse } from 'express';
 import {
   generateEpcCompliancePdf,
   type EpcCompliancePdfOptions,
 } from './epcReportPdfService';
 
-export interface EpcReportHandlerDeps {
+export interface EpcHandlerRequest {
+  body?: Record<string, unknown>;
+  auth?: {
+    decodedToken?: { uid?: string };
+    identity?: { uid?: string; tenantId?: string };
+  };
+}
+
+export interface EpcHandlerResponse {
+  status(code: number): this;
+  json(payload: unknown): unknown;
+}
+
+export interface EpcReportHandlerDeps<TRes extends EpcHandlerResponse = ExpressResponse> {
   getSealStoreDb?: () => EpcCompliancePdfOptions['sealStoreDb'] | null;
   /** Optional injected AI narrative drafter (receives ONLY the PII-scrubbed prompt). */
   draftAdvisorySummary?: (scrubbedPrompt: string) => Promise<string | null>;
-  errorHandler: (res: any, err: any) => void;
+  errorHandler: (res: TRes, err: Error & { status?: number; code?: string }) => void;
 }
 
 const VALID_OCCUPANCY_CLASSES = new Set<EpcOccupancyClass>(['A1', 'A2', 'A3', 'G1']);
@@ -97,10 +111,13 @@ function validateCapeTownCoordinates(raw: unknown): {
 /**
  * Express handler adapter for POST /api/epc/reports/pack.
  */
-export function createEpcCompliancePackHandler(
-  deps: EpcReportHandlerDeps
-): (req: any, res: any) => Promise<void> {
-  return async (req: any, res: any): Promise<void> => {
+export function createEpcCompliancePackHandler<
+  TReq extends EpcHandlerRequest = EpcHandlerRequest,
+  TRes extends EpcHandlerResponse = ExpressResponse,
+>(
+  deps: EpcReportHandlerDeps<TRes>
+): (req: TReq, res: TRes) => Promise<void> {
+  return async (req: TReq, res: TRes): Promise<void> => {
     try {
       const body = req.body || {};
       const rawTier = body.tier === undefined ? 'PLAIN' : body.tier;
@@ -172,9 +189,11 @@ export function createEpcCompliancePackHandler(
           annualGhKwhM2Override:
             typeof body.annualGhKwhM2 === 'number' ? body.annualGhKwhM2 : undefined,
         });
-      } catch (validationErr: any) {
+      } catch (validationErr: unknown) {
+        const message =
+          validationErr instanceof Error ? validationErr.message : 'Invalid EPC screening inputs.';
         res.status(400).json({
-          error: validationErr?.message || 'Invalid EPC screening inputs.',
+          error: message,
           code: 'INVALID_EPC_INPUT',
         });
         return;
@@ -247,8 +266,9 @@ export function createEpcCompliancePackHandler(
         disclaimers: screening.disclaimers,
         generatedAt,
       });
-    } catch (err: any) {
-      deps.errorHandler(res, err);
+    } catch (err: unknown) {
+      const normalizedErr = err instanceof Error ? err : new Error(String(err));
+      deps.errorHandler(res, normalizedErr);
     }
   };
 }

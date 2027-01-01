@@ -41,7 +41,7 @@ import {
   PdfDocumentEngine,
 } from '../pdf/pdfDocumentEngine';
 import { createReportSealRecordWithArtifact } from '../reports/ReportSealEngine';
-import { ReportSealStore } from '../reports/ReportSealStore';
+import { ReportSealStore, type ReportSealStoreDeps } from '../reports/ReportSealStore';
 import type { CanonicalSealPayload, ReportSealRecord } from '../reports/types';
 import type { EpcComplianceResult } from './epcComplianceScreener';
 
@@ -73,12 +73,7 @@ export interface EpcCompliancePdfOptions {
   generatedAt: string;
   generatedByUserId?: string;
   advisoryNarrative?: string | null;
-  sealStoreDb?: {
-    collection: (name: string) => {
-      doc: (id: string) => { set: (data: any) => Promise<any> };
-      where: (field: string, op: string, val: any) => any;
-    };
-  };
+  sealStoreDb?: ReportSealStoreDeps['db'];
 }
 
 export interface EpcCompliancePdfResult {

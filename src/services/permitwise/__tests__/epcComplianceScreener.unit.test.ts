@@ -356,11 +356,11 @@ describe('epcComplianceScreener', () => {
   });
 
   test('createEpcCompliancePackHandler rejects Null Island and seals valid Cape Town EPC packs', async () => {
-    const savedSeals: any[] = [];
+    const savedSeals: Array<{ id: string; data: unknown }> = [];
     const mockDb = {
       collection: () => ({
         doc: (id: string) => ({
-          set: async (data: any) => {
+          set: async (data: unknown) => {
             savedSeals.push({ id, data });
           },
         }),
@@ -368,20 +368,33 @@ describe('epcComplianceScreener', () => {
       }),
     };
 
-    const handler = createEpcCompliancePackHandler({
+    interface MockRes {
+      status(code: number): MockRes;
+      json(payload: unknown): MockRes;
+    }
+
+    const handler = createEpcCompliancePackHandler<
+      { body?: Record<string, unknown>; auth?: { identity?: { tenantId?: string; uid?: string } } },
+      MockRes
+    >({
       getSealStoreDb: () => mockDb,
-      errorHandler: (res, err) => res.status(500).json({ error: String(err) }),
+      errorHandler: (res, err) => {
+        res.status(500).json({ error: String(err) });
+      },
     });
 
     const createMockRes = () => {
-      const state: { statusCode: number; body: any } = { statusCode: 200, body: null };
-      const res: any = {
+      const state: { statusCode: number; body: Record<string, unknown> | null } = {
+        statusCode: 200,
+        body: null,
+      };
+      const res: MockRes = {
         status(code: number) {
           state.statusCode = code;
           return res;
         },
-        json(payload: any) {
-          state.body = payload;
+        json(payload: unknown) {
+          state.body = payload as Record<string, unknown>;
           return res;
         },
       };
