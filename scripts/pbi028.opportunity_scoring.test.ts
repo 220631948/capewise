@@ -60,7 +60,7 @@ import {
   type SynergyTier,
 } from '../src/services/permitwise/OpportunityScoringService';
 import { isValidSg26 } from '../src/services/permitwise/DepartureDeltaService';
-import { CADASTRE_PARCELS_STORE } from '../src/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '../src/fixtures/cadastreDemoFixtures';
 
 const VALID_SG26 = 'C0160001000004920000100000';
 const INVALID_SG26 = 'BAD_SG26_CODE';
