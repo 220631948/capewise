@@ -31,6 +31,10 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (unified single-parcel fulfillment): mapped buyer uid to PayFast
+ *     custom_str5 in createCheckoutSession and PayFastPaymentProvider.createSession,
+ *     and removed the silent dummySealId SHA-256 fallback in processWebhookPayment so
+ *     single-parcel payment writes fail fast when no verified sealId is supplied.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -1172,6 +1176,12 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
+
+    const verifiedSealId = typeof payload.sealId === 'string' ? payload.sealId.trim() : '';
+    if (!verifiedSealId) {
+      throw new Error('VERIFIED_SEAL_ID_REQUIRED');
+    }
+
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
 
     return this.db.runTransaction(async (transaction: any) => {
@@ -1190,9 +1200,8 @@ export class PaymentGatewayService {
         }
       }
 
-      const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
       const entitlementToken = this.issueEntitlementToken({
-        sealId: dummySealId,
+        sealId: verifiedSealId,
         buyerEmail: payload.buyerEmail,
         uid: payload.uid,
         sg26: payload.sg26,
@@ -1212,7 +1221,7 @@ export class PaymentGatewayService {
         profile: payload.profile,
         status: 'PAID',
         entitlementToken,
-        sealId: dummySealId,
+        sealId: verifiedSealId,
         shortCode: payload.shortCode || null,
         paidAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
@@ -1225,7 +1234,7 @@ export class PaymentGatewayService {
         alreadyProcessed: false,
         entitlementToken,
         orderId: payload.pspReference,
-        sealId: dummySealId,
+        sealId: verifiedSealId,
       };
     });
   }
