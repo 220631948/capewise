@@ -456,6 +456,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.deepStrictEqual(
       guestSearch.map((r) => r.fullPath).sort(),
       [
+        '/app/compare',
         '/app/heritage',
         '/app/map',
         '/app/map3d',
@@ -472,7 +473,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/verify',
         '/wayleave-screener',
       ],
-      'Guest Cmd+K search must expose public-first spatial, municipal service, and public tool routes while hiding unready arrears',
+      'Guest Cmd+K search must expose public-first spatial, compare, municipal service, and public tool routes while hiding unready arrears',
     );
     const guestServicesGroup = getSidebarGroups({ isAuthenticated: false }, 'general').find(
       (g) => g.key === 'services',
@@ -489,6 +490,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       !readyGuestServicesGroup?.items.some((item) => item.fullPath === '/app/services/arrears'),
       'Guest Municipal Services sidebar group must keep /app/services/arrears hidden while it is a redirect alias',
     );
+    assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['compare']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['suburbs']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas/:areaId']?.guard, 'public');

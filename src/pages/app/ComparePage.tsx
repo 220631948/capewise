@@ -36,6 +36,10 @@
  *     Comparison columns UI; compare-tray mutations; navigation
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Made ComparePage guest-aware for public /app/compare previews:
+ *     disables useProjects when signed out, renders a concise guest preview banner
+ *     preserving ?erfs=&areas= return URLs, and gates AIComparisonSummary and
+ *     CompareExportDialog behind inline sign-in prompts.
  *   - 2026-12-30: Added responsive flex-wrap layout on the header title and action
  *     group so Back, Export Dossier, Copy Link, and Clear All stay within 390px
  *     viewports without horizontal clipping.
@@ -63,7 +67,7 @@
  * ============================================================
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import {
   ArrowLeft,
@@ -83,7 +87,10 @@ import {
   Download,
   Loader2,
   RefreshCw,
+  LogIn,
+  Sparkles,
 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import { useCompareState, CompareItemType, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { Button } from '@/components/ui';
@@ -266,6 +273,10 @@ export interface ComparePageProps {
 export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => {
   useRouteMeta({ title: 'Compare Targets — CapeWise GIS' });
   const navigate = useNavigate();
+  const location = useLocation();
+  const { user } = useAuth();
+  const isAuthenticated = Boolean(user);
+  const signInState = { from: location };
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     compareItems,
@@ -279,12 +290,13 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
     hydrateAllItems,
   } = useCompareState();
   const { deferDelete } = useDestructiveAction();
-  const { projects } = useProjects();
+  const { projects } = useProjects({ enabled: isAuthenticated });
   const { toast } = useToast();
   const [weights, setWeights] = useState<ScenarioWeights>(() =>
     parseCompareWeightsParam(searchParams)
   );
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [guestAuthPrompt, setGuestAuthPrompt] = useState<string | null>(null);
   const [activeExportFormat, setActiveExportFormat] = useState<CompareExportFormat | null>(null);
   const hasHydratedErfsRef = useRef(false);
   const skipNextSyncRef = useRef(false);
@@ -509,6 +521,16 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
     void Promise.all(failedParcelIds.map((id) => hydrateItem(id, { force: true })));
   }, [compareItems, failedParcelIds, hydrateAllItems, hydrateItem]);
 
+  const handleOpenExportDialog = useCallback(() => {
+    if (!isAuthenticated) {
+      setGuestAuthPrompt(
+        'Sign in to export underwriting dossiers (CSV, GeoJSON, and PDF) from your comparison.'
+      );
+      return;
+    }
+    setExportDialogOpen(true);
+  }, [isAuthenticated]);
+
   const handleExportDossier = useCallback(
     async (format: CompareExportFormat) => {
       if (dossier.entries.length === 0 || activeExportFormat !== null) return;
@@ -614,7 +636,7 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setExportDialogOpen(true)}
+                  onClick={handleOpenExportDialog}
                   aria-label="Export underwriting dossier"
                 >
                   <Download className="w-4 h-4 mr-2" /> Export Dossier
@@ -641,13 +663,67 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
         </div>
       </header>
 
-      <div role="region" aria-label="Comparison Matrix" className="flex-1 overflow-x-auto overflow-y-auto">
-        <div className="min-w-fit max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+      <div role="region" aria-label="Comparison Matrix" className="flex-1 overflow-y-auto overflow-x-hidden">
+        <div className="w-full min-w-0 max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
           {/* Global messaging */}
           <div className="space-y-4">
             <DataStatusBanner
               status="Data Integrity: Authoritative City of Cape Town and Western Cape Province layers are active. Performance caching enabled for large datasets."
             />
+
+            {!isAuthenticated && (
+              <div
+                role="region"
+                aria-label="Guest compare preview options"
+                className="rounded-lg border border-primary-tint bg-primary-tint p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+              >
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-fg-primary-tint">
+                    Guest Preview — Public Parcel &amp; Suburb Comparison
+                  </p>
+                  <p className="text-sm text-fg-secondary">
+                    Compare live City of Cape Town parcels and suburbs, adjust deterministic scenario weights, and copy shareable links. Sign in for AI summaries and underwriting exports.
+                  </p>
+                </div>
+                <Link
+                  to="/sign-in"
+                  state={signInState}
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <LogIn className="w-4 h-4" aria-hidden="true" />
+                  Sign in
+                </Link>
+              </div>
+            )}
+
+            {!isAuthenticated && guestAuthPrompt && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-lg border border-state-info-border bg-state-info-bg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <p className="text-sm font-medium text-fg-primary">{guestAuthPrompt}</p>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Link
+                    to="/sign-in"
+                    state={signInState}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-600 px-3.5 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <LogIn className="w-4 h-4" aria-hidden="true" />
+                    Sign in to continue
+                  </Link>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-[44px]"
+                    onClick={() => setGuestAuthPrompt(null)}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {hasBookmarks && (
               <HeadingSection>
@@ -691,7 +767,36 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
             </section>
           ) : (
             <div className="space-y-6">
-              <AIComparisonSummary items={compareItems} dossier={dossier} />
+              {isAuthenticated ? (
+                <AIComparisonSummary items={compareItems} dossier={dossier} />
+              ) : compareItems.length >= 2 ? (
+                <section
+                  aria-label="AI Comparison Summary sign-in prompt"
+                  className="rounded-xl border border-border-default bg-elevated p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="rounded-lg bg-primary-500/10 p-2 text-primary-600 shrink-0">
+                      <Sparkles className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="space-y-1">
+                      <h2 className="text-sm font-bold text-fg-primary">
+                        AI Comparison Summary
+                      </h2>
+                      <p className="text-xs text-fg-secondary">
+                        Sign in to generate an AI synthesis across your shortlisted parcels and suburbs while preserving your current comparison link.
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    to="/sign-in"
+                    state={signInState}
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <LogIn className="w-4 h-4" aria-hidden="true" />
+                    Sign in for AI Summary
+                  </Link>
+                </section>
+              ) : null}
 
               {compareItems.length >= 2 ? (
                 <HeadingSection>
@@ -711,7 +816,7 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setExportDialogOpen(true)}
+                      onClick={handleOpenExportDialog}
                       accessibleDescription="Open multi-format dossier export menu (CSV, GeoJSON, PDF)"
                     >
                       <Download className="w-4 h-4 mr-2" aria-hidden="true" />
@@ -888,13 +993,15 @@ export const ComparePage = ({ _searchTestOverrides }: ComparePageProps = {}) => 
         </div>
       </div>
 
-      <CompareExportDialog
-        isOpen={exportDialogOpen}
-        onClose={() => setExportDialogOpen(false)}
-        dossier={dossier}
-        activeExportFormat={activeExportFormat}
-        onExport={handleExportDossier}
-      />
+      {isAuthenticated && (
+        <CompareExportDialog
+          isOpen={exportDialogOpen}
+          onClose={() => setExportDialogOpen(false)}
+          dossier={dossier}
+          activeExportFormat={activeExportFormat}
+          onExport={handleExportDossier}
+        />
+      )}
     </div>
   );
 };

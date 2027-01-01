@@ -25,7 +25,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-31: Dynamically import CompareTray and SuburbTable inside test bodies
- *     so @radix-ui/utils evaluates canUseDOM after withDom installs JSDOM globals.
+ *     so @radix-ui/utils evaluates canUseDOM after withDom installs JSDOM globals
+ *     (preventing AggregateError in NonModalDrawer and FeatureAttributeTable subtests).
  * ============================================================
  */
 

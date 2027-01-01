@@ -30,6 +30,8 @@
  *     strict 1:1 parity against APP_ROUTE_MANIFEST by routeManifest.unit.test.ts
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Opened /app/compare to guard: 'public' for self-serve guest
+ *     comparison previews.
  *   - 2026-12-30: Converted /app/services/arrears to a public redirect alias
  *     targeting /app/services/billing while arrears and prepaid datasets await
  *     publication.
@@ -91,7 +93,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'deals', fullPath: '/app/deals', canonicalTarget: '/app/deals', disposition: 'nav', guard: 'auth' },
   { path: 'projects', fullPath: '/app/projects', canonicalTarget: '/app/projects', disposition: 'nav', guard: 'auth' },
   { path: 'tasks', fullPath: '/app/tasks', canonicalTarget: '/app/tasks', disposition: 'nav', guard: 'auth' },
-  { path: 'compare', fullPath: '/app/compare', canonicalTarget: '/app/compare', disposition: 'nav', guard: 'auth' },
+  { path: 'compare', fullPath: '/app/compare', canonicalTarget: '/app/compare', disposition: 'nav', guard: 'public' },
   { path: 'analytics', fullPath: '/app/analytics', canonicalTarget: '/app/analytics', disposition: 'nav', guard: 'auth' },
 
   // Workspace Library

@@ -41,6 +41,9 @@
  *   - 2026-12-31: Wired OmniSearchPalette to shared mapLayerStore (activeLayers
  *     and onToggleLayer) and guarded onSelectResult with extractValidLngLat
  *     without redundant /app/map navigation when already on the map route.
+ *   - 2026-12-30: Passed responsive sidebarOffset ('expanded' | 'collapsed' | 'none')
+ *     to CompareTray so guests and signed-in users see a centered tray regardless
+ *     of sidebar visibility or collapse state.
  *   - 2026-12-30: Migrated workspace navigation drawer from hand-rolled motion.div overlay to shared Radix Sheet primitive (Sheet, SheetContent, SheetTitle, SheetDescription, SheetClose) to restore fixed z-drawer backdrop dimming, click-outside dismissal, focus trapping, aria-modal="true", and native Escape handling; replaced md:hidden CSS hiding with a matchMedia('(min-width: 768px)') auto-close guard on non-map routes.
  *   - 2026-12-26: Added scroll-pad-has-bottom-bar on the inner main scroll container so descendant fixed bottom action bars (e.g. TenantSettingsPage) automatically receive bottom scroll-padding clearance via CSS :has().
  *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
@@ -653,7 +656,15 @@ export const AppLayout = () => {
           </div>
           
           {/* Spatial compare drawer list slider */}
-          <CompareTray />
+          <CompareTray
+            sidebarOffset={
+              showDesktopSidebar
+                ? sidebarCollapsed
+                  ? 'collapsed'
+                  : 'expanded'
+                : 'none'
+            }
+          />
         </main>
       </div>
 
