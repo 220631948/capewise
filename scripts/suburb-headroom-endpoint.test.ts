@@ -31,7 +31,7 @@ import http from 'node:http';
 
 const headroomLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 10,
+  limit: 10,
   message: { code: 'RATE_LIMITED', message: 'Too many headroom requests, try again later.' },
   validate: { trustProxy: false, forwardedHeader: false },
 });

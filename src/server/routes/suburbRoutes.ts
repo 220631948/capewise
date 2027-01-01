@@ -168,7 +168,7 @@ export function resetChoroplethCache(): void {
 
 const suburbLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 60,
+  limit: 60,
   message: { error: 'Too many suburb dashboard requests, please try again later.' },
 });
 

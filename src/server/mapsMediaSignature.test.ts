@@ -178,7 +178,7 @@ describe('createRequireAuthOrMediaSignature middleware', () => {
   const app = express();
   const testMapsLimiter = rateLimit({
     windowMs: 60_000,
-    max: 100,
+    limit: 100,
     standardHeaders: true,
     legacyHeaders: false,
   });

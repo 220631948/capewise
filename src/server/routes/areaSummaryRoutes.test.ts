@@ -154,7 +154,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
     middlewares.push(
       rateLimit({
         windowMs: 15 * 60 * 1000,
-        max: opts.rateLimitMax,
+        limit: opts.rateLimitMax,
         message: { error: 'Too many Gemini AI requests, please try again later.', isQuotaExceeded: true },
         validate: { trustProxy: false, forwardedHeader: false },
       }),

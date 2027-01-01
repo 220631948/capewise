@@ -344,7 +344,7 @@ describe('Monthly MCP quota metering & HTTP 429 JSON-RPC error', () => {
     });
     app.get(
       '/api/mcp/usage',
-      rateLimit({ windowMs: 60_000, max: 100 }),
+      rateLimit({ windowMs: 60_000, limit: 100 }),
       requireAuth,
       createGetMcpUsageHandler({ getDb: () => db, getAdminApp: () => ({}), increment, now: () => fixedNow }),
     );

@@ -230,7 +230,7 @@ export function createWatchlistMonitorRouter(deps: WatchlistMonitorRouterDeps): 
     deps.rateLimiter ??
     rateLimit({
       windowMs: 60 * 1000,
-      max: 10,
+      limit: 10,
       standardHeaders: true,
       legacyHeaders: false,
       message: {

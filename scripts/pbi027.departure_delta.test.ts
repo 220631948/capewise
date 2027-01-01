@@ -118,7 +118,7 @@ test('mounted departure guard returns structured 401 and passes one verified pri
   }, { structuredErrors: true });
   const departureTestLimiter = rateLimit({
     windowMs: 60 * 1000,
-    max: 100,
+    limit: 100,
     standardHeaders: false,
     legacyHeaders: false,
     validate: { trustProxy: false, forwardedHeader: false },

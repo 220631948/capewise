@@ -581,7 +581,7 @@ async function withCustomAreaSummaryServer(
 
   const areaSummaryTestLimiter = rateLimit({
     windowMs: 60 * 1000,
-    max: 1000,
+    limit: 1000,
     standardHeaders: false,
     legacyHeaders: false,
     validate: { trustProxy: false, forwardedHeader: false },
@@ -1056,7 +1056,7 @@ async function withGeminiMockServer(
 
   const geminiMockTestLimiter = rateLimit({
     windowMs: 60_000,
-    max: 1000,
+    limit: 1000,
     standardHeaders: false,
     legacyHeaders: false,
     validate: { trustProxy: false, forwardedHeader: false },

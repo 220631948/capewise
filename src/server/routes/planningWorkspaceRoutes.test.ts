@@ -271,7 +271,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
 
   const testPlanningLimiter = rateLimit({
     windowMs: 60_000,
-    max: 1000,
+    limit: 1000,
     standardHeaders: false,
     legacyHeaders: false,
     validate: { trustProxy: false, forwardedHeader: false },

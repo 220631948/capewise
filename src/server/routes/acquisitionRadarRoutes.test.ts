@@ -299,7 +299,7 @@ describe('acquisitionRadarRoutes', () => {
 
     const tightLimiter = rateLimit({
       windowMs: 60 * 1000,
-      max: 1,
+      limit: 1,
       standardHeaders: true,
       legacyHeaders: false,
       message: { code: 'RATE_LIMITED', error: 'Too many requests' },

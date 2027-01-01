@@ -706,7 +706,7 @@ export function createCadDxfRouter(
 
   const defaultMassingLimiter = rateLimit({
     windowMs: 1 * 60 * 1000,
-    max: 100,
+    limit: 100,
     standardHeaders: true,
     legacyHeaders: false,
     validate: { trustProxy: false, forwardedHeader: false },

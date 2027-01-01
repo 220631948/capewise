@@ -94,7 +94,7 @@ const EXTRACTOR_SCRIPT = path.join(ROOT_DIR, 'scripts', 'field', 'extract_survey
 
 const surveyImportLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 60,
+  limit: 60,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many survey import requests, please try again later.' },
@@ -102,7 +102,7 @@ const surveyImportLimiter = rateLimit({
 
 const surveyApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 120,
+  limit: 120,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many survey requests, please try again later.' },
