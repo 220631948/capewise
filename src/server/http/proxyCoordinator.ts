@@ -848,8 +848,9 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
             const safeCode = guard.errorCode
               ? guard.errorCode.replace(/[\r\n]+/g, ' ').slice(0, 64)
               : 'unknown';
+            const safeUrl = url.replace(/[\r\n]+/g, ' ');
             console.warn(
-              `[PROXY] Upstream returned HTTP 200 JSON error (code=${safeCode}) for ${url}; bypassing cache.`
+              `[PROXY] Upstream returned HTTP 200 JSON error (code=${safeCode}) for ${safeUrl}; bypassing cache.`
             );
           }
 
