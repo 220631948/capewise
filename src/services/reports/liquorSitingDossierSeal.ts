@@ -48,10 +48,10 @@ import {
   type LiquorSitingDossierPdfInput,
 } from './liquorSitingDossierPdf';
 import {
-  computeCanonicalPayloadDigest,
-  createReportSealRecordWithArtifact,
-  deriveShortCode,
-} from './ReportSealEngine';
+  dossierSealService,
+  type DossierSealQuotaOptions,
+} from './DossierSealService';
+import type { ReportSealStoreDeps } from './ReportSealStore';
 import type { CanonicalSealPayload, ReportSealRecord } from './types';
 
 export interface SealLiquorSitingDossierOptions {
@@ -60,6 +60,8 @@ export interface SealLiquorSitingDossierOptions {
   monthlyRatesZar?: number;
   generatedByUserId?: string;
   expiresAt?: string | null;
+  sealStoreDb?: ReportSealStoreDeps['db'] | null;
+  quota?: DossierSealQuotaOptions | null;
 }
 
 export interface SealedLiquorSitingDossierResult {
@@ -69,7 +71,7 @@ export interface SealedLiquorSitingDossierResult {
 
 /**
  * Renders a WCLA public-interest liquor siting dossier PDF and cryptographically
- * seals its exact output bytes with ReportSealEngine ('liquor_siting_dossier').
+ * seals its exact output bytes via the shared DossierSealService two-phase pipeline.
  */
 export async function buildAndSealLiquorSitingDossier(
   input: LiquorSitingDossierPdfInput,
@@ -91,29 +93,25 @@ export async function buildAndSealLiquorSitingDossier(
     liquorScreeningCompleteness: input.sensitiveScreening?.completenessStatus ?? 'UNVERIFIED',
   };
 
-  const payloadDigest = computeCanonicalPayloadDigest(canonicalPayload);
-  const shortCode = deriveShortCode(payloadDigest);
-
-  const pdfBytes = await buildLiquorSitingDossierPdf({
-    ...input,
-    generatedAt,
-    sealShortCode: shortCode,
-    sealDigestHex: payloadDigest,
+  const sealed = await dossierSealService.sealDossier({
+    payload: canonicalPayload,
+    parcelId: input.parcelId,
+    reportType: 'liquor_siting_dossier',
+    generatedByUserId: options.generatedByUserId,
+    expiresAt: options.expiresAt ?? null,
+    sealStoreDb: options.sealStoreDb ?? null,
+    quota: options.quota ?? null,
+    renderPdf: async ({ sealId, shortCode }) =>
+      buildLiquorSitingDossierPdf({
+        ...input,
+        generatedAt,
+        sealShortCode: shortCode,
+        sealDigestHex: sealId,
+      }),
   });
 
-  const sealRecord = createReportSealRecordWithArtifact(
-    canonicalPayload,
-    {
-      parcelId: input.parcelId,
-      reportType: 'liquor_siting_dossier',
-      generatedByUserId: options.generatedByUserId,
-      expiresAt: options.expiresAt ?? null,
-    },
-    pdfBytes,
-  );
-
   return {
-    pdfBytes,
-    sealRecord,
+    pdfBytes: sealed.pdfBytes,
+    sealRecord: sealed.sealRecord,
   };
 }
