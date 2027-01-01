@@ -26,8 +26,8 @@
  *   on /app/map and the Advisory Planning Dossier export on /app/planning.
  *
  * KEY ELEMENTS:
- *   - getSheetDimensions, computeSheetLayout
- *   - computeGeodesicScaleBar, computeNorthArrowGeometry
+ *   - getSheetDimensions, computeSheetLayout, computeFittedImageBounds
+ *   - computeGeodesicScaleBar, computeNorthArrowGeometry, computeMapOverlayPlacements
  *   - formatCoordinateStamp, buildActiveLayerLegendItems
  *   - composeCartographicMapPdf, composePlanningDossierPdf
  *
@@ -50,6 +50,10 @@
  *   Output: { bytes: Uint8Array, filename: string, warnings: string[] }
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Derived geodesic scale and clamped map overlay placements
+ *     from aspect-fitted snapshot bounds (falling back to mapFrame when
+ *     snapshot capture fails) and measured statutory footer page labels
+ *     dynamically before truncating coordinate stamps.
  *   - 2026-12-27: Delegated sanitizePdfText, wrapTextLines, and truncateText to
  *     the shared pure module src/services/pdf/pdfTextLayout.ts.
  *   - 2026-12-26: Initial creation of client-side cartographic print sheet
@@ -228,6 +232,17 @@ export interface ComposedPdfResult {
   warnings: string[];
 }
 
+export interface MapOverlayPlacements {
+  northArrow: {
+    box: LayoutBox;
+    centerX: number;
+    centerY: number;
+  };
+  scaleBar: {
+    box: LayoutBox;
+  };
+}
+
 // ============================================================================
 // Constants & Pure Cartographic Helpers
 // ============================================================================
@@ -248,6 +263,16 @@ const NICE_SCALE_DISTANCES_M = [
 ] as const;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+
+const MAP_SNAPSHOT_INNER_PAD_PT = 2;
+const NORTH_ARROW_BOX_SIZE_PT = 46;
+const NORTH_ARROW_INSET_PT = 8;
+const SCALE_BAR_PAD_X_PT = 8;
+const SCALE_BAR_MIN_WIDTH_PT = 118;
+const SCALE_BAR_HEIGHT_PT = 32;
+const SCALE_BAR_INSET_PT = 10;
+const FOOTER_LABEL_GUTTER_PT = 12;
+const FOOTER_MIN_COORD_WIDTH_PT = 40;
 
 export { sanitizePdfText };
 
@@ -361,6 +386,88 @@ export function computeSheetLayout(options: {
     mapFrame,
     legendPanel,
     footer,
+  };
+}
+
+/**
+ * Computes the aspect-ratio-preserving contain-fit rectangle `(x, y, width, height)`
+ * for an embedded snapshot inside `frame` with symmetric `innerPad`, preserving
+ * the full captured map extent without cropping.
+ */
+export function computeFittedImageBounds(
+  frame: LayoutBox,
+  imageWidth: number,
+  imageHeight: number,
+  innerPad = MAP_SNAPSHOT_INNER_PAD_PT
+): LayoutBox {
+  const safePad = Math.max(0, Number.isFinite(innerPad) ? innerPad : 0);
+  const availW = Math.max(1, frame.width - safePad * 2);
+  const availH = Math.max(1, frame.height - safePad * 2);
+  const safeImgW = Math.max(1, Number.isFinite(imageWidth) && imageWidth > 0 ? imageWidth : 1);
+  const safeImgH = Math.max(1, Number.isFinite(imageHeight) && imageHeight > 0 ? imageHeight : 1);
+  const imgScale = Math.min(availW / safeImgW, availH / safeImgH);
+  const width = safeImgW * imgScale;
+  const height = safeImgH * imgScale;
+  const x = frame.x + safePad + (availW - width) / 2;
+  const y = frame.y + safePad + (availH - height) / 2;
+  return { x, y, width, height };
+}
+
+/**
+ * Computes clamped bounding boxes for the top-right north arrow badge and
+ * bottom-left geodesic scale bar badge anchored inside `bounds`.
+ */
+export function computeMapOverlayPlacements(
+  bounds: LayoutBox,
+  scaleBar: Pick<GeodesicScaleBarResult, 'barWidthPt'>
+): MapOverlayPlacements {
+  const northPreferredX =
+    bounds.x + bounds.width - NORTH_ARROW_INSET_PT - NORTH_ARROW_BOX_SIZE_PT;
+  const northPreferredY =
+    bounds.y + bounds.height - NORTH_ARROW_INSET_PT - NORTH_ARROW_BOX_SIZE_PT;
+  const northX = Math.max(
+    bounds.x,
+    Math.min(northPreferredX, bounds.x + bounds.width - NORTH_ARROW_BOX_SIZE_PT)
+  );
+  const northY = Math.max(
+    bounds.y,
+    Math.min(northPreferredY, bounds.y + bounds.height - NORTH_ARROW_BOX_SIZE_PT)
+  );
+
+  const scaleBoxWidth = Math.max(
+    scaleBar.barWidthPt + SCALE_BAR_PAD_X_PT * 2,
+    SCALE_BAR_MIN_WIDTH_PT
+  );
+  const scalePreferredX = bounds.x + SCALE_BAR_INSET_PT;
+  const scalePreferredY = bounds.y + SCALE_BAR_INSET_PT;
+  const scaleX = Math.max(
+    bounds.x,
+    Math.min(scalePreferredX, bounds.x + bounds.width - scaleBoxWidth)
+  );
+  const scaleY = Math.max(
+    bounds.y,
+    Math.min(scalePreferredY, bounds.y + bounds.height - SCALE_BAR_HEIGHT_PT)
+  );
+
+  return {
+    northArrow: {
+      box: {
+        x: northX,
+        y: northY,
+        width: NORTH_ARROW_BOX_SIZE_PT,
+        height: NORTH_ARROW_BOX_SIZE_PT,
+      },
+      centerX: northX + NORTH_ARROW_BOX_SIZE_PT / 2,
+      centerY: northY + NORTH_ARROW_BOX_SIZE_PT / 2,
+    },
+    scaleBar: {
+      box: {
+        x: scaleX,
+        y: scaleY,
+        width: scaleBoxWidth,
+        height: SCALE_BAR_HEIGHT_PT,
+      },
+    },
   };
 }
 
@@ -917,9 +1024,16 @@ function drawSharedStatutoryFooter(params: {
   const innerWidth = box.width - padX * 2;
   let textY = box.y + box.height - 12;
 
+  const pageLabelClean = sanitizePdfText(pageLabel);
+  const pageLabelWidth = fontMono.widthOfTextAtSize(pageLabelClean, 6.8);
+  const coordMaxWidth = Math.max(
+    FOOTER_MIN_COORD_WIDTH_PT,
+    innerWidth - pageLabelWidth - FOOTER_LABEL_GUTTER_PT
+  );
+
   if (coordinateStamp) {
     const coordLine = `${coordinateStamp.wgs84Label}   |   ${coordinateStamp.lo19Label}`;
-    page.drawText(truncateText(coordLine, fontMono, 6.8, innerWidth - 90), {
+    page.drawText(truncateText(coordLine, fontMono, 6.8, coordMaxWidth), {
       x: box.x + padX,
       y: textY,
       size: 6.8,
@@ -927,17 +1041,18 @@ function drawSharedStatutoryFooter(params: {
       color: palette.inkDark,
     });
   } else {
-    page.drawText('Coordinate stamp omitted or unavailable', {
-      x: box.x + padX,
-      y: textY,
-      size: 6.8,
-      font: fontMono,
-      color: palette.inkMuted,
-    });
+    page.drawText(
+      truncateText('Coordinate stamp omitted or unavailable', fontMono, 6.8, coordMaxWidth),
+      {
+        x: box.x + padX,
+        y: textY,
+        size: 6.8,
+        font: fontMono,
+        color: palette.inkMuted,
+      }
+    );
   }
 
-  const pageLabelClean = sanitizePdfText(pageLabel);
-  const pageLabelWidth = fontMono.widthOfTextAtSize(pageLabelClean, 6.8);
   page.drawText(pageLabelClean, {
     x: box.x + box.width - padX - pageLabelWidth,
     y: textY,
@@ -971,7 +1086,7 @@ function drawNorthArrowOverlay(params: {
   fontMono: PDFFont;
 }): void {
   const { page, centerX, centerY, bearingDeg, palette, fontBold, fontMono } = params;
-  const boxSize = 46;
+  const boxSize = NORTH_ARROW_BOX_SIZE_PT;
   const boxX = centerX - boxSize / 2;
   const boxY = centerY - boxSize / 2;
 
@@ -1070,11 +1185,11 @@ function drawScaleBarOverlay(params: {
   fontMono: PDFFont;
 }): void {
   const { page, x, y, scaleBar, palette, fontBold, fontMono } = params;
-  const padX = 8;
+  const padX = SCALE_BAR_PAD_X_PT;
   const padY = 6;
   const barHeight = 5;
-  const boxWidth = Math.max(scaleBar.barWidthPt + padX * 2, 118);
-  const boxHeight = 32;
+  const boxWidth = Math.max(scaleBar.barWidthPt + padX * 2, SCALE_BAR_MIN_WIDTH_PT);
+  const boxHeight = SCALE_BAR_HEIGHT_PT;
 
   page.drawRectangle({
     x,
@@ -1286,13 +1401,6 @@ export async function composeCartographicMapPdf(
     hasSubtitleOrNotes: Boolean(options.subtitle?.trim() || options.notes?.trim()),
   });
 
-  const scaleBar = computeGeodesicScaleBar({
-    latitude: options.center[1],
-    zoom: options.zoom,
-    mapFrameWidthPt: layout.mapFrame.width,
-    canvasWidthPx: options.canvasWidthPx,
-  });
-
   const legendMaxItems =
     options.paperSize === 'A3'
       ? options.orientation === 'landscape'
@@ -1329,6 +1437,37 @@ export async function composeCartographicMapPdf(
     width: layout.width,
     height: layout.height,
     color: palette.paper,
+  });
+
+  // Decode and embed snapshot first so geodesic scale and overlays derive from
+  // the actual aspect-fitted image bounds rather than the outer mapFrame.
+  const pngBytes = decodePngDataUrl(options.mapSnapshotDataUrl);
+  let embeddedMap: Awaited<ReturnType<PDFDocument['embedPng']>> | null = null;
+  let fittedImageBounds: LayoutBox | null = null;
+  if (pngBytes) {
+    try {
+      embeddedMap = await pdfDoc.embedPng(pngBytes);
+      fittedImageBounds = computeFittedImageBounds(
+        layout.mapFrame,
+        embeddedMap.width,
+        embeddedMap.height,
+        MAP_SNAPSHOT_INNER_PAD_PT
+      );
+    } catch {
+      embeddedMap = null;
+      fittedImageBounds = null;
+      warnings.push('Map canvas snapshot could not be embedded; rendered vector grid fallback.');
+    }
+  } else {
+    warnings.push('Live map canvas snapshot was unavailable; rendered vector grid fallback.');
+  }
+
+  const activeMapBounds = fittedImageBounds ?? layout.mapFrame;
+  const scaleBar = computeGeodesicScaleBar({
+    latitude: options.center[1],
+    zoom: options.zoom,
+    mapFrameWidthPt: activeMapBounds.width,
+    canvasWidthPx: options.canvasWidthPx,
   });
 
   const dateLabel = options.generatedAt
@@ -1368,37 +1507,14 @@ export async function composeCartographicMapPdf(
     borderWidth: 1.2,
   });
 
-  const pngBytes = decodePngDataUrl(options.mapSnapshotDataUrl);
-  let snapshotEmbedded = false;
-  if (pngBytes) {
-    try {
-      const embeddedMap = await pdfDoc.embedPng(pngBytes);
-      const innerPad = 2;
-      const availW = layout.mapFrame.width - innerPad * 2;
-      const availH = layout.mapFrame.height - innerPad * 2;
-      const imgScale = Math.min(
-        availW / Math.max(1, embeddedMap.width),
-        availH / Math.max(1, embeddedMap.height)
-      );
-      const drawW = embeddedMap.width * imgScale;
-      const drawH = embeddedMap.height * imgScale;
-      const imgX = layout.mapFrame.x + innerPad + (availW - drawW) / 2;
-      const imgY = layout.mapFrame.y + innerPad + (availH - drawH) / 2;
-      page.drawImage(embeddedMap, {
-        x: imgX,
-        y: imgY,
-        width: drawW,
-        height: drawH,
-      });
-      snapshotEmbedded = true;
-    } catch {
-      warnings.push('Map canvas snapshot could not be embedded; rendered vector grid fallback.');
-    }
+  if (embeddedMap && fittedImageBounds) {
+    page.drawImage(embeddedMap, {
+      x: fittedImageBounds.x,
+      y: fittedImageBounds.y,
+      width: fittedImageBounds.width,
+      height: fittedImageBounds.height,
+    });
   } else {
-    warnings.push('Live map canvas snapshot was unavailable; rendered vector grid fallback.');
-  }
-
-  if (!snapshotEmbedded) {
     // Clean vector graticule fallback inside map frame
     const cx = layout.mapFrame.x + layout.mapFrame.width / 2;
     const cy = layout.mapFrame.y + layout.mapFrame.height / 2;
@@ -1425,12 +1541,14 @@ export async function composeCartographicMapPdf(
     });
   }
 
-  // Vector North Arrow (top-right inside map frame)
+  const overlayPlacements = computeMapOverlayPlacements(activeMapBounds, scaleBar);
+
+  // Vector North Arrow (top-right inside fitted map image or fallback frame)
   if (showNorthArrow) {
     drawNorthArrowOverlay({
       page,
-      centerX: layout.mapFrame.x + layout.mapFrame.width - 31,
-      centerY: layout.mapFrame.y + layout.mapFrame.height - 31,
+      centerX: overlayPlacements.northArrow.centerX,
+      centerY: overlayPlacements.northArrow.centerY,
       bearingDeg: options.bearing ?? 0,
       palette,
       fontBold,
@@ -1438,12 +1556,12 @@ export async function composeCartographicMapPdf(
     });
   }
 
-  // Geodesic Metric Scale Bar (bottom-left inside map frame)
+  // Geodesic Metric Scale Bar (bottom-left inside fitted map image or fallback frame)
   if (showScaleBar) {
     drawScaleBarOverlay({
       page,
-      x: layout.mapFrame.x + 10,
-      y: layout.mapFrame.y + 10,
+      x: overlayPlacements.scaleBar.box.x,
+      y: overlayPlacements.scaleBar.box.y,
       scaleBar,
       palette,
       fontBold,
