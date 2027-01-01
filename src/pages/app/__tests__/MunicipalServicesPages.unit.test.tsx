@@ -16,6 +16,8 @@
  *     mapLayerRegistry and /app/services/arrears sidebar visibility is gated
  *   - Verify BillingExplorerPage loading skeletons, error retry, kL/kWh labels,
  *     ?suburb= hydration, Open in Map link, Chart/Table toggle, and CSV export
+ *   - Verify BillingExplorerPage combobox open/close state, zero no-match flash,
+ *     AbortController stale-response guard, partial-outage retry, and compact YAxis ticks
  *   - Verify ServicesValuationsPage Chart/Table toggle and CSV export
  *   - Verify ArrearsPrepaidPage, ArrearsPanel, and PrepaidPanel Chart/Table
  *     toggle and CSV export
@@ -38,7 +40,7 @@
 import { describe, it, afterEach, before } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import {
@@ -54,7 +56,10 @@ import {
 } from '@/config/routeManifest';
 import { buildCsvContent } from '@/utils/csvExport';
 
+let createRoot: typeof import('react-dom/client').createRoot;
 let BillingExplorerPage: typeof import('@/pages/app/BillingExplorerPage').BillingExplorerPage;
+let formatBillingAxisTick: typeof import('@/pages/app/BillingExplorerPage').formatBillingAxisTick;
+let formatBillingTooltipValue: typeof import('@/pages/app/BillingExplorerPage').formatBillingTooltipValue;
 let ServicesValuationsPage: typeof import('@/pages/app/ServicesValuationsPage').ServicesValuationsPage;
 let ArrearsPrepaidPage: typeof import('@/pages/app/services/ArrearsPrepaidPage').ArrearsPrepaidPage;
 let ArrearsPanel: typeof import('@/pages/app/services/ArrearsPrepaidPage').ArrearsPanel;
@@ -88,10 +93,13 @@ function setupDom(url = 'http://localhost/app/services/billing'): DomEnv {
     Document: g.Document,
     Window: g.Window,
     HTMLElement: g.HTMLElement,
+    HTMLInputElement: g.HTMLInputElement,
     SVGElement: g.SVGElement,
     Node: g.Node,
     Event: g.Event,
     MouseEvent: g.MouseEvent,
+    KeyboardEvent: g.KeyboardEvent,
+    FocusEvent: g.FocusEvent,
     ResizeObserver: g.ResizeObserver,
     getComputedStyle: g.getComputedStyle,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
@@ -111,10 +119,13 @@ function setupDom(url = 'http://localhost/app/services/billing'): DomEnv {
   g.Document = dom.window.Document;
   g.Window = dom.window.Window;
   g.HTMLElement = dom.window.HTMLElement;
+  g.HTMLInputElement = dom.window.HTMLInputElement;
   g.SVGElement = dom.window.SVGElement;
   g.Node = dom.window.Node;
   g.Event = dom.window.Event;
   g.MouseEvent = dom.window.MouseEvent;
+  g.KeyboardEvent = dom.window.KeyboardEvent;
+  g.FocusEvent = dom.window.FocusEvent;
   g.ResizeObserver = MockResizeObserver;
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   g.IS_REACT_ACT_ENVIRONMENT = true;
@@ -156,10 +167,13 @@ function setupDom(url = 'http://localhost/app/services/billing'): DomEnv {
       g.Document = prev.Document;
       g.Window = prev.Window;
       g.HTMLElement = prev.HTMLElement;
+      g.HTMLInputElement = prev.HTMLInputElement;
       g.SVGElement = prev.SVGElement;
       g.Node = prev.Node;
       g.Event = prev.Event;
       g.MouseEvent = prev.MouseEvent;
+      g.KeyboardEvent = prev.KeyboardEvent;
+      g.FocusEvent = prev.FocusEvent;
       g.ResizeObserver = prev.ResizeObserver;
       g.getComputedStyle = prev.getComputedStyle;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
@@ -185,6 +199,14 @@ async function flushMicrotasks(ticks = 6): Promise<void> {
   }
 }
 
+function setNativeInputValue(input: HTMLInputElement, value: string): void {
+  const view = input.ownerDocument.defaultView!;
+  const proto = Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value');
+  proto?.set?.call(input, value);
+  input.dispatchEvent(new view.Event('input', { bubbles: true }));
+  input.dispatchEvent(new view.Event('change', { bubbles: true }));
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -200,10 +222,14 @@ describe('Municipal services connectors, registry, and pages', () => {
   before(async () => {
     const bootEnv = setupDom('http://localhost/app/services/billing');
     try {
+      const reactDomClientMod = await import('react-dom/client');
       const billingMod = await import('@/pages/app/BillingExplorerPage');
       const valuationsMod = await import('@/pages/app/ServicesValuationsPage');
       const arrearsMod = await import('@/pages/app/services/ArrearsPrepaidPage');
+      createRoot = reactDomClientMod.createRoot;
       BillingExplorerPage = billingMod.BillingExplorerPage;
+      formatBillingAxisTick = billingMod.formatBillingAxisTick;
+      formatBillingTooltipValue = billingMod.formatBillingTooltipValue;
       ServicesValuationsPage = valuationsMod.ServicesValuationsPage;
       ArrearsPrepaidPage = arrearsMod.ArrearsPrepaidPage;
       ArrearsPanel = arrearsMod.ArrearsPanel;
@@ -462,6 +488,332 @@ describe('Municipal services connectors, registry, and pages', () => {
 
     assert.strictEqual(env.container.querySelector('[role="alert"]'), null);
     assert.ok((env.container.textContent ?? '').includes('Consumption (kL)'));
+  });
+
+  it('collapses suburb listbox on selection, skips redundant /api/suburbs fetch, never flashes no-match, and closes on Escape or outside click', async () => {
+    env = setupDom('http://localhost/app/services/billing');
+    const suburbRequests: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/suburbs')) {
+        suburbRequests.push(url);
+        const search = new URL(url, 'http://localhost').searchParams.get('search') ?? '';
+        if (search.toLowerCase().includes('sea')) {
+          return jsonResponse({
+            suburbs: [
+              {
+                suburb: 'Sea Point',
+                medianValueZar: 4500000,
+                propertyCount: 1200,
+              },
+            ],
+            total: 1,
+            page: 1,
+            pageSize: 25,
+            totalPages: 1,
+          });
+        }
+        return jsonResponse({ suburbs: [], total: 0, page: 1, pageSize: 25, totalPages: 0 });
+      }
+      if (url.includes('FeatureServer%2F6') || url.includes('FeatureServer/6')) {
+        return jsonResponse({ type: 'FeatureCollection', features: [] });
+      }
+      if (url.includes('FeatureServer%2F8') || url.includes('FeatureServer/8')) {
+        return jsonResponse({
+          type: 'FeatureCollection',
+          features: [{ properties: { PERIOD: '2026-08', CONSUMPTION_KL: 312, BILLED_AMOUNT_ZAR: 14200 } }],
+        });
+      }
+      return jsonResponse({
+        type: 'FeatureCollection',
+        features: [{ properties: { PERIOD: '2026-08', CONSUMPTION_KWH: 98500, BILLED_AMOUNT_ZAR: 325000 } }],
+      });
+    }) as typeof fetch;
+
+    let currentSearch = '';
+    function LocationProbe() {
+      const loc = useLocation();
+      currentSearch = loc.search;
+      return null;
+    }
+
+    root = createRoot(env.container);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={['/app/services/billing']}>
+          <LocationProbe />
+          <BillingExplorerPage />
+        </MemoryRouter>,
+      );
+    });
+    await flushMicrotasks(4);
+
+    // Listbox must be collapsed initially
+    const combobox = env.container.querySelector('input[role="combobox"]') as HTMLInputElement | null;
+    assert.ok(combobox, 'Expected suburb input with role="combobox"');
+    assert.strictEqual(combobox.getAttribute('aria-expanded'), 'false');
+    assert.strictEqual(env.container.querySelector('[role="listbox"]'), null);
+    assert.strictEqual(suburbRequests.length, 0, 'Closed picker should not fetch /api/suburbs on mount');
+
+    // Type "Sea" into combobox -> opens listbox, no premature "No suburbs match" during debounce
+    await act(async () => {
+      setNativeInputValue(combobox, 'Sea');
+    });
+    assert.strictEqual(combobox.getAttribute('aria-expanded'), 'true');
+    assert.ok(env.container.querySelector('[role="listbox"]'), 'Expected listbox to open when typing');
+    assert.ok(
+      !(env.container.textContent ?? '').includes('No suburbs match'),
+      'Must not flash "No suburbs match" while debounce timer is pending',
+    );
+
+    // Wait past 300ms debounce for /api/suburbs response
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 360));
+    });
+    await flushMicrotasks(4);
+
+    assert.strictEqual(suburbRequests.length, 1);
+    const optionBtn = Array.from(env.container.querySelectorAll('[role="option"]')).find((el) =>
+      el.textContent?.includes('Sea Point'),
+    ) as HTMLButtonElement | undefined;
+    assert.ok(optionBtn, 'Expected Sea Point option in listbox');
+
+    // Click option -> collapses listbox, updates ?suburb=, never flashes no-match, skips redundant fetch
+    await act(async () => {
+      optionBtn.click();
+    });
+    assert.strictEqual(env.container.querySelector('[role="listbox"]'), null, 'Listbox must collapse immediately on selection');
+    assert.strictEqual(combobox.getAttribute('aria-expanded'), 'false');
+    assert.ok(
+      currentSearch.includes('suburb=Sea+Point') || currentSearch.includes('suburb=Sea%20Point'),
+      `Expected ?suburb= URL param to update, got "${currentSearch}"`,
+    );
+    assert.ok(
+      !(env.container.textContent ?? '').includes('No suburbs match'),
+      'Must not flash "No suburbs match" immediately after selection',
+    );
+
+    // Wait past 300ms debounce window to confirm no redundant fetch or delayed no-match flash
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 360));
+    });
+    await flushMicrotasks(4);
+    assert.strictEqual(
+      suburbRequests.length,
+      1,
+      'Selecting a suburb must not trigger a redundant /api/suburbs fetch',
+    );
+    assert.ok(
+      !(env.container.textContent ?? '').includes('No suburbs match'),
+      'Must not render "No suburbs match" after selection settles',
+    );
+
+    // Focus opens picker; Escape closes it
+    await act(async () => {
+      combobox.focus();
+      combobox.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+    });
+    assert.ok(env.container.querySelector('[role="listbox"]'), 'Expected listbox to open on focus');
+    await act(async () => {
+      combobox.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    assert.strictEqual(env.container.querySelector('[role="listbox"]'), null, 'Expected Escape to close listbox');
+
+    // Focus opens picker; outside click closes it
+    await act(async () => {
+      combobox.blur();
+      combobox.focus();
+      combobox.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
+    });
+    assert.ok(env.container.querySelector('[role="listbox"]'));
+    await act(async () => {
+      document.body.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+    });
+    assert.strictEqual(env.container.querySelector('[role="listbox"]'), null, 'Expected outside click to close listbox');
+  });
+
+  it('aborts prior /api/suburbs requests on rapid queries so stale responses cannot overwrite newer results', async () => {
+    env = setupDom('http://localhost/app/services/billing');
+
+    let firstSignal: AbortSignal | undefined;
+    let resolveFirstFetch: ((res: Response) => void) | null = null;
+    let fetchCount = 0;
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('/api/suburbs')) {
+        fetchCount += 1;
+        const search = new URL(url, 'http://localhost').searchParams.get('search') ?? '';
+        if (search === 'Cl') {
+          firstSignal = init?.signal ?? undefined;
+          return new Promise<Response>((resolve) => {
+            resolveFirstFetch = resolve;
+          });
+        }
+        return Promise.resolve(
+          jsonResponse({
+            suburbs: [{ suburb: 'Sea Point', medianValueZar: 4500000, propertyCount: 1200 }],
+            total: 1,
+            page: 1,
+            pageSize: 25,
+            totalPages: 1,
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ type: 'FeatureCollection', features: [] }));
+    }) as typeof fetch;
+
+    root = createRoot(env.container);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={['/app/services/billing']}>
+          <BillingExplorerPage />
+        </MemoryRouter>,
+      );
+    });
+
+    const combobox = env.container.querySelector('input[role="combobox"]') as HTMLInputElement;
+
+    // Start first search "Cl" and wait past debounce so fetch #1 is in flight
+    await act(async () => {
+      setNativeInputValue(combobox, 'Cl');
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    assert.strictEqual(fetchCount, 1);
+    assert.ok(firstSignal, 'Expected AbortSignal to be passed to /api/suburbs fetch');
+    assert.strictEqual(firstSignal.aborted, false);
+
+    // Type newer query "Sea" -> must abort first request immediately
+    await act(async () => {
+      setNativeInputValue(combobox, 'Sea');
+    });
+    assert.strictEqual(firstSignal.aborted, true, 'Expected prior in-flight /api/suburbs request to be aborted');
+
+    // Wait for second request to complete
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 360));
+    });
+    await flushMicrotasks(4);
+    assert.strictEqual(fetchCount, 2);
+    assert.ok((env.container.textContent ?? '').includes('Sea Point'));
+
+    // Resolve stale first response late -> must NOT overwrite Sea Point
+    await act(async () => {
+      resolveFirstFetch?.(
+        jsonResponse({
+          suburbs: [{ suburb: 'Claremont', medianValueZar: 3800000, propertyCount: 900 }],
+          total: 1,
+          page: 1,
+          pageSize: 25,
+          totalPages: 1,
+        }),
+      );
+    });
+    await flushMicrotasks(4);
+
+    const optionsText = Array.from(env.container.querySelectorAll('[role="option"]'))
+      .map((el) => el.textContent ?? '')
+      .join(',');
+    assert.ok(optionsText.includes('Sea Point'), 'Expected Sea Point to remain active');
+    assert.ok(!optionsText.includes('Claremont'), 'Stale response must not overwrite newer suggestion list');
+  });
+
+  it('keeps healthy electricity panels visible and retries failed water panels on partial utility outage', async () => {
+    env = setupDom('http://localhost/app/services/billing?suburb=Sea%20Point');
+    let waterShouldFail = true;
+    let electricityFetchCount = 0;
+    let waterFetchCount = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/suburbs')) {
+        return jsonResponse({ suburbs: [], total: 0, page: 1, pageSize: 25, totalPages: 0 });
+      }
+      if (url.includes('FeatureServer%2F6') || url.includes('FeatureServer/6')) {
+        return jsonResponse({ type: 'FeatureCollection', features: [] });
+      }
+      if (url.includes('FeatureServer%2F8') || url.includes('FeatureServer/8')) {
+        waterFetchCount += 1;
+        if (waterShouldFail) {
+          return new Response('Water billing upstream error', { status: 400 });
+        }
+        return jsonResponse({
+          type: 'FeatureCollection',
+          features: [{ properties: { PERIOD: '2026-08', CONSUMPTION_KL: 312, BILLED_AMOUNT_ZAR: 14200 } }],
+        });
+      }
+      electricityFetchCount += 1;
+      return jsonResponse({
+        type: 'FeatureCollection',
+        features: [{ properties: { PERIOD: '2026-08', CONSUMPTION_KWH: 98500, BILLED_AMOUNT_ZAR: 325000 } }],
+      });
+    }) as typeof fetch;
+
+    root = createRoot(env.container);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={['/app/services/billing?suburb=Sea%20Point']}>
+          <BillingExplorerPage />
+        </MemoryRouter>,
+      );
+    });
+    await flushMicrotasks(8);
+
+    // Must NOT render full-section error alert when electricity succeeded
+    assert.strictEqual(
+      env.container.querySelector('[role="alert"]'),
+      null,
+      'Single-utility outage should not replace healthy panels with full-section alert',
+    );
+    assert.strictEqual(electricityFetchCount, 1);
+    assert.strictEqual(waterFetchCount, 1);
+
+    const textBeforeRetry = env.container.textContent ?? '';
+    assert.ok(textBeforeRetry.includes('98') && textBeforeRetry.includes('kWh'), 'Healthy electricity summary must render');
+
+    // Water panels must expose inline Retry buttons
+    const waterRetryButtons = Array.from(
+      env.container.querySelectorAll('[data-availability="unavailable"] button'),
+    ).filter((b) => b.textContent?.includes('Retry')) as HTMLButtonElement[];
+    assert.ok(
+      waterRetryButtons.length >= 2,
+      `Expected Retry button on both failed water panels, found ${waterRetryButtons.length}`,
+    );
+
+    // Fix water upstream and click Retry -> reloads only water without re-fetching or clearing electricity
+    waterShouldFail = false;
+    await act(async () => {
+      waterRetryButtons[0].click();
+    });
+    await flushMicrotasks(8);
+
+    assert.strictEqual(electricityFetchCount, 1, 'Retrying water must not re-fetch healthy electricity series');
+    assert.strictEqual(waterFetchCount, 2, 'Retrying water must re-fetch water series');
+
+    const remainingUnavailableRetries = Array.from(
+      env.container.querySelectorAll('[data-availability="unavailable"] button'),
+    ).filter((b) => b.textContent?.includes('Retry'));
+    assert.strictEqual(remainingUnavailableRetries.length, 0, 'Water error Retry buttons should clear after recovery');
+    assert.ok((env.container.textContent ?? '').includes('312 kL'), 'Recovered water KPI should render');
+  });
+
+  it('formats compact Y-axis ticks for ZAR, kWh, and kL while preserving full precision for tooltips', () => {
+    assert.strictEqual(formatBillingAxisTick(325000, 'ZAR'), 'R 325k');
+    assert.strictEqual(formatBillingAxisTick(1200000, 'ZAR'), 'R 1.2M');
+    assert.strictEqual(formatBillingAxisTick(98500, 'kWh'), '98.5k');
+    assert.strictEqual(formatBillingAxisTick(1200000, 'kWh'), '1.2M');
+    assert.strictEqual(formatBillingAxisTick(2000000, 'kL'), '2M');
+    assert.strictEqual(formatBillingAxisTick(312, 'kL'), '312');
+    assert.strictEqual(formatBillingAxisTick(0, 'kWh'), '0');
+
+    // Tooltips must still preserve full precision
+    const tooltipKwh = formatBillingTooltipValue(98500, 'kWh');
+    assert.ok(tooltipKwh.includes('98') && tooltipKwh.includes('500') && tooltipKwh.includes('kWh'));
+    const tooltipZar = formatBillingTooltipValue(325000, 'ZAR');
+    assert.ok(tooltipZar.includes('325') && tooltipZar.includes('000'));
   });
 
   it('renders ServicesValuationsPage with Chart/Table toggles, CSV exports, and zero leaked symbols', async () => {

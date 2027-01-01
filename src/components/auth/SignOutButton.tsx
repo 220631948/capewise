@@ -7,7 +7,7 @@
  *
  * RESPONSIBILITIES:
  *   - Invoke useAuth().logout() on click.
- *   - Navigate to '/signin' after a successful logout.
+ *   - Navigate to '/sign-in' after a successful logout without setting returnTo.
  *   - Log failures to the console without crashing the UI.
  *
  * ARCHITECTURE ROLE:
@@ -54,7 +54,7 @@ export const SignOutButton: React.FC<SignOutButtonProps> = ({ className, isColla
   const handleSignOut = async () => {
     try {
       await logout();
-      navigate('/signin');
+      navigate('/sign-in');
     } catch (error) {
       console.error('[SignOutButton] Session termination failed:', error);
     }
