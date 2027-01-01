@@ -76,10 +76,10 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useCallback, useState, useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
+import { useNavigate } from 'react-router';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import { ErfRecord } from '@/types/spatial';
-import { buildAuthRouteUrl } from '@/utils/returnPath';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
 import { Button } from '@/components/ui/Button';
@@ -162,19 +162,15 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   onOpenCommercialCheckout,
 }) => {
   const navigate = useNavigate();
-  const location = useLocation();
+  const { redirectToSignIn, redirectToSignUp } = useAuthRedirect();
 
-  const handleSignIn = useCallback(() => {
-    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
-      state: { from: location },
-    });
-  }, [navigate, location]);
+  const handleSignIn = React.useCallback(() => {
+    redirectToSignIn();
+  }, [redirectToSignIn]);
 
-  const handleSignUp = useCallback(() => {
-    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location }), {
-      state: { from: location },
-    });
-  }, [navigate, location]);
+  const handleSignUp = React.useCallback(() => {
+    redirectToSignUp();
+  }, [redirectToSignUp]);
 
   const handleExportDossier = React.useMemo(
     () => (onOpenCommercialCheckout ? () => onOpenCommercialCheckout() : undefined),
