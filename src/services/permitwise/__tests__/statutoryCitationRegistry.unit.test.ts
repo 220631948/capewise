@@ -87,6 +87,27 @@ describe('statutoryCitationRegistry', () => {
 
     const titleDeed = getStatutoryCitation('MPBL_TITLE_DEED_CONVEYANCER');
     assert.ok(titleDeed.sectionRef.includes('MPBL Sections 42(g)-(h), 47-48, and 71(1)(d)-(e)'));
+
+    const zoningCert = getStatutoryCitation('MPBL_SECTION_137_ZONING_CERTIFICATE');
+    assert.strictEqual(zoningCert.sectionRef, 'MPBL Section 137');
+    assert.ok(zoningCert.checklistLabel.includes('Section 137 Zoning Certificate'));
+    assert.deepStrictEqual([...zoningCert.mpblSections], [137]);
+
+    const secondaryDwelling = getStatutoryCitation('DMS_ITEM_21B_53_SECONDARY_DWELLING');
+    assert.strictEqual(secondaryDwelling.sectionRef, 'DMS Item 21(b) and Item 53');
+    assert.ok(secondaryDwelling.fullCitation.includes('Item 21(b) and Item 53'));
+
+    const sans1544 = getStatutoryCitation('DMRE_EPC_SANS_1544');
+    assert.ok(sans1544.fullCitation.includes('National Energy Act 34 of 2008'));
+    assert.ok(sans1544.fullCitation.includes('SANS 1544'));
+    assert.ok(!sans1544.fullCitation.includes('§'));
+
+    const sans10400Xa = getStatutoryCitation('SANS_10400_XA_ENERGY_USAGE');
+    assert.ok(
+      sans10400Xa.fullCitation.includes('National Building Regulations and Building Standards Act 103 of 1977')
+    );
+    assert.ok(sans10400Xa.fullCitation.includes('SANS 10400-XA'));
+    assert.ok(!sans10400Xa.fullCitation.includes('§'));
   });
 
   test('contains verified primary-source entries for Cape Town seller transfer compliance', () => {
@@ -112,6 +133,30 @@ describe('statutoryCitationRegistry', () => {
     assert.ok(beetle.fullCitation.includes('Western Cape'));
   });
 
+  test('contains primary-source-verified Western Cape Liquor Act (Act 4 of 2008) entries', () => {
+    const expectedWcla: Array<[StatutoryCitationKey, string]> = [
+      ['WCLA_SECTION_34_1_A_PUBLIC_INTEREST', 'Section 34(1)(a)'],
+      ['WCLA_SECTION_34_1_E_PROTECTED_GROUPS', 'Section 34(1)(e)'],
+      ['WCLA_SECTION_34_1_E_I_RESIDENTS', 'Section 34(1)(e)(i)'],
+      ['WCLA_SECTION_34_1_E_II_AGED_CARE', 'Section 34(1)(e)(ii)'],
+      ['WCLA_SECTION_34_1_E_III_SCHOOLS', 'Section 34(1)(e)(iii)'],
+      ['WCLA_SECTION_34_1_E_IV_REHABILITATION', 'Section 34(1)(e)(iv)'],
+      ['WCLA_SECTION_34_1_E_V_WORSHIP', 'Section 34(1)(e)(v)'],
+      ['WCLA_SECTION_36_1_B_ZONING', 'Section 36(1)(b)'],
+      ['WCLA_SECTION_59_1_TRADING_HOURS', 'Section 59(1)'],
+      ['WCLA_REGULATIONS_2011', 'Regulations, 2011'],
+    ];
+
+    for (const [key, expectedRef] of expectedWcla) {
+      const entry = getStatutoryCitation(key);
+      assert.ok(
+        entry.fullCitation.includes(expectedRef),
+        `${key} fullCitation must include "${expectedRef}", got "${entry.fullCitation}"`,
+      );
+      assert.deepStrictEqual(entry.mpblSections, []);
+    }
+  });
+
   test('registry contains zero banned statutory citations or false claims', () => {
     const serialized = JSON.stringify(listStatutoryCitations());
     for (const banned of [
@@ -123,6 +168,11 @@ describe('statutoryCitationRegistry', () => {
       'MPBL §42(e)',
       'MPBL s39',
       'MPBL 2015 s38',
+      '36(1)(b)-(c)',
+      '36(1)(c)',
+      '59(1)-(2)',
+      '59(2)',
+      'Section 34(e)',
     ]) {
       assert.ok(!serialized.includes(banned), `Registry must not contain banned string "${banned}"`);
     }
@@ -139,9 +189,10 @@ describe('statutoryCitationRegistry', () => {
     assert.ok(!Number.isNaN(Date.parse(chk.retrievedAt)));
 
     const allowed = getAllowedMpblSections();
-    for (const expectedSection of [35, 38, 42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99]) {
+    for (const expectedSection of [35, 38, 42, 47, 48, 49, 50, 65, 66, 70, 71, 79, 80, 81, 82, 99, 137]) {
       assert.ok(allowed.has(expectedSection), `Expected MPBL section ${expectedSection} to be allowlisted`);
     }
+    assert.ok(!allowed.has(13), 'MPBL section 13 must not be allowlisted for zoning certificates');
     assert.ok(!allowed.has(161), 'Nonexistent MPBL section 161 must not be allowlisted');
     assert.ok(!allowed.has(39), 'MPBL section 39 must not be allowlisted');
 

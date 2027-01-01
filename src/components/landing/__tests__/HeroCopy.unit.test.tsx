@@ -4,13 +4,18 @@
  * PURPOSE:
  *   Unit tests for HeroCopy inline search classification, debounced parallel
  *   GET /api/suburbs?search=... + GET /api/commercial/lookup/address?q=...
- *   suggestions, and inline submit resolution for ERF, suburb, and street queries.
+ *   suggestions, grouped combobox rendering, and inline submit resolution for
+ *   ERF, suburb, and street queries.
  *
  * RESPONSIBILITIES:
  *   - Verify classifyHeroSearchQuery routes ERF numbers to /app/map?erf=...
  *   - Verify classifyHeroSearchQuery routes suburbs to /app/areas/:areaId
  *   - Verify classifyHeroSearchQuery returns null for unresolved street queries
- *   - Verify HeroCopy debounces parallel suburb + street autocomplete (>=300ms)
+ *   - Verify HeroCopy debounces parallel suburb + street autocomplete (>=300ms),
+ *     renders grouped Street addresses / Suburbs headings and Erf/suburb labels,
+ *     and handles partial 503 failures gracefully
+ *   - Verify combobox ARIA activedescendant, flat role="option" markup, blur dismissal,
+ *     and persistent role="status" live announcements
  *   - Verify inline submit flows: single street match, multi-match disambiguation,
  *     exact suburb match, zero matches, HTTP 503 outage, and duplicate submit guard
  *
@@ -40,12 +45,15 @@ async function withDom(
     'window',
     'document',
     'Event',
+    'FocusEvent',
     'MouseEvent',
     'KeyboardEvent',
     'Node',
     'Element',
     'HTMLElement',
     'HTMLInputElement',
+    'HTMLFormElement',
+    'FormData',
     'SVGElement',
     'Document',
     'getComputedStyle',
@@ -101,6 +109,12 @@ function setNativeInputValue(input: HTMLInputElement, value: string, dom: JSDOM)
   input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 }
 
+async function waitForDebounce() {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 350));
+  });
+}
+
 function createHeroApp(onRouteChange: (route: string) => void) {
   const LocationSpy = () => {
     const loc = useLocation();
@@ -146,7 +160,7 @@ describe('classifyHeroSearchQuery', () => {
 });
 
 describe('HeroCopy inline search form', () => {
-  it('debounces parallel suburb + street suggestions (>=300ms) and routes street clicks to /app/map?erf=...', async () => {
+  it('debounces parallel suburb + street suggestions (>=300ms), renders grouped headings and flat role="option" items without nested buttons, and routes street selection to /app/map?erf=...', async () => {
     const originalFetch = globalThis.fetch;
     const fetchedUrls: string[] = [];
 
@@ -194,9 +208,7 @@ describe('HeroCopy inline search form', () => {
 
         assert.strictEqual(fetchedUrls.length, 0, 'autocomplete must debounce at least 300ms');
 
-        await act(async () => {
-          await new Promise((r) => setTimeout(r, 350));
-        });
+        await waitForDebounce();
 
         assert.ok(
           fetchedUrls.some((u) => u.includes('/api/suburbs?search=Clar')),
@@ -207,16 +219,33 @@ describe('HeroCopy inline search form', () => {
           `expected /api/commercial/lookup/address?q=Clar in ${JSON.stringify(fetchedUrls)}`,
         );
 
-        const optionButtons = Array.from(container.querySelectorAll('[role="option"] button')) as HTMLButtonElement[];
-        const addressBtn = optionButtons.find((b) => b.textContent?.includes('12 Main Road, Claremont'));
-        const suburbBtn = optionButtons.find((b) => b.textContent?.includes('CLAREMONT') && b.textContent?.includes('Suburb profile'));
-        assert.ok(addressBtn, 'must render street address suggestion');
-        assert.ok(suburbBtn, 'must render CLAREMONT suburb suggestion');
+        const listbox = container.querySelector('[role="listbox"]');
+        assert.ok(listbox, 'must render role="listbox" dropdown');
+        assert.ok(listbox!.textContent?.includes('Street addresses'), 'must render Street addresses group heading');
+        assert.ok(listbox!.textContent?.includes('Suburbs'), 'must render Suburbs group heading');
+        assert.ok(listbox!.textContent?.includes('Erf 54321, CLAREMONT'), 'must label street address suggestions');
+        assert.ok(listbox!.textContent?.includes('Suburb profile'), 'must label suburb suggestions');
 
+        const options = Array.from(container.querySelectorAll('[role="option"]')) as HTMLElement[];
+        assert.strictEqual(options.length, 3, 'must render 3 flat role="option" elements');
+        for (const option of options) {
+          assert.strictEqual(option.querySelector('button'), null, 'role="option" must not nest <button>');
+          assert.strictEqual(option.tabIndex, -1, 'role="option" must have tabIndex=-1');
+          assert.ok(option.id.length > 0, 'role="option" must have a unique id');
+        }
+        assert.strictEqual(new Set(options.map((o) => o.id)).size, 3, 'option ids must be unique');
+
+        const addressOption = options.find((el) => el.textContent?.includes('12 Main Road, Claremont'));
+        const suburbOption = options.find((el) => el.textContent?.includes('CLAREMONT') && el.textContent?.includes('Suburb profile'));
+        assert.ok(addressOption, 'must render street address suggestion');
+        assert.ok(suburbOption, 'must render CLAREMONT suburb suggestion');
+
+        const mouseDownEvent = new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
         await act(async () => {
-          addressBtn!.click();
+          addressOption!.dispatchEvent(mouseDownEvent);
         });
 
+        assert.strictEqual(mouseDownEvent.defaultPrevented, true, 'mousedown on option must prevent default');
         assert.strictEqual(currentRoute, '/app/map?erf=54321');
       });
     } finally {
@@ -256,16 +285,262 @@ describe('HeroCopy inline search form', () => {
           await new Promise((r) => setTimeout(r, 350));
         });
 
-        const claremontBtn = Array.from(container.querySelectorAll('[role="option"] button')).find((b) =>
-          b.textContent?.includes('CLAREMONT'),
-        ) as HTMLButtonElement | undefined;
-        assert.ok(claremontBtn, 'must render CLAREMONT suburb suggestion');
+        const options = Array.from(container.querySelectorAll('[role="option"]')) as HTMLElement[];
+        assert.strictEqual(options.length, 1, 'must render 1 flat role="option" element');
+        for (const option of options) {
+          assert.strictEqual(option.querySelector('button'), null, 'role="option" must not nest <button>');
+          assert.strictEqual(option.tabIndex, -1, 'role="option" must have tabIndex=-1');
+          assert.ok(option.id.length > 0, 'role="option" must have a unique id');
+        }
+
+        const claremontOption = options.find(
+          (el) => el.textContent?.includes('CLAREMONT') && el.textContent?.includes('Suburb profile'),
+        );
+        assert.ok(claremontOption, 'must render CLAREMONT suburb suggestion');
+
+        // Verify mousedown prevents default (preventing blur cancellation) and selects the suburb
+        const mouseDownEvent = new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        await act(async () => {
+          claremontOption!.dispatchEvent(mouseDownEvent);
+        });
+        assert.strictEqual(mouseDownEvent.defaultPrevented, true, 'mousedown on option must prevent default');
+        assert.strictEqual(currentRoute, '/app/areas/claremont');
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('updates aria-activedescendant on ArrowDown, ArrowUp, and clears it on Escape', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          suburbs: [
+            { suburb: 'CLAREMONT', propertyCount: 2100 },
+            { suburb: 'CLAREMONT UPPER', propertyCount: 410 },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(HeroCopy),
+          ),
+        );
+
+        const input = container.querySelector('input[role="combobox"]') as HTMLInputElement;
+        assert.strictEqual(input.getAttribute('aria-activedescendant'), null);
 
         await act(async () => {
-          claremontBtn!.click();
+          input.focus();
+          setNativeInputValue(input, 'Clar', dom);
         });
+        await waitForDebounce();
 
-        assert.strictEqual(currentRoute, '/app/areas/claremont');
+        const options = Array.from(container.querySelectorAll('[role="option"]')) as HTMLElement[];
+        assert.strictEqual(options.length, 2);
+        assert.strictEqual(input.getAttribute('aria-expanded'), 'true');
+        assert.strictEqual(input.getAttribute('aria-activedescendant'), null);
+
+        // ArrowDown -> first option
+        await act(async () => {
+          input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+        });
+        assert.strictEqual(input.getAttribute('aria-activedescendant'), options[0].id);
+        assert.strictEqual(options[0].getAttribute('aria-selected'), 'true');
+        assert.strictEqual(options[1].getAttribute('aria-selected'), 'false');
+
+        // ArrowDown -> second option
+        await act(async () => {
+          input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+        });
+        assert.strictEqual(input.getAttribute('aria-activedescendant'), options[1].id);
+        assert.strictEqual(options[1].getAttribute('aria-selected'), 'true');
+
+        // ArrowUp -> back to first option
+        await act(async () => {
+          input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+        });
+        assert.strictEqual(input.getAttribute('aria-activedescendant'), options[0].id);
+
+        // ArrowUp from first -> wraps to last option
+        await act(async () => {
+          input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+        });
+        assert.strictEqual(input.getAttribute('aria-activedescendant'), options[1].id);
+
+        // Escape -> closes listbox and clears aria-activedescendant
+        await act(async () => {
+          input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        });
+        assert.strictEqual(container.querySelector('[role="listbox"]'), null);
+        assert.strictEqual(input.getAttribute('aria-expanded'), 'false');
+        assert.strictEqual(input.getAttribute('aria-activedescendant'), null);
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('closes the listbox and resets activeIndex when focus blurs to the Search button or external elements', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          suburbs: [
+            { suburb: 'CLAREMONT', propertyCount: 2100 },
+            { suburb: 'CLAREMONT UPPER', propertyCount: 410 },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(HeroCopy),
+          ),
+        );
+
+        const input = container.querySelector('input[role="combobox"]') as HTMLInputElement;
+        const submitButton = container.querySelector('button[type="submit"]') as HTMLButtonElement;
+        assert.ok(submitButton, 'must render Search submit button');
+
+        await act(async () => {
+          input.focus();
+          setNativeInputValue(input, 'Clar', dom);
+        });
+        await waitForDebounce();
+
+        // Highlight first option
+        await act(async () => {
+          input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+        });
+        assert.ok(container.querySelector('[role="listbox"]'), 'listbox should be open');
+        assert.ok(input.getAttribute('aria-activedescendant'), 'active option should be set');
+
+        // Blur into an option inside the listbox should keep it open
+        const firstOption = container.querySelector('[role="option"]') as HTMLElement;
+        await act(async () => {
+          input.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true, relatedTarget: firstOption }));
+        });
+        assert.ok(container.querySelector('[role="listbox"]'), 'listbox stays open when focus moves inside listbox');
+
+        // Blur to Search submit button (outside listbox) should close listbox and clear active option
+        await act(async () => {
+          submitButton.focus();
+        });
+        assert.strictEqual(container.querySelector('[role="listbox"]'), null, 'listbox must close on blur to Search button');
+        assert.strictEqual(input.getAttribute('aria-expanded'), 'false');
+        assert.strictEqual(input.getAttribute('aria-activedescendant'), null);
+
+        // Re-open on focus, then blur to null relatedTarget should also close listbox
+        await act(async () => {
+          input.focus();
+        });
+        assert.ok(container.querySelector('[role="listbox"]'), 'listbox re-opens on focus');
+        await act(async () => {
+          input.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+        });
+        assert.strictEqual(container.querySelector('[role="listbox"]'), null, 'listbox must close on blur with null relatedTarget');
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('announces match count, zero-match fallback, load error, and clears status for short or ERF queries in a persistent role="status" region', async () => {
+    const originalFetch = globalThis.fetch;
+    let nextResponse: () => Promise<Response> = async () =>
+      new Response(
+        JSON.stringify({
+          suburbs: [
+            { suburb: 'CLAREMONT', propertyCount: 2100 },
+            { suburb: 'CLAREMONT UPPER', propertyCount: 410 },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    globalThis.fetch = (async () => nextResponse()) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(HeroCopy),
+          ),
+        );
+
+        const statusRegion = container.querySelector('[role="status"]') as HTMLElement | null;
+        assert.ok(statusRegion, 'role="status" live region must be persistently mounted');
+        assert.strictEqual(statusRegion.getAttribute('aria-live'), 'polite');
+        assert.strictEqual(statusRegion.getAttribute('aria-atomic'), 'true');
+        assert.strictEqual(statusRegion.textContent?.trim(), '', 'status region starts empty');
+
+        const input = container.querySelector('input[role="combobox"]') as HTMLInputElement;
+
+        // 1. Match count announcement
+        await act(async () => {
+          input.focus();
+          setNativeInputValue(input, 'Clar', dom);
+        });
+        await waitForDebounce();
+        assert.match(statusRegion.textContent ?? '', /2 matching suggestions/i);
+
+        // 2. Zero-match fallback announcement
+        nextResponse = async () =>
+          new Response(JSON.stringify({ suburbs: [], results: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        await act(async () => {
+          setNativeInputValue(input, 'Zzznone', dom);
+        });
+        await waitForDebounce();
+        assert.match(statusRegion.textContent ?? '', /No matching suggestions found/i);
+
+        // 3. Load error announcement
+        nextResponse = async () => new Response('Server error', { status: 500 });
+        await act(async () => {
+          setNativeInputValue(input, 'Sea Point', dom);
+        });
+        await waitForDebounce();
+        assert.match(statusRegion.textContent ?? '', /Unable to load suggestions/i);
+
+        // 4. ERF query clears status
+        await act(async () => {
+          setNativeInputValue(input, '104958', dom);
+        });
+        assert.strictEqual(statusRegion.textContent?.trim(), '', 'ERF query must clear status message');
+
+        // 5. Short query (< 2 chars) clears status
+        nextResponse = async () =>
+          new Response(JSON.stringify({ suburbs: [{ suburb: 'GARDENS' }], results: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        await act(async () => {
+          setNativeInputValue(input, 'Ga', dom);
+        });
+        await waitForDebounce();
+        assert.match(statusRegion.textContent ?? '', /1 matching suggestion\b/i);
+
+        await act(async () => {
+          setNativeInputValue(input, 'G', dom);
+        });
+        assert.strictEqual(statusRegion.textContent?.trim(), '', 'short query must clear status message');
       });
     } finally {
       globalThis.fetch = originalFetch;
@@ -379,11 +654,11 @@ describe('HeroCopy inline search form', () => {
         assert.strictEqual(currentRoute, '/', 'must stay on hero when multiple street matches return');
         assert.strictEqual(input.getAttribute('aria-expanded'), 'true', 'combobox dropdown must open');
 
-        const options = Array.from(container.querySelectorAll('[role="option"] button')) as HTMLButtonElement[];
+        const options = Array.from(container.querySelectorAll('[role="option"]')) as HTMLElement[];
         assert.strictEqual(options.length, 2, 'must populate both candidate street matches');
 
         await act(async () => {
-          options[1].click();
+          options[1].dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
         });
 
         assert.strictEqual(currentRoute, '/app/map?erf=10496');
@@ -440,7 +715,6 @@ describe('HeroCopy inline search form', () => {
 
   it('inline submit with zero matches displays accessible status feedback and does not navigate to ?location=', async () => {
     const originalFetch = globalThis.fetch;
-
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ results: [], suburbs: [] }), {
         status: 200,
@@ -452,8 +726,9 @@ describe('HeroCopy inline search form', () => {
         let currentRoute = '/';
         await render(createHeroApp((route) => { currentRoute = route; }));
 
-        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
-        const form = container.querySelector('form[role="search"]') as HTMLFormElement;
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement | null;
+        const form = container.querySelector('form[role="search"]') as HTMLFormElement | null;
+        assert.ok(input && form);
 
         await act(async () => {
           setNativeInputValue(input, '999 Nowhere Lane, Atlantis', dom);
@@ -576,6 +851,53 @@ describe('HeroCopy inline search form', () => {
 
         assert.strictEqual(fetchCalls, 0);
         assert.strictEqual(currentRoute, '/app/map?erf=104958');
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('keeps suburb suggestions visible when /api/commercial/lookup/address returns 503', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.startsWith('/api/commercial/lookup/address')) {
+        return new Response(JSON.stringify({ error: 'Unavailable' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({ suburbs: [{ suburb: 'GARDENS', propertyCount: 820 }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(HeroCopy),
+          ),
+        );
+
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement | null;
+        assert.ok(input);
+
+        await act(async () => {
+          input!.focus();
+          setNativeInputValue(input!, 'Gardens', dom);
+        });
+
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 350));
+        });
+
+        const optionText = container.querySelector('[role="listbox"]')?.textContent ?? '';
+        assert.ok(optionText.includes('GARDENS'), 'must still render suburb match on 503');
+        assert.ok(optionText.includes('Suburb profile'));
       });
     } finally {
       globalThis.fetch = originalFetch;

@@ -119,57 +119,26 @@ import { SpatialComputationService } from '@/services/SpatialComputationService'
 import { computeAABB } from '@/utils/spatialFilter';
 import { getExplicitFeatureId, getVectorActiveLayersVersion } from '@/utils/featureId';
 import {
-  NULL_ISLAND_EPSILON_EXACT,
-  isNullIsland as isNullIslandGuard,
-  isWithinWgs84Bounds,
-  isValidLngLat as isValidLngLatGuard,
-} from '@/utils/coordinateGuards';
+  fromMeters,
+  isValidBufferRadiusMeters,
+  toMeters,
+  validateLngLat,
+  type BufferUnit,
+} from './spatialBufferUnits';
+
+export {
+  BUFFER_UNIT_TO_METERS,
+  fromMeters,
+  isValidBufferRadiusMeters,
+  toMeters,
+  validateLngLat,
+  type BufferUnit,
+} from './spatialBufferUnits';
 
 export interface SpatialQueryResult {
   category: string;
   count: number;
   features: unknown[];
-}
-
-export type BufferUnit = 'meters' | 'kilometers' | 'feet' | 'miles';
-
-export const BUFFER_UNIT_TO_METERS: Record<BufferUnit, number> = {
-  meters: 1,
-  kilometers: 1000,
-  feet: 0.3048,
-  miles: 1609.344,
-};
-
-export function toMeters(value: number, unit: BufferUnit): number {
-  return value * BUFFER_UNIT_TO_METERS[unit];
-}
-
-export function fromMeters(meters: number, unit: BufferUnit): number {
-  return meters / BUFFER_UNIT_TO_METERS[unit];
-}
-
-export function isValidBufferRadiusMeters(radiusMeters: number): { valid: boolean; reason?: string } {
-  if (!Number.isFinite(radiusMeters)) return { valid: false, reason: 'Radius must be a finite number.' };
-  if (radiusMeters <= 0) return { valid: false, reason: 'Radius must be greater than 0.' };
-  if (radiusMeters >= 50000) return { valid: false, reason: 'Radius must be less than 50,000 m (50 km).' };
-  return { valid: true };
-}
-
-export function validateLngLat(coords: LngLatTuple): { valid: boolean; reason?: string } {
-  const [lng, lat] = coords;
-  if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) {
-    return { valid: false, reason: `Coordinate [${lng}, ${lat}] contains NaN.` };
-  }
-  if (isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) {
-    return { valid: false, reason: 'Null Island [0, 0] rejected: not a valid coordinate.' };
-  }
-  if (!isWithinWgs84Bounds(lng, lat)) {
-    return { valid: false, reason: `Coordinate [${lng}, ${lat}] violates lng[-180,180] lat[-90,90].` };
-  }
-  if (!isValidLngLatGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT)) {
-    return { valid: false, reason: `Coordinate [${lng}, ${lat}] failed domain validation.` };
-  }
-  return { valid: true };
 }
 
 export function assertValidLngLat(coords: LngLatTuple, context = 'coordinate'): void {
@@ -889,31 +858,35 @@ export function collectAllVectorFeatures(opts?: {
     });
   }
 
-  // CADASTRE_PARCELS_STORE seam (for deterministic offline; do not duplicate live query)
+  // CADASTRE_PARCELS_STORE seam (restricted strictly to explicit demo mode)
   try {
     // Lazy import to avoid cycle; require at runtime
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const cct = require('@/source_connectors/cctOpenDataClient') as { CADASTRE_PARCELS_STORE?: Array<{ id: string; coordinates: number[][][]; center: { lng: number; lat: number }; erfNumber: string; suburb: string; zoningCode: string; zoningDescription: string; municipality: string; valuationZar: number }> };
-    const store = cct.CADASTRE_PARCELS_STORE;
-    if (store) {
-      store.forEach((p) => {
-        features.push({
-          type: 'Feature',
-          id: p.id,
-          geometry: { type: 'Polygon', coordinates: p.coordinates } as unknown as GeoJSON.Geometry,
-          properties: {
-            OBJECTID: p.id,
-            ERF_NO: p.erfNumber,
-            SUBURB: p.suburb,
-            ZONING: p.zoningDescription,
-            ZONING_CODE: p.zoningCode,
-            MUNICIPALITY: p.municipality,
-            VALUATION: p.valuationZar,
-            category: 'cadastre',
-            layerId: 'wcgp-cadastre-vector'
-          }
+    const offline = require('@/services/offlineCadastreService') as { isSyntheticSeedHydrationAllowed?: () => boolean };
+    if (offline.isSyntheticSeedHydrationAllowed?.()) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fixtures = require('@/fixtures/cadastreDemoFixtures') as { CADASTRE_PARCELS_STORE?: Array<{ id: string; coordinates: number[][][]; center: { lng: number; lat: number }; erfNumber: string; suburb: string; zoningCode: string; zoningDescription: string; municipality: string; valuationZar: number }> };
+      const store = fixtures.CADASTRE_PARCELS_STORE;
+      if (store) {
+        store.forEach((p) => {
+          features.push({
+            type: 'Feature',
+            id: p.id,
+            geometry: { type: 'Polygon', coordinates: p.coordinates } as unknown as GeoJSON.Geometry,
+            properties: {
+              OBJECTID: p.id,
+              ERF_NO: p.erfNumber,
+              SUBURB: p.suburb,
+              ZONING: p.zoningDescription,
+              ZONING_CODE: p.zoningCode,
+              MUNICIPALITY: p.municipality,
+              VALUATION: p.valuationZar,
+              category: 'cadastre',
+              layerId: 'wcgp-cadastre-vector'
+            }
+          });
         });
-      });
+      }
     }
   } catch {
     // optional seam

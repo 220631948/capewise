@@ -49,6 +49,10 @@
  *   - 2026-12-29: Created to consolidate drifted CoCT /agsext/ and WCG /server2/
  *     endpoints into a single registry and eliminate retired /arcgis/Hosted/ and
  *     /server/ paths.
+ *   - 2026-12-31: Added per-attempt AbortController/timeout budgets to
+ *     fetchWithCoctFailover so primary host hangs trip the 5-minute circuit
+ *     breaker and retry the mirror cleanly while external caller aborts still
+ *     propagate immediately.
  *   - 2026-12-31: Replaced invalid COCT_HUB_ITEM_IDS with verified live CoCT
  *     ArcGIS Online item IDs, added null short-circuiting, HTTP 200 json.error
  *     checks, 15-minute negative TTL caching, and resetResolvedHubUrlCache().
@@ -300,6 +304,17 @@ function createAbortError(name: 'AbortError' | 'TimeoutError', message: string):
   return err;
 }
 
+function toAbortError(reason?: unknown): Error {
+  if (reason instanceof Error && reason.name === 'AbortError') {
+    return reason;
+  }
+  const message =
+    typeof reason === 'string' && reason.length > 0
+      ? reason
+      : 'The operation was aborted.';
+  return createAbortError('AbortError', message);
+}
+
 interface AttemptSignalHandle {
   signal: AbortSignal | undefined;
   cleanup: () => void;
@@ -307,8 +322,8 @@ interface AttemptSignalHandle {
 
 /**
  * Combines an optional per-attempt timeout signal with an optional caller abort
- * signal. Uses AbortSignal.timeout + AbortSignal.any when supported by the
- * runtime, falling back to a manual AbortController + timer otherwise.
+ * signal using a per-attempt AbortController + timer that is always cleared in
+ * `cleanup()` (and keeps the event loop alive while a timeout is pending).
  */
 function createAttemptSignal(
   attemptTimeoutMs?: number,
@@ -323,46 +338,6 @@ function createAttemptSignal(
     return { signal: callerSignal, cleanup: () => {} };
   }
 
-  const canUseTimeout =
-    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function';
-  const canUseAny =
-    typeof AbortSignal !== 'undefined' &&
-    typeof (AbortSignal as { any?: (signals: AbortSignal[]) => AbortSignal }).any === 'function';
-
-  if (canUseTimeout) {
-    const timeoutSignal = AbortSignal.timeout(attemptTimeoutMs);
-    if (!callerSignal) {
-      return { signal: timeoutSignal, cleanup: () => {} };
-    }
-    if (canUseAny) {
-      const anyFn = (AbortSignal as { any: (signals: AbortSignal[]) => AbortSignal }).any;
-      return { signal: anyFn([callerSignal, timeoutSignal]), cleanup: () => {} };
-    }
-
-    const controller = new AbortController();
-    const onCallerAbort = () =>
-      controller.abort(callerSignal.reason ?? createAbortError('AbortError', 'The operation was aborted.'));
-    const onTimeoutAbort = () =>
-      controller.abort(
-        timeoutSignal.reason ??
-          createAbortError('TimeoutError', `CoCT attempt timed out after ${attemptTimeoutMs}ms`),
-      );
-
-    if (callerSignal.aborted) {
-      onCallerAbort();
-      return { signal: controller.signal, cleanup: () => {} };
-    }
-    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
-    timeoutSignal.addEventListener('abort', onTimeoutAbort, { once: true });
-    return {
-      signal: controller.signal,
-      cleanup: () => {
-        callerSignal.removeEventListener('abort', onCallerAbort);
-        timeoutSignal.removeEventListener('abort', onTimeoutAbort);
-      },
-    };
-  }
-
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort(
@@ -372,7 +347,7 @@ function createAttemptSignal(
 
   const onCallerAbort = () => {
     clearTimeout(timer);
-    controller.abort(callerSignal?.reason ?? createAbortError('AbortError', 'The operation was aborted.'));
+    controller.abort(toAbortError(callerSignal?.reason));
   };
 
   if (callerSignal) {
@@ -421,9 +396,10 @@ export async function fetchWithCoctFailover(
   options?: CoctFailoverOptions,
   fetchImplArg?: typeof fetch,
   nowMsArg?: number,
+  perAttemptTimeoutMs?: number,
 ): Promise<Response> {
   const {
-    attemptTimeoutMs,
+    attemptTimeoutMs: optionsAttemptTimeoutMs,
     callerSignal: explicitCallerSignal,
     fetchImpl: optionsFetchImpl,
     nowMs: optionsNowMs,
@@ -434,12 +410,16 @@ export async function fetchWithCoctFailover(
   const callerSignal = explicitCallerSignal ?? (initSignal ?? undefined);
   const fetchImpl = fetchImplArg ?? optionsFetchImpl ?? fetch;
   const nowMs = nowMsArg ?? optionsNowMs ?? Date.now();
+  const attemptTimeoutMs = optionsAttemptTimeoutMs ?? perAttemptTimeoutMs;
 
   if (callerSignal?.aborted) {
-    throw callerSignal.reason ?? createAbortError('AbortError', 'The operation was aborted.');
+    throw toAbortError(callerSignal.reason);
   }
 
   const runAttempt = async (targetUrl: string): Promise<Response> => {
+    if (callerSignal?.aborted) {
+      throw toAbortError(callerSignal.reason);
+    }
     const { signal, cleanup } = createAttemptSignal(attemptTimeoutMs, callerSignal);
     const attemptInit: RequestInit =
       signal !== undefined ? { ...restInit, signal } : { ...restInit };
@@ -463,12 +443,17 @@ export async function fetchWithCoctFailover(
   try {
     const res = await runAttempt(primary);
     if ((res.status >= 500 && res.status <= 599) || (await hasEsriErrorBody(res))) {
+      if (callerSignal?.aborted) {
+        throw toAbortError(callerSignal.reason);
+      }
       tripCoctHostFailover(primary, nowMs);
       return await runAttempt(secondary);
     }
     return res;
   } catch (err) {
-    if (callerSignal?.aborted) throw err;
+    if (callerSignal?.aborted) {
+      throw err instanceof Error ? err : toAbortError(callerSignal.reason);
+    }
     tripCoctHostFailover(primary, nowMs);
     return await runAttempt(secondary);
   }
@@ -930,4 +915,70 @@ export const WCG_SERVICES = Object.freeze({
     WCG_PROVINCIAL_SDF_MAP_SERVER,
     [24, 26, 28, 32, 33, 34],
   ),
+  coastalManagementLine: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/CoCT_Management_Boundaries'),
+    0,
+  ),
+  officialSuburbs: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/CoCT_Management_Boundaries'),
+    23,
+  ),
+  schools: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/WCED_Facilities'),
+    8,
+  ),
+  healthFacilities: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/DOH_Facilities'),
+    10,
+  ),
+  libraries: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/DCAS_Facilities'),
+    2,
+  ),
+  sportsGroundsCapeTown: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Facilities_WCGMunicipal'),
+    10,
+  ),
+  fireStationsCapeTown: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Facilities_WCGMunicipal'),
+    7,
+  ),
+  trainStations: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Transportation'),
+    3,
+  ),
+  mycitiStops: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Transportation'),
+    10,
+  ),
+  taxiRoutes: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Transportation'),
+    24,
+  ),
+  heritageSites: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Conservation'),
+    4,
+  ),
+  biodiversityNetwork: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Conservation'),
+    8,
+  ),
+});
+
+/**
+ * Secondary mirror URLs hosted on WCG SpatialDataWarehouse (`gis.westerncape.gov.za`)
+ * keyed by canonical primary CoCT ODP/AGOL layer URL for automatic failover when
+ * primary CoCT endpoints degrade or time out.
+ */
+export const WCG_MIRROR_FALLBACK_BY_PRIMARY_URL: Readonly<Record<string, string>> = Object.freeze({
+  [COCT_ODP_LAYERS.suburbWards.url]: WCG_SERVICES.officialSuburbs.url,
+  [COCT_ODP_LAYERS.heritage.url]: WCG_SERVICES.heritageSites.url,
+  [COCT_ODP_LAYERS.schools.url]: WCG_SERVICES.schools.url,
+  [COCT_ODP_LAYERS.health.url]: WCG_SERVICES.healthFacilities.url,
+  [COCT_ODP_LAYERS.libraries.url]: WCG_SERVICES.libraries.url,
+  [COCT_ODP_LAYERS.sportsGrounds.url]: WCG_SERVICES.sportsGroundsCapeTown.url,
+  [COCT_ODP_LAYERS.fireStations.url]: WCG_SERVICES.fireStationsCapeTown.url,
+  [COCT_ODP_LAYERS.taxiRoutes.url]: WCG_SERVICES.taxiRoutes.url,
+  [COCT_ODP_LAYERS.trainStations.url]: WCG_SERVICES.trainStations.url,
+  [COCT_ODP_LAYERS.mycitiStops.url]: WCG_SERVICES.mycitiStops.url,
 });

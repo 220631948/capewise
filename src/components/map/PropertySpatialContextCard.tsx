@@ -72,7 +72,6 @@ import {
   Wind,
   Trees,
   Info,
-  Satellite,
   Shield,
   TrendingUp
 } from 'lucide-react';
@@ -87,16 +86,20 @@ import {
 } from '@/services/PropertySpatialContextService';
 import type { NearestFireStationSummary } from '@/services/infrastructure/nearestFireStationService';
 import { ErfRecord } from '@/types/spatial';
+import type { EnvironmentalHazardResult } from '@/types/environmentalHazard';
 import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
+import { classifyNdviPresentation, formatSignedNdvi } from '@/utils/ndviThresholds';
 
 interface PropertySpatialContextCardProps {
   feature?: ErfRecord | null;
+  hazardAssessment?: EnvironmentalHazardResult | null;
   className?: string;
 }
 
 export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProps> = ({
   feature,
+  hazardAssessment,
   className
 }) => {
   const [dossier, setDossier] = useState<PropertySpatialDossier | null>(null);
@@ -281,9 +284,23 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
   const seismicRisk = dossier?.environmentalContext?.seismicRisk;
   const transit = dossier?.transportAccessibility;
   const eo = dossier?.environmentalContext?.earthObservation;
+  const eoNdviPresentation =
+    eo && typeof eo.ndvi === 'number' && Number.isFinite(eo.ndvi)
+      ? classifyNdviPresentation(eo.ndvi)
+      : null;
   const nearestFireStation = dossier?.environmentalContext?.nearestFireStation ?? null;
   const seasonalSpectralDelta = dossier?.environmentalContext?.seasonalSpectralDelta ?? null;
-  const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex || 'LOW';
+  const derivedFloodIndex = hazardAssessment
+    ? hazardAssessment.verdict === 'HAZARD_INTERSECTS'
+      ? 'HIGH'
+      : hazardAssessment.verdict === 'BUFFER_PROXIMITY'
+        ? 'ELEVATED'
+        : hazardAssessment.verdict === 'NO_MAPPED_INTERSECTION'
+          ? 'MODERATE'
+          : 'UNVERIFIED'
+    : null;
+  const floodIndex =
+    dossier?.environmentalContext?.floodVulnerabilityIndex || derivedFloodIndex || 'UNVERIFIED';
   const compositeScore = dossier?.compositeIntelligence?.compositeScore || 70;
 
   const formatDistance = (meters: number | null): string => {
@@ -380,7 +397,8 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               floodIndex === 'HIGH' ? 'bg-state-error/15 text-state-error' :
               floodIndex === 'ELEVATED' ? 'bg-state-warning/15 text-state-warning' :
               floodIndex === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
-              'bg-state-success/15 text-state-success'
+              floodIndex === 'UNVERIFIED' ? 'bg-surface-500/15 text-fg-secondary' :
+              'bg-muted text-fg-primary'
             )}>
               {floodIndex}
             </span>
@@ -413,10 +431,12 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               {eo.canopyHealthRating && (
                 <span className={cn(
                   'text-caption font-bold px-1.5 py-0.5 rounded uppercase',
-                  eo.canopyHealthRating === 'EXCELLENT' ? 'bg-state-success/15 text-state-success' :
-                  eo.canopyHealthRating === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
-                  eo.canopyHealthRating === 'SPARSE' ? 'bg-state-warning/15 text-state-warning' :
-                  'bg-state-error/15 text-state-error'
+                  eoNdviPresentation
+                    ? eoNdviPresentation.badgeClass
+                    : eo.canopyHealthRating === 'EXCELLENT' ? 'bg-state-success/15 text-state-success' :
+                      eo.canopyHealthRating === 'MODERATE' ? 'bg-state-info/15 text-state-info' :
+                      eo.canopyHealthRating === 'SPARSE' ? 'bg-state-warning/15 text-state-warning' :
+                      'bg-state-error/15 text-state-error'
                 )}>
                   {eo.canopyHealthRating} CANOPY
                 </span>
@@ -430,8 +450,8 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-[10px] text-surface-500 font-medium">Vegetation Index (NDVI):</span>
-                <span className="text-sm font-extrabold text-surface-900 ml-1.5">
-                  {eo.ndvi !== null ? eo.ndvi.toFixed(2) : 'Unavailable'}
+                <span className="text-sm font-extrabold text-surface-900 ml-1.5 font-mono tabular-nums">
+                  {eo.ndvi !== null && Number.isFinite(eo.ndvi) ? formatSignedNdvi(eo.ndvi) : 'Unavailable'}
                 </span>
                 {eo.reflectanceRed !== null && eo.reflectanceNir !== null && (
                   <span className="text-[10px] text-fg-secondary ml-1">
@@ -444,15 +464,12 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               </div>
             </div>
 
-            {eo.ndvi !== null && (
+            {eo.ndvi !== null && eoNdviPresentation && (
               <div className="w-full bg-surface-200 h-1.5 rounded-full overflow-hidden flex">
                 <div
                   className={cn(
                     'h-full rounded-full transition-[color,background-color,border-color,opacity,transform] duration-300',
-                    eo.ndvi > 0.5 ? 'bg-state-success' :
-                    eo.ndvi >= 0.3 ? 'bg-layer-landuse' :
-                    eo.ndvi >= 0.1 ? 'bg-state-warning' :
-                    'bg-state-error'
+                    eoNdviPresentation.barClass
                   )}
                   style={{ width: `${Math.max(5, Math.min(100, Math.round(((eo.ndvi + 1) / 2) * 100)))}%` }}
                 />
@@ -634,61 +651,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           )}
         </Card>
 
-        {/* 5. Earth Observation & Vegetation (Sentinel-2 STAC) */}
-        <Card className="p-3 bg-surface-50 border border-surface-200 space-y-2 md:col-span-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-layer-environment">
-              <Satellite className="w-4 h-4" />
-              <span className="text-[10px] font-bold uppercase tracking-wider text-surface-700">
-                Earth Observation (Sentinel-2 STAC)
-              </span>
-            </div>
-            {eo && (
-              <div className="flex items-center gap-1.5">
-                <span className={cn(
-                  'text-caption font-bold px-1.5 py-0.5 rounded uppercase font-mono',
-                  eo.ndvi === null ? 'bg-surface-200 text-surface-600' :
-                  eo.ndvi >= 0.4 ? 'bg-state-success/15 text-state-success' :
-                  eo.ndvi >= 0.2 ? 'bg-state-info/15 text-state-info' :
-                  eo.ndvi >= 0.1 ? 'bg-state-warning/15 text-state-warning' :
-                  'bg-state-error/15 text-state-error'
-                )}>
-                  {eo.ndvi !== null ? `NDVI ${eo.ndvi.toFixed(2)}` : 'NDVI N/A'}
-                </span>
-                <Badge variant="outline" className="text-caption px-1.5 py-0 uppercase">
-                  {eo.lifecycleStatus}
-                </Badge>
-              </div>
-            )}
-          </div>
-
-          {eo ? (
-            <div className="space-y-1.5 text-[11px]">
-              <div className="flex items-center justify-between flex-wrap gap-1">
-                <span className="font-semibold text-surface-800">
-                  {eo.canopyHealthRating ?? 'UNMEASURED'} Canopy · {eo.urbanHeatResilienceIndex ?? 'UNMEASURED'} Heat Resilience · {eo.burnScarRiskTier ?? 'UNMEASURED'} Burn Risk
-                </span>
-                <span className="text-[10px] font-mono text-fg-secondary">
-                  {new Date(eo.acquisitionDate).toLocaleDateString()} ({eo.cloudCoverPercent.toFixed(1)}% cloud)
-                </span>
-              </div>
-              <p className="text-[10px] text-fg-secondary leading-relaxed font-light">
-                {eo.canopyHealthDescription} {eo.urbanHeatResilienceDescription}
-              </p>
-              {eo.fallbackApplied && (
-                <div className="text-[10px] text-state-warning font-mono">
-                  Cloud-cover fallback applied: clear scene from {eo.fallbackDaysAgo ?? 30} days ago.
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="text-[10px] text-fg-secondary italic py-1">
-              {isLoading ? 'Querying STAC Sentinel-2 catalog…' : 'Earth observation feed idle'}
-            </div>
-          )}
-        </Card>
-
-        {/* 6. Nearest Fire Station (CoCT ODP) */}
+        {/* 5. Nearest Fire Station (CoCT ODP) */}
         <Card
           data-testid="spatial-card-fire-station"
           className="p-3 bg-elevated border border-border-default space-y-2"
@@ -741,7 +704,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           )}
         </Card>
 
-        {/* 7. Seasonal Spectral Delta (Sentinel-2) */}
+        {/* 6. Seasonal Spectral Delta (Sentinel-2) */}
         <Card
           data-testid="spatial-card-spectral-delta"
           className="p-3 bg-elevated border border-border-default space-y-2"

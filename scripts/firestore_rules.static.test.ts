@@ -514,6 +514,54 @@ test('Firestore Rules: /site_assemblies/{assemblyId} enforces tenant isolation a
   assert.ok(!deleteRule.includes('request.resource'), '/site_assemblies delete must never reference request.resource');
 });
 
+test('Firestore Rules: /site_assemblies/{assemblyId}/payload/{docId} enforces tenant isolation and owner/admin write guards', () => {
+  const siteAssembliesBlock = rulesContent.match(
+    /match\s+\/site_assemblies\/\{assemblyId\}\s*\{([\s\S]*?)\n\s{4}\}/,
+  );
+  assert.ok(siteAssembliesBlock, 'match /site_assemblies/{assemblyId} block must exist');
+
+  const payloadMatch = siteAssembliesBlock[1].match(/match\s+\/payload\/\{docId\}\s*\{([\s\S]*?)\n\s{6}\}/);
+  assert.ok(payloadMatch, 'nested match /payload/{docId} rule block must exist inside /site_assemblies/{assemblyId}');
+  const body = payloadMatch[1];
+
+  assert.match(
+    body,
+    /allow read:\s*if\s+isDocTenantMember\(\);/,
+    '/site_assemblies/payload read must enforce isDocTenantMember()',
+  );
+
+  const createRule = body.match(/allow create:[^;]+;/)?.[0];
+  assert.ok(createRule, '/site_assemblies/payload must define an explicit allow create rule');
+  assert.ok(createRule.includes('isRequestTenantMatch()'), '/site_assemblies/payload create must enforce isRequestTenantMatch()');
+  assert.ok(
+    createRule.includes('isRequestOwnerMatch()') && createRule.includes('isTenantAdmin('),
+    '/site_assemblies/payload create must restrict writes to owner or tenant_admin',
+  );
+  assert.ok(
+    createRule.includes('getAfter(/databases/$(database)/documents/site_assemblies/$(assemblyId))'),
+    '/site_assemblies/payload create must verify parent assembly tenant match via getAfter',
+  );
+
+  const updateRule = body.match(/allow update:[^;]+;/)?.[0];
+  assert.ok(updateRule, '/site_assemblies/payload must define an explicit allow update rule');
+  assert.ok(updateRule.includes('isDocTenantMember()'), '/site_assemblies/payload update must require isDocTenantMember()');
+  assert.ok(updateRule.includes('isRequestTenantMatch()'), '/site_assemblies/payload update must enforce isRequestTenantMatch()');
+  assert.ok(updateRule.includes('isTenantUnchanged()'), '/site_assemblies/payload update must enforce isTenantUnchanged()');
+  assert.ok(
+    updateRule.includes("isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))"),
+    '/site_assemblies/payload update must restrict writes to owner or tenant_admin',
+  );
+
+  const deleteRule = body.match(/allow delete:[^;]+;/)?.[0];
+  assert.ok(deleteRule, '/site_assemblies/payload must define an explicit allow delete rule');
+  assert.ok(deleteRule.includes('isDocTenantMember()'), '/site_assemblies/payload delete must require isDocTenantMember()');
+  assert.ok(
+    deleteRule.includes("isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))"),
+    '/site_assemblies/payload delete must restrict deletes to owner or tenant_admin',
+  );
+  assert.ok(!deleteRule.includes('request.resource'), '/site_assemblies/payload delete must never reference request.resource');
+});
+
 test('Firestore Rules: /watchlist_monitor_snapshots/{snapshotId} denies client writes and restricts reads to owner or super_admin', () => {
   const snapMatch = rulesContent.match(
     /match\s+\/watchlist_monitor_snapshots\/\{snapshotId\}\s*\{([\s\S]*?)\n\s*\}/

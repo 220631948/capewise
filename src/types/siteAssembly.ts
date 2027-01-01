@@ -108,21 +108,28 @@ export interface StatutoryHurdle {
   mitigationStrategy: string;
 }
 
+export type FeasibilityRecommendationRating =
+  | 'HIGHLY_FEASIBLE'
+  | 'CONDITIONAL_APPROVAL_LIKELY'
+  | 'HIGH_RISK_REVISE_SCOPE'
+  | 'UNVERIFIED_OFFLINE';
+
 export interface StatutoryFeasibilityReport {
-  overallFeasibilityScore: number; // 0 - 100
-  recommendationRating: 'HIGHLY_FEASIBLE' | 'CONDITIONAL_APPROVAL_LIKELY' | 'HIGH_RISK_REVISE_SCOPE';
+  overallFeasibilityScore: number | null; // 0 - 100, or null when AI review is unavailable/unverified
+  recommendationRating: FeasibilityRecommendationRating;
   summaryCommentary: string;
   recommendedMix: DevelopmentMixItem[];
   statutoryHurdles: StatutoryHurdle[];
   infrastructureImpact: {
     waterSewerCapacity: string;
     electricalGridSupply: string;
-    trafficAndAccessScore: number; // 0 - 100
+    trafficAndAccessScore: number | null; // 0 - 100, or null when unverified
   };
   projectedGdvZar: number;
-  estimatedTimelineMonths: number;
+  estimatedTimelineMonths: number | null;
   generatedAt: string;
   isOfflineFallback?: boolean;
+  aiUnavailableReason?: string;
 }
 
 export interface DevelopmentProformaInputs {
@@ -158,16 +165,30 @@ export interface SiteAssemblyScenarioOverrides {
 export interface SiteAssemblySummary {
   id: string;
   tenantId: string;
+  ownerUid?: string;
+  createdByUid: string;
   projectId: string | null;
   title: string;
   parcelCount: number;
   combinedAreaSqm: number;
-  asIsScenario: Pick<BulkScenario, 'zoningCode'>;
-  proposedScenario: Pick<BulkScenario, 'zoningCode'>;
+  asIsZoningCode: string;
+  proposedZoningCode: string;
   createdAt: string;
   updatedAt: string;
 }
 
+export interface SiteAssemblyDetailPayload {
+  parcels: AssembledParcel[];
+  mergedGeometry: Feature<Polygon | MultiPolygon> | null;
+  combinedPerimeterMeters: number;
+  asIsScenario: BulkScenario;
+  proposedScenario: BulkScenario;
+  proposedOverrides?: SiteAssemblyScenarioOverrides;
+  comparison: ScenarioComparison;
+  proformaInputs?: DevelopmentProformaInputs;
+  proformaSummary?: DevelopmentProformaSummary;
+  feasibilityReport?: StatutoryFeasibilityReport;
+}
 export interface SiteAssemblyProject {
   id: string;
   tenantId: string;
