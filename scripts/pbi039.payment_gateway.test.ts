@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import {
   PaymentGatewayService,
   MockPaymentProvider,
@@ -685,8 +686,14 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
         return res.status(200).json({ verified: true, kind: normalized.kind, amountZar: normalized.amountZar });
       };
 
-      app.post('/api/billing/webhook', handleRoute);
-      app.post('/api/commercial/webhook/payment', handleRoute);
+      const webhookTestLimiter = rateLimit({
+        windowMs: 60 * 1000,
+        max: 60,
+        validate: { trustProxy: false, forwardedHeader: false },
+      });
+
+      app.post('/api/billing/webhook', webhookTestLimiter, handleRoute);
+      app.post('/api/commercial/webhook/payment', webhookTestLimiter, handleRoute);
 
       const server = await new Promise<http.Server>((resolve) => {
         const srv = app.listen(0, '127.0.0.1', () => resolve(srv));
