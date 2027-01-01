@@ -76,7 +76,11 @@ function setupJsdom(url: string) {
 
   const restore = () => {
     for (const [k, v] of Object.entries(saved)) {
-      g[k] = v;
+      if (v === undefined) {
+        delete g[k];
+      } else {
+        g[k] = v;
+      }
     }
     dom.window.close();
   };
