@@ -206,13 +206,13 @@ export const DataStatusDashboard: React.FC = () => {
                  {activeLiveSources} <CheckCircle2 className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-state-warning-border flex flex-col gap-1 shadow-sm bg-state-warning-bg">
+            <div className="p-4 rounded-xl border border-state-warning-border flex flex-col gap-1 shadow-sm bg-state-warning-bg">
                <span className="text-state-warning text-sm font-medium">Degraded Sources</span>
                <div className="text-3xl font-bold text-state-warning flex items-center gap-2">
                  {degradedSources} <AlertTriangle className="h-6 w-6" />
                </div>
             </div>
-            <div className="bg-surface-50 p-4 rounded-xl border border-state-error-border flex flex-col gap-1 shadow-sm bg-state-error-bg">
+            <div className="p-4 rounded-xl border border-state-error-border flex flex-col gap-1 shadow-sm bg-state-error-bg">
                <span className="text-state-error text-sm font-medium">Failed Sources</span>
                <div className="text-3xl font-bold text-state-error flex items-center gap-2">
                  {failedSources} <AlertCircle className="h-6 w-6" />

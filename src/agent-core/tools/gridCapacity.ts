@@ -32,6 +32,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-032).
+ *   - 2026-12-31: Note incomplete coverage in summary text and emit medium confidence on partialWarning.
  *
  * AI AGENT NOTES:
  *   - Keep relative imports; never import Express or Firebase here.
@@ -117,13 +118,24 @@ export function createGridCapacityTool(
         };
       }
 
+      const isDegraded = Boolean(
+        result.provenance.partialWarning ||
+        result.provenance.truncated ||
+        (result.provenance.failedSources && result.provenance.failedSources.length > 0),
+      );
+      const coverageNote = result.provenance.partialWarning
+        ? ` Incomplete coverage: ${result.provenance.partialWarning}`
+        : isDegraded
+          ? ' Incomplete coverage: results reflect partial or truncated register coverage.'
+          : '';
+
       const summary =
-        result.evidenceTier === 'NO_MAPPED_CAPACITY_ZONE'
+        (result.evidenceTier === 'NO_MAPPED_CAPACITY_ZONE'
           ? `Electrical grid capacity: NO_MAPPED_CAPACITY_ZONE at [${center[0].toFixed(4)}, ${center[1].toFixed(4)}]. ${result.supplyAreaNote}`
           : `Electrical grid capacity: ${result.transmissionZones.length} transmission zone(s), ${result.distributionZones.length} distribution zone(s) intersecting [${center[0].toFixed(4)}, ${center[1].toFixed(4)}].` +
             (result.distributionZones[0]
               ? ` Primary DX: ${result.distributionZones[0].mainSubstation ?? 'unnamed'} (${result.distributionZones[0].voltageLabel ?? 'n/a'}, installed ${result.distributionZones[0].installedMva ?? 'n/a'} MVA, firm ${result.distributionZones[0].firmMva ?? 'n/a'} MVA).`
-              : '');
+              : '')) + coverageNote;
 
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:grid_capacity`,
@@ -132,7 +144,7 @@ export function createGridCapacityTool(
         toolName: 'grid_capacity',
         capturedAt: result.provenance.retrievedAt,
         geometryType: 'polygon',
-        confidence: result.provenance.partialWarning ? 'medium' : 'high',
+        confidence: isDegraded ? 'medium' : 'high',
         tier: 1,
         assertions: [summary],
       };
