@@ -431,4 +431,42 @@ describe('epcComplianceScreener', () => {
     assert.ok(typeof okRes.state.body.pdfBase64 === 'string' && okRes.state.body.pdfBase64.length > 100);
     assert.strictEqual(savedSeals.length, 1);
   });
+
+  test('epcComplianceScreener imports browser-safe roofAreaGeometry without server-only modules', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { calculateRoofAreaM2: browserSafeCalc } = await import('../../solar/roofAreaGeometry');
+    const { calculateRoofAreaM2: solarServiceReexport } = await import('../../solar/SolarSiteService');
+
+    const screenerSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/services/permitwise/epcComplianceScreener.ts'),
+      'utf8'
+    );
+    const geometrySource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/services/solar/roofAreaGeometry.ts'),
+      'utf8'
+    );
+
+    assert.ok(
+      !screenerSource.includes('SolarSiteService'),
+      'epcComplianceScreener must not import server-coupled SolarSiteService'
+    );
+    assert.ok(
+      screenerSource.includes("from '@/services/solar/roofAreaGeometry'"),
+      'epcComplianceScreener must import calculateRoofAreaM2 from browser-safe roofAreaGeometry'
+    );
+    assert.ok(
+      !/from ['"](?:node:|express|.*server\/|@sentry\/node)/.test(geometrySource),
+      'roofAreaGeometry must not import node:*, express, server/*, or @sentry/node'
+    );
+
+    const roofPolygon: [number, number][][] = [[
+      [18.4240, -33.9250],
+      [18.42454, -33.9250],
+      [18.42454, -33.92536],
+      [18.4240, -33.92536],
+      [18.4240, -33.9250],
+    ]];
+    assert.strictEqual(browserSafeCalc(roofPolygon), solarServiceReexport(roofPolygon));
+  });
 });

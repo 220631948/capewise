@@ -39,7 +39,7 @@
  *
  * DEPENDENCIES:
  *   - @/services/ZoningEnvelopeMassingService (calculateStatutoryBulk)
- *   - @/services/solar/SolarSiteService (calculateRoofAreaM2)
+ *   - @/services/solar/roofAreaGeometry (calculateRoofAreaM2)
  *   - @/services/solar/pvgisAdapter (TmyDataset)
  *   - @/source_connectors/cctOpenDataClient (CctSuburbBillingSeries)
  *   - @/services/geminiService (geminiService)
@@ -61,7 +61,7 @@
  */
 
 import { calculateStatutoryBulk } from '@/services/ZoningEnvelopeMassingService';
-import { calculateRoofAreaM2 } from '@/services/solar/SolarSiteService';
+import { calculateRoofAreaM2 } from '@/services/solar/roofAreaGeometry';
 import type { Position2D } from '@/types/solar';
 import type { TmyDataset } from '@/services/solar/pvgisAdapter';
 import type { CctSuburbBillingSeries } from '@/source_connectors/cctOpenDataClient';
