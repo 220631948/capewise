@@ -205,7 +205,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
             <p className="text-xs text-fg-secondary mt-0.5">
               Site Extent: {evaluation.siteAreaSqm.toLocaleString()} m² • CoCT DMS 2015 Schedule
             </p>
-            <p className="text-[10px] text-state-warning/90 dark:text-state-warning/90 mt-1 flex items-center gap-1">
+            <p className="text-[10px] text-state-warning mt-1 flex items-center gap-1">
               <Info className="w-3 h-3 shrink-0" />
               Caller/user scenario evaluation; not certified by City of Cape Town.
             </p>
@@ -531,7 +531,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     className={`py-1.5 px-2 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       parkingZone === zone
                         ? 'bg-primary-500 text-white border-primary-500'
-                        : 'bg-muted text-fg-secondary border-border-default'
+                        : 'bg-muted text-fg-secondary border-border-control'
                     }`}
                   >
                     {zone}
@@ -554,7 +554,7 @@ export const OpportunityScoreCard: React.FC<OpportunityScoreCardProps> = ({ parc
                     className={`py-1.5 px-2 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       infrastructureTier === tier
                         ? 'bg-primary-500 text-white border-primary-500'
-                        : 'bg-muted text-fg-secondary border-border-default'
+                        : 'bg-muted text-fg-secondary border-border-control'
                     }`}
                   >
                     {tier}

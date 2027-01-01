@@ -5,14 +5,15 @@
  * PURPOSE:
  *   Central Firebase bootstrap for CapeWise. Initializes the Firebase app,
  *   auth (browserLocalPersistence / inMemoryPersistence), a Firestore singleton
- *   (with memoryLocalCache and emulator support), storage, and the Google
- *   sign-in provider with Google Workspace scopes, plus user bootstrap
- *   document helpers and token accessors.
+ *   (with memoryLocalCache and emulator support), storage, baseline Google
+ *   Sign-In (profile and email only), incremental Google Meet-only OAuth
+ *   consent, sign-out token revocation, and user bootstrap document helpers.
  *
  * RESPONSIBILITIES:
  *   - Initialize Firebase app, auth, Firestore (singleton), and storage
- *   - Configure GoogleAuthProvider scopes and cached token accessors
- *   - Provide Google sign-in/out, initial user document provisioning, and doc read helper
+ *   - Configure baseline GoogleAuthProvider (profile/email only) and incremental Meet-only provider
+ *   - Provide Google sign-in, incremental Meet OAuth access, best-effort token revocation on sign-out,
+ *     initial user document provisioning, and doc read helper
  *
  * ARCHITECTURE ROLE:
  *   Core platform initialization module; most other lib/context modules import
@@ -20,7 +21,9 @@
  *
  * KEY ELEMENTS:
  *   - app, auth, db, storage
- *   - signInWithGoogle, signOutUser, ensureUserDocuments, getDocWithRetry
+ *   - GOOGLE_MEET_SPACE_SCOPE, GOOGLE_OAUTH_REVOKE_ENDPOINT
+ *   - signInWithGoogle, requestGoogleMeetAccess, revokeGoogleAccessToken, signOutUser
+ *   - ensureUserDocuments, getDocWithRetry
  *   - getCurrentIdToken, getCachedGoogleAccessToken
  *
  * DEPENDENCIES:
@@ -50,6 +53,9 @@
  *     multi-persistence array silently dropped sign-in writes (empty
  *     firebaseLocalStorageDb after reload), logging users out on refresh.
  *   - 2026-09-07: Updated defaultProfileFor defaultZoom from 11 to 14 for cadastral resolution.
+ *   - 2026-12-30: Wired reauthenticateWithCredential, updatePassword, and multiFactor
+ *     helpers for self-serve password rotation, MFA enrollment/removal, and
+ *     re-authenticated account deletion.
  *   - 2026-12-24: Removed dead exports, unused __FIREBASE_AUTH_SINGLETON__ global,
  *     dead-only SDK imports, and restricted internal-only symbols to module-private scope.
  *
@@ -58,7 +64,25 @@
  * ============================================================
  */
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { initializeAuth, browserLocalPersistence, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider, signInWithPopup, signOut, connectAuthEmulator, type User } from 'firebase/auth';
+import {
+  initializeAuth,
+  browserLocalPersistence,
+  inMemoryPersistence,
+  browserPopupRedirectResolver,
+  GoogleAuthProvider,
+  EmailAuthProvider,
+  signInWithPopup,
+  signOut,
+  connectAuthEmulator,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  updatePassword,
+  multiFactor,
+  TotpMultiFactorGenerator,
+  type User,
+  type MultiFactorInfo,
+  type TotpSecret,
+} from 'firebase/auth';
 import { initializeFirestore, getFirestore, doc, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
@@ -163,26 +187,26 @@ try {
   }
 }
 
+export const GOOGLE_MEET_SPACE_SCOPE = 'https://www.googleapis.com/auth/meetings.space.created';
+export const GOOGLE_OAUTH_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
+
+// Baseline Google Sign-In requests only identity scopes (profile and email).
 const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope('profile');
 googleProvider.addScope('email');
-googleProvider.addScope('https://www.googleapis.com/auth/spreadsheets');
-googleProvider.addScope('https://www.googleapis.com/auth/documents');
-googleProvider.addScope('https://www.googleapis.com/auth/presentations');
-googleProvider.addScope('https://www.googleapis.com/auth/drive.file');
-googleProvider.addScope('https://www.googleapis.com/auth/calendar.events');
-googleProvider.addScope('https://www.googleapis.com/auth/tasks');
-googleProvider.addScope('https://www.googleapis.com/auth/gmail.send');
-googleProvider.addScope('https://www.googleapis.com/auth/contacts.readonly');
-googleProvider.addScope('https://www.googleapis.com/auth/forms.body');
-googleProvider.addScope('https://www.googleapis.com/auth/forms.responses.readonly');
-googleProvider.addScope('https://www.googleapis.com/auth/chat.spaces.readonly');
-googleProvider.addScope('https://www.googleapis.com/auth/chat.messages');
-googleProvider.addScope('https://www.googleapis.com/auth/meetings.space.created');
-googleProvider.addScope('https://www.googleapis.com/auth/meetings.space.readonly');
-googleProvider.addScope('https://www.googleapis.com/auth/meetings.space.settings');
 googleProvider.setCustomParameters({
   prompt: 'select_account',
+});
+
+// Dedicated Meet-only incremental consent provider invoked only when the user
+// explicitly starts a Google Meet room creation flow.
+const googleMeetProvider = new GoogleAuthProvider();
+googleMeetProvider.addScope('profile');
+googleMeetProvider.addScope('email');
+googleMeetProvider.addScope(GOOGLE_MEET_SPACE_SCOPE);
+googleMeetProvider.setCustomParameters({
+  prompt: 'select_account consent',
+  include_granted_scopes: 'false',
 });
 
 let cachedGoogleAccessToken: string | null = null;
@@ -296,16 +320,209 @@ const defaultLayerPreferencesFor = (user: User): LayerPreferences => ({
 export function signInWithGoogle() {
   const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
   return signInWithPopup(auth, googleProvider, resolver).then(async (result) => {
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    cachedGoogleAccessToken = credential?.accessToken ?? null;
+    // Baseline sign-in requests only profile and email; Meet OAuth access is
+    // requested incrementally via requestGoogleMeetAccess().
+    cachedGoogleAccessToken = null;
     await ensureUserDocuments(result.user).catch(e => console.warn("Failed to sync user docs:", e));
     return result.user;
   });
 }
 
-export async function signOutUser() {
-  await signOut(auth);
+export async function requestGoogleMeetAccess(): Promise<string | null> {
+  const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
+  const result = await signInWithPopup(auth, googleMeetProvider, resolver);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  cachedGoogleAccessToken = credential?.accessToken ?? null;
+  return cachedGoogleAccessToken;
+}
+
+export async function revokeGoogleAccessToken(
+  token?: string | null,
+  fetchImpl: typeof fetch | undefined = globalThis.fetch
+): Promise<void> {
+  const tokenToRevoke = typeof (token ?? cachedGoogleAccessToken) === 'string'
+    ? String(token ?? cachedGoogleAccessToken).trim()
+    : '';
+  if (!tokenToRevoke || typeof fetchImpl !== 'function') {
+    return;
+  }
+  try {
+    await fetchImpl(GOOGLE_OAUTH_REVOKE_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({ token: tokenToRevoke }).toString(),
+    });
+  } catch (err) {
+    console.warn('[Firebase] Best-effort Google OAuth token revocation failed:', err);
+  }
+}
+
+export async function signOutUser(tokenOverride?: string | null) {
+  const tokenToRevoke = tokenOverride ?? cachedGoogleAccessToken;
   cachedGoogleAccessToken = null;
+  try {
+    await revokeGoogleAccessToken(tokenToRevoke);
+  } catch {
+    // Best-effort revocation must never block Firebase sign-out.
+  }
+  await signOut(auth);
+}
+
+export { reauthenticateWithCredential, updatePassword, multiFactor };
+
+export type EnrolledMfaFactor = {
+  uid: string;
+  factorId: string;
+  displayName: string | null;
+  enrollmentTime: string | null;
+};
+
+export type TotpEnrollmentChallenge = {
+  secret: TotpSecret;
+  secretKey: string;
+  qrCodeUrl: string;
+};
+
+export class MfaUnavailableError extends Error {
+  readonly code = 'MFA_UNAVAILABLE';
+  constructor(message = 'Multi-factor authentication is not enabled for this environment.') {
+    super(message);
+    this.name = 'MfaUnavailableError';
+  }
+}
+
+const MFA_UNAVAILABLE_CODES = new Set([
+  'auth/operation-not-allowed',
+  'auth/admin-restricted-operation',
+  'auth/unsupported-first-factor',
+  'auth/unverified-email',
+  'auth/internal-error',
+]);
+
+export function getUserAuthProviders(user: Pick<User, 'providerData'> | null | undefined): string[] {
+  if (!user || !Array.isArray(user.providerData)) {
+    return [];
+  }
+  return user.providerData
+    .map((entry) => entry?.providerId)
+    .filter((id): id is string => typeof id === 'string' && id.length > 0);
+}
+
+export function isPasswordAuthUser(user: Pick<User, 'providerData'> | null | undefined): boolean {
+  const providerIds = new Set(getUserAuthProviders(user));
+  return providerIds.has(EmailAuthProvider.PROVIDER_ID);
+}
+
+export function isGoogleOnlyUser(user: Pick<User, 'providerData'> | null | undefined): boolean {
+  const providerIds = new Set(getUserAuthProviders(user));
+  return providerIds.has(GoogleAuthProvider.PROVIDER_ID) && !providerIds.has(EmailAuthProvider.PROVIDER_ID);
+}
+
+export async function reauthenticateCurrentUser(
+  user: User,
+  options: { currentPassword?: string } = {},
+): Promise<string> {
+  if (isPasswordAuthUser(user)) {
+    const email = user.email?.trim();
+    if (!email) {
+      throw new Error('Your account does not have an email address for password verification.');
+    }
+    const password = options.currentPassword ?? '';
+    if (!password) {
+      throw new Error('Enter your current password to verify your identity.');
+    }
+    const credential = EmailAuthProvider.credential(email, password);
+    await reauthenticateWithCredential(user, credential);
+  } else {
+    const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
+    await reauthenticateWithPopup(user, googleProvider, resolver);
+  }
+
+  const freshToken = await user.getIdToken(true);
+  cachedFirebaseIdToken = freshToken;
+  return freshToken;
+}
+
+export async function changeCurrentUserPassword(
+  user: User,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  if (!isPasswordAuthUser(user)) {
+    throw new Error('Password changes are managed by your sign-in provider.');
+  }
+  await reauthenticateCurrentUser(user, { currentPassword });
+  await updatePassword(user, newPassword);
+}
+
+export function getEnrolledMfaFactors(user: User | null | undefined): EnrolledMfaFactor[] {
+  if (!user) return [];
+  try {
+    const mfaUser = multiFactor(user);
+    const factors: MultiFactorInfo[] = Array.isArray(mfaUser?.enrolledFactors)
+      ? mfaUser.enrolledFactors
+      : [];
+    return factors.map((factor) => ({
+      uid: factor.uid,
+      factorId: factor.factorId,
+      displayName: factor.displayName ?? null,
+      enrollmentTime: factor.enrollmentTime ?? null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function startTotpMfaEnrollment(user: User): Promise<TotpEnrollmentChallenge> {
+  try {
+    const mfaUser = multiFactor(user);
+    const session = await mfaUser.getSession();
+    const secret = await TotpMultiFactorGenerator.generateSecret(session);
+    const accountName = user.email || user.displayName || user.uid;
+    const qrCodeUrl = secret.generateQrCodeUrl(accountName, 'CapeWise');
+    return {
+      secret,
+      secretKey: secret.secretKey,
+      qrCodeUrl,
+    };
+  } catch (err: unknown) {
+    const code = typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+    if (MFA_UNAVAILABLE_CODES.has(code) || /operation-not-allowed|not enabled|tenant|identity platform/i.test(String(err))) {
+      throw new MfaUnavailableError(
+        code === 'auth/unverified-email'
+          ? 'Verify your email address before enrolling multi-factor authentication.'
+          : 'Multi-factor authentication requires Firebase Identity Platform MFA to be enabled for this environment.',
+      );
+    }
+    throw err;
+  }
+}
+
+export async function completeTotpMfaEnrollment(
+  user: User,
+  secret: TotpSecret,
+  verificationCode: string,
+  displayName = 'Authenticator app',
+): Promise<EnrolledMfaFactor[]> {
+  const cleanCode = verificationCode.replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(cleanCode)) {
+    throw new Error('Enter the 6-digit verification code from your authenticator app.');
+  }
+  const assertion = TotpMultiFactorGenerator.assertionForEnrollment(secret, cleanCode);
+  await multiFactor(user).enroll(assertion, displayName.trim() || 'Authenticator app');
+  return getEnrolledMfaFactors(user);
+}
+
+export async function unenrollMfaFactor(
+  user: User,
+  factorUid: string,
+): Promise<EnrolledMfaFactor[]> {
+  await multiFactor(user).unenroll(factorUid);
+  return getEnrolledMfaFactors(user);
 }
 
 export async function ensureUserDocuments(user: User) {

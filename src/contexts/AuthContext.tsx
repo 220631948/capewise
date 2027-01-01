@@ -132,6 +132,7 @@ interface AuthContextType {
   isAuthReady: boolean;
   googleAccessToken: string | null;
   signInWithGoogle: (options?: AuthSignInOptions) => Promise<User>;
+  requestGoogleMeetAccess?: () => Promise<string | null>;
   signUpWithEmail: (email: string, pass: string, options?: AuthSignInOptions) => Promise<void>;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
   provisionPersonalWorkspace?: (firebaseUser?: User | null) => Promise<void>;
@@ -731,9 +732,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setIsProvisioningWorkspace(true);
     try {
       await initializeAuthListener();
-      const { auth, signInWithGoogle: firebaseSignInWithGoogle, getCachedGoogleAccessToken } = await loadFirebaseModule();
+      const { auth, signInWithGoogle: firebaseSignInWithGoogle } = await loadFirebaseModule();
       const resultUser = await firebaseSignInWithGoogle();
-      setGoogleAccessToken(getCachedGoogleAccessToken());
+      googleAccessTokenRef.current = null;
+      setGoogleAccessToken(null);
       if (resultUser && shouldAutoProvision) {
         await provisionPersonalWorkspace(resultUser);
       }
@@ -742,6 +744,18 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       endWorkspaceProvisioning();
     }
   }, [initializeAuthListener, provisionPersonalWorkspace, endWorkspaceProvisioning, shouldAutoProvision]);
+
+  const requestGoogleMeetAccess = useCallback(async (): Promise<string | null> => {
+    await initializeAuthListener();
+    const { requestGoogleMeetAccess: firebaseRequestGoogleMeetAccess } = await loadFirebaseModule();
+    const token = await firebaseRequestGoogleMeetAccess();
+    googleAccessTokenRef.current = token;
+    setGoogleAccessToken(token);
+    if (userRef.current) {
+      useAppStore.getState().setAuth(userRef.current, token);
+    }
+    return token;
+  }, [initializeAuthListener]);
 
   const signUpWithEmail = useCallback(async (email: string, pass: string, options?: AuthSignInOptions) => {
     const shouldAutoProvision = !options?.deferPersonalWorkspaceProvisioning;
@@ -824,8 +838,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       }
       purgeCapewiseStorage(storages);
     }
+    const activeGoogleToken = googleAccessTokenRef.current;
     const { signOutUser } = await loadFirebaseModule();
-    await signOutUser();
+    await signOutUser(activeGoogleToken);
     invalidateTenantBrandingCache();
     userRef.current = null;
     claimsRef.current = null;
@@ -901,6 +916,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     isAuthReady,
     googleAccessToken,
     signInWithGoogle,
+    requestGoogleMeetAccess,
     signUpWithEmail,
     signInWithEmail,
     provisionPersonalWorkspace,
@@ -910,7 +926,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     role,
     refreshCustomClaims,
     logPermissionDeniedError,
-  }), [user, claims, loading, isProvisioningWorkspace, isAuthReady, googleAccessToken, signInWithGoogle, signUpWithEmail, signInWithEmail, provisionPersonalWorkspace, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
+  }), [user, claims, loading, isProvisioningWorkspace, isAuthReady, googleAccessToken, signInWithGoogle, requestGoogleMeetAccess, signUpWithEmail, signInWithEmail, provisionPersonalWorkspace, logout, isSuperAdmin, hasPermission, role, logPermissionDeniedError]);
 
   return (
     <AuthContext.Provider value={value}>

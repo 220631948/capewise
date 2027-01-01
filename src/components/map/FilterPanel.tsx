@@ -70,6 +70,7 @@ import {
 } from 'lucide-react';
 import { useMapFilters } from '@/hooks/useMapFilters';
 import { cn } from '@/lib/utils';
+import { formatZarCompact } from '@/utils/formatters';
 import { Button } from '@/components/ui/Button';
 import {
   mapFilterStore,
@@ -143,17 +144,6 @@ function parseNumericInput(raw: string): number | null {
   if (!trimmed) return null;
   const parsed = Number(trimmed);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-}
-
-function formatZarCompact(value: number): string {
-  if (value >= 1_000_000) {
-    const millions = value / 1_000_000;
-    return `R ${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`;
-  }
-  if (value >= 1_000) {
-    return `R ${Math.round(value / 1_000)}k`;
-  }
-  return `R ${value.toLocaleString()}`;
 }
 
 const MAX_AREA_SLIDER_M2 = 1_000_000;
@@ -473,7 +463,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                     'px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     selected
                       ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30'
-                      : 'bg-elevated/60 text-fg-secondary border-border-default/70 hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
+                      : 'bg-elevated/60 text-fg-secondary border-border-control hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
                   )}
                 >
                   {c}
@@ -507,7 +497,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                     'px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     selected
                       ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30'
-                      : 'bg-elevated/60 text-fg-secondary border-border-default/70 hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
+                      : 'bg-elevated/60 text-fg-secondary border-border-control hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
                   )}
                 >
                   {zone}
@@ -705,7 +695,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             </Button>
           )}
           <Button
-            className="w-full min-h-[44px] flex items-center justify-center gap-2 border border-border-default/80 bg-elevated/60 text-fg-secondary hover:bg-muted rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-elevated/60 text-fg-secondary hover:bg-muted rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             variant="outline"
             onClick={handleSaveWatchlist}
           >

@@ -356,7 +356,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
           <div
             className={`p-2.5 rounded-md text-xs leading-relaxed ${
               heritage.section34.section34Triggered
-                ? 'bg-state-warning/10 border border-state-warning/30 text-state-warning'
+                ? 'bg-state-warning-bg border border-state-warning-border text-state-warning'
                 : heritage.section34.source === 'user-entered'
                 ? 'bg-muted/50 border border-border-default text-fg-secondary'
                 : 'bg-primary-500/10 border border-primary-500/20 text-primary-900 dark:text-primary-200'
@@ -376,7 +376,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
                     ? 'Section 34 Review Prompt: Structure Under 60 Years Old'
                     : 'Section 34 General Structure Protection (Age Unverified)'}
                 </p>
-                <p className="text-[11px] opacity-90">{heritage.section34.advisoryNotice}</p>
+                <p className="text-[11px]">{heritage.section34.advisoryNotice}</p>
                 {heritage.section34.source === 'user-entered' && (
                   <span className="inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-fg-secondary mt-1">
                     Source: User-Entered
@@ -393,7 +393,7 @@ export const DevelopmentRightsCard: React.FC<DevelopmentRightsCardProps> = ({
         <div className="space-y-3">
           {/* Secondary Dwelling Feasibility Banner */}
           {devRights.secondaryDwelling.permitted ? (
-            <div className="flex items-center gap-2 rounded-lg border border-state-success/30 bg-state-success/10 px-3 py-2 text-state-success">
+            <div className="flex items-center gap-2 rounded-lg border border-state-success-border bg-state-success-bg px-3 py-2 text-state-success">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-state-success" />
               <div className="text-xs font-semibold">
                 <span className="font-bold">Second Dwelling: Permitted</span> (MPBL §35 Primary Right)
