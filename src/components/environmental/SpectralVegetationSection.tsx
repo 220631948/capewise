@@ -282,7 +282,13 @@ export const SpectralVegetationSection: React.FC<SpectralVegetationSectionProps>
 
   if (state.kind === 'forbidden') {
     return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
+      <div
+        className={cn(
+          'rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3',
+          className,
+        )}
+        data-testid="spectral-vegetation-forbidden"
+      >
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
           Your account does not have access to satellite spectral sampling for this parcel.
