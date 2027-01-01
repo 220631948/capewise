@@ -29,7 +29,7 @@
  * DEPENDENCIES:
  *   - @/types/domain (ParcelRecord, LngLatTuple, isValidLngLat, isNullIsland)
  *   - @/hooks/useDrawings (Drawing type)
- *   - @/source_connectors/cadastreFixtures (CADASTRE_PARCELS_STORE)
+ *   - @/fixtures/cadastreDemoFixtures (CADASTRE_PARCELS_STORE)
  *
  * DATA FLOW:
  *   Input:
@@ -40,7 +40,7 @@
  *
  * CHANGE NOTES:
  *   - 2027-01-01: Imported CADASTRE_PARCELS_STORE from Turf-free
- *     `@/source_connectors/cadastreFixtures` so callers never pull
+ *     `@/fixtures/cadastreDemoFixtures` so callers never pull
  *     `cctOpenDataClient` or `vendor-turf` into shell/non-map chunks.
  *   - Uses string-literal `mode` discriminant rather than boolean flags so
  *     narrowing remains sound without strictNullChecks in tsconfig.json
@@ -63,7 +63,7 @@ import {
   type ParcelRecord,
 } from '@/types/domain';
 import type { Drawing } from '@/hooks/useDrawings';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cadastreFixtures';
+import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
 
 export interface MapCameraHandoffIntent {
   mode: 'camera';

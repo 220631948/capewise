@@ -24,10 +24,9 @@
  *
  * KEY ELEMENTS:
  *   - LruCache (Tier 1 memory cache)
- *   - CADASTRE_PARCELS_STORE (Tier 2 indexed store)
  *   - reprojectLoToWgs84 / normalizeGeoJSON / sanitizeCoordinates
  *   - queryCCTParcelsByCoords, queryCCTZoningByCoords, queryCCTParcelById, searchCCTParcels
- *   - getLiveErfRecord, getLiveErfRecordById, getDynamicFallbackRecord
+ *   - resolveParcelByErf, getLiveErfRecord, getLiveErfRecordById, getDynamicFallbackRecord
  *
  * DEPENDENCIES:
  *   - @turf/helpers (point), @turf/buffer, @turf/centroid, @turf/rewind,
@@ -46,6 +45,11 @@
  *     `queryCctStreetAddressNumbers` and `searchCCTParcels` so interactive
  *     viewport/search queries issue a single `/api/proxy` call on the happy path
  *     while still negotiating `?f=json` and retrying once on ArcGIS schema errors.
+ *   - 2026-12-30: Extracted `CADASTRE_PARCELS_STORE` and `CADASTRE_PARCELS_STORE_PROVENANCE`
+ *     to `src/fixtures/cadastreDemoFixtures.ts`, removed `findTier2ParcelByQuery` and
+ *     `findTier2ParcelByCoords`, and removed all synthetic fixture fallbacks from
+ *     `searchCCTParcels`, `getLiveErfRecord`, `getLiveErfRecordById`, and `resolveParcelByErf`
+ *     (preserving explicit `deps.tier2Store` injection with an empty default; supersedes #1917).
  *   - 2026-12-30: Added shared ArcGIS response contract (`ArcGisConnectorError`,
  *     `assertValidArcGisPayload`, `queryArcGisFeatureLayer`) wrapping `proxiedFetch`
  *     to reject HTTP 200 `{ error }` payloads and classify schema/transport errors;
@@ -121,15 +125,15 @@ import { getApiBaseUrl } from '../utils/apiConfig';
 import {
   hydrateLiveCadastreRecords,
   geoJsonFeaturesToCadastreSeeds,
-  isSyntheticSeedHydrationAllowed,
 } from '../services/offlineCadastreService';
 import {
   CADASTRE_PARCELS_STORE_PROVENANCE,
   OfflineCadastreRecordProvenance,
   isSyntheticFeatureOrRecord,
 } from '../services/cadastreProvenance';
+import type { CadastreParcelRecord } from '../fixtures/cadastreDemoFixtures';
 
-export { CADASTRE_PARCELS_STORE_PROVENANCE };
+export type { CadastreParcelRecord };
 
 function writeThroughLiveFeatures(features: unknown[], shardKey: string): void {
   if (!Array.isArray(features) || features.length === 0) return;
@@ -248,143 +252,7 @@ export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 2
 }
 
 // ============================================================
-// TIER 2: INDEXED CADASTRE PARCELS STORE (Firestore / Local Index)
-// ============================================================
-import {
-  CADASTRE_PARCELS_STORE,
-  type CadastreParcelRecord,
-} from './cadastreFixtures';
-
-export { CADASTRE_PARCELS_STORE, type CadastreParcelRecord };
-
-function findTier2ParcelByCoords(lng: number, lat: number): CadastreParcelRecord | null {
-  for (const p of CADASTRE_PARCELS_STORE) {
-    const dLng = Math.abs(p.center.lng - lng);
-    const dLat = Math.abs(p.center.lat - lat);
-    if (dLng < 0.015 && dLat < 0.015) {
-      return p;
-    }
-  }
-  return null;
-}
-
-function findTier2ParcelByQuery(searchTerm: string): CadastreParcelRecord | null {
-  const norm = searchTerm.trim().toLowerCase();
-  for (const p of CADASTRE_PARCELS_STORE) {
-    if (p.erfNumber === norm || 
-        p.address.toLowerCase().includes(norm) || 
-        p.suburb.toLowerCase().includes(norm) ||
-        norm.includes(p.suburb.toLowerCase()) ||
-        norm.includes('retreat') ||
-        norm.includes('cafda')) {
-      return p;
-    }
-  }
-  return null;
-}
-
-function buildTier2GeoJsonFeature(rec: CadastreParcelRecord): any {
-  return {
-    type: "Feature",
-    id: rec.objectId,
-    geometry: { type: "Polygon", coordinates: rec.coordinates },
-    properties: {
-      OBJECTID: rec.objectId,
-      TAG_VALUE: rec.erfNumber,
-      Town_name: rec.suburb,
-      MUNICNAME: rec.municipality,
-      ZONING: rec.zoningDescription,
-      ADRS_STRT_NAME: rec.address,
-      dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
-      recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
-      isDemoFixture: true,
-    }
-  };
-}
-
-function buildRecordFromCadastreRecord(rec: CadastreParcelRecord): any {
-  const polygonGeometry = {
-    type: "Polygon",
-    coordinates: rec.coordinates
-  };
-
-  return {
-    id: rec.id,
-    objectId: rec.objectId,
-    erfNumber: rec.erfNumber,
-    allotmentArea: rec.allotmentArea,
-    municipality: rec.municipality,
-    address: rec.address,
-    center: rec.center,
-    status: 'demo',
-    dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
-    recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
-    isDemoFixture: true,
-    zoning: rec.zoningDescription,
-    zoningCategory: rec.zoningCode,
-    zoningScheme: rec.zoningScheme,
-    marketValuation: rec.valuationZar,
-    geometry: polygonGeometry,
-    parcelFeature: {
-      type: "Feature",
-      id: rec.objectId,
-      geometry: polygonGeometry,
-      properties: {
-        OBJECTID: rec.objectId,
-        TAG_VALUE: rec.erfNumber,
-        Town_name: rec.suburb,
-        MUNICNAME: rec.municipality,
-        ZONING: rec.zoningDescription,
-        ZONING_CODE: rec.zoningCode,
-        LU_PRTY_USE_DESC: "Residential",
-        MARKET_VALUATION: rec.valuationZar,
-        ADRS_STRT_NAME: rec.address,
-        dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
-        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
-        isDemoFixture: true
-      }
-    },
-    zoningFeature: {
-      type: "Feature",
-      geometry: polygonGeometry,
-      properties: {
-        INT_ZONE_DESC: rec.zoningDescription,
-        CODE_DESC: rec.zoningCode,
-        SCHEME: rec.zoningScheme,
-        dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
-        recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
-        isDemoFixture: true
-      }
-    },
-    properties: {
-      OBJECTID: rec.objectId,
-      TAG_VALUE: rec.erfNumber,
-      Town_name: rec.suburb,
-      MUNICNAME: rec.municipality,
-      ZONING: rec.zoningDescription,
-      MARKET_VALUATION: rec.valuationZar,
-      dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
-      recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
-      isDemoFixture: true
-    },
-    provenance: {
-      sourceId: 'synthetic-fixture-tier2',
-      sourceName: 'CapeWise Demo Fixture Store (DMS 2015 Indexed) — DEMO, not municipal source',
-      recordId: String(rec.objectId),
-      geometryType: 'Polygon',
-      fetchedAt: new Date().toISOString(),
-      verifiedAt: null,
-      verificationStatus: 'demo-unverified',
-      displayMode: 'demo-geometry',
-      dataProvenance: CADASTRE_PARCELS_STORE_PROVENANCE,
-      recordProvenance: OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
-      isDemoFixture: true
-    }
-  };
-}
-
-// ============================================================
-// TIER 3: UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
+// UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
 // ============================================================
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 import { COCT_AGOL_LAYERS, resolveCoctHubServiceUrl } from '@/registry/gisEndpoints';
@@ -2064,8 +1932,7 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
   // VQ-005: escape single quotes so user input cannot break out of the ArcGIS
   // REST WHERE string literal (classic WHERE-clause injection).
   const escapedTerm = cleanTerm.replace(/'/g, "''");
-  const allowSynthetic = isSyntheticSeedHydrationAllowed();
-  const cacheKey = `search_parcels_${allowSynthetic ? 'demo' : 'live'}_${cleanTerm.toLowerCase()}`;
+  const cacheKey = `search_parcels_${cleanTerm.toLowerCase()}`;
   const cached = geoJsonQueryCache.get(cacheKey);
   if (cached) return cached;
 
@@ -2097,17 +1964,6 @@ export async function searchCCTParcels(searchTerm: string, options: { signal?: A
   } catch (error) {
     if (isAbortError(error, options.signal)) {
       throw error;
-    }
-  }
-
-  // Tier-2 demo fixtures are strictly fallback-only and gated behind explicit demo mode.
-  if (isSyntheticSeedHydrationAllowed()) {
-    const tier2Hit = findTier2ParcelByQuery(cleanTerm);
-    if (tier2Hit) {
-      return {
-        type: "FeatureCollection",
-        features: [buildTier2GeoJsonFeature(tier2Hit)]
-      };
     }
   }
 
@@ -2311,14 +2167,12 @@ export async function resolveParcelByErf(
     };
   }
 
-  // Tier-2 fallback: consulted only when live query returned no valid features and either
-  // a test injected deps.tier2Store explicitly or explicit demo mode is enabled.
-  const canUseTier2Fallback = deps.tier2Store !== undefined || isSyntheticSeedHydrationAllowed();
-  if (!canUseTier2Fallback) {
+  // Tier-2 fallback: consulted only when live query returned no valid features and
+  // a caller/test explicitly injected deps.tier2Store (never defaults to demo fixtures).
+  const store = deps.tier2Store ?? [];
+  if (store.length === 0) {
     return null;
   }
-
-  const store = deps.tier2Store ?? CADASTRE_PARCELS_STORE;
   const normalizedLower = cleanTerm.toLowerCase();
   const tier2Hit = store.find(
     (p) =>
@@ -2357,12 +2211,6 @@ export function getDynamicFallbackRecord(lng: number, lat: number, objectId?: st
   const validLng = isValidWgs84(lng, lat) ? lng : 18.4241;
   const validLat = isValidWgs84(lng, lat) ? lat : -33.9249;
 
-  if (isSyntheticSeedHydrationAllowed()) {
-    const tier2Match = findTier2ParcelByCoords(validLng, validLat);
-    if (tier2Match) {
-      return buildRecordFromCadastreRecord(tier2Match);
-    }
-  }
 
   const generatedId = objectId || String(Math.floor(100000 + Math.random() * 900000));
   const erfNum = Math.floor(10000 + Math.random() * 80000);
@@ -2603,7 +2451,7 @@ export async function getLiveErfRecordById(
         zoning: zoningProps?.INT_ZONE_DESC || zoningProps?.CODE_DESC || props.ZONING || props.zoning || 'Single Residential 1 (SR1)',
         zoningCategory: zoningProps?.INT_ZONE_DESC || zoningProps?.CAT_DESC || 'Residential',
         zoningScheme: 'DMS 2015',
-        marketValuation: props.MARKET_VALUATION || props.VALUATION || 2100000,
+        marketValuation: props.MARKET_VALUATION || props.VALUATION || null,
         extentM2: props.Shape__Area != null ? Number(props.Shape__Area) : null,
         geometry: feature.geometry,
         parcelFeature: feature,
@@ -2623,21 +2471,10 @@ export async function getLiveErfRecordById(
       erfRecordCache.set(cacheKey, record);
       return record;
     }
+    return null;
   } catch {
-    // Fall through to gated demo fallback below
+    return null;
   }
-
-  if (isSyntheticSeedHydrationAllowed()) {
-    const tier2Match = CADASTRE_PARCELS_STORE.find(
-      (p) => String(p.objectId) === objectId || p.id === objectId || p.erfNumber === objectId
-    );
-    if (tier2Match) {
-      return buildRecordFromCadastreRecord(tier2Match);
-    }
-    return getDynamicFallbackRecord(18.4241, -33.9249, objectId);
-  }
-
-  return null;
 }
 
 export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: any): Promise<any | null> {
@@ -2649,8 +2486,7 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
     [queryLng, queryLat] = reprojected;
   }
 
-  const allowSynthetic = isSyntheticSeedHydrationAllowed();
-  const cacheKey = `live_erf_coords_${allowSynthetic ? 'demo' : 'live'}_${queryLng.toFixed(5)}_${queryLat.toFixed(5)}`;
+  const cacheKey = `live_erf_coords_${queryLng.toFixed(5)}_${queryLat.toFixed(5)}`;
   const cached = erfRecordCache.get(cacheKey);
   if (cached) return cached;
 
@@ -2735,18 +2571,10 @@ export async function getLiveErfRecord(lng: number, lat: number, mapFeature?: an
       };
       erfRecordCache.set(cacheKey, record);
       return record;
+    } else {
+      return null;
     }
   } catch {
-    // Fall through to gated demo fallback below
+    return null;
   }
-
-  if (isSyntheticSeedHydrationAllowed()) {
-    const tier2Hit = findTier2ParcelByCoords(queryLng, queryLat);
-    if (tier2Hit) {
-      return buildRecordFromCadastreRecord(tier2Hit);
-    }
-    return getDynamicFallbackRecord(queryLng, queryLat);
-  }
-
-  return null;
 }
