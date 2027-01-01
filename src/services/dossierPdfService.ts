@@ -131,6 +131,11 @@ export interface DossierPdfOptions {
    * or a non-empty string (used for unentitled feasibility preview/print flows).
    */
   advisoryWatermark?: boolean | string;
+  /**
+   * When true, omits CW- short codes and /verify/ footer URLs and renders an
+   * explicit unsealed draft notice instead.
+   */
+  unsealedDraft?: boolean;
 }
 
 type RgbFactory = (red: number, green: number, blue: number) => RGB;
@@ -245,9 +250,16 @@ export async function buildDossierPdfFromPayload(
         : 'CapeWise Spatial Intelligence Engine'
     )
   );
+  const rawShortCode = payload.legalAndProvenance.shortCode?.trim() ?? '';
+  const rawDigest = payload.legalAndProvenance.cryptographicSealSha256?.trim() ?? '';
+  const isSealed =
+    !options?.unsealedDraft &&
+    /^CW-[0-9A-F]{8}$/i.test(rawShortCode) &&
+    /^[0-9a-f]{64}$/i.test(rawDigest);
+
   pdfDoc.setSubject(
     sanitizePdfText(
-      `Property Intelligence Report: Erf ${payload.property.erfNumber} [${payload.legalAndProvenance.shortCode}]`
+      `Property Intelligence Report: Erf ${payload.property.erfNumber} [${isSealed ? rawShortCode : 'UNSEALED DRAFT'}]`
     )
   );
   pdfDoc.setCreationDate(new Date(payload.generatedAt));
@@ -295,7 +307,11 @@ export async function buildDossierPdfFromPayload(
     bottomGap: 12,
     logo: embeddedLogo,
     metaLines: [
-      { text: `SHORT CODE: ${payload.legalAndProvenance.shortCode}`, bold: true, size: 9 },
+      {
+        text: isSealed ? `SHORT CODE: ${rawShortCode}` : 'STATUS: UNSEALED DRAFT',
+        bold: true,
+        size: 9,
+      },
       { text: `DATE: ${payload.generatedAt.slice(0, 10)} UTC`, bold: false, size: 7.5 },
     ],
   });
@@ -798,7 +814,9 @@ export async function buildDossierPdfFromPayload(
     noticeText:
       'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
     noticeColor: palette.textMuted,
-    verificationText: `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
+    verificationText: isSealed
+      ? `VERIFICATION: https://capewise.io/verify/${rawShortCode}   |   SEAL: ${rawDigest.slice(0, 16)}...`
+      : 'UNSEALED DRAFT - NOT REGISTERED FOR PUBLIC VERIFICATION',
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.5,
@@ -1888,24 +1906,37 @@ export async function buildWheelingQualificationDossierPdf(
   return await pdfDoc.save();
 }
 
+export interface SignagePrescreenDossierSealOptions {
+  shortCode: string;
+  sha256Digest: string;
+  tenantId?: string;
+  generatedAt?: string;
+}
+
 export interface SignagePrescreenDossierPdfOptions {
   extentM2?: number | null;
   municipalValuationZar?: number | null;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   notes?: string;
   onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+  /**
+   * Server-computed cryptographic seal metadata. When omitted, the PDF is
+   * rendered as an explicit unsealed draft with no CW- short code or /verify/ URL.
+   */
+  seal?: SignagePrescreenDossierSealOptions | null;
 }
 
 export interface SignagePrescreenDossierPdfResult {
   pdfBytes: Uint8Array;
-  shortCode: string;
-  cryptographicSealSha256: string;
+  shortCode: string | null;
+  cryptographicSealSha256: string | null;
   payload: FeasibilityDossierPayload;
 }
 
 /**
  * Maps a SignageScreeningResult into a SignagePermitAppendixPayload and builds
- * a cryptographically sealed A4 PDF pre-screen dossier (CW-XXXXXXXX).
+ * an A4 PDF pre-screen dossier. Renders a verified seal only when server-computed
+ * seal metadata is supplied; otherwise renders an explicit unsealed draft.
  */
 export async function buildSignagePrescreenDossierPdf(
   screening: SignageScreeningResult,
@@ -1919,16 +1950,32 @@ export async function buildSignagePrescreenDossierPdf(
 
   const erf = screening.erfNumber || screening.parcelId || 'UNVERIFIED';
   const suburb = screening.suburb || 'Cape Town Metro';
+  const resolvedExtentM2 =
+    typeof options?.extentM2 === 'number' && Number.isFinite(options.extentM2) && options.extentM2 > 0
+      ? options.extentM2
+      : 0;
+  const serverSeal =
+    options?.seal &&
+    /^CW-[0-9A-F]{8}$/i.test(options.seal.shortCode.trim()) &&
+    /^[0-9a-f]{64}$/i.test(options.seal.sha256Digest.trim())
+      ? {
+          shortCode: options.seal.shortCode.trim().toUpperCase(),
+          sha256Digest: options.seal.sha256Digest.trim().toLowerCase(),
+          tenantId: options.seal.tenantId,
+          generatedAt: options.seal.generatedAt,
+        }
+      : null;
+
   const basePayload = await buildBaseFeasibilityDossierPayload({
     erfNumber: erf,
     sg26Code: screening.parcelId || `ERF-${erf}`,
     suburb,
-    extentM2: options?.extentM2 ?? 540,
+    extentM2: resolvedExtentM2,
     zoningCode: screening.zoningCode ?? '',
     municipalValuationZar: options?.municipalValuationZar ?? 0,
     profile: 'TIER_2_FEASIBILITY',
-    tenantId: 'public',
-    generatedAt: screening.screenedAt,
+    tenantId: serverSeal?.tenantId || 'unsealed-draft',
+    generatedAt: serverSeal?.generatedAt ?? screening.screenedAt,
     address: screening.address ?? undefined,
     includeUnvaluedExplanatoryNote: true,
   });
@@ -1981,6 +2028,11 @@ export async function buildSignagePrescreenDossierPdf(
 
   const payload: FeasibilityDossierPayload = {
     ...basePayload,
+    legalAndProvenance: {
+      ...basePayload.legalAndProvenance,
+      shortCode: serverSeal ? serverSeal.shortCode : '',
+      cryptographicSealSha256: serverSeal ? serverSeal.sha256Digest : '',
+    },
     signagePermitAppendix,
   };
 
@@ -1988,12 +2040,13 @@ export async function buildSignagePrescreenDossierPdf(
     branding: options?.branding ?? null,
     notes: options?.notes,
     onLayoutAudit: options?.onLayoutAudit,
+    unsealedDraft: !serverSeal,
   });
 
   return {
     pdfBytes,
-    shortCode: payload.legalAndProvenance.shortCode,
-    cryptographicSealSha256: payload.legalAndProvenance.cryptographicSealSha256,
+    shortCode: serverSeal ? serverSeal.shortCode : null,
+    cryptographicSealSha256: serverSeal ? serverSeal.sha256Digest : null,
     payload,
   };
 }

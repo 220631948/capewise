@@ -1967,3 +1967,379 @@ test('dossier generate hashes provenance into canonicalObject and prints assumpt
     'Cadastral extent must not be marked as user override'
   );
 });
+
+test('liquor_siting_dossier and signage_prescreen_dossier seal server-side, enforce 400/401/402, and resolve HTTP 200 on /api/reports/verify/:sealId', async () => {
+  const { handleReportVerification } = await import('../../services/reports/ReportVerificationService.ts');
+  const { ReportSealStore } = await import('../../services/reports/ReportSealStore.ts');
+  const { computeArtifactDigest } = await import('../../services/reports/ReportSealEngine.ts');
+
+  type DocData = Record<string, unknown>;
+  const store = new Map<string, DocData>();
+  store.set('subscriptions/seal-verify-tenant', {
+    tenantId: 'seal-verify-tenant',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+    exportQuota: 2,
+    exportsUsed: 0,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  });
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: DocData, options?: { merge?: boolean }) => {
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  type MockDocRef = ReturnType<typeof makeDocRef>;
+  type MockTx = {
+    get: (ref: MockDocRef) => ReturnType<MockDocRef['get']>;
+    set: (ref: MockDocRef, data: DocData, options?: { merge?: boolean }) => Promise<void>;
+    update: (ref: MockDocRef, data: DocData) => Promise<void>;
+  };
+
+  const mockDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+      where: (field: string, _op: string, value: unknown) => ({
+        limit: () => ({
+          get: async () => {
+            const docs: Array<{ id: string; data: () => DocData }> = [];
+            for (const [k, v] of store.entries()) {
+              if (k.startsWith(`${col}/`) && v[field] === value) {
+                docs.push({ id: k.slice(col.length + 1), data: () => ({ ...v }) });
+              }
+            }
+            return { empty: docs.length === 0, docs };
+          },
+        }),
+      }),
+    }),
+    runTransaction: async <T>(updateFn: (tx: MockTx) => Promise<T>): Promise<T> => {
+      const tx: MockTx = {
+        get: async (ref) => ref.get(),
+        set: (ref, data, options) => ref.set(data, options),
+        update: (ref, data) => ref.set(data, { merge: true }),
+      };
+      return await updateFn(tx);
+    },
+  };
+
+  const routeLedger = new Map<string, Record<string, unknown>>();
+  const sealStore = new ReportSealStore({ db: mockDb as unknown as ConstructorParameters<typeof ReportSealStore>[0]['db'] });
+
+  const app = express();
+  app.use(express.json());
+  app.post('/api/planning/dossier/generate', (req, res, next) => {
+    if (req.headers.authorization !== 'Bearer valid-session') {
+      res.status(401).json({ success: false, error: 'Authentication required', code: 'UNAUTHORIZED' });
+      return;
+    }
+    const reqWithAuth = req as unknown as Record<string, unknown>;
+    reqWithAuth.auth = {
+      identity: {
+        uid: 'uid-planner-42',
+        tenantId: 'seal-verify-tenant',
+        role: 'standard_user',
+        isSuperAdmin: false,
+      },
+    };
+    next();
+  }, createPlanningDossierHandler({
+    getDb: () => mockDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'seal-verify-tenant' }),
+    verificationLedger: routeLedger,
+  }));
+
+  app.get('/api/reports/verify/:sealId', (req, res) => {
+    void handleReportVerification(req, res, {
+      getSeal: (sealIdOrShortCode) => sealStore.getSealByIdOrShortCode(sealIdOrShortCode),
+    });
+  });
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+  const url = `http://127.0.0.1:${addr.port}`;
+
+  const sampleSignageScreening = {
+    erfNumber: '4812',
+    parcelId: 'cct-4812',
+    suburb: 'Paarden Eiland',
+    address: '12 Marine Drive',
+    coordinates: [18.4915, -33.9212],
+    zoningCode: 'GI1',
+    baseZoneControlArea: 'MINIMUM_CONTROL',
+    controlArea: 'MINIMUM_CONTROL',
+    complianceStatus: 'ELIGIBLE_WITH_PERMIT',
+    prohibitionGates: [],
+    roadFrontage: {
+      status: 'LIVE',
+      sanralJurisdiction: false,
+      sanralNotice: null,
+      primaryRoadName: 'Marine Drive',
+      routeNumber: 'R27',
+      roadClassCode: 'Class 2',
+      maintenanceAuthority: 'City of Cape Town',
+      ownership: 'Municipal',
+      speedLimitKmh: 80,
+      isArterialOrFreeway: true,
+      distanceToNearestRoadMeters: 15,
+      segmentsInspected: 1,
+      endpointUrl: 'roads',
+      failureReason: null,
+    },
+    spacing: {
+      intersectionRequiredClearanceMeters: 50,
+      nearestIntersectionDistanceMeters: null,
+      intersectionViolation: null,
+      intersectionBufferPolygon: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[18.49, -33.92], [18.491, -33.92], [18.491, -33.921], [18.49, -33.92]]] } },
+      signSpacingRequiredMeters: 120,
+      nearestExistingSignDistanceMeters: null,
+      signSpacingViolation: null,
+      summary: 'No nearby intersection or sign spacing violations detected.',
+    },
+    ledLightTrespass: {
+      status: 'CLEAR',
+      nearestResidentialDistanceMeters: 250,
+      nearestResidentialZone: null,
+      requiresDimmableBaffleCondition: false,
+      summary: 'Clear of residential light-trespass setback.',
+    },
+    sizingAndYield: {
+      maxRooftopSignAreaM2: 36,
+      maxFacadeSignAreaM2: 24,
+      wallPlateHeightMeters: 15,
+      roofHeightMeters: 18,
+      estimatedMonthlyLeaseYieldZar: null,
+      estimatedAnnualLeaseYieldZar: null,
+      missingRateCardWarning: 'Operator rate-card inputs absent',
+    },
+    heritageProvenance: {
+      inHpoz: false,
+      hpozName: null,
+      hpozCode: null,
+      gazetteReference: null,
+      nhraSection34Triggered: false,
+      provenance: 'LIVE_ARCGIS_ODP',
+      dataSource: 'cct-hpoz-live-arcgis',
+      status: 'LIVE',
+      warnings: [],
+      retrievedAt: '2027-01-01T10:00:00.000Z',
+    },
+    warnings: [],
+    statutoryDisclaimer: 'Indicative screening only.',
+    screenedAt: '2027-01-01T10:00:00.000Z',
+  };
+
+  try {
+    // 1. Auth failure (401)
+    const unauthRes = await realFetch(`${url}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ reportType: 'liquor_siting_dossier' }),
+    });
+    assert.equal(unauthRes.status, 401);
+
+    // 2. Missing required fields (400) for liquor_siting_dossier and signage_prescreen_dossier
+    const badLiquorRes = await realFetch(`${url}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer valid-session' },
+      body: JSON.stringify({
+        reportType: 'liquor_siting_dossier',
+        erfNumber: '1042',
+        suburb: 'Sea Point',
+      }),
+    });
+    assert.equal(badLiquorRes.status, 400);
+    const badLiquorJson = (await badLiquorRes.json()) as { code?: string; missingFields?: string[] };
+    assert.equal(badLiquorJson.code, 'MISSING_PARCEL_ATTRIBUTES');
+    assert.ok(badLiquorJson.missingFields?.includes('zoningCode'));
+    assert.ok(badLiquorJson.missingFields?.includes('coordinates'));
+
+    const badSignageRes = await realFetch(`${url}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer valid-session' },
+      body: JSON.stringify({
+        reportType: 'signage_prescreen_dossier',
+        erfNumber: '4812',
+        suburb: 'Paarden Eiland',
+        zoningCode: 'GI1',
+        coordinates: [18.4915, -33.9212],
+        screening: sampleSignageScreening,
+      }),
+    });
+    assert.equal(badSignageRes.status, 400);
+    const badSignageJson = (await badSignageRes.json()) as { code?: string; missingFields?: string[] };
+    assert.equal(badSignageJson.code, 'MISSING_PARCEL_ATTRIBUTES');
+    assert.ok(badSignageJson.missingFields?.includes('extentM2'), 'Must reject missing extentM2 instead of defaulting to 540');
+
+    // 3. Valid liquor_siting_dossier export + /verify round-trip (uses quota 1/2)
+    const liquorRes = await realFetch(`${url}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer valid-session' },
+      body: JSON.stringify({
+        reportType: 'liquor_siting_dossier',
+        parcelId: 'cct-1042',
+        erfNumber: '1042',
+        suburb: 'Cape Town City Centre',
+        zoningCode: 'GB1',
+        valuationZar: 4500000,
+        coordinates: [18.4241, -33.9249],
+        licenceType: 'on_consumption',
+        venueSubtype: 'restaurant_bar',
+        sensitiveScreening: {
+          radiusMeters: 500,
+          completenessStatus: 'VERIFIED',
+          summaryCounts: { total: 0, schools: 0, healthFacilities: 0, placesOfWorship: 0, agedCare: 0, rehabilitationCentres: 0 },
+          sites: [],
+          wardBoundary: null,
+          layers: {
+            schools: { layer: 'schools', status: 'ATTESTED', provenance: 'LIVE_ARCGIS_ODP', featureCount: 0 },
+            health: { layer: 'health', status: 'ATTESTED', provenance: 'LIVE_ARCGIS_ODP', featureCount: 0 },
+            suburbWards: { layer: 'suburbWards', status: 'ATTESTED', provenance: 'LIVE_ARCGIS_ODP', featureCount: 0 },
+            overpassSensitiveSites: { layer: 'overpassSensitiveSites', status: 'ATTESTED', provenance: 'OVERPASS_OSM', featureCount: 0 },
+          },
+        },
+      }),
+    });
+    assert.equal(liquorRes.status, 200);
+    const liquorJson = (await liquorRes.json()) as {
+      reportType: string;
+      shortCode: string;
+      sha256Digest: string;
+      pdfBinarySha256: string;
+      pdfBase64: string;
+    };
+    assert.equal(liquorJson.reportType, 'liquor_siting_dossier');
+    assert.match(liquorJson.shortCode, /^CW-[0-9A-F]{8}$/);
+    const liquorPdfBytes = new Uint8Array(Buffer.from(liquorJson.pdfBase64, 'base64'));
+    assert.equal(computeArtifactDigest(liquorPdfBytes), liquorJson.pdfBinarySha256);
+
+    const verifyLiquorRes = await realFetch(
+      `${url}/api/reports/verify/${encodeURIComponent(liquorJson.shortCode)}?artifactSha256=${liquorJson.pdfBinarySha256}`,
+    );
+    assert.equal(verifyLiquorRes.status, 200);
+    const verifyLiquorJson = (await verifyLiquorRes.json()) as {
+      status: string;
+      shortCode: string;
+      artifactVerified: boolean;
+      erfNumber: string;
+    };
+    assert.equal(verifyLiquorJson.status, 'verified');
+    assert.equal(verifyLiquorJson.shortCode, liquorJson.shortCode);
+    assert.equal(verifyLiquorJson.artifactVerified, true);
+    assert.equal(verifyLiquorJson.erfNumber, '1042');
+    assert.ok(!JSON.stringify(verifyLiquorJson).includes('seal-verify-tenant'));
+
+    // 4. Valid signage_prescreen_dossier export + /verify round-trip (uses quota 2/2)
+    const signageRes = await realFetch(`${url}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer valid-session' },
+      body: JSON.stringify({
+        reportType: 'signage_prescreen_dossier',
+        parcelId: 'cct-4812',
+        erfNumber: '4812',
+        suburb: 'Paarden Eiland',
+        zoningCode: 'GI1',
+        extentM2: 3150,
+        valuationZar: 12500000,
+        coordinates: [18.4915, -33.9212],
+        signFormat: 'rooftop_dooh',
+        screening: sampleSignageScreening,
+      }),
+    });
+    assert.equal(signageRes.status, 200);
+    const signageJson = (await signageRes.json()) as {
+      reportType: string;
+      shortCode: string;
+      sha256Digest: string;
+      pdfBinarySha256: string;
+      pdfBase64: string;
+    };
+    assert.equal(signageJson.reportType, 'signage_prescreen_dossier');
+    assert.match(signageJson.shortCode, /^CW-[0-9A-F]{8}$/);
+    const signagePdfBytes = new Uint8Array(Buffer.from(signageJson.pdfBase64, 'base64'));
+    assert.equal(computeArtifactDigest(signagePdfBytes), signageJson.pdfBinarySha256);
+
+    const persistedSignageSeal = store.get(`report_seals/${signageJson.sha256Digest.toLowerCase()}`);
+    assert.ok(persistedSignageSeal, 'Signage seal must be persisted in report_seals');
+    assert.equal(persistedSignageSeal.tenantId, 'seal-verify-tenant');
+    assert.equal(persistedSignageSeal.reportType, 'signage_prescreen_dossier');
+    assert.ok(
+      String(persistedSignageSeal.canonicalJson).includes('"signageExtentM2":3150'),
+      'Canonical seal must record real parcel area 3150 m2',
+    );
+
+    const verifySignageRes = await realFetch(
+      `${url}/api/reports/verify/${encodeURIComponent(signageJson.shortCode)}?artifactSha256=${signageJson.pdfBinarySha256}`,
+    );
+    assert.equal(verifySignageRes.status, 200);
+    const verifySignageJson = (await verifySignageRes.json()) as {
+      status: string;
+      shortCode: string;
+      artifactVerified: boolean;
+      erfNumber: string;
+    };
+    assert.equal(verifySignageJson.status, 'verified');
+    assert.equal(verifySignageJson.shortCode, signageJson.shortCode);
+    assert.equal(verifySignageJson.artifactVerified, true);
+    assert.equal(verifySignageJson.erfNumber, '4812');
+    assert.ok(!JSON.stringify(verifySignageJson).includes('seal-verify-tenant'));
+
+    // 5. Quota exhaustion (402) on 3rd export
+    const quotaRes = await realFetch(`${url}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer valid-session' },
+      body: JSON.stringify({
+        reportType: 'signage_prescreen_dossier',
+        parcelId: 'cct-4812',
+        erfNumber: '4812',
+        suburb: 'Paarden Eiland',
+        zoningCode: 'GI1',
+        extentM2: 3150,
+        valuationZar: 12500000,
+        coordinates: [18.4915, -33.9212],
+        signFormat: 'rooftop_dooh',
+        screening: sampleSignageScreening,
+      }),
+    });
+    assert.equal(quotaRes.status, 402);
+    const quotaJson = (await quotaRes.json()) as { code?: string };
+    assert.equal(quotaJson.code, 'QUOTA_EXHAUSTED');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});

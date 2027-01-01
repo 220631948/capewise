@@ -105,6 +105,13 @@ import type {
   ProvincialFarmWildfireSnapshot,
 } from '../../services/dossierPdfService.ts';
 import { buildAndSealLiquorSitingDossier } from '../../services/reports/liquorSitingDossierSeal.ts';
+import { buildAndSealSignagePrescreenDossier } from '../../services/reports/signagePrescreenDossierSeal.ts';
+import {
+  SignageControlAreaService,
+  type OperatorRateCardInput,
+  type SignageFormatType,
+  type SignageScreeningResult,
+} from '../../services/planning/SignageControlAreaService.ts';
 import {
   evaluateLiquorCompliance,
   type LiquorLicenceType,
@@ -505,6 +512,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         raw.isProvincialFarm === true ||
         Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
       const isLiquorSitingRequest = raw.reportType === 'liquor_siting_dossier';
+      const isSignagePrescreenRequest = raw.reportType === 'signage_prescreen_dossier';
 
       let coordLng = 0;
       let coordLat = 0;
@@ -584,6 +592,61 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         valuationZar = raw.valuationZar !== undefined && raw.valuationZar !== null
           ? clampInt(raw.valuationZar, 0, 0, 1_000_000_000)
           : 0;
+      } else if (isSignagePrescreenRequest) {
+        const missingSignageFields: string[] = [];
+        const rawErf = String(raw.erfNumber || raw.parcelId || '').replace(/^erf\s*/i, '').trim();
+        const rawSuburb = sanitizeAgentText(raw.suburb || '', 80).trim();
+        const rawZoning = typeof raw.zoningCode === 'string' ? raw.zoningCode.trim().toUpperCase() : '';
+        const rawExtentCandidate = raw.extentM2 ?? raw.areaM2 ?? raw.parcelAreaM2;
+        const parsedExtent =
+          rawExtentCandidate !== undefined && rawExtentCandidate !== null && rawExtentCandidate !== ''
+            ? Number(rawExtentCandidate)
+            : NaN;
+        if (!rawErf) missingSignageFields.push('erfNumber');
+        if (!rawSuburb) missingSignageFields.push('suburb');
+        if (!rawZoning) missingSignageFields.push('zoningCode');
+        if (!Number.isFinite(parsedExtent) || parsedExtent <= 0) missingSignageFields.push('extentM2');
+        if (coordCheck.ok === false) missingSignageFields.push('coordinates');
+
+        if (missingSignageFields.length > 0 || coordCheck.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: `Missing or invalid required parcel attributes: ${missingSignageFields.join(', ')}.`,
+            code: 'MISSING_PARCEL_ATTRIBUTES',
+            missingFields: missingSignageFields,
+          });
+        }
+        if (raw.screening !== undefined && raw.screening !== null) {
+          const s = raw.screening as Record<string, unknown>;
+          const validScreening =
+            typeof s === 'object' &&
+            typeof s.controlArea === 'string' &&
+            typeof s.complianceStatus === 'string' &&
+            typeof s.screenedAt === 'string' &&
+            Boolean(s.roadFrontage && typeof s.roadFrontage === 'object') &&
+            Boolean(s.spacing && typeof s.spacing === 'object') &&
+            Boolean(s.ledLightTrespass && typeof s.ledLightTrespass === 'object') &&
+            Boolean(s.sizingAndYield && typeof s.sizingAndYield === 'object') &&
+            Boolean(s.heritageProvenance && typeof s.heritageProvenance === 'object') &&
+            Array.isArray(s.prohibitionGates) &&
+            Array.isArray(s.warnings);
+          if (!validScreening) {
+            return res.status(400).json({
+              success: false,
+              error: 'Invalid outdoor advertising screening payload.',
+              code: 'INVALID_SIGNAGE_SCREENING',
+            });
+          }
+        }
+        [coordLng, coordLat] = coordCheck.coordinates;
+        erfNumber = rawErf;
+        suburb = rawSuburb;
+        zoningCode = rawZoning;
+        extentM2 = clampInt(parsedExtent, 1, 1, 50_000_000);
+        valuationZar =
+          raw.valuationZar !== undefined && raw.valuationZar !== null
+            ? clampInt(raw.valuationZar, 0, 0, 1_000_000_000)
+            : 0;
       } else {
         const parcelValidation = validateParcelSuitabilityInput(raw, {
           sanitizeSuburb: sanitizeAgentText,
@@ -876,11 +939,21 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         const filename = `CapeWise_WCLA_Liquor_Siting_Dossier_Erf_${safeErfSlug}.pdf`;
         const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
 
+        const resolvedLiquorParcelId = String(raw.parcelId || `cct-${erfNumber}`);
+        const resolvedLiquorZoning = compliance.normalizedZoneCode ?? zoningCode;
         verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
           dossierId,
           sha256Digest: sealed.sealRecord.id.toUpperCase(),
           canonicalPayload: sealed.sealRecord.canonicalJson,
           metadata: {
+            shortCode: sealed.sealRecord.shortCode,
+            parcelId: resolvedLiquorParcelId,
+            erfNumber,
+            suburb,
+            valuationZar,
+            monthlyRatesZar: 0,
+            zoningCode: resolvedLiquorZoning,
+            coordinates: [coordLng, coordLat],
             reportType: 'liquor_siting_dossier',
             licenceType,
             completenessStatus: sensitiveScreening?.completenessStatus ?? 'UNVERIFIED',
@@ -889,6 +962,120 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           createdAt: timestamp,
           tenantId,
         });
+
+        return res.json({
+          success: true,
+          reportType: 'liquor_siting_dossier',
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          shortCode: sealed.sealRecord.shortCode,
+          filename,
+          certificate: {
+            sha256Digest: sealed.sealRecord.id.toUpperCase(),
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+            dossierId,
+            shortCode: sealed.sealRecord.shortCode,
+            status: 'valid',
+            verifiedAt: timestamp,
+            payloadFingerprint: sealed.sealRecord.id.slice(0, 16).toUpperCase(),
+            attestationText: 'Cryptographically registered and verified in CapeWise Ledger',
+          },
+          pdfBase64,
+        });
+      }
+
+      if (raw.reportType === 'signage_prescreen_dossier') {
+        const timestamp = new Date().toISOString();
+        const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
+        const allowedFormats = new Set<SignageFormatType>([
+          'rooftop_dooh',
+          'facade_led',
+          'freestanding_billboard',
+        ]);
+        const signFormat: SignageFormatType =
+          typeof raw.signFormat === 'string' && allowedFormats.has(raw.signFormat as SignageFormatType)
+            ? (raw.signFormat as SignageFormatType)
+            : 'rooftop_dooh';
+        const resolvedSignageParcelId = String(raw.parcelId || `cct-${erfNumber}`);
+
+        const rawRateCard =
+          raw.rateCard && typeof raw.rateCard === 'object'
+            ? ({
+                ratePerSqmMonthlyZar:
+                  typeof raw.rateCard.ratePerSqmMonthlyZar === 'number' &&
+                  Number.isFinite(raw.rateCard.ratePerSqmMonthlyZar)
+                    ? raw.rateCard.ratePerSqmMonthlyZar
+                    : null,
+                occupancyRatePct:
+                  typeof raw.rateCard.occupancyRatePct === 'number' &&
+                  Number.isFinite(raw.rateCard.occupancyRatePct)
+                    ? raw.rateCard.occupancyRatePct
+                    : null,
+                landlordRevenueSharePct:
+                  typeof raw.rateCard.landlordRevenueSharePct === 'number' &&
+                  Number.isFinite(raw.rateCard.landlordRevenueSharePct)
+                    ? raw.rateCard.landlordRevenueSharePct
+                    : null,
+              } satisfies OperatorRateCardInput)
+            : null;
+
+        const screening: SignageScreeningResult =
+          raw.screening && typeof raw.screening === 'object'
+            ? {
+                ...(raw.screening as SignageScreeningResult),
+                erfNumber,
+                parcelId: resolvedSignageParcelId,
+                suburb,
+                zoningCode,
+                coordinates: [coordLng, coordLat],
+              }
+            : await SignageControlAreaService.screenParcel({
+                erfNumber,
+                parcelId: resolvedSignageParcelId,
+                suburb,
+                address: typeof raw.address === 'string' ? sanitizeAgentText(raw.address, 160) : null,
+                coordinates: [coordLng, coordLat],
+                zoningCode,
+                parcelAreaM2: extentM2,
+                signFormat,
+                signAzimuthDegrees:
+                  typeof raw.signAzimuthDegrees === 'number' && Number.isFinite(raw.signAzimuthDegrees)
+                    ? raw.signAzimuthDegrees
+                    : null,
+                isIlluminatedLed: raw.isIlluminatedLed !== false,
+                frontageWidthMeters:
+                  typeof raw.frontageWidthMeters === 'number' && Number.isFinite(raw.frontageWidthMeters)
+                    ? raw.frontageWidthMeters
+                    : null,
+                rateCard: rawRateCard,
+              });
+
+        const sealed = await runWithCreditFallback((quota) =>
+          buildAndSealSignagePrescreenDossier(
+            {
+              parcelId: resolvedSignageParcelId,
+              erfNumber,
+              allotmentArea: suburb,
+              zoningCode,
+              extentM2,
+              coordinates: [coordLng, coordLat],
+              screening,
+              signFormat,
+              generatedAt: timestamp,
+              branding: resolvedBranding,
+              notes: typeof raw.notes === 'string' ? sanitizeAgentText(raw.notes, 500) : undefined,
+            },
+            {
+              tenantId,
+              valuationZar,
+              monthlyRatesZar: 0,
+              generatedByUserId: authReq.auth?.identity?.uid,
+              sealStoreDb: writableSealDb,
+              quota,
+            },
+          ),
+        );
 
         if (activeCreditReservation) {
           const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
@@ -901,9 +1088,43 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           activeCreditReservation = null;
         }
 
+        const dossierId = `CW-DOOH-${sealed.sealRecord.shortCode}`;
+        const safeErfSlug = (erfNumber || 'site').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const filename = buildBrandedFilename(
+          resolvedBranding,
+          `Signage_Prescreen_Erf_${safeErfSlug}_${sealed.sealRecord.shortCode}.pdf`,
+          {
+            defaultFilename: `CapeWise_Signage_Prescreen_Erf_${safeErfSlug}_${sealed.sealRecord.shortCode}.pdf`,
+          },
+        );
+        const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
+
+        verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          canonicalPayload: sealed.sealRecord.canonicalJson,
+          metadata: {
+            shortCode: sealed.sealRecord.shortCode,
+            parcelId: resolvedSignageParcelId,
+            erfNumber,
+            suburb,
+            valuationZar,
+            monthlyRatesZar: 0,
+            zoningCode,
+            coordinates: [coordLng, coordLat],
+            reportType: 'signage_prescreen_dossier',
+            controlArea: screening.controlArea,
+            complianceStatus: screening.complianceStatus,
+            extentM2,
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          },
+          createdAt: timestamp,
+          tenantId,
+        });
+
         return res.json({
           success: true,
-          reportType: 'liquor_siting_dossier',
+          reportType: 'signage_prescreen_dossier',
           dossierId,
           sha256Digest: sealed.sealRecord.id.toUpperCase(),
           pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,

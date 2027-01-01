@@ -84,14 +84,27 @@ interface CursorState {
   pageNumber: number;
 }
 
+const VALID_SEAL_SHORT_CODE_RE = /^CW-[0-9A-F]{8}$/i;
+
+function resolveValidSealShortCode(sealShortCode?: string): string | null {
+  const trimmed = sealShortCode?.trim();
+  if (!trimmed || !VALID_SEAL_SHORT_CODE_RE.test(trimmed)) {
+    return null;
+  }
+  return trimmed.toUpperCase();
+}
+
 function drawFooter(
   page: PDFPage,
   fontRegular: PDFFont,
   pageNumber: number,
   sealShortCode?: string,
 ): void {
+  const validShortCode = resolveValidSealShortCode(sealShortCode);
   const footerText = sanitizePdfText(
-    `CapeWise WCLA Public-Interest Siting Dossier | Seal: ${sealShortCode || 'PENDING'} | Page ${pageNumber}`,
+    validShortCode
+      ? `CapeWise WCLA Public-Interest Siting Dossier | Seal: ${validShortCode} | Verify: https://capewise.io/verify/${validShortCode} | Page ${pageNumber}`
+      : `CapeWise WCLA Public-Interest Siting Dossier | UNSEALED DRAFT - NOT FOR VERIFICATION | Page ${pageNumber}`,
   );
   page.drawLine({
     start: { x: MARGIN_X, y: 42 },
@@ -392,9 +405,27 @@ export async function buildLiquorSitingDossierPdf(
   }
 
   // Section 5: Cryptographic Seal & Statutory Disclaimer
+  const validShortCode = resolveValidSealShortCode(input.sealShortCode);
+  const hasValidDigest = Boolean(input.sealDigestHex && /^[0-9a-f]{64}$/i.test(input.sealDigestHex.trim()));
   drawSectionHeading(cursor, '5. Cryptographic Seal & Statutory Disclaimer', input.sealShortCode);
-  drawKeyValueRow(cursor, 'Seal Short-Code', input.sealShortCode || 'UNSEALED', input.sealShortCode);
-  drawKeyValueRow(cursor, 'Payload SHA-256 Digest', input.sealDigestHex || 'PENDING', input.sealShortCode);
+  if (validShortCode && hasValidDigest) {
+    drawKeyValueRow(cursor, 'Seal Short-Code', validShortCode, input.sealShortCode);
+    drawKeyValueRow(cursor, 'Verification URL', `https://capewise.io/verify/${validShortCode}`, input.sealShortCode);
+    drawKeyValueRow(cursor, 'Payload SHA-256 Digest', input.sealDigestHex!.trim(), input.sealShortCode);
+  } else {
+    drawKeyValueRow(
+      cursor,
+      'Seal Status',
+      'UNSEALED DRAFT - NOT REGISTERED FOR PUBLIC VERIFICATION',
+      undefined,
+    );
+    drawKeyValueRow(
+      cursor,
+      'Payload SHA-256 Digest',
+      'UNSEALED DRAFT (Server sealing required for cryptographic registration)',
+      undefined,
+    );
+  }
 
   const disclaimerLines = wrapTextLines(
     sanitizePdfText(input.compliance.statutoryDisclaimer || LIQUOR_STATUTORY_DISCLAIMER),

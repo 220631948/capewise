@@ -33,7 +33,8 @@ export type ReportType =
   | 'feasibility_dossier'
   | 'solar_insights_report'
   | 'epc_energy_compliance_pack'
-  | 'liquor_siting_dossier';
+  | 'liquor_siting_dossier'
+  | 'signage_prescreen_dossier';
 
 export type ReportSealType = ReportType;
 
@@ -133,6 +134,11 @@ export interface CanonicalSealPayload {
   liquorLicenceCategory?: string;
   liquorSensitiveSiteCount500m?: number;
   liquorScreeningCompleteness?: string;
+  /** Optional Outdoor Advertising & DOOH pre-screen dossier attestation metadata (omitted when not included). */
+  signageControlArea?: string;
+  signageComplianceStatus?: string;
+  signageFormat?: string;
+  signageExtentM2?: number;
 }
 
 export interface ReportSealRecord {

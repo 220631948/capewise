@@ -17,8 +17,9 @@
  *     yield strictly from explicit operator rate-card inputs (failing closed
  *     with a warning banner when inputs are absent).
  *   - Lazy-load OutdoorAdvertisingCorridorPanel for corridor batch-screening.
- *   - Dynamically import dossierPdfService on demand to export a sealed
- *     PDF pre-screen dossier with CW-XXXXXXXX verification seal.
+ *   - Export a server-sealed PDF pre-screen dossier via
+ *     POST /api/planning/dossier/generate with reportType
+ *     'signage_prescreen_dossier', real parcel area, and registered CW- seal.
  *   - Display the statutory safe-harbor disclaimer for the City of Cape Town
  *     Outdoor Advertising and Signage By-law and SANRAL Act.
  *
@@ -33,23 +34,26 @@
  * DEPENDENCIES:
  *   - @/services/planning/SignageControlAreaService
  *   - @/services/dossierStatutoryConstants
- *   - @/utils/apiConfig (resolveApiUrl)
+ *   - @/utils/apiConfig (fetchWithAuthRetry, resolveApiUrl)
  *   - @/utils/blobDownload (downloadBlob)
+ *   - @/utils/dossierExportErrors (mapDossierExportError)
  *   - @/utils/formatters (formatZar)
  *   - @/components/ui/Button, @/components/ui/Skeleton, @/components/ui/useToast
- *   - Lazy-loaded OutdoorAdvertisingCorridorPanel & dynamic dossierPdfService
+ *   - Lazy-loaded OutdoorAdvertisingCorridorPanel
  *
  * DATA FLOW:
  *   Input:  activeParcel, workspaceCenter, selectedGeography
- *   Output: Interactive Outdoor Advertising & DOOH pre-screen report + sealed PDF
+ *   Output: Interactive Outdoor Advertising & DOOH pre-screen report + server-sealed PDF
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Routed sealed PDF export through POST /api/planning/dossier/generate
+ *     via fetchWithAuthRetry, passing real parcel area and removing client-side sealing.
  *   - 2026-12-31: Initial implementation for Outdoor Advertising & DOOH workbench.
  *
  * AI AGENT NOTES:
  *   - Use semantic design tokens only (bg-elevated, text-fg-primary, state-*).
  *   - Enforce min-h-[44px] touch targets and WCAG 2.2 AA contrast.
- *   - Never statically import dossierPdfService or pdf-lib (lazy chunk rule).
+ *   - Never generate client-side CW- seals or fall back to unsealed browser PDFs.
  *   - Never fabricate lease yields or compliance clearances on missing data.
  * ============================================================
  */
@@ -82,9 +86,9 @@ import {
   type SignageScreeningResult,
 } from '@/services/planning/SignageControlAreaService';
 import { OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
-import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
-import { resolveApiUrl } from '@/utils/apiConfig';
+import { fetchWithAuthRetry, resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
+import { mapDossierExportError, type DossierExportErrorPayload } from '@/utils/dossierExportErrors';
 import { formatZar } from '@/utils/formatters';
 import { extractValidLngLat } from '@/lib/mapNavigationState';
 import type { ParcelRecord } from '@/types/domain';
@@ -196,6 +200,8 @@ export const OutdoorAdvertisingWorkbench: React.FC<OutdoorAdvertisingWorkbenchPr
   const [isScreening, setIsScreening] = useState<boolean>(false);
   const [screenError, setScreenError] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [lastSealShortCode, setLastSealShortCode] = useState<string | null>(null);
 
   // Sync zoning input when activeParcel changes
   useEffect(() => {
@@ -270,6 +276,8 @@ export const OutdoorAdvertisingWorkbench: React.FC<OutdoorAdvertisingWorkbenchPr
 
   // Auto-run screening when a parcel is handed off or changes
   useEffect(() => {
+    setExportError(null);
+    setLastSealShortCode(null);
     void runSingleParcelScreen();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeParcel?.id, effectiveCoords[0], effectiveCoords[1]]);
@@ -277,28 +285,105 @@ export const OutdoorAdvertisingWorkbench: React.FC<OutdoorAdvertisingWorkbenchPr
   const handleExportSealedPdf = async () => {
     if (!result) return;
     setIsExportingPdf(true);
+    setExportError(null);
+    setLastSealShortCode(null);
     try {
-      const [pdfModule, branding] = await Promise.all([
-        import('@/services/dossierPdfService'),
-        fetchActiveTenantBranding().catch(() => null),
-      ]);
-      const { pdfBytes, shortCode } = await pdfModule.buildSignagePrescreenDossierPdf(result, {
+      const resolvedErf = result.erfNumber || activeParcel?.erfNumber || activeParcel?.id || '';
+      const resolvedSuburb =
+        result.suburb || activeParcel?.suburb || activeParcel?.allotmentArea || selectedGeography;
+      const resolvedZoning = zoningOverride.trim() || result.zoningCode || activeParcel?.zoning || '';
+
+      const requestBody: Record<string, unknown> = {
+        reportType: 'signage_prescreen_dossier',
+        parcelId: activeParcel?.id || result.parcelId || (resolvedErf ? `cct-${resolvedErf}` : ''),
+        erfNumber: resolvedErf,
+        suburb: resolvedSuburb,
+        zoningCode: resolvedZoning,
         extentM2: effectiveAreaM2,
-        municipalValuationZar: activeParcel?.lastValuation ?? null,
-        branding,
+        valuationZar:
+          typeof activeParcel?.lastValuation === 'number' && Number.isFinite(activeParcel.lastValuation)
+            ? activeParcel.lastValuation
+            : 0,
+        coordinates: [effectiveCoords[0], effectiveCoords[1]],
+        signFormat,
+        isIlluminatedLed,
+        screening: result,
+      };
+      const parsedAzimuth = parseOptionalNumber(azimuthInput);
+      if (parsedAzimuth !== null) {
+        requestBody.signAzimuthDegrees = parsedAzimuth;
+      }
+      const parsedFrontage = parseOptionalNumber(frontageWidthInput);
+      if (parsedFrontage !== null) {
+        requestBody.frontageWidthMeters = parsedFrontage;
+      }
+      if (rateCard) {
+        requestBody.rateCard = rateCard;
+      }
+
+      const response = await fetchWithAuthRetry('/api/planning/dossier/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
       });
-      const blob = new Blob([pdfBytes as BlobPart], { type: 'application/pdf' });
-      const erfSlug = (result.erfNumber || 'site').replace(/[^a-zA-Z0-9_-]/g, '');
-      downloadBlob(blob, `CapeWise_Signage_Prescreen_Erf_${erfSlug}_${shortCode}.pdf`);
+
+      const payload = (await response.json().catch(() => null)) as
+        | (DossierExportErrorPayload & {
+            pdfBase64?: string;
+            shortCode?: string;
+            filename?: string;
+          })
+        | null;
+
+      if (!response.ok) {
+        const mapped = mapDossierExportError(response.status, payload);
+        setExportError(mapped.message);
+        toast({
+          title: mapped.title,
+          description: mapped.message,
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      if (!payload?.pdfBase64 || !payload?.shortCode) {
+        const message =
+          'The server did not return a sealed PDF document. Please try again in a moment.';
+        setExportError(message);
+        toast({
+          title: 'PDF Export Failed',
+          description: message,
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const binary = atob(payload.pdfBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const erfSlug = (resolvedErf || 'site').replace(/[^a-zA-Z0-9_-]/g, '');
+      const filename =
+        payload.filename ||
+        `CapeWise_Signage_Prescreen_Erf_${erfSlug}_${payload.shortCode}.pdf`;
+      downloadBlob(blob, filename);
+      setLastSealShortCode(payload.shortCode);
       toast({
         title: 'Sealed Pre-Screen Dossier Exported',
-        description: `Downloaded PDF with verification seal ${shortCode}.`,
+        description: `Downloaded PDF with registered verification seal ${payload.shortCode}.`,
       });
     } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach the sealing service. Check your connection and try again.';
+      setExportError(message);
       toast({
         title: 'PDF Export Failed',
-        description:
-          err instanceof Error ? err.message : 'Unable to generate sealed pre-screen dossier.',
+        description: message,
         variant: 'destructive',
       });
     } finally {
@@ -436,6 +521,31 @@ export const OutdoorAdvertisingWorkbench: React.FC<OutdoorAdvertisingWorkbenchPr
                 </Button>
               </div>
             </div>
+
+            {exportError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 px-3.5 py-2.5 rounded-lg bg-state-error-bg border border-state-error-border text-xs text-state-error"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden />
+                <span className="min-w-0 whitespace-normal break-words">{exportError}</span>
+              </div>
+            )}
+
+            {lastSealShortCode && (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-state-info/10 border border-state-info/30 text-xs text-fg-primary"
+              >
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" aria-hidden />
+                  <span>Sealed Outdoor Advertising pre-screen dossier exported and registered.</span>
+                </span>
+                <span className="font-mono font-bold text-primary-600 dark:text-primary-400">
+                  {lastSealShortCode}
+                </span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-border-default">
               <div className="space-y-1">

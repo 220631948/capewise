@@ -492,14 +492,16 @@ describe('Outdoor Advertising & DOOH Siting Workbench', () => {
 
     assert.ok(pdfBytes.length > 1000, 'PDF bytes should be non-empty');
     assert.equal(new TextDecoder().decode(pdfBytes.slice(0, 5)), '%PDF-');
-    assert.match(shortCode, /^CW-[A-Z0-9]{8}$/);
-    assert.match(cryptographicSealSha256, /^[a-f0-9]{64}$/);
+    assert.equal(shortCode, null, 'Unsealed draft calls must not fabricate a CW- shortCode');
+    assert.equal(cryptographicSealSha256, null, 'Unsealed draft calls must not fabricate a SHA-256 seal');
 
     const joinedText = drawTexts.join('\n');
     assert.ok(joinedText.includes('OUTDOOR ADVERTISING & DOOH PERMIT PRE-SCREEN APPENDIX'));
     assert.ok(joinedText.includes('SANRAL NATIONAL ROAD STATUTORY NOTICE'));
     assert.ok(joinedText.includes('MINIMUM CONTROL'));
-    assert.ok(joinedText.includes(shortCode));
+    assert.ok(joinedText.includes('UNSEALED DRAFT'));
+    assert.ok(!/CW-[0-9A-F]{8}/i.test(joinedText), 'Unsealed draft must not print CW- short codes');
+    assert.ok(!joinedText.includes('https://capewise.io/verify/'), 'Unsealed draft must not print /verify/ URLs');
     assert.ok(joinedText.includes('City of Cape Town Outdoor Advertising and Signage By-law'));
     assert.equal(screening.statutoryDisclaimer, OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER);
   });
