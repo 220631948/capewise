@@ -224,9 +224,7 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
     };
 
     await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
-      const { ProvincialFarmComplianceCard } = await import(
-        '@/components/property/ProvincialFarmComplianceCard'
-      );
+      const { ProvincialFarmComplianceCard } = await import('@/components/property/ProvincialFarmComplianceCard');
       await render(
         React.createElement(ProvincialFarmComplianceCard, {
           parcel: SAMPLE_FARM_PARCEL,
@@ -289,9 +287,7 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
     });
 
     await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
-      const { ProvincialFarmComplianceCard } = await import(
-        '@/components/property/ProvincialFarmComplianceCard'
-      );
+      const { ProvincialFarmComplianceCard } = await import('@/components/property/ProvincialFarmComplianceCard');
       await render(
         React.createElement(ProvincialFarmComplianceCard, {
           parcel: SAMPLE_FARM_PARCEL,
@@ -350,9 +346,7 @@ describe('ProvincialFarmComplianceCard search error, retry & empty states', () =
     setProvincialFarmSeedLoaderForTest(async () => SAMPLE_COLLECTION);
 
     await withDom('http://localhost:3000/app/parcel/wcgp-test', async ({ dom, container, render }) => {
-      const { ProvincialFarmComplianceCard } = await import(
-        '@/components/property/ProvincialFarmComplianceCard'
-      );
+      const { ProvincialFarmComplianceCard } = await import('@/components/property/ProvincialFarmComplianceCard');
       await render(
         React.createElement(ProvincialFarmComplianceCard, {
           parcel: SAMPLE_FARM_PARCEL,
@@ -450,9 +444,9 @@ describe('ParcelDetailPage provincial farm seal API routing & 401/402 handling',
       await withDom(
         'http://localhost:3000/app/parcel/wcgp-W053C009000000000162000440',
         async ({ container, render }) => {
-          const [{ ToastProvider }, { ParcelDetailPage }] = await Promise.all([
-            import('@/components/ui/Toast'),
+          const [{ ParcelDetailPage }, { ToastProvider }] = await Promise.all([
             import('@/pages/app/ParcelDetailPage'),
+            import('@/components/ui/Toast'),
           ]);
           await render(
             React.createElement(
