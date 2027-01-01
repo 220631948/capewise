@@ -107,6 +107,8 @@ function setupDom(url = 'http://localhost/app/services/billing'): DomEnv {
     FocusEvent: g.FocusEvent,
     ResizeObserver: g.ResizeObserver,
     getComputedStyle: g.getComputedStyle,
+    requestAnimationFrame: g.requestAnimationFrame,
+    cancelAnimationFrame: g.cancelAnimationFrame,
     IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
     createObjectURL: URL.createObjectURL,
     revokeObjectURL: URL.revokeObjectURL,
@@ -131,8 +133,25 @@ function setupDom(url = 'http://localhost/app/services/billing'): DomEnv {
   g.MouseEvent = dom.window.MouseEvent;
   g.KeyboardEvent = dom.window.KeyboardEvent;
   g.FocusEvent = dom.window.FocusEvent;
+  const pendingRafs = new Set<ReturnType<typeof setTimeout>>();
+  const raf = (cb: FrameRequestCallback): number => {
+    const timer = setTimeout(() => {
+      pendingRafs.delete(timer);
+      cb(Date.now());
+    }, 0);
+    pendingRafs.add(timer);
+    return timer as unknown as number;
+  };
+  const caf = (id: number): void => {
+    const timer = id as unknown as ReturnType<typeof setTimeout>;
+    pendingRafs.delete(timer);
+    clearTimeout(timer);
+  };
+
   g.ResizeObserver = MockResizeObserver;
   g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  g.requestAnimationFrame = raf;
+  g.cancelAnimationFrame = caf;
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
   const blobTextByUrl = new Map<string, Promise<string>>();
@@ -163,6 +182,10 @@ function setupDom(url = 'http://localhost/app/services/billing'): DomEnv {
     container: dom.window.document.getElementById('root')!,
     downloadedFiles,
     cleanup: () => {
+      for (const timer of pendingRafs) {
+        clearTimeout(timer);
+      }
+      pendingRafs.clear();
       dom.window.HTMLAnchorElement.prototype.click = origClick;
       URL.createObjectURL = prev.createObjectURL;
       URL.revokeObjectURL = prev.revokeObjectURL;
@@ -181,6 +204,8 @@ function setupDom(url = 'http://localhost/app/services/billing'): DomEnv {
       g.FocusEvent = prev.FocusEvent;
       g.ResizeObserver = prev.ResizeObserver;
       g.getComputedStyle = prev.getComputedStyle;
+      g.requestAnimationFrame = prev.requestAnimationFrame;
+      g.cancelAnimationFrame = prev.cancelAnimationFrame;
       g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
       dom.window.close();
     },
