@@ -12,18 +12,27 @@
  *   - Verify homes passed count and homes passed per km calculation.
  *   - Verify conflict detection across railway, wetlands, heritage, and electricitySubstations.
  *   - Verify upstream timeouts and HTTP/ArcGIS errors mark layers 'unverified' (never 'clear').
+ *   - Verify bounded resultOffset pagination, fail-closed 'truncated' statuses,
+ *     esapqa -> citymaps HTTP 503 failover (direct and proxied), and polygon boundary distance.
  *   - Verify scrubCorridorSummaryForLlm removes sensitive PII keys via scrubParcelData.
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict
  *   - ../corridorWayleaveService
+ *   - ../../../registry/gisEndpoints (resetCoctFailoverState)
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Added pagination, fail-closed truncation, CoCT failover, and
+ *     polygon boundary distance unit tests.
  * ============================================================
  */
 
-import { describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { resetCoctFailoverState } from '../../../registry/gisEndpoints';
 import {
   CORRIDOR_WAYLEAVE_DISCLAIMER,
+  MAX_ARCGIS_PAGES_PER_LAYER,
   computeCorridorGeometry,
   screenCorridorWayleave,
   scrubCorridorSummaryForLlm,
@@ -80,6 +89,14 @@ describe('corridorWayleaveService — geometry & coordinate guards', () => {
 });
 
 describe('corridorWayleaveService — homes passed & wayleave conflict screening', () => {
+  beforeEach(() => {
+    resetCoctFailoverState();
+  });
+
+  afterEach(() => {
+    resetCoctFailoverState();
+  });
+
   it('counts homes passed per km and flags railway/wetlands/heritage/substation conflicts', async () => {
     const mockFetch: typeof fetch = async (input) => {
       const url = String(input);
@@ -246,5 +263,305 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
     assert.equal('titleDeedNumber' in scrubbed, false);
     assert.equal(scrubbed.safeTag, 'corridor-review');
     assert.equal(scrubbed.disclaimer, CORRIDOR_WAYLEAVE_DISCLAIMER);
+  });
+
+  it('paginates multi-page resultOffset responses for both top-level and properties.exceededTransferLimit', async () => {
+    const addressOffsets: number[] = [];
+    const wetlandOffsets: number[] = [];
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      const offset = Number(url.searchParams.get('resultOffset') ?? '0');
+
+      // Address points: 2 pages using top-level exceededTransferLimit
+      if (url.href.includes('ODP_SPLIT_6') && url.href.includes('/1/query')) {
+        addressOffsets.push(offset);
+        if (offset === 0) {
+          return makeJsonResponse({
+            type: 'FeatureCollection',
+            exceededTransferLimit: true,
+            features: [
+              { type: 'Feature', geometry: { type: 'Point', coordinates: [18.47005, -33.9610] }, properties: { OBJECTID: 1 } },
+              { type: 'Feature', geometry: { type: 'Point', coordinates: [18.46995, -33.9640] }, properties: { OBJECTID: 2 } },
+            ],
+          });
+        }
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          exceededTransferLimit: false,
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [18.47002, -33.9680] }, properties: { OBJECTID: 3 } },
+          ],
+        });
+      }
+
+      // Wetlands: 2 pages using nested properties.exceededTransferLimit; conflict appears on page 2
+      if (url.href.includes('Wetlands/FeatureServer/0/query')) {
+        wetlandOffsets.push(offset);
+        if (offset === 0) {
+          return makeJsonResponse({
+            type: 'FeatureCollection',
+            properties: { exceededTransferLimit: true },
+            features: [
+              { type: 'Feature', geometry: { type: 'Point', coordinates: [18.4900, -33.9650] }, properties: { WETLAND_NAME: 'Far Wetland' } },
+            ],
+          });
+        }
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          properties: { exceededTransferLimit: false },
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [18.47005, -33.9650] }, properties: { WETLAND_NAME: 'Corridor Wetland' } },
+          ],
+        });
+      }
+
+      return makeJsonResponse({ type: 'FeatureCollection', features: [] });
+    };
+
+    const res = await screenCorridorWayleave(
+      { coordinates: CAPE_TOWN_CORRIDOR, halfWidthMeters: 25 },
+      { fetchImpl: mockFetch, useProxy: false },
+    );
+
+    assert.deepEqual(addressOffsets, [0, 2]);
+    assert.deepEqual(wetlandOffsets, [0, 1]);
+    assert.equal(res.homesPassedStatus, 'verified');
+    assert.equal(res.homesPassedCount, 3);
+    assert.equal(res.hasUnverifiedLayers, false);
+
+    const wetlands = res.conflicts.find((c) => c.key === 'wetlands');
+    assert.equal(wetlands?.status, 'conflict');
+    assert.equal(wetlands?.truncated, false);
+    assert.equal(wetlands?.overlapCount, 1);
+  });
+
+  it('fails closed with truncated status when exceededTransferLimit persists past the page cap or returns zero features', async () => {
+    const pageCounts: Record<string, number> = {
+      address: 0,
+      road: 0,
+      railway: 0,
+      wetlands: 0,
+      heritage: 0,
+    };
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+
+      // Address points: always exceeds transfer limit across all pages
+      if (url.includes('ODP_SPLIT_6') && url.includes('/1/query')) {
+        pageCounts.address += 1;
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [18.47005, -33.9620] }, properties: { OBJECTID: pageCounts.address } },
+          ],
+        });
+      }
+
+      // Road centerline: always exceeds transfer limit across all pages
+      if (url.includes('ODP_SPLIT_6') && url.includes('/8/query')) {
+        pageCounts.road += 1;
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: [
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'LineString',
+                coordinates: [
+                  [18.4700, -33.9600],
+                  [18.4700, -33.9690],
+                ],
+              },
+              properties: { STR_NAME: 'Main Road' },
+            },
+          ],
+        });
+      }
+
+      // Railway: non-overlapping features + exceededTransferLimit past cap -> must be 'truncated', never 'clear'
+      if (url.includes('ODP_SPLIT_12') && url.includes('/5/query')) {
+        pageCounts.railway += 1;
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [18.4900, -33.9650] }, properties: { LINE_NAME: 'Far Rail' } },
+          ],
+        });
+      }
+
+      // Wetlands: overlapping feature + exceededTransferLimit past cap -> status 'conflict' with truncated: true
+      if (url.includes('Wetlands/FeatureServer/0/query')) {
+        pageCounts.wetlands += 1;
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          properties: { exceededTransferLimit: true },
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [18.47005, -33.9640] }, properties: { WETLAND_NAME: 'Wetland Overlap' } },
+          ],
+        });
+      }
+
+      // Heritage: 0 features despite exceededTransferLimit: true -> must stop after 1 page and mark 'truncated'
+      if (url.includes('ODP_SPLIT_3') && url.includes('/3/query')) {
+        pageCounts.heritage += 1;
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: [],
+        });
+      }
+
+      return makeJsonResponse({ type: 'FeatureCollection', features: [] });
+    };
+
+    const res = await screenCorridorWayleave(
+      { coordinates: CAPE_TOWN_CORRIDOR, halfWidthMeters: 25 },
+      { fetchImpl: mockFetch, useProxy: false },
+    );
+
+    assert.equal(pageCounts.address, MAX_ARCGIS_PAGES_PER_LAYER);
+    assert.equal(pageCounts.road, MAX_ARCGIS_PAGES_PER_LAYER);
+    assert.equal(pageCounts.railway, MAX_ARCGIS_PAGES_PER_LAYER);
+    assert.equal(pageCounts.wetlands, MAX_ARCGIS_PAGES_PER_LAYER);
+    assert.equal(pageCounts.heritage, 1);
+
+    assert.equal(res.homesPassedStatus, 'truncated');
+    assert.equal(res.homesPassedCount, MAX_ARCGIS_PAGES_PER_LAYER);
+    assert.equal(res.roadStatus, 'truncated');
+    assert.equal(res.roadSegmentCount, MAX_ARCGIS_PAGES_PER_LAYER);
+    assert.equal(res.hasUnverifiedLayers, true);
+
+    const rail = res.conflicts.find((c) => c.key === 'railway');
+    const wetlands = res.conflicts.find((c) => c.key === 'wetlands');
+    const heritage = res.conflicts.find((c) => c.key === 'heritage');
+    const sub = res.conflicts.find((c) => c.key === 'electricitySubstations');
+
+    assert.equal(rail?.status, 'truncated');
+    assert.equal(rail?.truncated, true);
+    assert.equal(wetlands?.status, 'conflict');
+    assert.equal(wetlands?.truncated, true);
+    assert.equal(heritage?.status, 'truncated');
+    assert.equal(heritage?.truncated, true);
+    assert.equal(sub?.status, 'clear');
+    assert.equal(sub?.truncated, false);
+  });
+
+  it('fails over from esapqa.capetown.gov.za to citymaps.capetown.gov.za on HTTP 503 (direct and proxied)', async () => {
+    const directRequestedUrls: string[] = [];
+    const mockDirectFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      directRequestedUrls.push(url);
+      if (url.startsWith('https://esapqa.capetown.gov.za/')) {
+        return makeJsonResponse({ message: 'Service Unavailable' }, 503);
+      }
+      if (url.startsWith('https://citymaps.capetown.gov.za/') && url.includes('ODP_SPLIT_12') && url.includes('/5/query')) {
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [18.47005, -33.9640] }, properties: { LINE_NAME: 'Failover Line' } },
+          ],
+        });
+      }
+      return makeJsonResponse({ type: 'FeatureCollection', features: [] });
+    };
+
+    const directRes = await screenCorridorWayleave(
+      { coordinates: CAPE_TOWN_CORRIDOR, halfWidthMeters: 25 },
+      { fetchImpl: mockDirectFetch, useProxy: false, nowMs: Date.parse('2026-12-31T10:00:00Z') },
+    );
+
+    assert.ok(directRequestedUrls.some((u) => u.startsWith('https://esapqa.capetown.gov.za/')));
+    assert.ok(directRequestedUrls.some((u) => u.startsWith('https://citymaps.capetown.gov.za/')));
+    const directRail = directRes.conflicts.find((c) => c.key === 'railway');
+    assert.equal(directRail?.status, 'conflict');
+    assert.equal(directRail?.overlapCount, 1);
+    assert.equal(directRes.hasUnverifiedLayers, false);
+
+    // Reset circuit breaker and verify proxy-encoded failover
+    resetCoctFailoverState();
+    const proxiedUrls: string[] = [];
+    const mockProxiedFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      proxiedUrls.push(url);
+      if (url.includes(encodeURIComponent('https://esapqa.capetown.gov.za/'))) {
+        return makeJsonResponse({ message: 'Service Unavailable' }, 503);
+      }
+      return makeJsonResponse({ type: 'FeatureCollection', features: [] });
+    };
+
+    const proxiedRes = await screenCorridorWayleave(
+      { coordinates: CAPE_TOWN_CORRIDOR, halfWidthMeters: 25 },
+      { fetchImpl: mockProxiedFetch, useProxy: true, nowMs: Date.parse('2026-12-31T10:10:00Z') },
+    );
+
+    assert.ok(
+      proxiedUrls.some(
+        (u) =>
+          u.includes('/api/proxy?url=') &&
+          u.includes(encodeURIComponent('https://esapqa.capetown.gov.za/')),
+      ),
+    );
+    assert.ok(
+      proxiedUrls.some(
+        (u) =>
+          u.includes('/api/proxy?url=') &&
+          u.includes(encodeURIComponent('https://citymaps.capetown.gov.za/')),
+      ),
+    );
+    assert.equal(proxiedRes.hasUnverifiedLayers, false);
+  });
+
+  it('computes accurate polygon boundary distance (~20 m) for a large wetland polygon near the centerline', async () => {
+    // At latitude -33.9645, 1 degree longitude ≈ 92,430 m, so 20 m ≈ 0.0002164 deg.
+    // Construct a ~1 km x 1 km wetland polygon whose western edge sits ~20 m east of the
+    // corridor centerline (18.4700), while its interior centroid is ~520 m east.
+    const westEdgeLng = 18.4702164;
+    const eastEdgeLng = 18.4810;
+    const largeWetlandPolygon = {
+      type: 'Feature',
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [westEdgeLng, -33.9590],
+            [eastEdgeLng, -33.9590],
+            [eastEdgeLng, -33.9700],
+            [westEdgeLng, -33.9700],
+            [westEdgeLng, -33.9590],
+          ],
+        ],
+      },
+      properties: { WETLAND_NAME: 'Large Adjacent Wetland' },
+    };
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('Wetlands/FeatureServer/0/query')) {
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          features: [largeWetlandPolygon],
+        });
+      }
+      return makeJsonResponse({ type: 'FeatureCollection', features: [] });
+    };
+
+    const res = await screenCorridorWayleave(
+      { coordinates: CAPE_TOWN_CORRIDOR, halfWidthMeters: 15 },
+      { fetchImpl: mockFetch, useProxy: false },
+    );
+
+    const wetlands = res.conflicts.find((c) => c.key === 'wetlands');
+    assert.equal(wetlands?.status, 'clear');
+    assert.ok(
+      wetlands?.nearestDistanceMeters !== null &&
+        wetlands.nearestDistanceMeters >= 18 &&
+        wetlands.nearestDistanceMeters <= 22,
+      `Expected nearestDistanceMeters ~20 m, got ${wetlands?.nearestDistanceMeters}`,
+    );
   });
 });

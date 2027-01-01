@@ -166,6 +166,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const [scenarioTitle, setScenarioTitle] = useState<string>('');
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
   const [isSavingScenario, setIsSavingScenario] = useState<boolean>(false);
+  const [loadingScenarioId, setLoadingScenarioId] = useState<string | null>(null);
   const [deletingScenarioId, setDeletingScenarioId] = useState<string | null>(null);
 
   const [aiReport, setAiReport] = useState<StatutoryFeasibilityReport | null>(null);
@@ -193,7 +194,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     hasMore: hasMoreScenarios,
     error: scenariosError,
     loadMoreAssemblies,
-    hydrateAssembly,
+    loadAssemblyDetail,
     createAssembly,
     updateAssembly,
     deleteAssembly,
@@ -403,65 +404,68 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   };
 
   // Load a saved scenario on demand and restore parcels, overrides, proforma, and AI report
-  const handleLoadScenario = (summary: SiteAssemblySummary) => {
-    const scenario = hydrateAssembly(summary.id);
-    if (!scenario) {
+  const handleLoadScenario = async (scenario: SiteAssemblySummary) => {
+    if (loadingScenarioId !== null) return;
+    setLoadingScenarioId(scenario.id);
+    try {
+      const detail = await loadAssemblyDetail(scenario.id);
+      if (onLoadParcels && detail.parcels.length > 0) {
+        onLoadParcels(detail.parcels);
+      }
+      const targetZoningCode = detail.proposedScenario?.zoningCode || 'MU2';
+      setActiveScenarioId(detail.id);
+      setScenarioTitle(detail.title);
+      setProposedZoning(targetZoningCode);
+      setCustomFar(detail.proposedOverrides?.far ?? detail.proposedScenario?.far ?? null);
+      setCustomHeight(
+        detail.proposedOverrides?.maxHeightMeters ?? detail.proposedScenario?.maxHeightMeters ?? null,
+      );
+      setCustomCoverage(
+        detail.proposedOverrides?.maxCoveragePercent ??
+          detail.proposedScenario?.maxCoveragePercent ??
+          null,
+      );
+
+      const fallbackProformaDefaults = createDefaultProformaInputs(
+        detail.parcels,
+        targetZoningCode,
+        detail.asIsScenario && detail.proposedScenario
+          ? { asIsScenario: detail.asIsScenario, proposedScenario: detail.proposedScenario }
+          : undefined,
+      );
+
+      if (detail.proformaInputs) {
+        setLandCostEdited(true);
+        setSalesRateEdited(true);
+        setDevChargesEdited(true);
+        setProformaInputs({
+          ...fallbackProformaDefaults,
+          ...detail.proformaInputs,
+        });
+      } else {
+        setLandCostEdited(false);
+        setSalesRateEdited(false);
+        setDevChargesEdited(false);
+        setProformaInputs(fallbackProformaDefaults);
+      }
+
+      setAiReport(detail.feasibilityReport ?? null);
+      setActiveTab('bulk');
+
+      toast({
+        title: 'Scenario Loaded',
+        description: `Restored "${detail.title}" (${detail.parcels.length} erven).`,
+        variant: 'default',
+      });
+    } catch (err) {
       toast({
         title: 'Unable to Load Scenario',
-        description: `Could not locate "${summary.title}" in the workspace.`,
+        description: err instanceof Error ? err.message : 'Could not load the saved scenario.',
         variant: 'destructive',
       });
-      return;
+    } finally {
+      setLoadingScenarioId(null);
     }
-
-    if (onLoadParcels && scenario.parcels.length > 0) {
-      onLoadParcels(scenario.parcels);
-    }
-    const targetZoningCode = scenario.proposedScenario?.zoningCode || 'MU2';
-    setActiveScenarioId(scenario.id);
-    setScenarioTitle(scenario.title);
-    setProposedZoning(targetZoningCode);
-    setCustomFar(scenario.proposedOverrides?.far ?? scenario.proposedScenario?.far ?? null);
-    setCustomHeight(
-      scenario.proposedOverrides?.maxHeightMeters ?? scenario.proposedScenario?.maxHeightMeters ?? null,
-    );
-    setCustomCoverage(
-      scenario.proposedOverrides?.maxCoveragePercent ??
-        scenario.proposedScenario?.maxCoveragePercent ??
-        null,
-    );
-
-    const fallbackProformaDefaults = createDefaultProformaInputs(
-      scenario.parcels,
-      targetZoningCode,
-      scenario.asIsScenario && scenario.proposedScenario
-        ? { asIsScenario: scenario.asIsScenario, proposedScenario: scenario.proposedScenario }
-        : undefined,
-    );
-
-    if (scenario.proformaInputs) {
-      setLandCostEdited(true);
-      setSalesRateEdited(true);
-      setDevChargesEdited(true);
-      setProformaInputs({
-        ...fallbackProformaDefaults,
-        ...scenario.proformaInputs,
-      });
-    } else {
-      setLandCostEdited(false);
-      setSalesRateEdited(false);
-      setDevChargesEdited(false);
-      setProformaInputs(fallbackProformaDefaults);
-    }
-
-    setAiReport(scenario.feasibilityReport ?? null);
-    setActiveTab('bulk');
-
-    toast({
-      title: 'Scenario Loaded',
-      description: `Restored "${scenario.title}" (${scenario.parcels.length} erven).`,
-      variant: 'default',
-    });
   };
 
   const handleDeleteScenario = (scenario: SiteAssemblySummary) => {
@@ -635,17 +639,20 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                 </p>
                 <p className="text-[10px] text-surface-500 truncate">
                   {scenario.parcelCount} erven • {Math.round(scenario.combinedAreaSqm).toLocaleString()} m² •{' '}
-                  {scenario.asIsScenario.zoningCode} → {scenario.proposedScenario.zoningCode}
+                  {scenario.asIsZoningCode} → {scenario.proposedZoningCode}
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  onClick={() => handleLoadScenario(scenario)}
-                  className="inline-flex items-center gap-1 min-h-6 px-2 py-1 rounded-md text-[11px] font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  disabled={loadingScenarioId !== null}
+                  onClick={() => {
+                    void handleLoadScenario(scenario);
+                  }}
+                  className="inline-flex items-center gap-1 min-h-6 px-2 py-1 rounded-md text-[11px] font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <FolderOpen className="w-3 h-3" aria-hidden="true" />
-                  <span>Open</span>
+                  <span>{loadingScenarioId === scenario.id ? 'Opening…' : 'Open'}</span>
                 </button>
                 <IconButton
                   ref={registerScenarioRef(scenario.id)}

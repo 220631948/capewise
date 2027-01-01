@@ -165,16 +165,30 @@ export interface SiteAssemblyScenarioOverrides {
 export interface SiteAssemblySummary {
   id: string;
   tenantId: string;
+  ownerUid?: string;
+  createdByUid: string;
   projectId: string | null;
   title: string;
   parcelCount: number;
   combinedAreaSqm: number;
-  asIsScenario: Pick<BulkScenario, 'zoningCode'>;
-  proposedScenario: Pick<BulkScenario, 'zoningCode'>;
+  asIsZoningCode: string;
+  proposedZoningCode: string;
   createdAt: string;
   updatedAt: string;
 }
 
+export interface SiteAssemblyDetailPayload {
+  parcels: AssembledParcel[];
+  mergedGeometry: Feature<Polygon | MultiPolygon> | null;
+  combinedPerimeterMeters: number;
+  asIsScenario: BulkScenario;
+  proposedScenario: BulkScenario;
+  proposedOverrides?: SiteAssemblyScenarioOverrides;
+  comparison: ScenarioComparison;
+  proformaInputs?: DevelopmentProformaInputs;
+  proformaSummary?: DevelopmentProformaSummary;
+  feasibilityReport?: StatutoryFeasibilityReport;
+}
 export interface SiteAssemblyProject {
   id: string;
   tenantId: string;
