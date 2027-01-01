@@ -113,6 +113,7 @@ import {
   ShieldAlert,
   Plus,
   Landmark,
+  HeartPulse,
   Scale,
   Monitor,
   Car,
@@ -131,6 +132,11 @@ import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { UdzTaxSimulatorStudio } from '@/components/tax/UdzTaxSimulatorStudio';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
+const SocialFacilitySitingWorkbench = lazy(() =>
+  import('@/components/planning/SocialFacilitySitingWorkbench').then((m) => ({
+    default: m.SocialFacilitySitingWorkbench,
+  }))
+);
 const LiquorSitingWorkbench = lazy(() =>
   import('@/components/property/LiquorSitingWorkbench').then((m) => ({
     default: m.LiquorSitingWorkbench,
@@ -171,6 +177,7 @@ type StudioTab =
   | 'liquor_siting'
   | 'outdoor_advertising'
   | 'adaptive_reuse'
+  | 'social_facility'
   | 'transport_impact';
 
 const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
@@ -189,6 +196,7 @@ const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
   'liquor_siting',
   'outdoor_advertising',
   'adaptive_reuse',
+  'social_facility',
   'transport_impact',
 ]);
 
@@ -786,7 +794,8 @@ export const PlanningPage: React.FC = () => {
           { id: 'liquor_siting', label: '13. WCLA Liquor Siting', icon: Scale },
           { id: 'outdoor_advertising', label: '14. Outdoor Advertising & DOOH', icon: Monitor },
           { id: 'adaptive_reuse', label: '15. Adaptive Reuse', icon: RefreshCw },
-          { id: 'transport_impact', label: '16. Transport & Parking (TMH 16/17)', icon: Car },
+          { id: 'social_facility', label: '16. Social Facility Siting', icon: HeartPulse },
+          { id: 'transport_impact', label: '17. Transport & Parking (TMH 16/17)', icon: Car },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -801,7 +810,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'outdoor_advertising', 'adaptive_reuse', 'transport_impact'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'outdoor_advertising', 'adaptive_reuse', 'social_facility', 'transport_impact'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -1998,7 +2007,37 @@ export const PlanningPage: React.FC = () => {
           </div>
         )}
 
-        {/* STUDIO 16: TRANSPORT IMPACT & SHARED PARKING WORKBENCH (TMH 16/17) */}
+        {/* STUDIO 16: ECD & PRIMARY CLINIC SOCIAL FACILITY SITING WORKBENCH */}
+        {activeTab === 'social_facility' && (
+          <div id="studio-panel-social_facility" role="tabpanel" aria-labelledby="studio-tab-social_facility">
+            <Suspense
+              fallback={
+                <div className="space-y-4">
+                  <Skeleton className="h-64 w-full rounded-xl" />
+                  <Skeleton className="h-64 w-full rounded-xl" />
+                </div>
+              }
+            >
+              <SocialFacilitySitingWorkbench
+                selectedSuburb={selectedGeography}
+                activeParcel={
+                  activeParcel
+                    ? {
+                        erfNumber: activeParcel.erfNumber ? String(activeParcel.erfNumber) : null,
+                        zoning: activeParcel.zoning ?? null,
+                        areaSqm: activeParcel.areaSqm ?? null,
+                        suburb: activeParcel.suburb ?? selectedGeography,
+                        coordinates: extractValidLngLat(activeParcel),
+                      }
+                    : null
+                }
+                workspaceCenter={workspaceCenter}
+              />
+            </Suspense>
+          </div>
+        )}
+
+        {/* STUDIO 17: TRANSPORT IMPACT & SHARED PARKING WORKBENCH (TMH 16/17) */}
         {activeTab === 'transport_impact' && (
           <div
             id="studio-panel-transport_impact"
