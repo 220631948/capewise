@@ -131,7 +131,7 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
     'exhausted-token': { uid: 'u-ex', email: 'ex@example.com', tenantId: 't-exhausted' },
   };
 
-  const activePeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const FUTURE_PERIOD_END = '2099-01-01T00:00:00Z';
 
   const subs: Record<string, SubscriptionRecord | null> = {
     't-pilot': {
@@ -139,7 +139,7 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
       planId: 'free',
       status: 'active',
       currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: activePeriodEnd,
+      currentPeriodEnd: FUTURE_PERIOD_END,
       exportQuota: 5,
       exportsUsed: 0,
       updatedAt: '2026-12-01T00:00:00Z',
@@ -150,7 +150,7 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
       planId: 'pro',
       status: 'active',
       currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: activePeriodEnd,
+      currentPeriodEnd: FUTURE_PERIOD_END,
       exportQuota: 50,
       exportsUsed: 3,
       updatedAt: '2026-12-01T00:00:00Z',
@@ -160,7 +160,7 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
       planId: 'pro',
       status: 'active',
       currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: activePeriodEnd,
+      currentPeriodEnd: FUTURE_PERIOD_END,
       exportQuota: 50,
       exportsUsed: 50,
       updatedAt: '2026-12-01T00:00:00Z',
