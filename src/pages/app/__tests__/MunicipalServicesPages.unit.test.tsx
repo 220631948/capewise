@@ -578,6 +578,14 @@ describe('Municipal services connectors, registry, and pages', () => {
     assert.ok(renderedText.includes('Consumption (kL)'), 'Water panel must label Consumption (kL)');
     assert.ok(renderedText.includes('Consumption (kWh)'), 'Electricity panel must label Consumption (kWh)');
     assert.ok(
+      renderedText.includes('All classes · 2026-08'),
+      'Chart subtitle must include active billing class and dynamic period bounds',
+    );
+    assert.ok(
+      !renderedText.includes('2021-01'),
+      'BillingExplorerPage must not display hardcoded 2021-01 period range',
+    );
+    assert.ok(
       env.container.querySelector('[data-testid="redacted-quantity-note"]'),
       'Expected redacted-quantity suppression note when "*" rows are present',
     );
@@ -1010,6 +1018,9 @@ describe('Municipal services connectors, registry, and pages', () => {
         return jsonResponse({ suburbs: [], total: 0, page: 1, pageSize: 25, totalPages: 0 });
       }
       if (decoded.includes('FeatureServer/6')) {
+        return jsonResponse({ type: 'FeatureCollection', features: [] });
+      }
+      if (decoded.includes('Valuations_Suburbs') || decoded.includes('ODP_SPLIT_1')) {
         return jsonResponse({ type: 'FeatureCollection', features: [] });
       }
       if (decoded.includes(COCT_AGOL_SERVICES_CATALOG_URL) || decoded.includes('/sharing/rest/content/items/')) {
