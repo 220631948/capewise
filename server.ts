@@ -711,6 +711,7 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
+import { createInfrastructureSitingRouter } from './src/server/routes/infrastructureSitingRoutes.ts';
 import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
@@ -6154,6 +6155,7 @@ async function startServer() {
   app.use(createDevelopmentPipelineRouter(requireAuth()));
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
+  app.use(createInfrastructureSitingRouter(requireAuth(), mapsLimiter));
   app.use(
     createCadDxfRouter(requireAuth(), mapsLimiter, {
       massingLimiter: mapsLimiter,
@@ -6221,7 +6223,7 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
+  app.post('/api/register-tenant', registerTenantLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
