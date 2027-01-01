@@ -522,6 +522,7 @@ import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
   SubscriptionStore,
+  countActiveTenantUsers,
   isFreePlanPeriodExpired,
   sanitizeSubscriptionForClient,
 } from "./src/services/billing/SubscriptionStore.ts";
@@ -748,15 +749,22 @@ import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRo
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
+import {
+  PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+  createPropertyDossierEnrichmentHooks,
+  resolveDossierProvenanceHeader,
+} from './src/server/routes/propertyDossierEnrichment.ts';
 import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
+import { createCogReflectanceSampler } from './src/services/earthObservation/sentinelCogSampler.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
+import { createIndustrialScorecardHandler } from './src/server/routes/industrialScorecardRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -3642,7 +3650,7 @@ async function startServer() {
           received: true,
           success: subResult.success,
           alreadyProcessed: subResult.alreadyProcessed,
-          subscription: subResult.subscription,
+          subscription: sanitizeSubscriptionForClient(subResult.subscription),
           invoiceNumber: subResult.transaction?.invoiceNumber,
         });
       }
@@ -4112,9 +4120,9 @@ async function startServer() {
 
       try {
         const subStore = new SubscriptionStore({ db });
-        const [existing, tenantSnap] = await Promise.all([
+        const [existing, currentUsers] = await Promise.all([
           subStore.getSubscription(tenantId),
-          db.collection('tenants').doc(tenantId).get(),
+          countActiveTenantUsers(db, tenantId),
         ]);
 
         const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
@@ -4139,9 +4147,7 @@ async function startServer() {
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
-        // Enforce active workspace seat limit before downgrading
-        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        // Enforce authoritative active workspace seat limit from users collection before downgrading
         if (currentUsers > targetPlan.maxUsers) {
           const seatsToFree = currentUsers - targetPlan.maxUsers;
           return res.status(409).json({
@@ -4440,17 +4446,51 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier({
-        erfNumber: erfNumber ? String(erfNumber) : null,
-        coordinates: [numLon, numLat],
-        address: address ?? null,
-        suburb: suburb ?? null,
-        zoningCode: zoningCode ?? null,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
-      });
+      const enrichmentController = new AbortController();
+      const budgetTimer = setTimeout(() => {
+        const timeoutErr = new Error(
+          `Property dossier enrichment exceeded ${PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS}ms budget`,
+        );
+        timeoutErr.name = 'AbortError';
+        enrichmentController.abort(timeoutErr);
+      }, PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS);
+
+      const onResponseClose = () => {
+        if (!res.writableEnded) {
+          const disconnectErr = new Error('Client disconnected before property dossier completed');
+          disconnectErr.name = 'AbortError';
+          enrichmentController.abort(disconnectErr);
+        }
+      };
+      res.on('close', onResponseClose);
+
+      let dossier;
+      try {
+        dossier = await propertySpatialContextService.assemblePropertyDossier(
+          {
+            erfNumber: erfNumber ? String(erfNumber) : null,
+            coordinates: [numLon, numLat],
+            address: address ?? null,
+            suburb: suburb ?? null,
+            zoningCode: zoningCode ?? null,
+            marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
+          },
+          createPropertyDossierEnrichmentHooks({
+            signal: enrichmentController.signal,
+            budgetMs: PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+          }),
+        );
+      } finally {
+        clearTimeout(budgetTimer);
+        res.off('close', onResponseClose);
+      }
+
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
 
       res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'verified-multi-provider');
+      res.setHeader('x-capewise-provenance', resolveDossierProvenanceHeader(dossier.provenanceTrail));
       return res.json(dossier);
     } catch (err) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
@@ -4469,6 +4509,11 @@ async function startServer() {
   // Handlers live in src/server/routes/contextRoutes.ts; registration stays inline here
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
+  // Wire in-process Sentinel-2 L2A COG pixel reflectance sampler onto the shared
+  // STAC provider so /api/context/earth-observation and PropertySpatialContextService
+  // return live measured NDVI without bundling geotiff into client chunks.
+  stacSentinelProvider.setDefaultReflectanceSampler(createCogReflectanceSampler());
+
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: stacSentinelProvider,
     fireStationProvider: nearestFireStationProvider,
@@ -6278,7 +6323,10 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
-  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
+  const {
+    service: accessibilityScorecardService,
+    routingProvider: valhallaRoutingProvider,
+  } = createConfiguredAccessibilityScorecardService();
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use('/api/accessibility/public-summary', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
@@ -6745,6 +6793,20 @@ async function startServer() {
       planningError(res, err);
     }
   });
+
+  // Industrial & Data-Centre Parcel Siting Scorecard API
+  app.get(
+    '/api/planning/parcel/:id/industrial-scorecard',
+    planningLimiter,
+    requireAuth(),
+    createIndustrialScorecardHandler({
+      resolveParcel: (parcelId) => resolvePlanningParcel(parcelId),
+      assertPlanningId,
+      scorecardDeps: {
+        routingProvider: valhallaRoutingProvider,
+      },
+    }),
+  );
 
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
   app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {

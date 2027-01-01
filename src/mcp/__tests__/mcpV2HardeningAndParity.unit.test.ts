@@ -40,6 +40,8 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Initial suite covering tier gating, egress SSRF checks, live
  *     suburb_stress_profile aggregation, Express api-catalog headers, and manifest parity.
+ *   - 2027-01-01: Updated expected MCP tool and firebaseIdTokenBearerOnly counts
+ *     (41 total, 26 auth-gated) to match registered infrastructure_siting_screen tool.
  *
  * AI AGENT NOTES:
  *   - If you add or remove a tool, resource, prompt, or auth requirement in

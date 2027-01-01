@@ -55,14 +55,14 @@
         "heritage_lookup",
         "development_pipeline",
         "grid_capacity",
-        "infrastructure_siting_screen",
         "bylaw_rag_search",
         "valuation_estimate",
         "site_assembly_evaluate",
         "parcel_mcda_compare",
         "coct_development_charges",
         "permitwise_prescreen",
-        "parcel_potential_score"
+        "parcel_potential_score",
+        "infrastructure_siting_screen"
       ]
     }
   },
@@ -118,7 +118,6 @@
       "heritage_lookup",
       "development_pipeline",
       "grid_capacity",
-      "infrastructure_siting_screen",
       "coct_municipal_rates",
       "bylaw_rag_search",
       "valuation_estimate",
@@ -127,6 +126,7 @@
       "coct_development_charges",
       "permitwise_prescreen",
       "parcel_potential_score",
+      "infrastructure_siting_screen",
       "run_spatial_agent",
       "capewise_health",
       "c3_service_velocity",
