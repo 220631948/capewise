@@ -82,6 +82,8 @@ export interface ServerDossierEnrichmentDeps extends SeasonalSpectralDeltaDeps {
   findNearestFireStation?: typeof findNearestFireStation;
 }
 
+export type ServerDossierEnrichmentHooksDeps = ServerDossierEnrichmentDeps;
+
 function computeDelta(recentVal: number | null, priorVal: number | null): number | null {
   return recentVal !== null && priorVal !== null
     ? Number((recentVal - priorVal).toFixed(4))

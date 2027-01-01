@@ -50,7 +50,23 @@ interface FireStationPoint {
 }
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 5_000;
 let cachedStations: { items: FireStationPoint[]; expiresAtMs: number } | null = null;
+
+export function clearNearestFireStationCache(): void {
+  cachedStations = null;
+}
+
+function isTimeoutOrAbortError(err: unknown): boolean {
+  if (err instanceof Error) {
+    return err.name === 'AbortError' || err.name === 'TimeoutError';
+  }
+  if (typeof err === 'object' && err !== null && 'name' in err) {
+    const name = String((err as { name: unknown }).name);
+    return name === 'AbortError' || name === 'TimeoutError';
+  }
+  return false;
+}
 
 function haversineMeters(a: [number, number], b: [number, number]): number {
   const R = 6_371_000;
@@ -63,8 +79,6 @@ function haversineMeters(a: [number, number], b: [number, number]): number {
   const h = sinDLat * sinDLat + Math.cos(lat1) * Math.cos(lat2) * sinDLon * sinDLon;
   return Math.round(2 * R * Math.asin(Math.min(1, Math.sqrt(h))));
 }
-
-const DEFAULT_ATTEMPT_TIMEOUT_MS = 5_000;
 
 export async function findNearestFireStation(
   coordinates: [number, number],
@@ -103,10 +117,12 @@ export async function findNearestFireStation(
         `?where=1%3D1&outFields=FIRE_STN_NAME&outSR=4326&f=geojson&resultRecordCount=100`;
       const res = await fetchWithCoctFailover(
         url,
-        deps.signal ? { signal: deps.signal } : undefined,
-        fetchImpl,
-        nowMs,
-        { attemptTimeoutMs },
+        {
+          attemptTimeoutMs,
+          callerSignal: deps.signal,
+          fetchImpl,
+          nowMs,
+        },
       );
       if (!res.ok) {
         return {
@@ -167,9 +183,6 @@ export async function findNearestFireStation(
         cachedStations = { items, expiresAtMs: nowMs + CACHE_TTL_MS };
       }
     } catch (err) {
-      const isAbort =
-        (err instanceof Error && err.name === 'AbortError') ||
-        (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError');
       return {
         status: 'unavailable',
         name: null,
@@ -178,7 +191,7 @@ export async function findNearestFireStation(
         source: 'City of Cape Town Open Data Portal',
         dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
         retrievedAt,
-        unavailableReason: isAbort ? 'timeout' : 'upstream_error',
+        unavailableReason: isTimeoutOrAbortError(err) ? 'timeout' : 'upstream_error',
       };
     }
   }

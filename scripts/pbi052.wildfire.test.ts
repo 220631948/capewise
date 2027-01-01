@@ -134,16 +134,42 @@ describe('PBI-052 wildfire environmental risk', () => {
 
     assert.equal(result.dataAvailability, 'available');
     assert.equal(result.activeFiresWithin10km, 2);
-    assert.equal(result.historicalFiresWithin5km, 3);
+    assert.equal(result.historicalFiresWithin5km, 1, 'active 72h detections must not be counted in historicalFiresWithin5km');
     assert.equal(result.provenance.evidenceTier, 'Tier 1');
     assert.equal(result.provenance.source, 'NASA FIRMS');
     assert.ok((result.nearestFireDistanceMeters ?? Infinity) < 1_000);
     assert.ok((result.wildfireRiskScore ?? 0) >= 0 && (result.wildfireRiskScore ?? 101) <= 100);
     assert.equal(
-      aggregateWildfireRiskScore(0.5, 2, 3),
-      80,
+      aggregateWildfireRiskScore(0.5, 2, 1),
+      72,
       'score aggregation must remain deterministic for equivalent inputs',
     );
+  });
+
+  test('parses NASA FIRMS CSV rows with acq_date, acq_time, and bright_ti4 without double-counting active fires', async () => {
+    const csv = [
+      'latitude,longitude,bright_ti4,acq_date,acq_time,satellite,confidence',
+      '-33.925,18.4105,347.8,2026-11-05,0815,N20,high',
+      '-33.925,18.411,318.5,2025-02-10,1430,NPP,nominal',
+    ].join('\n');
+
+    const result = await queryWildfireRisk(
+      { parcelSg26: 'C01600070000102900000', coordinates: [18.4, -33.925] },
+      {
+        now: () => NOW,
+        endpoint: 'fixture://firms-csv',
+        fetchImpl: async () =>
+          new Response(csv, { status: 200, headers: { 'content-type': 'text/csv' } }),
+      },
+    );
+
+    assert.equal(result.dataAvailability, 'available');
+    assert.equal(result.activeFiresWithin10km, 1);
+    assert.equal(result.historicalFiresWithin5km, 1);
+    assert.equal(result.activeHotspots.length, 1);
+    assert.equal(result.activeHotspots[0].acquisitionDate, '2026-11-05T08:15:00.000Z');
+    assert.equal(result.activeHotspots[0].brightnessKelvin, 347.8);
+    assert.equal(result.activeHotspots[0].satellite, 'N20');
   });
 
   test('returns explicit unavailable data on timeout (TimeoutError and AbortError)', async () => {
@@ -193,7 +219,7 @@ describe('PBI-052 wildfire environmental risk', () => {
     assert.deepEqual(result.activeHotspots, []);
   });
 
-  test('route returns 401 before querying and 504 for unavailable FIRMS evidence', async () => {
+  test('route returns 401 before querying, 400 on Null Island, 200 { data } via in-process loader without API_BASE_URL/FIRMS_API_URL, and 502 when FIRMS_MAP_KEY is unset', async () => {
     const unauthenticated = captureResponse();
     await handleEnvironmentalRiskRequest({ body: {} } as any, unauthenticated.response);
     assert.equal(unauthenticated.captured.status, 401);
@@ -204,5 +230,66 @@ describe('PBI-052 wildfire environmental risk', () => {
       coordinates: [0, 0],
     }) as any, invalid.response);
     assert.equal(invalid.captured.status, 400);
+
+    const prevFetch = globalThis.fetch;
+    const prevKey = process.env.FIRMS_MAP_KEY;
+    const prevApiBase = process.env.API_BASE_URL;
+    const prevFirmsUrl = process.env.FIRMS_API_URL;
+    delete process.env.API_BASE_URL;
+    delete process.env.FIRMS_API_URL;
+
+    try {
+      // Missing FIRMS_MAP_KEY -> 502 unavailable
+      delete process.env.FIRMS_MAP_KEY;
+      const missingKey = captureResponse();
+      await handleEnvironmentalRiskRequest(authenticatedRequest({
+        parcelSg26: 'C01600070000102900000',
+        coordinates: [18.4, -33.925],
+      }) as any, missingKey.response);
+      assert.equal(missingKey.captured.status, 502);
+      assert.equal((missingKey.captured.body as any)?.data?.dataAvailability, 'unavailable');
+
+      // Configured FIRMS_MAP_KEY with API_BASE_URL and FIRMS_API_URL unset -> 200 { data }
+      process.env.FIRMS_MAP_KEY = 'TEST_IN_PROCESS_KEY';
+      const today = new Date().toISOString().slice(0, 10);
+      const requestedUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        requestedUrls.push(String(input));
+        const csv = [
+          'latitude,longitude,bright_ti4,acq_date,acq_time,satellite,confidence',
+          `-33.925,18.4105,342.1,${today},0001,N20,high`,
+        ].join('\n');
+        return new Response(csv, { status: 200, headers: { 'content-type': 'text/csv' } });
+      }) as typeof fetch;
+
+      const ok = captureResponse();
+      await handleEnvironmentalRiskRequest(authenticatedRequest({
+        parcelSg26: 'C01600070000102900000',
+        coordinates: [18.4, -33.925],
+      }) as any, ok.response);
+      assert.equal(ok.captured.status, 200);
+      const payload = ok.captured.body as { data: any };
+      assert.equal(payload.data.dataAvailability, 'available');
+      assert.equal(payload.data.activeFiresWithin10km, 1);
+      assert.equal(payload.data.historicalFiresWithin5km, 0);
+      assert.equal(payload.data.wuiDistanceMeters, null);
+      assert.equal(payload.data.wuiBoundaryStatus, 'unavailable');
+      assert.ok(
+        !payload.data.provenance.endpoint.includes('TEST_IN_PROCESS_KEY'),
+        'FIRMS_MAP_KEY must never leak in response provenance',
+      );
+      assert.match(
+        requestedUrls[0],
+        /^https:\/\/firms\.modaps\.eosdis\.nasa\.gov\/api\/area\/csv\/TEST_IN_PROCESS_KEY\/VIIRS_NOAA20_NRT\//,
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevKey !== undefined) process.env.FIRMS_MAP_KEY = prevKey;
+      else delete process.env.FIRMS_MAP_KEY;
+      if (prevApiBase !== undefined) process.env.API_BASE_URL = prevApiBase;
+      else delete process.env.API_BASE_URL;
+      if (prevFirmsUrl !== undefined) process.env.FIRMS_API_URL = prevFirmsUrl;
+      else delete process.env.FIRMS_API_URL;
+    }
   });
 });
