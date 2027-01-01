@@ -43,10 +43,18 @@
  *   Input:
  *     query text, filterMode, recent searches, mapCenter bias, tenantId, keyboard events
  *   Output:
- *     omni:focus-erf / omni:apply-spatial-filters / omni:toggle-layer events,
- *     navigation to /app/map, onSelectResult callback, marker placement via map:center-on-feature
+ *     mapFilterStore & mapLayerStore mutations, omni:focus-erf / map:center-on-feature
+ *     events on /app/map, navigation to /app/map with typed handoffs/filter params,
+ *     and onSelectResult callback
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired AI spatial queries directly into mapFilterStore via
+ *     mapSpatialQueryFiltersToMapFilters (removing dead omni:apply-spatial-filters
+ *     and unread location.state.spatialFilters); wired GIS layer toggles to
+ *     shared mapLayerStore (removing dead omni:toggle-layer) with non-map
+ *     Open Map action; added !res.ok Place Details error handling that keeps the
+ *     palette open; removed hardcoded SR1/2500000/500 statutory fallbacks;
+ *     exported needsLiveParcelLookup for MapPage live parcel hydration.
  *   - 2026-12-30: Preserved active route and parcel query via returnTo and state.from
  *     when navigating to /sign-in from the ERF auth notice.
  *   - 2026-12-30: Added transient router-state handoff (`location.state.initialSearchQuery`)
@@ -112,7 +120,15 @@
 
 import React, { useState, useEffect, useRef, useId, useCallback, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router';
-import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import { buildParcelFocusHandoff, needsLiveParcelLookup } from '@/lib/mapNavigationState';
+import {
+  hasMappedSpatialFilters,
+  mapSpatialQueryFiltersToMapFilters,
+} from '@/lib/spatialQueryFilterMapper';
+import { applyFiltersToSearchParams } from '@/hooks/useMapFilters';
+import { migrateLegacyLayerId } from '@/hooks/useMapSessionPersistence';
+import { mapFilterStore } from '@/store/mapFilterStore';
+import { mapLayerStore, useMapLayerStore } from '@/store/mapLayerStore';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { buildAuthRouteUrl } from '@/utils/returnPath';
 import type { ParcelRecord } from '@/types/domain';
@@ -218,6 +234,8 @@ export function isCoordinatePinHit(hit: unknown): boolean {
   );
 }
 
+export { needsLiveParcelLookup };
+
 export function resolveSearchHitConfidence(hit: any): {
   tier: DataConfidenceTier;
   source: string;
@@ -271,11 +289,13 @@ export function resolveSearchHitConfidence(hit: any): {
 export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   onSelectResult,
   className,
-  activeLayers = [],
+  activeLayers,
   onToggleLayer,
   inline = false,
   mapCenter
 }) => {
+  const { activeLayers: storeActiveLayers } = useMapLayerStore();
+  const effectiveActiveLayers = activeLayers ?? storeActiveLayers;
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
@@ -284,6 +304,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   const [matchingLayers, setMatchingLayers] = useState<VectorLayerConfig[]>([]);
   const [isAiProcessing, setIsAiProcessing] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isListening, setIsListening] = useState(false);
   const [voiceStatusAnnouncement, setVoiceStatusAnnouncement] = useState('');
@@ -390,6 +411,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       setMatchingLayers([]);
       setSelectedIndex(0);
       setAiError(null);
+      setSelectionError(null);
     }
   }, [isOpen]);
 
@@ -457,6 +479,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   // Reset selection index when query changes to prevent out-of-bounds pointer
   useEffect(() => {
     setSelectedIndex(0);
+    setSelectionError(null);
     setVoiceStatusAnnouncement('');
   }, [query]);
 
@@ -772,12 +795,22 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
     setAiError(null);
     try {
       const filters: SpatialQueryFilters | null = await geminiService.parseSpatialQuery(promptToRun);
-      if (filters && Object.keys(filters).length > 0) {
+      const mappedFilters = mapSpatialQueryFiltersToMapFilters(
+        filters,
+        mapFilterStore.getState().availableMunicipalities,
+      );
+      if (hasMappedSpatialFilters(mappedFilters)) {
+        mapFilterStore.replaceFilters(mappedFilters);
         saveRecentSearch(promptToRun);
         setIsOpen(false);
-        window.dispatchEvent(new CustomEvent('omni:apply-spatial-filters', { detail: filters }));
+        toast({
+          title: 'Spatial filters applied',
+          description: 'Updated map parcel filters from your search query.',
+        } as any);
         if (!location.pathname.includes('/map')) {
-          navigate('/app/map', { state: { spatialFilters: filters } });
+          const params = applyFiltersToSearchParams(new URLSearchParams(), mappedFilters);
+          const qs = params.toString();
+          navigate(qs ? `/app/map?${qs}` : '/app/map');
         }
       } else {
         setAiError('Could not extract spatial filters from query. Try specifying a suburb, zoning, or price.');
@@ -813,29 +846,68 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
   // Handle item selection (Erf, Address, Place) — EPSG guarded, tenant-agnostic
   const handleSelectHit = async (hit: any) => {
+    setSelectionError(null);
+
     // Google Place needs detail fetch
     if (hit._isGooglePlace && hit._placePrediction) {
       try {
-        const res = await fetchWithAuthRetry(`/api/maps/places/${hit._placePrediction.placeId}`);
-        if (res.ok) {
-          const details = await res.json();
-          const loc = details.location || details.geometry?.location || details?.places?.[0]?.location;
-          const lat = loc?.latitude ?? loc?.lat ?? details.lat;
-          const lng = loc?.longitude ?? loc?.lng ?? details.lng;
-          if (typeof lat === 'number' && typeof lng === 'number') {
-            const coords: LngLatTuple = [lng, lat];
-            if (!isValidLngLat(coords)) {
-              toast({ title: 'Invalid location', description: 'Selected place has invalid coordinates and was rejected.', variant: 'destructive' } as any);
-              return;
+        const res = await fetchWithAuthRetry(
+          `/api/maps/places/${encodeURIComponent(String(hit._placePrediction.placeId))}`,
+        );
+        if (!res.ok) {
+          let serverMessage = '';
+          try {
+            const errPayload = await res.json();
+            if (typeof errPayload?.error === 'string' && errPayload.error.trim()) {
+              serverMessage = errPayload.error.trim();
+            } else if (typeof errPayload?.message === 'string' && errPayload.message.trim()) {
+              serverMessage = errPayload.message.trim();
             }
-            hit = { ...hit, lat, lng, center: { lat, lng }, geometry: { type: 'Point', coordinates: [lng, lat] } };
+          } catch {
+            // Response body was not JSON
           }
-          hit.formattedAddress = details.formattedAddress || details.displayName?.text || hit.formattedAddress;
+          const description =
+            serverMessage ||
+            `Could not load place details (HTTP ${res.status}). Please try again.`;
+          setSelectionError(description);
+          toast({
+            title: 'Place details unavailable',
+            description,
+            variant: 'destructive',
+          } as any);
+          resetSessionToken();
+          return;
         }
+
+        const details = await res.json();
+        const loc = details.location || details.geometry?.location || details?.places?.[0]?.location;
+        const lat = loc?.latitude ?? loc?.lat ?? details.lat;
+        const lng = loc?.longitude ?? loc?.lng ?? details.lng;
+        if (typeof lat !== 'number' || typeof lng !== 'number' || !isValidLngLat([lng, lat])) {
+          const description = 'Selected place did not return valid coordinates. Please choose another result.';
+          setSelectionError(description);
+          toast({
+            title: 'Invalid location',
+            description,
+            variant: 'destructive',
+          } as any);
+          resetSessionToken();
+          return;
+        }
+        hit = {
+          ...hit,
+          lat,
+          lng,
+          center: { lat, lng },
+          geometry: { type: 'Point', coordinates: [lng, lat] },
+          formattedAddress: details.formattedAddress || details.displayName?.text || hit.formattedAddress,
+        };
         resetSessionToken();
       } catch (err) {
         console.warn('Place details fetch error', err);
-        toast({ title: 'Place details failed', description: 'Could not load place details.', variant: 'destructive' } as any);
+        const description = 'Could not load place details. Please check your connection and try again.';
+        setSelectionError(description);
+        toast({ title: 'Place details failed', description, variant: 'destructive' } as any);
         return;
       }
     }
@@ -852,25 +924,44 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       }
     }
 
-    saveRecentSearch(hit.formattedAddress || hit.address?.street || hit.name || hit.erfNumber || query);
-    setIsOpen(false);
-
     const lng = hit.lng ?? hit._geoloc?.lng ?? hit.location?.lng ?? hit.center?.lng ?? (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
     const lat = hit.lat ?? hit._geoloc?.lat ?? hit.location?.lat ?? hit.center?.lat ?? (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
     if (typeof lng === 'number' && typeof lat === 'number') {
       const coords: LngLatTuple = [lng, lat];
       if (!isValidLngLat(coords)) {
-        toast({ title: 'Invalid coordinates', description: `Selection [${lng}, ${lat}] rejected per EPSG:4326 guards.`, variant: 'destructive' } as any);
+        const description = 'Selected location has invalid coordinates and could not be focused.';
+        setSelectionError(description);
+        toast({ title: 'Invalid coordinates', description, variant: 'destructive' } as any);
         return;
       }
       try { assertValidLngLat(coords, 'selection'); } catch (e: any) {
-        toast({ title: 'Coordinate error', description: e.message, variant: 'destructive' } as any);
+        const description = e?.message || 'Selected location has invalid coordinates.';
+        setSelectionError(description);
+        toast({ title: 'Coordinate error', description, variant: 'destructive' } as any);
         return;
       }
     }
 
+    saveRecentSearch(hit.formattedAddress || hit.address?.street || hit.name || hit.erfNumber || query);
+    setIsOpen(false);
+
     const hasValidCoords = typeof lng === 'number' && typeof lat === 'number';
     const isCoordPin = isCoordinatePinHit(hit);
+    const rawZoning = isCoordPin ? undefined : (hit.zoning || hit.zoningCode);
+    const resolvedZoning = typeof rawZoning === 'string' && rawZoning.trim() ? rawZoning.trim() : undefined;
+    const rawValuation = isCoordPin ? undefined : (hit.lastValuation ?? hit.valuationZar ?? hit.price);
+    const resolvedValuation =
+      typeof rawValuation === 'number' && Number.isFinite(rawValuation) && rawValuation > 0
+        ? rawValuation
+        : undefined;
+    const rawArea = isCoordPin
+      ? undefined
+      : (hit.areaSqm ?? hit.extentSqm ?? hit.extentM2 ?? hit.properties?.SHAPE_Area);
+    const resolvedAreaSqm =
+      typeof rawArea === 'number' && Number.isFinite(rawArea) && rawArea > 0
+        ? rawArea
+        : undefined;
+
     const formattedRecord: ParcelRecord = {
       id: hit.objectID || hit.id || `erf-${Date.now()}`,
       erfNumber: hit.erfNumber || hit.name || `Erf ${hit.objectID || hit.id || ''}`,
@@ -878,34 +969,50 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       address: hit.formattedAddress || hit.address?.street || hit.name || (hasValidCoords ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : 'Cape Town Property'),
       suburb: hit.suburb || hit.allotmentArea || 'Cape Town',
       municipality: hit.municipality || 'City of Cape Town',
-      zoning: isCoordPin ? undefined : (hit.zoning || hit.zoningCode || 'SR1'),
-      lastValuation: isCoordPin ? undefined : (hit.lastValuation || hit.valuationZar || hit.price || 2500000),
-      areaSqm: isCoordPin ? undefined : (hit.areaSqm || hit.extentSqm || hit.extentM2 || hit.properties?.SHAPE_Area || 500),
-      center: hasValidCoords ? { lng, lat } : undefined,
-      geometry: hit.geometry || (hasValidCoords ? { type: 'Point', coordinates: [lng, lat] } : undefined),
-      status: hit.status,
+      ...(resolvedZoning !== undefined ? { zoning: resolvedZoning } : {}),
+      ...(resolvedValuation !== undefined ? { lastValuation: resolvedValuation } : {}),
+      ...(resolvedAreaSqm !== undefined ? { areaSqm: resolvedAreaSqm } : {}),
+      center: (hasValidCoords ? { lng, lat } : null) as ParcelRecord['center'],
+      ...(hit.geometry || hasValidCoords
+        ? { geometry: hit.geometry || { type: 'Point' as const, coordinates: [lng, lat] } }
+        : {}),
+      ...(hit.status ? { status: hit.status } : {}),
       properties: hit
     };
 
     if (onSelectResult) {
       onSelectResult(formattedRecord);
     }
-    window.dispatchEvent(new CustomEvent('omni:focus-erf', { detail: formattedRecord }));
-    // Also emit map:center-on-feature for MapPage listeners
-    if (hasValidCoords) {
-      window.dispatchEvent(new CustomEvent('map:center-on-feature', { detail: { geometry: formattedRecord.geometry, parcelId: formattedRecord.id } }));
-    }
-    if (!location.pathname.includes('/map')) {
+    if (location.pathname.includes('/map')) {
+      window.dispatchEvent(new CustomEvent('omni:focus-erf', { detail: formattedRecord }));
+      // Also emit map:center-on-feature for MapPage listeners
+      if (hasValidCoords) {
+        window.dispatchEvent(new CustomEvent('map:center-on-feature', { detail: { geometry: formattedRecord.geometry, parcelId: formattedRecord.id } }));
+      }
+    } else if (!onSelectResult) {
       navigate('/app/map', { state: buildParcelFocusHandoff({ parcel: formattedRecord }) });
     }
   };
 
-  // Handle Layer Toggle
+  const isOnMapRoute = location.pathname.includes('/map');
+
+  // Handle Layer Toggle — mutates shared canonical layer state directly
   const handleToggleLayerItem = (layerId: string) => {
+    const canonicalId = migrateLegacyLayerId(layerId);
+    const wasActive = effectiveActiveLayers.includes(canonicalId);
     if (onToggleLayer) {
-      onToggleLayer(layerId);
+      onToggleLayer(canonicalId);
+    } else {
+      mapLayerStore.toggleLayer(canonicalId);
     }
-    window.dispatchEvent(new CustomEvent('omni:toggle-layer', { detail: { layerId } }));
+    if (!isOnMapRoute) {
+      const layerMeta = VECTOR_LAYERS.find((l) => l.id === canonicalId || l.id === layerId);
+      const label = layerMeta?.name || canonicalId;
+      toast({
+        title: wasActive ? `${label} layer hidden` : `${label} layer enabled`,
+        description: 'Open Map to view your updated GIS layers.',
+      } as any);
+    }
   };
 
   // Voice Search via Web Speech API
@@ -1397,6 +1504,13 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
 
             {/* Results Body */}
             <div className="flex-1 overflow-y-auto p-2 sm:p-3 divide-y divide-border-default">
+              {selectionError && (
+                <div className="p-2">
+                  <InlineAlert variant="error" className="rounded-xl">
+                    {selectionError}
+                  </InlineAlert>
+                </div>
+              )}
               {/* Programmatic listbox owning selectable option IDs across Pages, Suburbs, and Parcels while keeping secondary action buttons outside role="listbox" and role="option" */}
               {hasSelectableOptions && (
                 <div
@@ -1512,15 +1626,31 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
               {/* Layer & Styler Mode View */}
               {(filterMode === 'layers' || (filterMode === 'all' && matchingLayers.length > 0)) && (
                 <div className="space-y-1.5 p-2">
-                  <div className="flex items-center justify-between pb-1">
+                  <div className="flex items-center justify-between gap-2 pb-1">
                     <span className="text-[11px] font-bold text-fg-secondary uppercase tracking-wider flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-state-success" />
                       Map Layers & Stylers ({matchingLayers.length})
                     </span>
+                    {!isOnMapRoute && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsOpen(false);
+                          navigate('/app/map');
+                        }}
+                        className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg border border-primary-200 dark:border-primary-800 bg-primary-50/70 dark:bg-primary-950/40 text-xs font-semibold text-primary-700 dark:text-primary-300 hover:bg-primary-100 dark:hover:bg-primary-900/50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      >
+                        <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Open Map</span>
+                      </button>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {matchingLayers.map((layer) => {
-                      const isActive = activeLayers.includes(layer.id);
+                      const canonicalId = migrateLegacyLayerId(layer.id);
+                      const isActive =
+                        effectiveActiveLayers.includes(canonicalId) ||
+                        effectiveActiveLayers.includes(layer.id);
                       return (
                         <button
                           key={layer.id}
