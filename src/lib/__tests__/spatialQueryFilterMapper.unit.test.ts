@@ -28,6 +28,9 @@
  *   Output: Assertions on mapped UnifiedMapFilters
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Expanded tests to cover short codes (COM, RES, IND, MIX, AGRI),
+ *     strict Community Use regex anchoring (CO1/CO2/Community vs COM/CO/CORP),
+ *     and canonical Mixed Use normalization.
  *   - 2026-12-31: Created to cover SpatialQueryFilters mapping contract.
  * ============================================================
  */
@@ -93,9 +96,46 @@ describe('spatialQueryFilterMapper', () => {
     assert.equal(normalizeSpatialMunicipality('cape town'), 'City of Cape Town');
     assert.equal(normalizeSpatialMunicipality('stellenbosch'), 'Stellenbosch');
     assert.deepEqual(
-      normalizeSpatialZonings(['GI1', 'OS2', 'TR1', 'LB2', 'CO1', 'AG']),
-      ['Industrial', 'Open Space', 'Transport', 'Local Business', 'Community Use', 'Agricultural'],
+      normalizeSpatialZonings(['GB1', 'SR1', 'GR2', 'GI1', 'RI1', 'MU2', 'OS2', 'TR1', 'LB2', 'CO1', 'AG', 'RU']),
+      [
+        'Commercial',
+        'Residential',
+        'Industrial',
+        'Open Space',
+        'Transport',
+        'Local Business',
+        'Community Use',
+        'Agricultural',
+      ],
     );
+  });
+
+  it('maps short zoning codes COM, RES, IND, MIX, AGRI to canonical labels with zero Community Use collisions', () => {
+    const normalized = normalizeSpatialZonings(['COM', 'RES', 'IND', 'MIX', 'AGRI']);
+    assert.deepEqual(normalized, [
+      'Commercial',
+      'Residential',
+      'Industrial',
+      'Mixed Use',
+      'Agricultural',
+    ]);
+    assert.equal(normalized.includes('Community Use'), false);
+
+    // Case-insensitive and Mixed Use canonical label
+    assert.deepEqual(
+      normalizeSpatialZonings(['com', 'res', 'ind', 'mix', 'Mixed Use', 'mixed-use', 'agri']),
+      ['Commercial', 'Residential', 'Industrial', 'Mixed Use', 'Agricultural'],
+    );
+  });
+
+  it('anchors Community Use regex strictly to CO<digits> and Community without matching other co* prefixes', () => {
+    assert.deepEqual(
+      normalizeSpatialZonings(['CO1', 'CO2', 'Community', 'Community Use']),
+      ['Community Use'],
+    );
+    assert.equal(normalizeSpatialZonings(['COM']).includes('Community Use'), false);
+    assert.equal(normalizeSpatialZonings(['CO']).includes('Community Use'), false);
+    assert.equal(normalizeSpatialZonings(['CORP']).includes('Community Use'), false);
   });
 
   it('ignores negative or non-finite numeric bounds', () => {
