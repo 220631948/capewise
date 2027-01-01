@@ -76,6 +76,7 @@ export interface ProvincialFarmServerExportParams {
   properties: Record<string, unknown>;
   geometry?: Geometry | null;
   bbox?: Wgs84Bbox | null;
+  prefetchedEo?: ProvincialFarmEoSnapshots | null;
 }
 
 export interface ProvincialFarmServerExportResult {
@@ -260,16 +261,18 @@ export async function exportProvincialFarmDossierFromServer(
     params.properties.PRCL_KEY ?? params.properties.prclKey ?? params.parcelId
   ).trim();
 
-  const { ndvi, wildfire } = await fetchProvincialFarmEoSnapshots(
-    {
-      parcelSg26,
-      coordinates: params.coordinates,
-      geometry: params.geometry ?? null,
-      bbox: params.bbox ?? null,
-    },
-    deps,
-    token
-  );
+  const { ndvi, wildfire } = params.prefetchedEo
+    ? params.prefetchedEo
+    : await fetchProvincialFarmEoSnapshots(
+        {
+          parcelSg26,
+          coordinates: params.coordinates,
+          geometry: params.geometry ?? null,
+          bbox: params.bbox ?? null,
+        },
+        deps,
+        token
+      );
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
