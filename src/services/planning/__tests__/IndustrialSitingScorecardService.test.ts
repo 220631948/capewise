@@ -23,10 +23,12 @@ import {
 import { DevelopmentRightsService } from '../DevelopmentRightsService';
 import { ValhallaNetworkProvider } from '../../urban/ValhallaNetworkProvider';
 import {
+  clearIndustrialScorecardCache,
   evaluateIndustrialEiaFlags,
   evaluateIndustrialSitingScorecard,
   IndustrialScorecardInputError,
   scrubIndustrialScorecardForLlm,
+  type IndustrialScorecardDependencies,
 } from '../IndustrialSitingScorecardService';
 import {
   GRID_CAPACITY_STATUTORY_NOTICE,
@@ -465,5 +467,388 @@ describe('Requirements 4 & 5: IndustrialSitingScorecardService, NEMA EIA Flags &
       pm10AnnualMeanUgM3: 45,
     });
     assert.ok(pm10Flags.some((f) => f.category === 'air_quality_pm10' && f.severity === 'required'));
+  });
+
+  it('caches healthy upstream GIS and Valhalla bundle for 15 minutes while recomputing EIA, zoning, and caller metadata', async () => {
+    clearIndustrialScorecardCache();
+
+    let arcgisCalls = 0;
+    let matrixCalls = 0;
+    let contourCalls = 0;
+    let gridCalls = 0;
+
+    const countingFetch = (async (input: RequestInfo | URL) => {
+      arcgisCalls += 1;
+      const url = String(input);
+      if (url.includes('ODP_SPLIT_12/FeatureServer/5')) {
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                attributes: { LINE_NAME: 'Montague Rail Siding', CLASS: 'Freight' },
+                geometry: { paths: [[[18.531, -33.892], [18.535, -33.895]]] },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('ODP_SPLIT_6/FeatureServer/8')) {
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                attributes: { ROAD_NAME: 'Koeberg Road', ROAD_CLASS: 'Arterial' },
+                geometry: { paths: [[[18.529, -33.889], [18.532, -33.891]]] },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('Air_Quality___Particulate_Matter')) {
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                attributes: { STATION: 'Table View', PM10_AVG: 28.4, EXCEEDANCES: 2, PERIOD: '2022–2024' },
+                geometry: { x: 18.50, y: -33.83 },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    const routingProvider: NonNullable<IndustrialScorecardDependencies['routingProvider']> = {
+      getTravelMatrix: async ({ targets }) => {
+        matrixCalls += 1;
+        return {
+          status: 'available',
+          costing: 'truck',
+          networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+          entries: targets.map((t, idx) => ({
+            targetId: t.id,
+            durationMinutes: 12 + idx * 4,
+            distanceKm: 6 + idx * 3,
+          })),
+        };
+      },
+      getFreightContours: async () => {
+        contourCalls += 1;
+        return {
+          status: 'available',
+          contours: {
+            minutes15: { type: 'Feature', properties: { minutes: 15 }, geometry: SAMPLE_POLYGON },
+            minutes30: { type: 'Feature', properties: { minutes: 30 }, geometry: SAMPLE_POLYGON },
+            minutes45: { type: 'Feature', properties: { minutes: 45 }, geometry: SAMPLE_POLYGON },
+            costing: 'truck',
+            networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+          },
+        };
+      },
+    };
+
+    const gridCapacityFn = async () => {
+      gridCalls += 1;
+      return makeOfficialGridResult();
+    };
+
+    let currentMs = Date.parse('2026-12-30T10:00:00.000Z');
+    const now = () => new Date(currentMs);
+
+    const first = await evaluateIndustrialSitingScorecard(
+      {
+        parcelId: 'erf-cache-1',
+        parcelSg26: 'SG-FIRST',
+        coordinates: [18.53111, -33.89111],
+        zoningCode: 'GI1',
+        erfAreaSqm: 4000,
+        proposedGeneratorMw: 0.5,
+      },
+      { fetchImpl: countingFetch, gridCapacityFn, routingProvider, now },
+    );
+
+    assert.equal(arcgisCalls, 3);
+    assert.equal(matrixCalls, 1);
+    assert.equal(contourCalls, 1);
+    assert.equal(gridCalls, 1);
+    assert.equal(first.parcelId, 'erf-cache-1');
+    assert.equal(first.parcelSg26, 'SG-FIRST');
+    assert.equal(first.eiaFlags.find((f) => f.category === 'backup_generator')?.severity, 'threshold_advisory');
+
+    // Repeat within 15 minutes with different EIA inputs, zoning, parcelId, and parcelSg26
+    currentMs += 10 * 60 * 1000;
+    const second = await evaluateIndustrialSitingScorecard(
+      {
+        parcelId: 'erf-cache-2',
+        parcelSg26: 'SG-SECOND',
+        coordinates: [18.53114, -33.89114],
+        zoningCode: 'GI2',
+        erfAreaSqm: 6000,
+        proposedGeneratorMw: 5.0,
+        proposedFuelStorageM3: 150,
+        proposedAmmoniaTonnes: 8.0,
+      },
+      { fetchImpl: countingFetch, gridCapacityFn, routingProvider, now },
+    );
+
+    assert.equal(arcgisCalls, 3, 'Repeat scorecard hit must issue 0 ArcGIS requests');
+    assert.equal(matrixCalls, 1, 'Repeat scorecard hit must issue 0 Valhalla matrix requests');
+    assert.equal(contourCalls, 1, 'Repeat scorecard hit must issue 0 Valhalla contour requests');
+    assert.equal(gridCalls, 1, 'Repeat scorecard hit must issue 0 gridCapacityFn calls');
+    assert.equal(second.parcelId, 'erf-cache-2');
+    assert.equal(second.parcelSg26, 'SG-SECOND');
+    assert.equal(second.grid.raw.parcelSg26, 'SG-SECOND');
+    assert.equal(second.zoning.resolvedCode, 'GI2');
+    assert.equal(second.zoning.erfAreaSqm, 6000);
+    assert.equal(second.eiaFlags.find((f) => f.category === 'backup_generator')?.severity, 'required');
+    assert.equal(second.eiaFlags.find((f) => f.category === 'bulk_fuel_storage')?.severity, 'required');
+    assert.equal(second.eiaFlags.find((f) => f.category === 'ammonia_refrigeration')?.severity, 'required');
+
+    // Different costing ('auto') uses a separate cache key
+    await evaluateIndustrialSitingScorecard(
+      {
+        parcelId: 'erf-cache-3',
+        coordinates: [18.53111, -33.89111],
+        zoningCode: 'GI1',
+        erfAreaSqm: 4000,
+        costing: 'auto',
+      },
+      { fetchImpl: countingFetch, gridCapacityFn, routingProvider, now },
+    );
+    assert.equal(arcgisCalls, 6);
+    assert.equal(matrixCalls, 2);
+    assert.equal(contourCalls, 2);
+
+    // Advance past 15-minute healthy TTL -> re-fetches
+    currentMs += 5 * 60 * 1000 + 1;
+    await evaluateIndustrialSitingScorecard(
+      {
+        parcelId: 'erf-cache-4',
+        coordinates: [18.53111, -33.89111],
+        zoningCode: 'GI1',
+        erfAreaSqm: 4000,
+      },
+      { fetchImpl: countingFetch, gridCapacityFn, routingProvider, now },
+    );
+    assert.equal(arcgisCalls, 9);
+    assert.equal(matrixCalls, 3);
+    assert.equal(contourCalls, 3);
+    clearIndustrialScorecardCache();
+  });
+
+  it('coalesces 3 concurrent identical scorecard requests into 3 ArcGIS and 2 Valhalla requests total', async () => {
+    clearIndustrialScorecardCache();
+
+    let arcgisCalls = 0;
+    let matrixCalls = 0;
+    let contourCalls = 0;
+
+    const delayedFetch = (async (input: RequestInfo | URL) => {
+      arcgisCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      const url = String(input);
+      if (url.includes('Air_Quality___Particulate_Matter')) {
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                attributes: { STATION: 'Table View', PM10_AVG: 24.0 },
+                geometry: { x: 18.50, y: -33.83 },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          features: [
+            {
+              attributes: { NAME: 'Corridor' },
+              geometry: { paths: [[[18.541, -33.881], [18.542, -33.882]]] },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    const routingProvider: NonNullable<IndustrialScorecardDependencies['routingProvider']> = {
+      getTravelMatrix: async ({ targets }) => {
+        matrixCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        return {
+          status: 'available',
+          costing: 'truck',
+          networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+          entries: targets.map((t) => ({ targetId: t.id, durationMinutes: 15, distanceKm: 10 })),
+        };
+      },
+      getFreightContours: async () => {
+        contourCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        return {
+          status: 'available',
+          contours: {
+            minutes15: { type: 'Feature', properties: { minutes: 15 }, geometry: SAMPLE_POLYGON },
+            minutes30: { type: 'Feature', properties: { minutes: 30 }, geometry: SAMPLE_POLYGON },
+            minutes45: { type: 'Feature', properties: { minutes: 45 }, geometry: SAMPLE_POLYGON },
+            costing: 'truck',
+            networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+          },
+        };
+      },
+    };
+
+    const now = () => new Date('2026-12-30T11:00:00.000Z');
+    const deps = {
+      fetchImpl: delayedFetch,
+      gridCapacityFn: async () => makeOfficialGridResult(),
+      routingProvider,
+      now,
+    };
+
+    const [s1, s2, s3] = await Promise.all([
+      evaluateIndustrialSitingScorecard(
+        { parcelId: 'p-1', parcelSg26: 'SG-1', coordinates: [18.5412, -33.8812], zoningCode: 'GI1', erfAreaSqm: 3000 },
+        deps,
+      ),
+      evaluateIndustrialSitingScorecard(
+        { parcelId: 'p-2', parcelSg26: 'SG-2', coordinates: [18.5412, -33.8812], zoningCode: 'GI2', erfAreaSqm: 5000 },
+        deps,
+      ),
+      evaluateIndustrialSitingScorecard(
+        { parcelId: 'p-3', parcelSg26: 'SG-3', coordinates: [18.5412, -33.8812], zoningCode: 'RI', erfAreaSqm: 7000 },
+        deps,
+      ),
+    ]);
+
+    assert.equal(arcgisCalls, 3, '3 concurrent scorecard calls must issue exactly 3 ArcGIS requests');
+    assert.equal(matrixCalls, 1, '3 concurrent scorecard calls must issue exactly 1 Valhalla matrix request');
+    assert.equal(contourCalls, 1, '3 concurrent scorecard calls must issue exactly 1 Valhalla contour request');
+    assert.equal(s1.parcelId, 'p-1');
+    assert.equal(s2.parcelId, 'p-2');
+    assert.equal(s3.parcelId, 'p-3');
+    assert.equal(s1.zoning.resolvedCode, 'GI1');
+    assert.equal(s2.zoning.resolvedCode, 'GI2');
+    assert.equal(s3.zoning.resolvedCode, 'RI');
+    clearIndustrialScorecardCache();
+  });
+
+  it('expires degraded scorecard entries after 30 seconds on GIS or Valhalla degradation and clears rejected in-flight entries', async () => {
+    clearIndustrialScorecardCache();
+
+    let arcgisCalls = 0;
+    let routingDegraded = true;
+    let shouldThrow = false;
+
+    const healthyFetch = (async (input: RequestInfo | URL) => {
+      arcgisCalls += 1;
+      const url = String(input);
+      if (url.includes('Air_Quality___Particulate_Matter')) {
+        return new Response(
+          JSON.stringify({
+            features: [{ attributes: { STATION: 'Table View', PM10_AVG: 25 }, geometry: { x: 18.5, y: -33.83 } }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          features: [{ attributes: { NAME: 'Line' }, geometry: { paths: [[[18.56, -33.86], [18.57, -33.87]]] } }],
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    const routingProvider: NonNullable<IndustrialScorecardDependencies['routingProvider']> = {
+      getTravelMatrix: async ({ targets }) => {
+        if (routingDegraded) {
+          return { status: 'timeout', reason: 'Routing timed out.' };
+        }
+        return {
+          status: 'available',
+          costing: 'truck',
+          networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+          entries: targets.map((t) => ({ targetId: t.id, durationMinutes: 14, distanceKm: 9 })),
+        };
+      },
+      getFreightContours: async () => {
+        if (routingDegraded) {
+          return { status: 'unavailable', reason: 'Routing offline.' };
+        }
+        return {
+          status: 'available',
+          contours: {
+            minutes15: { type: 'Feature', properties: { minutes: 15 }, geometry: SAMPLE_POLYGON },
+            minutes30: { type: 'Feature', properties: { minutes: 30 }, geometry: SAMPLE_POLYGON },
+            minutes45: { type: 'Feature', properties: { minutes: 45 }, geometry: SAMPLE_POLYGON },
+            costing: 'truck',
+            networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+          },
+        };
+      },
+    };
+
+    let currentMs = Date.parse('2026-12-30T12:00:00.000Z');
+    const now = () => new Date(currentMs);
+    const baseDeps = {
+      fetchImpl: healthyFetch,
+      gridCapacityFn: async () => {
+        if (shouldThrow) throw new Error('grid exploded');
+        return makeOfficialGridResult();
+      },
+      routingProvider,
+      now,
+    };
+
+    const degraded = await evaluateIndustrialSitingScorecard(
+      { parcelId: 'erf-deg', coordinates: [18.5611, -33.8611], zoningCode: 'GI2', erfAreaSqm: 5000 },
+      baseDeps,
+    );
+    assert.equal(arcgisCalls, 3);
+    assert.equal(degraded.freight.status, 'timeout');
+
+    // Within 30s -> still cached
+    routingDegraded = false;
+    currentMs += 20_000;
+    const stillDegraded = await evaluateIndustrialSitingScorecard(
+      { parcelId: 'erf-deg', coordinates: [18.5611, -33.8611], zoningCode: 'GI2', erfAreaSqm: 5000 },
+      baseDeps,
+    );
+    assert.equal(arcgisCalls, 3);
+    assert.equal(stillDegraded.freight.status, 'timeout');
+
+    // Past 30s -> expires and recovers
+    currentMs += 11_000;
+    const recovered = await evaluateIndustrialSitingScorecard(
+      { parcelId: 'erf-deg', coordinates: [18.5611, -33.8611], zoningCode: 'GI2', erfAreaSqm: 5000 },
+      baseDeps,
+    );
+    assert.equal(arcgisCalls, 6);
+    assert.equal(recovered.freight.status, 'available');
+    assert.deepEqual(recovered.freight.availableContourBandsMinutes, [15, 30, 45]);
+
+    // Rejected in-flight call must not poison subsequent retries
+    shouldThrow = true;
+    await assert.rejects(
+      () =>
+        evaluateIndustrialSitingScorecard(
+          { parcelId: 'erf-err', coordinates: [18.5711, -33.8711], zoningCode: 'GI2', erfAreaSqm: 5000 },
+          baseDeps,
+        ),
+      /grid exploded/,
+    );
+    shouldThrow = false;
+    const afterRetry = await evaluateIndustrialSitingScorecard(
+      { parcelId: 'erf-err', coordinates: [18.5711, -33.8711], zoningCode: 'GI2', erfAreaSqm: 5000 },
+      baseDeps,
+    );
+    assert.equal(afterRetry.freight.status, 'available');
+    clearIndustrialScorecardCache();
   });
 });

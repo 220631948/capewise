@@ -26,8 +26,10 @@ import {
 } from '../gridCapacityService';
 import {
   InfrastructureSitingInputError,
+  clearInfrastructureSitingCache,
   screenParcelInfrastructureSiting,
 } from '../infrastructureSitingService';
+import { spatialBufferTool } from '../../../agent-core/tools/spatialBuffer';
 import { createInfrastructureSitingTool } from '../../../agent-core/tools/infrastructureSiting';
 import type { AgentEngineDeps } from '../../../agent-core/types';
 
@@ -335,5 +337,258 @@ describe('infrastructureSitingService', () => {
     assert.equal(out.evidence.length, 1);
     assert.equal(out.evidence[0].tier, 1);
     assert.equal(out.evidence[0].toolName, 'infrastructure_siting_screen');
+  });
+
+  it('caches healthy siting responses for 15 minutes with 0 repeat ArcGIS or spatialBufferTool calls and overlays parcelSg26', async () => {
+    clearGridCapacityCache();
+    clearInfrastructureSitingCache();
+
+    let arcgisCalls = 0;
+    let bufferToolCalls = 0;
+    const baseFetch = makeMockFetch({
+      dxFeatures: [
+        {
+          attributes: {
+            OBJECTID: 201,
+            MAINSUBSTATION: 'Paarden Eiland Main',
+            VOLTAGE: '132/11kV',
+            Instld_MVA: 40,
+            Firm_MVA: 25,
+            Spare: 1,
+            NumSpreBkr: 3,
+            Year: 2025,
+          },
+        },
+      ],
+      bufferCounts: { substations: 1, road: 1, heritage: 0, schools: 0, health: 0 },
+    });
+    const countingFetch = (async (...args: Parameters<typeof fetch>) => {
+      arcgisCalls += 1;
+      return baseFetch(...args);
+    }) as typeof fetch;
+
+    const origHandler = spatialBufferTool.handler;
+    spatialBufferTool.handler = (async (...args: Parameters<typeof origHandler>) => {
+      bufferToolCalls += 1;
+      return origHandler(...args);
+    }) as typeof origHandler;
+
+    let currentMs = Date.parse('2026-12-30T10:00:00.000Z');
+    const now = () => new Date(currentMs);
+
+    try {
+      const first = await screenParcelInfrastructureSiting(
+        {
+          coordinates: [18.47211, -33.91451],
+          profile: 'grid_scale_bess',
+          zoningCode: 'GI1',
+          parcelSg26: 'SG-CALLER-A',
+        },
+        { fetchImpl: countingFetch, now },
+      );
+
+      assert.equal(first.parcelSg26, 'SG-CALLER-A');
+      assert.equal(first.gridCapacity.parcelSg26, 'SG-CALLER-A');
+      assert.equal(bufferToolCalls, 5);
+      const coldArcgisCalls = arcgisCalls;
+      assert.ok(coldArcgisCalls >= 5);
+
+      // Repeat call within 15 minutes with whitespace/case zoning variant and different parcelSg26
+      currentMs += 10 * 60 * 1000;
+      const second = await screenParcelInfrastructureSiting(
+        {
+          coordinates: [18.47214, -33.91454],
+          profile: 'grid_scale_bess',
+          zoningCode: ' gi1 ',
+          parcelSg26: 'SG-CALLER-B',
+        },
+        { fetchImpl: countingFetch, now },
+      );
+
+      assert.equal(arcgisCalls, coldArcgisCalls, 'Repeat hit must issue 0 ArcGIS calls');
+      assert.equal(bufferToolCalls, 5, 'Repeat hit must issue 0 spatialBufferTool invocations');
+      assert.equal(second.parcelSg26, 'SG-CALLER-B');
+      assert.equal(second.gridCapacity.parcelSg26, 'SG-CALLER-B');
+      assert.equal(second.scorecard.compositeScore, first.scorecard.compositeScore);
+
+      // Advance past 15-minute healthy TTL -> re-fetches
+      currentMs += 5 * 60 * 1000 + 1;
+      await screenParcelInfrastructureSiting(
+        {
+          coordinates: [18.47211, -33.91451],
+          profile: 'grid_scale_bess',
+          zoningCode: 'GI1',
+        },
+        { fetchImpl: countingFetch, now },
+      );
+      assert.ok(arcgisCalls > coldArcgisCalls, 'Expired healthy entry must re-fetch upstream');
+      assert.equal(bufferToolCalls, 10);
+    } finally {
+      spatialBufferTool.handler = origHandler;
+      clearInfrastructureSitingCache();
+    }
+  });
+
+  it('coalesces 3 concurrent identical siting requests into 1 upstream fan-out of 5 buffer requests', async () => {
+    clearGridCapacityCache();
+    clearInfrastructureSitingCache();
+
+    let bufferFetchCalls = 0;
+    const baseFetch = makeMockFetch({
+      dxFeatures: [
+        {
+          attributes: {
+            OBJECTID: 202,
+            MAINSUBSTATION: 'Bellville Main',
+            VOLTAGE: '132/11kV',
+            Instld_MVA: 45,
+            Firm_MVA: 25,
+            Spare: 1,
+            NumSpreBkr: 2,
+            Year: 2025,
+          },
+        },
+      ],
+      bufferCounts: { substations: 1, road: 1, heritage: 0, schools: 0, health: 0 },
+    });
+
+    const delayedFetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('geometryType=esriGeometryEnvelope')) {
+        bufferFetchCalls += 1;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return baseFetch(input, init);
+    }) as typeof fetch;
+
+    const now = () => new Date('2026-12-30T11:00:00.000Z');
+    const [r1, r2, r3] = await Promise.all([
+      screenParcelInfrastructureSiting(
+        { coordinates: [18.6123, -33.9012], profile: '5g_mast', zoningCode: 'GI1', parcelSg26: 'SG-1' },
+        { fetchImpl: delayedFetch, now },
+      ),
+      screenParcelInfrastructureSiting(
+        { coordinates: [18.6123, -33.9012], profile: '5g_mast', zoningCode: 'GI1', parcelSg26: 'SG-2' },
+        { fetchImpl: delayedFetch, now },
+      ),
+      screenParcelInfrastructureSiting(
+        { coordinates: [18.6123, -33.9012], profile: '5g_mast', zoningCode: 'GI1', parcelSg26: 'SG-3' },
+        { fetchImpl: delayedFetch, now },
+      ),
+    ]);
+
+    assert.equal(bufferFetchCalls, 5, '3 concurrent identical requests must issue exactly 5 buffer fetches');
+    assert.equal(r1.parcelSg26, 'SG-1');
+    assert.equal(r2.parcelSg26, 'SG-2');
+    assert.equal(r3.parcelSg26, 'SG-3');
+    assert.equal(r2.gridCapacity.parcelSg26, 'SG-2');
+    assert.equal(r3.gridCapacity.parcelSg26, 'SG-3');
+    clearInfrastructureSitingCache();
+  });
+
+  it('expires degraded siting responses after 30 seconds and recovers on fresh upstream data', async () => {
+    clearGridCapacityCache();
+    clearInfrastructureSitingCache();
+
+    let failBuffers = true;
+    let bufferFetchCalls = 0;
+    const dynamicFetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('geometryType=esriGeometryEnvelope')) {
+        bufferFetchCalls += 1;
+      }
+      const impl = makeMockFetch({
+        dxFeatures: [
+          {
+            attributes: {
+              OBJECTID: 203,
+              MAINSUBSTATION: 'Claremont Main',
+              VOLTAGE: '66/11kV',
+              Instld_MVA: 30,
+              Spare: 1,
+              NumSpreBkr: 2,
+            },
+          },
+        ],
+        bufferFail: failBuffers,
+        bufferCounts: { substations: 1, road: 1, heritage: 0, schools: 0, health: 0 },
+      });
+      return impl(input, init);
+    }) as typeof fetch;
+
+    let currentMs = Date.parse('2026-12-30T12:00:00.000Z');
+    const now = () => new Date(currentMs);
+
+    const degradedRes = await screenParcelInfrastructureSiting(
+      { coordinates: [18.4688, -33.9811], profile: 'ev_charging_hub', zoningCode: 'GB1' },
+      { fetchImpl: dynamicFetch, now },
+    );
+    assert.equal(bufferFetchCalls, 5);
+    assert.ok(degradedRes.buffers.some((b) => b.status === 'UNAVAILABLE'));
+
+    // At +20s, degraded entry is still cached
+    failBuffers = false;
+    currentMs += 20_000;
+    const stillCached = await screenParcelInfrastructureSiting(
+      { coordinates: [18.4688, -33.9811], profile: 'ev_charging_hub', zoningCode: 'GB1' },
+      { fetchImpl: dynamicFetch, now },
+    );
+    assert.equal(bufferFetchCalls, 5);
+    assert.ok(stillCached.buffers.some((b) => b.status === 'UNAVAILABLE'));
+
+    // At +31s total, degraded entry expires and re-fetches healthy upstream
+    currentMs += 11_000;
+    const recovered = await screenParcelInfrastructureSiting(
+      { coordinates: [18.4688, -33.9811], profile: 'ev_charging_hub', zoningCode: 'GB1' },
+      { fetchImpl: dynamicFetch, now },
+    );
+    assert.equal(bufferFetchCalls, 10);
+    assert.ok(recovered.buffers.every((b) => b.status !== 'UNAVAILABLE'));
+    clearInfrastructureSitingCache();
+  });
+
+  it('clears in-flight siting map entry when a request rejects so subsequent retries succeed', async () => {
+    clearGridCapacityCache();
+    clearInfrastructureSitingCache();
+
+    let shouldThrow = true;
+    const okFetch = makeMockFetch({
+      dxFeatures: [
+        {
+          attributes: {
+            OBJECTID: 204,
+            MAINSUBSTATION: 'Koeberg Main',
+            VOLTAGE: '66/11kV',
+            Instld_MVA: 35,
+            Spare: 1,
+            NumSpreBkr: 2,
+          },
+        },
+      ],
+      bufferCounts: { substations: 1, road: 1, heritage: 0, schools: 0, health: 0 },
+    });
+
+    await assert.rejects(
+      () =>
+        screenParcelInfrastructureSiting(
+          { coordinates: [18.4999, -33.9199], profile: '5g_mast', zoningCode: 'GI1' },
+          {
+            fetchImpl: okFetch,
+            gridCapacityQueryFn: async () => {
+              if (shouldThrow) throw new Error('transient grid failure');
+              throw new Error('unexpected');
+            },
+          },
+        ),
+      /transient grid failure/,
+    );
+
+    shouldThrow = false;
+    const recovered = await screenParcelInfrastructureSiting(
+      { coordinates: [18.4999, -33.9199], profile: '5g_mast', zoningCode: 'GI1' },
+      { fetchImpl: okFetch, now: () => new Date('2026-12-30T13:00:00.000Z') },
+    );
+    assert.equal(recovered.scorecard.verdict, 'PASS');
+    clearInfrastructureSitingCache();
   });
 });
