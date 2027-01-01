@@ -44,6 +44,9 @@
  *     showSpatialBuilder promoted into the store with INV-01/02/05-coherent
  *     transitions; Escape hierarchy now closes builder (search layer) and
  *     paired buffer/measure/draw tool layers deterministically.
+ *   - 2026-12-30: Registered quota-monitor-flyout and map-utilities-flyout in
+ *     HudExclusiveExpandSource and ControlFlyoutId so all control-stack popovers
+ *     stay mutually exclusive and yield competing bottom chrome.
  *   - 2026-12-28: Registered basemap-flyout and viewpoints-3d-flyout in
  *     HudExclusiveExpandSource and added activeControlFlyout coordination so
  *     competing bottom HUD chrome yields cleanly until control flyouts close.
@@ -101,13 +104,17 @@ export type HudExclusiveExpandSource =
   | 'fab-menu'
   | 'basemap-flyout'
   | 'viewpoints-3d-flyout'
-  | 'camera-pad-flyout';
+  | 'camera-pad-flyout'
+  | 'quota-monitor-flyout'
+  | 'map-utilities-flyout';
 
 export type ControlFlyoutId =
   | 'none'
   | 'basemap-flyout'
   | 'viewpoints-3d-flyout'
-  | 'camera-pad-flyout';
+  | 'camera-pad-flyout'
+  | 'quota-monitor-flyout'
+  | 'map-utilities-flyout';
 
 export interface HudExclusiveExpandRecord {
   source: string;
@@ -413,6 +420,8 @@ export const useOverlayRegistry = create<OverlayRegistryStore>((set, get) => ({
       ...(normalizedSource !== 'basemap-flyout' &&
       normalizedSource !== 'viewpoints-3d-flyout' &&
       normalizedSource !== 'camera-pad-flyout' &&
+      normalizedSource !== 'quota-monitor-flyout' &&
+      normalizedSource !== 'map-utilities-flyout' &&
       state.activeControlFlyout !== 'none'
         ? { activeControlFlyout: 'none' as ControlFlyoutId }
         : {}),
