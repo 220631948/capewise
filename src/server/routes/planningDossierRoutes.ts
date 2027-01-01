@@ -94,6 +94,17 @@ import { SubscriptionStore, type SubscriptionStoreDeps } from '../../services/bi
 import { CreditBalanceStore, type CreditBalanceStoreDeps } from '../../services/billing/CreditBalanceStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
+import type {
+  ProvincialFarmNdviSnapshot,
+  ProvincialFarmWildfireSnapshot,
+} from '../../services/dossierPdfService.ts';
+import { buildAndSealLiquorSitingDossier } from '../../services/reports/liquorSitingDossierSeal.ts';
+import {
+  evaluateLiquorCompliance,
+  type LiquorLicenceType,
+  type LiquorVenueSubtype,
+} from '../../services/permitwise/LiquorComplianceService.ts';
+import { screenLiquorSensitiveSites } from '../../services/permitwise/LiquorSensitiveSiteScreener.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -357,6 +368,250 @@ export async function finalizeDossierQuotaAndSeal(
   return { ok: true };
 }
 
+const ALLOWED_WILDFIRE_RISK_TIERS = new Set([
+  'LOW',
+  'MODERATE',
+  'HIGH',
+  'EXTREME',
+  'UNAVAILABLE',
+]);
+
+const ISO_DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_TIMESTAMP_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-](\d{2}):(\d{2}))$/;
+
+function isValidIsoDateParts(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+function isValidIsoDateOrTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+
+  const dateOnly = ISO_DATE_ONLY_PATTERN.exec(trimmed);
+  if (dateOnly) {
+    return isValidIsoDateParts(
+      Number(dateOnly[1]),
+      Number(dateOnly[2]),
+      Number(dateOnly[3])
+    );
+  }
+
+  const tsMatch = ISO_TIMESTAMP_PATTERN.exec(trimmed);
+  if (!tsMatch) return false;
+  if (!isValidIsoDateParts(Number(tsMatch[1]), Number(tsMatch[2]), Number(tsMatch[3]))) {
+    return false;
+  }
+  const hour = Number(tsMatch[4]);
+  const minute = Number(tsMatch[5]);
+  const second = Number(tsMatch[6]);
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  if (tsMatch[8] !== 'Z') {
+    const tzHour = Number(tsMatch[9]);
+    const tzMinute = Number(tsMatch[10]);
+    if (tzHour > 23 || tzMinute > 59) return false;
+  }
+  return Number.isFinite(Date.parse(trimmed));
+}
+
+type EoValidationResult<T> =
+  | { ok: true; value: T | null }
+  | { ok: false; error: string };
+
+export function validateProvincialFarmNdviPayload(
+  rawNdvi: unknown
+): EoValidationResult<ProvincialFarmNdviSnapshot> {
+  if (rawNdvi === undefined || rawNdvi === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof rawNdvi !== 'object' || Array.isArray(rawNdvi)) {
+    return { ok: false, error: 'ndvi payload must be a JSON object or null.' };
+  }
+
+  const obj = rawNdvi as Record<string, unknown>;
+  let sceneId: string | null = null;
+  if (obj.sceneId !== undefined && obj.sceneId !== null) {
+    if (typeof obj.sceneId !== 'string' || obj.sceneId.trim().length === 0 || obj.sceneId.trim().length > 128) {
+      return { ok: false, error: 'ndvi.sceneId must be a non-empty string up to 128 characters.' };
+    }
+    sceneId = obj.sceneId.trim();
+  }
+
+  let acquisitionDate: string | null = null;
+  if (obj.acquisitionDate !== undefined && obj.acquisitionDate !== null) {
+    if (!isValidIsoDateOrTimestamp(obj.acquisitionDate)) {
+      return { ok: false, error: 'ndvi.acquisitionDate must be a valid ISO-8601 date or timestamp.' };
+    }
+    acquisitionDate = obj.acquisitionDate.trim();
+  }
+
+  let cloudCoverPercent: number | null = null;
+  if (obj.cloudCoverPercent !== undefined && obj.cloudCoverPercent !== null) {
+    if (
+      typeof obj.cloudCoverPercent !== 'number' ||
+      !Number.isFinite(obj.cloudCoverPercent) ||
+      obj.cloudCoverPercent < 0 ||
+      obj.cloudCoverPercent > 100
+    ) {
+      return { ok: false, error: 'ndvi.cloudCoverPercent must be a finite number between 0 and 100.' };
+    }
+    cloudCoverPercent = obj.cloudCoverPercent;
+  }
+
+  let ndviScore: number | null = null;
+  if (obj.ndviScore !== undefined && obj.ndviScore !== null) {
+    if (
+      typeof obj.ndviScore !== 'number' ||
+      !Number.isFinite(obj.ndviScore) ||
+      obj.ndviScore < -1 ||
+      obj.ndviScore > 1
+    ) {
+      return { ok: false, error: 'ndvi.ndviScore must be a finite number between -1 and 1.' };
+    }
+    ndviScore = obj.ndviScore;
+  }
+
+  let sceneCount: number | null = null;
+  if (obj.sceneCount !== undefined && obj.sceneCount !== null) {
+    if (
+      typeof obj.sceneCount !== 'number' ||
+      !Number.isInteger(obj.sceneCount) ||
+      obj.sceneCount < 0 ||
+      obj.sceneCount > 10_000
+    ) {
+      return { ok: false, error: 'ndvi.sceneCount must be a non-negative integer.' };
+    }
+    sceneCount = obj.sceneCount;
+  }
+
+  let previousAcquisitionDate: string | null = null;
+  if (obj.previousAcquisitionDate !== undefined && obj.previousAcquisitionDate !== null) {
+    if (!isValidIsoDateOrTimestamp(obj.previousAcquisitionDate)) {
+      return { ok: false, error: 'ndvi.previousAcquisitionDate must be a valid ISO-8601 date or timestamp.' };
+    }
+    previousAcquisitionDate = obj.previousAcquisitionDate.trim();
+  }
+
+  let retrievedAt: string | null = null;
+  if (obj.retrievedAt !== undefined && obj.retrievedAt !== null) {
+    if (!isValidIsoDateOrTimestamp(obj.retrievedAt)) {
+      return { ok: false, error: 'ndvi.retrievedAt must be a valid ISO-8601 date or timestamp.' };
+    }
+    retrievedAt = obj.retrievedAt.trim();
+  }
+
+  return {
+    ok: true,
+    value: {
+      sceneId,
+      acquisitionDate,
+      cloudCoverPercent,
+      ndviScore,
+      sceneCount,
+      previousAcquisitionDate,
+      retrievedAt,
+    },
+  };
+}
+
+export function validateProvincialFarmWildfirePayload(
+  rawWildfire: unknown
+): EoValidationResult<ProvincialFarmWildfireSnapshot> {
+  if (rawWildfire === undefined || rawWildfire === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof rawWildfire !== 'object' || Array.isArray(rawWildfire)) {
+    return { ok: false, error: 'wildfire payload must be a JSON object or null.' };
+  }
+
+  const obj = rawWildfire as Record<string, unknown>;
+  let riskTier: string | null = null;
+  if (obj.riskTier !== undefined && obj.riskTier !== null) {
+    if (typeof obj.riskTier !== 'string' || !ALLOWED_WILDFIRE_RISK_TIERS.has(obj.riskTier)) {
+      return {
+        ok: false,
+        error: 'wildfire.riskTier must be one of LOW, MODERATE, HIGH, EXTREME, or UNAVAILABLE.',
+      };
+    }
+    riskTier = obj.riskTier;
+  }
+
+  let activeFiresWithin10km: number | null = null;
+  if (obj.activeFiresWithin10km !== undefined && obj.activeFiresWithin10km !== null) {
+    if (
+      typeof obj.activeFiresWithin10km !== 'number' ||
+      !Number.isInteger(obj.activeFiresWithin10km) ||
+      obj.activeFiresWithin10km < 0
+    ) {
+      return { ok: false, error: 'wildfire.activeFiresWithin10km must be a non-negative integer.' };
+    }
+    activeFiresWithin10km = obj.activeFiresWithin10km;
+  }
+
+  let historicalFiresWithin5km: number | null = null;
+  if (obj.historicalFiresWithin5km !== undefined && obj.historicalFiresWithin5km !== null) {
+    if (
+      typeof obj.historicalFiresWithin5km !== 'number' ||
+      !Number.isInteger(obj.historicalFiresWithin5km) ||
+      obj.historicalFiresWithin5km < 0
+    ) {
+      return { ok: false, error: 'wildfire.historicalFiresWithin5km must be a non-negative integer.' };
+    }
+    historicalFiresWithin5km = obj.historicalFiresWithin5km;
+  }
+
+  let nearestFireDistanceMeters: number | null = null;
+  if (obj.nearestFireDistanceMeters !== undefined && obj.nearestFireDistanceMeters !== null) {
+    if (
+      typeof obj.nearestFireDistanceMeters !== 'number' ||
+      !Number.isFinite(obj.nearestFireDistanceMeters) ||
+      obj.nearestFireDistanceMeters < 0
+    ) {
+      return { ok: false, error: 'wildfire.nearestFireDistanceMeters must be a non-negative finite number.' };
+    }
+    nearestFireDistanceMeters = obj.nearestFireDistanceMeters;
+  }
+
+  let wuiDistanceMeters: number | null = null;
+  if (obj.wuiDistanceMeters !== undefined && obj.wuiDistanceMeters !== null) {
+    if (
+      typeof obj.wuiDistanceMeters !== 'number' ||
+      !Number.isFinite(obj.wuiDistanceMeters) ||
+      obj.wuiDistanceMeters < 0
+    ) {
+      return { ok: false, error: 'wildfire.wuiDistanceMeters must be a non-negative finite number.' };
+    }
+    wuiDistanceMeters = obj.wuiDistanceMeters;
+  }
+
+  let queriedAt: string | null = null;
+  if (obj.queriedAt !== undefined && obj.queriedAt !== null) {
+    if (!isValidIsoDateOrTimestamp(obj.queriedAt)) {
+      return { ok: false, error: 'wildfire.queriedAt must be a valid ISO-8601 date or timestamp.' };
+    }
+    queriedAt = obj.queriedAt.trim();
+  }
+
+  return {
+    ok: true,
+    value: {
+      riskTier,
+      activeFiresWithin10km,
+      historicalFiresWithin5km,
+      nearestFireDistanceMeters,
+      wuiDistanceMeters,
+      queriedAt,
+    },
+  };
+}
+
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
   const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
   return async (req, res) => {
@@ -383,6 +638,35 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
       if (coordLng === 0 && coordLat === 0) {
         return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
+      }
+
+      const isProvincialFarmRequest =
+        raw.jurisdictionMode === 'provincial_farm' ||
+        raw.isProvincialFarm === true ||
+        Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
+
+      let validatedProvincialFarmNdvi: ProvincialFarmNdviSnapshot | null = null;
+      let validatedProvincialFarmWildfire: ProvincialFarmWildfireSnapshot | null = null;
+      if (isProvincialFarmRequest) {
+        const ndviValidation = validateProvincialFarmNdviPayload(raw.ndvi);
+        if (ndviValidation.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: ndviValidation.error,
+            code: 'INVALID_EO_PAYLOAD',
+          });
+        }
+        validatedProvincialFarmNdvi = ndviValidation.value;
+
+        const wildfireValidation = validateProvincialFarmWildfirePayload(raw.wildfire);
+        if (wildfireValidation.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: wildfireValidation.error,
+            code: 'INVALID_EO_PAYLOAD',
+          });
+        }
+        validatedProvincialFarmWildfire = wildfireValidation.value;
       }
 
       const dbForPreReserve = getDb();
@@ -428,11 +712,6 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       // Resolve Tenant White-Label Branding once per request with Enterprise tier enforcement
       const resolvedBranding = await resolveServerTenantBranding(getDb(), tenantId);
 
-      const isProvincialFarmRequest =
-        raw.jurisdictionMode === 'provincial_farm' ||
-        raw.isProvincialFarm === true ||
-        Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
-
       if (isProvincialFarmRequest) {
         const timestamp = new Date().toISOString();
         const farmProperties: Record<string, unknown> = {
@@ -454,8 +733,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           {
             properties: farmProperties,
             coordinates: [coordLng, coordLat],
-            ndvi: raw.ndvi ?? null,
-            wildfire: raw.wildfire ?? null,
+            ndvi: validatedProvincialFarmNdvi,
+            wildfire: validatedProvincialFarmWildfire,
             generatedAt: timestamp,
             branding: resolvedBranding,
           },
@@ -509,6 +788,118 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         return res.json({
           success: true,
           jurisdictionMode: 'provincial_farm',
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          shortCode: sealed.sealRecord.shortCode,
+          filename,
+          certificate: {
+            sha256Digest: sealed.sealRecord.id.toUpperCase(),
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+            dossierId,
+            shortCode: sealed.sealRecord.shortCode,
+            status: 'valid',
+            verifiedAt: timestamp,
+            payloadFingerprint: sealed.sealRecord.id.slice(0, 16).toUpperCase(),
+            attestationText: 'Cryptographically registered and verified in CapeWise Ledger',
+          },
+          pdfBase64,
+        });
+      }
+
+      if (raw.reportType === 'liquor_siting_dossier') {
+        const timestamp = new Date().toISOString();
+        const licenceType: LiquorLicenceType =
+          raw.licenceType === 'off_consumption' ? 'off_consumption' : 'on_consumption';
+        const allowedSubtypes = new Set<LiquorVenueSubtype>([
+          'restaurant_bar',
+          'hotel_lounge',
+          'place_of_entertainment',
+          'tavern',
+          'liquor_shop',
+          'micro_manufacturer_taproom',
+        ]);
+        const venueSubtype: LiquorVenueSubtype | undefined =
+          typeof raw.venueSubtype === 'string' && allowedSubtypes.has(raw.venueSubtype as LiquorVenueSubtype)
+            ? (raw.venueSubtype as LiquorVenueSubtype)
+            : undefined;
+        const compliance = evaluateLiquorCompliance({
+          zoningCode: raw.zoningCode ?? null,
+          licenceType,
+          venueSubtype,
+          proposedTradingWindow:
+            raw.proposedTradingWindow && typeof raw.proposedTradingWindow === 'object'
+              ? {
+                  closingHour24: clampInt(raw.proposedTradingWindow.closingHour24, 23, 0, 28),
+                  sundayTradingRequested: Boolean(raw.proposedTradingWindow.sundayTradingRequested),
+                }
+              : undefined,
+        });
+        const sensitiveScreening =
+          raw.sensitiveScreening && typeof raw.sensitiveScreening === 'object'
+            ? raw.sensitiveScreening
+            : await screenLiquorSensitiveSites([coordLng, coordLat], { timeoutMs: 4000 });
+
+        const authReq = req as {
+          auth?: { identity?: { uid?: string; role?: string } };
+          isTokenEntitled?: boolean;
+        };
+
+        const sealed = await buildAndSealLiquorSitingDossier(
+          {
+            parcelId: String(raw.parcelId || `cct-${erfNumber}`),
+            erfNumber,
+            allotmentArea: suburb,
+            zoningCode: compliance.normalizedZoneCode ?? zoningCode,
+            coordinates: [coordLng, coordLat],
+            compliance,
+            sensitiveScreening,
+            generatedAt: timestamp,
+          },
+          {
+            tenantId,
+            valuationZar,
+            monthlyRatesZar: 0,
+            generatedByUserId: authReq.auth?.identity?.uid,
+          },
+        );
+
+        const db = getDb();
+        if (db) {
+          try {
+            const sealStore = new ReportSealStore({ db });
+            await sealStore.saveSeal(sealed.sealRecord);
+            if (authReq.auth?.identity?.role !== 'super_admin' && !authReq.isTokenEntitled) {
+              const subStore = new SubscriptionStore({ db });
+              await subStore.recordExportUsage(tenantId);
+            }
+          } catch (sealErr) {
+            console.warn('[SEAL] Failed to persist liquor siting dossier seal to Firestore:', sealErr);
+          }
+        }
+
+        const dossierId = `CW-WCLA-${sealed.sealRecord.shortCode}`;
+        const safeErfSlug = (erfNumber || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const filename = `CapeWise_WCLA_Liquor_Siting_Dossier_Erf_${safeErfSlug}.pdf`;
+        const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
+
+        verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          canonicalPayload: sealed.sealRecord.canonicalJson,
+          metadata: {
+            reportType: 'liquor_siting_dossier',
+            licenceType,
+            completenessStatus: sensitiveScreening?.completenessStatus ?? 'UNVERIFIED',
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          },
+          createdAt: timestamp,
+          tenantId,
+        });
+
+        return res.json({
+          success: true,
+          reportType: 'liquor_siting_dossier',
           dossierId,
           sha256Digest: sealed.sealRecord.id.toUpperCase(),
           pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
