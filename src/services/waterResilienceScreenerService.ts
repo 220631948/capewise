@@ -11,7 +11,7 @@
  *   capex payback.
  *
  * RESPONSIBILITIES:
- *   - Compose evaluateFloodAndWaterTableRisk (src/services/riskService.ts)
+ *   - Compose evaluateFloodAndWaterTableRiskCore (src/services/floodCatchmentRiskCore.ts)
  *   - Compose DROUGHT_WATER_STRESS_GUIDANCE (src/services/planning/ClimateResilienceService.ts)
  *   - Compose evaluateTransferCocChecklist water CoC rules (src/services/permitwise/sellerComplianceScreener.ts)
  *   - Compose buildDwsWarmsChecklist (src/services/agriculturalComplianceService.ts)
@@ -37,7 +37,7 @@
  * DEPENDENCIES:
  *   - @/config/complianceFlags (ANNEXURE6_FIXED_UTILITIES_VERIFIED)
  *   - @/components/property/coctUtilityTariffs (COCT_TARIFF_CONFIG, COCT_ANNEXURE6_2026_27_METER_CHARGES, CoctWaterMeterSizeMm)
- *   - @/services/riskService (evaluateFloodAndWaterTableRisk, FloodAndWaterTableRiskResult)
+ *   - @/services/floodCatchmentRiskCore (evaluateFloodAndWaterTableRiskCore, FloodAndWaterTableRiskResult)
  *   - @/services/planning/ClimateResilienceService (DROUGHT_WATER_STRESS_GUIDANCE)
  *   - @/services/permitwise/sellerComplianceScreener (evaluateTransferCocChecklist, SellerWaterSupplyType, TransferCocChecklistItem)
  *   - @/services/agriculturalComplianceService (buildDwsWarmsChecklist, DwsWarmsChecklist)
@@ -68,9 +68,9 @@ import {
   type CoctWaterMeterSizeMm,
 } from '@/components/property/coctUtilityTariffs';
 import {
-  evaluateFloodAndWaterTableRisk,
+  evaluateFloodAndWaterTableRiskCore,
   type FloodAndWaterTableRiskResult,
-} from '@/services/riskService';
+} from '@/services/floodCatchmentRiskCore';
 import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/planning/ClimateResilienceService';
 import {
   evaluateTransferCocChecklist,
@@ -403,11 +403,10 @@ export function screenWaterResilience(
     input.scope === 'provincial' || (input.scope === undefined && autoProvincial);
   const jurisdictionMode: WaterResilienceScope = isProvincial ? 'provincial' : 'coct';
 
-  const aquiferRisk = evaluateFloodAndWaterTableRisk(
+  const aquiferRisk = evaluateFloodAndWaterTableRiskCore(
     trimmedLocation || 'Cape Town Metro',
     input.elevationM ?? null,
     input.floodHazardArea ?? null,
-    null,
     isProvincial
       ? {
           isProvincialFarm: true,
