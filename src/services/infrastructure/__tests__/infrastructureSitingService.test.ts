@@ -452,13 +452,13 @@ describe('infrastructureSitingService', () => {
       bufferCounts: { substations: 1, road: 1, heritage: 0, schools: 0, health: 0 },
     });
 
-    const delayedFetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const delayedFetch = (async (input: Parameters<typeof fetch>[0]) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.includes('geometryType=esriGeometryEnvelope')) {
         bufferFetchCalls += 1;
       }
       await new Promise((resolve) => setTimeout(resolve, 15));
-      return baseFetch(input, init);
+      return baseFetch(input);
     }) as typeof fetch;
 
     const now = () => new Date('2026-12-30T11:00:00.000Z');
@@ -492,7 +492,7 @@ describe('infrastructureSitingService', () => {
 
     let failBuffers = true;
     let bufferFetchCalls = 0;
-    const dynamicFetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const dynamicFetch = (async (input: Parameters<typeof fetch>[0]) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.includes('geometryType=esriGeometryEnvelope')) {
         bufferFetchCalls += 1;
@@ -513,7 +513,7 @@ describe('infrastructureSitingService', () => {
         bufferFail: failBuffers,
         bufferCounts: { substations: 1, road: 1, heritage: 0, schools: 0, health: 0 },
       });
-      return impl(input, init);
+      return impl(input);
     }) as typeof fetch;
 
     let currentMs = Date.parse('2026-12-30T12:00:00.000Z');
