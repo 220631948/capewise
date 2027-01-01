@@ -11,8 +11,7 @@
  *   capex payback.
  *
  * RESPONSIBILITIES:
- *   - Compose evaluateFloodAndWaterTableRisk (src/services/riskService.ts)
- *   - Compose DROUGHT_WATER_STRESS_GUIDANCE (src/services/planning/ClimateResilienceService.ts)
+ *   - Compose evaluateFloodAndWaterTableRiskCore and DROUGHT_WATER_STRESS_GUIDANCE (src/services/floodWaterTableRisk.ts)
  *   - Compose evaluateTransferCocChecklist water CoC rules (src/services/permitwise/sellerComplianceScreener.ts)
  *   - Compose buildDwsWarmsChecklist (src/services/agriculturalComplianceService.ts)
  *   - Compute stepped FY2024/25 volumetric water and 70% volumetric sanitation bills
@@ -37,8 +36,7 @@
  * DEPENDENCIES:
  *   - @/config/complianceFlags (ANNEXURE6_FIXED_UTILITIES_VERIFIED)
  *   - @/components/property/coctUtilityTariffs (COCT_TARIFF_CONFIG, COCT_ANNEXURE6_2026_27_METER_CHARGES, CoctWaterMeterSizeMm)
- *   - @/services/riskService (evaluateFloodAndWaterTableRisk, FloodAndWaterTableRiskResult)
- *   - @/services/planning/ClimateResilienceService (DROUGHT_WATER_STRESS_GUIDANCE)
+ *   - @/services/floodWaterTableRisk (evaluateFloodAndWaterTableRiskCore, DROUGHT_WATER_STRESS_GUIDANCE, FloodAndWaterTableRiskResult)
  *   - @/services/permitwise/sellerComplianceScreener (evaluateTransferCocChecklist, SellerWaterSupplyType, TransferCocChecklistItem)
  *   - @/services/agriculturalComplianceService (buildDwsWarmsChecklist, DwsWarmsChecklist)
  *
@@ -48,6 +46,9 @@
  *   Output: Unified deterministic WaterResilienceScreeningResult
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Switched flood/water-table import from riskService to
+ *     Turf-free floodWaterTableRisk to preserve WaterResilienceScreenerPage
+ *     lazy chunk boundary (no static vendor-turf import).
  *   - 2026-12-31: Created standalone pure orchestrator for /water-resilience screener.
  *
  * AI AGENT NOTES:
@@ -68,10 +69,10 @@ import {
   type CoctWaterMeterSizeMm,
 } from '@/components/property/coctUtilityTariffs';
 import {
-  evaluateFloodAndWaterTableRisk,
+  DROUGHT_WATER_STRESS_GUIDANCE,
+  evaluateFloodAndWaterTableRiskCore,
   type FloodAndWaterTableRiskResult,
-} from '@/services/riskService';
-import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/planning/ClimateResilienceService';
+} from '@/services/floodWaterTableRisk';
 import {
   evaluateTransferCocChecklist,
   type SellerWaterSupplyType,
@@ -403,7 +404,7 @@ export function screenWaterResilience(
     input.scope === 'provincial' || (input.scope === undefined && autoProvincial);
   const jurisdictionMode: WaterResilienceScope = isProvincial ? 'provincial' : 'coct';
 
-  const aquiferRisk = evaluateFloodAndWaterTableRisk(
+  const aquiferRisk = evaluateFloodAndWaterTableRiskCore(
     trimmedLocation || 'Cape Town Metro',
     input.elevationM ?? null,
     input.floodHazardArea ?? null,
