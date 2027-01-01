@@ -38,7 +38,8 @@
  *     on auth routes, and clearing pending return context on sign-out.
  *   - 2026-12-30: Wired shared PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from
  *     src/config/publicNavCatalog.ts into a desktop Explorers menu (Escape-to-close),
- *     grouped mobile drawer section, and grouped footer columns.
+ *     grouped mobile drawer section, and grouped footer columns (covering /app/suburbs,
+ *     /app/heritage, /second-dwelling, /str-screener, and municipal service explorers).
  *   - 2026-12-26: Added relative z-30 to PublicLayout footer so fixed z-20 landing HUD overlays never obscure focused footer links (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-21: Restored visible compact CapeWise wordmark beside the icon on mobile (<sm) and replaced the two-row wrapped mobile nav strip with a single-row compact header and collapsible 44x44px mobile navigation menu.
  *   - Upgraded header and footer contrast for WCAG 2.2 AA (5.85:1)
