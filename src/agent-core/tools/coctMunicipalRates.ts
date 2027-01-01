@@ -55,6 +55,9 @@
  *   - 2026-12-30: Enforced fail-closed CoCT DMS zoning gating via classifyCoctZoning()
  *     for both explicit categories and zoningCode inference (AG/RU, CO1/CO2, OS,
  *     TR, UT, and unrecognized codes).
+ *   - 2026-12-31: Included gated categories ('agricultural', 'community', 'pbo')
+ *     in category inputSchema enum so validateToolInput passes them through to
+ *     the handler's statutory tariff gate.
  *
  * AI AGENT NOTES:
  *   - Never import @turf/* here; keep Turf-free for lazy chunk boundaries.
@@ -198,9 +201,9 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
         },
         category: {
           type: 'string',
-          enum: ['residential', 'commercial', 'industrial'],
+          enum: ['residential', 'commercial', 'industrial', 'agricultural', 'community', 'pbo'],
           description:
-            'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural is gated pending tariff verification).',
+            'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural, community, and pbo are gated pending statutory/tariff verification).',
         },
         zoningCode: {
           type: 'string',
