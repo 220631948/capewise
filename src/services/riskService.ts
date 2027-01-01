@@ -68,10 +68,10 @@ import { EnvironmentalHazardService } from './spatial/EnvironmentalHazardService
 import {
   CAPE_FLATS_LOW_LYING_SUBURBS,
   isCapeFlatsLowLyingCatchment,
-  evaluateFloodAndWaterTableRiskCore,
+  evaluateFloodAndWaterTableScreening,
   type FloodAndWaterTableRiskOptions,
   type FloodAndWaterTableRiskResult,
-} from './catchmentRiskCore';
+} from './floodWaterTableScreening';
 
 export {
   CAPE_FLATS_LOW_LYING_SUBURBS,
@@ -209,6 +209,11 @@ function getRiskBand(score: number): RiskBand {
   return 'Low';
 }
 
+// Bounded Map lookup cache for O(1) memoized resolution during search autocomplete,
+// high-frequency map feature mousemove hover frames, and detail drawer re-renders.
+const CACHE_LIMIT = 500;
+const floodRiskEvalCache = new Map<string, FloodAndWaterTableRiskResult>();
+
 /**
  * Comprehensive evaluator for flood hazard line intersection, Cape Flats stormwater
  * catchment vulnerability, seasonal shallow water table depth, and provincial
@@ -233,21 +238,42 @@ export function evaluateFloodAndWaterTableRisk(
     Array.isArray(coordinates) && coordinates.length >= 2
       ? `${coordinates[0]},${coordinates[1]}`
       : 'none';
+  const key = `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodHazardArea ? 1 : 0}|${isProvincial ? 1 : 0}|${municipality}|${district}|${coordKey}`;
 
-  const hazardAssessment = isProvincial
-    ? null
+  if (!precomputedHazard) {
+    const cached = floodRiskEvalCache.get(key);
+    if (cached) {
+      return {
+        ...cached,
+        recommendations: [...cached.recommendations],
+      };
+    }
+  }
+
+  const resolvedHazardAssessment = isProvincial
+    ? precomputedHazard
     : (precomputedHazard ?? EnvironmentalHazardService.evaluateCoordinate(coordinates));
 
-  return evaluateFloodAndWaterTableRiskCore(
+  const result = evaluateFloodAndWaterTableScreening(
     suburbOrAddress,
     elevationM,
     floodHazardArea,
     {
       ...options,
-      hazardAssessment,
-    },
-    coordKey,
-    !precomputedHazard
+      hazardAssessment: resolvedHazardAssessment,
+    }
   );
+
+  if (!precomputedHazard) {
+    if (floodRiskEvalCache.size >= CACHE_LIMIT) {
+      floodRiskEvalCache.clear();
+    }
+    floodRiskEvalCache.set(key, result);
+  }
+
+  return {
+    ...result,
+    recommendations: [...result.recommendations],
+  };
 }
 
