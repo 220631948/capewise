@@ -31,6 +31,10 @@ import {
 import { rateLimit } from 'express-rate-limit';
 import { getAcquisitionRadar } from '../../services/planning/acquisitionRadarService.ts';
 
+export interface AcquisitionRadarRouteDependencies {
+  getAcquisitionRadar?: typeof getAcquisitionRadar;
+}
+
 function hasAuthorizationHeader(req: Request): boolean {
   const raw = req.headers.authorization;
   return typeof raw === 'string' && raw.trim().length > 0;
@@ -66,32 +70,61 @@ export function createOptionalRadarAuthMiddleware(
   };
 }
 
-export function handleAcquisitionRadarPreview(req: Request, res: Response): Response {
-  const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
-  const result = getAcquisitionRadar({ suburb, authenticated: false });
-  res.setHeader('Cache-Control', 'public, max-age=300');
-  res.setHeader('Vary', 'Authorization');
-  return res.status(200).json({ data: result });
+export function handleAcquisitionRadarPreview(
+  req: Request,
+  res: Response,
+  deps: AcquisitionRadarRouteDependencies = {},
+): Response {
+  try {
+    const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
+    const fetchRadar = deps.getAcquisitionRadar ?? getAcquisitionRadar;
+    const result = fetchRadar({ suburb, authenticated: false });
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Vary', 'Authorization');
+    return res.status(200).json({ data: result });
+  } catch {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Vary', 'Authorization');
+    return res.status(500).json({
+      code: 'ACQUISITION_RADAR_ERROR',
+      message: 'Acquisition radar preview could not be assembled.',
+    });
+  }
 }
 
-export function handleAcquisitionRadarFull(req: Request, res: Response): Response {
-  const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
-  const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
-  const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
-  const result = getAcquisitionRadar({ suburb, authenticated: true, limit });
-  res.setHeader('Cache-Control', 'private, no-store');
-  res.setHeader('Vary', 'Authorization');
-  return res.status(200).json({ data: result });
+export function handleAcquisitionRadarFull(
+  req: Request,
+  res: Response,
+  deps: AcquisitionRadarRouteDependencies = {},
+): Response {
+  try {
+    const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
+    const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+    const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
+    const fetchRadar = deps.getAcquisitionRadar ?? getAcquisitionRadar;
+    const result = fetchRadar({ suburb, authenticated: true, limit });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Vary', 'Authorization');
+    return res.status(200).json({ data: result });
+  } catch {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Vary', 'Authorization');
+    return res.status(500).json({
+      code: 'ACQUISITION_RADAR_ERROR',
+      message: 'Acquisition radar could not be assembled.',
+    });
+  }
 }
 
 export function createAcquisitionRadarRouter(
   requireAuthMiddleware: RequestHandler,
-  previewLimiter?: RequestHandler,
+  limiter?: RequestHandler,
+  deps: AcquisitionRadarRouteDependencies = {},
 ): Router {
   const router = Router();
   const optionalAuth = createOptionalRadarAuthMiddleware(requireAuthMiddleware);
   const radarLimiter =
-    previewLimiter ??
+    limiter ??
     rateLimit({
       windowMs: 60 * 1000,
       max: 60,
@@ -104,15 +137,15 @@ export function createAcquisitionRadarRouter(
     });
 
   router.get('/api/planning/acquisition-radar/preview', radarLimiter, (req, res) => {
-    handleAcquisitionRadarPreview(req, res);
+    handleAcquisitionRadarPreview(req, res, deps);
   });
 
   const dualModeHandler: RequestHandler = (req, res) => {
     if (res.locals.acquisitionRadarAuthenticated === true) {
-      handleAcquisitionRadarFull(req, res);
+      handleAcquisitionRadarFull(req, res, deps);
       return;
     }
-    handleAcquisitionRadarPreview(req, res);
+    handleAcquisitionRadarPreview(req, res, deps);
   };
 
   router.get('/api/planning/acquisition-radar', radarLimiter, optionalAuth, dualModeHandler);
