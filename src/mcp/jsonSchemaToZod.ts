@@ -50,14 +50,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function buildZodForSingleType(
   typeName: string,
   prop: JsonSchemaProperty
-): z.ZodTypeAny | null {
+): z.ZodType | null {
   switch (typeName) {
     case 'string': {
       return z.string();
     }
     case 'number':
     case 'integer': {
-      let numSchema = z.number().finite();
+      let numSchema = z.number();
       if (typeName === 'integer') {
         numSchema = numSchema.int();
       }
@@ -89,10 +89,9 @@ function buildZodForSingleType(
     case 'object': {
       if (prop.properties && isRecord(prop.properties)) {
         const nestedShape = jsonSchemaToZodShape(prop as Record<string, unknown>);
-        const objSchema = z.object(nestedShape);
         return prop.additionalProperties === true
-          ? objSchema.passthrough()
-          : objSchema.strict();
+          ? z.looseObject(nestedShape)
+          : z.strictObject(nestedShape);
       }
       return z.record(z.string(), z.unknown());
     }
@@ -102,8 +101,8 @@ function buildZodForSingleType(
   }
 }
 
-function buildZodFromProperty(prop: JsonSchemaProperty): z.ZodTypeAny {
-  let schema: z.ZodTypeAny;
+function buildZodFromProperty(prop: JsonSchemaProperty): z.ZodType {
+  let schema: z.ZodType;
 
   if (Array.isArray(prop.enum) && prop.enum.length > 0) {
     const allStrings = prop.enum.every((v): v is string => typeof v === 'string');
@@ -128,7 +127,7 @@ function buildZodFromProperty(prop: JsonSchemaProperty): z.ZodTypeAny {
       throw new Error('Unsupported empty JSON Schema "type" array');
     }
     const uniqueTypes = Array.from(new Set(prop.type));
-    const branches: z.ZodTypeAny[] = [];
+    const branches: z.ZodType[] = [];
     for (const typeEntry of uniqueTypes) {
       if (typeof typeEntry !== 'string') {
         throw new Error(`Unsupported non-string JSON Schema type entry: ${String(typeEntry)}`);
@@ -142,7 +141,7 @@ function buildZodFromProperty(prop: JsonSchemaProperty): z.ZodTypeAny {
     schema =
       branches.length === 1
         ? branches[0]
-        : z.union(branches as [z.ZodTypeAny, z.ZodTypeAny, ...z.ZodTypeAny[]]);
+        : z.union(branches as [z.ZodType, z.ZodType, ...z.ZodType[]]);
   } else if (typeof prop.type === 'string') {
     schema = buildZodForSingleType(prop.type, prop) ?? z.unknown();
   } else {
@@ -162,8 +161,8 @@ function buildZodFromProperty(prop: JsonSchemaProperty): z.ZodTypeAny {
  */
 export function jsonSchemaToZodShape(
   inputSchema: Record<string, unknown>
-): Record<string, z.ZodTypeAny> {
-  const shape: Record<string, z.ZodTypeAny> = {};
+): Record<string, z.ZodType> {
+  const shape: Record<string, z.ZodType> = {};
   const properties = isRecord(inputSchema.properties)
     ? (inputSchema.properties as Record<string, JsonSchemaProperty>)
     : {};
