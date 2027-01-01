@@ -172,6 +172,7 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
  */
 export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>>> = {
   spatial_buffer: spatialBufferTool.inputSchema,
+  spatial_corridor_buffer: spatialCorridorBufferTool.inputSchema,
   spatial_intersection: spatialIntersectionTool.inputSchema,
   cct_parcels: {
     type: 'object',
@@ -474,6 +475,9 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
   valuation_estimate: valuationEstimateTool.inputSchema,
   site_assembly_evaluate: siteAssemblyEvaluateTool.inputSchema,
   parcel_mcda_compare: parcelMcdaCompareTool.inputSchema,
+  coct_development_charges: coctDevelopmentChargesTool.inputSchema,
+  permitwise_prescreen: permitwisePrescreenTool.inputSchema,
+  parcel_potential_score: parcelPotentialScoreTool.inputSchema,
 };
 
 function canonicalizeSchema(value: unknown): string {
