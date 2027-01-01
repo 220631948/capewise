@@ -139,7 +139,13 @@ const SocialFacilitySitingWorkbench = lazy(() =>
 const LiquorSitingWorkbench = lazy(() =>
   import('@/components/property/LiquorSitingWorkbench').then((m) => ({
     default: m.LiquorSitingWorkbench,
-  }))
+  })),
+);
+
+const AdaptiveReuseWorkbench = lazy(() =>
+  import('@/components/planning/AdaptiveReuseWorkbench').then((m) => ({
+    default: m.AdaptiveReuseWorkbench,
+  })),
 );
 
 const OutdoorAdvertisingWorkbench = lazy(() =>
@@ -163,6 +169,7 @@ type StudioTab =
   | 'disposals'
   | 'liquor_siting'
   | 'outdoor_advertising'
+  | 'adaptive_reuse'
   | 'social_facility';
 
 const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
@@ -180,6 +187,7 @@ const VALID_STUDIO_TABS: ReadonlySet<StudioTab> = new Set<StudioTab>([
   'disposals',
   'liquor_siting',
   'outdoor_advertising',
+  'adaptive_reuse',
   'social_facility',
 ]);
 
@@ -776,7 +784,8 @@ export const PlanningPage: React.FC = () => {
           { id: 'disposals', label: '12. Municipal Disposals', icon: Landmark },
           { id: 'liquor_siting', label: '13. WCLA Liquor Siting', icon: Scale },
           { id: 'outdoor_advertising', label: '14. Outdoor Advertising & DOOH', icon: Monitor },
-          { id: 'social_facility', label: '15. Social Facility Siting', icon: HeartPulse },
+          { id: 'adaptive_reuse', label: '15. Adaptive Reuse', icon: RefreshCw },
+          { id: 'social_facility', label: '16. Social Facility Siting', icon: HeartPulse },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -791,7 +800,7 @@ export const PlanningPage: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
                 e.preventDefault();
-                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'outdoor_advertising', 'social_facility'];
+                const order: StudioTab[] = ['observatory', 'housing', 'infrastructure', 'accessibility', 'change', 'hotspots', 'climate', 'community', 'screening', 'reports', 'tax_udz', 'disposals', 'liquor_siting', 'outdoor_advertising', 'adaptive_reuse', 'social_facility'];
                 const idx = order.indexOf(activeTab);
                 const next = e.key === 'ArrowRight' ? order[(idx + 1) % order.length] : order[(idx - 1 + order.length) % order.length];
                 setActiveTab(next);
@@ -1960,7 +1969,35 @@ export const PlanningPage: React.FC = () => {
           </div>
         )}
 
-        {/* STUDIO 15: ECD & PRIMARY CLINIC SOCIAL FACILITY SITING WORKBENCH */}
+        {/* STUDIO 15: ADAPTIVE REUSE FEASIBILITY WORKBENCH */}
+        {activeTab === 'adaptive_reuse' && (
+          <div
+            id="studio-panel-adaptive_reuse"
+            role="tabpanel"
+            aria-labelledby="studio-tab-adaptive_reuse"
+            className="space-y-6"
+          >
+            <Suspense
+              fallback={
+                <div className="space-y-3" role="status" aria-busy="true" aria-label="Loading adaptive reuse workbench">
+                  <Skeleton className="h-24 w-full rounded-xl" />
+                  <Skeleton className="h-48 w-full rounded-xl" />
+                </div>
+              }
+            >
+              <AdaptiveReuseWorkbench
+                feature={activeParcel}
+                fallbackCoord={workspaceCenter}
+                suburbLabel={selectedGeography}
+                onNavigateMapZone={() =>
+                  navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })
+                }
+              />
+            </Suspense>
+          </div>
+        )}
+
+        {/* STUDIO 16: ECD & PRIMARY CLINIC SOCIAL FACILITY SITING WORKBENCH */}
         {activeTab === 'social_facility' && (
           <div id="studio-panel-social_facility" role="tabpanel" aria-labelledby="studio-tab-social_facility">
             <Suspense
