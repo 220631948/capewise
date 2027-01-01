@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Route-level page for /app/services/billing. Suburb-level municipal
  * billing explorer: electricity (kWh) and water (kL) billing time series
- *   (consumption + billed amount ZAR, 2021-01 through 2026-09),
+ *   (consumption + billed amount ZAR),
  * aggregated by suburb from the City of Cape Town Open Data Portal
  * billing datasets via cctOpenDataClient.
  *
@@ -50,7 +50,7 @@
  *   Input:
  *     GET /api/suburbs?search&pageSize -> suburb selector options
  * cctOpenDataClient queryCctSuburbElectricityBilling(suburb) /
- * queryCctSuburbWaterBilling(suburb) -> monthly points 2021-01..2026-09
+ * queryCctSuburbWaterBilling(suburb) -> monthly points aggregated across billing classes
  * queryAllCctSuburbWards() -> ward layer spatial context
  *   Output:
  *     Four time-series panels (electricity kWh, electricity ZAR, water kWh,
@@ -113,6 +113,10 @@ import {
   queryCctSuburbWaterBilling,
   type CctSuburbBillingSeries,
 } from '@/source_connectors/cctOpenDataClient';
+import {
+  querySuburbSupplyAuthority,
+  type SuburbSupplyAuthoritySummary,
+} from '@/services/infrastructure/suburbSupplyAuthorityService';
 import { getLayer, layerDataRights } from '@/registry/mapLayerRegistry';
 import { formatNumberZa, formatZar, formatZarCompact } from '@/utils/formatters';
 import { downloadCsv } from '@/utils/csvExport';
@@ -268,6 +272,14 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
     [data, unit],
   );
 
+  const periodBoundsLabel = useMemo(() => {
+    const periods = data.map((d) => d.period).filter((p) => p && p !== '—');
+    if (periods.length === 0) return null;
+    const first = periods[0];
+    const last = periods[periods.length - 1];
+    return first === last ? first : `${first} → ${last}`;
+  }, [data]);
+
   return (
     <section
       className="rounded-xl border border-border-default bg-canvas overflow-hidden flex flex-col"
@@ -278,7 +290,8 @@ const BillingLineChart: React.FC<BillingLineChartProps> = ({
             {title}
           </h3>
           <p className="text-xs text-fg-secondary">
-            {measure}, monthly &middot; {classLabel ?? 'All classes'} &middot; 2021-01 &rarr; 2026-09
+            {measure}, monthly &middot; {classLabel ?? 'All classes'}
+            {periodBoundsLabel ? ` · ${periodBoundsLabel}` : ''}
           </p>
         </div>
         {!available && (
@@ -429,6 +442,9 @@ export const BillingExplorerPage: React.FC = () => {
   const [selectedBillingClass, setSelectedBillingClass] = useState<string>(ALL_BILLING_CLASSES);
 
   const [wardsLoaded, setWardsLoaded] = useState<number | null>(null);
+  const [supplyAuthoritySummary, setSupplyAuthoritySummary] =
+    useState<SuburbSupplyAuthoritySummary | null>(null);
+  const [supplyAuthorityLoading, setSupplyAuthorityLoading] = useState(false);
 
   const listboxId = useId();
   const suburbRef = useRef<string | null>(urlSuburb);
@@ -646,6 +662,34 @@ export const BillingExplorerPage: React.FC = () => {
     void loadBillingSeries(suburb);
   }, [suburb, loadBillingSeries]);
 
+  // Resolve suburb electricity supply authority (CCT / Eskom / Mixed) when
+  // geographic scope rights are cleared and a suburb is selected.
+  useEffect(() => {
+    if (!suburb || !scopeCleared) {
+      setSupplyAuthoritySummary(null);
+      setSupplyAuthorityLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setSupplyAuthorityLoading(true);
+    void querySuburbSupplyAuthority(suburb, { signal: controller.signal })
+      .then((summary) => {
+        if (!controller.signal.aborted) {
+          setSupplyAuthoritySummary(summary);
+          setSupplyAuthorityLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setSupplyAuthoritySummary(null);
+          setSupplyAuthorityLoading(false);
+        }
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [suburb, scopeCleared]);
+
   const selectSuburb = (name: string) => {
     const trimmed = name.trim();
     cancelPendingSuburbSearch();
@@ -854,6 +898,13 @@ export const BillingExplorerPage: React.FC = () => {
     );
   };
 
+  const overallPeriodBounds = useMemo(() => {
+    if (combinedRows.length === 0) return null;
+    const first = combinedRows[0].period;
+    const last = combinedRows[combinedRows.length - 1].period;
+    return first === last ? first : `${first} through ${last}`;
+  }, [combinedRows]);
+
   const rightsDisplayLabel =
     layerRights === 'approved'
       ? 'Approved for display'
@@ -880,7 +931,7 @@ export const BillingExplorerPage: React.FC = () => {
               </h1>
               <p className="text-sm text-fg-secondary mt-1">
                 Suburb-level electricity (kWh) and water (kL) billing time series
-                and billed amounts (ZAR), 2021-01 through 2026-09, from the City
+                and billed amounts (ZAR){overallPeriodBounds ? `, ${overallPeriodBounds},` : ''} from the City
                 of Cape Town Open Data Portal.
               </p>
             </div>
@@ -1054,7 +1105,7 @@ export const BillingExplorerPage: React.FC = () => {
               </p>
             </div>
             <div className="p-4 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
                 <div className="flex flex-col gap-1">
                   <span className="text-fg-secondary">Data status</span>
                   <span
@@ -1065,6 +1116,44 @@ export const BillingExplorerPage: React.FC = () => {
                     }`}
                   >
                     {rightsDisplayLabel}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-fg-secondary">Supply authority</span>
+                  <span
+                    data-testid="suburb-supply-authority-chip"
+                    data-supply-authority={
+                      !suburb || !scopeCleared
+                        ? 'NONE'
+                        : supplyAuthorityLoading
+                          ? 'LOADING'
+                          : (supplyAuthoritySummary?.authority ?? 'UNKNOWN')
+                    }
+                    className={`rounded border px-2 py-0.5 font-medium w-fit ${
+                      !suburb || !scopeCleared || supplyAuthorityLoading
+                        ? 'border-border-default bg-muted text-fg-secondary'
+                        : supplyAuthoritySummary?.authority === 'CCT'
+                          ? 'border-state-success/30 bg-state-success/10 text-state-success'
+                          : supplyAuthoritySummary?.authority === 'ESKOM'
+                            ? 'border-state-warning/30 bg-state-warning/10 text-state-warning'
+                            : supplyAuthoritySummary?.authority === 'MIXED'
+                              ? 'border-primary-200 bg-primary-50 text-primary-800 dark:border-primary-800 dark:bg-primary-950/40 dark:text-primary-300'
+                              : 'border-border-default bg-muted text-fg-secondary'
+                    }`}
+                  >
+                    {!scopeCleared
+                      ? 'Scope gated'
+                      : !suburb
+                        ? 'Select a suburb'
+                        : supplyAuthorityLoading
+                          ? 'Checking…'
+                          : supplyAuthoritySummary?.authority === 'CCT'
+                            ? 'CCT (CoCT)'
+                            : supplyAuthoritySummary?.authority === 'ESKOM'
+                              ? 'Eskom'
+                              : supplyAuthoritySummary?.authority === 'MIXED'
+                                ? 'Mixed (CCT & Eskom)'
+                                : 'Unverified'}
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
@@ -1086,6 +1175,28 @@ export const BillingExplorerPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+              {scopeCleared && suburb && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-default bg-muted px-3 py-2 text-xs">
+                  <div className="min-w-0 text-fg-secondary">
+                    <span className="font-medium text-fg-primary">Mapped substations:</span>{' '}
+                    {supplyAuthoritySummary && supplyAuthoritySummary.substations.length > 0
+                      ? supplyAuthoritySummary.substations
+                          .map((s) => (s.voltageLabel ? `${s.name} (${s.voltageLabel})` : s.name))
+                          .join(', ')
+                      : 'Inspect nearest mapped substations on the spatial map.'}
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px] text-xs shrink-0"
+                    onClick={() => navigate(`/app/map?suburb=${encodeURIComponent(suburb)}`)}
+                  >
+                    <Map className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                    View Substations on Map
+                  </Button>
+                </div>
+              )}
               {!scopeCleared && (
                 <div className="bg-state-error/10 border border-state-error/30 rounded-lg p-3">
                   <p className="text-state-error font-medium text-sm">
