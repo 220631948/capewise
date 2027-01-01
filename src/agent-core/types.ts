@@ -267,6 +267,53 @@ export type HostResolver = (
   hostname: string
 ) => Promise<ResolvedHostAddress | ResolvedHostAddress[]>;
 
+export type AgentGeocoderProviderKind = 'opencage' | 'nominatim';
+
+export interface AgentGeocoderOsmMetadata {
+  placeId?: number;
+  osmType: string;
+  osmId: number;
+  category: string;
+  type: string;
+  importance?: number;
+}
+
+export interface AgentGeocoderRecord {
+  address: string;
+  lat: number;
+  lng: number;
+  source: AgentGeocoderProviderKind;
+  confidence?: number;
+  osm: AgentGeocoderOsmMetadata;
+}
+
+export interface AgentGeocoderResponse {
+  results: AgentGeocoderRecord[];
+  source: AgentGeocoderProviderKind;
+  providerBaseUrl: string;
+}
+
+export interface AgentGeocoderForwardInput {
+  query: string;
+  limit?: number;
+}
+
+export interface AgentGeocoderReverseInput {
+  lat: number;
+  lng: number;
+}
+
+export interface AgentGeocoderAdapter {
+  forward: (
+    input: AgentGeocoderForwardInput,
+    ctx: AgentToolContext
+  ) => Promise<AgentGeocoderResponse>;
+  reverse: (
+    input: AgentGeocoderReverseInput,
+    ctx: AgentToolContext
+  ) => Promise<AgentGeocoderResponse>;
+}
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
@@ -280,6 +327,7 @@ export interface AgentEngineDeps {
     input: BylawRagSearchInput,
     ctx: AgentToolContext
   ) => Promise<BylawRagSearchResult>;
+  geocoder?: AgentGeocoderAdapter;
 }
 
 export interface RunRequest {
