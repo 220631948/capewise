@@ -82,6 +82,11 @@ import {
 import { formatZar, formatNumberZa } from '@/utils/formatters';
 import { sanitizePdfText } from '@/services/pdf/pdfTextLayout';
 import { resolveContrastForegroundRgb } from '@/services/branding/pdfBrandingAdapter';
+import {
+  CADASTRE_PARCELS_STORE_PROVENANCE,
+  OfflineCadastreRecordProvenance,
+  isSyntheticFeatureOrRecord,
+} from '@/services/cadastreProvenance';
 
 export const CADASTRE_PDF_PALETTE = {
   /** WCAG AA primary ink/banner blue (5.93:1 with white, 5.56:1 on cardBg) */
@@ -115,16 +120,21 @@ export interface CadastreExportRecord {
   suburb: string;
   municipality: string;
   allotmentArea: string;
-  zoningCode: string;
-  zoningDescription: string;
-  zoningScheme?: string;
-  extentM2: number;
-  valuationZar: number;
-  monthlyRatesZar?: number;
-  utilityEstimateZar?: number;
+  zoningCode: string | null;
+  zoningDescription: string | null;
+  zoningScheme?: string | null;
+  extentM2: number | null;
+  valuationZar: number | null;
+  monthlyRatesZar?: number | null;
+  utilityEstimateZar?: number | null;
   center: { lng: number; lat: number } | { lat: number; lng: number };
   coordinates?: number[][][] | [number, number][][];
-  tenantId?: string;
+  tenantId?: string | null;
+  dataProvenance?: string | null;
+  recordProvenance?: OfflineCadastreRecordProvenance | string | null;
+  sourceScope?: string | null;
+  isDemoFixture?: boolean;
+  verifiedLive?: boolean;
   [key: string]: unknown;
 }
 
@@ -265,6 +275,59 @@ export function getDealExportFilename(
 // CSV — cadastre
 // ---------------------------------------------------------------------------
 
+function resolveRecordProvenanceLabel(record: CadastreExportRecord): string {
+  if (isSyntheticFeatureOrRecord(record)) {
+    return `${CADASTRE_PARCELS_STORE_PROVENANCE} (Synthetic Demo — Unverified)`;
+  }
+  if (
+    record.verifiedLive === true ||
+    record.recordProvenance === OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE
+  ) {
+    return 'City of Cape Town / WCG Surveyor-General (Verified Live)';
+  }
+  if (typeof record.dataProvenance === 'string' && record.dataProvenance.trim().length > 0) {
+    return record.dataProvenance.trim();
+  }
+  return 'Live / Imported Attributes (Unverified)';
+}
+
+function resolveDatasetProvenanceSummary(records: readonly CadastreExportRecord[]): {
+  label: string;
+  isOfficialVerified: boolean;
+  isSyntheticDemo: boolean;
+} {
+  if (records.some((r) => isSyntheticFeatureOrRecord(r))) {
+    return {
+      label: `${CADASTRE_PARCELS_STORE_PROVENANCE} (Synthetic Demo — Not Official Municipal Data)`,
+      isOfficialVerified: false,
+      isSyntheticDemo: true,
+    };
+  }
+  const allVerified =
+    records.length > 0 &&
+    records.every(
+      (r) =>
+        r.verifiedLive === true ||
+        r.recordProvenance === OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
+    );
+  if (allVerified) {
+    return {
+      label: 'City of Cape Town General Valuation (GV2025) & WCG Surveyor-General (Verified Live)',
+      isOfficialVerified: true,
+      isSyntheticDemo: false,
+    };
+  }
+  return {
+    label: 'Live Map / Imported Parcel Attributes (Statutory GV2025 Verification Pending)',
+    isOfficialVerified: false,
+    isSyntheticDemo: false,
+  };
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 export function buildCadastreCsvContent(records: CadastreExportRecord[]): string {
   const BOM = '\uFEFF';
   const headerRow = CADASTRE_CSV_HEADERS.map(escapeCsvCell).join(',');
@@ -273,22 +336,26 @@ export function buildCadastreCsvContent(records: CadastreExportRecord[]): string
     // Null-island guard: surface warning but still export row with original coords
     const safeLng = isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT) ? '' : String(lng);
     const safeLat = isNullIslandGuard(lng, lat, NULL_ISLAND_EPSILON_EXACT) ? '' : String(lat);
+    const extent = finiteOrNull(p.extentM2);
+    const valuation = finiteOrNull(p.valuationZar);
+    const monthlyRates = finiteOrNull(p.monthlyRatesZar);
+    const utility = finiteOrNull(p.utilityEstimateZar);
     const columns: (string | number)[] = [
       escapeCsvCellAlwaysQuotedString(p.erfNumber),
       escapeCsvCellAlwaysQuotedString(p.address),
       escapeCsvCellAlwaysQuotedString(p.suburb),
       escapeCsvCellAlwaysQuotedString(p.municipality),
       escapeCsvCellAlwaysQuotedString(p.allotmentArea),
-      escapeCsvCellAlwaysQuotedString(p.zoningCode),
-      escapeCsvCellAlwaysQuotedString(p.zoningDescription),
-      String(p.extentM2 ?? ''),
-      (p.extentM2 != null ? (p.extentM2 / 10000).toFixed(4) : ''),
-      String(p.valuationZar ?? ''),
-      String(p.monthlyRatesZar ?? 0),
-      String(p.utilityEstimateZar ?? 0),
+      escapeCsvCellAlwaysQuotedString(p.zoningCode ?? ''),
+      escapeCsvCellAlwaysQuotedString(p.zoningDescription ?? ''),
+      extent !== null ? String(extent) : '',
+      extent !== null ? (extent / 10000).toFixed(4) : '',
+      valuation !== null ? String(valuation) : '',
+      monthlyRates !== null ? String(monthlyRates) : '',
+      utility !== null ? String(utility) : '',
       safeLng,
       safeLat,
-      escapeCsvCellAlwaysQuotedString('City of Cape Town / WCG Surveyor-General'),
+      escapeCsvCellAlwaysQuotedString(resolveRecordProvenanceLabel(p)),
     ];
     return columns.join(',');
   });
@@ -452,14 +519,14 @@ export function buildCadastreGeoJson(
         suburb: p.suburb,
         municipality: p.municipality,
         allotmentArea: p.allotmentArea,
-        zoningCode: p.zoningCode,
-        zoningDescription: p.zoningDescription,
-        zoningScheme: p.zoningScheme ?? 'DMS 2015',
-        extentM2: p.extentM2,
-        extentHa: p.extentM2 != null ? Number((p.extentM2 / 10000).toFixed(4)) : null,
-        valuationZar: p.valuationZar,
-        monthlyRatesZar: p.monthlyRatesZar ?? null,
-        utilityEstimateZar: p.utilityEstimateZar ?? null,
+        zoningCode: p.zoningCode ?? null,
+        zoningDescription: p.zoningDescription ?? null,
+        zoningScheme: p.zoningScheme ?? null,
+        extentM2: finiteOrNull(p.extentM2),
+        extentHa: finiteOrNull(p.extentM2) !== null ? Number((finiteOrNull(p.extentM2)! / 10000).toFixed(4)) : null,
+        valuationZar: finiteOrNull(p.valuationZar),
+        monthlyRatesZar: finiteOrNull(p.monthlyRatesZar),
+        utilityEstimateZar: finiteOrNull(p.utilityEstimateZar),
         longitude: lng,
         latitude: lat,
         lngLatEPSG4326: [lng, lat] as LngLatTuple,
@@ -467,7 +534,8 @@ export function buildCadastreGeoJson(
         selectionMode: opts.mode,
         selection: isSelected ? 'selected' : opts.mode,
         datum: 'WGS84 / EPSG:4326',
-        provenance: 'City of Cape Town Open Data Cadastre (GV2025)',
+        provenance: resolveRecordProvenanceLabel(p),
+        isDemoFixture: isSyntheticFeatureOrRecord(p),
         tenantId: opts.tenantId ?? null,
         exportedAt: new Date().toISOString(),
       },
@@ -588,13 +656,16 @@ export function exportCadastreJson(
   opts?: { dateStr?: string; tenantId?: string | null; selectedIds?: Set<string> },
 ): string {
   if (records.length === 0) throw new Error('No records to export.');
+  const prov = resolveDatasetProvenanceSummary(records);
   const dataset = {
     title: 'CapeWise Cadastre & Valuation Roll Dataset',
     exportedAt: new Date().toISOString(),
     exportMode: mode,
     recordCount: records.length,
     spatialReference: 'EPSG:4326 (WGS84)',
-    provenance: 'City of Cape Town General Valuation (GV2025) & WCG Surveyor-General',
+    provenance: prov.label,
+    isSyntheticDemo: prov.isSyntheticDemo,
+    isOfficialVerified: prov.isOfficialVerified,
     rateFormula: `Monthly estimate = round((taxable value * applicable band factor / 12) * (1 - band rebate / 100)). Residential taxable value excludes R300,000; commercial taxable value does not. FY2025 standard factors: residential ${COCT_FY2025_STANDARD_FACTORS.residential}, commercial ${COCT_FY2025_STANDARD_FACTORS.commercial}. Tariff applicability remains unverified.`,
     datum: 'WGS84 / EPSG:4326',
     tenantId: opts?.tenantId ?? null,
@@ -759,13 +830,40 @@ function decodePngDataUrl(dataUrl: string | null | undefined): Uint8Array | null
   return null;
 }
 
-function coctRateFor(parcel: CadastreExportRecord): { monthlyRates: number; isCommercial: boolean; taxable: number; rateFactor: number; utilityEstimate: number } {
+function coctRateFor(parcel: CadastreExportRecord): {
+  monthlyRates: number | null;
+  isCommercial: boolean;
+  taxable: number | null;
+  rateFactor: number | null;
+  utilityEstimate: number | null;
+} {
   // P0 TRUST thin wrapper — single source SpatialComputationService.coctFY2025 (FY2025).
-  // No hardcoded rate factors or tariff constants here.
-  const zoning = String(parcel.zoningCode ?? parcel.zoningDescription ?? 'SR1');
-  const matrix = SpatialComputationService.coctFY2025(parcel.valuationZar ?? 0, zoning);
+  // Never default missing zoning to retired 'SR1' or fabricate rates when valuation is null.
+  const valuation = finiteOrNull(parcel.valuationZar);
+  const zoning =
+    typeof parcel.zoningCode === 'string' && parcel.zoningCode.trim().length > 0
+      ? parcel.zoningCode.trim()
+      : typeof parcel.zoningDescription === 'string' && parcel.zoningDescription.trim().length > 0
+        ? parcel.zoningDescription.trim()
+        : null;
+  if (valuation === null || valuation <= 0 || zoning === null) {
+    return {
+      monthlyRates: finiteOrNull(parcel.monthlyRatesZar),
+      isCommercial: false,
+      taxable: null,
+      rateFactor: null,
+      utilityEstimate: finiteOrNull(parcel.utilityEstimateZar),
+    };
+  }
+  const matrix = SpatialComputationService.coctFY2025(valuation, zoning);
   const rateFactor = matrix.isCommercial ? matrix.band.commercialRateFactor : matrix.band.residentialRateFactor;
-  return { monthlyRates: matrix.monthlyPropertyRatesZar, isCommercial: matrix.isCommercial, taxable: matrix.taxableValueZar, rateFactor, utilityEstimate: matrix.totalMonthlyUtilityEstimateZar };
+  return {
+    monthlyRates: matrix.monthlyPropertyRatesZar,
+    isCommercial: matrix.isCommercial,
+    taxable: matrix.taxableValueZar,
+    rateFactor,
+    utilityEstimate: matrix.totalMonthlyUtilityEstimateZar,
+  };
 }
 
 export async function buildCadastreGisPdfBytes(
@@ -775,12 +873,13 @@ export async function buildCadastreGisPdfBytes(
   if (records.length === 0) throw new Error('No records to export.');
   const dateStr = opts.dateStr ?? isoDate();
   const maxRows = opts.maxRows ?? 180;
+  const prov = resolveDatasetProvenanceSummary(records);
 
   // Cap display rows to keep PDF performant (all records still counted in aggregates)
   const display = records.slice(0, maxRows);
-  const totalValuation = records.reduce((s, r) => s + (r.valuationZar ?? 0), 0);
-  const totalExtent = records.reduce((s, r) => s + (r.extentM2 ?? 0), 0);
-  const totalRates = records.reduce((s, r) => s + coctRateFor(r).monthlyRates, 0);
+  const totalValuation = records.reduce((s, r) => s + (finiteOrNull(r.valuationZar) ?? 0), 0);
+  const totalExtent = records.reduce((s, r) => s + (finiteOrNull(r.extentM2) ?? 0), 0);
+  const totalRates = records.reduce((s, r) => s + (coctRateFor(r).monthlyRates ?? 0), 0);
 
   const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
   const pdfDoc = await PDFDocument.create();
@@ -870,10 +969,23 @@ export async function buildCadastreGisPdfBytes(
   // ── Header banner
   page.drawRectangle({ x: 0, y: 595 - 44, width: 842, height: 44, color: primary });
   drawText('CAPEWISE  —  GIS PLANNER DOSSIER', margin, 595 - 22, 11, bannerPrimaryInk, fontBold);
-  drawText(`EPSG:4326  ·  GV2025 Roll  ·  DMS 2015  ·  ${opts.datasetLabel ?? 'Cadastre & Valuation'}`, margin, 595 - 34, 6.5, bannerMutedInk);
+  const bannerProvenance = prov.isSyntheticDemo
+    ? CADASTRE_PARCELS_STORE_PROVENANCE
+    : prov.isOfficialVerified
+      ? 'Verified Live CoCT (GV2025)'
+      : 'Unverified Live / Imported Attributes';
+  drawText(`EPSG:4326  ·  ${bannerProvenance}  ·  ${opts.datasetLabel ?? 'Cadastre & Valuation'}`, margin, 595 - 34, 6.5, bannerMutedInk);
   const tenantLabel = opts.tenantId ? `Tenant: ${String(opts.tenantId).slice(0, 22)}` : 'Tenant: current workspace';
   drawText(`${dateStr}  ·  ${records.length} parcels  ·  Mode: ${opts.mode.toUpperCase()}  ·  ${tenantLabel}`, 842 - margin - 360, 595 - 22, 7, bannerPrimaryInk, fontMono);
-  drawText('Tenant-scoped — no cross-tenant data · DEMO labels where fixture provenance is synthetic', 842 - margin - 360, 595 - 32, 5.5, bannerMutedInk);
+  drawText(
+    prov.isSyntheticDemo
+      ? 'SYNTHETIC DEMO FIXTURES — Not official City of Cape Town production data'
+      : 'Tenant-scoped — no cross-tenant data · Missing values shown as -',
+    842 - margin - 360,
+    595 - 32,
+    5.5,
+    bannerMutedInk,
+  );
 
   let cursorY = 595 - 58;
 
@@ -1007,16 +1119,18 @@ export async function buildCadastreGisPdfBytes(
     const r = display[idx];
     const { lng, lat } = resolveLngLat(r.center);
     const { monthlyRates, isCommercial, utilityEstimate } = coctRateFor(r);
-    const utility = (r.utilityEstimateZar ?? utilityEstimate);
+    const utility = finiteOrNull(r.utilityEstimateZar) ?? utilityEstimate;
+    const extent = finiteOrNull(r.extentM2);
+    const valuation = finiteOrNull(r.valuationZar);
     const isEven = idx % 2 === 0;
     if (isEven) page.drawRectangle({ x: margin, y: cursorY - rowH, width: 842 - margin * 2, height: rowH, color: rowEvenBg, borderColor: border, borderWidth: 0.4 });
     drawText(String(r.erfNumber).slice(0, 10), colX[0], cursorY - 8, 6.5, slate, fontMono);
     drawText(String(r.suburb).slice(0, 16), colX[1], cursorY - 8, 6, slate);
-    drawText(String(r.zoningCode).slice(0, 12), colX[2], cursorY - 8, 6, isCommercial ? commercialZoningInk : residentialZoningInk, fontMono);
-    drawText(formatNumberZa(Number(r.extentM2)), colX[3], cursorY - 8, 6, slate, fontMono);
-    drawText(`R ${formatNumberZa(Number(r.valuationZar))}`, colX[4], cursorY - 8, 6, slate, fontMono);
-    drawText(`R ${formatNumberZa(Number(monthlyRates))}`, colX[5], cursorY - 8, 6, primary, fontMono);
-    drawText(`R ${formatNumberZa(Number(utility))}`, colX[6], cursorY - 8, 6, surface500, fontMono);
+    drawText((r.zoningCode ? String(r.zoningCode) : '-').slice(0, 12), colX[2], cursorY - 8, 6, r.zoningCode ? (isCommercial ? commercialZoningInk : residentialZoningInk) : surface500, fontMono);
+    drawText(extent !== null ? formatNumberZa(extent) : '-', colX[3], cursorY - 8, 6, slate, fontMono);
+    drawText(valuation !== null ? `R ${formatNumberZa(valuation)}` : '-', colX[4], cursorY - 8, 6, slate, fontMono);
+    drawText(monthlyRates !== null ? `R ${formatNumberZa(monthlyRates)}` : '-', colX[5], cursorY - 8, 6, primary, fontMono);
+    drawText(utility !== null ? `R ${formatNumberZa(utility)}` : '-', colX[6], cursorY - 8, 6, surface500, fontMono);
     drawText(`${lng.toFixed(4)}, ${lat.toFixed(4)}`, colX[7], cursorY - 8, 5.5, surface500, fontMono);
     cursorY -= rowH;
   }
@@ -1045,11 +1159,16 @@ export async function buildCadastreGisPdfBytes(
   drawText('LEGEND  ·  ZONING & PROVENANCE', margin, cursorY, 7, slate, fontBold);
   cursorY -= 12;
   const legendItems: Array<{ swatch: unknown; label: string }> = [
-    { swatch: '•', label: 'SR / GR — Single / General Residential (cream/amber fill in CadastreDataTableModal)' },
+    { swatch: '•', label: 'R1 / R2 / GR / SR — Residential (post-Oct 2025 R1/R2, General Residential, legacy SR)' },
     { swatch: '•', label: 'GB / MU / GI — General Business / Mixed-Use / Industrial (sky/cyan fill)' },
     { swatch: '•', label: 'OS / UT — Open Space / Utility' },
     { swatch: 'EPSG:4326', label: 'All coordinates WGS84 [lng, lat] · EPSG:3857 reserved for viewport raster tiles' },
-    { swatch: 'GV2025', label: 'General Valuation Roll 2025 — statutory valuation Zar; municipality City of Cape Town' },
+    {
+      swatch: prov.isSyntheticDemo ? 'DEMO' : 'GV2025',
+      label: prov.isSyntheticDemo
+        ? `${CADASTRE_PARCELS_STORE_PROVENANCE} — Synthetic demo fixtures; not official municipal valuation roll`
+        : 'General Valuation Roll 2025 — statutory valuation ZAR (verified live records only; missing fields marked -)',
+    },
   ];
   legendItems.forEach((it) => {
     drawText(String(it.swatch), margin, cursorY, 6, primary, fontMono);
