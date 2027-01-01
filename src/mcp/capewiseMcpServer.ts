@@ -52,6 +52,11 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-30: Wired shared server dossier enrichment hooks (nearestFireStation + parallel
+ *     Sentinel-2 COG seasonalSpectralDelta) across get_property_dossier, gemini_area_summary,
+ *     and property_dossier resource via CapewiseMcpServerDeps.dossierHooks.
+ *   - 2026-12-31: Extracted queryC3ServiceVelocity() with indexed Suburb equality filter,
+ *     12s timeout, HTTP 200 ArcGIS json.error reporting, and TimeoutError/AbortError handling.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -82,7 +87,11 @@ import {
   searchCCTParcels,
   type CadastreParcelRecord,
 } from '../source_connectors/cctOpenDataClient.ts';
-import { PropertySpatialContextService } from '../services/PropertySpatialContextService.ts';
+import {
+  PropertySpatialContextService,
+  type DossierEnrichmentHooks,
+} from '../services/PropertySpatialContextService.ts';
+import { createServerDossierEnrichmentHooks } from '../server/services/dossierEnrichmentHooks.ts';
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
@@ -143,6 +152,90 @@ export function enforceMcpResponseBudget(payload: string, maxBytes = MCP_MAX_RES
     null,
     2,
   );
+}
+
+export interface C3ServiceVelocityResult extends ZeroInventionValue<number> {
+  suburb: string;
+}
+
+const C3_VELOCITY_TIMEOUT_MS = 12_000;
+
+function isTimeoutOrAbortError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null || !('name' in err)) {
+    return false;
+  }
+  const name = String((err as { name?: unknown }).name);
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+/**
+ * Queries City of Cape Town open Service Requests for aggregate suburb count
+ * using an indexed Suburb equality filter and zero-invention provenance envelope.
+ */
+export async function queryC3ServiceVelocity(
+  suburb: string,
+  deps: {
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    retrievedAt?: string;
+    nowMs?: number;
+  } = {},
+): Promise<C3ServiceVelocityResult> {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const timeoutMs = deps.timeoutMs ?? C3_VELOCITY_TIMEOUT_MS;
+  const retrievedAt = deps.retrievedAt ?? new Date().toISOString();
+  const safeSuburb = suburb.replace(/'/g, "''").toUpperCase();
+  try {
+    const serviceUrl = await resolveCoctHubServiceUrl(
+      'serviceRequests',
+      COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
+      fetchImpl,
+      deps.nowMs,
+    );
+    const layerUrl = `${serviceUrl.replace(/\/0$/, '')}/0/query?where=Suburb%3D%27${encodeURIComponent(safeSuburb)}%27&returnCountOnly=true&f=json`;
+    const res = await fetchImpl(layerUrl, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) {
+      return {
+        suburb,
+        ...makeZeroInventionEnvelope(null, 'coct-c3-service-requests', `http_${res.status}`, retrievedAt),
+      };
+    }
+    const json = (await res.json()) as {
+      count?: number;
+      error?: { code?: number | string; message?: string };
+    };
+    if (json.error) {
+      return {
+        suburb,
+        ...makeZeroInventionEnvelope(
+          null,
+          'coct-c3-service-requests',
+          `arcgis_error_${json.error.code ?? 'unknown'}`,
+          retrievedAt,
+        ),
+      };
+    }
+    const count = typeof json.count === 'number' && Number.isFinite(json.count) ? json.count : null;
+    return {
+      suburb,
+      ...makeZeroInventionEnvelope(
+        count,
+        'coct-c3-service-requests',
+        count === null ? 'count_unavailable' : null,
+        retrievedAt,
+      ),
+    };
+  } catch (err) {
+    return {
+      suburb,
+      ...makeZeroInventionEnvelope(
+        null,
+        'coct-c3-service-requests',
+        isTimeoutOrAbortError(err) ? 'timeout' : 'upstream_error',
+        retrievedAt,
+      ),
+    };
+  }
 }
 
 /** Extracts a Polygon ring's first coordinate ONLY when real Polygon geometry is present. Never fabricates coordinates. */
@@ -226,6 +319,7 @@ function isVerifiedActor(actorContext?: McpActorContext | null): actorContext is
 export interface CapewiseMcpServerDeps {
   queryParcelsByCoords?: typeof queryCCTParcelsByCoords;
   queryZoningByCoords?: typeof queryCCTZoningByCoords;
+  dossierHooks?: DossierEnrichmentHooks;
 }
 
 interface ResolvedLiveCadastreIdentity {
@@ -535,6 +629,7 @@ export function createCapewiseMcpServerWithDeps(
 ): McpServer {
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
+  const dossierHooks = deps?.dossierHooks ?? createServerDossierEnrichmentHooks();
   const server = new McpServer(
     {
       name: 'capewise-mcp',
@@ -794,14 +889,17 @@ export function createCapewiseMcpServerWithDeps(
         null;
 
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: erf,
-          coordinates: coords,
-          address: addr,
-          suburb,
-          zoningCode: zoning,
-          marketValuationZar: valuation,
-        });
+        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+          {
+            erfNumber: erf,
+            coordinates: coords,
+            address: addr,
+            suburb,
+            zoningCode: zoning,
+            marketValuationZar: valuation,
+          },
+          dossierHooks,
+        );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
@@ -1172,14 +1270,17 @@ export function createCapewiseMcpServerWithDeps(
 
             let dossierSummary: unknown = null;
             try {
-              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-                erfNumber: erfNumber || localParcel?.erfNumber || 'unregistered',
-                coordinates: [lon, lat],
-                address: localParcel?.address || `Parcel at [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
-                suburb: localParcel?.suburb || 'Cape Town',
-                zoningCode: localParcel?.zoningCode || 'SR1',
-                marketValuationZar: localParcel?.valuationZar || 1450000,
-              });
+              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+                {
+                  erfNumber: erfNumber || localParcel?.erfNumber || 'unregistered',
+                  coordinates: [lon, lat],
+                  address: localParcel?.address || `Parcel at [${lon.toFixed(4)}, ${lat.toFixed(4)}]`,
+                  suburb: localParcel?.suburb || 'Cape Town',
+                  zoningCode: localParcel?.zoningCode || 'SR1',
+                  marketValuationZar: localParcel?.valuationZar || 1450000,
+                },
+                dossierHooks,
+              );
               dossierSummary = scrubPayloadDeep(dossier);
             } catch {
               dossierSummary = null;
@@ -1573,14 +1674,17 @@ export function createCapewiseMcpServerWithDeps(
 
       const coords = assertValidCoordinates(localParcel.center.lng, localParcel.center.lat);
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier({
-          erfNumber: localParcel.erfNumber,
-          coordinates: coords,
-          address: localParcel.address,
-          suburb: localParcel.suburb,
-          zoningCode: localParcel.zoningCode,
-          marketValuationZar: localParcel.valuationZar,
-        });
+        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+          {
+            erfNumber: localParcel.erfNumber,
+            coordinates: coords,
+            address: localParcel.address,
+            suburb: localParcel.suburb,
+            zoningCode: localParcel.zoningCode,
+            marketValuationZar: localParcel.valuationZar,
+          },
+          dossierHooks,
+        );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
@@ -1893,72 +1997,15 @@ export function createCapewiseMcpServerWithDeps(
         },
       },
       async ({ suburb }) => {
-        const retrievedAt = new Date().toISOString();
-        const safeSuburb = suburb.replace(/'/g, "''").toUpperCase();
-        try {
-          const serviceUrl = await resolveCoctHubServiceUrl(
-            'serviceRequests',
-            COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
-          );
-          const layerUrl = `${serviceUrl.replace(/\/0$/, '')}/0/query?where=UPPER(Suburb)%3D%27${encodeURIComponent(safeSuburb)}%27&returnCountOnly=true&f=json`;
-          const res = await fetch(layerUrl, { signal: AbortSignal.timeout(5_000) });
-          if (!res.ok) {
-            return {
-              content: [
-                {
-                  type: 'text',
-                  text: JSON.stringify(
-                    makeZeroInventionEnvelope(null, 'coct-c3-service-requests', `http_${res.status}`, retrievedAt),
-                    null,
-                    2,
-                  ),
-                },
-              ],
-            };
-          }
-          const json = (await res.json()) as { count?: number };
-          const count = typeof json.count === 'number' && Number.isFinite(json.count) ? json.count : null;
-          return {
-            content: [
-              {
-                type: 'text',
-                text: enforceMcpResponseBudget(
-                  JSON.stringify(
-                    {
-                      suburb,
-                      ...makeZeroInventionEnvelope(
-                        count,
-                        'coct-c3-service-requests',
-                        count === null ? 'count_unavailable' : null,
-                        retrievedAt,
-                      ),
-                    },
-                    null,
-                    2,
-                  ),
-                ),
-              },
-            ],
-          };
-        } catch (err) {
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify(
-                  makeZeroInventionEnvelope(
-                    null,
-                    'coct-c3-service-requests',
-                    err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'upstream_error',
-                    retrievedAt,
-                  ),
-                  null,
-                  2,
-                ),
-              },
-            ],
-          };
-        }
+        const result = await queryC3ServiceVelocity(suburb);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: enforceMcpResponseBudget(JSON.stringify(result, null, 2)),
+            },
+          ],
+        };
       },
     );
 

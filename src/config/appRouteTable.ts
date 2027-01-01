@@ -77,6 +77,7 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'planning/wizard', fullPath: '/app/planning/wizard', canonicalTarget: '/app/planning/wizard', disposition: 'nav', guard: 'auth' },
   { path: 'heritage', fullPath: '/app/heritage', canonicalTarget: '/app/heritage', disposition: 'nav', guard: 'public' },
   { path: 'solar', fullPath: '/app/solar', canonicalTarget: '/app/solar', disposition: 'nav', guard: 'auth' },
+  { path: 'energy-wheeling', fullPath: '/app/energy-wheeling', canonicalTarget: '/app/energy-wheeling', disposition: 'nav', guard: 'auth' },
   { path: 'suburbs', fullPath: '/app/suburbs', canonicalTarget: '/app/suburbs', disposition: 'nav', guard: 'public' },
   { path: 'services/billing', fullPath: '/app/services/billing', canonicalTarget: '/app/services/billing', disposition: 'nav', guard: 'public' },
   { path: 'services/arrears', fullPath: '/app/services/arrears', canonicalTarget: '/app/services/arrears', disposition: 'nav', guard: 'public' },
@@ -145,6 +146,7 @@ export const PUBLIC_TOOL_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'rates', fullPath: '/rates', canonicalTarget: '/rates', disposition: 'nav', guard: 'public' },
   { path: 'second-dwelling', fullPath: '/second-dwelling', canonicalTarget: '/second-dwelling', disposition: 'nav', guard: 'public' },
   { path: 'str-screener', fullPath: '/str-screener', canonicalTarget: '/str-screener', disposition: 'nav', guard: 'public' },
+  { path: 'hospitality-screener', fullPath: '/hospitality-screener', canonicalTarget: '/hospitality-screener', disposition: 'nav', guard: 'public' },
   { path: 'verify', fullPath: '/verify', canonicalTarget: '/verify', disposition: 'nav', guard: 'public' },
   { path: 'verify/:sealId', fullPath: '/verify/:sealId', canonicalTarget: '/verify/:sealId', disposition: 'subroute', guard: 'public' },
 ] as const;
