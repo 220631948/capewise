@@ -526,6 +526,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine, parseCorridorInput } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
+import { createAgentGeocoderAdapter } from './src/server/services/geocodingAdapter.ts';
 import { ReportSealStore, type ReportSealStoreDeps } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -752,7 +753,10 @@ import {
   buildInvitePreviewResponse,
   isEligiblePersonalWorkspaceUpgrade,
 } from './src/services/tenancy/inviteClaimHelpers.ts';
-import { createCapewiseMcpServer, type McpActorContext } from './src/mcp/capewiseMcpServer.ts';
+import {
+  createCapewiseMcpServerWithDeps,
+  type McpActorContext,
+} from './src/mcp/capewiseMcpServer.ts';
 import {
   buildMcpQuotaExceededRpcError,
   checkAndIncrementTenantMcpQuota,
@@ -799,6 +803,7 @@ import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
+import type { AccessibilityHealthMonitor } from './src/server/accessibilityHealthMonitor.ts';
 import { createIndustrialScorecardHandler } from './src/server/routes/industrialScorecardRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
@@ -1477,9 +1482,13 @@ async function startServer() {
     createCctCadastreProxyHandler()
   );
 
-  // Health Check — registered unconditionally before the dev/prod branch so
-  // /api/health answers in production (dist) as well as dev (Vite middleware).
-  registerHealthRoute(app, { getAdminApp });
+  // Health Check & Readiness — registered unconditionally before the dev/prod branch so
+  // /api/health and /api/health/ready answer in production (dist) as well as dev (Vite middleware).
+  let accessibilityHealthMonitor: AccessibilityHealthMonitor | null = null;
+  registerHealthRoute(app, {
+    getAdminApp,
+    getAccessibilityHealthMonitor: () => accessibilityHealthMonitor,
+  });
 
   // ---------------------------------------------------------------------------
   // Development auth bootstrap (OPT-IN, default OFF)
@@ -3227,8 +3236,10 @@ async function startServer() {
 
   const {
     service: accessibilityScorecardService,
+    healthMonitor: configuredAccessibilityHealthMonitor,
     routingProvider: valhallaRoutingProvider,
   } = createConfiguredAccessibilityScorecardService();
+  accessibilityHealthMonitor = configuredAccessibilityHealthMonitor;
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({
     getDb,
@@ -5642,6 +5653,7 @@ async function startServer() {
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        geocoder: createAgentGeocoderAdapter(),
         bylawRagSearch: async (ragInput, ragCtx) => {
           const ragResult = await retrieveBylawsAndNotes(
             ragInput,
@@ -5695,6 +5707,7 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    geocoder: createAgentGeocoderAdapter(),
     bylawRagSearch: async (ragInput, ragCtx) => {
       const ragResult = await retrieveBylawsAndNotes(
         ragInput,
@@ -6016,7 +6029,25 @@ async function startServer() {
         }
       };
 
-      const mcpServer = createCapewiseMcpServer(actorContext);
+      const mcpServer = createCapewiseMcpServerWithDeps(actorContext, {
+        bylawRagSearch: async (ragInput, ragCtx) => {
+          const ragResult = await retrieveBylawsAndNotes(
+            ragInput,
+            {
+              uid: ragCtx.userId,
+              tenantId: ragCtx.tenantId,
+              isSuperAdmin: Boolean(actorContext?.isSuperAdmin),
+            },
+            { firestoreDb: getDb() }
+          );
+          return {
+            clauses: ragResult.clauses,
+            workspaceRecords: ragResult.workspaceRecords,
+            backend: ragResult.backend,
+            latencyMs: ragResult.latencyMs,
+          };
+        },
+      });
       await mcpServer.connect(currentTransport);
       await currentTransport.handleRequest(req, res, req.body);
     } catch (err: unknown) {
@@ -7874,12 +7905,12 @@ async function startServer() {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
-  // Server-side feasibility dossier compilation (rate-limited, dual-mode auth:
-  // authenticated session or verified commercial entitlement token unlocks full
-  // dossiers; unauthenticated guests receive redacted previewOnly summaries).
+  // Server-side feasibility dossier compilation (authenticated, rate-limited,
+  // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
     planningLimiter,
+    requireAuth({ structuredErrors: true }),
     createPermitwiseDossierCompileHandler({
       planningError,
       verifyAuthToken: async (idToken) => {

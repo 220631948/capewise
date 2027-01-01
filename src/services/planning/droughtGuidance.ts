@@ -1,35 +1,33 @@
 /**
  * ============================================================
- * FILE: src/services/planning/droughtWaterStressGuidance.ts
+ * FILE: src/services/planning/droughtGuidance.ts
  * PURPOSE:
- *   Pure, Turf-free static drought and bulk water stress guidance
- *   constant shared between ClimateResilienceService and public
- *   acquisition screeners (e.g. waterResilienceScreenerService).
+ *   Lightweight, Turf-free constant module exporting Cape Town drought and
+ *   bulk water stress resilience guidance shared by ClimateResilienceService
+ *   and public water resilience screeners without pulling spatial libraries
+ *   into public route chunks.
  *
  * RESPONSIBILITIES:
  *   - Export frozen DROUGHT_WATER_STRESS_GUIDANCE HazardRiskFactor constant
- *     without importing EnvironmentalHazardService or @turf/*.
  *
  * ARCHITECTURE ROLE:
- *   Pure static domain constant consumed by ClimateResilienceService.ts
- *   and waterResilienceScreenerService.ts.
+ *   Pure domain constant module consumed by ClimateResilienceService and
+ *   waterResilienceScreenerService. Zero I/O, zero spatial/Turf dependencies.
  *
  * KEY ELEMENTS:
  *   - DROUGHT_WATER_STRESS_GUIDANCE
  *
  * DEPENDENCIES:
- *   - @/types/planning (type-only: HazardRiskFactor)
- *
- * DATA FLOW:
- *   Input:  None (frozen domain constant)
- *   Output: Readonly<HazardRiskFactor>
+ *   - @/types/planning (HazardRiskFactor type only)
  *
  * CHANGE NOTES:
  *   - 2027-01-01: Extracted from ClimateResilienceService.ts so public
- *     /water-resilience lazy chunks do not statically pull vendor-turf.
+ *     screeners (WaterResilienceScreenerPage) do not statically pull
+ *     EnvironmentalHazardService / vendor-turf into their route chunk.
  *
  * AI AGENT NOTES:
- *   - Never import spatial services, @turf/*, or maplibre-gl here.
+ *   - Keep this module strictly free of @turf/*, MapLibre, and spatial
+ *     service imports so lazy chunk boundaries remain clean.
  * ============================================================
  */
 
