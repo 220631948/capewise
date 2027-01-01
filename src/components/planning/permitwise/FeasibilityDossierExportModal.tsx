@@ -34,6 +34,8 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Sent Bearer auth headers via fetchWithAuthRetry when calling
+ *     POST /api/permitwise/parcels/:sg26/dossier/compile.
  *   - 2026-12-29: Added optional "Include STR Hospitality Appendix" toggle for
  *     TIER_2_FEASIBILITY dossiers, forwarded to POST /dossier/compile without adding
  *     any runtime service or PDF engine imports.
