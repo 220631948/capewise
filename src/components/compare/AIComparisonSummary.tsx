@@ -55,7 +55,8 @@ import {
 import type { ParcelRecord } from '@/types/domain';
 import { Button } from '../ui/Button';
 import { InlineAlert } from '../ui/InlineAlert';
-import { geminiService } from '@/services/geminiService';
+import { geminiService, type GroundingCitation } from '@/services/geminiService';
+import { GroundingCitationsBar } from '../ai/GroundingCitationsBar';
 
 export interface AIComparisonSummaryProps {
   items: CompareItem[];
@@ -98,6 +99,7 @@ export function buildDossierFingerprint(
 
 export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items, dossier }) => {
   const [insight, setInsight] = useState<string | null>(null);
+  const [citations, setCitations] = useState<GroundingCitation[]>([]);
   const [insightFingerprint, setInsightFingerprint] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,10 +192,36 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
 
       const prompt = `Compare these Cape Town properties and provide a concise underwriting summary of their key differences, highlighting commercial vs residential suitability based strictly on the observed dossier data below:\n\n${summaries.join('\n')}`;
 
+      const zoningCodes = Array.from(
+        new Set(
+          entries
+            .map((e) => e.zoningCode?.trim().toUpperCase())
+            .filter((z): z is string => Boolean(z))
+        )
+      );
+      const primarySuburb = entries.find((e) => e.suburb)?.suburb ?? undefined;
+      const primaryErf = entries.find((e) => e.erfNumber)?.erfNumber ?? undefined;
+      let capturedCitations: GroundingCitation[] = [];
+
       const text = await geminiService.generateText(
         prompt,
         'You are an expert Cape Town real estate spatial analyst.',
-        controller.signal
+        controller.signal,
+        {
+          ragContext: {
+            enabled: true,
+            erfNumber: primaryErf,
+            suburb: primarySuburb,
+            zoningCodes: zoningCodes.length > 0 ? zoningCodes : undefined,
+            query: `Cape Town DMS 2015 underwriting comparison ${zoningCodes.join(' ')} ${primarySuburb ?? ''} commercial residential bulk development rules`.trim(),
+            includeBylaws: true,
+            includeWorkspaceNotes: true,
+            limit: 6,
+          },
+          onGroundingCitations: (nextCitations) => {
+            capturedCitations = nextCitations;
+          },
+        }
       );
       if (
         !mountedRef.current ||
@@ -204,6 +232,7 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
       }
       if (!text) throw new Error('Failed to generate insight from Gemini');
       setInsight(text);
+      setCitations(capturedCitations);
       setInsightFingerprint(requestFingerprint);
     } catch (e: unknown) {
       if (
@@ -267,12 +296,15 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
       )}
 
       {insight && (
-        <div
-          className={`prose prose-sm max-w-none text-surface-800 bg-surface-50 p-4 rounded border border-primary-100 shadow-sm mt-3 ${
-            loading ? 'opacity-60' : ''
-          }`}
-        >
-          {insight}
+        <div className="space-y-3 mt-3">
+          <div
+            className={`prose prose-sm max-w-none text-surface-800 bg-surface-50 p-4 rounded border border-primary-100 shadow-sm ${
+              loading ? 'opacity-60' : ''
+            }`}
+          >
+            {insight}
+          </div>
+          <GroundingCitationsBar citations={citations} />
         </div>
       )}
     </div>

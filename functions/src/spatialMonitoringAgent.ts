@@ -52,6 +52,9 @@
  *     `changeHash`, and `retrievedAt`
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Hardened monitoring with deterministic `match_logs` document IDs,
+ *     commit-before-snapshot ordering, isolated catch-block snapshot error writes,
+ *     and compacted/size-bounded `watchlist_monitor_snapshots` documents.
  *   - 2026-12-30: Deferred match_logs hash reads until diffs exist, added run-scoped
  *     promise caches for user/tenant erfs, projected Firestore queries with .select(),
  *     and parallelized per-watchlist register polling via Promise.all.
@@ -138,6 +141,9 @@ export const ERF_VALUATION_SELECT_FIELDS = [
 ] as const;
 
 export const MAX_RESULT_RECORD_COUNT = 200;
+export const MAX_SNAPSHOT_RECORDS = 250;
+export const MAX_SNAPSHOT_BYTES = 512 * 1024;
+const MAX_SNAPSHOT_FIELD_LENGTH = 200;
 export const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
 export const MIN_UPSTREAM_TIMEOUT_MS = 8_000;
 export const MAX_UPSTREAM_TIMEOUT_MS = 12_000;
@@ -307,8 +313,197 @@ function formatIsoOrValue(value: unknown): string | null {
   return asNonEmptyString(value);
 }
 
+export function normalizeMatchLogRegisterKey(sourceRegister: string | undefined): string {
+  const normalized = (sourceRegister ?? '').trim().toLowerCase();
+  if (normalized === 'coct_property_zoning' || normalized === 'zoning') {
+    return 'zoning';
+  }
+  return normalized || 'unknown';
+}
+
+function normalizeFingerprintValue(value: unknown): string | number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed.toUpperCase() : null;
+  }
+  return null;
+}
+
+export function computeCanonicalChangeFingerprint(payload: Record<string, unknown>): string {
+  const sortedEntries = Object.keys(payload)
+    .sort()
+    .map((key) => [key, payload[key] ?? null]);
+  return createHash('sha256').update(JSON.stringify(sortedEntries)).digest('hex').slice(0, 24);
+}
+
+export function buildDeterministicMatchLogId(input: {
+  watchlistId: string;
+  sourceRegister?: string;
+  erfNumber: string;
+  changeFingerprint: string;
+}): string {
+  const watchlistId = input.watchlistId.trim();
+  const registerKey = normalizeMatchLogRegisterKey(input.sourceRegister);
+  const erfNumber = input.erfNumber.trim().toUpperCase();
+  const fingerprint = input.changeFingerprint.trim().toLowerCase().slice(0, 24);
+  const digest = createHash('sha256')
+    .update(JSON.stringify([watchlistId, registerKey, erfNumber, fingerprint]))
+    .digest('hex')
+    .slice(0, 32);
+  return `ml_${digest}`;
+}
+
+function compactFieldValue(value: string | number | null): string | number | null {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    return trimmed.length > MAX_SNAPSHOT_FIELD_LENGTH
+      ? trimmed.slice(0, MAX_SNAPSHOT_FIELD_LENGTH)
+      : trimmed;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  return null;
+}
+
+export function compactAndBoundSnapshotRecords(
+  records: Record<string, NormalizedRegisterRecord>,
+  options: { maxRecords?: number; maxBytes?: number } = {}
+): Record<string, NormalizedRegisterRecord> {
+  const maxRecords = Math.max(1, options.maxRecords ?? MAX_SNAPSHOT_RECORDS);
+  const maxBytes = Math.max(1024, options.maxBytes ?? MAX_SNAPSHOT_BYTES);
+  const bounded: Record<string, NormalizedRegisterRecord> = {};
+  const sortedKeys = Object.keys(records).sort();
+  let runningBytes = 2; // '{}'
+  let count = 0;
+
+  for (const key of sortedKeys) {
+    if (count >= maxRecords) {
+      break;
+    }
+    const raw = records[key];
+    if (!raw) continue;
+
+    const compactedFields: Record<string, string | number | null> = {};
+    for (const fieldKey of Object.keys(raw.fields).sort()) {
+      const compactedVal = compactFieldValue(raw.fields[fieldKey]);
+      if (compactedVal !== null) {
+        compactedFields[fieldKey] = compactedVal;
+      }
+    }
+
+    const compactedRecord: NormalizedRegisterRecord = {
+      recordKey: raw.recordKey,
+      erfNumber: raw.erfNumber.slice(0, MAX_SNAPSHOT_FIELD_LENGTH),
+      allotmentArea: raw.allotmentArea.slice(0, MAX_SNAPSHOT_FIELD_LENGTH),
+      fields: compactedFields,
+    };
+
+    const entryBytes =
+      Buffer.byteLength(JSON.stringify(key), 'utf8') +
+      1 +
+      Buffer.byteLength(JSON.stringify(compactedRecord), 'utf8') +
+      (count > 0 ? 1 : 0);
+
+    if (runningBytes + entryBytes > maxBytes) {
+      break;
+    }
+
+    bounded[key] = compactedRecord;
+    runningBytes += entryBytes;
+    count += 1;
+  }
+
+  return bounded;
+}
+
 function computeDeterministicHash(parts: unknown): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24);
+}
+
+function computeRegisterChangeHash(
+  watchlistId: string,
+  register: MonitoredRegister,
+  recordKey: string,
+  curr: NormalizedRegisterRecord,
+  kind: 'added' | 'updated',
+  changedPairs?: Array<[string, string | number | null, string | number | null]>
+): string {
+  if (register === 'building_plans') {
+    const sharedPayload: Record<string, unknown> = {
+      caseId: normalizeFingerprintValue(curr.fields.caseId),
+      erfNumber: normalizeFingerprintValue(curr.erfNumber),
+      suburb: normalizeFingerprintValue(curr.allotmentArea),
+      workDescription: normalizeFingerprintValue(curr.fields.workDescription),
+      submissionDate: normalizeFingerprintValue(curr.fields.submissionDate),
+      approvalDate: normalizeFingerprintValue(curr.fields.approvalDate),
+      commencementDate: normalizeFingerprintValue(curr.fields.commencementDate),
+      completionDate: normalizeFingerprintValue(curr.fields.completionDate),
+    };
+    const sharedFieldNames = new Set([
+      'caseId',
+      'workDescription',
+      'submissionDate',
+      'approvalDate',
+      'commencementDate',
+      'completionDate',
+    ]);
+    if (
+      kind === 'updated' &&
+      changedPairs &&
+      changedPairs.every(([field]) => !sharedFieldNames.has(field))
+    ) {
+      for (const [field, , newVal] of changedPairs) {
+        sharedPayload[field] = normalizeFingerprintValue(newVal);
+      }
+    }
+    return computeCanonicalChangeFingerprint(sharedPayload);
+  }
+
+  if (register === 'coct_property_zoning' && curr.fields.zoning !== undefined && curr.fields.zoning !== null) {
+    const sharedPayload: Record<string, unknown> = {
+      erfNumber: normalizeFingerprintValue(curr.erfNumber),
+      suburb: normalizeFingerprintValue(curr.allotmentArea),
+      zoning: normalizeFingerprintValue(curr.fields.zoning),
+    };
+    if (
+      kind === 'updated' &&
+      changedPairs &&
+      changedPairs.every(([field]) => field !== 'zoning')
+    ) {
+      for (const [field, , newVal] of changedPairs) {
+        sharedPayload[field] = normalizeFingerprintValue(newVal);
+      }
+    }
+    return computeCanonicalChangeFingerprint(sharedPayload);
+  }
+
+  if (kind === 'added') {
+    const sortedFieldKeys = Object.keys(curr.fields).sort();
+    const canonicalPayload = sortedFieldKeys.map((field) => [field, curr.fields[field]]);
+    return computeDeterministicHash({
+      watchlistId,
+      register,
+      recordKey,
+      kind: 'added',
+      fields: canonicalPayload,
+    });
+  }
+
+  return computeDeterministicHash({
+    watchlistId,
+    register,
+    recordKey,
+    kind: 'updated',
+    changes: changedPairs ?? [],
+  });
 }
 
 function formatFieldValue(value: string | number | null | undefined): string {
@@ -347,14 +542,7 @@ export function computeRegisterDiff(
           ? `New record detected (${summaryParts.join(', ')})`
           : `New ${register} record detected for ERF ${curr.erfNumber}`;
 
-      const canonicalPayload = sortedFieldKeys.map((field) => [field, curr.fields[field]]);
-      const changeHash = computeDeterministicHash({
-        watchlistId,
-        register,
-        recordKey: key,
-        kind: 'added',
-        fields: canonicalPayload,
-      });
+      const changeHash = computeRegisterChangeHash(watchlistId, register, key, curr, 'added');
 
       diffs.push({
         recordKey: key,
@@ -392,13 +580,14 @@ export function computeRegisterDiff(
       )
       .join('; ');
 
-    const changeHash = computeDeterministicHash({
+    const changeHash = computeRegisterChangeHash(
       watchlistId,
       register,
-      recordKey: key,
-      kind: 'updated',
-      changes: changedPairs,
-    });
+      key,
+      curr,
+      'updated',
+      changedPairs
+    );
 
     diffs.push({
       recordKey: key,
@@ -901,7 +1090,17 @@ export function createSpatialMonitoringFirestoreAdapter(
         const chunk = entries.slice(i, i + FIRESTORE_BATCH_WRITE_LIMIT);
         const batch = db.batch();
         for (const entry of chunk) {
-          const ref = db.collection('match_logs').doc();
+          const docId = buildDeterministicMatchLogId({
+            watchlistId: String(entry.watchlistId ?? ''),
+            sourceRegister:
+              typeof entry.sourceRegister === 'string' ? entry.sourceRegister : undefined,
+            erfNumber: String(entry.erfNumber ?? ''),
+            changeFingerprint:
+              typeof entry.changeHash === 'string' && entry.changeHash.trim().length > 0
+                ? entry.changeHash
+                : String(entry.changeSummary ?? ''),
+          });
+          const ref = db.collection('match_logs').doc(docId);
           batch.set(ref, entry);
         }
         await batch.commit();
@@ -1054,11 +1253,13 @@ export async function runScheduledSpatialMonitoring(
             ownerTenantId = result.ownerTenantId;
           }
 
+          const boundedCurrentRecords = compactAndBoundSnapshotRecords(currentRecords);
+
           const diffs = computeRegisterDiff(
             doc.id,
             register,
             prevSnapshot?.records ?? {},
-            currentRecords,
+            boundedCurrentRecords,
             nowIso
           );
 
@@ -1067,15 +1268,18 @@ export async function runScheduledSpatialMonitoring(
             ownerUid: config.ownerUid,
             ...(ownerTenantId ? { tenantId: ownerTenantId } : {}),
             register,
-            records: currentRecords,
+            records: boundedCurrentRecords,
             lastRunAt: nowIso,
             lastSuccessAt: nowIso,
             lastError: null,
             status: 'ok',
           };
-          await adapter.saveSnapshot(snapshotId, nextSnapshot);
 
-          return { ownerTenantId, diffs };
+          return {
+            ownerTenantId,
+            diffs,
+            pendingSnapshot: { snapshotId, snapshot: nextSnapshot },
+          };
         } catch (err: unknown) {
           summary.upstreamErrors += 1;
           const message = err instanceof Error ? err.message : 'Upstream register polling failed';
@@ -1091,17 +1295,26 @@ export async function runScheduledSpatialMonitoring(
             lastError: message,
             status: 'error',
           };
-          await adapter.saveSnapshot(snapshotId, preservedSnapshot);
+          try {
+            await adapter.saveSnapshot(snapshotId, preservedSnapshot);
+          } catch (snapshotErr: unknown) {
+            console.error(
+              `[spatialMonitoringAgent] Failed to persist error snapshot ${snapshotId}:`,
+              snapshotErr instanceof Error ? snapshotErr.message : snapshotErr
+            );
+          }
           return null;
         }
       })
     );
 
     const candidateEntries: Array<{ diff: RegisterDiffItem; ownerTenantId: string | null }> = [];
+    const pendingSnapshots: Array<{ snapshotId: string; snapshot: MonitorSnapshotDoc }> = [];
     for (const outcome of registerOutcomes) {
-      if (!outcome || outcome.diffs.length === 0) {
+      if (!outcome) {
         continue;
       }
+      pendingSnapshots.push(outcome.pendingSnapshot);
       for (const diff of outcome.diffs) {
         candidateEntries.push({ diff, ownerTenantId: outcome.ownerTenantId });
       }
@@ -1139,6 +1352,10 @@ export async function runScheduledSpatialMonitoring(
         await adapter.commitMatchLogs(newMatchLogs);
         summary.alertsWritten += newMatchLogs.length;
       }
+    }
+
+    for (const { snapshotId, snapshot } of pendingSnapshots) {
+      await adapter.saveSnapshot(snapshotId, snapshot);
     }
   });
 

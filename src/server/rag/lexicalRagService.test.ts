@@ -43,8 +43,16 @@ import {
   retrieveBylawsAndNotes,
   rankClausesInMemory,
   scrubWorkspaceRecordForLlm,
+  queryClausesFromPostgres,
+  resetPgTrgmCacheForTests,
 } from './lexicalRagService.ts';
-import { searchWorkspaceRecords } from '../../db/operations.ts';
+import {
+  searchWorkspaceRecords,
+  resetWorkspaceSearchTsvCacheForTests,
+} from '../../db/operations.ts';
+import { runLexicalRagMigrationAndSeed } from '../../../scripts/seed-lexical-rag.ts';
+import { BYLAW_CLAUSES_CORPUS } from '../../data/bylawClausesCorpus.ts';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import {
   createEngine,
   REGISTERED_TOOL_NAMES,
@@ -551,7 +559,7 @@ describe('Gemini route grounding, PII scrubbing, and RezoningWizard contract', (
     }
   });
 
-  it('RezoningWizard passes parcel/zoning ragContext and preserves deterministicTemplate fallback', () => {
+  it('RezoningWizard passes parcel/zoning ragContext, captures citations, and preserves deterministicTemplate fallback', () => {
     const wizardSrc = fs.readFileSync(
       path.join(rootDir, 'src/pages/planning/RezoningWizard.tsx'),
       'utf8'
@@ -561,6 +569,189 @@ describe('Gemini route grounding, PII scrubbing, and RezoningWizard contract', (
     assert.match(wizardSrc, /proposedZoning:\s*state\.proposedZoning/);
     assert.match(wizardSrc, /erfNumber:\s*state\.erfNumber/);
     assert.match(wizardSrc, /sectionRef:\s*'Section 99'/);
+    assert.match(wizardSrc, /onGroundingCitations:/);
+    assert.match(wizardSrc, /GroundingCitationsBar/);
     assert.match(wizardSrc, /aiDraftedMotivation:\s*deterministicTemplate/);
+  });
+});
+
+describe('Lexical RAG migration & seed runner, pg_trgm fallback, and search_tsv GIN queries', () => {
+  const pgDialect = new PgDialect();
+
+  it('runLexicalRagMigrationAndSeed runs twice idempotently and upserts all 18 clauses without duplicates', async () => {
+    const executedSql: string[] = [];
+    const upsertedClauseKeys = new Map<string, number>();
+
+    const executeSql = async (query: any) => {
+      const compiled = pgDialect.sqlToQuery(query);
+      executedSql.push(compiled.sql);
+      if (/INSERT INTO rag\.bylaw_clauses/i.test(compiled.sql)) {
+        const clauseKey = String(compiled.params[0] ?? '');
+        upsertedClauseKeys.set(clauseKey, (upsertedClauseKeys.get(clauseKey) ?? 0) + 1);
+      }
+      return { rows: [] };
+    };
+
+    const first = await runLexicalRagMigrationAndSeed({
+      checkSqlActive: async () => true,
+      executeSql,
+    });
+    const second = await runLexicalRagMigrationAndSeed({
+      checkSqlActive: async () => true,
+      executeSql,
+    });
+
+    assert.equal(first.migrated, true);
+    assert.equal(first.skipped, false);
+    assert.equal(first.seeded, BYLAW_CLAUSES_CORPUS.length);
+    assert.equal(second.migrated, true);
+    assert.equal(second.skipped, false);
+    assert.equal(second.seeded, BYLAW_CLAUSES_CORPUS.length);
+    assert.ok(BYLAW_CLAUSES_CORPUS.length >= 17, 'corpus must contain statutory clauses');
+    assert.equal(
+      upsertedClauseKeys.size,
+      BYLAW_CLAUSES_CORPUS.length,
+      'all unique clause keys must be upserted without duplicates'
+    );
+    for (const [key, count] of upsertedClauseKeys.entries()) {
+      assert.equal(count, 2, `clause ${key} must be upserted idempotently across both runs`);
+    }
+    assert.ok(
+      executedSql.some((s) => /CREATE TABLE IF NOT EXISTS rag\.bylaw_clauses/i.test(s)),
+      'migration SQL must be executed'
+    );
+    assert.ok(
+      executedSql.some((s) => /ON CONFLICT \(clause_key\) DO UPDATE SET/i.test(s)),
+      'seed SQL must use ON CONFLICT upsert'
+    );
+  });
+
+  it('queryClausesFromPostgres runs pg_trgm similarity fallback when installed and falls back safely when absent', async () => {
+    resetPgTrgmCacheForTests();
+    const trgmQueries: string[] = [];
+
+    const withTrgmResults = await queryClausesFromPostgres(
+      { query: 'rezonng depature secton 99', limit: 4 },
+      {
+        hasPgTrgm: async () => true,
+        executeSql: async (query) => {
+          const compiled = pgDialect.sqlToQuery(query);
+          trgmQueries.push(compiled.sql);
+          if (/similarity\(/i.test(compiled.sql)) {
+            return {
+              rows: [
+                {
+                  clauseCode: 'MPBL-2015-S99-1',
+                  instrument: 'MPBL 2015',
+                  sectionNumber: 'Section 99(1)',
+                  title: 'Minimum Threshold Requirements for Decision-Making',
+                  zoningTags: ['SR1', 'GR2'],
+                  excerpt: 'Section 99(1) minimum threshold requirements.',
+                  sourceUrl: 'https://www.capetown.gov.za/',
+                  score: 0.42,
+                },
+              ],
+            };
+          }
+          // Primary FTS returns 0 rows for misspelled query
+          return { rows: [] };
+        },
+      }
+    );
+
+    assert.ok(Array.isArray(withTrgmResults) && withTrgmResults.length === 1);
+    assert.equal(withTrgmResults[0].clauseCode, 'MPBL-2015-S99-1');
+    assert.ok(
+      trgmQueries.some((s) => /similarity\(/i.test(s) && /word_similarity\(/i.test(s) && /bc\.title % /i.test(s)),
+      'must run pg_trgm similarity query using GIN-indexed % / <% operators when pg_trgm is installed'
+    );
+
+    // When pg_trgm is absent, must NOT invoke similarity() and must return [] (not null) if table is seeded
+    resetPgTrgmCacheForTests();
+    const withoutTrgmQueries: string[] = [];
+    const withoutTrgmResults = await queryClausesFromPostgres(
+      { query: 'rezonng depature', limit: 4 },
+      {
+        hasPgTrgm: async () => false,
+        executeSql: async (query) => {
+          const compiled = pgDialect.sqlToQuery(query);
+          withoutTrgmQueries.push(compiled.sql);
+          if (/SELECT 1 AS has_rows FROM rag\.bylaw_clauses/i.test(compiled.sql)) {
+            return { rows: [{ has_rows: 1 }] };
+          }
+          return { rows: [] };
+        },
+      }
+    );
+
+    assert.deepEqual(withoutTrgmResults, []);
+    assert.equal(
+      withoutTrgmQueries.some((s) => /similarity\(/i.test(s)),
+      false,
+      'must never execute pg_trgm functions when pg_trgm is absent'
+    );
+  });
+
+  it('searchWorkspaceRecords uses stored search_tsv columns and keeps app.tenant_id RLS active', async () => {
+    resetWorkspaceSearchTsvCacheForTests();
+    const capturedQueries: Array<{ sql: string; params: unknown[] }> = [];
+
+    const res = await searchWorkspaceRecords(
+      { query: 'heritage setback', limit: 5 },
+      null,
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false },
+      {
+        checkSqlActive: async () => true,
+        searchTsvSupport: {
+          property_notes: true,
+          field_observations: true,
+          field_inspections: true,
+        },
+        runTransaction: async (fn) => {
+          return fn({
+            execute: async (query: any) => {
+              const compiled = pgDialect.sqlToQuery(query);
+              capturedQueries.push({ sql: compiled.sql, params: compiled.params });
+              if (/FROM public\.property_notes/i.test(compiled.sql)) {
+                return {
+                  rows: [
+                    {
+                      id: 'note-1',
+                      propertyId: '1042',
+                      tenantId: 'tenant-alpha',
+                      userUid: 'user-a1',
+                      title: 'Heritage note',
+                      excerpt: 'Setback review',
+                      score: 0.75,
+                      createdAt: '2026-12-30T10:00:00Z',
+                    },
+                  ],
+                };
+              }
+              return { rows: [] };
+            },
+          });
+        },
+      }
+    );
+
+    assert.equal(res.backend, 'postgres');
+    assert.equal(res.records.length, 1);
+
+    const rlsQuery = capturedQueries.find((q) => /set_config\('app\.tenant_id'/i.test(q.sql));
+    assert.ok(rlsQuery, 'must bind app.tenant_id RLS setting inside transaction');
+    assert.ok(rlsQuery.params.includes('tenant-alpha'));
+
+    const pnQuery = capturedQueries.find((q) => /FROM public\.property_notes/i.test(q.sql));
+    const foQuery = capturedQueries.find((q) => /FROM public\.field_observations/i.test(q.sql));
+    const fiQuery = capturedQueries.find((q) => /FROM public\.field_inspections/i.test(q.sql));
+
+    assert.ok(pnQuery && /pn\.search_tsv @@ websearch_to_tsquery/i.test(pnQuery.sql));
+    assert.ok(foQuery && /fo\.search_tsv @@ websearch_to_tsquery/i.test(foQuery.sql));
+    assert.ok(fiQuery && /fi\.search_tsv @@ websearch_to_tsquery/i.test(fiQuery.sql));
+
+    assert.equal(/to_tsvector/i.test(pnQuery.sql), false, 'property_notes must not recompute to_tsvector inline when search_tsv exists');
+    assert.equal(/to_tsvector/i.test(foQuery.sql), false, 'field_observations must not recompute to_tsvector inline when search_tsv exists');
+    assert.equal(/to_tsvector/i.test(fiQuery.sql), false, 'field_inspections must not recompute to_tsvector inline when search_tsv exists');
   });
 });
