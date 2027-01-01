@@ -30,6 +30,9 @@
  *   Output: DOM assertions on rendered header links, buttons, and router state
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated header/search trigger assertions for lg: expansion,
+ *     single-line truncation, h-11 sizing, xl:inline EPSG:4326 deferral, and
+ *     removal of sm:min-w-[12rem] / z-50 on the search slot wrapper.
  *   - 2026-12-30: Added unit tests for the Radix Sheet workspace navigation drawer
  *     (header button & capewise:open-workspace-menu triggers, fixed z-drawer overlay,
  *     aria-modal="true", backdrop/Escape/close-button/route-change dismissal, and
@@ -406,7 +409,7 @@ describe('AppLayout guest and authenticated header CTAs', () => {
       const container = await renderLayout({ user, isAuthReady: true });
       const header = container.querySelector('header');
       assert.ok(header, 'expected header element');
-      assert.ok(header.className.includes('px-2'), 'header should tighten mobile horizontal padding to px-2');
+      assert.ok(header.className.includes('px-2 sm:px-3 lg:px-6'), 'header should tighten tablet horizontal padding to px-2 sm:px-3 lg:px-6');
       assert.ok(header.className.includes('gap-1.5'), 'header should tighten mobile gap to gap-1.5');
 
       const brandLink = container.querySelector('header a[aria-label="CapeWise GIS — go to map"]');
@@ -426,17 +429,37 @@ describe('AppLayout guest and authenticated header CTAs', () => {
       assert.ok(searchBtn, 'expected OmniSearchPalette trigger button');
       assert.ok(searchBtn.className.includes('min-w-[44px]'), 'search trigger must enforce min-w-[44px]');
       assert.ok(searchBtn.className.includes('min-h-[44px]'), 'search trigger must enforce min-h-[44px]');
+      assert.ok(searchBtn.className.includes('h-11'), 'search trigger must lock height to h-11');
+      assert.equal(searchBtn.className.includes('h-auto'), false, 'search trigger must not use h-auto');
       assert.ok(searchBtn.className.includes('shrink-0'), 'search trigger must be shrink-0');
+      assert.ok(searchBtn.className.includes('lg:justify-start lg:flex-1'), 'search trigger should expand at lg:');
 
       const searchWrapper = searchBtn.parentElement;
-      assert.ok(searchWrapper?.className.includes('w-auto sm:w-full'), 'search wrapper should use w-auto sm:w-full');
-      assert.ok(searchWrapper?.className.includes('p-0 sm:px-3'), 'search wrapper should remove mobile padding');
+      assert.ok(searchWrapper?.className.includes('min-h-[44px] h-11'), 'search wrapper should lock height to min-h-[44px] h-11');
+      assert.equal(searchWrapper?.className.includes('h-auto'), false, 'search wrapper must not use h-auto');
+      assert.ok(searchWrapper?.className.includes('w-fit lg:w-full'), 'search wrapper should use w-fit lg:w-full');
+      assert.ok(searchWrapper?.className.includes('p-0 lg:px-3 lg:py-1.5'), 'search wrapper should expand padding at lg:');
+
+      const searchSlot = searchWrapper?.parentElement;
+      assert.ok(searchSlot?.className.includes('flex-1 min-w-0 max-w-full sm:max-w-md'), 'search slot should be shrinkable inside its flex parent');
+      assert.equal(searchSlot?.className.includes('sm:min-w-[12rem]'), false, 'search slot must not enforce sm:min-w-[12rem]');
+      assert.equal(searchSlot?.className.includes('z-50'), false, 'search slot must not paint over siblings with z-50');
 
       const placeholder = searchBtn.querySelector('span');
-      assert.ok(placeholder?.className.includes('hidden sm:inline'), 'search placeholder should hide below sm:');
+      assert.ok(placeholder?.className.includes('hidden lg:inline'), 'search placeholder should hide below lg:');
+      assert.ok(placeholder?.className.includes('truncate whitespace-nowrap'), 'search placeholder should truncate on a single line');
+      assert.equal(placeholder?.className.includes('whitespace-normal'), false, 'search placeholder must not wrap');
+      assert.equal(placeholder?.className.includes('break-words'), false, 'search placeholder must not break words');
 
       const kbdWrapper = searchWrapper?.querySelector('kbd')?.parentElement;
-      assert.ok(kbdWrapper?.className.includes('hidden sm:flex'), 'kbd wrapper should hide below sm:');
+      assert.ok(kbdWrapper?.className.includes('hidden lg:flex'), 'kbd wrapper should hide below lg:');
+
+      const connectivityPill = container.querySelector('header button[title="Click to re-check geospatial gateways"]');
+      assert.ok(connectivityPill?.parentElement?.className.includes('gap-1.5 lg:gap-3'), 'right action group should tighten tablet gaps to gap-1.5 lg:gap-3');
+      const epsgLabel = Array.from(connectivityPill?.querySelectorAll('span') ?? []).find(
+        (span) => span.textContent?.trim() === 'EPSG:4326'
+      );
+      assert.ok(epsgLabel?.className.includes('hidden xl:inline'), 'EPSG:4326 suffix should defer to xl:inline');
 
       if (unmountRoot) {
         await unmountRoot();
