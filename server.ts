@@ -781,6 +781,7 @@ import { createInfrastructureSitingRouter } from './src/server/routes/infrastruc
 import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
+import { createSocialFacilityRouter } from './src/server/routes/socialFacilityRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import {
   PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
@@ -6401,6 +6402,7 @@ async function startServer() {
     }),
   );
   app.use(createSuburbStressRouter(mapsLimiter));
+  app.use(createSocialFacilityRouter(mapsLimiter));
   app.use(createAcquisitionRadarRouter(requireAuth(), mapsLimiter));
   app.use(
     createWatchlistMonitorRouter({
