@@ -10,7 +10,7 @@
  *
  * RESPONSIBILITIES:
  *   - Preserve the `ZoningRestrictionDetails` and `ZoningCodeOption` contracts
- *   - Expose `COCT_DMS_ZONING_OPTIONS` across all 27 canonical DMS 2015 zones
+ *   - Expose `COCT_DMS_ZONING_OPTIONS` across all 28 canonical DMS 2015 zones
  *   - Delegate all statutory limits (FAR, height, coverage, setbacks, uses)
  *     to `dmsScheduleRepository` with O(1) bounded caching
  *
@@ -22,7 +22,7 @@
  *
  * KEY ELEMENTS:
  *   - ZoningRestrictionDetails, ZoningCodeOption interfaces
- *   - COCT_DMS_ZONING_OPTIONS list (all 27 DMS 2015 zones)
+ *   - COCT_DMS_ZONING_OPTIONS list (all 28 DMS 2015 zones)
  *   - getZoningDetails()
  *
  * DEPENDENCIES:
@@ -35,8 +35,10 @@
  *     ZoningRestrictionDetails derived from canonical `DmsZoneRules`
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Merged master industrial/RI token-boundary matching and keyword
+ *     fallbacks (GI1, GI2, RI) into the canonical 28-zone `dmsScheduleRepository` adapter.
  *   - 2026-12-30: Replaced hardcoded 12-code ZONING_DATABASE with a thin adapter
- *     over `dmsScheduleRepository` covering all 27 canonical CoCT DMS 2015 zones
+ *     over `dmsScheduleRepository` covering all canonical CoCT DMS 2015 zones
  *     and fixing drifted FAR values (GR4 1.5, GB3 2.0, MU1 1.5, MU2 4.0, GB7 12.0).
  *   - 2026-12-24: Exported COCT_DMS_ZONING_OPTIONS and ZoningCodeOption for structured zoning pickers.
  *
@@ -150,7 +152,7 @@ function toZoningRestrictionDetails(rules: DmsZoneRules): ZoningRestrictionDetai
   };
 }
 
-// Pre-built lookup map over all 27 canonical DMS 2015 zones
+// Pre-built lookup map over all 28 canonical DMS 2015 zones
 const CANONICAL_ZONING_MAP: Readonly<Record<string, ZoningRestrictionDetails>> = Object.freeze(
   Object.fromEntries(
     dmsScheduleRepository.zoneCodes.map((code) => {
@@ -160,9 +162,15 @@ const CANONICAL_ZONING_MAP: Readonly<Record<string, ZoningRestrictionDetails>> =
   ),
 );
 
-// Sorted longest-first so multi-character codes match cleanly in composite strings
+// Sorted longest-first with token-boundary matchers to prevent substring collisions (e.g. RI inside INDUSTRIAL)
 const ZONING_KEYS: readonly string[] = Object.freeze(
   [...dmsScheduleRepository.zoneCodes].sort((a, b) => b.length - a.length),
+);
+const ZONING_KEY_MATCHERS: ReadonlyArray<{ key: string; regex: RegExp }> = Object.freeze(
+  ZONING_KEYS.map((key) => ({
+    key,
+    regex: new RegExp(`(^|[^A-Z0-9])${key}([^A-Z0-9]|$)`),
+  })),
 );
 
 export const COCT_DMS_ZONING_OPTIONS: readonly ZoningCodeOption[] = Object.freeze(
@@ -181,6 +189,20 @@ const CACHE_LIMIT = 500;
 const zoningLookupCache = new Map<string, ZoningRestrictionDetails>();
 
 function resolveByKeywordOrFallback(zoningRaw: string, normalized: string): ZoningRestrictionDetails {
+  if (normalized.includes('RISK INDUSTRY') || normalized.includes('RISK-INDUSTRY') || normalized.includes('NOXIOUS')) {
+    return CANONICAL_ZONING_MAP.RI;
+  }
+  if (
+    normalized.includes('GENERAL INDUSTRIAL 2') ||
+    normalized.includes('GI 2') ||
+    normalized.includes('GI-2') ||
+    normalized.includes('HEAVY INDUSTRY')
+  ) {
+    return CANONICAL_ZONING_MAP.GI2;
+  }
+  if (normalized.includes('GENERAL INDUSTRIAL 1') || normalized.includes('GI 1') || normalized.includes('GI-1')) {
+    return CANONICAL_ZONING_MAP.GI1;
+  }
   if (normalized.includes('BUSINESS') || normalized.includes('RETAIL') || normalized.includes('COMMERCIAL')) {
     return CANONICAL_ZONING_MAP.GB1;
   }
@@ -209,7 +231,7 @@ function resolveByKeywordOrFallback(zoningRaw: string, normalized: string): Zoni
 
 /**
  * Resolves comprehensive City of Cape Town statutory zoning details from any zoning string or code
- * using the canonical 27-zone `dmsScheduleRepository` (`data/statutory/coct-dms-2015.json`).
+ * using the canonical 28-zone `dmsScheduleRepository` (`data/statutory/coct-dms-2015.json`).
  */
 export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
   if (!zoningRaw) {
@@ -224,25 +246,17 @@ export function getZoningDetails(zoningRaw?: string): ZoningRestrictionDetails {
   const normalized = normalizeDmsZoneCode(zoningRaw);
   let result: ZoningRestrictionDetails | undefined;
 
-  // 1. Direct canonical repository match (handles all 27 zones + R1/R2 aliases)
+  // 1. Direct canonical repository match (handles all 28 zones + R1/R2 aliases)
   const directRules = dmsScheduleRepository.getZoneRules(normalized);
   if (directRules) {
     result = CANONICAL_ZONING_MAP[directRules.code];
   }
 
-  // 2. Token / substring match for composite GIS strings (e.g. "GB7 - General Business", "SR2-Commercial")
+  // 2. Token-boundary match for composite GIS strings (e.g. "GB7 - General Business", "SR2-Commercial")
+  //    without letting short codes like RI collide with words like INDUSTRIAL.
   if (!result) {
-    for (const key of ZONING_KEYS) {
-      if (new RegExp(`\\b${key}\\b`).test(normalized)) {
-        result = CANONICAL_ZONING_MAP[key];
-        break;
-      }
-    }
-  }
-
-  if (!result) {
-    for (const key of ZONING_KEYS) {
-      if (normalized.includes(key)) {
+    for (const { key, regex } of ZONING_KEY_MATCHERS) {
+      if (regex.test(normalized)) {
         result = CANONICAL_ZONING_MAP[key];
         break;
       }
