@@ -113,6 +113,7 @@ import {
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
+import { createCogReflectanceSampler } from '../services/earthObservation/sentinelCogSampler.ts';
 import { getSuburbList } from '../services/suburbRegistryService.ts';
 import {
   DEFAULT_MIN_SAMPLE_FLOOR,
@@ -1483,6 +1484,8 @@ export function createCapewiseMcpServerWithDeps(
         const result = await stacSentinelProvider.getParcelObservation(longitude, latitude, {
           maxCloudCoverPercent,
           maxLookbackDays,
+          customReflectanceSampler:
+            stacSentinelProvider.getDefaultReflectanceSampler() ?? createCogReflectanceSampler(),
         });
 
         return {
