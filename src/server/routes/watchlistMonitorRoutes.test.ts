@@ -1095,22 +1095,13 @@ describe('Watchlist monitoring concurrency and parallel register polling', () =>
       ...baseStore,
       getSnapshot: async (snapshotId) => {
         const watchlistId = snapshotId.split('__')[0];
-        activeWatchlists += 1;
-        maxActiveWatchlists = Math.max(maxActiveWatchlists, activeWatchlists);
-        try {
-          // Vary latency so later watchlists finish before earlier ones
-          const num = Number(watchlistId.slice(3));
-          await delay(num % 2 === 0 ? 10 : 25);
-          if (watchlistId === 'wl-04' || watchlistId === 'wl-09') {
-            throw new Error(`simulated snapshot read failure for ${watchlistId}`);
-          }
-          return await baseStore.getSnapshot(snapshotId);
-        } finally {
-          // Keep activeWatchlists tracked until saveSnapshot or error
-          if (watchlistId === 'wl-04' || watchlistId === 'wl-09') {
-            activeWatchlists -= 1;
-          }
+        // Vary latency so later watchlists finish before earlier ones
+        const num = Number(watchlistId.slice(3));
+        await delay(num % 2 === 0 ? 10 : 25);
+        if (watchlistId === 'wl-04' || watchlistId === 'wl-09') {
+          throw new Error(`simulated snapshot read failure for ${watchlistId}`);
         }
+        return await baseStore.getSnapshot(snapshotId);
       },
       saveSnapshot: async (snapshotId, snapshot) => {
         try {
@@ -1123,6 +1114,8 @@ describe('Watchlist monitoring concurrency and parallel register polling', () =>
 
     const baseFetch = createStubCoctFetch([]);
     const delayedFetch: typeof fetch = (async (input, init) => {
+      activeWatchlists += 1;
+      maxActiveWatchlists = Math.max(maxActiveWatchlists, activeWatchlists);
       activeFetches += 1;
       maxActiveFetches = Math.max(maxActiveFetches, activeFetches);
       try {

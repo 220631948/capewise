@@ -34,11 +34,19 @@
 #   - `gh` CLI and `jq`
 #
 # CHANGE NOTES:
+#   - 2026-12-30: added fail-closed pairwise competing PR conflict gate
+#     (`scripts/qa/detect-competing-prs.mjs` from default branch) before
+#     arming `gh pr merge --auto --squash`, disarming blocked peers and
+#     posting an idempotent deferral notice.
 #   - 2026-12-31: reconciled with `auto-rebase-and-merge.yml` by
 #     removing duplicate `pull_request` triggers and legacy
 #     `auto-merge` / `manual-review` / sensitive-path blockers;
 #     switched sweep mode to paginated `.github/scripts/fetch-open-prs.sh`
 #     with per-PR error isolation and clean `GITHUB_TOKEN` fallback.
+#   - 2026-12-31: fetched PR `author` metadata and deferred verified
+#     Dependabot PRs (`author.is_bot == true` and `author.login == "app/dependabot"`)
+#     to `dependabot-automerge.yml` so manual sweeps never bypass its
+#     patch/minor-only gate or disarm armed Dependabot PRs.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -78,6 +86,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: read
 
     steps:
       - name: Checkout default branch for shared scripts
@@ -141,13 +150,94 @@ jobs:
             fi
             SINGLE_PR=$(gh pr view "$PR_NUMBER_INPUT" \
               --repo "$REPO" \
-              --json id,number,state,isDraft,isCrossRepository,baseRefName,labels,autoMergeRequest)
+              --json id,number,state,isDraft,isCrossRepository,baseRefName,labels,autoMergeRequest,author)
             printf '%s\n' "$SINGLE_PR" | jq -c '[.]' > "$PRS_FILE"
           else
             bash .github/scripts/fetch-open-prs.sh \
               --repo "$REPO" \
               --base master \
               --page-size 20 > "$PRS_FILE"
+          fi
+
+          disable_auto_merge_if_armed() {
+            local pr_num="$1"
+            local has_am="$2"
+            local reason="$3"
+            if [[ "$has_am" != "true" ]]; then
+              return 0
+            fi
+            local disable_exit=0
+            local disable_output
+            echo "PR #$pr_num: disarming native auto-merge ($reason)..."
+            disable_output=$(gh pr merge "$pr_num" --repo "$REPO" --disable-auto 2>&1) || disable_exit=$?
+            if [[ $disable_exit -eq 0 ]]; then
+              echo "PR #$pr_num: disabled native auto-merge."
+            elif printf '%s\n' "$disable_output" | grep -qiE "not enabled|already disabled|auto-merge is not|Pull request Auto merge is not allowed"; then
+              echo "PR #$pr_num: native auto-merge already disabled."
+            else
+              echo "::warning::PR #$pr_num: failed to disable native auto-merge: $disable_output"
+            fi
+          }
+
+          post_competing_block_comment() {
+            local pr_num="$1"
+            local block_comment="$2"
+            if [[ -z "$block_comment" ]]; then
+              return 0
+            fi
+            local existing_comment existing_id existing_body
+            existing_comment=$(gh api \
+              "repos/${REPO}/issues/${pr_num}/comments?per_page=100" \
+              --jq '[.[] | select(.body | contains("<!-- jules-automerge-competing-block -->"))] | .[0] // empty' \
+              2>/dev/null || echo "")
+            if [[ -z "$existing_comment" ]]; then
+              gh pr comment "$pr_num" \
+                --repo "$REPO" \
+                --body "$block_comment" \
+                >/dev/null 2>&1 || true
+            else
+              existing_id=$(printf '%s\n' "$existing_comment" | jq -r '.id // empty')
+              existing_body=$(printf '%s\n' "$existing_comment" | jq -r '.body // ""')
+              if [[ -n "$existing_id" && "$existing_body" != "$block_comment" ]]; then
+                gh api -X PATCH \
+                  "repos/${REPO}/issues/comments/${existing_id}" \
+                  -f body="$block_comment" \
+                  >/dev/null 2>&1 || true
+              fi
+            fi
+          }
+
+          # Fail-closed competing-PR conflict check (from default branch)
+          COMPETING_CHECK_OK="false"
+          SINGLE_GATE_JSON='{}'
+          SWEEP_COMPETING_JSON='{"gateByPr":{}}'
+          if [[ ! -f scripts/qa/detect-competing-prs.mjs ]]; then
+            echo "::warning::scripts/qa/detect-competing-prs.mjs not found on default branch; failing closed and skipping auto-merge."
+          elif [[ -n "$PR_NUMBER_INPUT" ]]; then
+            GATE_EXIT=0
+            GATE_OUT=$(node scripts/qa/detect-competing-prs.mjs \
+              --repo "$REPO" \
+              --pr "$PR_NUMBER_INPUT" \
+              --format json) || GATE_EXIT=$?
+            if [[ $GATE_EXIT -eq 0 ]] && printf '%s\n' "$GATE_OUT" | jq -e 'type == "object" and (.decision | type == "string")' >/dev/null 2>&1; then
+              SINGLE_GATE_JSON="$GATE_OUT"
+              COMPETING_CHECK_OK="true"
+            else
+              echo "::warning::Competing PR conflict detector failed (exit ${GATE_EXIT}); failing closed and skipping auto-merge."
+            fi
+          else
+            GATE_EXIT=0
+            GATE_OUT=$(node scripts/qa/detect-competing-prs.mjs \
+              --repo "$REPO" \
+              --base master \
+              --format json \
+              --compact) || GATE_EXIT=$?
+            if [[ $GATE_EXIT -eq 0 ]] && printf '%s\n' "$GATE_OUT" | jq -e 'type == "object" and (.gateByPr | type == "object")' >/dev/null 2>&1; then
+              SWEEP_COMPETING_JSON="$GATE_OUT"
+              COMPETING_CHECK_OK="true"
+            else
+              echo "::warning::Competing PR conflict detector failed during sweep (exit ${GATE_EXIT}); failing closed and skipping auto-merge."
+            fi
           fi
 
           {
@@ -170,6 +260,7 @@ jobs:
             IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
             IS_CROSS_REPO=$(printf '%s\n' "$pr" | jq -r '.isCrossRepository')
             HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
+            IS_VERIFIED_DEPENDABOT=$(printf '%s\n' "$pr" | jq -r 'if ((.author // {}) | (.is_bot == true and .login == "app/dependabot")) then "true" else "false" end')
 
             if [[ "$PR_STATE" != "OPEN" || "$BASE_REF" != "master" ]]; then
               echo "| #$PR_NUM | Skipped (state=$PR_STATE, base=$BASE_REF) |" >> "$GITHUB_STEP_SUMMARY"
@@ -185,6 +276,12 @@ jobs:
 
             if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "hold" or .name == "no-automerge")' > /dev/null; then
               echo "| #$PR_NUM | Skipped (opt-out label) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            if [[ "$IS_VERIFIED_DEPENDABOT" == "true" ]]; then
+              echo "| #$PR_NUM | Skipped (Dependabot lane — managed by dependabot-automerge.yml) |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue
             fi
@@ -221,6 +318,31 @@ jobs:
                 SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
                 continue
               fi
+            fi
+
+            if [[ "$COMPETING_CHECK_OK" != "true" ]]; then
+              disable_auto_merge_if_armed "$PR_NUM" "$HAS_AUTOMERGE" "competing-PR detector unavailable (fail-closed)"
+              echo "| #$PR_NUM | Skipped (overlap check failed, fail-closed) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
+            fi
+
+            if [[ -n "$PR_NUMBER_INPUT" ]]; then
+              GATE_DECISION=$(printf '%s\n' "$SINGLE_GATE_JSON" | jq -r '.decision // "allow"')
+              GATE_BLOCKED_BY=$(printf '%s\n' "$SINGLE_GATE_JSON" | jq -r '.blockedBy // .winner // "peer"')
+              GATE_BLOCK_COMMENT=$(printf '%s\n' "$SINGLE_GATE_JSON" | jq -r '.blockCommentBody // empty')
+            else
+              GATE_DECISION=$(printf '%s\n' "$SWEEP_COMPETING_JSON" | jq -r --arg k "$PR_NUM" '.gateByPr[$k].decision // "allow"')
+              GATE_BLOCKED_BY=$(printf '%s\n' "$SWEEP_COMPETING_JSON" | jq -r --arg k "$PR_NUM" '.gateByPr[$k].blockedBy // .gateByPr[$k].winner // "peer"')
+              GATE_BLOCK_COMMENT=""
+            fi
+
+            if [[ "$GATE_DECISION" != "allow" ]]; then
+              disable_auto_merge_if_armed "$PR_NUM" "$HAS_AUTOMERGE" "competing PR conflict (winner #${GATE_BLOCKED_BY})"
+              post_competing_block_comment "$PR_NUM" "$GATE_BLOCK_COMMENT"
+              echo "| #$PR_NUM | Deferred (competing PR conflict — winner #${GATE_BLOCKED_BY}) |" >> "$GITHUB_STEP_SUMMARY"
+              SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+              continue
             fi
 
             if [[ "$HAS_AUTOMERGE" == "true" ]]; then

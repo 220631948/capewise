@@ -10,7 +10,7 @@
  *     and canonical path serialization.
  *   - Verify SSR rendering of /cad-preview with parcel search, coordinate mode
  *     selector, free 2D DXF preview, 3D Massing DXF upsell panel (R199 / R450
- *     Site Pack + Pro / Team), and Planning Profession Act Section 41 disclaimer.
+ *     Site Pack + Pro / Team), and canonical statutory disclaimer.
  *   - Verify compliance flags remain false.
  *
  * ARCHITECTURE ROLE:
@@ -87,7 +87,7 @@ describe('cadPreviewUrl pure helpers', () => {
 });
 
 describe('CadPreviewPage SSR rendering', () => {
-  it('renders public /cad-preview with parcel search, projection modes, 3D upsell, and PPA Section 41 disclaimer', () => {
+  it('renders public /cad-preview with parcel search, projection modes, 3D upsell, and canonical statutory disclaimer', () => {
     assert.strictEqual(COCT_COMMERCIAL_CLEARANCE_APPROVED, false);
     assert.strictEqual(WD_STAT_01_NO_PI_CLEARED, false);
 
@@ -107,7 +107,9 @@ describe('CadPreviewPage SSR rendering', () => {
     assert.ok(html.includes(`R${DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar}`));
     assert.ok(html.includes(`R${PLAN_CATALOG.pro.monthlyPriceZar}/mo`));
     assert.ok(html.includes(`R${PLAN_CATALOG.team.monthlyPriceZar}/mo`));
-    assert.ok(html.includes('Planning Profession Act Section 41'));
+    assert.ok(html.includes('Planning Profession Act 36 of 2002 Section 16'));
+    assert.ok(html.includes('Consumer Protection Act 68 of 2008 Section 41'));
+    assert.ok(!html.includes('Planning Profession Act Section 41'));
     assert.ok(html.includes('/pricing'));
     assert.ok(html.includes('/sign-in'));
   });
