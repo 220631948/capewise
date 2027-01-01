@@ -149,6 +149,15 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['hospitality', 'hospitality-screener', 'restaurant', 'liquor', 'retail', 'proximity', 'parking', 'zoning'],
   },
   {
+    path: '/semigration-screener',
+    fullPath: '/semigration-screener',
+    canonicalTarget: '/semigration-screener',
+    label: 'Semigration Screener',
+    shortLabel: 'Semigration',
+    description: 'Screen Cape Town properties for 15-minute walking access to schools, clinics, parks, groceries, MyCiTi, and rail',
+    keywords: ['semigration', 'semigration-screener', 'relocation', 'schools', 'commute', 'myciti', 'transit', 'walkability'],
+  },
+  {
     path: '/verify',
     fullPath: '/verify',
     canonicalTarget: '/verify',
