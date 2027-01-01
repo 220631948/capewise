@@ -741,32 +741,62 @@ export class StripePaymentProvider implements IPaymentProvider {
     }
   ) {}
 
-  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
-    const metadata: Record<string, string> = {
-      reference: params.reference,
-      buyer_email: params.buyerEmail,
-    };
-    const uid = params.customStr5 ?? params.customFields?.uid;
-    if (uid) {
-      metadata.uid = uid;
+  async createSession(
+    params: CreateProviderSessionParams
+  ): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const isSubscription = Boolean(params.subscription);
+    const unitAmountZar = params.subscription?.recurringAmountZar ?? params.amountZar;
+
+    const form = new URLSearchParams({
+      'payment_method_types[0]': 'card',
+      'line_items[0][price_data][currency]': 'zar',
+      'line_items[0][price_data][product_data][name]': params.itemName,
+      'line_items[0][price_data][unit_amount]': Math.round(unitAmountZar * 100).toString(),
+      'line_items[0][quantity]': '1',
+      mode: isSubscription ? 'subscription' : 'payment',
+      success_url: params.returnUrl,
+      cancel_url: params.cancelUrl,
+    });
+
+    if (params.subscription) {
+      const interval = params.subscription.frequency === 6 ? 'year' : 'month';
+      form.set('line_items[0][price_data][recurring][interval]', interval);
     }
+
+    const buyerEmail = typeof params.buyerEmail === 'string' ? params.buyerEmail.trim() : '';
+    if (buyerEmail) {
+      form.set('customer_email', buyerEmail);
+    }
+
+    const metadataEntries: Record<string, string | undefined> = {
+      reference: params.reference,
+      buyer_email: buyerEmail || undefined,
+      custom_str1: params.customStr1,
+      custom_str2: params.customStr2,
+      custom_str3: params.customStr3,
+      custom_str4: params.customStr4,
+      custom_str5: params.customStr5,
+      erfNumber: params.customFields?.erfNumber,
+      suburb: params.customFields?.suburb,
+      profile: params.customFields?.profile,
+      sg26: params.customFields?.sg26,
+      uid: params.customFields?.uid ?? params.customStr5,
+      privacyMode: params.customFields?.privacyMode,
+    };
+
+    for (const [key, value] of Object.entries(metadataEntries)) {
+      if (typeof value === 'string' && value.trim() !== '') {
+        form.set(`metadata[${key}]`, value);
+      }
+    }
+
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.config.secretKey}`,
         'Content-Type': 'application/x-www-form-urlencoded',
       },
-      body: new URLSearchParams({
-        'payment_method_types[0]': 'card',
-        'line_items[0][price_data][currency]': 'zar',
-        'line_items[0][price_data][product_data][name]': params.itemName,
-        'line_items[0][price_data][unit_amount]': Math.round(params.amountZar * 100).toString(),
-        'line_items[0][quantity]': '1',
-        mode: 'payment',
-        success_url: params.returnUrl,
-        cancel_url: params.cancelUrl,
-        metadata: JSON.stringify(metadata),
-      }),
+      body: form,
     });
 
     if (!response.ok) {
@@ -782,25 +812,37 @@ export class StripePaymentProvider implements IPaymentProvider {
   }
 
   async verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean> {
-    if (!rawBody || !headers || typeof headers !== 'object') return false;
+    if (!headers || typeof headers !== 'object') return false;
     if (!this.config.webhookSecret || !this.config.webhookSecret.trim()) return false;
-    const signature = headers['stripe-signature'];
+
+    // Fail closed when unmodified raw request bytes are absent (never re-serialize parsed JSON).
+    let rawPayloadBuf: Buffer;
+    if (Buffer.isBuffer(rawBody)) {
+      rawPayloadBuf = rawBody;
+    } else if (typeof rawBody === 'string') {
+      rawPayloadBuf = Buffer.from(rawBody, 'utf-8');
+    } else {
+      return false;
+    }
+    if (rawPayloadBuf.length === 0) return false;
+
+    const signature = headers['stripe-signature'] ?? headers['Stripe-Signature'];
     if (typeof signature !== 'string' || !signature) return false;
 
-    // Stripe webhook signature format: t=timestamp,v1=hmac,v0=...
+    // Stripe webhook signature format: t=timestamp,v1=hmac[,v1=rotated_hmac][,v0=...]
     const parts = signature.split(',');
     let timestamp = '';
-    let v1 = '';
+    const v1Signatures: string[] = [];
     for (const part of parts) {
       const trimmed = part.trim();
       const eqIdx = trimmed.indexOf('=');
       if (eqIdx === -1) continue;
       const key = trimmed.slice(0, eqIdx).trim();
       const value = trimmed.slice(eqIdx + 1).trim();
-      if (key === 't') timestamp = value;
-      if (key === 'v1') v1 = value;
+      if (key === 't' && !timestamp) timestamp = value;
+      if (key === 'v1' && value) v1Signatures.push(value);
     }
-    if (!timestamp || !v1 || !/^\d+$/.test(timestamp)) return false;
+    if (!timestamp || v1Signatures.length === 0 || !/^\d+$/.test(timestamp)) return false;
 
     const parsedTimestamp = Number(timestamp);
     const nowSeconds = Math.floor(Date.now() / 1000);
@@ -808,17 +850,23 @@ export class StripePaymentProvider implements IPaymentProvider {
       return false;
     }
 
-    const payload = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
-    const signedPayload = `${timestamp}.${payload}`;
+    const signedPayloadBuf = Buffer.concat([
+      Buffer.from(`${timestamp}.`, 'utf-8'),
+      rawPayloadBuf,
+    ]);
     const expectedSignature = crypto
       .createHmac('sha256', this.config.webhookSecret)
-      .update(signedPayload)
+      .update(signedPayloadBuf)
       .digest('hex');
 
     const expectedBuf = Buffer.from(expectedSignature, 'utf-8');
-    const providedBuf = Buffer.from(v1, 'utf-8');
-    if (expectedBuf.length !== providedBuf.length) return false;
-    return crypto.timingSafeEqual(expectedBuf, providedBuf);
+    return v1Signatures.some((v1) => {
+      const providedBuf = Buffer.from(v1, 'utf-8');
+      return (
+        expectedBuf.length === providedBuf.length &&
+        crypto.timingSafeEqual(expectedBuf, providedBuf)
+      );
+    });
   }
 }
 

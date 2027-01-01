@@ -70,6 +70,12 @@ import type {
 } from '../../services/commercial/PaymentGatewayService.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { TransactionLedger } from '../../services/billing/TransactionLedger.ts';
+import {
+  normalizePaymentWebhookEvent,
+  normalizeSingleParcelErfNumber,
+} from './paymentWebhookNormalizer.ts';
+
+export { normalizeSingleParcelErfNumber };
 
 export interface ParsedSingleParcelWebhook {
   normalizedStatus: string;
@@ -119,63 +125,22 @@ export interface SingleParcelWebhookHttpResult {
 
 const DEFAULT_FIRESTORE_TIMEOUT_MS = 10_000;
 
-export function normalizeSingleParcelErfNumber(raw: unknown): string {
-  return String(raw ?? '')
-    .trim()
-    .replace(/^erf\s*/i, '')
-    .trim();
-}
-
 export function parseSingleParcelWebhookPayload(
   rawBody: Record<string, unknown>
 ): ParsedSingleParcelWebhook {
-  const normalizedStatus = String(rawBody.payment_status ?? rawBody.status ?? '')
-    .trim()
-    .toUpperCase();
-  const pspReference = String(
-    rawBody.pf_payment_id ?? rawBody.pspReference ?? rawBody.m_payment_id ?? ''
-  ).trim();
-  const rawMPaymentId = String(rawBody.m_payment_id ?? '').trim();
-  const derivedSessionId = rawMPaymentId
-    ? rawMPaymentId.startsWith('pf_')
-      ? rawMPaymentId
-      : `pf_${rawMPaymentId}`
-    : '';
-  const sessionId = String(rawBody.sessionId ?? derivedSessionId).trim();
-  const amountZar = Number(rawBody.amount_gross ?? rawBody.amountZar ?? 0);
-  const buyerEmail = String(rawBody.email_address ?? rawBody.buyerEmail ?? '').trim();
-  const erfNumber = normalizeSingleParcelErfNumber(
-    rawBody.custom_str1 ?? rawBody.erfNumber ?? ''
-  );
-  const suburb = String(rawBody.custom_str2 ?? rawBody.suburb ?? 'Cape Town').trim() || 'Cape Town';
-  const rawProfile = String(rawBody.custom_str3 ?? rawBody.profile ?? 'TIER_1_FACTUAL').trim();
-  const profile: DossierProfile =
-    rawProfile === 'TIER_3_LIQUOR_SITING'
-      ? 'TIER_3_LIQUOR_SITING'
-      : rawProfile === 'TIER_2_FEASIBILITY'
-        ? 'TIER_2_FEASIBILITY'
-        : 'TIER_1_FACTUAL';
-  const rawSg26 = String(rawBody.custom_str4 ?? rawBody.sg26 ?? '').trim();
-  const sg26 = rawSg26 || undefined;
-  const rawUid = String(rawBody.custom_str5 ?? rawBody.uid ?? '').trim();
-  const uid = rawUid || undefined;
-  const metadata =
-    rawBody.metadata && typeof rawBody.metadata === 'object' && !Array.isArray(rawBody.metadata)
-      ? (rawBody.metadata as Record<string, unknown>)
-      : undefined;
-
+  const normalized = normalizePaymentWebhookEvent(rawBody);
   return {
-    normalizedStatus,
-    pspReference,
-    sessionId,
-    amountZar,
-    buyerEmail,
-    erfNumber,
-    suburb,
-    profile,
-    sg26,
-    uid,
-    metadata,
+    normalizedStatus: normalized.normalizedStatus,
+    pspReference: normalized.pspReference,
+    sessionId: normalized.sessionId,
+    amountZar: normalized.amountZar,
+    buyerEmail: normalized.buyerEmail,
+    erfNumber: normalized.erfNumber,
+    suburb: normalized.suburb,
+    profile: normalized.profile,
+    sg26: normalized.sg26,
+    uid: normalized.uid,
+    metadata: normalized.metadata,
   };
 }
 
@@ -199,7 +164,31 @@ export async function fulfillSingleParcelWebhookPayment(
   rawBody: Record<string, unknown>,
   deps: SingleParcelWebhookFulfillmentDeps
 ): Promise<SingleParcelWebhookHttpResult> {
-  const parsed = parseSingleParcelWebhookPayload(rawBody);
+  const normalized = normalizePaymentWebhookEvent(rawBody);
+  if (normalized.kind === 'ignored') {
+    return {
+      status: 200,
+      body: {
+        received: true,
+        ignored: true,
+        eventType: normalized.eventType,
+      },
+    };
+  }
+
+  const parsed: ParsedSingleParcelWebhook = {
+    normalizedStatus: normalized.normalizedStatus,
+    pspReference: normalized.pspReference,
+    sessionId: normalized.sessionId,
+    amountZar: normalized.amountZar,
+    buyerEmail: normalized.buyerEmail,
+    erfNumber: normalized.erfNumber,
+    suburb: normalized.suburb,
+    profile: normalized.profile,
+    sg26: normalized.sg26,
+    uid: normalized.uid,
+    metadata: normalized.metadata,
+  };
   const timeoutMs = deps.firestoreTimeoutMs ?? DEFAULT_FIRESTORE_TIMEOUT_MS;
 
   if (parsed.normalizedStatus !== 'COMPLETE') {
@@ -296,9 +285,15 @@ export async function fulfillSingleParcelWebhookPayment(
     ]);
 
     let resolvedMetadata: Record<string, unknown> | undefined = parsed.metadata;
+    const hasLiquorMetadata =
+      resolvedMetadata !== undefined &&
+      (resolvedMetadata.licenceType !== undefined ||
+        resolvedMetadata.venueSubtype !== undefined ||
+        resolvedMetadata.closingHour24 !== undefined ||
+        resolvedMetadata.sundayTradingRequested !== undefined);
     if (
       parsed.profile === 'TIER_3_LIQUOR_SITING' &&
-      !resolvedMetadata &&
+      !hasLiquorMetadata &&
       parsed.sessionId &&
       deps.db
     ) {
@@ -316,7 +311,10 @@ export async function fulfillSingleParcelWebhookPayment(
           typeof sessionData.metadata === 'object' &&
           !Array.isArray(sessionData.metadata)
         ) {
-          resolvedMetadata = sessionData.metadata as Record<string, unknown>;
+          resolvedMetadata = {
+            ...(resolvedMetadata ?? {}),
+            ...(sessionData.metadata as Record<string, unknown>),
+          };
         }
       } catch {
         // Non-fatal: fall back to default WCLA screening configuration.

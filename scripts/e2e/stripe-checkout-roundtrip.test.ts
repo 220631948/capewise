@@ -129,11 +129,21 @@ async function main(): Promise<void> {
   console.log('\n3. Simulate Stripe webhook (checkout.session.completed)');
   const webhookPayload = {
     id: `evt_e2e_${sessionId}`,
+    object: 'event',
+    type: 'checkout.session.completed',
     data: {
       object: {
         id: sessionId,
+        mode: 'payment',
+        payment_status: 'paid',
+        payment_intent: `pi_e2e_${sessionId}`,
+        amount_total: 19900,
+        currency: 'zar',
+        customer_email: 'e2e-test@example.com',
         metadata: {
           buyer_email: 'e2e-test@example.com',
+          erfNumber: 'E2E-TEST-001',
+          suburb: 'Cape Town',
           sg26: 'E2E-TEST-001',
           profile: 'TIER_1_FACTUAL',
           anonymous_uid: 'anon_e2e_001',

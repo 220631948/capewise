@@ -324,6 +324,7 @@ import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server
 import {
   createGlobalJsonParser,
   createArtifactVerifyBodyParsers,
+  type RawBodyRequest,
 } from './src/server/http/artifactVerifyBodyParsers.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
@@ -596,6 +597,7 @@ import {
 } from './src/services/billing/planCatalog.ts';
 import { isPlanTier, type BillingCycle } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
+import { normalizePaymentWebhookEvent } from './src/server/commercial/paymentWebhookNormalizer.ts';
 import { BillingEntitlementResolver } from './src/services/billing/BillingEntitlementResolver.ts';
 import { InviteEmailService } from './src/services/tenancy/InviteEmailService.ts';
 import {
@@ -3641,30 +3643,39 @@ async function startServer() {
           code: 'PSP_NOT_CONFIGURED',
         });
       }
-      const isValid = await paymentService.verifyWebhookSignature(req.headers, payload);
+      const verificationPayload =
+        provider.name === 'stripe' ? (req as RawBodyRequest).rawBody : payload;
+      const isValid = await paymentService.verifyWebhookSignature(req.headers, verificationPayload);
       if (!isValid) {
         return res.status(400).json({ error: "Invalid payment signature" });
       }
 
-      const isCreditPackWebhook = payload.custom_str3 === 'credit_pack';
+      const normalized = normalizePaymentWebhookEvent(payload, provider.name);
+      if (normalized.kind === 'ignored') {
+        return res.status(200).json({
+          received: true,
+          ignored: true,
+          eventType: normalized.eventType,
+        });
+      }
 
-      if (isCreditPackWebhook) {
-        const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
-        const packId = payload.custom_str2 || payload.packId;
-        const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
-        const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
-        const normalizedStatus =
-          rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+      const normalizedBillingStatus =
+        normalized.normalizedStatus === 'COMPLETE'
+          ? 'COMPLETE'
+          : normalized.normalizedStatus === 'CANCELLED'
+            ? 'CANCELLED'
+            : 'FAILED';
 
+      if (normalized.kind === 'credit_pack') {
         const creditStore = new CreditBalanceStore({ db });
         const grantResult = await Promise.race([
           creditStore.grantCreditsFromPayment({
-            tenantId,
-            packId,
-            gatewayPaymentId,
-            gatewayId: provider.name || 'payfast',
-            status: normalizedStatus,
-            correlationId: gatewayPaymentId,
+            tenantId: normalized.tenantId,
+            packId: normalized.packId as any,
+            gatewayPaymentId: normalized.pspReference,
+            gatewayId: provider.name || normalized.provider,
+            status: normalizedBillingStatus,
+            correlationId: normalized.pspReference,
           }),
           new Promise<never>((_, reject) =>
             setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
@@ -3685,25 +3696,7 @@ async function startServer() {
         });
       }
 
-      const isSubscriptionWebhook =
-        payload.custom_str3 === 'subscription' ||
-        String(payload.subscription_type || '') === '1' ||
-        (typeof payload.custom_str1 === 'string' && isPlanTier(payload.custom_str2));
-
-      if (isSubscriptionWebhook) {
-        const tenantId = String(payload.custom_str1 || payload.tenantId || '').trim();
-        const planId = payload.custom_str2 || payload.planId;
-        const billingCycle: BillingCycle =
-          payload.custom_str4 === 'annual' ||
-          payload.billingCycle === 'annual' ||
-          String(payload.frequency || '') === '6'
-            ? 'annual'
-            : 'monthly';
-        const gatewayPaymentId = String(payload.pf_payment_id || payload.m_payment_id || payload.pspReference || '').trim();
-        const rawStatus = String(payload.payment_status || payload.status || 'FAILED').toUpperCase();
-        const normalizedStatus =
-          rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
-
+      if (normalized.kind === 'subscription') {
         const processor = new SubscriptionWebhookProcessor({
           db,
           cancelPriorSubscription:
@@ -3713,14 +3706,14 @@ async function startServer() {
         });
         const subResult = await Promise.race([
           processor.process({
-            tenantId,
-            planId,
-            billingCycle,
-            gatewayPaymentId,
-            gatewayId: provider.name || 'payfast',
-            status: normalizedStatus,
-            amountZar: Number(payload.amount_gross || payload.amountZar || 0),
-            subscriptionToken: typeof payload.token === 'string' ? payload.token : null,
+            tenantId: normalized.tenantId,
+            planId: normalized.planId as any,
+            billingCycle: normalized.billingCycle,
+            gatewayPaymentId: normalized.pspReference,
+            gatewayId: provider.name || normalized.provider,
+            status: normalizedBillingStatus,
+            amountZar: normalized.amountZar,
+            subscriptionToken: normalized.subscriptionToken,
           }),
           new Promise<never>((_, reject) =>
             setTimeout(() => reject(new Error('FIRESTORE_TIMEOUT')), 10000)
@@ -8992,7 +8985,10 @@ async function startServer() {
       }
 
       // Verify cryptographic signature via the configured payment provider
-      const signatureValid = await gateway.verifyWebhookSignature(headers, rawBody);
+      const provider = (gateway as any).provider;
+      const verificationPayload =
+        provider?.name === 'stripe' ? (req as RawBodyRequest).rawBody : rawBody;
+      const signatureValid = await gateway.verifyWebhookSignature(headers, verificationPayload);
       if (!signatureValid) {
         return res.status(401).json({ error: 'Invalid webhook signature', code: 'INVALID_WEBHOOK_SIGNATURE' });
       }
