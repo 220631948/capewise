@@ -83,7 +83,7 @@ import {
   XCircle,
   ExternalLink,
 } from 'lucide-react';
-import { Button, Skeleton, Card, ErrorState, CollectionStateView } from '@/components/ui';
+import { Button, Skeleton, Card, ErrorState, PageLoadingState, CollectionStateView } from '@/components/ui';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -467,11 +467,13 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
 
   if (isLoading) {
     return (
-      <div role="status" aria-live="polite" className="p-8 max-w-5xl mx-auto space-y-8">
-        <h1 className="sr-only">Loading project details</h1>
+      <PageLoadingState
+        heading="Loading project details"
+        className="p-8 max-w-5xl mx-auto space-y-8"
+      >
         <Skeleton className="h-8 w-48 mb-4" />
         <Skeleton className="h-64 w-full" />
-      </div>
+      </PageLoadingState>
     );
   }
 
@@ -479,7 +481,7 @@ export const ProjectDetailPage: React.FC<ProjectDetailPageProps> = ({
     return (
       <div className="p-8 max-w-2xl mx-auto flex flex-col items-center justify-center h-full">
         <ErrorState
-          headingAs="h1"
+          headingLevel={1}
           title="Failed to load project"
           error={projectsError}
           onRetry={() => { void fetchProjects(); }}
