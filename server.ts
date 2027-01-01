@@ -1277,6 +1277,7 @@ async function startServer() {
     'services6.arcgis.com',
     'esapqa.capetown.gov.za',
     'opendata.arcgis.com',
+    'www.arcgis.com',
     'overpass-api.de',
     'overpass.kumi.systems',
     'api.opencagedata.com',
@@ -1291,6 +1292,9 @@ async function startServer() {
     'demotiles.maplibre.org',
     'basemaps.cartocdn.com',
   ]);
+  const domainPathPrefixes = new Map<string, readonly string[]>([
+    ['www.arcgis.com', ['/sharing/rest/content/items/']],
+  ]);
   const proxyLruCache = new ProxyLruCache({
     maxEntries: DEFAULT_PROXY_CACHE_MAX_ENTRIES,
     maxTotalBytes: DEFAULT_PROXY_CACHE_MAX_TOTAL_BYTES,
@@ -1299,6 +1303,7 @@ async function startServer() {
   });
   const { preLimiterMiddleware: proxyPreLimiter, proxyHandler } = createProxyHandlers({
     allowedDomains,
+    domainPathPrefixes,
     cache: proxyLruCache,
   });
 
