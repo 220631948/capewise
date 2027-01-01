@@ -345,6 +345,7 @@ import {
   fulfillAndStoreSealedDossier,
   fetchVerifiedSealedPdf,
 } from './src/server/commercial/commercialArtifactService.ts';
+import { fulfillSingleParcelWebhookPayment } from './src/server/commercial/singleParcelWebhookFulfillment.ts';
 import {
   listAllAuthUsers,
   syncAdminUserRoles,
@@ -556,6 +557,7 @@ import {
   captureWebhookRawBody,
   isWebhookPreflightFailure,
   preflightPaymentWebhook,
+  resolveWebhookFirestoreTimeoutMs,
   sendWebhookErrorResponse,
   withWebhookFirestoreTimeout,
 } from './src/server/commercial/paymentWebhookPipeline.ts';
@@ -1280,6 +1282,7 @@ async function startServer() {
     'services6.arcgis.com',
     'esapqa.capetown.gov.za',
     'opendata.arcgis.com',
+    'www.arcgis.com',
     'overpass-api.de',
     'overpass.kumi.systems',
     'api.opencagedata.com',
@@ -1294,6 +1297,9 @@ async function startServer() {
     'demotiles.maplibre.org',
     'basemaps.cartocdn.com',
   ]);
+  const domainPathPrefixes = new Map<string, readonly string[]>([
+    ['www.arcgis.com', ['/sharing/rest/content/items/']],
+  ]);
   const proxyLruCache = new ProxyLruCache({
     maxEntries: DEFAULT_PROXY_CACHE_MAX_ENTRIES,
     maxTotalBytes: DEFAULT_PROXY_CACHE_MAX_TOTAL_BYTES,
@@ -1302,6 +1308,7 @@ async function startServer() {
   });
   const { preLimiterMiddleware: proxyPreLimiter, proxyHandler } = createProxyHandlers({
     allowedDomains,
+    domainPathPrefixes,
     cache: proxyLruCache,
   });
 
@@ -3246,7 +3253,7 @@ async function startServer() {
         code: INVALID_REDIRECT_URL_CODE,
       });
     }
-    const notifyUrl = resolveCheckoutNotifyUrl('/api/billing/webhook', checkoutUrlConfig);
+    const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
     try {
       const paymentService = getPaymentGatewayService(db);
@@ -3290,7 +3297,7 @@ async function startServer() {
   app.post("/api/billing/webhook", async (req, res) => {
     const db = getDb();
     if (!db) {
-      return res.status(500).json({ error: "Database not initialized" });
+      return res.status(503).json({ error: "Seal ledger is unreachable", code: "SEAL_STORE_UNAVAILABLE" });
     }
 
     try {
@@ -3367,52 +3374,35 @@ async function startServer() {
         });
       }
 
-      // A Firestore transaction never rejects when the backend is unreachable — it
-      // never settles, so the webhook would hang with no response at all. Bound
-      // the dependency call and answer 503 instead of hanging.
-      const result = await withWebhookFirestoreTimeout(
-        paymentService!.processWebhookPayment({
+      const fulfillment = await fulfillSingleParcelWebhookPayment(
+        {
+          status: normalized.status,
           pspReference: normalized.pspReference,
           sessionId: normalized.sessionId,
           amountZar: normalized.amountZar,
-          status: normalized.status,
-          buyerEmail: normalized.buyerEmail,
-          uid: normalized.uid,
-          sg26: normalized.sg26,
+          buyerEmail: normalized.rawBuyerEmail,
           erfNumber: normalized.erfNumber,
           suburb: normalized.suburb,
           profile: normalized.profile,
+          sg26: normalized.sg26,
+          uid: normalized.uid,
           metadata: normalized.metadata,
-        })
+        },
+        {
+          db,
+          gateway: paymentService!,
+          blobStore: getCommercialBlobStore(),
+          firestoreTimeoutMs: resolveWebhookFirestoreTimeoutMs(),
+          rethrowTimeout: true,
+          dispatchReceiptEmail: (emailParams) =>
+            dispatchCommercialReceiptEmailSafely({
+              db,
+              ...emailParams,
+            }),
+        }
       );
 
-      if (
-        result.success &&
-        !result.alreadyProcessed &&
-        result.sealId &&
-        result.entitlementToken &&
-        normalized.rawBuyerEmail
-      ) {
-        await dispatchCommercialReceiptEmailSafely({
-          db,
-          transactionId: result.orderId || normalized.pspReference,
-          buyerEmail: normalized.rawBuyerEmail,
-          sealId: result.sealId,
-          entitlementToken: result.entitlementToken,
-          erfNumber: normalized.erfNumber !== 'Parcel' ? normalized.erfNumber : undefined,
-          suburb: normalized.suburb,
-          orderId: result.orderId || normalized.pspReference,
-          amountZar: normalized.amountZar,
-          alreadyProcessed: result.alreadyProcessed,
-        });
-      }
-
-      return res.status(200).json({
-        received: true,
-        success: result.success,
-        alreadyProcessed: result.alreadyProcessed,
-        entitlementToken: result.entitlementToken,
-      });
+      return res.status(fulfillment.status).json(fulfillment.body);
     } catch (err) {
       console.error('[Billing] Webhook error:', err);
       return sendWebhookErrorResponse(res, err, { routeKind: 'billing' });
@@ -5947,7 +5937,55 @@ async function startServer() {
   app.use(createDevelopmentPipelineRouter(requireAuth()));
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
-  app.use(createCadDxfRouter(requireAuth(), mapsLimiter));
+  app.use(
+    createCadDxfRouter(requireAuth(), mapsLimiter, {
+      massingLimiter: mapsLimiter,
+      getSubscription: async (tenantId: string) => {
+        const db = getDb();
+        if (!db) {
+          throw new Error('SUBSCRIPTION_STORE_UNAVAILABLE');
+        }
+        const subStore = new SubscriptionStore({ db });
+        return subStore.getSubscription(tenantId);
+      },
+      recordExportUsage: async (tenantId: string) => {
+        const db = getDb();
+        if (!db) {
+          throw new Error('SUBSCRIPTION_STORE_UNAVAILABLE');
+        }
+        const subStore = new SubscriptionStore({ db });
+        return subStore.recordExportUsage(tenantId);
+      },
+      verifyEntitlementToken: (token: string) => {
+        const db = getDb();
+        const paymentService = buildPaymentGatewayService(db as any);
+        if (!paymentService) return null;
+        return paymentService.verifyEntitlementToken(token);
+      },
+      resolveOptionalAuth: async (req) => {
+        const authMiddleware = requireAuth();
+        await new Promise<void>((resolve) => {
+          const noopRes = {
+            status: () => noopRes,
+            json: () => {
+              resolve();
+              return noopRes;
+            },
+            send: () => {
+              resolve();
+              return noopRes;
+            },
+            headersSent: false,
+            writableEnded: false,
+          } as unknown as express.Response;
+          Promise.resolve(authMiddleware(req, noopRes, () => resolve())).then(
+            () => resolve(),
+            () => resolve(),
+          );
+        });
+      },
+    }),
+  );
   app.use(createSuburbStressRouter(mapsLimiter));
   app.use(createAcquisitionRadarRouter(requireAuth(), mapsLimiter));
   app.use(
@@ -7989,6 +8027,7 @@ async function startServer() {
         zoning: parcel.zoning,
         address: parcel.address,
         coordinates: parcel.coordinates,
+        ring: parcel.ring ?? null,
         source: parcel.source,
       });
     } catch (err) {
@@ -8184,155 +8223,40 @@ async function startServer() {
       }
 
       const { normalized } = preflight;
-      if (normalized.kind !== 'parcel' || normalized.status !== 'COMPLETE') {
+      if (normalized.kind !== 'parcel') {
         return res.status(400).json({ error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' });
       }
 
-      const {
-        pspReference,
-        sessionId,
-        amountZar,
-        buyerEmail,
-        erfNumber,
-        suburb,
-        profile,
-        sg26,
-        uid,
-        metadata,
-      } = normalized;
-
       const db = getDb();
-      if (!db) {
-        return res.status(503).json({ error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' });
-      }
-
-      // Idempotency fast-path: if already processed, return existing entitlement without rebuilding PDF
-      if (pspReference) {
-        const existingTx = await withWebhookFirestoreTimeout(
-          db.collection('commercial_transactions').doc(pspReference).get()
-        );
-        if (existingTx.exists) {
-          const existingData = existingTx.data() as Record<string, any>;
-          if (existingData?.status === 'PAID' || existingData?.status === 'PROCESSING') {
-            return res.json({
-              success: true,
-              alreadyProcessed: true,
-              message: 'Transaction already processed',
-              entitlementToken: existingData.entitlementToken,
-              sealId: existingData.sealId,
-              orderId: existingData.orderId || existingData.pspReference,
-              downloadUrl: existingData.sealId
-                ? `/api/commercial/artifacts/${existingData.sealId}/download`
-                : undefined,
-            });
-          }
+      const fulfillment = await fulfillSingleParcelWebhookPayment(
+        {
+          status: normalized.status,
+          pspReference: normalized.pspReference,
+          sessionId: normalized.sessionId,
+          amountZar: normalized.amountZar,
+          buyerEmail: normalized.rawBuyerEmail,
+          erfNumber: normalized.erfNumber,
+          suburb: normalized.suburb,
+          profile: normalized.profile,
+          sg26: normalized.sg26,
+          uid: normalized.uid,
+          metadata: normalized.metadata,
+        },
+        {
+          db,
+          gateway: gateway!,
+          blobStore: getCommercialBlobStore(),
+          firestoreTimeoutMs: resolveWebhookFirestoreTimeoutMs(),
+          rethrowTimeout: true,
+          dispatchReceiptEmail: (emailParams) =>
+            dispatchCommercialReceiptEmailSafely({
+              db,
+              ...emailParams,
+            }),
         }
-      }
-
-      const blobStore = getCommercialBlobStore();
-      if (!blobStore) {
-        return res.status(503).json({
-          error: 'Artifact storage is not configured on this server',
-          code: 'ARTIFACT_STORAGE_UNAVAILABLE',
-        });
-      }
-
-      // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out during webhook)
-      let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
-      if (erfNumber) {
-        try {
-          liveParcel = await lookupLiveCoctErf(erfNumber, suburb);
-        } catch {
-          liveParcel = null;
-        }
-      }
-      const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
-
-      const sealStore = new ReportSealStore({ db });
-      const fulfilled = await withWebhookFirestoreTimeout(
-        fulfillAndStoreSealedDossier(
-          {
-            erfNumber: matchedParcel?.erfNumber || erfNumber,
-            suburb: matchedParcel?.suburb || suburb,
-            profile,
-            sg26Code: matchedParcel?.sg26Code || sg26,
-            extentM2: matchedParcel?.extentM2,
-            zoningCode: matchedParcel?.zoning,
-            address: matchedParcel?.address,
-            coordinates: matchedParcel?.coordinates,
-            tenantId: uid ? `tenant_${uid}` : 'public',
-          },
-          { sealStore, blobStore }
-        )
       );
 
-      const payload = {
-        pspReference,
-        sessionId,
-        amountZar,
-        status: 'COMPLETE' as const,
-        buyerEmail,
-        erfNumber: fulfilled.sealRecord.erfNumber,
-        suburb: fulfilled.sealRecord.allotmentArea,
-        profile,
-        uid,
-        sg26: fulfilled.sealRecord.parcelId,
-        sealId: fulfilled.sealRecord.id,
-        metadata,
-      };
-
-      const result = await withWebhookFirestoreTimeout(gateway!.processWebhookPayment(payload));
-
-      // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
-      try {
-        const ledger = new TransactionLedger({ db });
-        await withWebhookFirestoreTimeout(
-          ledger.recordTransaction({
-            id: `tx_${payload.pspReference}`,
-            gatewayPaymentId: payload.pspReference,
-            tenantId: payload.uid ? `tenant_${payload.uid}` : 'unknown',
-            amountZar: payload.amountZar,
-            currency: 'ZAR',
-            status: payload.status,
-            buyerEmail: payload.buyerEmail,
-            erfNumber: payload.erfNumber,
-            suburb: payload.suburb,
-            profile: payload.profile,
-            sealId: fulfilled.sealRecord.id,
-            createdAt: new Date().toISOString(),
-          } as any)
-        );
-      } catch (ledgerErr) {
-        // Ledger write failure must not fail the webhook response
-        console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
-      }
-
-      if (result.success && !result.alreadyProcessed && result.entitlementToken) {
-        await dispatchCommercialReceiptEmailSafely({
-          db,
-          transactionId: result.orderId || pspReference,
-          buyerEmail,
-          sealId: fulfilled.sealRecord.id,
-          shortCode: fulfilled.sealRecord.shortCode,
-          entitlementToken: result.entitlementToken,
-          erfNumber: fulfilled.sealRecord.erfNumber,
-          suburb: fulfilled.sealRecord.allotmentArea,
-          orderId: result.orderId || pspReference,
-          amountZar,
-          alreadyProcessed: result.alreadyProcessed,
-        });
-      }
-
-      res.json({
-        success: result.success,
-        alreadyProcessed: result.alreadyProcessed,
-        message: result.message,
-        entitlementToken: result.entitlementToken,
-        sealId: fulfilled.sealRecord.id,
-        shortCode: fulfilled.sealRecord.shortCode,
-        orderId: result.orderId,
-        downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
-      });
+      return res.status(fulfillment.status).json(fulfillment.body);
     } catch (err) {
       sendWebhookErrorResponse(res, err, { routeKind: 'commercial', fallbackHandler: planningError });
     }
@@ -8689,13 +8613,20 @@ async function startServer() {
         }
 
         if (matchedTx && typeof matchedTx.sealId === 'string') {
-          resolvedSealId = matchedTx.sealId.trim();
-          const seal = await sealStore.getSealById(resolvedSealId);
-          resolvedShortCode =
-            seal?.shortCode || `CW-${resolvedSealId.slice(0, 8).toUpperCase()}`;
-          resolvedParcelId =
-            seal?.parcelId ||
-            (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
+          const candidateSealId = matchedTx.sealId.trim();
+          const seal = candidateSealId ? await sealStore.getSealById(candidateSealId) : null;
+          if (seal) {
+            resolvedSealId = seal.id;
+            resolvedShortCode =
+              seal.shortCode || `CW-${seal.id.slice(0, 8).toUpperCase()}`;
+            resolvedParcelId =
+              seal.parcelId ||
+              (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
+          } else {
+            console.warn(
+              `[Commercial Recovery] Skipping recovery link for tx=${String(matchedTx.pspReference || 'unknown')}: backing seal ${candidateSealId || 'missing'} not found in /report_seals`
+            );
+          }
         }
       }
 

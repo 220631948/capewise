@@ -479,54 +479,31 @@ export function normalizePaymentWebhookPayload(
   const status: NormalizedWebhookStatus =
     rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
 
-  if (routeKind === 'commercial') {
-    const pspReference = String(
-      payload.pf_payment_id || payload.pspReference || payload.m_payment_id || ''
-    ).trim();
-    const sessionId = String(
-      payload.sessionId || (payload.m_payment_id ? `pf_${payload.m_payment_id}` : '')
-    ).trim();
-    const amountZar = Number(payload.amount_gross ?? payload.amountZar ?? 0);
-    const rawBuyerEmail = String(payload.email_address || payload.buyerEmail || '').trim();
-    const erfNumber = String(payload.custom_str1 || payload.erfNumber || '').trim();
-    const suburb = String(payload.custom_str2 || payload.suburb || 'Cape Town').trim();
-    const profile = normalizeDossierProfile(payload.custom_str3 || payload.profile);
-    const sg26 =
-      payload.custom_str4 || payload.sg26
-        ? String(payload.custom_str4 || payload.sg26).trim()
-        : undefined;
-    const uid = payload.uid ? String(payload.uid).trim() : undefined;
-
-    return {
-      kind: 'parcel',
-      providerName,
-      pspReference,
-      sessionId,
-      status,
-      amountZar,
-      rawBuyerEmail,
-      buyerEmail: rawBuyerEmail,
-      erfNumber,
-      suburb,
-      profile,
-      uid,
-      sg26,
-      metadata: payload.metadata,
-    };
-  }
-
-  // Billing single-parcel PayFast normalization
+  // Unified single-parcel PayFast normalization (custom_str1..custom_str5 = erfNumber, suburb, profile, sg26, uid)
   const pspReference = String(
-    payload.m_payment_id || payload.pspReference || payload.pf_payment_id || `pf_${Date.now()}`
+    payload.pf_payment_id || payload.pspReference || payload.m_payment_id || ''
   ).trim();
-  const sessionId = String(payload.sessionId || pspReference).trim();
-  const amountZar = Number(payload.amount_gross || payload.amountZar || 199);
+  const rawMPaymentId = String(payload.m_payment_id || '').trim();
+  const derivedSessionId = rawMPaymentId
+    ? rawMPaymentId.startsWith('pf_')
+      ? rawMPaymentId
+      : `pf_${rawMPaymentId}`
+    : '';
+  const sessionId = String(payload.sessionId || derivedSessionId || pspReference).trim();
+  const amountZar = Number(payload.amount_gross ?? payload.amountZar ?? (routeKind === 'billing' ? 199 : 0));
   const rawBuyerEmail = String(payload.email_address || payload.buyerEmail || '').trim();
-  const buyerEmail = rawBuyerEmail || 'buyer@example.com';
-  const uid = payload.custom_str1 || payload.uid ? String(payload.custom_str1 || payload.uid).trim() : undefined;
-  const sg26 = payload.custom_str2 || payload.sg26 ? String(payload.custom_str2 || payload.sg26).trim() : undefined;
+  const buyerEmail = rawBuyerEmail || (routeKind === 'billing' ? 'buyer@example.com' : '');
+  const erfNumber = String(payload.custom_str1 || payload.erfNumber || '').trim();
+  const suburb = String(payload.custom_str2 || payload.suburb || 'Cape Town').trim() || 'Cape Town';
   const profile = normalizeDossierProfile(payload.custom_str3 || payload.profile);
-  const erfNumber = String(payload.item_name || 'Parcel').trim();
+  const sg26 =
+    payload.custom_str4 || payload.sg26
+      ? String(payload.custom_str4 || payload.sg26).trim()
+      : undefined;
+  const uid =
+    payload.custom_str5 || payload.uid
+      ? String(payload.custom_str5 || payload.uid).trim()
+      : undefined;
 
   return {
     kind: 'parcel',
@@ -538,7 +515,7 @@ export function normalizePaymentWebhookPayload(
     rawBuyerEmail,
     buyerEmail,
     erfNumber,
-    suburb: 'Cape Town',
+    suburb,
     profile,
     uid,
     sg26,
