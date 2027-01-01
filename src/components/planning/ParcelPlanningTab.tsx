@@ -41,6 +41,8 @@
  *     Interactive statutory screening results, potential scores, and navigation events
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mounted SignageEligibilityCompactCard in the Planning tab for
+ *     compact Area of Control screening and expandable statutory blockers.
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Uses surface-* and primary-* tokens matching src/index.css.
  *   - 2026-09-04: Removed hardcoded access/climate snapshots and score
@@ -92,6 +94,7 @@ import { Button } from '@/components/ui/Button';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DevelopmentRightsCard } from './DevelopmentRightsCard';
+import { SignageEligibilityCompactCard } from './SignageEligibilityCompactCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
@@ -382,6 +385,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         constructionYear={constructionYear}
         onConstructionYearChange={handleConstructionYearChange}
       />
+
+      {/* Compact Signage By-law Eligibility Summary & Expandable Blockers */}
+      <SignageEligibilityCompactCard feature={feature} onSignIn={handleSignIn} />
 
       {/* Compact Link to Inclusionary Housing & SHRZ Incentive Calculator */}
       {(feature.id || feature.erfNumber) && (

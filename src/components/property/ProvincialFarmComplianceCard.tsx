@@ -35,7 +35,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Added try/catch/finally search error handling with inline retry
- *     alert and a zero-results empty state notice.
+ *     alert, optional searchFarms override for tests, and a zero-results empty state notice.
  *   - 2026-12-29: Created for Western Cape rural farm due diligence.
  *
  * AI AGENT NOTES:
@@ -68,12 +68,14 @@ import { cn } from '@/lib/utils';
 export interface ProvincialFarmComplianceCardProps {
   parcel: ParcelDetailRecord;
   onSelectFarm?: (farm: ProvincialFarmRecord) => void;
+  searchFarms?: typeof searchProvincialFarms;
   className?: string;
 }
 
 export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCardProps> = ({
   parcel,
   onSelectFarm,
+  searchFarms = searchProvincialFarms,
   className,
 }) => {
   const props = (parcel.properties ?? {}) as Record<string, unknown>;
@@ -112,11 +114,11 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
   const runSearch = async (searchTerm: string) => {
     setIsSearching(true);
     setSearchError(null);
+    setLastSearchedQuery(searchTerm.trim());
     try {
-      const matches = await searchProvincialFarms(searchTerm, 6);
+      const matches = await searchFarms(searchTerm, 6);
       setResults(matches);
       setHasSearched(true);
-      setLastSearchedQuery(searchTerm.trim());
     } catch {
       setResults([]);
       setHasSearched(false);
@@ -232,9 +234,9 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
                     type="button"
                     disabled={isSearching}
                     onClick={() => {
-                      void runSearch(query);
+                      void runSearch(lastSearchedQuery || query);
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-lg border border-state-error-border bg-surface-50 text-state-error text-xs font-semibold hover:bg-state-error/10 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-lg border border-state-error-border bg-elevated text-state-error text-xs font-semibold hover:bg-state-error/10 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                     Retry Search
@@ -246,7 +248,7 @@ export const ProvincialFarmComplianceCard: React.FC<ProvincialFarmComplianceCard
               <div
                 role="status"
                 data-testid="provincial-farm-search-empty"
-                className="rounded-lg border border-surface-200 bg-surface-100 px-3.5 py-3 text-xs text-surface-700"
+                className="rounded-lg border border-border-default bg-muted px-3.5 py-3 text-xs text-fg-secondary"
               >
                 {lastSearchedQuery
                   ? `No Western Cape farms matched "${lastSearchedQuery}". Try another SG21 parcel key, farm name, registration division, or district.`
