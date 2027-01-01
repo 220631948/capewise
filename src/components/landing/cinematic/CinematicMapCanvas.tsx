@@ -69,11 +69,11 @@ interface CinematicMapViewportProps {
   attachCanvas: (nextCanvas: EventTarget | null) => void;
   reportMapError: (eventOrError: unknown) => MapLibreErrorReportResult;
   remountKey: number;
-  mapRef: React.RefObject<maplibregl.Map | null>;
-  isReadyRef: React.RefObject<boolean>;
-  interactiveRef: React.RefObject<boolean>;
-  onReadyRef: React.RefObject<(() => void) | undefined>;
-  setupTerrainAndSourcesRef: React.RefObject<(() => void) | null>;
+  mapRef: React.MutableRefObject<maplibregl.Map | null>;
+  isReadyRef: React.MutableRefObject<boolean>;
+  interactiveRef: React.MutableRefObject<boolean>;
+  onReadyRef: React.MutableRefObject<(() => void) | undefined>;
+  setupTerrainAndSourcesRef: React.MutableRefObject<(() => void) | null>;
   onMapReady: () => void;
 }
 

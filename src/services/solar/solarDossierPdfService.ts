@@ -110,8 +110,8 @@ export interface SolarDossierPdfOptions {
   tenantId?: string;
   sealStoreDb?: {
     collection: (name: string) => {
-      doc: (id: string) => { set: (data: unknown) => Promise<unknown> };
-      where: (field: string, op: string, val: unknown) => unknown;
+      doc: (id: string) => { set: (data: any) => Promise<any> };
+      where: (field: string, op: string, val: any) => any;
     };
   };
   generatedByUserId?: string;
