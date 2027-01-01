@@ -4,7 +4,12 @@
  * PURPOSE:
  *   Interactive JSDOM unit tests for CadDxfExportCard verifying pure 2D SVG
  *   preview without triggering file downloads, separate 2D DXF download,
- *   stale preview reset on mode or parcel change, and strict zoning blocking.
+ *   stale preview reset on mode or parcel change, strict zoning blocking,
+ *   actionable Sign In / Pro / Site Pack CTAs on unauthenticated 3D Massing
+ *   DXF clicks, and PPA Section 41 disclaimer.
+ *
+ * ARCHITECTURE ROLE:
+ *   Unit test suite run by `npm run test:unit` and `npm run test:discover`.
  * ============================================================
  */
 
@@ -12,6 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import type { ErfRecord } from '@/types/spatial';
 
@@ -20,6 +26,7 @@ function setupJsdom() {
     url: 'http://localhost/app/map',
   });
   const g = globalThis as Record<string, unknown>;
+  const prevNavigator = globalThis.navigator;
   const saved: Record<string, unknown> = {
     window: g.window,
     document: g.document,
@@ -41,6 +48,10 @@ function setupJsdom() {
 
   g.window = dom.window;
   g.document = dom.window.document;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: dom.window.navigator,
+    configurable: true,
+  });
   g.HTMLElement = dom.window.HTMLElement;
   g.Element = dom.window.Element;
   g.Node = dom.window.Node;
@@ -59,6 +70,10 @@ function setupJsdom() {
     dom,
     container: dom.window.document.getElementById('app')!,
     cleanup: () => {
+      Object.defineProperty(globalThis, 'navigator', {
+        value: prevNavigator,
+        configurable: true,
+      });
       for (const [key, value] of Object.entries(saved)) {
         g[key] = value;
       }
@@ -119,6 +134,54 @@ function findButtonByText(container: HTMLElement, text: string): HTMLButtonEleme
 }
 
 describe('CadDxfExportCard', () => {
+  it('renders actionable Sign In, Pricing, and Site Pack CTAs when unauthenticated user clicks 3D Massing DXF', async () => {
+    const env = setupJsdom();
+
+    try {
+      const { CadDxfExportCard } = await import('../CadDxfExportCard');
+      const root = createRoot(env.container);
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/map'] },
+            React.createElement(CadDxfExportCard, { feature: makeParcel() }),
+          ),
+        );
+      });
+
+      assert.ok(
+        env.container.textContent?.includes('Planning Profession Act Section 41'),
+        'Must render Planning Profession Act Section 41 disclaimer',
+      );
+
+      const export3DButton = findButtonByText(env.container, '3D Massing DXF');
+      await act(async () => {
+        export3DButton.click();
+      });
+
+      const gatePanel = env.container.querySelector('[data-testid="cad-dxf-gate-panel"]');
+      assert.ok(gatePanel, 'Must render actionable gate panel instead of static warning');
+
+      const signInLink = gatePanel.querySelector('a[href="/sign-in"]');
+      const pricingLink = gatePanel.querySelector('a[href="/pricing"]');
+      assert.ok(signInLink, 'Must render Sign In link to /sign-in');
+      assert.ok(pricingLink, 'Must render pricing link to /pricing');
+      assert.ok(gatePanel.textContent?.includes('Site Pack R199'), 'Must offer R199 Site Pack CTA');
+      assert.ok(
+        gatePanel.textContent?.includes('Full Feasibility R450'),
+        'Must offer R450 Full Feasibility CTA',
+      );
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
+
   it('updates inline SVG preview on Preview 2D without triggering file download, and downloads only on Download 2D DXF', async () => {
     const env = setupJsdom();
     const origCreateObjectURL = URL.createObjectURL;
@@ -146,7 +209,13 @@ describe('CadDxfExportCard', () => {
       const root = createRoot(env.container);
 
       await act(async () => {
-        root.render(React.createElement(CadDxfExportCard, { feature: makeParcel() }));
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/map'] },
+            React.createElement(CadDxfExportCard, { feature: makeParcel() }),
+          ),
+        );
       });
 
       assert.equal(env.container.querySelector('svg[role="img"]'), null);
@@ -195,7 +264,13 @@ describe('CadDxfExportCard', () => {
       const root = createRoot(env.container);
 
       await act(async () => {
-        root.render(React.createElement(CadDxfExportCard, { feature: makeParcel() }));
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/map'] },
+            React.createElement(CadDxfExportCard, { feature: makeParcel() }),
+          ),
+        );
       });
 
       // Load preview in Local (m) mode
@@ -223,9 +298,13 @@ describe('CadDxfExportCard', () => {
       // Switch parcel -> preview should clear
       await act(async () => {
         root.render(
-          React.createElement(CadDxfExportCard, {
-            feature: makeParcel({ id: 'erf-2048', erfNumber: '2048', zoning: 'GR2' }),
-          }),
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/map'] },
+            React.createElement(CadDxfExportCard, {
+              feature: makeParcel({ id: 'erf-2048', erfNumber: '2048', zoning: 'GR2' }),
+            }),
+          ),
         );
       });
       assert.equal(
@@ -261,9 +340,13 @@ describe('CadDxfExportCard', () => {
       for (const zoning of ['', 'UNKNOWN_ZONE']) {
         await act(async () => {
           root.render(
-            React.createElement(CadDxfExportCard, {
-              feature: makeParcel({ zoning }),
-            }),
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/app/map'] },
+              React.createElement(CadDxfExportCard, {
+                feature: makeParcel({ zoning }),
+              }),
+            ),
           );
         });
 
@@ -284,35 +367,6 @@ describe('CadDxfExportCard', () => {
       }
 
       assert.equal(fetchCalls, 0, 'No API request should be issued when zoning is invalid');
-
-      await act(async () => {
-        root.unmount();
-      });
-    } finally {
-      env.cleanup();
-    }
-  });
-
-  it('renders progressive auth gate with resolved zoning code when unauthenticated user requests 3D Massing DXF', async () => {
-    const env = setupJsdom();
-    try {
-      const { CadDxfExportCard } = await import('../CadDxfExportCard');
-      const root = createRoot(env.container);
-
-      await act(async () => {
-        root.render(React.createElement(CadDxfExportCard, { feature: makeParcel({ zoning: 'GR2' }) }));
-      });
-
-      await act(async () => {
-        findButtonByText(env.container, '3D Massing DXF').click();
-      });
-
-      const gate = env.container.querySelector('[data-testid="cad-dxf-auth-gate"]');
-      assert.ok(gate, 'Expected progressive auth gate card to render');
-      assert.ok(
-        gate.textContent?.includes('GR2'),
-        'Expected progressive auth gate teaser metrics to display resolved zoning code',
-      );
 
       await act(async () => {
         root.unmount();
