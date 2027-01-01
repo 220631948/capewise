@@ -735,6 +735,9 @@ describe('Municipal services connectors, registry, and pages', () => {
       if (url.includes('FeatureServer%2F6') || url.includes('FeatureServer/6')) {
         return jsonResponse({ type: 'FeatureCollection', features: [] });
       }
+      if (url.includes('Valuations_Suburbs') || url.includes('ODP_SPLIT_1')) {
+        return jsonResponse({ type: 'FeatureCollection', features: [] });
+      }
       if (url.includes('FeatureServer%2F8') || url.includes('FeatureServer/8')) {
         waterFetchCount += 1;
         if (waterShouldFail) {
