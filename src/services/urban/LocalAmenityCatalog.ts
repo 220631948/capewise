@@ -80,6 +80,115 @@ export interface AmenityBbox {
   maxLat: number;
 }
 
+export interface UniversityCampusAnchor {
+  id: string;
+  institution: 'UCT' | 'CPUT' | 'UWC' | 'Stellenbosch University';
+  campusName: string;
+  municipality: 'City of Cape Town' | 'Stellenbosch';
+  coordinates: Wgs84Coord;
+}
+
+/**
+ * Verified EPSG:4326 [longitude, latitude] campus anchor points for major
+ * Western Cape tertiary institutions (UCT, CPUT, UWC, Stellenbosch University).
+ */
+export const WESTERN_CAPE_UNIVERSITY_CAMPUSES: readonly UniversityCampusAnchor[] = Object.freeze([
+  {
+    id: 'campus_uct_upper',
+    institution: 'UCT',
+    campusName: 'UCT Upper Campus (Rondebosch)',
+    municipality: 'City of Cape Town',
+    coordinates: [18.4612, -33.9577] as Wgs84Coord,
+  },
+  {
+    id: 'campus_uct_middle',
+    institution: 'UCT',
+    campusName: 'UCT Middle Campus (Rondebosch)',
+    municipality: 'City of Cape Town',
+    coordinates: [18.4675, -33.9585] as Wgs84Coord,
+  },
+  {
+    id: 'campus_uct_health_sciences',
+    institution: 'UCT',
+    campusName: 'UCT Health Sciences Campus (Observatory)',
+    municipality: 'City of Cape Town',
+    coordinates: [18.4651, -33.9416] as Wgs84Coord,
+  },
+  {
+    id: 'campus_cput_district_six',
+    institution: 'CPUT',
+    campusName: 'CPUT District Six Campus (Cape Town)',
+    municipality: 'City of Cape Town',
+    coordinates: [18.4310, -33.9321] as Wgs84Coord,
+  },
+  {
+    id: 'campus_cput_bellville',
+    institution: 'CPUT',
+    campusName: 'CPUT Bellville Campus',
+    municipality: 'City of Cape Town',
+    coordinates: [18.6406, -33.9324] as Wgs84Coord,
+  },
+  {
+    id: 'campus_cput_mowbray',
+    institution: 'CPUT',
+    campusName: 'CPUT Mowbray Campus',
+    municipality: 'City of Cape Town',
+    coordinates: [18.4728, -33.9453] as Wgs84Coord,
+  },
+  {
+    id: 'campus_uwc_main',
+    institution: 'UWC',
+    campusName: 'UWC Main Campus (Bellville)',
+    municipality: 'City of Cape Town',
+    coordinates: [18.6280, -33.9333] as Wgs84Coord,
+  },
+  {
+    id: 'campus_su_main',
+    institution: 'Stellenbosch University',
+    campusName: 'Stellenbosch University Main Campus',
+    municipality: 'Stellenbosch',
+    coordinates: [18.8644, -33.9328] as Wgs84Coord,
+  },
+  {
+    id: 'campus_su_tygerberg',
+    institution: 'Stellenbosch University',
+    campusName: 'Stellenbosch University Tygerberg Campus',
+    municipality: 'City of Cape Town',
+    coordinates: [18.6105, -33.9114] as Wgs84Coord,
+  },
+]);
+
+export function getWesternCapeCampusAmenities(): AccessibilityAmenity[] {
+  const amenities: AccessibilityAmenity[] = [];
+  for (const campus of WESTERN_CAPE_UNIVERSITY_CAMPUSES) {
+    if (!isSafeWgs84(campus.coordinates)) continue;
+    amenities.push({
+      id: campus.id,
+      category: 'universityCampuses',
+      geometry: {
+        type: 'Feature',
+        properties: {
+          name: campus.campusName,
+          institution: campus.institution,
+          municipality: campus.municipality,
+          source: 'verified-campus-anchors',
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: [campus.coordinates[0], campus.coordinates[1]],
+        },
+      },
+      properties: {
+        name: campus.campusName,
+        institution: campus.institution,
+        municipality: campus.municipality,
+        source: 'verified-campus-anchors',
+      },
+    });
+  }
+  return amenities;
+}
+
 export function mapMunicipalFacilityCategory(
   rawCategory: unknown,
   datasetId: string,
@@ -98,6 +207,11 @@ export function mapMunicipalFacilityCategory(
     case 'school':
     case 'early_childhood':
       return 'schools';
+    case 'university':
+    case 'university_campus':
+    case 'tertiary':
+    case 'college':
+      return 'universityCampuses';
     case 'clinic':
     case 'hospital':
       return 'healthcare';
@@ -135,6 +249,8 @@ export function mapOsmElementToAmenity(element: OsmAmenityElement): Accessibilit
     const leisureTag = element.tags.leisure?.toLowerCase();
     if (amenityTag === 'school' || amenityTag === 'kindergarten') {
       category = 'schools';
+    } else if (amenityTag === 'university' || amenityTag === 'college') {
+      category = 'universityCampuses';
     } else if (amenityTag === 'clinic' || amenityTag === 'hospital' || amenityTag === 'doctors') {
       category = 'healthcare';
     } else if (shopTag === 'supermarket' || shopTag === 'convenience' || shopTag === 'greengrocer') {
@@ -326,6 +442,9 @@ export class LocalAmenityCatalog {
         if (mapped) nextAmenities.push(mapped);
       }
     }
+
+    // Seed verified Western Cape university campus anchors (UCT, CPUT, UWC, Stellenbosch).
+    nextAmenities.push(...getWesternCapeCampusAmenities());
 
     const snapshot: LocalAmenityCatalogSnapshot = {
       version: options?.version ?? this.version ?? DEFAULT_CATALOG_VERSION,
