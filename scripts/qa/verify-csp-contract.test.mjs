@@ -39,6 +39,9 @@
  *     and applies contentSecurityPolicyForMode(), passes cspNonce to Vite in
  *     development, and contains no hardcoded 'unsafe-inline' in script-src or
  *     style-src.
+ *   - 2026-12-30: Added assertions for the five geospatial origins
+ *     (esapqa.capetown.gov.za, overpass-api.de, overpass.kumi.systems,
+ *     earthquake.usgs.gov, planetarycomputer.microsoft.com) in connect-src.
  *   - 2026-12-30: Added static AST scan of client src/ fetch targets verifying
  *     every external host is either covered by PRODUCTION_CONTENT_SECURITY_POLICY
  *     connect-src or routed through /api/proxy and present in server.ts allowedDomains.
@@ -189,6 +192,11 @@ test('CSP allows every origin the SPA contacts at runtime', () => {
     'https://*.open-meteo.com',
     'https://*.blob.core.windows.net',
     'https://basemaps.cartocdn.com',
+    'https://esapqa.capetown.gov.za',
+    'https://overpass-api.de',
+    'https://overpass.kumi.systems',
+    'https://earthquake.usgs.gov',
+    'https://planetarycomputer.microsoft.com',
   ]) {
     assert.ok(connect.has(origin), `connect-src is missing ${origin}`);
   }
