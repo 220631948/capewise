@@ -450,6 +450,11 @@ describe('AppLayout guest and authenticated header CTAs', () => {
       assert.ok(placeholder?.className.includes('truncate whitespace-nowrap'), 'search placeholder should truncate on a single line');
       assert.equal(placeholder?.className.includes('whitespace-normal'), false, 'search placeholder must not wrap');
       assert.equal(placeholder?.className.includes('break-words'), false, 'search placeholder must not break words');
+      assert.equal(
+        placeholder?.textContent?.trim(),
+        'Search pages, address, erf',
+        'search placeholder should stay concise for WCAG 1.4.12 text spacing while matching the aria-label prefix'
+      );
 
       const kbdWrapper = searchWrapper?.querySelector('kbd')?.parentElement;
       assert.ok(kbdWrapper?.className.includes('hidden lg:flex'), 'kbd wrapper should hide below lg:');

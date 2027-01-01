@@ -50,8 +50,10 @@
  * CHANGE NOTES:
  *   - 2027-01-01: Locked docked header search trigger container and button to
  *     min-h-[44px] h-11, deferred expansion from sm: to lg: (w-fit lg:w-full),
- *     and replaced whitespace-normal break-words with truncate whitespace-nowrap
- *     on the placeholder span to prevent multi-line wrapping and header overflow.
+ *     replaced whitespace-normal break-words with truncate whitespace-nowrap on
+ *     the placeholder span, and shortened the visible placeholder to
+ *     "Search pages, address, erf" (preserving the full aria-label) so it stays
+ *     single-line without clipping under WCAG 2.2 SC 1.4.12 text spacing.
  *   - 2026-12-31: Wired AI spatial queries directly into mapFilterStore via
  *     mapSpatialQueryFiltersToMapFilters (removing dead omni:apply-spatial-filters
  *     and unread location.state.spatialFilters); wired GIS layer toggles to
@@ -1276,7 +1278,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
         >
           <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 lg:mr-2" />
           <span className="hidden lg:inline text-xs text-surface-700 select-none truncate whitespace-nowrap leading-snug pr-2 flex-1 min-w-0 font-medium">
-            Search pages, address, erf, AI spatial query, layers
+            Search pages, address, erf
           </span>
         </button>
         <div className="hidden lg:flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
