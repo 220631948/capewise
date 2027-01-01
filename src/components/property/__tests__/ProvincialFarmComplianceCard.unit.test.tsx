@@ -14,6 +14,11 @@
  *     downloading an unregistered PDF
  *
  * HARNESS: jsdom + React createRoot + MemoryRouter (node:test).
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Deferred ToastProvider and ParcelDetailPage imports until
+ *     inside withDom() so @radix-ui/utils evaluates canUseDOM after JSDOM
+ *     globals (window/document) are installed.
  * ============================================================
  */
 
@@ -28,7 +33,6 @@ import { db } from '@/lib/firebase';
 import { AuthContext } from '@/contexts/AuthContext';
 import { CompareProvider } from '@/contexts/CompareContext';
 import { ConnectionHealthProvider } from '@/contexts/ConnectionHealthContext';
-import { ToastProvider } from '@/components/ui/Toast';
 import { ProvincialFarmComplianceCard } from '@/components/property/ProvincialFarmComplianceCard';
 import {
   setProvincialFarmSeedLoaderForTest,
@@ -67,6 +71,7 @@ async function withDom(
     'DocumentFragment',
     'SVGElement',
     'Document',
+    'MutationObserver',
     'getComputedStyle',
   ] as const;
 
@@ -430,10 +435,15 @@ describe('ParcelDetailPage provincial farm seal API routing & 401/402 handling',
     }) as typeof fetch;
 
     try {
-      const { ParcelDetailPage } = await import('@/pages/app/ParcelDetailPage');
       await withDom(
         'http://localhost:3000/app/parcel/wcgp-W053C009000000000162000440',
         async ({ container, render }) => {
+          // Import Radix-backed modules only after withDom installs globalThis.window/document
+          // so @radix-ui/utils evaluates canUseDOM === true.
+          const [{ ParcelDetailPage }, { ToastProvider }] = await Promise.all([
+            import('@/pages/app/ParcelDetailPage'),
+            import('@/components/ui/Toast'),
+          ]);
           await render(
             React.createElement(
               AuthContext.Provider,
