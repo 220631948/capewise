@@ -233,10 +233,12 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   'flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full border text-[11px] whitespace-nowrap transition-colors',
                   isFailed
                     ? 'bg-state-error/10 border-state-error/50 text-state-error'
-                    : isSelected
-                      ? 'bg-muted border-primary-500/60 text-fg-primary'
-                      : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40',
-                  isHidden && 'opacity-60'
+                    : cn(
+                        isSelected
+                          ? 'bg-muted border-primary-500/60 text-fg-primary'
+                          : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40',
+                        isHidden && 'opacity-60'
+                      )
                 )}
               >
                 <button
