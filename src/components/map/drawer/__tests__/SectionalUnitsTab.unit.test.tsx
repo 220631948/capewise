@@ -107,8 +107,8 @@ const render = (role: string, feature: ParcelRecord): string =>
   renderToStaticMarkup(
     React.createElement(
       AuthContext.Provider,
-      { value: { role } as any },
-      React.createElement(SectionalUnitsTab, { feature } as any),
+      { value: { role } as unknown as React.ContextType<typeof AuthContext> },
+      React.createElement(SectionalUnitsTab, { feature } as unknown as React.ComponentProps<typeof SectionalUnitsTab>),
     ),
   );
 
@@ -209,8 +209,8 @@ describe('SectionalUnitsTab', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'standard_user' } as any },
-            React.createElement(SectionalUnitsTab, { feature: featureWithScheme() } as any),
+            { value: { role: 'standard_user' } as unknown as React.ContextType<typeof AuthContext> },
+            React.createElement(SectionalUnitsTab, { feature: featureWithScheme() } as unknown as React.ComponentProps<typeof SectionalUnitsTab>),
           ),
         );
       });
@@ -287,8 +287,8 @@ describe('SectionalUnitsTab', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'tenant_admin' } as any },
-            React.createElement(SectionalUnitsTab, { feature: featureA } as any),
+            { value: { role: 'tenant_admin' } as unknown as React.ContextType<typeof AuthContext> },
+            React.createElement(SectionalUnitsTab, { feature: featureA } as unknown as React.ComponentProps<typeof SectionalUnitsTab>),
           ),
         );
       });
@@ -327,8 +327,8 @@ describe('SectionalUnitsTab', () => {
         root.render(
           React.createElement(
             AuthContext.Provider,
-            { value: { role: 'tenant_admin' } as any },
-            React.createElement(SectionalUnitsTab, { feature: featureB } as any),
+            { value: { role: 'tenant_admin' } as unknown as React.ContextType<typeof AuthContext> },
+            React.createElement(SectionalUnitsTab, { feature: featureB } as unknown as React.ComponentProps<typeof SectionalUnitsTab>),
           ),
         );
       });
@@ -698,6 +698,98 @@ describe('SectionalUnitsTab', () => {
       await act(async () => {
         root.unmount();
       });
+      (globalThis as Record<string, unknown>).window = prevWindow;
+      (globalThis as Record<string, unknown>).document = prevDocument;
+      (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
+      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
+      dom.window.close();
+    }
+  });
+
+  it('standard_user with credit_pack entitlement unlocks Pro roster and displays prepaid credit status badge', async () => {
+    const { auth } = await import('@/lib/firebase');
+    await auth.authStateReady();
+
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/app/map',
+    });
+
+    const prevWindow = globalThis.window;
+    const prevDocument = globalThis.document;
+    const prevCustomEvent = globalThis.CustomEvent;
+    const prevFetch = globalThis.fetch;
+    const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
+    const mutableAuth = auth as unknown as { currentUser: unknown };
+    const savedUser = auth.currentUser;
+
+    (globalThis as Record<string, unknown>).window = dom.window;
+    (globalThis as Record<string, unknown>).document = dom.window.document;
+    (globalThis as Record<string, unknown>).CustomEvent = dom.window.CustomEvent;
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    mutableAuth.currentUser = {
+      uid: 'credit-std-user',
+      getIdToken: async () => 'credit-id-token',
+    };
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/billing/entitlements/status')) {
+        return new Response(
+          JSON.stringify({
+            entitled: true,
+            entitlementSource: 'credit_pack',
+            creditBalance: 3,
+            planId: 'free',
+            exportsUsed: 5,
+            exportQuota: 5,
+            quotaExhausted: true,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: { role: 'standard_user', user: auth.currentUser } as unknown as AuthContextValue },
+            React.createElement(SectionalUnitsTab, { feature: featureWithScheme() } as unknown as DrawerTabComponentProps),
+          ),
+        );
+      });
+      for (let i = 0; i < 6; i++) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      }
+
+      const text = norm(container.textContent || '');
+      assert.ok(text.includes('101'), 'Pro roster door number must be unlocked for credit_pack user');
+      assert.ok(text.includes('2.38%'), 'Pro roster participation quota must be unlocked for credit_pack user');
+      assert.ok(!text.includes('Upgrade to Pro to view roster'), 'Upgrade CTA must not render when credit_pack unlocks roster');
+
+      const badge = container.querySelector('[data-testid="sectional-credit-pack-badge"]');
+      assert.ok(badge, 'Credit-backed status badge must render in scheme header');
+      assert.ok(
+        norm(badge.textContent || '').includes('3 credits remaining'),
+        `Expected remaining credit count in badge, got: ${badge.textContent}`,
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
+      mutableAuth.currentUser = savedUser;
       (globalThis as Record<string, unknown>).window = prevWindow;
       (globalThis as Record<string, unknown>).document = prevDocument;
       (globalThis as Record<string, unknown>).CustomEvent = prevCustomEvent;
