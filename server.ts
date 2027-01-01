@@ -408,6 +408,7 @@ import {
 } from './src/server/firebaseAdmin.ts';
 import {
   createAccountExportHandler,
+  createAccountDeletionPreflightHandler,
   createAccountDeleteHandler,
   type AccountBlobItem,
   type FirestoreDbLike,
@@ -6546,6 +6547,12 @@ async function startServer() {
   };
 
   app.get('/api/account/export', accountLimiter, requireAuth(), createAccountExportHandler(accountRouteDeps));
+  app.get(
+    '/api/account/deletion-preflight',
+    accountLimiter,
+    requireAuth(),
+    createAccountDeletionPreflightHandler(accountRouteDeps),
+  );
   app.delete('/api/account', accountLimiter, requireAuth(), createAccountDeleteHandler(accountRouteDeps));
 
   // =========================================================================
@@ -6854,12 +6861,13 @@ async function startServer() {
   );
 
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
-  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
-    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  // Public read-only screening over public cadastre coordinates and CoCT ODP_SPLIT_3 HPOZ overlays
+  app.get('/api/planning/heritage/:parcelId', planningLimiter, async (req, res) => {
+    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE, allowPublic: true });
   });
 
-  app.get('/api/planning/heritage', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
-    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
+  app.get('/api/planning/heritage', planningLimiter, async (req, res) => {
+    await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE, allowPublic: true });
   });
 
   // Project-scoped statutory due-diligence dossiers (rezoning, heritage, valuation appeals)
@@ -7202,6 +7210,7 @@ async function startServer() {
         commercialFloorAreaM2: clampInt(b.commercialFloorAreaM2, 0, 0, 500000),
         baselineCommercialFloorAreaM2: clampInt(b.baselineCommercialFloorAreaM2, 0, 0, 500000),
         ...(landUseCategory ? { landUseCategory } : {}),
+        enableConversionCredit: Boolean(b.enableConversionCredit),
         ssruOrAffordableExemption: Boolean(b.ssruOrAffordableExemption),
         ...(rawSuburbCount > 0 ? { suburbPropertyCount: rawSuburbCount } : {}),
       };
