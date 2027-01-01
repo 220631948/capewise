@@ -35,8 +35,10 @@
  *      src/contexts/AuthContext.tsx relies on exactly that state)
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Forward validated location.state.from.state via resolvePostAuthNavigation
- *     across all post-auth redirects so guarded parcel context survives sign-up.
+ *   - 2026-12-31: Restore full post-auth return destination and routeState from
+ *     sessionStorage (falling back to location.state.from, ?returnTo=, ?plan=, /app/map),
+ *     consuming the snapshot only after workspace provisioning succeeds so
+ *     handleRetryWorkspaceProvisioning retains the intended destination.
  *   - 2026-10-07 WCAG: three contrast-probe fixes on the dark sign-up card —
  *     "Identity Sync" badge `text-surface-500`→`text-surface-400` (3.82:1),
  *     Verified Endpoints `text-surface-600`→`text-surface-400` (2.46:1), and
@@ -70,8 +72,11 @@ import { cn } from '@/lib/utils';
 import {
   buildAuthSwitchPath,
   isInviteJoinReturnDestination,
-  resolvePostAuthNavigation,
 } from '@/utils/returnPath';
+import {
+  isPendingInviteJoinFlow,
+  resolvePostAuthNavigation,
+} from '@/utils/authReturnContext';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -91,6 +96,7 @@ export const SignUpPage = () => {
   const [isProvisioning, setIsProvisioning] = useState(false);
   const [provisioningFailed, setProvisioningFailed] = useState(false);
   const isProvisioningRef = useRef(false);
+  const hasCompletedAuthNavRef = useRef(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
   
   useEffect(() => {
@@ -109,17 +115,28 @@ export const SignUpPage = () => {
       ? error.code
       : '';
 
-  const navigateToPostAuthTarget = useCallback(() => {
-    const { to, state } = resolvePostAuthNavigation(location.state?.from, location.search);
-    navigate(to, { replace: true, state });
+  const navigateToPostAuthDestination = useCallback(() => {
+    if (hasCompletedAuthNavRef.current) return;
+    hasCompletedAuthNavRef.current = true;
+    const destination = resolvePostAuthNavigation({
+      from: location.state?.from,
+      search: location.search,
+      consume: true,
+    });
+    navigate(destination.to, {
+      replace: true,
+      ...(destination.state ? { state: destination.state } : {}),
+    });
   }, [location.state, location.search, navigate]);
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from, location.search);
+  const isInviteClaimFlow =
+    isInviteJoinReturnDestination(location.state?.from, location.search) ||
+    isPendingInviteJoinFlow(location.state?.from);
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
-      navigateToPostAuthTarget();
+      navigateToPostAuthDestination();
     }
-  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigateToPostAuthTarget]);
+  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigateToPostAuthDestination]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -153,7 +170,7 @@ export const SignUpPage = () => {
       await provisionPersonalWorkspace(currentUser);
       isProvisioningRef.current = false;
       setIsProvisioning(false);
-      navigateToPostAuthTarget();
+      navigateToPostAuthDestination();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
@@ -192,7 +209,7 @@ export const SignUpPage = () => {
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsLoading(false);
-      navigateToPostAuthTarget();
+      navigateToPostAuthDestination();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
@@ -229,7 +246,7 @@ export const SignUpPage = () => {
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsGoogleLoading(false);
-      navigateToPostAuthTarget();
+      navigateToPostAuthDestination();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
