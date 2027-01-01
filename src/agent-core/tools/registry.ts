@@ -67,6 +67,8 @@
  *     CoCT FY2026/27 post-SAPOA and FY2025 municipal rates calculator).
  *   - 2026-12-30: Removed unused legacy hostname-only egress wrapper helper
  *     superseded by createToolEgressFetch.
+ *   - 2027-01-01: Synced coct_municipal_rates static category enum with
+ *     coctMunicipalRates.ts (including gated agricultural/community/pbo).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
@@ -446,9 +448,9 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
       },
       category: {
         type: 'string',
-        enum: ['residential', 'commercial', 'industrial'],
+        enum: ['residential', 'commercial', 'industrial', 'agricultural', 'community', 'pbo'],
         description:
-          'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural is gated pending tariff verification).',
+          'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural and community/pbo are gated pending tariff verification).',
       },
       zoningCode: {
         type: 'string',
