@@ -88,7 +88,9 @@ const FeatureAttributeTable = lazy(() => import("@/components/map/selection/Feat
 const SiteMeasurementHUD = lazy(() => import("@/components/map/SiteMeasurementHUD").then(m => ({ default: m.SiteMeasurementHUD })));
 const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGisSpatialGeoprocessingHUD").then(m => ({ default: m.ArcGisSpatialGeoprocessingHUD })));
 const CorridorWayleavePanel = lazy(() => import("@/components/map/corridor/CorridorWayleavePanel").then(m => ({ default: m.CorridorWayleavePanel })));
+const ConstructionLogisticsPanel = lazy(() => import("@/components/map/logistics/ConstructionLogisticsPanel").then(m => ({ default: m.ConstructionLogisticsPanel })));
 import type { CorridorLngLat, CorridorWayleaveScreeningResult } from "@/services/corridor/corridorWayleaveService";
+import type { ConstructionLogisticsScreeningResult, LogisticsLngLat } from "@/services/logistics/constructionLogisticsService";
 import type { StatutoryParcelProvenance } from "@/source_connectors/cctOpenDataClient";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
@@ -156,6 +158,23 @@ export interface MapToolsZoneProps {
   corridorResult?: CorridorWayleaveScreeningResult | null;
   onRescreenCorridor?: () => void;
   onClearCorridor?: () => void;
+  /** Construction logistics & crane oversail screener state & callbacks. */
+  isLogisticsPanelOpen?: boolean;
+  onToggleLogisticsPanel?: () => void;
+  isPickingCraneMast?: boolean;
+  onTogglePickCraneMast?: () => void;
+  craneMastCoordinates?: LogisticsLngLat | null;
+  logisticsParcelRing?: readonly [number, number][] | null;
+  craneJibRadiusMeters?: number;
+  onCraneJibRadiusChange?: (meters: number) => void;
+  hoardingOffsetMeters?: number;
+  onHoardingOffsetChange?: (meters: number) => void;
+  onUseSelectedParcelForCrane?: () => void;
+  isLogisticsScreening?: boolean;
+  logisticsScreeningError?: string | null;
+  logisticsResult?: ConstructionLogisticsScreeningResult | null;
+  onRescreenLogistics?: () => void;
+  onClearLogistics?: () => void;
 }
 
 export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
@@ -214,6 +233,22 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   corridorResult = null,
   onRescreenCorridor,
   onClearCorridor,
+  isLogisticsPanelOpen = false,
+  onToggleLogisticsPanel,
+  isPickingCraneMast = false,
+  onTogglePickCraneMast,
+  craneMastCoordinates = null,
+  logisticsParcelRing = null,
+  craneJibRadiusMeters = 40,
+  onCraneJibRadiusChange,
+  hoardingOffsetMeters = 2.5,
+  onHoardingOffsetChange,
+  onUseSelectedParcelForCrane,
+  isLogisticsScreening = false,
+  logisticsScreeningError = null,
+  logisticsResult = null,
+  onRescreenLogistics,
+  onClearLogistics,
 }) => {
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
@@ -263,6 +298,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
             onToggleBuffer={() => setShowBuffer((prev) => !prev)}
             isCorridorActive={isCorridorPanelOpen}
             onToggleCorridor={onToggleCorridorPanel}
+            isLogisticsActive={isLogisticsPanelOpen}
+            onToggleLogistics={onToggleLogisticsPanel}
             isMeasuring={isMeasuringMode}
             onToggleMeasure={() => setIsMeasuringMode((prev) => !prev)}
             onOpenQueryBuilder={getSelectionFeatures ? () => setIsQueryBuilderOpen((prev) => !prev) : undefined}
@@ -296,6 +333,11 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           {isBufferPicking && (
             <div className="rounded-full border border-state-warning/30 bg-state-warning/10 px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md dark:text-state-warning max-w-full text-center">
               Buffer picking: click map to set center • EPSG:4326 [lng, lat]
+            </div>
+          )}
+          {isPickingCraneMast && (
+            <div className="rounded-full border border-state-warning/30 bg-state-warning/10 px-3 py-1 text-xs font-bold text-state-warning shadow-sm backdrop-blur-md dark:text-state-warning max-w-full text-center">
+              Crane mast picking: click map to drop tower crane mast pin
             </div>
           )}
         </div>
@@ -378,6 +420,36 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
             />
           </Suspense>
         )}
+
+        {isLogisticsPanelOpen &&
+          onToggleLogisticsPanel &&
+          onTogglePickCraneMast &&
+          onCraneJibRadiusChange &&
+          onHoardingOffsetChange &&
+          onUseSelectedParcelForCrane &&
+          onRescreenLogistics &&
+          onClearLogistics && (
+            <Suspense fallback={null}>
+              <ConstructionLogisticsPanel
+                craneMast={craneMastCoordinates}
+                selectedParcelCenter={selectedParcelCenter}
+                parcelRing={logisticsParcelRing}
+                jibRadiusMeters={craneJibRadiusMeters}
+                onJibRadiusChange={onCraneJibRadiusChange}
+                hoardingOffsetMeters={hoardingOffsetMeters}
+                onHoardingOffsetChange={onHoardingOffsetChange}
+                isPickingCraneMast={isPickingCraneMast}
+                onTogglePickCraneMast={onTogglePickCraneMast}
+                onUseSelectedParcelCenter={onUseSelectedParcelForCrane}
+                isScreening={isLogisticsScreening}
+                screeningError={logisticsScreeningError}
+                result={logisticsResult}
+                onRescreen={onRescreenLogistics}
+                onClear={onClearLogistics}
+                onClose={onToggleLogisticsPanel}
+              />
+            </Suspense>
+          )}
 
         {showBuffer && (
           <div className="flex items-center gap-2">
