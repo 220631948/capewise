@@ -73,6 +73,15 @@ import {
   loadPlanningOverlayServices,
   peekPlanningOverlayServices,
 } from '@/pages/app/map/planningOverlayLoader';
+import {
+  loadSiteAssemblyService,
+  peekSiteAssemblyService,
+} from '@/pages/app/map/siteAssemblyLoader';
+import {
+  loadSpatialAnalysisBus,
+  peekSpatialAnalysisBus,
+} from '@/services/spatialAnalysisBusLoader';
+import { SYSTEM_PRESETS } from '@/components/map/mapPresets';
 
 const asFeature = (geometry: unknown) => ({ type: 'Feature', properties: {}, geometry }) as any;
 const asPoint = (coordinates: [number, number]) => ({ type: 'Point', coordinates }) as any;
@@ -626,4 +635,126 @@ test('18. MapSearchZone lazy-loads SpatialCommandBar inside Suspense without pul
     /<Suspense[\s\S]*?<SpatialCommandBar/.test(code),
     'MapSearchZone.tsx must wrap SpatialCommandBar in a local Suspense boundary',
   );
+});
+
+function extractStaticValueImportSpecifiers(source: string): string[] {
+  const code = stripComments(source);
+  const specifiers: string[] = [];
+  const regex = /(?:^|\n)\s*import\s+(?!type\b)(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(code)) !== null) {
+    // Ignore `import { type Foo } from '...'` where every specifier is type-only
+    const stmt = match[0];
+    const braceMatch = stmt.match(/\{([\s\S]*?)\}/);
+    if (braceMatch) {
+      const items = braceMatch[1]
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (items.length > 0 && items.every((item) => /^type\s+/.test(item))) {
+        continue;
+      }
+    }
+    specifiers.push(match[1]);
+  }
+  return specifiers;
+}
+
+test('19. MapPage and its eager hooks/zones have no static imports of the four deferred modules', () => {
+  const mapPageSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/app/MapPage.tsx'),
+    'utf8',
+  );
+  const mapPageSpecifiers = extractStaticImportSpecifiers(mapPageSource);
+  const mapPageValueSpecifiers = extractStaticValueImportSpecifiers(mapPageSource);
+
+  for (const forbidden of [
+    /(?:^|\/)MapPresetSelector$/,
+    /(?:^|\/)siteAssemblyService$/,
+    /(?:^|\/)spatialAnalysisBus$/,
+  ]) {
+    const match = mapPageSpecifiers.find((s) => forbidden.test(s));
+    assert.equal(
+      match,
+      undefined,
+      `MapPage.tsx must not statically import ${forbidden}: found "${match}"`,
+    );
+  }
+
+  const layerAttrValueImport = mapPageValueSpecifiers.find((s) => /(?:^|\/)LayerAttributionBar$/.test(s));
+  assert.equal(
+    layerAttrValueImport,
+    undefined,
+    `MapPage.tsx must not statically value-import LayerAttributionBar: found "${layerAttrValueImport}"`,
+  );
+
+  // Verify MapStatusZone lazy-loads LayerAttributionBar inside Suspense
+  const statusZoneSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/pages/app/map/MapStatusZone.tsx'),
+    'utf8',
+  );
+  const statusZoneCode = stripComments(statusZoneSource);
+  const statusZoneSpecifiers = extractStaticImportSpecifiers(statusZoneSource);
+  assert.equal(
+    statusZoneSpecifiers.find((s) => /(?:^|\/)LayerAttributionBar$/.test(s)),
+    undefined,
+    'MapStatusZone.tsx must not statically import LayerAttributionBar',
+  );
+  assert.ok(
+    /const\s+LayerAttributionBar\s*=\s*lazy\(/.test(statusZoneCode),
+    'MapStatusZone.tsx must declare LayerAttributionBar via React.lazy()',
+  );
+  assert.ok(
+    /<Suspense[\s\S]*?<LayerAttributionBar\b/.test(statusZoneCode),
+    'MapStatusZone.tsx must wrap LayerAttributionBar in a local Suspense boundary',
+  );
+
+  // Verify transitive eager dependents of MapPage do not statically import spatialAnalysisBus
+  for (const relPath of [
+    'src/hooks/useSpatialSelection.ts',
+    'src/hooks/useParametricBuffer.ts',
+    'src/components/map/workspace/tableMapSync.ts',
+  ]) {
+    const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+    const specs = extractStaticImportSpecifiers(src);
+    const match = specs.find((s) => /(?:^|\/)spatialAnalysisBus$/.test(s));
+    assert.equal(
+      match,
+      undefined,
+      `${relPath} must not statically import spatialAnalysisBus: found "${match}"`,
+    );
+  }
+});
+
+test('20. SYSTEM_PRESETS is synchronously available from mapPresets.ts and deferred loaders stay absent until triggered', async () => {
+  // Synchronous preset data for Cmd/Ctrl+1..5 shortcuts
+  assert.ok(Array.isArray(SYSTEM_PRESETS) && SYSTEM_PRESETS.length >= 5, 'SYSTEM_PRESETS must have at least 5 presets for Cmd/Ctrl+1..5');
+  assert.ok(SYSTEM_PRESETS[0].layers.length > 0, 'first preset must define layers');
+
+  // Absent before activation
+  assert.equal(peekSiteAssemblyService(), null, 'siteAssemblyService must remain unloaded before trigger');
+  assert.equal(peekSpatialAnalysisBus(), null, 'spatialAnalysisBus must remain unloaded before trigger');
+
+  // Load once, memoize across concurrent/repeat calls
+  const [assemblyA, assemblyB] = await Promise.all([
+    loadSiteAssemblyService(),
+    loadSiteAssemblyService(),
+  ]);
+  assert.strictEqual(assemblyA, assemblyB, 'concurrent siteAssemblyService loads must share one promise');
+  assert.strictEqual(peekSiteAssemblyService(), assemblyA);
+  assert.equal(typeof assemblyA.mergeParcelGeometries, 'function');
+
+  const [busA, busB] = await Promise.all([
+    loadSpatialAnalysisBus(),
+    loadSpatialAnalysisBus(),
+  ]);
+  assert.strictEqual(busA, busB, 'concurrent spatialAnalysisBus loads must share one promise');
+  assert.strictEqual(peekSpatialAnalysisBus(), busA);
+  assert.equal(typeof busA.queryIntersectingFeatures, 'function');
+  assert.equal(typeof busA.collectAllVectorFeatures, 'function');
+  assert.equal(typeof busA.createParametricBuffer, 'function');
+
+  // Re-export compatibility from MapPresetSelector
+  const selectorMod = await import('@/components/map/MapPresetSelector');
+  assert.strictEqual(selectorMod.SYSTEM_PRESETS, SYSTEM_PRESETS, 'MapPresetSelector must re-export SYSTEM_PRESETS identically');
 });
