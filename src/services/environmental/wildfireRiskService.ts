@@ -549,7 +549,7 @@ export async function queryWildfireRisk(
   let wuiDistanceMeters: number | null = null;
   let wuiBoundaryStatus: 'available' | 'unavailable' = 'unavailable';
   let wuiCoverageStatus: 'AVAILABLE' | 'UNKNOWN_COVERAGE' = 'UNKNOWN_COVERAGE';
-  let wuiUnavailableReason: string | null = 'upstream_error';
+  let wuiUnavailableReason: string | null;
   let wuiQueriedAt = queriedAt;
 
   if (wuiSettled.status === 'fulfilled' && wuiSettled.value.status === 'available' && wuiSettled.value.distanceMeters !== null) {

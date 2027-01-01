@@ -141,7 +141,7 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
         };
       default:
         return {
-          label: 'UNKNOWN_COVERAGE',
+          label: 'DATA CURRENTLY UNAVAILABLE',
           icon: AlertTriangle,
           bgClass: 'bg-state-warning-bg text-state-warning border-state-warning-border',
         };

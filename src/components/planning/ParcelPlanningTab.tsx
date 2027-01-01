@@ -80,6 +80,7 @@
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuthRedirect } from '@/hooks/useAuthRedirect';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { ErfRecord } from '@/types/spatial';
 import { ParcelPotentialService } from '@/services/planning/ParcelPotentialService';
 import { ParcelPotentialProfile } from '@/types/planning';
@@ -177,6 +178,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 }) => {
   const navigate = useNavigate();
   const { redirectToSignIn, redirectToSignUp } = useAuthRedirect();
+  const authContext = useOptionalAuth();
+  const isGuestSession = !authContext?.user;
 
   const handleSignIn = React.useCallback(() => {
     redirectToSignIn();
@@ -254,7 +257,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
     setIsLoadingPotential(true);
     setPotentialError(null);
 
-    ParcelPotentialService.evaluateParcelPotential(featureRef.current)
+    ParcelPotentialService.evaluateParcelPotential(
+      featureRef.current,
+      undefined,
+      isGuestSession ? { climateOptions: { skipLiveBoundaryQueries: true } } : undefined,
+    )
       .then(profile => {
         if (isMounted) {
           setPotentialProfile(profile);
@@ -270,12 +277,16 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       });
 
     return () => { isMounted = false; };
-  }, [feature.id, feature.erfNumber]);
+  }, [feature.id, feature.erfNumber, isGuestSession]);
 
   const handleRetryPotential = () => {
     setIsLoadingPotential(true);
     setPotentialError(null);
-    ParcelPotentialService.evaluateParcelPotential(feature)
+    ParcelPotentialService.evaluateParcelPotential(
+      feature,
+      undefined,
+      isGuestSession ? { climateOptions: { skipLiveBoundaryQueries: true } } : undefined,
+    )
       .then(profile => {
         setPotentialProfile(profile);
         setIsLoadingPotential(false);

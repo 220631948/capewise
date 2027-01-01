@@ -47,11 +47,7 @@ import { ParcelClimateResilienceProfile, HazardRiskFactor } from '@/types/planni
 import { ErfRecord } from '@/types/spatial';
 import { DatasetAdapterService } from './DatasetAdapterService';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
-import {
-  queryWcgBiodiversityNetwork,
-  queryWcgCoastalManagementLine,
-  type WcgBoundaryProximityResult,
-} from '@/services/spatial/wcgSpatialBoundaryClient';
+import type { WcgBoundaryProximityResult } from '@/services/spatial/wcgSpatialBoundaryClient';
 import { evaluateNvffaFirebreakObligations } from '@/services/environmental/nvffaFirebreakEvaluator';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
 
@@ -61,6 +57,12 @@ export interface ClimateResilienceAssessmentOptions {
   now?: () => Date;
   coastalBoundaryEvaluator?: (coords: [number, number]) => Promise<WcgBoundaryProximityResult>;
   wuiBoundaryEvaluator?: (coords: [number, number]) => Promise<WcgBoundaryProximityResult>;
+  /**
+   * When true, skips live WCG spatial boundary HTTP queries and fails closed
+   * to UNKNOWN_COVERAGE (used for unauthenticated guest sessions so passive
+   * tab switches never fire live boundary fetches).
+   */
+  skipLiveBoundaryQueries?: boolean;
 }
 
 const NEM_ICMA_CITATION =
@@ -69,6 +71,7 @@ const NEM_ICMA_CITATION =
 function makeInvalidCoordinateBoundary(
   layer: 'coastal_management_line' | 'biodiversity_network',
   queriedAt: string,
+  unavailableReason = 'invalid_coordinates',
 ): WcgBoundaryProximityResult {
   return {
     layer,
@@ -80,20 +83,17 @@ function makeInvalidCoordinateBoundary(
     featureCount: 0,
     searchRadiusMeters: layer === 'coastal_management_line' ? 5_000 : 3_000,
     queriedAt,
-    endpoint: 'none://invalid-coordinates',
+    endpoint:
+      unavailableReason === 'invalid_coordinates'
+        ? 'none://invalid-coordinates'
+        : 'none://deferred-live-query',
     source: 'Western Cape Government Spatial Data Warehouse',
-    unavailableReason: 'invalid_coordinates',
+    unavailableReason,
   };
 }
 
-export const DROUGHT_WATER_STRESS_GUIDANCE: Readonly<HazardRiskFactor> = Object.freeze({
-  hazard: 'drought_water_stress',
-  exposureRating: 'Moderate',
-  vulnerabilityScore: 50,
-  regulatoryConstraintNote: 'Water Strategy Resilience Tariff Framework.',
-  mitigationRequirement:
-    'Mandatory dual-plumbing readiness for greywater re-use and low-flow sanitary fixtures.',
-});
+import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/waterTableRiskCore';
+export { DROUGHT_WATER_STRESS_GUIDANCE };
 
 export class ClimateResilienceService {
   /**
@@ -122,24 +122,42 @@ export class ClimateResilienceService {
     const suburb = parcel.suburb || parcel.allotmentArea || 'Cape Town Metro';
 
     const queryTimeoutMs = options.timeoutMs ?? 2_500;
+    const shouldSkipLive = Boolean(options.skipLiveBoundaryQueries);
+    const wcgClientPromise =
+      coords && !shouldSkipLive && (!options.coastalBoundaryEvaluator || !options.wuiBoundaryEvaluator)
+        ? import('@/services/spatial/wcgSpatialBoundaryClient')
+        : null;
+
     const coastalQuery = coords
       ? options.coastalBoundaryEvaluator
         ? options.coastalBoundaryEvaluator(coords)
-        : queryWcgCoastalManagementLine(coords, {
-            fetchImpl: options.fetchImpl,
-            timeoutMs: queryTimeoutMs,
-            nowMs: now.getTime(),
-          })
+        : shouldSkipLive
+          ? Promise.resolve(
+              makeInvalidCoordinateBoundary('coastal_management_line', evaluatedAt, 'guest_session_deferred'),
+            )
+          : wcgClientPromise!.then(({ queryWcgCoastalManagementLine }) =>
+              queryWcgCoastalManagementLine(coords, {
+                fetchImpl: options.fetchImpl,
+                timeoutMs: queryTimeoutMs,
+                nowMs: now.getTime(),
+              }),
+            )
       : Promise.resolve(makeInvalidCoordinateBoundary('coastal_management_line', evaluatedAt));
 
     const wuiQuery = coords
       ? options.wuiBoundaryEvaluator
         ? options.wuiBoundaryEvaluator(coords)
-        : queryWcgBiodiversityNetwork(coords, {
-            fetchImpl: options.fetchImpl,
-            timeoutMs: queryTimeoutMs,
-            nowMs: now.getTime(),
-          })
+        : shouldSkipLive
+          ? Promise.resolve(
+              makeInvalidCoordinateBoundary('biodiversity_network', evaluatedAt, 'guest_session_deferred'),
+            )
+          : wcgClientPromise!.then(({ queryWcgBiodiversityNetwork }) =>
+              queryWcgBiodiversityNetwork(coords, {
+                fetchImpl: options.fetchImpl,
+                timeoutMs: queryTimeoutMs,
+                nowMs: now.getTime(),
+              }),
+            )
       : Promise.resolve(makeInvalidCoordinateBoundary('biodiversity_network', evaluatedAt));
 
     // Concurrently evaluate statutory riverine/coastal polygons and live WCG spatial boundaries
