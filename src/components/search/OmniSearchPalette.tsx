@@ -58,8 +58,8 @@
  *   - 2026-12-30: Added `omni:open` CustomEvent listener so MapPage can open the
  *     palette prefilled with a `?q=` query and an actionable guest sign-in or
  *     plain-language no-match recovery notice (preserving returnTo on sign-in).
- *   - 2026-12-30: Preserved active route and parcel query via returnTo and state.from
- *     when navigating to /sign-in from the ERF auth notice.
+ *   - 2026-12-30: Wired unauthenticated ERF auth prompt to useAuthRedirect().redirectToSignIn()
+ *     so the active route, query string, and validated returnTo are preserved across sign-in.
  *   - 2026-12-30: Added transient router-state handoff (`location.state.initialSearchQuery`)
  *     so unmatched landing hero queries open the palette prefilled on an unfiltered map
  *     and clear the state via replace navigation so refreshes do not reopen it.
