@@ -51,6 +51,9 @@
  *           conflict checks, conflict markers, timestamps, and disclaimer
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Pruned conflict screening intersection and distance loops with
+ *     precomputed centerline/segment AABBs, O(V) feature AABBs, conservative
+ *     geodesic AABB lower bounds, and zero-distance short-circuiting.
  *   - 2026-12-31: Added bounded ArcGIS resultOffset pagination, CoCT failover via
  *     fetchWithCoctFailover, fail-closed 'truncated' statuses, and true polygon
  *     boundary distance calculation.
@@ -178,6 +181,11 @@ export const DEFAULT_CORRIDOR_HALF_WIDTH_METERS = 15;
 export const MAX_CORRIDOR_HALF_WIDTH_METERS = 5_000;
 export const MAX_ARCGIS_PAGES_PER_LAYER = 5;
 const DEFAULT_TIMEOUT_MS = 8_000;
+const EARTH_RADIUS_METERS = 6_371_008.8;
+const DEG_TO_RAD = Math.PI / 180;
+const AABB_LOWER_BOUND_SCALE = 0.999;
+const AABB_LOWER_BOUND_MARGIN_METERS = 1;
+const MAX_CONFLICT_MARKERS_PER_LAYER = 25;
 
 export const CORRIDOR_WAYLEAVE_DISCLAIMER =
   'ADVISORY WAYLEAVE SCREENING ONLY: Preliminary GIS screening against City of Cape Town open datasets. Not an approved City of Cape Town Wayleave Management System permit, utility clearance, or Professional Land Surveyor (PLS) certified plan.';
@@ -593,6 +601,233 @@ function computeDistanceToCenterlineMeters(
   }
 }
 
+function computeGeometryAabb(geometry: Geometry | null | undefined): Wgs84Bbox | null {
+  if (!geometry || typeof geometry !== 'object') return null;
+
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+  let valid = true;
+
+  const visitPosition = (pos: unknown): void => {
+    if (!valid) return;
+    if (!Array.isArray(pos) || pos.length < 2) {
+      valid = false;
+      return;
+    }
+    const lng = pos[0];
+    const lat = pos[1];
+    if (
+      typeof lng !== 'number' ||
+      typeof lat !== 'number' ||
+      !Number.isFinite(lng) ||
+      !Number.isFinite(lat) ||
+      lng < -180 ||
+      lng > 180 ||
+      lat < -90 ||
+      lat > 90
+    ) {
+      valid = false;
+      return;
+    }
+    if (lng < minLng) minLng = lng;
+    if (lat < minLat) minLat = lat;
+    if (lng > maxLng) maxLng = lng;
+    if (lat > maxLat) maxLat = lat;
+  };
+
+  const visitPositionList = (positions: unknown): void => {
+    if (!valid) return;
+    if (!Array.isArray(positions)) {
+      valid = false;
+      return;
+    }
+    for (let i = 0; i < positions.length; i += 1) {
+      visitPosition(positions[i]);
+      if (!valid) return;
+    }
+  };
+
+  const visitGeometry = (geom: Geometry | null | undefined): void => {
+    if (!valid) return;
+    if (!geom || typeof geom !== 'object') {
+      valid = false;
+      return;
+    }
+    switch (geom.type) {
+      case 'Point':
+        visitPosition(geom.coordinates);
+        break;
+      case 'MultiPoint':
+      case 'LineString':
+        visitPositionList(geom.coordinates);
+        break;
+      case 'MultiLineString':
+      case 'Polygon':
+        if (!Array.isArray(geom.coordinates)) {
+          valid = false;
+          return;
+        }
+        for (let i = 0; i < geom.coordinates.length; i += 1) {
+          visitPositionList(geom.coordinates[i]);
+          if (!valid) return;
+        }
+        break;
+      case 'MultiPolygon':
+        if (!Array.isArray(geom.coordinates)) {
+          valid = false;
+          return;
+        }
+        for (let i = 0; i < geom.coordinates.length; i += 1) {
+          const polygonRings = geom.coordinates[i];
+          if (!Array.isArray(polygonRings)) {
+            valid = false;
+            return;
+          }
+          for (let j = 0; j < polygonRings.length; j += 1) {
+            visitPositionList(polygonRings[j]);
+            if (!valid) return;
+          }
+        }
+        break;
+      case 'GeometryCollection':
+        if (!Array.isArray(geom.geometries) || geom.geometries.length === 0) {
+          valid = false;
+          return;
+        }
+        for (let i = 0; i < geom.geometries.length; i += 1) {
+          const childAabb = computeGeometryAabb(geom.geometries[i]);
+          if (!childAabb) {
+            valid = false;
+            return;
+          }
+          if (childAabb[0] < minLng) minLng = childAabb[0];
+          if (childAabb[1] < minLat) minLat = childAabb[1];
+          if (childAabb[2] > maxLng) maxLng = childAabb[2];
+          if (childAabb[3] > maxLat) maxLat = childAabb[3];
+        }
+        break;
+      default:
+        valid = false;
+        break;
+    }
+  };
+
+  visitGeometry(geometry);
+
+  if (!valid || !Number.isFinite(minLng) || !Number.isFinite(minLat)) {
+    return null;
+  }
+  return [minLng, minLat, maxLng, maxLat];
+}
+
+function computeFeatureAabb(feature: Feature<Geometry>): Wgs84Bbox | null {
+  return computeGeometryAabb(feature.geometry);
+}
+
+function doAabbsOverlap(a: Wgs84Bbox, b: Wgs84Bbox): boolean {
+  return !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
+}
+
+function computeAabbDistanceLowerBoundMeters(a: Wgs84Bbox, b: Wgs84Bbox): number {
+  if (doAabbsOverlap(a, b)) {
+    return 0;
+  }
+
+  // Conservative fallback when combined longitude span exceeds 180 deg
+  // so antimeridian wrap-around can never cause an overestimate.
+  const totalLngSpan = Math.max(a[2], b[2]) - Math.min(a[0], b[0]);
+  if (totalLngSpan > 180) {
+    return 0;
+  }
+
+  const dLngDeg = Math.max(0, a[0] - b[2], b[0] - a[2]);
+  const dLatDeg = Math.max(0, a[1] - b[3], b[1] - a[3]);
+
+  const maxAbsLatA = Math.max(Math.abs(a[1]), Math.abs(a[3]));
+  const maxAbsLatB = Math.max(Math.abs(b[1]), Math.abs(b[3]));
+
+  const sinHalfLat = Math.sin((dLatDeg * DEG_TO_RAD) / 2);
+  const sinHalfLng = Math.sin((dLngDeg * DEG_TO_RAD) / 2);
+  const cosMinA = Math.cos(maxAbsLatA * DEG_TO_RAD);
+  const cosMinB = Math.cos(maxAbsLatB * DEG_TO_RAD);
+
+  const haversineA =
+    sinHalfLat * sinHalfLat + cosMinA * cosMinB * sinHalfLng * sinHalfLng;
+  const clampedA = Math.min(1, Math.max(0, haversineA));
+  const rawMeters = 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(clampedA));
+
+  if (!Number.isFinite(rawMeters) || rawMeters <= 0) {
+    return 0;
+  }
+
+  return Math.max(0, rawMeters * AABB_LOWER_BOUND_SCALE - AABB_LOWER_BOUND_MARGIN_METERS);
+}
+
+function precomputeCenterlineBounds(lineFeature: Feature<LineString>): {
+  centerlineAabb: Wgs84Bbox | null;
+  segmentAabbs: Wgs84Bbox[];
+} {
+  const coords = lineFeature.geometry.coordinates;
+  if (!Array.isArray(coords) || coords.length < 2) {
+    return { centerlineAabb: null, segmentAabbs: [] };
+  }
+
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+  const segmentAabbs: Wgs84Bbox[] = [];
+
+  for (let i = 0; i < coords.length; i += 1) {
+    const [lng, lat] = coords[i];
+    if (lng < minLng) minLng = lng;
+    if (lat < minLat) minLat = lat;
+    if (lng > maxLng) maxLng = lng;
+    if (lat > maxLat) maxLat = lat;
+
+    if (i > 0) {
+      const [prevLng, prevLat] = coords[i - 1];
+      segmentAabbs.push([
+        Math.min(prevLng, lng),
+        Math.min(prevLat, lat),
+        Math.max(prevLng, lng),
+        Math.max(prevLat, lat),
+      ]);
+    }
+  }
+
+  return {
+    centerlineAabb: [minLng, minLat, maxLng, maxLat],
+    segmentAabbs,
+  };
+}
+
+function computeDistanceToCenterlineLowerBoundMeters(
+  featureAabb: Wgs84Bbox,
+  centerlineAabb: Wgs84Bbox,
+  segmentAabbs: readonly Wgs84Bbox[],
+  pruneThresholdMeters: number,
+): number {
+  const overallLowerBound = computeAabbDistanceLowerBoundMeters(featureAabb, centerlineAabb);
+  if (overallLowerBound >= pruneThresholdMeters || segmentAabbs.length <= 1) {
+    return overallLowerBound;
+  }
+
+  let minSegmentLowerBound = Infinity;
+  for (let i = 0; i < segmentAabbs.length; i += 1) {
+    const segLowerBound = computeAabbDistanceLowerBoundMeters(featureAabb, segmentAabbs[i]);
+    if (segLowerBound < minSegmentLowerBound) {
+      minSegmentLowerBound = segLowerBound;
+      if (minSegmentLowerBound < pruneThresholdMeters) {
+        return minSegmentLowerBound;
+      }
+    }
+  }
+  return Number.isFinite(minSegmentLowerBound) ? minSegmentLowerBound : overallLowerBound;
+}
+
 function extractFeatureLabel(
   feature: Feature<Geometry>,
   labelFields: readonly string[],
@@ -694,6 +929,7 @@ export async function screenCorridorWayleave(
   // 3. Wayleave conflict screening across the 4 registered layers
   const conflicts: WayleaveLayerCheck[] = [];
   const allConflictMarkers: CorridorConflictMarker[] = [];
+  const { centerlineAabb, segmentAabbs } = precomputeCenterlineBounds(geometry.lineFeature);
 
   for (let i = 0; i < WAYLEAVE_CONFLICT_LAYER_SPECS.length; i += 1) {
     const spec = WAYLEAVE_CONFLICT_LAYER_SPECS[i];
@@ -722,35 +958,70 @@ export async function screenCorridorWayleave(
 
     for (let fIdx = 0; fIdx < layerRes.features.length; fIdx += 1) {
       const feature = layerRes.features[fIdx];
+      const featureAabb = computeFeatureAabb(feature);
+
       let intersects = false;
-      try {
-        intersects = turfBooleanIntersects(geometry.bufferFeature, feature);
-      } catch {
-        intersects = false;
+      if (featureAabb === null || doAabbsOverlap(geometry.bbox, featureAabb)) {
+        try {
+          intersects = turfBooleanIntersects(geometry.bufferFeature, feature);
+        } catch {
+          intersects = false;
+        }
       }
 
-      const distanceMeters = computeDistanceToCenterlineMeters(feature, geometry.lineFeature);
-      if (
-        distanceMeters !== null &&
-        (nearestDistanceMeters === null || distanceMeters < nearestDistanceMeters)
-      ) {
-        nearestDistanceMeters = distanceMeters;
-      }
-
+      let anchor: [number, number] | null = null;
       if (intersects) {
         overlapCount += 1;
-        const anchor = extractFeatureAnchor(feature);
-        if (anchor && layerMarkers.length < 25) {
-          const marker: CorridorConflictMarker = {
-            layerKey: spec.key,
-            layerLabel: spec.label,
-            label: extractFeatureLabel(feature, spec.labelFields, spec.label, fIdx),
-            coordinates: anchor,
-            distanceMeters: distanceMeters ?? 0,
-          };
-          layerMarkers.push(marker);
-          allConflictMarkers.push(marker);
+        if (layerMarkers.length < MAX_CONFLICT_MARKERS_PER_LAYER) {
+          anchor = extractFeatureAnchor(feature);
         }
+      }
+
+      const needsMarkerDistance =
+        intersects && anchor !== null && layerMarkers.length < MAX_CONFLICT_MARKERS_PER_LAYER;
+
+      let shouldComputeDistance = true;
+      if (!needsMarkerDistance) {
+        if (nearestDistanceMeters === 0) {
+          shouldComputeDistance = false;
+        } else if (
+          nearestDistanceMeters !== null &&
+          featureAabb !== null &&
+          centerlineAabb !== null
+        ) {
+          const lowerBoundMeters = computeDistanceToCenterlineLowerBoundMeters(
+            featureAabb,
+            centerlineAabb,
+            segmentAabbs,
+            nearestDistanceMeters,
+          );
+          if (lowerBoundMeters >= nearestDistanceMeters) {
+            shouldComputeDistance = false;
+          }
+        }
+      }
+
+      let distanceMeters: number | null = null;
+      if (shouldComputeDistance) {
+        distanceMeters = computeDistanceToCenterlineMeters(feature, geometry.lineFeature);
+        if (
+          distanceMeters !== null &&
+          (nearestDistanceMeters === null || distanceMeters < nearestDistanceMeters)
+        ) {
+          nearestDistanceMeters = distanceMeters;
+        }
+      }
+
+      if (needsMarkerDistance && anchor !== null) {
+        const marker: CorridorConflictMarker = {
+          layerKey: spec.key,
+          layerLabel: spec.label,
+          label: extractFeatureLabel(feature, spec.labelFields, spec.label, fIdx),
+          coordinates: anchor,
+          distanceMeters: distanceMeters ?? 0,
+        };
+        layerMarkers.push(marker);
+        allConflictMarkers.push(marker);
       }
     }
 
