@@ -20,12 +20,13 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Web Worker classification offload verification.
- *   - 2027-01-01: Switched debounce verification from wall-clock setTimeout sleeps
- *     to node:test mock.timers so shard 1/4 does not flake under parallel CPU load.
+ *   - 2026-12-31: Switched debounce verification from real-clock sleep() to
+ *     node:test mock timers (setTimeout) so rapid classCount drag assertions
+ *     cannot flake when parallel CI workers preempt the event loop for >120ms.
  * ============================================================
  */
 
-import { describe, it, mock } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
@@ -177,23 +178,23 @@ describe('SymbologyPanel Web Worker integration', () => {
     },
   };
 
-  it('posts zero worker messages for visual-only controls and debounces classCount drags', async () => {
+  it('posts zero worker messages for visual-only controls and debounces classCount drags', async (t) => {
     const emittedConfigs: LayerSymbologyConfig[] = [];
-    mock.timers.enable({ apis: ['setTimeout'] });
 
-    try {
-      await withDom(async (dom, mount, unmount) => {
-        const { SymbologyPanel } = await import('../SymbologyPanel');
-        await mount(
-          React.createElement(SymbologyPanel, {
-            layerId: 'erf_boundaries',
-            fields,
-            config: initialConfig,
-            sampleValues,
-            onConfigChange: (cfg) => emittedConfigs.push(cfg),
-          })
-        );
+    await withDom(async (dom, mount, unmount) => {
+      const { SymbologyPanel } = await import('../SymbologyPanel');
+      await mount(
+        React.createElement(SymbologyPanel, {
+          layerId: 'erf_boundaries',
+          fields,
+          config: initialConfig,
+          sampleValues,
+          onConfigChange: (cfg) => emittedConfigs.push(cfg),
+        })
+      );
 
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      try {
         const rangeInputs = Array.from(
           dom.window.document.querySelectorAll('input[type="range"]')
         ) as HTMLInputElement[];
@@ -215,7 +216,7 @@ describe('SymbologyPanel Web Worker integration', () => {
         });
 
         await act(async () => {
-          mock.timers.tick(160);
+          t.mock.timers.tick(160);
         });
 
         assert.equal(
@@ -243,9 +244,9 @@ describe('SymbologyPanel Web Worker integration', () => {
           'rapid classCount drags should be debounced'
         );
 
-        // Advance mocked timers past debounce window (120ms)
+        // Advance virtual clock across the debounce window (120ms)
         await act(async () => {
-          mock.timers.tick(160);
+          t.mock.timers.tick(160);
         });
 
         assert.equal(TrackingWorker.instances.length, 1, 'should spawn one classification worker');
@@ -285,9 +286,9 @@ describe('SymbologyPanel Web Worker integration', () => {
         assert.equal(worker.terminated, false);
         await unmount();
         assert.equal(worker.terminated, true, 'SymbologyPanel unmount must terminate worker');
-      });
-    } finally {
-      mock.timers.reset();
-    }
+      } finally {
+        t.mock.timers.reset();
+      }
+    });
   });
 });

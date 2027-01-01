@@ -17,12 +17,12 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Web Worker classification offload verification.
- *   - 2027-01-01: Switched debounce verification from wall-clock setTimeout sleeps
- *     to node:test mock.timers so shard 1/4 does not flake under parallel CPU load.
+ *   - 2026-12-31: Switched debounce verification from real-clock sleep() to
+ *     deterministic node:test mock timers to prevent parallel CI shard flakes.
  * ============================================================
  */
 
-import { describe, it, mock } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
@@ -103,7 +103,7 @@ async function withDom(fn: (mount: (el: React.ReactElement) => Promise<void>, un
 describe('useClassificationWorker', () => {
   const sampleValues = Array.from({ length: 100 }, (_, i) => i * 10);
 
-  it('debounces rapid calls and discards out-of-order responses with older requestIds', async () => {
+  it('debounces rapid calls and discards out-of-order responses with older requestIds', async (t) => {
     const worker = new MockClassificationWorker();
     let api!: UseClassificationWorkerReturn;
 
@@ -115,13 +115,13 @@ describe('useClassificationWorker', () => {
       return null;
     };
 
-    mock.timers.enable({ apis: ['setTimeout'] });
-    try {
-      await withDom(async (mount, unmount) => {
-        await mount(React.createElement(Harness));
+    await withDom(async (mount, unmount) => {
+      await mount(React.createElement(Harness));
 
-        const received: number[] = [];
+      const received: number[] = [];
 
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      try {
         // Rapid debounced slider drags -> only the last one should post to worker
         await act(async () => {
           api.classify(
@@ -141,7 +141,7 @@ describe('useClassificationWorker', () => {
         assert.equal(worker.posted.length, 0, 'should not post synchronously during debounce');
 
         await act(async () => {
-          mock.timers.tick(70);
+          t.mock.timers.tick(70);
         });
 
         assert.equal(worker.posted.length, 1, 'debounced burst must emit exactly one worker message');
@@ -186,10 +186,10 @@ describe('useClassificationWorker', () => {
         assert.equal(worker.terminated, false);
         await unmount();
         assert.equal(worker.terminated, true, 'worker must be terminated on unmount');
-      });
-    } finally {
-      mock.timers.reset();
-    }
+      } finally {
+        t.mock.timers.reset();
+      }
+    });
   });
 
   it('falls back cleanly to synchronous calculateBreaks when Worker is undefined', async () => {
