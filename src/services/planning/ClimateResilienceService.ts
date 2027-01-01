@@ -46,15 +46,9 @@
 import { ParcelClimateResilienceProfile, HazardRiskFactor } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
 import { DatasetAdapterService } from './DatasetAdapterService';
+import { DROUGHT_WATER_STRESS_GUIDANCE } from './droughtGuidance';
 
-export const DROUGHT_WATER_STRESS_GUIDANCE: Readonly<HazardRiskFactor> = Object.freeze({
-  hazard: 'drought_water_stress',
-  exposureRating: 'Moderate',
-  vulnerabilityScore: 50,
-  regulatoryConstraintNote: 'Water Strategy Resilience Tariff Framework.',
-  mitigationRequirement:
-    'Mandatory dual-plumbing readiness for greywater re-use and low-flow sanitary fixtures.',
-});
+export { DROUGHT_WATER_STRESS_GUIDANCE };
 
 export class ClimateResilienceService {
   /**

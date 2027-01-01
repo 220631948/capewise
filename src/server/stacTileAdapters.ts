@@ -57,8 +57,8 @@ import {
   buildStacCogTileUrl,
   resolveOpenStacHostConfig,
   resolveOpenStacTileSpec,
+  validateOpenStacSearchId,
   validateOpenStacTileBaseUrl,
-  validateSingleSegmentId,
   validateStacAssetUrl,
   type OpenStacTileSpec,
   type StacTileAdapterKind,
@@ -544,6 +544,7 @@ export class PlanetaryComputerTileAdapter implements StacTileProviderAdapter {
   readonly providerHost: string;
 
   private readonly searchIdCache: BoundedTtlCache<string>;
+  private readonly inFlightRegistrations = new Map<string, Promise<string>>();
 
   constructor(options: {
     tileBaseUrl?: string;
@@ -570,6 +571,7 @@ export class PlanetaryComputerTileAdapter implements StacTileProviderAdapter {
 
   clearCaches(): void {
     this.searchIdCache.clear();
+    this.inFlightRegistrations.clear();
   }
 
   private async registerSearch(
@@ -582,41 +584,54 @@ export class PlanetaryComputerTileAdapter implements StacTileProviderAdapter {
     if (!forceRefresh) {
       const cached = this.searchIdCache.get(cacheKey);
       if (cached) return cached;
+      const inFlight = this.inFlightRegistrations.get(cacheKey);
+      if (inFlight) return inFlight;
     } else {
       this.searchIdCache.delete(cacheKey);
     }
 
-    const registerUrl = `${this.tileBaseUrl}/mosaic/register`;
-    const body: Record<string, unknown> = {
-      collections: [spec.collection],
-      sortby: [{ field: 'properties.datetime', direction: 'desc' }],
-    };
-    if (spec.datetime) {
-      body.datetime = spec.datetime;
-    }
-    if (spec.cloudCoverMax !== undefined) {
-      body.query = { 'eo:cloud_cover': { lt: spec.cloudCoverMax } };
-    }
+    const registrationPromise = (async (): Promise<string> => {
+      const registerUrl = `${this.tileBaseUrl}/mosaic/register`;
+      const body: Record<string, unknown> = {
+        collections: [spec.collection],
+        sortby: [{ field: 'properties.datetime', direction: 'desc' }],
+      };
+      if (spec.datetime) {
+        body.datetime = spec.datetime;
+      }
+      if (spec.cloudCoverMax !== undefined) {
+        body.query = { 'eo:cloud_cover': { lt: spec.cloudCoverMax } };
+      }
 
-    const registerRes = await fetchImpl(registerUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(remainingTimeoutMs(deadline)),
-    });
+      const registerRes = await fetchImpl(registerUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(remainingTimeoutMs(deadline)),
+      });
 
-    if (!registerRes.ok) {
-      throw new Error(`Planetary Computer mosaic/register returned HTTP ${registerRes.status}`);
+      if (!registerRes.ok) {
+        throw new Error(`Planetary Computer mosaic/register returned HTTP ${registerRes.status}`);
+      }
+
+      const data = (await registerRes.json()) as { searchid?: unknown; id?: unknown };
+      const rawSearchId = data?.searchid ?? data?.id;
+      const searchId = validateOpenStacSearchId(rawSearchId);
+      this.searchIdCache.set(cacheKey, searchId);
+      return searchId;
+    })();
+
+    this.inFlightRegistrations.set(cacheKey, registrationPromise);
+    try {
+      return await registrationPromise;
+    } finally {
+      if (this.inFlightRegistrations.get(cacheKey) === registrationPromise) {
+        this.inFlightRegistrations.delete(cacheKey);
+      }
     }
-
-    const data = (await registerRes.json()) as { searchid?: unknown; id?: unknown };
-    const rawSearchId = data?.searchid ?? data?.id;
-    const searchId = validateSingleSegmentId(rawSearchId, 'searchId', 128);
-    this.searchIdCache.set(cacheKey, searchId);
-    return searchId;
   }
 
   async resolveTileUrl(params: {
