@@ -149,6 +149,15 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['hospitality', 'hospitality-screener', 'restaurant', 'liquor', 'retail', 'proximity', 'parking', 'zoning'],
   },
   {
+    path: '/wayleave-screener',
+    fullPath: '/wayleave-screener',
+    canonicalTarget: '/wayleave-screener',
+    label: 'Wayleave Screener',
+    shortLabel: 'Wayleave',
+    description: 'Screen Cape Town fibre and civil trenching corridors for geodesic length, homes passed, and wayleave conflicts',
+    keywords: ['wayleave', 'wayleave-screener', 'corridor', 'trench', 'fibre', 'duct', 'boq', 'railway', 'wetlands', 'substation'],
+  },
+  {
     path: '/verify',
     fullPath: '/verify',
     canonicalTarget: '/verify',

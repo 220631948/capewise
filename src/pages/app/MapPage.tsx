@@ -2018,7 +2018,12 @@ export const MapPage = () => {
     const importLayerParam = searchParams.get('importLayer');
     const viewParam = searchParams.get('view')?.trim().toLowerCase() ?? null;
     const viewpointParam = searchParams.get('viewpoint');
+    const toolParam = searchParams.get('tool')?.trim().toLowerCase() ?? null;
     const currentSelectedErf = selectedErfSyncRef.current;
+
+    if (toolParam === 'corridor') {
+      setIsCorridorPanelOpen(true);
+    }
 
     if (viewParam === '3d' && lastUrl3DViewRef.current !== '3d') {
       lastUrl3DViewRef.current = '3d';

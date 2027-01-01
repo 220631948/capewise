@@ -68,6 +68,7 @@ import {
   type CorridorWayleaveScreeningResult,
   type WayleaveLayerCheck,
 } from '@/services/corridor/corridorWayleaveService';
+import { CorridorB2BUpsellPanel } from '@/components/corridor/CorridorB2BUpsellPanel';
 import type { DxfCoordinateMode } from '@/services/cad/dxfEnvelopeExporter';
 
 export interface CorridorWayleavePanelProps {
@@ -451,6 +452,13 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
             </div>
           </div>
         )}
+
+        {/* Secondary B2B Workspace Upsell (PLAN_CATALOG.team & enterprise -> /pilot) */}
+        <CorridorB2BUpsellPanel
+          compact
+          source="map_corridor_panel"
+          corridorName={result?.corridorName ?? null}
+        />
 
         {/* Fail-Closed Advisory Disclaimer */}
         <p className="rounded-xl border border-border-default bg-muted/50 px-3 py-2 text-[11px] leading-snug text-fg-secondary">
