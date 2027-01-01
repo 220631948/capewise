@@ -30,8 +30,9 @@
  *   Output: Rendered .public-editorial second-dwelling screener with URL sync
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Wired PublicParcelContext with strict URL-over-storage precedence
- *     and updated footer /rates link to carry active parcel context.
+ *   - 2026-12-30: Wired PublicParcelContext with strict URL-over-storage precedence,
+ *     tracked active erf/suburb/sg26 from panel state sync, and updated footer /rates
+ *     link via PublicParcelContext and publicParcelHandoff.
  *   - 2026-12-28: Created for public /second-dwelling MPBL §35 screener launch.
  *
  * AI AGENT NOTES:
@@ -55,7 +56,7 @@ import {
   parseScreenerParkingZone,
   parseScreenerZoning,
 } from '@/utils/secondDwellingScreenerUrl';
-import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
+import { buildRatesHandoffPath } from '@/utils/publicParcelHandoff';
 import {
   resolveInitialPublicParcel,
   useOptionalPublicParcel,
@@ -127,9 +128,9 @@ export const SecondDwellingScreenerPage: React.FC = () => {
   const handleStateChange = useCallback(
     (state: SecondDwellingStateSnapshot) => {
       setActiveParcelMeta({
-        erf: state.erf,
-        suburb: state.suburb,
-        sg26: state.sg26,
+        erf: state.erf?.trim() || undefined,
+        suburb: state.suburb?.trim() || undefined,
+        sg26: state.sg26?.trim().toUpperCase() || undefined,
       });
       const nextParams = buildSecondDwellingSearchParams({
         zone: state.zone || null,
@@ -164,7 +165,7 @@ export const SecondDwellingScreenerPage: React.FC = () => {
         sg26,
       });
     }
-    return buildRatesCalculatorPath({
+    return buildRatesHandoffPath({
       erf,
       suburb,
       sg26,

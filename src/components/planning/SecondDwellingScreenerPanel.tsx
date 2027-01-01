@@ -55,7 +55,8 @@
  *     parcel and manual edits survive auth redirects and reloads.
  *   - 2026-12-30: Replaced SG26-only lookup with unified PublicParcelLookupCard
  *     (address autocomplete + Erf/suburb + SG26), wired PublicParcelContext, and
- *     added parcel params + tab=planning on /app/map links.
+ *     preserved parcel handoff params + tab=planning on /app/map links via
+ *     PublicParcelContext and publicParcelHandoff.
  *   - 2026-12-30: Added lazy summary PDF export beside Copy shareable link.
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
  *
@@ -103,12 +104,12 @@ import {
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useOptionalPublicParcel } from '@/contexts/PublicParcelContext';
 import { useAuthRedirect } from '@/hooks/useAuthRedirect';
-import { buildMapParcelPath } from '@/utils/ratesCalculatorUrl';
 import {
   buildSecondDwellingPath,
   isSingleResidentialZone,
   type ScreenerParkingZone,
 } from '@/utils/secondDwellingScreenerUrl';
+import { buildMapPlanningHandoffPath } from '@/utils/publicParcelHandoff';
 import {
   buildMicroDeveloperPath,
   isGeneralResidentialZone,
@@ -379,11 +380,14 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         tab: 'planning',
       });
     }
-    return buildMapParcelPath(activeErf ?? null, {
-      suburb: activeSuburb ?? null,
-      sg26: activeSg26 ?? null,
-      tab: 'planning',
-    });
+    return buildMapPlanningHandoffPath(
+      {
+        erf: activeErf ?? null,
+        suburb: activeSuburb ?? null,
+        sg26: activeSg26 ?? null,
+      },
+      { alwaysIncludePlanningTab: true }
+    );
   }, [publicParcel, activeErf, activeSuburb, activeSg26]);
 
   const currentScreenerPath = useMemo(
@@ -466,7 +470,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
         idPrefix="screener"
         heading="Optional Guest Parcel Prefill (Address, Erf, or SG26)"
         description="Search by Cape Town street address, Erf number, or 21-/26-character SG26 parcel code without signing in to hydrate DMS 2015 zoning, erf extent, and bounded Second dwelling preview."
-        variant="default"
+        variant="editorial"
         enableErfLookup
         enableSg26Lookup
         erfSubmitLabel="Look up Erf"
