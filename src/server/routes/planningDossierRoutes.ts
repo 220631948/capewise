@@ -75,7 +75,7 @@
  * ============================================================
  */
 
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '../../services/planning/HousingSuitabilityService.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import { resolveServerTenantBranding } from '../../services/branding/enterpriseEligibility.ts';
@@ -89,7 +89,7 @@ import {
   wrapTextLines,
 } from '../../services/pdf/pdfTextLayout.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
-import { CreditBalanceStore } from '../../services/billing/CreditBalanceStore.ts';
+import { CreditBalanceStore, type CreditBalanceStoreDeps } from '../../services/billing/CreditBalanceStore.ts';
 import {
   dossierSealService,
   DossierSealTenantError,
@@ -199,12 +199,35 @@ export function sanitizeProvincialFarmWildfireInput(raw: unknown): ProvincialFar
   };
 }
 
+export type PlanningDossierError = Error & { status?: number; code?: string };
+
+interface PlanningDossierRequest extends Request {
+  auth?: {
+    identity?: {
+      uid?: string;
+      role?: string;
+      isSuperAdmin?: boolean;
+    };
+  };
+  isTokenEntitled?: boolean;
+  entitlementSource?: string;
+}
+
+function hasTransactionalDb(db: unknown): db is CreditBalanceStoreDeps['db'] {
+  return (
+    Boolean(db) &&
+    typeof db === 'object' &&
+    typeof (db as { collection?: unknown }).collection === 'function' &&
+    typeof (db as { runTransaction?: unknown }).runTransaction === 'function'
+  );
+}
+
 export interface PlanningDossierDependencies {
-  getDb: () => any;
+  getDb: () => unknown;
   sanitizeAgentText: (value: string, max?: number) => string;
   clampInt: (value: unknown, fallback: number, min: number, max: number) => number;
-  planningError: (res: any, err: any) => void;
-  resolvePlanningTenant: (req: any) => Promise<{ tenantId: string }>;
+  planningError: (res: Response, err: PlanningDossierError) => void;
+  resolvePlanningTenant: (req: Request) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
 }
 
@@ -456,7 +479,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
   const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
   return async (req, res) => {
     let activeCreditReservation: {
-      db: any;
+      db: CreditBalanceStoreDeps['db'];
       tenantId: string;
       operationId: string;
       actorId?: string;
@@ -583,24 +606,25 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       }
 
       const db = getDb();
+      const transactionalDb = hasTransactionalDb(db) ? db : null;
+      const authReq = req as PlanningDossierRequest;
       const isSuperAdmin =
-        (req as any).auth?.identity?.role === 'super_admin' ||
-        Boolean((req as any).auth?.identity?.isSuperAdmin);
-      const isTokenEntitled = Boolean((req as any).isTokenEntitled);
-      const actorId = (req as any).auth?.identity?.uid
-        ? String((req as any).auth.identity.uid)
+        authReq.auth?.identity?.role === 'super_admin' ||
+        Boolean(authReq.auth?.identity?.isSuperAdmin);
+      const isTokenEntitled = Boolean(authReq.isTokenEntitled);
+      const actorId = authReq.auth?.identity?.uid
+        ? String(authReq.auth.identity.uid)
         : undefined;
       const writableSealDb = hasWritableSealStoreDb(db) ? db : null;
 
       // Atomically reserve 1 prepaid credit BEFORE generating the dossier when using credit_pack entitlement
       if (
-        db &&
+        transactionalDb &&
         !isSuperAdmin &&
         !isTokenEntitled &&
-        (req as any).entitlementSource === 'credit_pack' &&
-        typeof db.runTransaction === 'function'
+        authReq.entitlementSource === 'credit_pack'
       ) {
-        const creditStore = new CreditBalanceStore({ db });
+        const creditStore = new CreditBalanceStore({ db: transactionalDb });
         const operationId = `dossier_${tenantId}_${crypto.randomUUID()}`;
         const reserveRes = await creditStore.reserveCredit({
           tenantId,
@@ -618,7 +642,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           });
         }
         activeCreditReservation = {
-          db,
+          db: transactionalDb,
           tenantId,
           operationId,
           actorId,
@@ -626,8 +650,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       }
 
       const quotaOptions =
-        db && !isSuperAdmin && !isTokenEntitled && !activeCreditReservation && typeof db.runTransaction === 'function'
-          ? { subscriptionStore: new SubscriptionStore({ db }) }
+        transactionalDb && !isSuperAdmin && !isTokenEntitled && !activeCreditReservation
+          ? { subscriptionStore: new SubscriptionStore({ db: transactionalDb }) }
           : null;
 
       const runWithCreditFallback = async <T>(
@@ -638,14 +662,13 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         } catch (err) {
           if (
             err instanceof ExportQuotaExhaustedError &&
-            db &&
+            transactionalDb &&
             !isSuperAdmin &&
             !isTokenEntitled &&
-            !activeCreditReservation &&
-            typeof db.runTransaction === 'function'
+            !activeCreditReservation
           ) {
             // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
-            const creditStore = new CreditBalanceStore({ db });
+            const creditStore = new CreditBalanceStore({ db: transactionalDb });
             const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
             let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
             try {
@@ -665,7 +688,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
               throw err;
             }
             activeCreditReservation = {
-              db,
+              db: transactionalDb,
               tenantId,
               operationId: fallbackOpId,
               actorId,
@@ -706,7 +729,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             },
             {
               tenantId,
-              generatedByUserId: (req as any).auth?.identity?.uid,
+              generatedByUserId: authReq.auth?.identity?.uid,
               sealStoreDb: writableSealDb,
               quota,
             },
@@ -804,11 +827,6 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
             ? raw.sensitiveScreening
             : await screenLiquorSensitiveSites([coordLng, coordLat], { timeoutMs: 4000 });
 
-        const authReq = req as {
-          auth?: { identity?: { uid?: string; role?: string } };
-          isTokenEntitled?: boolean;
-        };
-
         const sealed = await runWithCreditFallback((quota) =>
           buildAndSealLiquorSitingDossier(
             {
@@ -889,7 +907,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         ...(raw.weights || {})
       };
 
-      const parcelRecord: any = {
+      const parcelRecord: ErfRecord & { valuation: number; coordinates: unknown[] } = {
         id: raw.parcelId || `erf-${erfNumber}`,
         erfNumber,
         suburb,
@@ -961,7 +979,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           payload: canonicalPayload,
           parcelId: String(raw.parcelId || erfNumber),
           reportType: 'due_diligence_dossier',
-          generatedByUserId: (req as any).auth?.identity?.uid,
+          generatedByUserId: authReq.auth?.identity?.uid,
           expiresAt: null,
           sealStoreDb: writableSealDb,
           quota,
@@ -1262,7 +1280,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         suitabilityScore: score,
         pdfBase64
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (activeCreditReservation) {
         try {
           const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
@@ -1313,13 +1331,15 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           code: err.code,
         });
       }
-      planningError(res, err);
+      const normalizedErr =
+        err && typeof err === 'object' ? (err as PlanningDossierError) : new Error(String(err));
+      planningError(res, normalizedErr);
     }
   };
 }
 
 export interface PermitwiseDossierCompileDependencies {
-  planningError: (res: any, err: any) => void;
+  planningError: (res: Response, err: PlanningDossierError) => void;
 }
 
 const VALID_DOSSIER_PROFILES = new Set<DossierProfile>(['TIER_1_FACTUAL', 'TIER_2_FEASIBILITY']);
@@ -1552,8 +1572,10 @@ export function createPermitwiseDossierCompileHandler(
       });
 
       return res.json(payload);
-    } catch (err: any) {
-      planningError(res, err);
+    } catch (err: unknown) {
+      const normalizedErr =
+        err && typeof err === 'object' ? (err as PlanningDossierError) : new Error(String(err));
+      planningError(res, normalizedErr);
     }
   };
 }
