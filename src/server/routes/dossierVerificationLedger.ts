@@ -33,6 +33,7 @@
  *   Output: Bounded in-memory records or Firestore-hydrated VerificationLedgerRecord matches.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added O(1) pdfBinarySha256 secondary index and findByPdfBinarySha256 lookup.
  *   - 2026-12-24: Created to replace unbounded DOSSIER_VERIFICATION_LEDGER Map and
  *     synchronous O(N) linear scans in server.ts, and add Firestore fallback on
  *     GET /api/planning/dossier/verify/:sha256.
@@ -45,6 +46,7 @@
  * ============================================================
  */
 
+import crypto from 'crypto';
 import { ReportSealStore, type ReportSealStoreDeps } from '../../services/reports/ReportSealStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import type { ReportSealRecord } from '../../services/reports/types.ts';
@@ -84,6 +86,7 @@ interface LedgerEntry {
   expiresAt: number;
   prefixKey: string | null;
   shortCodeKeys: string[];
+  pdfBinarySha256Key: string | null;
 }
 
 function normalizeKey(raw: string): string {
@@ -109,9 +112,16 @@ function extractShortCodeKeys(normalizedKey: string, record: VerificationLedgerR
   return Array.from(keys);
 }
 
+function extractPdfBinarySha256Key(record: VerificationLedgerRecord): string | null {
+  const raw = record?.metadata?.pdfBinarySha256;
+  if (typeof raw !== 'string') return null;
+  const clean = raw.toLowerCase().trim();
+  return /^[0-9a-f]{64}$/.test(clean) ? clean : null;
+}
+
 /**
  * Bounded LRU + timestamped TTL verification ledger with O(1) secondary indexes
- * by 8-character hex prefix and lowercase shortCode.
+ * by 8-character hex prefix, lowercase shortCode, and pdfBinarySha256 digest.
  */
 export class DossierVerificationLedger implements VerificationLedgerWritable {
   private readonly maxEntries: number;
@@ -120,6 +130,7 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
   private readonly store = new Map<string, LedgerEntry>();
   private readonly prefixIndex = new Map<string, Set<string>>();
   private readonly shortCodeIndex = new Map<string, Set<string>>();
+  private readonly pdfBinarySha256Index = new Map<string, Set<string>>();
   private hits = 0;
   private misses = 0;
   private evictions = 0;
@@ -163,6 +174,9 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
     for (const shortCodeKey of existing.shortCodeKeys) {
       this.removeFromIndex(this.shortCodeIndex, shortCodeKey, primaryKey);
     }
+    if (existing.pdfBinarySha256Key !== null) {
+      this.removeFromIndex(this.pdfBinarySha256Index, existing.pdfBinarySha256Key, primaryKey);
+    }
     if (countEviction) {
       this.evictions += 1;
     }
@@ -200,12 +214,14 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
 
     const prefixKey = extractPrefixKey(normalizedKey);
     const shortCodeKeys = extractShortCodeKeys(normalizedKey, value);
+    const pdfBinarySha256Key = extractPdfBinarySha256Key(value);
 
     const entry: LedgerEntry = {
       value,
       expiresAt: this.now() + this.ttlMs,
       prefixKey,
       shortCodeKeys,
+      pdfBinarySha256Key,
     };
 
     this.store.set(normalizedKey, entry);
@@ -214,6 +230,9 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
     }
     for (const shortCodeKey of shortCodeKeys) {
       this.addToIndex(this.shortCodeIndex, shortCodeKey, normalizedKey);
+    }
+    if (pdfBinarySha256Key !== null) {
+      this.addToIndex(this.pdfBinarySha256Index, pdfBinarySha256Key, normalizedKey);
     }
 
     return this;
@@ -252,6 +271,7 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
     this.store.clear();
     this.prefixIndex.clear();
     this.shortCodeIndex.clear();
+    this.pdfBinarySha256Index.clear();
   }
 
   /**
@@ -333,6 +353,31 @@ export class DossierVerificationLedger implements VerificationLedgerWritable {
             this.hits += 1;
             return entry.value;
           }
+        }
+      }
+    }
+
+    this.misses += 1;
+    return undefined;
+  }
+
+  /**
+   * O(1) lookup by 64-character lowercase PDF binary SHA-256 digest.
+   */
+  findByPdfBinarySha256(pdfBinarySha256: string): VerificationLedgerRecord | undefined {
+    const clean = normalizeKey(pdfBinarySha256);
+    if (!/^[0-9a-f]{64}$/.test(clean)) {
+      this.misses += 1;
+      return undefined;
+    }
+
+    const bucket = this.pdfBinarySha256Index.get(clean);
+    if (bucket) {
+      for (const candidateKey of Array.from(bucket)) {
+        const entry = this.readLiveEntry(candidateKey, true);
+        if (entry) {
+          this.hits += 1;
+          return entry.value;
         }
       }
     }
@@ -454,4 +499,89 @@ export async function resolveDossierVerificationRecord(
   } catch {
     return undefined;
   }
+}
+
+export interface WheelingDossierLedgerInput {
+  erfNumber: string;
+  suburb: string;
+  parcelSg26?: string | null;
+  coordinates: [number, number];
+  tenantId: string;
+  eligibilityStatus: string;
+  supplyAuthority: string;
+  applicableDistributor: string | null;
+  nearestSubstationName: string | null;
+  recommendedTariffPlanId: string | null;
+  netAnnualSavingsExVat?: number | null;
+  netAnnualSavingsInclVat?: number | null;
+  statutoryNotice: string;
+  provenanceSources: string[];
+  createdAt?: string;
+}
+
+export interface RecordedWheelingDossierSeal {
+  dossierId: string;
+  sha256Digest: string;
+  shortCode: string;
+  createdAt: string;
+  record: VerificationLedgerRecord;
+}
+
+/**
+ * Canonically hashes and records a Municipal Energy Wheeling Qualification Dossier
+ * into the bounded verification ledger so it can be verified by digest or shortCode.
+ */
+export function recordWheelingQualificationDossier(
+  ledger: VerificationLedgerWritable,
+  input: WheelingDossierLedgerInput,
+): RecordedWheelingDossierSeal {
+  const createdAt = input.createdAt || new Date().toISOString();
+  const canonicalPayloadObj = {
+    dossierType: 'ENERGY_WHEELING_QUALIFICATION',
+    erfNumber: input.erfNumber,
+    suburb: input.suburb,
+    parcelSg26: input.parcelSg26 ?? null,
+    coordinates: input.coordinates,
+    tenantId: input.tenantId,
+    eligibilityStatus: input.eligibilityStatus,
+    supplyAuthority: input.supplyAuthority,
+    applicableDistributor: input.applicableDistributor,
+    nearestSubstationName: input.nearestSubstationName,
+    recommendedTariffPlanId: input.recommendedTariffPlanId,
+    netAnnualSavingsExVat: input.netAnnualSavingsExVat ?? null,
+    netAnnualSavingsInclVat: input.netAnnualSavingsInclVat ?? null,
+    statutoryNotice: input.statutoryNotice,
+    provenanceSources: input.provenanceSources,
+    createdAt,
+  };
+  const canonicalPayload = JSON.stringify(canonicalPayloadObj);
+  const sha256Digest = crypto
+    .createHash('sha256')
+    .update(canonicalPayload)
+    .digest('hex')
+    .toLowerCase();
+  const shortCode = deriveShortCode(sha256Digest);
+  const dossierId = `wheeling-${shortCode.toLowerCase()}`;
+
+  const record: VerificationLedgerRecord = {
+    dossierId,
+    sha256Digest,
+    canonicalPayload,
+    metadata: {
+      ...canonicalPayloadObj,
+      dossierId,
+      shortCode,
+    },
+    createdAt,
+    tenantId: input.tenantId,
+  };
+
+  ledger.set(sha256Digest, record);
+  return {
+    dossierId,
+    sha256Digest,
+    shortCode,
+    createdAt,
+    record,
+  };
 }

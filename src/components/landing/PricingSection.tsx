@@ -68,10 +68,16 @@ import {
 import { useOptionalAuth } from "@/contexts/AuthContext";
 import { canManageBilling } from "@/lib/roles";
 import {
+  calculateVatBreakdownZar,
+  getAnnualSavingsZar,
+  getPlanPriceZar,
   isPaidPlanTier,
+  listCreditPacks,
   listPublicPlans,
+  type CreditPackDefinition,
   type SubscriptionPlanDefinition,
 } from "@/services/billing/planCatalog";
+import type { BillingCycle } from "@/services/billing/types";
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import("@/components/commercial/CommercialSnapshotCheckoutModal").then((m) => ({
@@ -99,14 +105,19 @@ export interface SubscriptionPlanCta {
 
 export function resolveSubscriptionPlanCta(
   plan: SubscriptionPlanDefinition,
-  options: { isAuthenticated: boolean; isBillingAdmin: boolean }
+  options: {
+    isAuthenticated: boolean;
+    isBillingAdmin: boolean;
+    billingCycle?: BillingCycle;
+  }
 ): SubscriptionPlanCta {
   const isPaid = isPaidPlanTier(plan.id);
+  const cycleParam = options.billingCycle === "annual" ? "&cycle=annual" : "";
 
   if (options.isBillingAdmin) {
     return {
       to: isPaid
-        ? `/app/settings?tab=billing&plan=${encodeURIComponent(plan.id)}`
+        ? `/app/settings?tab=billing&plan=${encodeURIComponent(plan.id)}${cycleParam}`
         : "/app/settings?tab=billing",
       label: plan.monthlyPriceZar === 0 ? "Manage in Billing" : `Choose ${plan.name}`,
       note: "Self-serve PayFast checkout and VAT receipts in Settings > Billing.",
@@ -122,12 +133,41 @@ export function resolveSubscriptionPlanCta(
   }
 
   return {
-    to: isPaid ? `/sign-up?plan=${encodeURIComponent(plan.id)}` : "/sign-up",
+    to: isPaid
+      ? `/sign-up?plan=${encodeURIComponent(plan.id)}${cycleParam}`
+      : "/sign-up",
     label: plan.monthlyPriceZar === 0 ? "Start free pilot" : `Start with ${plan.name}`,
     note:
       plan.monthlyPriceZar === 0
         ? "Free self-serve workspace onboarding — no card required."
         : "Create a workspace, then activate self-serve billing with PayFast.",
+  };
+}
+
+export function resolveCreditPackCta(
+  pack: CreditPackDefinition,
+  options: { isAuthenticated: boolean; isBillingAdmin: boolean }
+): SubscriptionPlanCta {
+  if (options.isBillingAdmin) {
+    return {
+      to: `/app/settings?tab=billing&pack=${encodeURIComponent(pack.id)}`,
+      label: `Buy ${pack.credits} credits`,
+      note: "One-off PayFast payment in Settings > Billing. No recurring commitment.",
+    };
+  }
+
+  if (options.isAuthenticated) {
+    return {
+      to: "/app/map",
+      label: "Open workspace",
+      note: "Ask your workspace admin to purchase prepaid credit packs in Settings > Billing.",
+    };
+  }
+
+  return {
+    to: `/sign-up?pack=${encodeURIComponent(pack.id)}`,
+    label: `Get ${pack.credits} credits`,
+    note: "Create a free workspace, then purchase prepaid credits via PayFast.",
   };
 }
 
@@ -157,8 +197,10 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
     hasPermission("manage_billing");
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
   const sectionRef = useRef<HTMLElement | null>(null);
   const publicPlans = listPublicPlans();
+  const creditPacks = listCreditPacks();
 
   useEffect(() => {
     if (
@@ -255,7 +297,54 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
           </div>
         </motion.div>
 
-        {/* Canonical Monthly ZAR Workspace Subscription Tiers */}
+        {/* Billing Cycle Toggle (Monthly vs Annual) */}
+        <div
+          className="mb-8 flex flex-col items-center justify-center gap-2"
+          data-testid="pricing-billing-toggle"
+        >
+          <div
+            role="group"
+            aria-label="Subscription billing cycle"
+            className="inline-flex items-center rounded-2xl border border-surface-800 bg-surface-900/80 p-1.5"
+          >
+            <button
+              type="button"
+              data-testid="pricing-toggle-monthly"
+              aria-pressed={billingCycle === "monthly"}
+              onClick={() => setBillingCycle("monthly")}
+              className={`min-h-[44px] cursor-pointer rounded-xl px-5 py-2 text-xs font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                billingCycle === "monthly"
+                  ? "bg-primary-600 text-surface-50 shadow-md shadow-primary-600/20"
+                  : "text-surface-300 hover:text-surface-50"
+              }`}
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              data-testid="pricing-toggle-annual"
+              aria-pressed={billingCycle === "annual"}
+              onClick={() => setBillingCycle("annual")}
+              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl px-5 py-2 text-xs font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                billingCycle === "annual"
+                  ? "bg-primary-600 text-surface-50 shadow-md shadow-primary-600/20"
+                  : "text-surface-300 hover:text-surface-50"
+              }`}
+            >
+              <span>Annual</span>
+              <span className="rounded-full border border-primary-400/40 bg-primary-500/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-200">
+                Save 25%
+              </span>
+            </button>
+          </div>
+          <p className="text-xs text-surface-300">
+            {billingCycle === "annual"
+              ? "Billed annually in ZAR (3 months free) · 15% SA VAT included"
+              : "Switch to annual billing to save 25% across Pro, Team, and Enterprise."}
+          </p>
+        </div>
+
+        {/* Canonical ZAR Workspace Subscription Tiers */}
         <div
           className="grid grid-cols-1 items-stretch gap-6 sm:grid-cols-2 lg:grid-cols-4"
           data-testid="zar-plan-grid"
@@ -264,8 +353,13 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
             const cta = resolveSubscriptionPlanCta(plan, {
               isAuthenticated,
               isBillingAdmin,
+              billingCycle,
             });
             const isPopular = Boolean(plan.popular);
+            const isPaid = isPaidPlanTier(plan.id);
+            const displayPriceZar = getPlanPriceZar(plan.id, billingCycle);
+            const annualSavings = getAnnualSavingsZar(plan.id);
+            const vat = calculateVatBreakdownZar(displayPriceZar);
 
             return (
               <motion.div
@@ -297,21 +391,25 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
                       )}
                     </div>
 
-                    {/* Monthly ZAR Price */}
+                    {/* ZAR Price */}
                     <div className="mb-2 flex items-baseline gap-1">
                       <span className="font-display text-3xl font-bold tracking-tight text-surface-50">
-                        {formatMonthlyZar(plan.monthlyPriceZar)}
+                        {formatMonthlyZar(displayPriceZar)}
                       </span>
-                      {plan.billingCycle === "monthly" ? (
-                        <span className="font-mono text-xs text-surface-300">/mo</span>
+                      {isPaid ? (
+                        <span className="font-mono text-xs text-surface-300">
+                          {billingCycle === "annual" ? "/yr" : "/mo"}
+                        </span>
                       ) : (
                         <span className="font-mono text-xs text-surface-300">free</span>
                       )}
                     </div>
-                    <p className="text-[11px] font-mono text-surface-400">
-                      {plan.billingCycle === "monthly"
-                        ? "ZAR · incl. 15% VAT"
-                        : "ZAR · no card required"}
+                    <p className="text-[11px] font-mono text-surface-300">
+                      {!isPaid
+                        ? "ZAR · no card required"
+                        : billingCycle === "annual"
+                          ? `${formatMonthlyZar(annualSavings.monthlyEquivalentZar)}/mo equiv · Save ${formatMonthlyZar(annualSavings.savingsZar)}/yr · incl. ${formatMonthlyZar(vat.vatZar)} VAT`
+                          : "ZAR · incl. 15% VAT"}
                     </p>
                     <p className="mt-2 text-xs leading-relaxed text-surface-300">
                       {plan.tagline}
@@ -355,6 +453,109 @@ export const PricingSection: React.FC<PricingSectionProps> = ({ authOverride }) 
               </motion.div>
             );
           })}
+        </div>
+
+        {/* Prepaid Dossier Credit Packs */}
+        <div
+          className="mt-14 rounded-3xl border border-surface-800 bg-surface-900/60 p-6 sm:p-8"
+          data-testid="pricing-credit-packs"
+        >
+          <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <span className="inline-block rounded border border-primary-500/40 bg-primary-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
+                Pay-As-You-Go · No Recurring Subscription
+              </span>
+              <h3 className="mt-2 font-display text-xl font-bold text-surface-50">
+                Prepaid Dossier Credit Packs
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-surface-300">
+                Screening a shortlist of 5 to 50 erven? Buy prepaid dossier credits once via PayFast
+                and spend them automatically whenever your monthly quota is used.
+              </p>
+            </div>
+            <p className="font-mono text-[11px] text-surface-300">
+              ZAR · 15% SA VAT inclusive
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            {creditPacks.map((pack) => {
+              const packCta = resolveCreditPackCta(pack, {
+                isAuthenticated,
+                isBillingAdmin,
+              });
+              const vat = calculateVatBreakdownZar(pack.priceZar);
+              return (
+                <div
+                  key={pack.id}
+                  data-testid={`credit-pack-card-${pack.id}`}
+                  className={`flex flex-col justify-between rounded-2xl p-5 transition-all ${
+                    pack.popular
+                      ? "border-2 border-primary-500/70 bg-surface-900/95 shadow-xl shadow-primary-500/10"
+                      : "border border-surface-800 bg-surface-950/60 hover:border-surface-700"
+                  }`}
+                >
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <h4 className="font-display text-base font-bold text-surface-50">
+                        {pack.name}
+                      </h4>
+                      {pack.popular && (
+                        <span className="rounded border border-primary-500/40 bg-primary-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-primary-300">
+                          Best Value
+                        </span>
+                      )}
+                    </div>
+                    <div className="mb-1 flex items-baseline gap-2">
+                      <span className="font-display text-2xl font-bold text-surface-50">
+                        {formatMonthlyZar(pack.priceZar)}
+                      </span>
+                      <span className="font-mono text-xs text-primary-300">
+                        {pack.credits} credits ({formatMonthlyZar(pack.pricePerCreditZar)}/dossier)
+                      </span>
+                    </div>
+                    <p className="mb-3 font-mono text-[11px] text-surface-300">
+                      One-off · incl. {formatMonthlyZar(vat.vatZar)} VAT
+                    </p>
+                    <p className="mb-4 text-xs leading-relaxed text-surface-300">
+                      {pack.tagline}
+                    </p>
+                    <div className="mb-5 space-y-2">
+                      {pack.features.map((feat, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-start gap-2 text-xs text-surface-200"
+                        >
+                          <Check
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-400"
+                            aria-hidden="true"
+                          />
+                          <span>{feat}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <Link
+                      to={packCta.to}
+                      className={`inline-flex w-full min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                        pack.popular
+                          ? "bg-primary-600 text-surface-50 hover:bg-primary-500"
+                          : "border border-surface-700 bg-surface-800 text-surface-100 hover:bg-surface-700 hover:text-surface-50"
+                      }`}
+                    >
+                      {packCta.label}
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                    <p className="mt-2.5 text-center text-[11px] leading-relaxed text-surface-300">
+                      {packCta.note}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {/* Trust footer */}

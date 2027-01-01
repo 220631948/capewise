@@ -99,7 +99,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
         </div>
         <button 
           onClick={fetchAuthUsers}
-          className="text-xs px-3 py-1.5 bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-400 font-semibold rounded-md hover:bg-primary-100 border border-primary-200 dark:border-primary-800/50"
+          className="text-xs px-3 py-1.5 bg-primary-tint text-fg-primary-tint font-semibold rounded-md hover:bg-primary-tint-strong border border-primary-tint"
         >
           Refresh Auth Store
         </button>
@@ -111,7 +111,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
           {error}
         </div>
       ) : loading ? (
-        <div className="py-8 text-center text-surface-400 text-xs">
+        <div className="py-8 text-center text-fg-secondary text-xs">
           Querying Firebase Authentication Engine...
         </div>
       ) : (
@@ -142,7 +142,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                       <span className={`inline-flex items-center gap-1 w-max px-2 py-0.5 rounded-sm font-bold tracking-wide uppercase border ${user.disabled ? 'bg-state-error-bg text-state-error border-state-error-border' : 'bg-state-success-bg text-state-success border-state-success-border'}`}>
                         {user.disabled ? 'Disabled' : 'Active'}
                       </span>
-                      <span className="text-surface-400 flex items-center gap-1 mt-0.5">
+                      <span className="text-fg-secondary flex items-center gap-1 mt-0.5">
                         <Clock className="w-3 h-3" />
                         {user.lastSignInTime ? new Date(user.lastSignInTime).toLocaleDateString() : 'Never'}
                       </span>
@@ -159,7 +159,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
                         {user.customClaims.tenantId}
                       </span>
                     ) : (
-                      <span className="text-surface-400 text-[10px] italic">Global / None</span>
+                      <span className="text-fg-secondary text-[10px] italic">Global / None</span>
                     )}
                   </td>
                   <td className="py-3 px-4 text-right text-[10px] text-surface-500 font-mono">
@@ -169,7 +169,7 @@ export const FirebaseAuthUsersTable: React.FC = () => {
               ))}
               {authUsers.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-surface-400 text-xs">
+                  <td colSpan={5} className="py-8 text-center text-fg-secondary text-xs">
                     No active auth profiles found.
                   </td>
                 </tr>

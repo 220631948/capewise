@@ -32,6 +32,10 @@
  *     resolved PermissionFlags, canonical role catalogs, and boolean permission checks
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Replaced legacy owner/analyst/viewer fallbacks in getTenantRoles
+ *     with canonical system roles derived from CANONICAL_ROLE_CATALOG merged with
+ *     workspace custom roles, added customRoleId/customRoleName support to
+ *     addMemberToTenant and updateMemberRole, and protected canonical roles from deletion.
  *   - 2026-12-28: Extracted shared 24-permission PERMISSION_CATEGORIES catalog,
  *     ALL_PERMISSIONS, CANONICAL_ROLE_CATALOG, and getCanonicalRolePermissions
  *     so TenantRoleEditPage, TenantUserRolePage, and TenantPermissionsPage share
@@ -325,21 +329,67 @@ export interface TenantRole {
   isSystem?: boolean; // Protect default roles from deletion
 }
 
-export const getTenantRoles = async (tenantId: string) => {
+const CANONICAL_ROLE_COLORS: Record<CanonicalRole, string> = {
+  super_admin: 'bg-state-error-bg text-state-error border-state-error-border',
+  tenant_admin: 'bg-primary-tint-strong text-fg-primary-tint border-primary-tint',
+  standard_user: 'bg-state-success-bg text-state-success border-state-success-border',
+};
+
+const CANONICAL_ROLE_ID_SET = new Set<string>(CANONICAL_ROLE_CATALOG.map((role) => role.id));
+
+export const buildCanonicalSystemTenantRoles = (): TenantRole[] =>
+  CANONICAL_ROLE_CATALOG.map((def) => {
+    const permissions = [...def.permissions];
+    return {
+      id: def.id,
+      name: def.name,
+      description: def.description,
+      permissions,
+      permissionsMask: calculatePermissionsMask(permissions),
+      color: CANONICAL_ROLE_COLORS[def.id],
+      isSystem: true,
+    };
+  });
+
+export const mergeCanonicalAndCustomRoles = (customDocs: TenantRole[]): TenantRole[] => {
+  const systemRoles = buildCanonicalSystemTenantRoles();
+  const customRoles: TenantRole[] = [];
+  const seen = new Set<string>(CANONICAL_ROLE_ID_SET);
+
+  for (const docItem of customDocs) {
+    if (!docItem || typeof docItem.id !== 'string') continue;
+    const id = docItem.id.trim();
+    if (!id || seen.has(id) || docItem.isSystem === true) continue;
+    seen.add(id);
+    const permissions = Array.isArray(docItem.permissions)
+      ? docItem.permissions.filter((p): p is string => typeof p === 'string')
+      : [];
+    customRoles.push({
+      ...docItem,
+      id,
+      name: typeof docItem.name === 'string' && docItem.name.trim() ? docItem.name.trim() : id,
+      description: typeof docItem.description === 'string' ? docItem.description : '',
+      permissions,
+      permissionsMask:
+        typeof docItem.permissionsMask === 'number'
+          ? docItem.permissionsMask
+          : calculatePermissionsMask(permissions),
+      color:
+        typeof docItem.color === 'string' && docItem.color.trim()
+          ? docItem.color
+          : 'bg-primary-tint-strong text-fg-primary-tint border-primary-tint',
+      isSystem: false,
+    });
+  }
+
+  return [...systemRoles, ...customRoles];
+};
+
+export const getTenantRoles = async (tenantId: string): Promise<TenantRole[]> => {
   const rolesRef = collection(db, 'tenants', tenantId, 'roles');
   const snap = await getDocs(rolesRef);
-  if (snap.empty) {
-    // Return hardcoded basic roles if not seeded in subcollection
-    const ownerPerms = PERMISSION_LIST.map(p => p.id);
-    const analystPerms = ['read_map', 'import_geojson', 'create_annotations', 'verify_data', 'export_data'];
-    const viewerPerms = ['read_map', 'export_data'];
-    return [
-      { id: 'owner', name: 'Owner', description: 'Full workspace control', permissions: ownerPerms, permissionsMask: calculatePermissionsMask(ownerPerms), color: 'bg-state-error-bg text-state-error border-state-error-border', isSystem: true },
-      { id: 'analyst', name: 'Analyst', description: 'Can import data, create annotations', permissions: analystPerms, permissionsMask: calculatePermissionsMask(analystPerms), color: 'bg-primary-100 text-primary-700 border-primary-200', isSystem: true },
-      { id: 'viewer', name: 'Viewer', description: 'Read-only access', permissions: viewerPerms, permissionsMask: calculatePermissionsMask(viewerPerms), color: 'bg-state-success-bg text-state-success border-state-success-border', isSystem: true }
-    ] as TenantRole[];
-  }
-  return snap.docs.map(d => ({ id: d.id, ...d.data() })) as TenantRole[];
+  const docs = snap.docs.map(d => ({ id: d.id, ...d.data() })) as TenantRole[];
+  return mergeCanonicalAndCustomRoles(docs);
 };
 
 export const createTenantRole = async (tenantId: string, role: Omit<TenantRole, 'id'>) => {
@@ -355,12 +405,10 @@ export const updateTenantRole = async (tenantId: string, roleId: string, data: P
 };
 
 export const deleteTenantRole = async (tenantId: string, roleId: string) => {
-  // We don't delete docs via API unless we import deleteDoc, instead we can mark them deleted or actually delete them
-  // Let's import deleteDoc or use safeFirestore? safeFirestore doesn't have deleteDoc.
-  // Actually, we can just throw if they try to delete an owner role
-  if (roleId === 'owner') throw new Error("Cannot delete the Owner role.");
-  
-  // Since we don't have safe deleteDoc imported, let's just use updateDoc and mark it deleted if we want, or import deleteDoc
+  if (roleId === 'owner' || CANONICAL_ROLE_ID_SET.has(roleId)) {
+    throw new Error('Cannot delete a system role.');
+  }
+
   await deleteDoc(doc(db, 'tenants', tenantId, 'roles', roleId));
 };
 
@@ -415,6 +463,10 @@ export interface AddMemberInviteResult {
   emailDispatched: boolean;
   deliveryChannel?: string;
   expiresAt?: string;
+  role?: string;
+  roleName?: string | null;
+  customRoleId?: string | null;
+  customRoleName?: string | null;
 }
 
 export const addMemberToTenant = async (
@@ -464,17 +516,35 @@ export const addMemberToTenant = async (
     emailDispatched: Boolean(payload.emailDispatched),
     deliveryChannel: payload.deliveryChannel,
     expiresAt: payload.expiresAt || payload.invite?.expiresAt,
+    role: payload.role || payload.invite?.role,
+    roleName: payload.roleName ?? payload.customRoleName ?? payload.invite?.customRoleName ?? null,
+    customRoleId: payload.customRoleId ?? payload.invite?.customRoleId ?? null,
+    customRoleName: payload.customRoleName ?? payload.invite?.customRoleName ?? null,
   };
 };
 
-export const updateMemberRole = async (userId: string, newRole: string, crudPermissions?: string[]) => {
+export interface UpdateMemberRoleCustomOptions {
+  customRoleId?: string | null;
+  customRoleName?: string | null;
+}
+
+export const updateMemberRole = async (
+  userId: string,
+  newRole: string,
+  crudPermissions?: string[],
+  customRole?: UpdateMemberRoleCustomOptions
+) => {
   const userRef = doc(db, 'users', userId);
-  const data: any = {
+  const data: Record<string, unknown> = {
     role: newRole,
-    updatedAt: serverTimestamp()
+    updatedAt: serverTimestamp(),
   };
   if (crudPermissions !== undefined) {
     data.crudPermissions = crudPermissions;
+  }
+  if (customRole !== undefined) {
+    data.customRoleId = customRole.customRoleId ?? null;
+    data.customRoleName = customRole.customRoleId ? (customRole.customRoleName ?? null) : null;
   }
   await updateDoc(userRef, data);
 };

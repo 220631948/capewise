@@ -306,7 +306,7 @@ export const SavedMapsPage = ({
                            <ActionItemContext itemName={map.title} />
                         </Link>
                      ) : (
-                        <span className="text-surface-400 italic">Unassigned</span>
+                        <span className="text-fg-secondary italic">Unassigned</span>
                      )}
                      
                      <div className="flex flex-wrap items-center gap-1.5">

@@ -91,7 +91,7 @@ const DataRow = ({ label, value }: { label: string; value: React.ReactNode }) =>
 );
 
 const MissingValue = () => (
-  <span className="italic text-surface-400">Not available from source</span>
+  <span className="italic text-fg-secondary">Not available from source</span>
 );
 
 function formatControlsSummary(entry: ComparisonDossierEntry): string | null {
@@ -153,7 +153,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
           icon={X}
           label="Remove from comparison"
           onClick={() => onRemove(item.id)}
-          className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full text-surface-400 hover:text-state-error shadow-sm reveal-on-hover-or-focus"
+          className="absolute -top-2 -right-2 bg-surface-50 border border-surface-200 rounded-full text-fg-secondary hover:text-state-error shadow-sm reveal-on-hover-or-focus"
         />
         <div className="flex items-center justify-center gap-2 mb-1">
           {getIcon(item.type)}
@@ -248,7 +248,7 @@ export const LiveCompareColumn: React.FC<LiveCompareColumnProps> = ({
                 entry.dmsRules && entry.dmsRules.consentUses.length > 0 ? (
                   entry.dmsRules.consentUses.slice(0, 6).join(', ')
                 ) : (
-                  <span className="italic text-surface-400">None listed</span>
+                  <span className="italic text-fg-secondary">None listed</span>
                 )
               }
             />
