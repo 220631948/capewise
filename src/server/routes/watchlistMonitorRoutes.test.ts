@@ -32,6 +32,8 @@
  *   Output: Verified HTTP responses, stored monitor state, and match_logs
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Removed dead imports and assertions for deleted state-hash
+ *     bounding helper and key-cap constant.
  *   - 2026-12-30: Added tests for deterministic `match_logs` IDs, retry
  *     idempotency after `saveMonitorState` failure, stale hash pruning and key
  *     caps, non-merge state writes, `FieldPath.documentId()` deleted-cursor
@@ -50,12 +52,10 @@ import express, { type RequestHandler } from 'express';
 import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import { createWatchlistMonitorRouter } from './watchlistMonitorRoutes.ts';
 import {
-  boundMonitorStateHashes,
   buildDeterministicMatchLogId,
   createFirestoreWatchlistMonitorStore,
   runBatchWatchlistMonitor,
   runUserWatchlistMonitor,
-  WATCHLIST_MONITOR_MAX_STATE_KEYS,
   type MonitorMatchLogEntry,
   type StoredWatchlist,
   type WatchlistMonitorSnapshotDoc,
@@ -737,15 +737,6 @@ describe('Watchlist monitoring Express routes', () => {
       'parcel:STALE-ZONE' in updatedZoningSnap.records,
       'Failed register records must be preserved',
     );
-
-    // Verify boundMonitorStateHashes caps retained keys well below 1 MiB
-    const oversized: Record<string, string> = {};
-    for (let i = 0; i < WATCHLIST_MONITOR_MAX_STATE_KEYS + 200; i += 1) {
-      oversized[`building_plans:BP-${String(i).padStart(5, '0')}`] = 'a'.repeat(24);
-    }
-    const bounded = boundMonitorStateHashes(oversized);
-    assert.equal(Object.keys(bounded).length, WATCHLIST_MONITOR_MAX_STATE_KEYS);
-    assert.ok(Buffer.byteLength(JSON.stringify(bounded), 'utf8') < 256 * 1024);
   });
 
   it('listAlertEnabledWatchlistsBatch advances past a deleted cursor ID using FieldPath.documentId()', async () => {

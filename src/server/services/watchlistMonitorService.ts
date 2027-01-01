@@ -54,6 +54,8 @@
  *           `match_logs` documents, and structured WatchlistMonitorRunSummary
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Removed unused state-hash bounding helper and four obsolete
+ *     timeout/state constants superseded by `spatialMonitoringCore.ts`.
  *   - 2027-01-01: Merged PR #1929 bulk Firestore prefetch (`db.getAll` for
  *     `users` and `watchlist_monitor_snapshots`) and chunked `WriteBatch` wave
  *     commits with in-flight `tenantCache` coalescing & rejection eviction on
@@ -116,15 +118,11 @@ export {
 export type WatchlistRegisterName = MonitoredRegister;
 
 export const WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS = 8_000;
-export const WATCHLIST_MONITOR_MIN_UPSTREAM_TIMEOUT_MS = 8_000;
-export const WATCHLIST_MONITOR_MAX_UPSTREAM_TIMEOUT_MS = 12_000;
 export const WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT = 20;
 export const WATCHLIST_MONITOR_MAX_BATCH_LIMIT = 50;
 export const WATCHLIST_MONITOR_DEFAULT_CONCURRENCY = 5;
 export const WATCHLIST_MONITOR_BATCH_CONCURRENCY = 5;
 export const WATCHLIST_MONITOR_DEFAULT_BUDGET_MS = 120_000;
-export const WATCHLIST_MONITOR_MAX_STATE_KEYS = 500;
-export const WATCHLIST_MONITOR_MAX_STATE_BYTES = 256 * 1024;
 const FIRESTORE_GET_ALL_CHUNK_SIZE = 500;
 
 export class WatchlistMonitorValidationError extends Error {
@@ -280,43 +278,6 @@ interface PrefetchedWatchlistContext {
   snapshots: Map<string, MonitorSnapshotDoc | null>;
   tenantErrors: Map<string, Error>;
   snapshotErrors: Map<string, Error>;
-}
-
-export function boundMonitorStateHashes(
-  hashes: Record<string, string>,
-  options: { maxKeys?: number; maxBytes?: number } = {},
-): Record<string, string> {
-  const maxKeys = Math.max(1, options.maxKeys ?? WATCHLIST_MONITOR_MAX_STATE_KEYS);
-  const maxBytes = Math.max(1024, options.maxBytes ?? WATCHLIST_MONITOR_MAX_STATE_BYTES);
-  const bounded: Record<string, string> = {};
-  const sortedKeys = Object.keys(hashes).sort();
-  let runningBytes = 2; // '{}'
-  let count = 0;
-
-  for (const key of sortedKeys) {
-    if (count >= maxKeys) {
-      break;
-    }
-    const value = hashes[key];
-    if (typeof value !== 'string' || value.length === 0) {
-      continue;
-    }
-    const entryBytes =
-      Buffer.byteLength(JSON.stringify(key), 'utf8') +
-      1 +
-      Buffer.byteLength(JSON.stringify(value), 'utf8') +
-      (count > 0 ? 1 : 0);
-
-    if (runningBytes + entryBytes > maxBytes) {
-      break;
-    }
-
-    bounded[key] = value;
-    runningBytes += entryBytes;
-    count += 1;
-  }
-
-  return bounded;
 }
 
 function normalizeConcurrency(raw: number | undefined): number {
