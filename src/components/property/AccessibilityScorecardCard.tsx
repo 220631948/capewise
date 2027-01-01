@@ -124,7 +124,7 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             <button
               type="button"
               onClick={onRetry}
-              className="min-h-[44px] px-3 py-2 rounded-lg border border-border-default bg-elevated hover:bg-muted text-xs font-semibold text-primary-600 dark:text-primary-400 inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              className="min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated hover:bg-muted text-xs font-semibold text-primary-600 dark:text-primary-400 inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Retry routing lookup</span>
