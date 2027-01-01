@@ -68,10 +68,10 @@ import { EnvironmentalHazardService } from './spatial/EnvironmentalHazardService
 import {
   CAPE_FLATS_LOW_LYING_SUBURBS,
   isCapeFlatsLowLyingCatchment,
-  evaluateFloodAndWaterTableRiskCore,
+  evaluateFloodAndWaterTableScreening,
   type FloodAndWaterTableRiskOptions,
   type FloodAndWaterTableRiskResult,
-} from './floodAndWaterTableCore';
+} from './floodWaterTableScreening';
 
 export {
   CAPE_FLATS_LOW_LYING_SUBURBS,
@@ -209,6 +209,8 @@ function getRiskBand(score: number): RiskBand {
   return 'Low';
 }
 
+// Bounded Map lookup cache for O(1) memoized resolution during search autocomplete,
+// high-frequency map feature mousemove hover frames, and detail drawer re-renders.
 const CACHE_LIMIT = 500;
 const floodRiskEvalCache = new Map<string, FloodAndWaterTableRiskResult>();
 
@@ -248,18 +250,17 @@ export function evaluateFloodAndWaterTableRisk(
     }
   }
 
-  const resolvedHazard = isProvincial
+  const resolvedHazardAssessment = isProvincial
     ? precomputedHazard
-    : precomputedHazard ??
-      (coordinates ? EnvironmentalHazardService.evaluateCoordinate(coordinates) : null);
+    : (precomputedHazard ?? EnvironmentalHazardService.evaluateCoordinate(coordinates));
 
-  const result = evaluateFloodAndWaterTableRiskCore(
+  const result = evaluateFloodAndWaterTableScreening(
     suburbOrAddress,
     elevationM,
     floodHazardArea,
     {
       ...options,
-      hazardAssessment: resolvedHazard,
+      hazardAssessment: resolvedHazardAssessment,
     }
   );
 
@@ -270,6 +271,9 @@ export function evaluateFloodAndWaterTableRisk(
     floodRiskEvalCache.set(key, result);
   }
 
-  return result;
+  return {
+    ...result,
+    recommendations: [...result.recommendations],
+  };
 }
 
