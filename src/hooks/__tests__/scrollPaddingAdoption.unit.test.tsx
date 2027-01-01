@@ -22,6 +22,10 @@
  *
  * ARCHITECTURE ROLE:
  *   Executed via `npx tsx --test` and `npm run test:discover`.
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Dynamically import CompareTray and SuburbTable inside test bodies
+ *     so @radix-ui/utils evaluates canUseDOM after withDom installs JSDOM globals.
  * ============================================================
  */
 
