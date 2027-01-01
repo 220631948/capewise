@@ -33,6 +33,8 @@
  *     ToolResult with GeoJSON polygon JSON + geometry-only EvidenceItem
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added MIN_BUFFER_RADIUS_METERS / MAX_BUFFER_RADIUS_METERS
+ *     bounds to inputSchema and handler before turf.buffer runs.
  *   - 2026-11-01 (PERF-005): `buffer` and `point` now come from `@turf/buffer`
  *     and `@turf/helpers` instead of the `@turf/turf` barrel (tree-shaking).
  *     Same v7 functions and signatures — no call-site change.
@@ -76,6 +78,9 @@ export interface SpatialBufferOutput {
   };
 }
 
+export const MIN_BUFFER_RADIUS_METERS = 1;
+export const MAX_BUFFER_RADIUS_METERS = 50_000;
+
 function assertValidCenter(lngLat: LngLat): void {
   assertValidLngLatGuard(lngLat, {
     tolerance: NULL_ISLAND_EPSILON_EXACT,
@@ -98,7 +103,11 @@ export const spatialBufferTool: CapeWiseTool<SpatialBufferInput> = {
     type: 'object',
     properties: {
       center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-      radiusMeters: { type: 'number', minimum: 1 },
+      radiusMeters: {
+        type: 'number',
+        minimum: MIN_BUFFER_RADIUS_METERS,
+        maximum: MAX_BUFFER_RADIUS_METERS,
+      },
     },
     required: ['center', 'radiusMeters'],
   },
@@ -108,8 +117,15 @@ export const spatialBufferTool: CapeWiseTool<SpatialBufferInput> = {
   egress: [],
   handler: (input, ctx: AgentToolContext): ToolResult => {
     assertValidCenter(input.center);
-    if (!Number.isFinite(input.radiusMeters) || input.radiusMeters <= 0) {
-      throw new Error('radiusMeters must be a positive finite number');
+    if (
+      typeof input.radiusMeters !== 'number' ||
+      !Number.isFinite(input.radiusMeters) ||
+      input.radiusMeters < MIN_BUFFER_RADIUS_METERS ||
+      input.radiusMeters > MAX_BUFFER_RADIUS_METERS
+    ) {
+      throw new Error(
+        `radiusMeters must be a positive finite number between ${MIN_BUFFER_RADIUS_METERS}m and ${MAX_BUFFER_RADIUS_METERS}m`
+      );
     }
 
     const buffered = buffer(point(input.center), input.radiusMeters, {

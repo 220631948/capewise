@@ -862,3 +862,207 @@ test('useErfSearch.searchSuggestions ignores aborted AbortSignal and superseded 
     cleanup();
   }
 });
+
+test('production mode never returns CADASTRE_PARCELS_STORE demo hits and invokes onSearchError when Algolia and /api/search fail', async () => {
+  const prevDemoEnv = process.env.CAPEWISE_DEMO_MODE;
+  delete process.env.CAPEWISE_DEMO_MODE;
+
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  let errorCount = 0;
+  let lastError: unknown = null;
+  let latest!: UseOmniSearchControllerResult;
+
+  const overrides: OmniSearchControllerTestOverrides = {
+    algoliaDebounceMs: 10,
+    erfDebounceMs: 10,
+    searchClient: {
+      search: async () => {
+        throw new Error('Algolia outage');
+      },
+    },
+    fetchProxy: async () => new Response('Bad Gateway', { status: 502 }),
+    erfSearch: {
+      results: [],
+      authNotice: null,
+      searchSuggestions: async () => {},
+      clearResults: () => {},
+    },
+  };
+
+  try {
+    // Query a demo fixture ERF / suburb ('Retreat') during a provider outage
+    await act(async () => {
+      root.render(
+        wrapWithAuth(
+          React.createElement(ControllerHarness, {
+            isOpen: true,
+            query: 'Retreat',
+            filterMode: 'all',
+            tenantId: 'tenant-a',
+            onSearchError: (err) => {
+              errorCount += 1;
+              lastError = err;
+            },
+            overrides,
+            onState: (s) => {
+              latest = s;
+            },
+          }),
+        ),
+      );
+    });
+    await flush(35);
+
+    assert.equal(latest.results.length, 0, 'production outage must never substitute demo fixtures');
+    assert.equal(errorCount, 1, 'production outage must invoke onSearchError');
+    assert.ok(lastError instanceof Error, 'onSearchError must receive the upstream error');
+    assert.equal(latest.isSearching, false);
+  } finally {
+    if (prevDemoEnv === undefined) {
+      delete process.env.CAPEWISE_DEMO_MODE;
+    } else {
+      process.env.CAPEWISE_DEMO_MODE = prevDemoEnv;
+    }
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
+
+test('explicit demo mode tags fallback hits with canonical provenance, preserves onSearchError, and keeps synthetic hits out of searchCacheRef', async () => {
+  const prevDemoEnv = process.env.CAPEWISE_DEMO_MODE;
+  process.env.CAPEWISE_DEMO_MODE = 'true';
+
+  const { container, cleanup } = setupDom();
+  const root = createRoot(container);
+
+  let algoliaCalls = 0;
+  let simulateOutage = false;
+  let errorCount = 0;
+  let latest!: UseOmniSearchControllerResult;
+
+  const overrides: OmniSearchControllerTestOverrides = {
+    algoliaDebounceMs: 10,
+    erfDebounceMs: 10,
+    searchClient: {
+      search: async () => {
+        algoliaCalls += 1;
+        if (simulateOutage) {
+          throw new Error('Algolia outage');
+        }
+        return { results: [{ hits: [] }] };
+      },
+    },
+    fetchProxy: async () => new Response('Service Unavailable', { status: 503 }),
+    erfSearch: {
+      results: [],
+      authNotice: null,
+      searchSuggestions: async () => {},
+      clearResults: () => {},
+    },
+  };
+
+  try {
+    // 1. Live provider returns 0 hits in demo mode -> demo fallback returned with full provenance
+    await act(async () => {
+      root.render(
+        wrapWithAuth(
+          React.createElement(ControllerHarness, {
+            isOpen: true,
+            query: '1029',
+            filterMode: 'all',
+            tenantId: 'tenant-a',
+            onSearchError: () => {
+              errorCount += 1;
+            },
+            overrides,
+            onState: (s) => {
+              latest = s;
+            },
+          }),
+        ),
+      );
+    });
+    await flush(35);
+
+    assert.equal(algoliaCalls, 1);
+    assert.equal(latest.results.length, 1, 'explicit demo mode returns matching demo fixture');
+    const demoHit = latest.results[0];
+    assert.equal(demoHit.provenance, 'DEMO_FIXTURE_CADASTRE');
+    assert.equal(demoHit.recordProvenance, 'synthetic_seed');
+    assert.equal(demoHit.status, 'demo');
+    assert.equal(demoHit.isDemoFixture, true);
+    assert.equal(
+      (demoHit.properties as { recordProvenance?: string } | undefined)?.recordProvenance,
+      'synthetic_seed',
+    );
+    assert.equal(errorCount, 0);
+
+    // 2. Switch to another query then back to '1029' -> must NOT be served from searchCacheRef
+    await act(async () => {
+      root.render(
+        wrapWithAuth(
+          React.createElement(ControllerHarness, {
+            isOpen: true,
+            query: 'Woodstock',
+            filterMode: 'all',
+            tenantId: 'tenant-a',
+            onSearchError: () => {
+              errorCount += 1;
+            },
+            overrides,
+            onState: (s) => {
+              latest = s;
+            },
+          }),
+        ),
+      );
+    });
+    await flush(35);
+    assert.equal(algoliaCalls, 2);
+
+    simulateOutage = true;
+    await act(async () => {
+      root.render(
+        wrapWithAuth(
+          React.createElement(ControllerHarness, {
+            isOpen: true,
+            query: '1029',
+            filterMode: 'all',
+            tenantId: 'tenant-a',
+            onSearchError: () => {
+              errorCount += 1;
+            },
+            overrides,
+            onState: (s) => {
+              latest = s;
+            },
+          }),
+        ),
+      );
+    });
+    await flush(35);
+
+    assert.equal(
+      algoliaCalls,
+      3,
+      'demo fallback hits must never enter searchCacheRef so subsequent queries re-query live providers',
+    );
+    assert.equal(errorCount, 1, 'provider failure must still invoke onSearchError in demo mode');
+    assert.equal(latest.results.length, 1);
+    assert.equal(latest.results[0].provenance, 'DEMO_FIXTURE_CADASTRE');
+  } finally {
+    if (prevDemoEnv === undefined) {
+      delete process.env.CAPEWISE_DEMO_MODE;
+    } else {
+      process.env.CAPEWISE_DEMO_MODE = prevDemoEnv;
+    }
+    await act(async () => {
+      root.unmount();
+    });
+    cleanup();
+  }
+});
