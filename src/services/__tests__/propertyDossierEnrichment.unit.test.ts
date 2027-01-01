@@ -153,11 +153,11 @@ describe('sentinelCogSampler — AbortSignal propagation and shared deadline enf
     assert.ok(readerSignals.every((s) => !s.aborted), 'Reader signals should start non-aborted');
 
     callerController.abort(new Error('client disconnected'));
-    const result = await samplePromise;
+    await assert.rejects(
+      () => samplePromise,
+      (err: unknown) => err instanceof Error && err.name === 'AbortError',
+    );
 
-    assert.equal(result.status, 'upstream_unavailable');
-    assert.equal(result.indexComputed, false);
-    assert.equal(result.unavailableReason, 'timeout');
     assert.ok(readerSignals.every((s) => s.aborted), 'All underlying reader signals must abort when deps.signal aborts');
     assert.equal(addListenerCalls, 1);
     assert.equal(removeListenerCalls, 1, 'Abort listener must be removed in finally');
