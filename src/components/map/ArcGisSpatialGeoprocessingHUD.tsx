@@ -26,21 +26,29 @@
  *
  * DEPENDENCIES:
  *   - React (useState, useMemo, useEffect, useCallback)
- *   - @turf/boolean-intersects, @turf/boolean-point-in-polygon, @turf/distance,
- *     @turf/helpers (point, polygon), @turf/buffer
+ *   - @turf/distance, @turf/helpers (point)
  *   - lucide-react icons
  *   - @/components/ui (Button, useToast)
- *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE, CadastreParcelRecord)
+ *   - @/fixtures/cadastreDemoFixtures (CADASTRE_PARCELS_STORE_PROVENANCE, CadastreParcelRecord)
+ *   - @/source_connectors/cctOpenDataClient (StatutoryParcelProvenance)
+ *   - @/services/geoprocessingCadastreService (live CoCT parcel query, server buffer & intersect)
+ *   - @/services/cadastreProvenance (isSyntheticFeatureOrRecord)
  *   - @/services/SpatialComputationService (SpatialComputationService)
+ *   - @/lib/firebase (auth.currentUser.getIdToken for authenticated spatial APIs)
  *   - @/lib/utils (cn)
  *
  * DATA FLOW:
  *   Input:
  *     center coordinate [lng, lat], activePolygon GeoJSON, onSelectParcels, onOpenSpreadsheet, onCreateDeal
  *   Output:
- *     Generated geodesic buffer GeoJSON, selected parcels array, amenity score matrix, exported datasets
+ *     Validated buffer GeoJSON, live CoCT parcels tagged 'live-cadastre', amenity score matrix, exported datasets
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired live GET /api/cct-cadastre/query parcel queries, POST /api/spatial/buffer
+ *     validated radial buffers (with client Turf.js preview fallback only when unauthenticated),
+ *     optional POST /api/spatial/intersect confirmation for drawn polygons, AbortController
+ *     request cancellation, record-cap truncation notice, and fail-closed error handling without
+ *     falling back to CADASTRE_PARCELS_STORE.
  *   - 2026-11-01 (PERF-005): Turf calls moved off the `@turf/turf` barrel onto
  *     their own subpackages (tree-shaking). Only `buffer` is aliased (`turfBuffer`)
  *     because the call site binds a local `const buffer`. The DEPENDENCIES line
@@ -80,40 +88,49 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { formatZar } from '@/utils/formatters';
 import { downloadBlob } from '@/utils/blobDownload';
-import { 
-  Compass, 
-  Layers, 
-  Building2, 
-  FileSpreadsheet, 
+import {
+  Compass,
+  Layers,
+  Building2,
+  FileSpreadsheet,
   Download,
   X,
-  GraduationCap, 
-  HeartPulse, 
-  ShieldAlert, 
-  Train, 
-  Trees, 
+  GraduationCap,
+  HeartPulse,
+  ShieldAlert,
+  Train,
+  Trees,
   Briefcase,
   Maximize2,
   Minimize2,
   Sliders,
   Check,
-  AlertTriangle
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
-import booleanIntersects from '@turf/boolean-intersects';
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import distance from '@turf/distance';
-import { point, polygon } from '@turf/helpers';
-// Aliased: the call site binds a local `const buffer`, which would shadow the import.
-import turfBuffer from '@turf/buffer';
+import { point } from '@turf/helpers';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import {
-  CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
   type CadastreParcelRecord,
 } from '@/fixtures/cadastreDemoFixtures';
 import type { StatutoryParcelProvenance } from '@/source_connectors/cctOpenDataClient';
+import { isSyntheticFeatureOrRecord } from '@/services/cadastreProvenance';
+import {
+  GEOPROCESSING_DEBOUNCE_MS,
+  GEOPROCESSING_MAX_RECORDS,
+  confirmDrawnPolygonIntersection,
+  fetchLiveGeoprocessingParcels,
+  isAbortError,
+  normalizePolygonFeature,
+  requestValidatedBufferPolygon,
+  type PolygonLikeFeature,
+  type PolygonLikeGeometry,
+} from '@/services/geoprocessingCadastreService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
+import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 
@@ -176,6 +193,16 @@ const METRO_AMENITY_BENCHMARKS = [
   { name: 'Trafalgar Park Woodstock', category: 'park', coordinates: [18.4430, -33.9300] }
 ];
 
+async function defaultGetIdToken(): Promise<string | null> {
+  try {
+    const currentUser = auth?.currentUser;
+    if (!currentUser || typeof currentUser.getIdToken !== 'function') return null;
+    return await currentUser.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
 interface ArcGisSpatialGeoprocessingHUDProps {
   center: [number, number]; // [lng, lat] EPSG:4326
   activePolygon?: any; // Drawn polygon feature if any
@@ -184,9 +211,21 @@ interface ArcGisSpatialGeoprocessingHUDProps {
   onBufferGenerated?: (bufferGeoJson: any) => void;
   onSelectParcels?: (parcels: CadastreParcelRecord[]) => void;
   onOpenSpreadsheet?: (parcels: CadastreParcelRecord[]) => void;
-  onCreateDeal?: (dealData: { parcelId: string; projectName: string; address: string; value: number; notes: string }) => void;
-  /** Provenance contract for active cadastre results; defaults to DEMO_FIXTURE_CADASTRE while querying CADASTRE_PARCELS_STORE. */
+  onCreateDeal?: (dealData: { parcelId: string; projectName: string; address: string; value: number; notes: string }) => Promise<void> | void;
+  /** Provenance contract for active cadastre results; defaults to live-cadastre when querying /api/cct-cadastre/query. */
   dataProvenance?: StatutoryParcelProvenance;
+  /** Optional callback invoked when active query provenance updates. */
+  onProvenanceChange?: (provenance: StatutoryParcelProvenance) => void;
+  /** Optional custom fetch implementation (for unit tests). */
+  fetcher?: typeof fetch;
+  /** Optional custom auth token provider (for unit tests). */
+  getIdToken?: () => Promise<string | null>;
+  /** Optional debounce duration in ms for spatial queries (defaults to 350ms). */
+  debounceMs?: number;
+  /** Optional maximum record count per cadastre query (defaults to 200). */
+  maxRecords?: number;
+  /** Optional API base URL override (for unit tests). */
+  apiBaseUrl?: string;
 }
 
 const BUFFER_PRESETS = [50, 100, 250, 500, 1000, 2000];
@@ -197,8 +236,12 @@ export function buildGeoprocessingGeoJson(params: {
   bufferRadiusMeters: number;
   amenityScore: number;
   dataProvenance?: StatutoryParcelProvenance;
+  truncated?: boolean;
+  maxRecords?: number;
+  totalFetched?: number;
 }) {
   const provenance = params.dataProvenance ?? CADASTRE_PARCELS_STORE_PROVENANCE;
+  const queryTruncated = Boolean(params.truncated);
   return {
     type: 'FeatureCollection' as const,
     features: [
@@ -211,11 +254,14 @@ export function buildGeoprocessingGeoJson(params: {
           amenityScore: params.amenityScore,
           datum: 'EPSG:4326 WGS84',
           dataProvenance: provenance,
+          queryTruncated,
+          ...(params.maxRecords !== undefined ? { resultRecordCap: params.maxRecords } : {}),
+          ...(params.totalFetched !== undefined ? { totalFetched: params.totalFetched } : {}),
         }
       }] : []),
       ...params.parcels.map(p => ({
         type: 'Feature' as const,
-        geometry: p.coordinates ? {
+        geometry: p.coordinates && p.coordinates.length > 0 ? {
           type: 'Polygon' as const,
           coordinates: p.coordinates
         } : {
@@ -228,9 +274,10 @@ export function buildGeoprocessingGeoJson(params: {
           suburb: p.suburb,
           zoningCode: p.zoningCode,
           valuationZar: p.valuationZar,
-          extentM2: p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
+          extentM2: p.extentM2 ?? (p.valuationZar > 0 ? Math.round(p.valuationZar / 2800) : 0),
           datum: 'EPSG:4326 WGS84',
           dataProvenance: provenance,
+          queryTruncated,
         }
       }))
     ]
@@ -239,8 +286,14 @@ export function buildGeoprocessingGeoJson(params: {
 
 export function buildGeoprocessingCsv(
   parcels: CadastreParcelRecord[],
-  dataProvenance: StatutoryParcelProvenance = CADASTRE_PARCELS_STORE_PROVENANCE
+  dataProvenance: StatutoryParcelProvenance = CADASTRE_PARCELS_STORE_PROVENANCE,
+  options?: { truncated?: boolean; maxRecords?: number },
 ): string {
+  const queryStatus = options?.truncated
+    ? options.maxRecords !== undefined
+      ? `truncated (cap ${options.maxRecords})`
+      : 'truncated'
+    : 'complete';
   const headers = [
     'Erf Number',
     'Address',
@@ -250,6 +303,7 @@ export function buildGeoprocessingCsv(
     'Valuation (ZAR)',
     'Longitude',
     'Latitude',
+    'Query Status',
     'Data Provenance',
   ];
   const rows = parcels.map(p => [
@@ -257,10 +311,11 @@ export function buildGeoprocessingCsv(
     `"${p.address}"`,
     `"${p.suburb}"`,
     `"${p.zoningCode}"`,
-    p.extentM2 || Math.round(p.valuationZar / 2800) || 500,
+    p.extentM2 ?? (p.valuationZar > 0 ? Math.round(p.valuationZar / 2800) : 0),
     p.valuationZar,
     p.center.lng,
     p.center.lat,
+    `"${queryStatus}"`,
     `"${dataProvenance}"`,
   ]);
 
@@ -276,14 +331,34 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   onSelectParcels,
   onOpenSpreadsheet,
   onCreateDeal,
-  dataProvenance = CADASTRE_PARCELS_STORE_PROVENANCE,
+  dataProvenance = 'live-cadastre',
+  onProvenanceChange,
+  fetcher,
+  getIdToken = defaultGetIdToken,
+  debounceMs = GEOPROCESSING_DEBOUNCE_MS,
+  maxRecords = GEOPROCESSING_MAX_RECORDS,
+  apiBaseUrl,
 }) => {
   const isDemoFixtureData = dataProvenance === CADASTRE_PARCELS_STORE_PROVENANCE;
+  const activeProvenance: StatutoryParcelProvenance = isDemoFixtureData
+    ? CADASTRE_PARCELS_STORE_PROVENANCE
+    : 'live-cadastre';
   const { toast } = useToast();
   const [bufferRadiusMeters, setBufferRadiusMeters] = useState<number>(500);
   const [activeTab, setActiveTab] = useState<'geoprocess' | 'amenity' | 'parcels'>('geoprocess');
   const [selectedParcelIds, setSelectedParcelIds] = useState<string[]>([]);
   const [isMinimized, setIsMinimized] = useState(false);
+
+  const [bufferGeoJson, setBufferGeoJson] = useState<PolygonLikeFeature | null>(null);
+  const [bufferSource, setBufferSource] = useState<'server' | 'client-preview' | null>(null);
+  const [intersectedParcels, setIntersectedParcels] = useState<CadastreParcelRecord[]>([]);
+  const [parcelGeometriesById, setParcelGeometriesById] = useState<Record<string, PolygonLikeGeometry>>({});
+  const [isQueryLoading, setIsQueryLoading] = useState(false);
+  const [queryError, setQueryError] = useState<string | null>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+  const [totalFetchedCount, setTotalFetchedCount] = useState(0);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [isConfirmingDeal, setIsConfirmingDeal] = useState(false);
 
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -293,23 +368,130 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     };
   }, []);
 
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
+  const getIdTokenRef = useRef(getIdToken);
+  getIdTokenRef.current = getIdToken;
+  const onProvenanceChangeRef = useRef(onProvenanceChange);
+  onProvenanceChangeRef.current = onProvenanceChange;
+
   const centerLng = center?.[0];
   const centerLat = center?.[1];
 
-  // Compute live geodesic buffer with Turf.js
-  const bufferGeoJson = useMemo(() => {
-    if (!isOpen || !centerLng || !centerLat || (Math.abs(centerLng) < 0.001 && Math.abs(centerLat) < 0.001)) {
-      return null;
+  const normalizedActivePolygon = useMemo(
+    () => normalizePolygonFeature(activePolygon),
+    [activePolygon],
+  );
+
+  // Live debounced buffer generation (/api/spatial/buffer) and CoCT cadastre query (/api/cct-cadastre/query)
+  useEffect(() => {
+    if (!isOpen) return;
+
+    if (isDemoFixtureData) {
+      setBufferGeoJson(null);
+      setBufferSource(null);
+      setIntersectedParcels([]);
+      setParcelGeometriesById({});
+      setIsQueryLoading(false);
+      setQueryError(null);
+      setIsTruncated(false);
+      setTotalFetchedCount(0);
+      return;
     }
-    try {
-      const originPt = point([centerLng, centerLat]);
-      const buffer = turfBuffer(originPt, bufferRadiusMeters / 1000, { units: 'kilometers', steps: 64 });
-      return buffer;
-    } catch (err) {
-      console.warn('Geodesic buffer computation error:', err);
-      return null;
+
+    const controller = new AbortController();
+
+    const executeQuery = async () => {
+      if (!isMountedRef.current || controller.signal.aborted) return;
+      setIsQueryLoading(true);
+      setQueryError(null);
+
+      try {
+        let queryPolygon: PolygonLikeFeature;
+        if (normalizedActivePolygon) {
+          queryPolygon = normalizedActivePolygon;
+          if (isMountedRef.current && !controller.signal.aborted) {
+            setBufferGeoJson(null);
+            setBufferSource(null);
+          }
+        } else {
+          const bufferRes = await requestValidatedBufferPolygon({
+            center: [centerLng, centerLat],
+            radiusMeters: bufferRadiusMeters,
+            steps: 64,
+            signal: controller.signal,
+            fetcher: fetcherRef.current,
+            getIdToken: getIdTokenRef.current,
+            apiBaseUrl,
+          });
+          if (!isMountedRef.current || controller.signal.aborted) return;
+          queryPolygon = bufferRes.feature;
+          setBufferGeoJson(bufferRes.feature);
+          setBufferSource(bufferRes.source);
+        }
+
+        const liveResult = await fetchLiveGeoprocessingParcels({
+          queryPolygon,
+          maxRecords,
+          signal: controller.signal,
+          fetcher: fetcherRef.current,
+          apiBaseUrl,
+        });
+
+        if (!isMountedRef.current || controller.signal.aborted) return;
+        setIntersectedParcels(liveResult.parcels);
+        setParcelGeometriesById(liveResult.geometriesById);
+        setIsTruncated(liveResult.truncated);
+        setTotalFetchedCount(liveResult.totalFetched);
+        setQueryError(null);
+        setIsQueryLoading(false);
+        onProvenanceChangeRef.current?.(liveResult.provenance);
+      } catch (err) {
+        if (isAbortError(err) || controller.signal.aborted || !isMountedRef.current) {
+          return;
+        }
+        // Fail closed: clear parcels and never fall back to synthetic CADASTRE_PARCELS_STORE
+        setIntersectedParcels([]);
+        setParcelGeometriesById({});
+        setSelectedParcelIds([]);
+        setIsTruncated(false);
+        setTotalFetchedCount(0);
+        setQueryError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to query live City of Cape Town parcels.',
+        );
+        setIsQueryLoading(false);
+      }
+    };
+
+    if (debounceMs <= 0) {
+      void executeQuery();
+      return () => {
+        controller.abort();
+      };
     }
-  }, [isOpen, centerLng, centerLat, bufferRadiusMeters]);
+
+    const timer = setTimeout(() => {
+      void executeQuery();
+    }, debounceMs);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    isOpen,
+    isDemoFixtureData,
+    centerLng,
+    centerLat,
+    bufferRadiusMeters,
+    normalizedActivePolygon,
+    retryNonce,
+    debounceMs,
+    maxRecords,
+    apiBaseUrl,
+  ]);
 
   // Sync generated buffer up to map
   const lastSyncedBufferRef = useRef<any>(null);
@@ -323,33 +505,11 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
   // Active query geometry (either drawn polygon or generated radial buffer)
   const effectiveQueryPolygon = useMemo(() => {
     if (!isOpen) return null;
-    if (activePolygon && activePolygon.geometry) {
-      return activePolygon;
+    if (normalizedActivePolygon) {
+      return normalizedActivePolygon;
     }
     return bufferGeoJson;
-  }, [isOpen, activePolygon, bufferGeoJson]);
-
-  // Live Spatial Intersect with Cadastre Parcels Store
-  const intersectedParcels: CadastreParcelRecord[] = useMemo(() => {
-    if (!isOpen || !effectiveQueryPolygon) return [];
-
-    return CADASTRE_PARCELS_STORE.filter(parcel => {
-      try {
-        const parcelPt = point([parcel.center.lng, parcel.center.lat]);
-        const isInside = booleanPointInPolygon(parcelPt, effectiveQueryPolygon);
-        if (isInside) return true;
-
-        // If parcel has polygon coordinates, check polygon-polygon intersection
-        if (parcel.coordinates && parcel.coordinates.length > 0) {
-          const parcelPoly = polygon(parcel.coordinates);
-          return booleanIntersects(parcelPoly, effectiveQueryPolygon);
-        }
-        return false;
-      } catch {
-        return false;
-      }
-    });
-  }, [isOpen, effectiveQueryPolygon]);
+  }, [isOpen, normalizedActivePolygon, bufferGeoJson]);
 
   // Update selected IDs when intersected parcels change
   const lastSelectedIdsRef = useRef<string>('');
@@ -472,7 +632,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
 
     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
     const totalValuation = active.reduce((sum, p) => sum + (p.valuationZar || 0), 0);
-    const totalExtentM2 = active.reduce((sum, p) => sum + (p.extentM2 || Math.round(p.valuationZar / 2800) || 500), 0);
+    const totalExtentM2 = active.reduce(
+      (sum, p) => sum + (p.extentM2 ?? (p.valuationZar > 0 ? Math.round(p.valuationZar / 2800) : 0)),
+      0,
+    );
     
     // CoCT Statutory Rates calculation via canonical coctFY2025()
     const totalMonthlyRates = active.reduce((sum, p) => {
@@ -520,7 +683,10 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       effectiveQueryPolygon,
       bufferRadiusMeters,
       amenityScore: amenityMatrix.overallScore,
-      dataProvenance,
+      dataProvenance: activeProvenance,
+      truncated: isTruncated,
+      maxRecords,
+      totalFetched: totalFetchedCount,
     });
 
     const blob = new Blob([JSON.stringify(featureCollection, null, 2)], { type: 'application/geo+json' });
@@ -528,50 +694,97 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     toast({
       title: "GeoJSON Exported",
       description: isDemoFixtureData
-        ? `Exported ${active.length} sample parcels + buffer geometry (${dataProvenance}).`
-        : `Exported ${active.length} parcels + buffer geometry.`
+        ? `Exported ${active.length} sample parcels + buffer geometry (${activeProvenance}).`
+        : `Exported ${active.length} live parcels + query geometry (${activeProvenance}).`
     });
   };
 
   // Handle Export CSV
   const handleExportCsv = () => {
     const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
-    const csvContent = buildGeoprocessingCsv(active, dataProvenance);
+    const csvContent = buildGeoprocessingCsv(active, activeProvenance, {
+      truncated: isTruncated,
+      maxRecords,
+    });
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     downloadBlob(blob, `arcgis-geoprocessing-parcels-${new Date().toISOString().slice(0, 10)}.csv`);
     toast({
       title: "CSV Exported",
       description: isDemoFixtureData
-        ? `Exported ${active.length} sample records tagged with ${dataProvenance} provenance.`
-        : `Exported ${active.length} records.`
+        ? `Exported ${active.length} sample records tagged with ${activeProvenance} provenance.`
+        : `Exported ${active.length} live records tagged with ${activeProvenance} provenance.`
     });
   };
 
   // Create Deal from selected parcels
-  const handleCreateDealFromSelection = () => {
+  const handleCreateDealFromSelection = async () => {
     if (isDemoFixtureData) {
       toast({
         title: "Deal Creation Disabled for Demo Data",
-        description: `Selected parcels come from synthetic ${dataProvenance} sample fixtures and cannot be saved to the CRM deal pipeline.`,
+        description: `Selected parcels come from synthetic ${activeProvenance} sample fixtures and cannot be saved to the CRM deal pipeline.`,
         variant: "destructive"
       });
       return;
     }
 
-    const active = intersectedParcels.filter(p => selectedParcelIds.includes(p.id));
+    if (queryError) {
+      toast({
+        title: "Live Cadastre Unavailable",
+        description: "Resolve the municipal cadastre query error before creating a deal.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const active = intersectedParcels.filter(
+      p => selectedParcelIds.includes(p.id) && !isSyntheticFeatureOrRecord(p),
+    );
     if (active.length === 0) {
       toast({
         title: "No Parcels Selected",
-        description: "Select at least 1 parcel to create an acquisition deal.",
+        description: "Select at least 1 live parcel to create an acquisition deal.",
         variant: "destructive"
       });
       return;
     }
 
     const first = active[0];
+
+    // Optional server-side overlap confirmation via POST /api/spatial/intersect for drawn polygons
+    if (normalizedActivePolygon) {
+      setIsConfirmingDeal(true);
+      try {
+        const intersectCheck = await confirmDrawnPolygonIntersection({
+          drawnPolygon: normalizedActivePolygon,
+          parcel: first,
+          parcelGeometry: parcelGeometriesById[first.id] ?? null,
+          fetcher: fetcherRef.current,
+          getIdToken: getIdTokenRef.current,
+          apiBaseUrl,
+        });
+        if (!isMountedRef.current) return;
+        if (!intersectCheck.confirmed) {
+          toast({
+            title: "Polygon Overlap Not Confirmed",
+            description:
+              intersectCheck.reason ??
+              "The selected parcel does not overlap the drawn polygon.",
+            variant: "destructive",
+          });
+          return;
+        }
+      } catch {
+        // If server confirmation fails transiently, do not block already-verified client geometry
+      } finally {
+        if (isMountedRef.current) {
+          setIsConfirmingDeal(false);
+        }
+      }
+    }
+
     const dealPayload = {
       parcelId: first.id,
-      projectName: active.length === 1 
+      projectName: active.length === 1
         ? `${first.address || `Erf ${first.erfNumber}`} Acquisition`
         : `${first.suburb} Multi-Parcel Assembly (${active.length} Erven)`,
       address: active.length === 1 ? first.address : `${first.suburb} Cadastre Assembly (${active.map(p => `Erf ${p.erfNumber}`).join(', ')})`,
@@ -580,7 +793,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
     };
 
     if (onCreateDeal) {
-      onCreateDeal(dealPayload);
+      await onCreateDeal(dealPayload);
     } else {
       toast({
         title: "Deal Creation Unavailable",
@@ -616,8 +829,20 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
               <h2 className="text-sm font-bold text-fg-primary font-display">
                 ArcGIS Pro Geoprocessing Engine
               </h2>
-              <span className="text-[10px] font-mono font-bold bg-primary-500/20 text-primary-700 dark:text-primary-300 border border-primary-500/40 px-1.5 py-0.2 rounded">
-                Turf.js Geodesic
+              <span
+                data-provenance-badge={activeProvenance}
+                className={cn(
+                  "text-[10px] font-mono font-bold px-1.5 py-0.2 rounded border",
+                  isDemoFixtureData
+                    ? "bg-state-warning/20 text-state-warning border-state-warning/40"
+                    : "bg-primary-500/20 text-primary-700 dark:text-primary-300 border-primary-500/40"
+                )}
+              >
+                {isDemoFixtureData
+                  ? 'Demo Fixture'
+                  : bufferSource === 'server'
+                    ? 'Live CoCT • Server Buffer'
+                    : 'Live CoCT Cadastre'}
               </span>
             </div>
             <p className="text-[10px] text-surface-500 tabular-nums font-mono font-semibold">
@@ -648,7 +873,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
       {isDemoFixtureData && (
         <div
           role="status"
-          data-provenance={dataProvenance}
+          data-provenance={activeProvenance}
           className={cn(
             "border-b border-state-warning/30 bg-state-warning/10 text-fg-primary shrink-0 flex items-start gap-2.5",
             isMinimized ? "mt-3 rounded-xl border p-2.5" : "px-4 py-2.5"
@@ -658,7 +883,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
           <div className="text-[11px] leading-snug space-y-0.5 min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-state-warning/20 text-state-warning border border-state-warning/40">
-                {dataProvenance}
+                {activeProvenance}
               </span>
               <span className="font-semibold text-fg-primary">
                 Sample fixture data active
@@ -670,6 +895,64 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
               </p>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Live Query Loading Status */}
+      {!isDemoFixtureData && isQueryLoading && !isMinimized && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-geoprocessing-status="loading"
+          className="border-b border-primary-500/30 bg-primary-500/10 px-4 py-2 text-[11px] text-fg-primary shrink-0 flex items-center gap-2"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+          <span className="font-medium">
+            Querying live City of Cape Town cadastral parcels…
+          </span>
+        </div>
+      )}
+
+      {/* Fail-Closed Upstream Error Banner with Retry */}
+      {!isDemoFixtureData && queryError && !isMinimized && (
+        <div
+          role="alert"
+          data-geoprocessing-status="error"
+          className="border-b border-state-error/30 bg-state-error/10 px-4 py-2.5 text-[11px] text-fg-primary shrink-0 flex items-start justify-between gap-2.5"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-semibold text-fg-primary">
+                Live cadastre query failed
+              </div>
+              <p className="text-fg-secondary break-words">
+                {queryError} Deal creation is disabled until live municipal parcels load.
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            onClick={() => setRetryNonce((n) => n + 1)}
+            className="min-h-[44px] px-3 text-xs font-semibold shrink-0 rounded-xl bg-elevated text-fg-primary hover:bg-muted cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {/* Record-Cap Truncation Notice */}
+      {!isDemoFixtureData && !queryError && !isQueryLoading && isTruncated && !isMinimized && (
+        <div
+          role="status"
+          data-geoprocessing-status="truncated"
+          className="border-b border-state-warning/30 bg-state-warning/10 px-4 py-2 text-[11px] text-fg-secondary shrink-0 flex items-start gap-2"
+        >
+          <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            <strong className="text-fg-primary font-semibold">Result cap reached ({maxRecords} parcels):</strong> Narrow the buffer radius or draw a smaller polygon to inspect all erven in this catchment.
+          </span>
         </div>
       )}
 
@@ -947,7 +1230,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                                 Erf {p.erfNumber} • {p.address}
                               </div>
                               <div className="text-xs text-surface-500 tabular-nums font-mono">
-                                {p.suburb} • {p.zoningCode} • {p.extentM2 || Math.round(p.valuationZar / 2800) || 500} m²
+                                {p.suburb} • {p.zoningCode} • {p.extentM2 ?? (p.valuationZar > 0 ? Math.round(p.valuationZar / 2800) : 0)} m²
                               </div>
                             </div>
                           </div>
@@ -1006,19 +1289,27 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
             <span
               title={
                 isDemoFixtureData
-                  ? `Deal creation is disabled for ${dataProvenance} synthetic sample parcels.`
-                  : undefined
+                  ? `Deal creation is disabled for ${activeProvenance} synthetic sample parcels.`
+                  : queryError
+                    ? 'Deal creation is disabled while the live cadastre query is unavailable.'
+                    : undefined
               }
               className="w-full sm:w-auto inline-flex flex-col items-stretch sm:items-end gap-1"
             >
               <Button
-                onClick={handleCreateDealFromSelection}
-                disabled={aggregateMetrics.count === 0 || isDemoFixtureData}
+                onClick={() => { void handleCreateDealFromSelection(); }}
+                disabled={
+                  aggregateMetrics.count === 0 ||
+                  isDemoFixtureData ||
+                  Boolean(queryError) ||
+                  isQueryLoading ||
+                  isConfirmingDeal
+                }
                 aria-describedby={isDemoFixtureData ? 'geoprocessing-demo-deal-gate' : undefined}
                 className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs h-11 px-4 rounded-xl shadow-lg shadow-primary-600/30 w-full sm:w-auto cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Briefcase className="w-3.5 h-3.5 mr-1.5" />
-                + Create Deal ({aggregateMetrics.count})
+                {isConfirmingDeal ? 'Confirming Overlap…' : `+ Create Deal (${aggregateMetrics.count})`}
               </Button>
               {isDemoFixtureData && (
                 <span

@@ -23,12 +23,18 @@
  * DEPENDENCIES:
  *   - node:assert/strict
  *   - ../../store/mapFilterStore
+ *   - ../useMunicipalityFilter
+ *   - ../../lib/spatialQueryFilterMapper
  *
  * DATA FLOW:
- *   Input: Municipality strings, layer style mocks, original filter expressions
- *   Output: Assertions verifying filter syntax and state transitions
+ *   Input: Municipality strings, layer style mocks, original filter expressions,
+ *          zoning short codes and DMS prefixes
+ *   Output: Assertions verifying filter syntax, DMS token expansion, and state transitions
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added compileMapFilterExpression + normalizeSpatialZonings
+ *     regression tests covering COM, RES, IND, MIX, AGRI, CO1, CO2, Community,
+ *     and all Cape Town DMS prefixes.
  *   - Follows AGENTS.md §8 FILE: header requirement.
  *   - Pure unit tests with mock MapLibre map instance without requiring WebGL context.
  *
@@ -38,7 +44,9 @@
  * ============================================================
  */
 import assert from 'node:assert/strict';
-import { mapFilterStore } from '../../store/mapFilterStore';
+import { EMPTY_MAP_FILTERS, mapFilterStore, ZONING_OPTIONS } from '../../store/mapFilterStore';
+import { compileMapFilterExpression } from '../useMunicipalityFilter';
+import { normalizeSpatialZonings } from '../../lib/spatialQueryFilterMapper';
 
 console.log('Running useMunicipalityFilter & mapFilterStore unit tests...');
 
@@ -180,6 +188,154 @@ console.log('Running useMunicipalityFilter & mapFilterStore unit tests...');
     initialFilterD,
     'Restoring original filter returns pristine original expression'
   );
+}
+
+// 3. Zoning normalizer + compileMapFilterExpression Cape Town DMS token expansion tests
+{
+  const extractTokens = (expr: unknown[] | null): string[] => {
+    if (!expr) return [];
+    const tokens: string[] = [];
+    const visit = (node: unknown) => {
+      if (!Array.isArray(node)) return;
+      if (
+        node[0] === '>=' &&
+        Array.isArray(node[1]) &&
+        node[1][0] === 'index-of' &&
+        typeof node[1][1] === 'string'
+      ) {
+        tokens.push(node[1][1]);
+        return;
+      }
+      for (const child of node) visit(child);
+    };
+    visit(expr);
+    return tokens;
+  };
+
+  // Canonical Mixed Use option must be present in ZONING_OPTIONS
+  assert.equal(
+    (ZONING_OPTIONS as readonly string[]).includes('Mixed Use'),
+    true,
+    'ZONING_OPTIONS must include Mixed Use'
+  );
+
+  // Short codes COM, RES, IND, MIX, AGRI normalize and expand into Cape Town DMS tokens
+  const shortCodeCases: Array<{
+    input: string;
+    expectedLabel: string;
+    expectedTokens: string[];
+    forbiddenTokens: string[];
+  }> = [
+    {
+      input: 'COM',
+      expectedLabel: 'Commercial',
+      expectedTokens: ['commercial', 'gb1', 'gb7', 'mu1', 'mu3'],
+      forbiddenTokens: ['com', 'community', 'co1', 'co2'],
+    },
+    {
+      input: 'RES',
+      expectedLabel: 'Residential',
+      expectedTokens: ['residential', 'sr1', 'sr2', 'gr1', 'gr6'],
+      forbiddenTokens: ['res'],
+    },
+    {
+      input: 'IND',
+      expectedLabel: 'Industrial',
+      expectedTokens: ['industrial', 'gi1', 'gi2', 'ri1', 'ri2'],
+      forbiddenTokens: ['ind'],
+    },
+    {
+      input: 'MIX',
+      expectedLabel: 'Mixed Use',
+      expectedTokens: ['mixed use', 'mu1', 'mu2', 'mu3'],
+      forbiddenTokens: ['mix'],
+    },
+    {
+      input: 'AGRI',
+      expectedLabel: 'Agricultural',
+      expectedTokens: ['agricultural', 'ag', 'ru'],
+      forbiddenTokens: ['agri'],
+    },
+  ];
+
+  for (const tc of shortCodeCases) {
+    const normalized = normalizeSpatialZonings([tc.input]);
+    assert.deepEqual(
+      normalized,
+      [tc.expectedLabel],
+      `${tc.input} must normalize to ${tc.expectedLabel}`
+    );
+    const expr = compileMapFilterExpression({
+      ...EMPTY_MAP_FILTERS,
+      zoning: normalized,
+      zonings: normalized,
+    });
+    const tokens = extractTokens(expr);
+    for (const expectedTok of tc.expectedTokens) {
+      assert.equal(
+        tokens.includes(expectedTok),
+        true,
+        `${tc.input} -> ${tc.expectedLabel} compiled expression must include DMS token '${expectedTok}'`
+      );
+    }
+    for (const forbiddenTok of tc.forbiddenTokens) {
+      assert.equal(
+        tokens.includes(forbiddenTok),
+        false,
+        `${tc.input} -> ${tc.expectedLabel} compiled expression must not include '${forbiddenTok}'`
+      );
+    }
+  }
+
+  // Community Use DMS codes and labels
+  const communityNormalized = normalizeSpatialZonings(['CO1', 'CO2', 'Community', 'Community Use']);
+  assert.deepEqual(communityNormalized, ['Community Use']);
+  const communityTokens = extractTokens(
+    compileMapFilterExpression({
+      ...EMPTY_MAP_FILTERS,
+      zoning: communityNormalized,
+      zonings: communityNormalized,
+    })
+  );
+  for (const tok of ['community', 'co1', 'co2']) {
+    assert.equal(
+      communityTokens.includes(tok),
+      true,
+      `Community Use compiled expression must include '${tok}'`
+    );
+  }
+
+  // All Cape Town DMS prefixes normalize and expand into valid DMS clauses
+  const dmsPrefixCases: Array<[string, string, string]> = [
+    ['GB1', 'Commercial', 'gb1'],
+    ['SR1', 'Residential', 'sr1'],
+    ['GR4', 'Residential', 'gr4'],
+    ['GI1', 'Industrial', 'gi1'],
+    ['RI2', 'Industrial', 'ri2'],
+    ['MU2', 'Commercial', 'mu2'],
+    ['AG', 'Agricultural', 'ag'],
+    ['OS2', 'Open Space', 'os2'],
+    ['TR1', 'Transport', 'tr1'],
+    ['LB2', 'Local Business', 'lb2'],
+    ['CO1', 'Community Use', 'co1'],
+  ];
+
+  for (const [dmsCode, expectedCategory, expectedToken] of dmsPrefixCases) {
+    const normalized = normalizeSpatialZonings([dmsCode]);
+    assert.deepEqual(normalized, [expectedCategory]);
+    const tokens = extractTokens(
+      compileMapFilterExpression({
+        ...EMPTY_MAP_FILTERS,
+        zoning: normalized,
+        zonings: normalized,
+      })
+    );
+    assert.equal(
+      tokens.includes(expectedToken),
+      true,
+      `DMS prefix ${dmsCode} must expand to include '${expectedToken}'`
+    );
+  }
 }
 
 console.log('All useMunicipalityFilter tests passed successfully!');

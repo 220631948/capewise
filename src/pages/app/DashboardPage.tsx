@@ -51,7 +51,7 @@ import { useWatchlists } from '@/hooks/useWatchlists';
 import { useBookmarks } from '@/hooks/useBookmarks';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
 import { TriPanelDashboard } from '@/components/dashboard/TriPanelDashboard';
-import { Skeleton, CollectionStateView, ErrorState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
+import { Skeleton, CollectionStateView, ErrorState, PageLoadingState, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
 export interface DashboardPageProps {
@@ -122,20 +122,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   const loadingFallback = (
-    <div role="status" aria-live="polite" className="p-8 max-w-6xl mx-auto space-y-6">
-      <h1 className="sr-only">Loading dashboard</h1>
+    <PageLoadingState
+      heading="Loading dashboard"
+      className="p-8 max-w-6xl mx-auto space-y-6"
+    >
       <Skeleton className="h-10 w-64 mb-4" />
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
       </div>
-    </div>
+    </PageLoadingState>
   );
 
   if (error) {
     return (
       <div className="p-8 max-w-4xl mx-auto flex justify-center">
         <ErrorState
-          headingAs="h1"
+          headingLevel={1}
           title="Failed to load dashboard"
           description={error}
           onRetry={() => void fetchProjects()}
@@ -150,6 +152,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       error={error}
       onRetry={() => void fetchProjects()}
       errorTitle="Failed to load dashboard"
+      headingLevel={1}
       loadingFallback={loadingFallback}
       className="my-8 mx-auto max-w-4xl"
     >
