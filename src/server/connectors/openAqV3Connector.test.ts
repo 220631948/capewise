@@ -13,6 +13,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  OPENAQ_COMMERCIAL_LICENSE_ALLOWLIST,
   OPENAQ_DEFAULT_CACHE_TTL_MS,
   OPENAQ_DEFAULT_LOCATIONS_LIMIT,
   OPENAQ_LOCATION_CACHE_MAX_ENTRIES,
@@ -23,6 +24,7 @@ import {
   decodeOpenAqV3MeasuredStation,
   fetchMeasuredOpenAqStation,
   getOpenAqLocationCacheSize,
+  resolveApprovedOpenAqLicense,
   selectEligibleOpenAqV3Locations,
   type OpenAqV3Location,
 } from './openAqV3Connector.ts';
@@ -35,11 +37,25 @@ const NOW_MS = Date.parse('2026-12-29T12:00:00.000Z');
 const FRESH_ISO = '2026-12-29T11:00:00.000Z';
 const STALE_ISO = '2026-12-28T10:00:00.000Z';
 
+const COMMERCIAL_LICENSE = {
+  id: 1,
+  name: 'CC BY 4.0',
+  attribution: {
+    name: 'City of Cape Town Air Quality',
+    url: 'https://creativecommons.org/licenses/by/4.0/',
+  },
+  dateFrom: '2020-01-01T00:00:00.000Z',
+  dateTo: null,
+};
+
 const BASE_LOCATION: OpenAqV3Location = {
   id: 2178,
   name: 'Table View Station',
   coordinates: { latitude: -33.9249, longitude: 18.4241 },
   datetimeLast: { utc: FRESH_ISO },
+  provider: { id: 42, name: 'SAAQIS' },
+  owner: { id: 7, name: 'City of Cape Town' },
+  licenses: [COMMERCIAL_LICENSE],
   sensors: [
     { id: 3917, name: 'pm25 µg/m³', parameter: { id: 2, name: 'pm25', units: 'µg/m³' } },
     { id: 3918, name: 'pm10 µg/m³', parameter: { id: 1, name: 'pm10', units: 'µg/m³' } },
@@ -71,7 +87,16 @@ test('decodes authentic OpenAQ v3 sensorsId readings accurately and ignores non-
   assert.equal(result.measuredAt, FRESH_ISO);
   assert.deepEqual(result.parameters, { pm25: 9.4, pm10: 21.8 });
   assert.equal(result.role, 'measured');
-  assert.equal(result.attribution, 'OpenAQ measured station');
+  assert.equal(result.provider, 'SAAQIS');
+  assert.equal(result.owner, 'City of Cape Town');
+  assert.deepEqual(result.license, {
+    id: 1,
+    name: 'CC BY 4.0',
+    attributionName: 'City of Cape Town Air Quality',
+    attributionUrl: 'https://creativecommons.org/licenses/by/4.0/',
+  });
+  assert.equal(result.attribution, 'SAAQIS / City of Cape Town via OpenAQ (CC BY 4.0)');
+  assert.notEqual(result.attribution, 'OpenAQ measured station');
 });
 
 test('computes canonical Haversine distance and drops stations beyond 10 km', () => {
@@ -292,6 +317,9 @@ test('fetchMeasuredOpenAqStation probes top 3 candidates in parallel and selects
     name: `Station ${id}`,
     coordinates: { latitude: -33.9249 + latOffset, longitude: 18.4241 },
     datetimeLast: { utc: FRESH_ISO },
+    provider: { id: 42, name: 'SAAQIS' },
+    owner: { id: 7, name: 'City of Cape Town' },
+    licenses: [COMMERCIAL_LICENSE],
     sensors: [{ id: id * 10, parameter: { name: 'pm25', units: 'µg/m³' } }],
   });
 
@@ -369,6 +397,9 @@ test('fetchMeasuredOpenAqStation runs one bounded second batch of up to 3 candid
     name: `Station ${id}`,
     coordinates: { latitude: -33.9249 + id * 0.005, longitude: 18.4241 },
     datetimeLast: { utc: FRESH_ISO },
+    provider: { id: 42, name: 'SAAQIS' },
+    owner: { id: 7, name: 'City of Cape Town' },
+    licenses: [COMMERCIAL_LICENSE],
     sensors: [{ id: id * 10, parameter: { name: 'pm25', units: 'µg/m³' } }],
   });
 
@@ -534,4 +565,209 @@ test('fetchMeasuredOpenAqStation caches sorted eligible locations per 0.01° gri
     OPENAQ_LOCATION_CACHE_MAX_ENTRIES,
     'cache size must stay capped at OPENAQ_LOCATION_CACHE_MAX_ENTRIES',
   );
+});
+
+test('fail-closed commercial license allowlist rejects CC-BY-NC, restricted, expired, unknown, and missing licenses in both ranking and decoding', () => {
+  assert.ok(OPENAQ_COMMERCIAL_LICENSE_ALLOWLIST.includes('CC BY 4.0'));
+  assert.ok(OPENAQ_COMMERCIAL_LICENSE_ALLOWLIST.includes('CC0 1.0'));
+  assert.ok(OPENAQ_COMMERCIAL_LICENSE_ALLOWLIST.includes('ODbL 1.0'));
+  assert.ok(OPENAQ_COMMERCIAL_LICENSE_ALLOWLIST.includes('US Public Domain'));
+
+  const validLatest = {
+    results: [{ datetime: { utc: FRESH_ISO }, value: 10.4, sensorsId: 3917, locationsId: 2178 }],
+  };
+
+  const nonCompliantCases: Array<[string, OpenAqV3Location]> = [
+    [
+      'CC-BY-NC non-commercial',
+      {
+        ...BASE_LOCATION,
+        id: 701,
+        licenses: [{ id: 10, name: 'CC-BY-NC 4.0', dateTo: null }],
+      },
+    ],
+    [
+      'RESTRICTED license',
+      {
+        ...BASE_LOCATION,
+        id: 702,
+        licenses: [{ id: 11, name: 'RESTRICTED', dateTo: null }],
+      },
+    ],
+    [
+      'expired CC BY 4.0',
+      {
+        ...BASE_LOCATION,
+        id: 703,
+        licenses: [
+          {
+            id: 12,
+            name: 'CC BY 4.0',
+            dateFrom: '2020-01-01T00:00:00.000Z',
+            dateTo: '2026-12-29T11:59:59.000Z',
+          },
+        ],
+      },
+    ],
+    [
+      'not-yet-active CC BY 4.0',
+      {
+        ...BASE_LOCATION,
+        id: 704,
+        licenses: [
+          {
+            id: 13,
+            name: 'CC BY 4.0',
+            dateFrom: '2026-12-30T00:00:00.000Z',
+            dateTo: null,
+          },
+        ],
+      },
+    ],
+    [
+      'unknown custom license',
+      {
+        ...BASE_LOCATION,
+        id: 705,
+        licenses: [{ id: 14, name: 'Custom Municipal Academic Terms', dateTo: null }],
+      },
+    ],
+    [
+      'missing licenses property',
+      (() => {
+        const { licenses: _omitted, ...withoutLicenses } = BASE_LOCATION;
+        void _omitted;
+        return {
+          ...withoutLicenses,
+          id: 706,
+        };
+      })(),
+    ],
+    [
+      'null licenses array',
+      {
+        ...BASE_LOCATION,
+        id: 709,
+        licenses: null,
+      },
+    ],
+    [
+      'empty licenses array',
+      {
+        ...BASE_LOCATION,
+        id: 707,
+        licenses: [],
+      },
+    ],
+    [
+      'active NC alongside active CC BY 4.0',
+      {
+        ...BASE_LOCATION,
+        id: 708,
+        licenses: [
+          { id: 1, name: 'CC BY 4.0', dateTo: null },
+          { id: 2, name: 'CC BY-NC-SA 4.0', dateTo: null },
+        ],
+      },
+    ],
+  ];
+
+  for (const [label, loc] of nonCompliantCases) {
+    assert.equal(
+      resolveApprovedOpenAqLicense(loc, NOW_MS),
+      null,
+      `resolveApprovedOpenAqLicense must reject: ${label}`,
+    );
+    assert.equal(
+      decodeOpenAqV3MeasuredStation({
+        queryLat: -33.9249,
+        queryLon: 18.4241,
+        location: loc,
+        latest: validLatest,
+        nowMs: NOW_MS,
+      }),
+      null,
+      `decodeOpenAqV3MeasuredStation must fail closed for: ${label}`,
+    );
+  }
+
+  // Compliant candidate slightly farther (~2.2 km) must be selected over closer non-compliant stations
+  const compliantFallback: OpenAqV3Location = {
+    ...BASE_LOCATION,
+    id: 799,
+    name: 'Compliant Fallback Station',
+    coordinates: { latitude: -33.9449, longitude: 18.4241 },
+    provider: { id: 9, name: 'AirNow' },
+    owner: { id: 9, name: 'AirNow' },
+    licenses: [{ id: 5, name: 'US Public Domain', dateTo: null }],
+  };
+
+  const ranked = selectEligibleOpenAqV3Locations({
+    queryLat: -33.9249,
+    queryLon: 18.4241,
+    locations: [...nonCompliantCases.map(([, loc]) => loc), compliantFallback],
+    nowMs: NOW_MS,
+  });
+
+  assert.deepEqual(
+    ranked.map((r) => r.location.id),
+    [799],
+    'only the compliant commercial-licensed station should survive ranking',
+  );
+
+  const decodedFallback = decodeOpenAqV3MeasuredStation({
+    queryLat: -33.9249,
+    queryLon: 18.4241,
+    location: compliantFallback,
+    latest: validLatest,
+    nowMs: NOW_MS,
+  });
+  assert.ok(decodedFallback !== null);
+  assert.equal(decodedFallback.provider, 'AirNow');
+  assert.equal(decodedFallback.owner, 'AirNow');
+  assert.equal(decodedFallback.license.name, 'US Public Domain');
+  assert.equal(decodedFallback.attribution, 'AirNow via OpenAQ (US Public Domain)');
+});
+
+test('OpenAqV3LocationsResponseSchema preserves licenses, provider, and owner fields without stripping them', () => {
+  const parsed = OpenAqV3LocationsResponseSchema.safeParse({
+    results: [BASE_LOCATION],
+  });
+  assert.equal(parsed.success, true);
+  if (!parsed.success) return;
+  const loc = parsed.data.results[0];
+  assert.equal(loc.provider?.name, 'SAAQIS');
+  assert.equal(loc.owner?.name, 'City of Cape Town');
+  assert.equal(loc.licenses?.[0]?.name, 'CC BY 4.0');
+  assert.equal(
+    typeof loc.licenses?.[0]?.attribution === 'object' ? loc.licenses[0].attribution?.name : null,
+    'City of Cape Town Air Quality',
+  );
+});
+
+test('docs/planning/08-licence-registry.json registers OpenAQ v3 as DATA-045 with commercial allowlist and mandatory attribution', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { resolve } = await import('node:path');
+  const raw = readFileSync(
+    resolve(process.cwd(), 'docs/planning/08-licence-registry.json'),
+    'utf8',
+  );
+  const registry = JSON.parse(raw) as {
+    datasets?: Record<string, {
+      id?: string;
+      status?: string;
+      licence?: string;
+      reviewRequired?: boolean;
+      commercialRights?: string;
+      attribution?: string;
+    }>;
+  };
+  const entry = registry.datasets?.['DATA-045'];
+  assert.ok(entry, 'DATA-045 must be registered in docs/planning/08-licence-registry.json');
+  assert.equal(entry.id, 'DATA-045');
+  assert.equal(entry.status, 'open');
+  assert.equal(entry.licence, 'open');
+  assert.equal(entry.reviewRequired, false);
+  assert.match(entry.commercialRights ?? '', /allowlist/i);
+  assert.match(entry.attribution ?? '', /Required/i);
 });

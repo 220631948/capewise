@@ -126,6 +126,9 @@ test('runOpenAqV3SchemaProbe passes on authentic v3 payloads and fails on v2 sch
               name: 'Cape Town CBD',
               coordinates: { latitude: -33.93, longitude: 18.4241 },
               datetimeLast: { utc: freshIso },
+              provider: { id: 42, name: 'SAAQIS' },
+              owner: { id: 7, name: 'City of Cape Town' },
+              licenses: [{ id: 1, name: 'CC BY 4.0', dateTo: null }],
               sensors: [
                 { id: 3917, parameter: { id: 2, name: 'pm25', units: 'µg/m³' } },
               ],
@@ -156,6 +159,9 @@ test('runOpenAqV3SchemaProbe passes on authentic v3 payloads and fails on v2 sch
   });
   assert.equal(passOutcomes.length, 2);
   assert.ok(passOutcomes.every((o) => o.status === 'passed'));
+  assert.match(passOutcomes[0].detail, /license metadata present on 1\/3/);
+  assert.match(passOutcomes[0].detail, /1\/3 commercially allowlisted/);
+  assert.match(passOutcomes[0].detail, /1\/3 with provider\/owner metadata/);
   assert.equal(
     seenUrls[0],
     'https://api.openaq.org/v3/locations?coordinates=-33.9249,18.4241&radius=25000&limit=25',
@@ -240,6 +246,9 @@ test('runOpenAqV3SchemaProbe uses shared v3 query builder without sort/order, se
               name: 'Eligible Cape Town Station',
               coordinates: { latitude: -33.93, longitude: 18.4241 },
               datetimeLast: { utc: freshIso },
+              provider: { id: 42, name: 'SAAQIS' },
+              owner: { id: 7, name: 'City of Cape Town' },
+              licenses: [{ id: 1, name: 'CC BY 4.0', dateTo: null }],
               sensors: [{ id: 3, parameter: { id: 2, name: 'pm25', units: 'µg/m³' } }],
             },
           ],

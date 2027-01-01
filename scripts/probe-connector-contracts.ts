@@ -43,6 +43,9 @@
  *     and prioritized eligible nearby stations when probing `/latest`.
  *   - 2026-12-30: Added fail-closed enforcement via `--require-contracts` and
  *     `REQUIRE_CONNECTOR_PROBES=true` so skipped probes fail production gates.
+ *   - 2027-01-01: Reported OpenAQ v3 per-station license-metadata presence,
+ *     commercial allowlist compliance, and upstream provider/owner metadata
+ *     counts during live `/v3/locations` schema probes.
  * ============================================================
  */
 
@@ -58,6 +61,7 @@ import {
   OpenAqV3LocationsResponseSchema,
   buildOpenAqV3LatestUrl,
   buildOpenAqV3LocationsUrl,
+  resolveApprovedOpenAqLicense,
   selectEligibleOpenAqV3Locations,
   selectFallbackOpenAqV3Location,
 } from '../src/server/connectors/openAqV3Connector.ts';
@@ -223,10 +227,21 @@ export async function runOpenAqV3SchemaProbe(
       return outcomes;
     }
 
+    const returnedLocations = parsedLocations.data.results;
+    const withLicenseMetadataCount = returnedLocations.filter(
+      (loc) => Array.isArray(loc.licenses) && loc.licenses.length > 0,
+    ).length;
+    const commercialLicensedCount = returnedLocations.filter(
+      (loc) => resolveApprovedOpenAqLicense(loc, nowMs) !== null,
+    ).length;
+    const withAttributionMetadataCount = returnedLocations.filter(
+      (loc) => Boolean(loc.provider?.name?.trim() || loc.owner?.name?.trim()),
+    ).length;
+
     outcomes.push({
       name: 'openaq:v3_locations',
       status: 'passed',
-      detail: `Validated /v3/locations schema (${parsedLocations.data.results.length} location(s) returned)`,
+      detail: `Validated /v3/locations schema (${returnedLocations.length} location(s) returned; license metadata present on ${withLicenseMetadataCount}/${returnedLocations.length}, ${commercialLicensedCount}/${returnedLocations.length} commercially allowlisted, ${withAttributionMetadataCount}/${returnedLocations.length} with provider/owner metadata)`,
     });
 
     const eligibleLocations = selectEligibleOpenAqV3Locations({

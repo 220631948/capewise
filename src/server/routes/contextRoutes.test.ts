@@ -327,6 +327,15 @@ function stubAirQualityUpstream(opts: {
   ageMs: number;
   sensors?: Array<{ id: number | string; parameter: { name: string; units?: string } }>;
   latestResults?: unknown[];
+  provider?: { id?: number; name: string } | null;
+  owner?: { id?: number; name: string } | null;
+  licenses?: Array<{
+    id?: number;
+    name: string;
+    attribution?: { name?: string; url?: string } | null;
+    dateFrom?: string | null;
+    dateTo?: string | null;
+  }> | null;
 }) {
   const iso = STATION_ISO(opts.ageMs);
   const sensors = opts.sensors ?? [
@@ -337,6 +346,22 @@ function stubAirQualityUpstream(opts: {
     { sensorsId: 3916, value: 11.3, datetime: { utc: iso } },
     { sensorsId: 3917, value: 14.0, datetime: { utc: iso } },
   ];
+  const provider = opts.provider !== undefined ? opts.provider : { id: 42, name: 'SAAQIS' };
+  const owner = opts.owner !== undefined ? opts.owner : { id: 7, name: 'City of Cape Town' };
+  const licenses =
+    opts.licenses !== undefined
+      ? opts.licenses
+      : [
+          {
+            id: 1,
+            name: 'CC BY 4.0',
+            attribution: {
+              name: 'City of Cape Town Air Quality',
+              url: 'https://creativecommons.org/licenses/by/4.0/',
+            },
+            dateTo: null,
+          },
+        ];
   return stubHandlerFetch([
     {
       json: {
@@ -352,6 +377,9 @@ function stubAirQualityUpstream(opts: {
           id: 2178,
           name: 'Cape Town Station',
           coordinates: { latitude: opts.stationLat, longitude: opts.stationLon },
+          provider,
+          owner,
+          licenses,
           sensors,
           datetimeLast: { utc: iso },
         }],
@@ -388,7 +416,10 @@ test('air-quality merges a fresh OpenAQ station within 10km and promotes the bad
     assert.equal(body.measured.parameters.o3, undefined, 'only returned parameters are mapped');
     assert.equal(body.measured.unit, 'µg/m³');
     assert.equal(body.measured.role, 'measured');
-    assert.equal(body.measured.attribution, 'OpenAQ measured station');
+    assert.equal(body.measured.provider, 'SAAQIS');
+    assert.equal(body.measured.owner, 'City of Cape Town');
+    assert.equal(body.measured.license.name, 'CC BY 4.0');
+    assert.equal(body.measured.attribution, 'SAAQIS / City of Cape Town via OpenAQ (CC BY 4.0)');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'measured', source: 'open-aq-measured' });
     // Modelled base is still returned alongside the measured station.
     assert.equal(body.current.role, 'current');
@@ -443,6 +474,9 @@ test('air-quality falls back to next closest valid OpenAQ station when nearest i
               id: 1003,
               name: 'Active Backup Station',
               coordinates: { latitude: -33.94, longitude: 18.42 },
+              provider: { id: 42, name: 'SAAQIS' },
+              owner: { id: 7, name: 'City of Cape Town' },
+              licenses: [{ id: 1, name: 'CC BY 4.0', dateTo: null }],
               sensors: [{ id: 103, parameter: { name: 'pm25', units: 'µg/m³' } }],
               datetimeLast: { utc: freshIso },
             },
@@ -615,6 +649,48 @@ test('air-quality drops a stale OpenAQ station past the 24h freshness cut-off', 
     const body: any = await res.json();
     assert.equal(body.measured, null, 'a station older than 24h must not be merged');
     assert.deepEqual(body.evidenceBadge, { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' });
+  } finally {
+    delete process.env.OPENAQ_API_KEY;
+  }
+});
+
+test('air-quality downgrades cleanly to modelled-only output when nearby OpenAQ stations have non-commercial, restricted, expired, or missing licenses', async () => {
+  process.env.OPENAQ_API_KEY = 'TESTKEY';
+  try {
+    await start(unusedProvider);
+
+    const rejectedCases: Array<{
+      label: string;
+      licenses: Array<{ id?: number; name: string; dateTo?: string | null }> | null;
+    }> = [
+      { label: 'CC-BY-NC', licenses: [{ id: 10, name: 'CC-BY-NC 4.0', dateTo: null }] },
+      { label: 'RESTRICTED', licenses: [{ id: 11, name: 'RESTRICTED', dateTo: null }] },
+      { label: 'expired', licenses: [{ id: 12, name: 'CC BY 4.0', dateTo: '2020-01-01T00:00:00Z' }] },
+      { label: 'missing', licenses: null },
+    ];
+
+    for (const tc of rejectedCases) {
+      clearOpenAqLocationCache();
+      stubAirQualityUpstream({
+        stationLat: -33.92,
+        stationLon: 18.42,
+        ageMs: 30 * 60 * 1000,
+        licenses: tc.licenses,
+      });
+
+      const res = await client('/api/context/air-quality?lat=-33.92&lon=18.42');
+      assert.equal(res.status, 200, `${tc.label}: route must not fail`);
+      const body: any = await res.json();
+      assert.equal(body.status, 'available', `${tc.label}: modelled data must remain available`);
+      assert.equal(body.measured, null, `${tc.label}: non-compliant station must not be emitted`);
+      assert.deepEqual(
+        body.evidenceBadge,
+        { tier: 1, label: 'open-data', source: 'open-meteo-air-quality' },
+        `${tc.label}: badge must downgrade to open-meteo-air-quality`,
+      );
+      assert.equal(body.current.role, 'current');
+      assert.equal(body.current.usAqi, 41);
+    }
   } finally {
     delete process.env.OPENAQ_API_KEY;
   }
@@ -840,6 +916,9 @@ test('air-quality sends v3 multi-station query without legacy sort/order and fal
                 id: 1002,
                 name: 'Failing Station',
                 coordinates: { latitude: -33.93, longitude: 18.42 },
+                provider: { id: 42, name: 'SAAQIS' },
+                owner: { id: 7, name: 'City of Cape Town' },
+                licenses: [{ id: 1, name: 'CC BY 4.0', dateTo: null }],
                 datetimeLast: { utc: freshIso },
                 sensors: [{ id: 12, parameter: { name: 'pm25' } }],
               },
@@ -848,6 +927,9 @@ test('air-quality sends v3 multi-station query without legacy sort/order and fal
                 id: 1003,
                 name: 'Fallback Valid Station',
                 coordinates: { latitude: -33.94, longitude: 18.42 },
+                provider: { id: 42, name: 'SAAQIS' },
+                owner: { id: 7, name: 'City of Cape Town' },
+                licenses: [{ id: 1, name: 'CC BY 4.0', dateTo: null }],
                 datetimeLast: { utc: freshIso },
                 sensors: [{ id: 13, parameter: { name: 'pm25' } }],
               },
