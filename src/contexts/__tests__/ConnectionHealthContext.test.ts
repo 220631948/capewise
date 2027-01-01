@@ -9,7 +9,14 @@
  */
 
 import assert from 'node:assert';
-import { resolveProbeErrorMessage } from '../ConnectionHealthContext.tsx';
+import React, { act } from 'react';
+import { JSDOM } from 'jsdom';
+import {
+  ConnectionHealthProvider,
+  resolveProbeErrorMessage,
+  useConnectionHealth,
+} from '../ConnectionHealthContext.tsx';
+import { getLoadedFirebaseModule } from '../../lib/firebaseLazy.ts';
 
 // Custom lightweight test framework for standalone tsx execution
 let passed = 0;
@@ -447,6 +454,290 @@ async function runAllTests() {
 
     assert.strictEqual(checkCount, 1, 'checkAllServices should skip execution when already checking');
   });
+
+  // Helper for mounting real ConnectionHealthProvider + useConnectionHealth in JSDOM
+  async function withHealthDom<T>(
+    run: (env: {
+      container: HTMLElement;
+      fetchUrls: string[];
+      scheduledIdleIds: number[];
+      cancelledIdleIds: number[];
+      flushIdleCallbacks: () => Promise<void>;
+    }) => Promise<T>
+  ): Promise<T> {
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+      url: 'http://localhost/rates',
+    });
+    const g = globalThis as Record<string, unknown>;
+    const prev = {
+      window: g.window,
+      document: g.document,
+      navigator: g.navigator,
+      HTMLElement: g.HTMLElement,
+      Element: g.Element,
+      Node: g.Node,
+      fetch: g.fetch,
+      IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+    };
+
+    const fetchUrls: string[] = [];
+    const scheduledIdleIds: number[] = [];
+    const cancelledIdleIds: number[] = [];
+    const pendingIdle = new Map<number, () => void>();
+    let nextIdleId = 1;
+
+    (dom.window as unknown as Record<string, unknown>).requestIdleCallback = (cb: () => void) => {
+      const id = nextIdleId++;
+      scheduledIdleIds.push(id);
+      pendingIdle.set(id, cb);
+      return id;
+    };
+    (dom.window as unknown as Record<string, unknown>).cancelIdleCallback = (id: number) => {
+      cancelledIdleIds.push(id);
+      pendingIdle.delete(id);
+    };
+
+    g.window = dom.window;
+    g.document = dom.window.document;
+    Object.defineProperty(g, 'navigator', {
+      value: dom.window.navigator,
+      configurable: true,
+      writable: true,
+    });
+    g.HTMLElement = dom.window.HTMLElement;
+    g.Element = dom.window.Element;
+    g.Node = dom.window.Node;
+    g.IS_REACT_ACT_ENVIRONMENT = true;
+    g.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      fetchUrls.push(url);
+      return new Response(JSON.stringify({ status: 'ok' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const container = dom.window.document.getElementById('root')!;
+    try {
+      return await run({
+        container,
+        fetchUrls,
+        scheduledIdleIds,
+        cancelledIdleIds,
+        flushIdleCallbacks: async () => {
+          const callbacks = Array.from(pendingIdle.values());
+          pendingIdle.clear();
+          await act(async () => {
+            for (const cb of callbacks) {
+              cb();
+            }
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          });
+        },
+      });
+    } finally {
+      g.window = prev.window;
+      g.document = prev.document;
+      Object.defineProperty(g, 'navigator', {
+        value: prev.navigator,
+        configurable: true,
+        writable: true,
+      });
+      g.HTMLElement = prev.HTMLElement;
+      g.Element = prev.Element;
+      g.Node = prev.Node;
+      g.fetch = prev.fetch;
+      g.IS_REACT_ACT_ENVIRONMENT = prev.IS_REACT_ACT_ENVIRONMENT;
+      dom.window.close();
+    }
+  }
+
+  // Test 11: useConnectionHealth({ active: false }) skips consumer registration, probes, and Firebase load
+  await test('useConnectionHealth({ active: false }) skips consumer registration, fetch probes, and Firebase lazy load', async () => {
+    await withHealthDom(async ({ container, fetchUrls, scheduledIdleIds, flushIdleCallbacks }) => {
+      const { createRoot } = await import('react-dom/client');
+      const root = createRoot(container);
+      let capturedServicesCount = 0;
+
+      const PassiveConsumer = () => {
+        const { services } = useConnectionHealth({ active: false });
+        capturedServicesCount = services.length;
+        return React.createElement('div', null, `services:${services.length}`);
+      };
+
+      await act(async () => {
+        root.render(
+          React.createElement(ConnectionHealthProvider, null, React.createElement(PassiveConsumer))
+        );
+      });
+
+      await flushIdleCallbacks();
+
+      assert.strictEqual(capturedServicesCount, 4, 'passive consumer should still read initial services');
+      assert.strictEqual(scheduledIdleIds.length, 0, 'active: false must not schedule idle health checks');
+      assert.strictEqual(fetchUrls.length, 0, 'active: false must issue zero fetch probes');
+      assert.strictEqual(
+        getLoadedFirebaseModule(),
+        null,
+        'active: false must not dynamically load Firebase module'
+      );
+
+      await act(async () => {
+        root.unmount();
+      });
+    });
+  });
+
+  // Test 12: active transition false -> true arms idle check; true -> false cancels it
+  await test('useConnectionHealth transitions active false -> true -> false cleanly without double-firing', async () => {
+    await withHealthDom(async ({ container, scheduledIdleIds, cancelledIdleIds }) => {
+      const { createRoot } = await import('react-dom/client');
+      const root = createRoot(container);
+
+      const ToggleConsumer = ({ active }: { active: boolean }) => {
+        useConnectionHealth({ active });
+        return React.createElement('div', null, String(active));
+      };
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            ConnectionHealthProvider,
+            null,
+            React.createElement(ToggleConsumer, { active: false })
+          )
+        );
+      });
+      assert.strictEqual(scheduledIdleIds.length, 0, 'initial active=false should not schedule probes');
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            ConnectionHealthProvider,
+            null,
+            React.createElement(ToggleConsumer, { active: true })
+          )
+        );
+      });
+      assert.strictEqual(scheduledIdleIds.length, 1, 'transition to active=true should arm idle check');
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            ConnectionHealthProvider,
+            null,
+            React.createElement(ToggleConsumer, { active: false })
+          )
+        );
+      });
+      assert.strictEqual(
+        cancelledIdleIds.includes(scheduledIdleIds[0]),
+        true,
+        'transition back to active=false should cancel pending idle check'
+      );
+
+      await act(async () => {
+        root.unmount();
+      });
+    });
+  });
+
+  // Test 13: default useConnectionHealth() (active = true) registers consumer and probes on idle; multiple consumers do not double-fire
+  await test('useConnectionHealth() defaults to active=true and multiple consumers schedule only one probe', async () => {
+    await withHealthDom(async ({ container, fetchUrls, scheduledIdleIds, flushIdleCallbacks }) => {
+      const { createRoot } = await import('react-dom/client');
+      const root = createRoot(container);
+
+      const DefaultConsumer = ({ id }: { id: string }) => {
+        const { services } = useConnectionHealth();
+        return React.createElement('div', { 'data-consumer': id }, String(services.length));
+      };
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            ConnectionHealthProvider,
+            null,
+            React.createElement(DefaultConsumer, { id: 'dashboard' }),
+            React.createElement(DefaultConsumer, { id: 'banner' })
+          )
+        );
+      });
+
+      assert.strictEqual(
+        scheduledIdleIds.length,
+        1,
+        'multiple default active consumers must schedule exactly one idle check'
+      );
+
+      await flushIdleCallbacks();
+
+      assert.strictEqual(
+        fetchUrls.some((url) => url.includes('f=json')),
+        true,
+        'default active consumers should probe CoCT open-data endpoints on idle'
+      );
+      assert.strictEqual(
+        fetchUrls.some((url) => url.includes('/api/health')),
+        true,
+        'default active consumers should probe /api/health on idle'
+      );
+
+      await act(async () => {
+        root.unmount();
+      });
+    });
+  });
+
+  // Test 14: manual checkAllServices() works even when active is false
+  await test('useConnectionHealth({ active: false }) allows manual checkAllServices() on demand', async () => {
+    await withHealthDom(async ({ container, fetchUrls, scheduledIdleIds }) => {
+      const { createRoot } = await import('react-dom/client');
+      const root = createRoot(container);
+      let triggerCheck: (() => Promise<void>) | null = null;
+
+      const ManualConsumer = () => {
+        const { checkAllServices } = useConnectionHealth({ active: false });
+        triggerCheck = checkAllServices;
+        return React.createElement('div', null, 'manual');
+      };
+
+      await act(async () => {
+        root.render(
+          React.createElement(ConnectionHealthProvider, null, React.createElement(ManualConsumer))
+        );
+      });
+
+      assert.strictEqual(scheduledIdleIds.length, 0);
+      assert.strictEqual(fetchUrls.length, 0);
+      assert.ok(triggerCheck, 'expected checkAllServices reference');
+
+      await act(async () => {
+        await triggerCheck!();
+      });
+
+      assert.strictEqual(
+        fetchUrls.some((url) => url.includes('/api/health')),
+        true,
+        'manual checkAllServices() should probe /api/health even when active=false'
+      );
+      assert.strictEqual(
+        fetchUrls.filter((url) => url.includes('f=json')).length,
+        2,
+        'manual checkAllServices() should probe both CoCT ?f=json endpoints even when active=false'
+      );
+
+      await act(async () => {
+        root.unmount();
+      });
+    });
+  });
+
+  const loadedFirebase = getLoadedFirebaseModule();
+  if (loadedFirebase?.db) {
+    const { terminate } = await import('firebase/firestore');
+    await terminate(loadedFirebase.db);
+  }
 
   console.log(`\nSUMMARY: ${passed} passed, ${failed} failed.`);
   if (failed > 0) {

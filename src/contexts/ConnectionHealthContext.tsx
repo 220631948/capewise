@@ -47,6 +47,9 @@
  *     instead of 3. `checkAllServices()` itself stays unconditional — a manual refresh must work at any count.
  *     The effect depends on the zero/non-zero **transition** (`hasConsumers`), never on the raw count: depending on
  *     the count re-armed the schedule on every extra consumer mount and measured 2 probes on `/sources` instead of 1.
+ *   - 2027-01-01: Added optional `{ active?: boolean }` option (default `true`) to `useConnectionHealth` so
+ *     shells shared with anonymous public routes can read `services` and trigger manual `checkAllServices()`
+ *     without registering as automatic polling consumers.
  *
  * AI AGENT NOTES:
  *   - Firestore reachability treats permission-denied as operational.
@@ -127,7 +130,15 @@ const INITIAL_SERVICES: ServiceHealth[] = [
 export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [services, setServices] = useState<ServiceHealth[]>(INITIAL_SERVICES);
   const isCheckingRef = useRef(false);
+  const isMountedRef = useRef(true);
   const consumerCountRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   // State, not just the ref, so the scheduling effect re-runs when the count leaves zero.
   const [consumerCount, setConsumerCount] = useState(0);
   // The effect must react to the zero/non-zero TRANSITION only: depending on the raw count
@@ -157,13 +168,18 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
               loadFirestore(),
             ]);
             // Fast check with short timeout
-            const timeoutPromise = new Promise((_, reject) => 
-              setTimeout(() => reject(new Error('timeout')), 3000)
-            );
-            await Promise.race([
-              getDocFromServer(doc(db, 'system', 'health_check')),
-              timeoutPromise
-            ]);
+            let timeoutId: ReturnType<typeof setTimeout> | undefined;
+            const timeoutPromise = new Promise((_, reject) => {
+              timeoutId = setTimeout(() => reject(new Error('timeout')), 3000);
+            });
+            try {
+              await Promise.race([
+                getDocFromServer(doc(db, 'system', 'health_check')),
+                timeoutPromise
+              ]);
+            } finally {
+              if (timeoutId !== undefined) clearTimeout(timeoutId);
+            }
             isOk = true;
           } catch (e: any) {
             errMsg = e.message || String(e);
@@ -261,7 +277,9 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
     isCheckingRef.current = true;
     try {
       const updatedServices = await Promise.all(INITIAL_SERVICES.map(checkService));
-      setServices(updatedServices);
+      if (isMountedRef.current) {
+        setServices(updatedServices);
+      }
     } finally {
       isCheckingRef.current = false;
     }
@@ -347,16 +365,21 @@ export const ConnectionHealthProvider: React.FC<{ children: React.ReactNode }> =
   );
 };
 
-export const useConnectionHealth = () => {
+export interface UseConnectionHealthOptions {
+  active?: boolean;
+}
+
+export const useConnectionHealth = (options: UseConnectionHealthOptions = {}) => {
+  const { active = true } = options;
   const context = useContext(ConnectionHealthContext);
   const registerConsumer = context?.registerConsumer;
 
   // Registration is what tells the provider that some mounted component actually reads
   // connection state. Hook order stays unconditional, so the throw below is still reached.
   useEffect(() => {
-    if (!registerConsumer) return;
+    if (!active || !registerConsumer) return;
     return registerConsumer();
-  }, [registerConsumer]);
+  }, [active, registerConsumer]);
 
   if (context === undefined) {
     throw new Error('useConnectionHealth must be used within a ConnectionHealthProvider');
