@@ -514,6 +514,7 @@ import {
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
 import { createImportedLayerTileService } from './src/server/tiles/importedLayerTileService.ts';
+import { getCanonicalVectorLayer } from './src/registry/vectorLayerRegistry.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -1695,7 +1696,11 @@ async function startServer() {
       const layerSnap = await layerRef.get();
       if (layerSnap.exists) {
         const layerData = layerSnap.data();
-        if (!isSuper && layerData?.tenantId && layerData.tenantId !== callerTenantId) {
+        const existingTenantId =
+          typeof layerData?.tenantId === 'string' && layerData.tenantId.trim().length > 0
+            ? layerData.tenantId.trim()
+            : null;
+        if (!isSuper && (!existingTenantId || !callerTenantId || existingTenantId !== callerTenantId)) {
           return res.status(403).json({ error: 'Forbidden: Cannot process GeoJSON for another tenant' });
         }
       }
@@ -1708,6 +1713,8 @@ async function startServer() {
         featureCount,
         processedAt: FieldValue.serverTimestamp()
       });
+
+      importedLayerTileService.invalidateLayers([layerId]);
       
       res.json({ success: true, message: `Successfully processed ${featureCount} features.` });
     } catch (err) {
@@ -5432,10 +5439,15 @@ async function startServer() {
   // Kill switch defaults off; any non-200 keeps the client on /api/tiles.
   app.get('/api/tiles/pmtiles/cadastre', pmtilesDescriptorLimiter, createCadastrePmtilesDescriptorHandler());
 
-  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
+  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res, next) => {
     // requireAuth() in the chain widens Express's route-param inference to string | string[];
     // this route has no wildcard segment, so every param is always a plain string.
     const { layerId, z, x, y } = req.params as Record<string, string>;
+    const canonical = getCanonicalVectorLayer(layerId);
+    if (canonical?.provider === 'properties_tile_service') {
+      res.setHeader('Cache-Control', 'private, max-age=300'); // tenant-scoped, not shared
+      return propertiesTileFallbackHandler(req, res, next);
+    }
     const { identity } = (req as AuthedRequest).auth;
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;

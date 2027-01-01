@@ -67,8 +67,9 @@ import {
   searchNominatim,
   type NominatimPersistentCache,
 } from '../../services/geocoding/nominatimGateway';
+import { createToolEgressFetch } from '../../agent-core/security/egressGuard';
 import { readBoundedJson } from '../../agent-core/tools/boundedFetch';
-import type { AgentGeocoderAdapter } from '../../agent-core/types';
+import type { AgentGeocoderAdapter, HostResolver } from '../../agent-core/types';
 
 export const PUBLIC_NOMINATIM_HOST = 'nominatim.openstreetmap.org';
 export const DEFAULT_OPENCAGE_BASE_URL = 'https://api.opencagedata.com/geocode/v1/json';
@@ -700,6 +701,7 @@ export async function reverseGeocode(
 
 export interface AgentGeocoderAdapterOptions {
   fetchImpl?: typeof fetch;
+  resolveHost?: HostResolver;
   timeoutMs?: number;
   referer?: string;
   userAgent?: string;
@@ -733,13 +735,22 @@ export function createAgentGeocoderAdapter(
   const timeoutMs = options.timeoutMs ?? AGENT_GEOCODER_TIMEOUT_MS;
   const referer = options.referer ?? DEFAULT_AGENT_GEOCODER_REFERER;
   const readJson = <T>(res: Response, label: string) => readBoundedJson<T>(res, { label });
+  const resolveFetchImpl = (): typeof fetch =>
+    options.resolveHost
+      ? createToolEgressFetch({
+          toolName: 'osm_geocoder',
+          allowedHosts: getConfiguredGeocoderEgressHosts(options.env),
+          baseFetch,
+          resolveHost: options.resolveHost,
+        })
+      : noRedirectFetch;
 
   return {
     forward: (input, ctx) =>
       forwardGeocode({
         query: input.query,
         limit: input.limit,
-        fetchImpl: noRedirectFetch,
+        fetchImpl: resolveFetchImpl(),
         signal: ctx.signal,
         timeoutMs,
         referer,
@@ -752,7 +763,7 @@ export function createAgentGeocoderAdapter(
       reverseGeocode({
         lat: input.lat,
         lng: input.lng,
-        fetchImpl: noRedirectFetch,
+        fetchImpl: resolveFetchImpl(),
         signal: ctx.signal,
         timeoutMs,
         referer,

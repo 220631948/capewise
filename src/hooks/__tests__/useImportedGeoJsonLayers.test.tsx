@@ -55,6 +55,8 @@ import {
   useImportedGeoJsonLayers,
   isLayerReadyForFeatureFetch,
   getLayerFeatureVersionKey,
+  getPositiveFeaturesVersion,
+  buildLayerFeaturesQuery,
   reconstructGeoJsonFeature,
   mapWithConcurrency,
   MAX_IMPORTED_LAYERS,
@@ -109,6 +111,7 @@ class MockImportedGeoJsonAdapter implements ImportedGeoJsonFirestoreAdapter {
   public subscribeCalls: Array<{ tenantId: string; maxLayers: number }> = [];
   public unsubscribeCount = 0;
   public fetchCalls: string[] = [];
+  public fetchCallDetails: Array<{ layerId: string; featuresVersion?: number }> = [];
   public activeFetches = 0;
   public maxConcurrentObserved = 0;
 
@@ -146,8 +149,12 @@ class MockImportedGeoJsonAdapter implements ImportedGeoJsonFirestoreAdapter {
     };
   };
 
-  public fetchLayerFeatures = async (layerId: string): Promise<any[]> => {
+  public fetchLayerFeatures = async (
+    layerId: string,
+    featuresVersion?: number,
+  ): Promise<any[]> => {
     this.fetchCalls.push(layerId);
+    this.fetchCallDetails.push({ layerId, featuresVersion });
     this.activeFetches += 1;
     if (this.activeFetches > this.maxConcurrentObserved) {
       this.maxConcurrentObserved = this.activeFetches;
@@ -771,6 +778,65 @@ test('assigns deterministic layer-scoped IDs to untagged imported features witho
     5,
   );
   assert.equal(reconstructed.id, 'ingest:upload-untagged:5');
+
+  await harness.unmount();
+});
+
+test('passes featuresVersion to fetchLayerFeatures and filters Firestore query when featuresVersion > 0', async () => {
+  assert.equal(getPositiveFeaturesVersion({ featuresVersion: 3 }), 3);
+  assert.equal(getPositiveFeaturesVersion({ featureVersion: 2 }), 2);
+  assert.equal(getPositiveFeaturesVersion({ featuresVersion: 0 }), undefined);
+  assert.equal(getPositiveFeaturesVersion({}), undefined);
+
+  // Versioned query attaches a where('featuresVersion', '==', 2) filter; legacy (0/undefined) stays unfiltered.
+  const versionedQuery = buildLayerFeaturesQuery('layer-v2', 2) as unknown as {
+    type?: string;
+    _query?: { filters?: Array<{ field?: { segments?: string[] }; op?: string; value?: { integerValue?: string } }> };
+  };
+  assert.equal(versionedQuery.type, 'query');
+  const filters = versionedQuery._query?.filters ?? [];
+  assert.equal(filters.length, 1);
+  assert.deepEqual(filters[0]?.field?.segments, ['featuresVersion']);
+  assert.equal(filters[0]?.op, '==');
+  assert.equal(filters[0]?.value?.integerValue, '2');
+
+  const legacyZeroQuery = buildLayerFeaturesQuery('layer-legacy', 0) as unknown as { type?: string };
+  assert.equal(legacyZeroQuery.type, 'collection');
+
+  const legacyUnsetQuery = buildLayerFeaturesQuery('layer-legacy') as unknown as { type?: string };
+  assert.equal(legacyUnsetQuery.type, 'collection');
+
+  const adapter = new MockImportedGeoJsonAdapter();
+  adapter.setLayerFeatures('layer-v2', [makePointFeature('f-0')]);
+  adapter.setLayerFeatures('layer-legacy', [makePointFeature('legacy-0')]);
+
+  const harness = await mountHarness({
+    tenantId: 'tenant-alpha',
+    enabled: true,
+    adapter,
+  });
+
+  await act(async () => {
+    adapter.emitSnapshot([
+      makeDoc('layer-v2', {
+        name: 'Versioned Layer',
+        status: 'processed',
+        featuresReady: true,
+        featuresVersion: 2,
+        featureCount: 1,
+      }),
+      makeDoc('layer-legacy', {
+        name: 'Legacy Layer',
+        status: 'processed',
+        featuresReady: true,
+      }),
+    ]);
+  });
+
+  assert.equal(adapter.fetchCallDetails.length, 2);
+  assert.deepEqual(adapter.fetchCallDetails[0], { layerId: 'layer-v2', featuresVersion: 2 });
+  assert.equal(adapter.fetchCallDetails[1].layerId, 'layer-legacy');
+  assert.equal(adapter.fetchCallDetails[1].featuresVersion, undefined);
 
   await harness.unmount();
 });

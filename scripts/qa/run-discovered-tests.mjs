@@ -220,6 +220,7 @@ export const EXCLUDED_TESTS = new Map([
 export const ISOLATED_TIMING_TESTS = new Set([
   'scripts/accessibility.routing.test.ts',
   'src/hooks/__tests__/useErfSearch.coordinatePin.unit.test.tsx',
+  'src/lib/__tests__/arcgisIncrementalMerge.unit.test.ts',
   'src/services/__tests__/offlineCadastreService.test.ts',
   'src/services/__tests__/selectionQuery.test.ts',
 ]);

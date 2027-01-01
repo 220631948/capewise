@@ -313,11 +313,23 @@ describe('ImportedLayerTileService', () => {
     const cbdTile = lonLatToTileXY(18.4241, -33.9249, 13);
     const mock = createMockImportedFirestore({
       'legacy-layer': {
-        parent: { tenantId: 'tenant-1', featuresVersion: 1 },
+        parent: { tenantId: 'tenant-1' },
         features: new Map([
           [
             'f-0',
             makePointFeatureDoc('f-0', 18.4241, -33.9249, 'LEGACY-UNBACKFILLED', {
+              includeBuckets: false,
+            }),
+          ],
+        ]),
+      },
+      'versioned-unbackfilled-layer': {
+        parent: { tenantId: 'tenant-1', featuresVersion: 1 },
+        features: new Map([
+          [
+            'f-0',
+            makePointFeatureDoc('f-0', 18.4241, -33.9249, 'VERSIONED-UNBACKFILLED', {
+              version: 1,
               includeBuckets: false,
             }),
           ],
@@ -338,6 +350,63 @@ describe('ImportedLayerTileService', () => {
 
     assert.equal(res.status, 'ok');
     assert.ok(res.pbf.toString('latin1').includes('LEGACY-UNBACKFILLED'));
+
+    const versionedRes = await service.getTilePbf({
+      db: mock.db,
+      layerId: 'versioned-unbackfilled-layer',
+      z: 13,
+      x: cbdTile.x,
+      y: cbdTile.y,
+      callerTenant: 'tenant-1',
+      isSuper: false,
+    });
+
+    assert.equal(versionedRes.status, 'ok');
+    assert.ok(versionedRes.pbf.toString('latin1').includes('VERSIONED-UNBACKFILLED'));
+  });
+
+  it('applies featuresVersion filter before limit in fallback and excludes unversioned orphans', async () => {
+    const cbdTile = lonLatToTileXY(18.4241, -33.9249, 13);
+    const mock = createMockImportedFirestore(
+      {
+        'crowded-fallback-layer': {
+          parent: { tenantId: 'tenant-1', featuresVersion: 2 },
+          features: new Map([
+            ['f-0', makePointFeatureDoc('f-0', 18.4241, -33.9249, 'STALE-V1-A', { version: 1 })],
+            ['f-1', makePointFeatureDoc('f-1', 18.4242, -33.925, 'STALE-V1-B', { version: 1 })],
+            ['f-2', makePointFeatureDoc('f-2', 18.4243, -33.9251, 'UNVERSIONED-ORPHAN')],
+            ['f-3', makePointFeatureDoc('f-3', 18.4244, -33.9252, 'CURRENT-V2-A', { version: 2 })],
+            ['f-4', makePointFeatureDoc('f-4', 18.4245, -33.9253, 'CURRENT-V2-B', { version: 2 })],
+          ]),
+        },
+      },
+      { throwIndexError: true },
+    );
+
+    const service = createImportedLayerTileService({
+      legacyFallbackLimit: 2,
+      logger: { warn: () => {} },
+    });
+    const res = await service.getTilePbf({
+      db: mock.db,
+      layerId: 'crowded-fallback-layer',
+      z: 13,
+      x: cbdTile.x,
+      y: cbdTile.y,
+      callerTenant: 'tenant-1',
+      isSuper: false,
+    });
+
+    assert.equal(res.status, 'ok');
+    const decoded = res.pbf.toString('latin1');
+    assert.ok(decoded.includes('CURRENT-V2-A'));
+    assert.ok(decoded.includes('CURRENT-V2-B'));
+    assert.ok(!decoded.includes('STALE-V1-A'));
+    assert.ok(!decoded.includes('UNVERSIONED-ORPHAN'));
+
+    const fallbackQuery = mock.queryLog.find((entry) => entry.limitValue === 2);
+    assert.ok(fallbackQuery, 'fallback query must execute with legacyFallbackLimit');
+    assert.deepEqual(fallbackQuery.filters, [{ field: 'featuresVersion', op: '==', value: 2 }]);
   });
 
   it('falls back gracefully on FAILED_PRECONDITION missing composite index errors', async () => {
@@ -532,6 +601,124 @@ describe('ImportedLayerTileService', () => {
     assert.equal(alphaRes.status, 'forbidden');
     assert.equal(alphaRes.code, 'TENANT_MISMATCH');
     assert.equal(mock.queryLog.length, queriesAfterSuper, 'must not read features subcollection on TENANT_MISMATCH');
+  });
+
+  it('fails closed with TENANT_MISMATCH when imported_geojson lacks or has empty tenantId for non-super callers', async () => {
+    const cbdTile = lonLatToTileXY(18.4241, -33.9249, 13);
+    const mock = createMockImportedFirestore({
+      'unstamped-layer': {
+        parent: { featuresVersion: 1 },
+        features: new Map([
+          ['f-0', makePointFeatureDoc('f-0', 18.4241, -33.9249, 'UNSTAMPED-PARCEL', { version: 1 })],
+        ]),
+      },
+      'empty-tenant-layer': {
+        parent: { tenantId: '   ', featuresVersion: 1 },
+        features: new Map([
+          ['f-0', makePointFeatureDoc('f-0', 18.4241, -33.9249, 'EMPTY-TENANT-PARCEL', { version: 1 })],
+        ]),
+      },
+    });
+
+    const service = createImportedLayerTileService();
+
+    for (const layerId of ['unstamped-layer', 'empty-tenant-layer']) {
+      const nonSuperRes = await service.getTilePbf({
+        db: mock.db,
+        layerId,
+        z: 13,
+        x: cbdTile.x,
+        y: cbdTile.y,
+        callerTenant: 'tenant-alpha',
+        isSuper: false,
+      });
+      assert.equal(nonSuperRes.status, 'forbidden');
+      assert.equal(nonSuperRes.code, 'TENANT_MISMATCH');
+
+      const superRes = await service.getTilePbf({
+        db: mock.db,
+        layerId,
+        z: 13,
+        x: cbdTile.x,
+        y: cbdTile.y,
+        callerTenant: null,
+        isSuper: true,
+      });
+      assert.equal(superRes.status, 'ok');
+    }
+  });
+
+  it('shares a single public referenceIndexCache entry per public reference layer across 20 tenants', async () => {
+    const cbdTile = lonLatToTileXY(18.4241, -33.9249, 13);
+    const mock = createMockImportedFirestore({});
+    let cadastreCalls = 0;
+    let udzCalls = 0;
+
+    const service = createImportedLayerTileService({
+      referenceProviders: {
+        provincial_cadastre: () => {
+          cadastreCalls += 1;
+          return {
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                id: 'cad-1',
+                geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+                properties: { ERF_NO: 'CAD-1' },
+              },
+            ],
+          };
+        },
+        coct_udz: () => {
+          udzCalls += 1;
+          return {
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                id: 'udz-1',
+                geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+                properties: { ZONE: 'UDZ-CBD' },
+              },
+            ],
+          };
+        },
+      },
+    });
+
+    for (let i = 0; i < 20; i += 1) {
+      const tenant = `tenant-${i}`;
+      const cadRes = await service.getTilePbf({
+        db: mock.db,
+        layerId: 'wcg-provincial-cadastre',
+        z: 13,
+        x: cbdTile.x,
+        y: cbdTile.y,
+        callerTenant: tenant,
+        isSuper: false,
+      });
+      assert.equal(cadRes.status, 'ok');
+      assert.ok(cadRes.pbf.toString('latin1').includes('CAD-1'));
+
+      const udzRes = await service.getTilePbf({
+        db: mock.db,
+        layerId: 'cct-udz-boundary',
+        z: 13,
+        x: cbdTile.x,
+        y: cbdTile.y,
+        callerTenant: tenant,
+        isSuper: false,
+      });
+      assert.equal(udzRes.status, 'ok');
+      assert.ok(udzRes.pbf.toString('latin1').includes('UDZ-CBD'));
+    }
+
+    assert.equal(cadastreCalls, 1, 'provincial_cadastre provider must only be invoked once across 20 tenants');
+    assert.equal(udzCalls, 1, 'coct_udz provider must only be invoked once across 20 tenants');
+    const stats = service.getCacheStats();
+    assert.equal(stats.referenceIndexes.size, 2, '20 tenants must share at most 2 referenceIndexCache entries');
+    assert.equal(stats.referenceIndexes.evictions, 0);
   });
 
   it('enforces bounded LRU eviction caps on bucket and PBF caches', async () => {

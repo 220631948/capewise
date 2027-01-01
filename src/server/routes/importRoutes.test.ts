@@ -1780,3 +1780,126 @@ test('POST /api/import/csv persists spatialBuckets + featuresVersion and calls i
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('persistLayerFeaturesChunked deletes trailing orphaned f-2..f-4 after parent doc update on shorter overwrite', async () => {
+  const { persistLayerFeaturesChunked } = await import('./importRoutes.ts');
+  const writtenLayers: Record<string, Record<string, unknown>> = {};
+  const featureDocs: Record<string, Record<string, Record<string, unknown>>> = {};
+  const timeline: string[] = [];
+  const invalidated: string[][] = [];
+
+  const fakeDb = {
+    collection(colName: string) {
+      return {
+        doc(docId: string) {
+          return {
+            async get() {
+              const existing = colName === 'imported_geojson' ? writtenLayers[docId] : undefined;
+              return { exists: Boolean(existing), data: () => existing };
+            },
+            async set(data: Record<string, unknown>) {
+              if (colName === 'imported_geojson') {
+                writtenLayers[docId] = data;
+                timeline.push(`parent:v${String(data.featuresVersion)}:count=${String(data.featureCount)}`);
+              }
+            },
+            collection(subName: string) {
+              return {
+                doc(subId: string) {
+                  return { __colName: colName, __docId: docId, __subName: subName, __subId: subId };
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+    batch() {
+      const ops: Array<
+        | { kind: 'set'; ref: { __colName: string; __docId: string; __subName: string; __subId: string }; data: Record<string, unknown> }
+        | { kind: 'delete'; ref: { __colName: string; __docId: string; __subName: string; __subId: string } }
+      > = [];
+      return {
+        set(ref: { __colName: string; __docId: string; __subName: string; __subId: string }, data: Record<string, unknown>) {
+          ops.push({ kind: 'set', ref, data });
+        },
+        delete(ref: { __colName: string; __docId: string; __subName: string; __subId: string }) {
+          ops.push({ kind: 'delete', ref });
+        },
+        async commit() {
+          for (const op of ops) {
+            if (op.ref.__colName === 'imported_geojson' && op.ref.__subName === 'features') {
+              featureDocs[op.ref.__docId] ||= {};
+              if (op.kind === 'set') {
+                featureDocs[op.ref.__docId][op.ref.__subId] = op.data;
+                timeline.push(`set:${op.ref.__subId}:v${String(op.data.featuresVersion)}`);
+              } else {
+                delete featureDocs[op.ref.__docId][op.ref.__subId];
+                timeline.push(`delete:${op.ref.__subId}`);
+              }
+            }
+          }
+        },
+      };
+    },
+  };
+
+  const makePoint = (i: number): GeoJSON.Feature => ({
+    type: 'Feature',
+    id: `p-${i}`,
+    geometry: { type: 'Point', coordinates: [18.41 + i * 0.01, -33.92] },
+    properties: { name: `P${i}` },
+  });
+
+  const layerId = 'overlay-shrink-1';
+  const v1 = await persistLayerFeaturesChunked(
+    fakeDb as unknown as Firestore,
+    layerId,
+    [0, 1, 2, 3, 4].map(makePoint),
+    {
+      ownerId: 'user-overwrite',
+      tenantId: 'tenant-overwrite',
+      title: 'Overwrite Shrink Test',
+      description: 'Initial 5 features',
+      source: 'overlay-kml',
+      jobId: null,
+      featuresVersion: 1,
+    },
+    (ids) => invalidated.push([...ids]),
+  );
+  assert.strictEqual(v1, 1);
+  assert.deepEqual(Object.keys(featureDocs[layerId]).sort(), ['f-0', 'f-1', 'f-2', 'f-3', 'f-4']);
+
+  const v2 = await persistLayerFeaturesChunked(
+    fakeDb as unknown as Firestore,
+    layerId,
+    [0, 1].map(makePoint),
+    {
+      ownerId: 'user-overwrite',
+      tenantId: 'tenant-overwrite',
+      title: 'Overwrite Shrink Test',
+      description: 'Updated 2 features',
+      source: 'overlay-kml',
+      jobId: 'job-2',
+      featuresVersion: 2,
+      incrementVersion: true,
+    },
+    (ids) => invalidated.push([...ids]),
+  );
+  assert.strictEqual(v2, 2);
+
+  const remainingIds = Object.keys(featureDocs[layerId] ?? {}).sort();
+  assert.deepEqual(remainingIds, ['f-0', 'f-1'], 'trailing orphaned f-2, f-3, f-4 must be deleted');
+  assert.strictEqual(featureDocs[layerId]['f-0'].featuresVersion, 2);
+  assert.strictEqual(featureDocs[layerId]['f-1'].featuresVersion, 2);
+  assert.deepEqual(invalidated, [[layerId], [layerId]]);
+
+  const parentV2Idx = timeline.indexOf('parent:v2:count=2');
+  const del2Idx = timeline.indexOf('delete:f-2');
+  const del3Idx = timeline.indexOf('delete:f-3');
+  const del4Idx = timeline.indexOf('delete:f-4');
+  assert.ok(parentV2Idx >= 0, 'parent doc must be updated to v2 with featureCount 2');
+  assert.ok(del2Idx > parentV2Idx, 'f-2 must be deleted after parent doc update');
+  assert.ok(del3Idx > parentV2Idx, 'f-3 must be deleted after parent doc update');
+  assert.ok(del4Idx > parentV2Idx, 'f-4 must be deleted after parent doc update');
+});

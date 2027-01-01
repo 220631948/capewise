@@ -100,7 +100,7 @@ export interface ImportedGeoJsonFirestoreAdapter {
     onNext: (snapshot: ImportedLayerQuerySnapshot) => void,
     onError: (error: unknown) => void,
   ) => () => void;
-  fetchLayerFeatures: (layerId: string) => Promise<any[]>;
+  fetchLayerFeatures: (layerId: string, featuresVersion?: number) => Promise<any[]>;
 }
 
 export interface UseImportedGeoJsonLayersOptions {
@@ -236,6 +236,32 @@ function buildLayerObject(id: string, layerData: Record<string, any>, features: 
   };
 }
 
+export function getPositiveFeaturesVersion(
+  layerData: Record<string, any> | null | undefined,
+): number | undefined {
+  if (!layerData) return undefined;
+  const rawVersion = layerData.featuresVersion ?? layerData.featureVersion;
+  if (typeof rawVersion === 'number' && Number.isFinite(rawVersion) && rawVersion > 0) {
+    return rawVersion;
+  }
+  return undefined;
+}
+
+export function buildLayerFeaturesQuery(
+  layerId: string,
+  featuresVersion?: number,
+) {
+  const featuresCol = collection(db, 'imported_geojson', layerId, 'features');
+  if (
+    typeof featuresVersion === 'number' &&
+    Number.isFinite(featuresVersion) &&
+    featuresVersion > 0
+  ) {
+    return query(featuresCol, where('featuresVersion', '==', featuresVersion));
+  }
+  return featuresCol;
+}
+
 const defaultFirestoreAdapter: ImportedGeoJsonFirestoreAdapter = {
   subscribeLayers(tenantId, maxLayers, onNext, onError) {
     const q = query(
@@ -254,8 +280,8 @@ const defaultFirestoreAdapter: ImportedGeoJsonFirestoreAdapter = {
       onError,
     );
   },
-  async fetchLayerFeatures(layerId) {
-    const featuresSnapshot = await getDocs(collection(db, 'imported_geojson', layerId, 'features'));
+  async fetchLayerFeatures(layerId, featuresVersion) {
+    const featuresSnapshot = await getDocs(buildLayerFeaturesQuery(layerId, featuresVersion));
     return featuresSnapshot.docs.map((fDoc, index) =>
       reconstructGeoJsonFeature(fDoc.id, fDoc.data(), layerId, index),
     );
@@ -379,7 +405,11 @@ export function useImportedGeoJsonLayers(
             maxConcurrentFetches,
             async (item) => {
               try {
-                const rawFeatures = await firestoreAdapter.fetchLayerFeatures(item.id);
+                const featuresVersion = getPositiveFeaturesVersion(item.layerData);
+                const rawFeatures = await firestoreAdapter.fetchLayerFeatures(
+                  item.id,
+                  featuresVersion,
+                );
                 const features = assignLayerIngestionIds(item.id, rawFeatures);
                 if (!cancelled && generationRef.current === effectGen) {
                   cache.set(item.id, {
