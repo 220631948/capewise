@@ -140,7 +140,7 @@ export interface SuburbStressSnapshot {
   minSampleFloor: number;
   suppressionThreshold: number;
   provenance: 'live-arcgis-valuation-roll' | 'upstream-unavailable';
-  dimensionProvenance: SuburbStressDimensionProvenance;
+  dimensionProvenance?: SuburbStressDimensionProvenance;
   unavailableReason: string | null;
   retrievedAt: string;
   attribution: string;
