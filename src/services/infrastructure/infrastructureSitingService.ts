@@ -31,9 +31,12 @@
  *   - isInfrastructureAssetProfile()
  *
  * DEPENDENCIES:
- *   - @turf/bbox, @turf/distance, @turf/helpers
+ *   - @turf/bbox, @turf/boolean-intersects, @turf/boolean-point-in-polygon,
+ *     @turf/distance, @turf/helpers, @turf/point-to-line-distance,
+ *     @turf/point-to-polygon-distance
  *   - ../../utils/coordinateGuards
- *   - ../../registry/gisEndpoints (COCT_ODP_LAYERS)
+ *   - ../../registry/gisEndpoints (COCT_AGSEXT_FAILOVER_BASE, COCT_AGSEXT_THEME_BASE, COCT_ODP_LAYERS)
+ *   - ../coctOdpQueryClient (queryCoctOdpLayer)
  *   - ../../agent-core/tools/spatialBuffer (spatialBufferTool)
  *   - ./gridCapacityService
  *   - ../permitwise/dms2015Registry
@@ -44,23 +47,52 @@
  *   Output: InfrastructureSitingResult (scorecard, grid capacity, statutory, buffers, notices)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Hardened fail-closed verdict & buffer clearance gates, routed spatial
+ *     buffer queries through coctOdpQueryClient with failover & bounded pagination,
+ *     added Turf circular buffer intersection filtering and exact point/line/polygon
+ *     distance calculations, and surfaced truncation warnings.
  *   - 2026-12-30: Created for parcel-level telecom, EV, and BESS siting screener.
  *
  * AI AGENT NOTES:
  *   - Keep free of Express, Firebase, and Node Buffer-only imports.
- *   - Fail closed whenever grid capacity is NO_MAPPED_CAPACITY_ZONE or UPSTREAM_UNAVAILABLE.
+ *   - Fail closed whenever grid capacity is NO_MAPPED_CAPACITY_ZONE or UPSTREAM_UNAVAILABLE,
+ *     or whenever any required buffer layer (heritage, schools, health, roadCenterline)
+ *     is UNAVAILABLE, or a truncated sensitive layer reports CLEAR.
  * ============================================================
  */
 
 import bbox from '@turf/bbox';
+import booleanIntersects from '@turf/boolean-intersects';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import distance from '@turf/distance';
-import { point } from '@turf/helpers';
-import type { Feature, MultiPolygon, Polygon } from 'geojson';
+import {
+  lineString,
+  multiLineString,
+  multiPolygon,
+  point,
+  polygon,
+} from '@turf/helpers';
+import pointToLineDistance from '@turf/point-to-line-distance';
+import pointToPolygonDistance from '@turf/point-to-polygon-distance';
+import type {
+  Feature,
+  LineString,
+  MultiLineString,
+  MultiPolygon,
+  Point,
+  Polygon,
+  Position,
+} from 'geojson';
 import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
-import { COCT_ODP_LAYERS } from '../../registry/gisEndpoints';
+import {
+  COCT_AGSEXT_FAILOVER_BASE,
+  COCT_AGSEXT_THEME_BASE,
+  COCT_ODP_LAYERS,
+} from '../../registry/gisEndpoints';
+import { queryCoctOdpLayer } from '../coctOdpQueryClient';
 import {
   spatialBufferTool,
   type SpatialBufferOutput,
@@ -188,39 +220,77 @@ const PROFILE_CONFIGS: Record<InfrastructureAssetProfile, ProfileConfig> = {
   },
 };
 
+function buildOdpFailoverHosts(serviceUrl: string): readonly string[] {
+  if (serviceUrl.startsWith(COCT_AGSEXT_THEME_BASE)) {
+    const failoverUrl = `${COCT_AGSEXT_FAILOVER_BASE}${serviceUrl.slice(COCT_AGSEXT_THEME_BASE.length)}`;
+    return [failoverUrl, serviceUrl];
+  }
+  return [serviceUrl];
+}
+
 const BUFFER_LAYER_META: Record<
   BufferLayerKey,
-  { label: string; url: string; kind: 'sensitive' | 'access' | 'context' }
+  {
+    label: string;
+    url: string;
+    layerId: number;
+    hosts: readonly string[];
+    kind: 'sensitive' | 'access' | 'context';
+  }
 > = {
   electricitySubstations: {
     label: 'CoCT Electricity Substations',
     url: COCT_ODP_LAYERS.electricitySubstations.url,
+    layerId: COCT_ODP_LAYERS.electricitySubstations.layerId,
+    hosts: buildOdpFailoverHosts(COCT_ODP_LAYERS.electricitySubstations.serviceUrl),
     kind: 'context',
   },
   roadCenterline: {
     label: 'CoCT Road Centerline',
     url: COCT_ODP_LAYERS.roadCenterline.url,
+    layerId: COCT_ODP_LAYERS.roadCenterline.layerId,
+    hosts: buildOdpFailoverHosts(COCT_ODP_LAYERS.roadCenterline.serviceUrl),
     kind: 'access',
   },
   heritage: {
     label: 'Heritage Protection & Inventory',
     url: COCT_ODP_LAYERS.heritage.url,
+    layerId: COCT_ODP_LAYERS.heritage.layerId,
+    hosts: buildOdpFailoverHosts(COCT_ODP_LAYERS.heritage.serviceUrl),
     kind: 'sensitive',
   },
   schools: {
     label: 'Schools (TMIP Sensitive Receptor)',
     url: COCT_ODP_LAYERS.schools.url,
+    layerId: COCT_ODP_LAYERS.schools.layerId,
+    hosts: buildOdpFailoverHosts(COCT_ODP_LAYERS.schools.serviceUrl),
     kind: 'sensitive',
   },
   health: {
     label: 'Health Facilities (TMIP Sensitive Receptor)',
     url: COCT_ODP_LAYERS.health.url,
+    layerId: COCT_ODP_LAYERS.health.layerId,
+    hosts: buildOdpFailoverHosts(COCT_ODP_LAYERS.health.serviceUrl),
     kind: 'sensitive',
   },
 };
 
+const REQUIRED_BUFFER_LAYER_KEYS: ReadonlySet<BufferLayerKey> = new Set([
+  'heritage',
+  'schools',
+  'health',
+  'roadCenterline',
+]);
+
+const SENSITIVE_BUFFER_LAYER_KEYS: ReadonlySet<BufferLayerKey> = new Set([
+  'heritage',
+  'schools',
+  'health',
+]);
+
 const DEFAULT_BUFFER_TIMEOUT_MS = 8_000;
 const MAX_BUFFER_RESPONSE_BYTES = 1_500_000;
+const MAX_BUFFER_PAGES = 3;
 
 interface EsriGeometry {
   x?: number;
@@ -234,52 +304,163 @@ interface EsriFeature {
   geometry?: EsriGeometry;
 }
 
+type SitingGeoJsonFeature = Feature<
+  Point | LineString | MultiLineString | Polygon | MultiPolygon
+>;
+
+interface BufferLayerQueryOutcome {
+  result: SpatialBufferCheckResult;
+  truncated: boolean;
+  truncationWarning: string | null;
+}
+
+function isValidCoordPair(lng: unknown, lat: unknown): lng is number {
+  return (
+    typeof lng === 'number' &&
+    typeof lat === 'number' &&
+    Number.isFinite(lng) &&
+    Number.isFinite(lat) &&
+    lng >= -180 &&
+    lng <= 180 &&
+    lat >= -90 &&
+    lat <= 90
+  );
+}
+
+function sanitizeCoordSequence(rawCoords: unknown): Position[] {
+  if (!Array.isArray(rawCoords)) return [];
+  const valid: Position[] = [];
+  for (const coord of rawCoords) {
+    if (Array.isArray(coord) && coord.length >= 2 && isValidCoordPair(coord[0], coord[1])) {
+      valid.push([coord[0], coord[1] as number]);
+    }
+  }
+  return valid;
+}
+
+function closeRing(coords: Position[]): Position[] {
+  if (coords.length < 3) return [];
+  const first = coords[0];
+  const last = coords[coords.length - 1];
+  const closed =
+    first[0] === last[0] && first[1] === last[1] ? coords : [...coords, [first[0], first[1]]];
+  return closed.length >= 4 ? closed : [];
+}
+
+function ringSignedArea(ring: Position[]): number {
+  let area = 0;
+  for (let i = 0; i < ring.length - 1; i += 1) {
+    area += (ring[i + 1][0] - ring[i][0]) * (ring[i + 1][1] + ring[i][1]);
+  }
+  return area;
+}
+
+function esriFeatureToGeoJson(feature: EsriFeature): SitingGeoJsonFeature | null {
+  const geom = feature.geometry;
+  if (!geom) return null;
+
+  if (isValidCoordPair(geom.x, geom.y)) {
+    return point([geom.x, geom.y as number]);
+  }
+
+  if (Array.isArray(geom.paths)) {
+    const validPaths = geom.paths
+      .map((path) => sanitizeCoordSequence(path))
+      .filter((path) => path.length >= 2);
+    if (validPaths.length === 1) {
+      return lineString(validPaths[0]);
+    }
+    if (validPaths.length > 1) {
+      return multiLineString(validPaths);
+    }
+  }
+
+  if (Array.isArray(geom.rings)) {
+    const validRings = geom.rings
+      .map((ring) => closeRing(sanitizeCoordSequence(ring)))
+      .filter((ring) => ring.length >= 4);
+    if (validRings.length === 1) {
+      return polygon([validRings[0]]);
+    }
+    if (validRings.length > 1) {
+      // Esri JSON encodes exterior rings clockwise (signedArea > 0) and holes counter-clockwise.
+      const exteriorRings = validRings.filter((ring) => ringSignedArea(ring) > 0);
+      if (exteriorRings.length >= 2) {
+        const holes = validRings.filter((ring) => ringSignedArea(ring) <= 0);
+        const groups: Position[][][] = exteriorRings.map((outer) => [outer]);
+        for (const hole of holes) {
+          const sample = point(hole[0]);
+          const host = groups.find((group) => {
+            try {
+              return booleanPointInPolygon(sample, polygon([group[0]]));
+            } catch {
+              return false;
+            }
+          });
+          if (host) {
+            host.push(hole);
+          }
+        }
+        return multiPolygon(groups);
+      }
+      return polygon(validRings);
+    }
+  }
+
+  return null;
+}
+
 function extractNearestDistanceMeters(
   center: [number, number],
-  features: EsriFeature[],
+  features: SitingGeoJsonFeature[],
 ): number | null {
   const origin = point(center);
   let minMeters: number | null = null;
 
-  const inspectCoord = (lng: unknown, lat: unknown): void => {
-    if (
-      typeof lng !== 'number' ||
-      typeof lat !== 'number' ||
-      !Number.isFinite(lng) ||
-      !Number.isFinite(lat)
-    ) {
-      return;
-    }
-    if (lng < -180 || lng > 180 || lat < -90 || lat > 90) return;
-    const d = distance(origin, point([lng, lat]), { units: 'meters' });
-    if (Number.isFinite(d) && (minMeters === null || d < minMeters)) {
-      minMeters = d;
+  const recordDistance = (d: number): void => {
+    if (Number.isFinite(d)) {
+      const clamped = Math.max(0, d);
+      if (minMeters === null || clamped < minMeters) {
+        minMeters = clamped;
+      }
     }
   };
 
-  for (const feature of features) {
-    const geom = feature.geometry;
-    if (!geom) continue;
-    if (typeof geom.x === 'number' && typeof geom.y === 'number') {
-      inspectCoord(geom.x, geom.y);
-    }
-    if (Array.isArray(geom.paths)) {
-      for (const path of geom.paths) {
-        for (const coord of path) {
-          if (Array.isArray(coord) && coord.length >= 2) {
-            inspectCoord(coord[0], coord[1]);
+  for (const feat of features) {
+    try {
+      switch (feat.geometry.type) {
+        case 'Point': {
+          recordDistance(distance(origin, feat as Feature<Point>, { units: 'meters' }));
+          break;
+        }
+        case 'LineString': {
+          recordDistance(
+            pointToLineDistance(origin, feat as Feature<LineString>, { units: 'meters' }),
+          );
+          break;
+        }
+        case 'MultiLineString': {
+          for (const coords of feat.geometry.coordinates) {
+            if (coords.length >= 2) {
+              recordDistance(
+                pointToLineDistance(origin, lineString(coords), { units: 'meters' }),
+              );
+            }
           }
+          break;
+        }
+        case 'Polygon':
+        case 'MultiPolygon': {
+          const polyFeature = feat as Feature<Polygon | MultiPolygon>;
+          if (booleanPointInPolygon(origin, polyFeature)) {
+            return 0;
+          }
+          recordDistance(pointToPolygonDistance(origin, polyFeature, { units: 'meters' }));
+          break;
         }
       }
-    }
-    if (Array.isArray(geom.rings)) {
-      for (const ring of geom.rings) {
-        for (const coord of ring) {
-          if (Array.isArray(coord) && coord.length >= 2) {
-            inspectCoord(coord[0], coord[1]);
-          }
-        }
-      }
+    } catch {
+      // Skip malformed geometry rather than failing the entire buffer check.
     }
   }
 
@@ -292,7 +473,8 @@ async function querySpatialBufferLayer(
   radiusMeters: number,
   fetchImpl: typeof fetch,
   timeoutMs: number,
-): Promise<SpatialBufferCheckResult> {
+  nowMs: number,
+): Promise<BufferLayerQueryOutcome> {
   const meta = BUFFER_LAYER_META[layerKey];
   const bufferResult = await spatialBufferTool.handler(
     { center, radiusMeters },
@@ -311,20 +493,23 @@ async function querySpatialBufferLayer(
 
   if (!bufferFeature) {
     return {
-      layerKey,
-      label: meta.label,
-      radiusMeters,
-      status: 'UNAVAILABLE',
-      featureCount: null,
-      nearestDistanceM: null,
-      note: 'Spatial buffer geometry could not be computed.',
-      sourceUrl: meta.url,
+      result: {
+        layerKey,
+        label: meta.label,
+        radiusMeters,
+        status: 'UNAVAILABLE',
+        featureCount: null,
+        nearestDistanceM: null,
+        note: 'Spatial buffer geometry could not be computed.',
+        sourceUrl: meta.url,
+      },
+      truncated: false,
+      truncationWarning: null,
     };
   }
 
-  const [minLng, minLat, maxLng, maxLat] = bbox(
-    bufferFeature as unknown as Feature<Polygon | MultiPolygon>,
-  );
+  const bufferPoly = bufferFeature as unknown as Feature<Polygon | MultiPolygon>;
+  const [minLng, minLat, maxLng, maxLat] = bbox(bufferPoly);
 
   const params = new URLSearchParams({
     where: '1=1',
@@ -335,144 +520,125 @@ async function querySpatialBufferLayer(
     spatialRel: 'esriSpatialRelIntersects',
     returnGeometry: 'true',
     outFields: 'OBJECTID',
-    resultRecordCount: '25',
+    resultRecordCount: '100',
     f: 'json',
   });
 
-  const url = `${meta.url}/query?${params.toString()}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const queryOutcome = await queryCoctOdpLayer<EsriFeature>({
+    hosts: meta.hosts,
+    layerId: meta.layerId,
+    params,
+    fetchImpl,
+    timeoutMs,
+    maxResponseBytes: MAX_BUFFER_RESPONSE_BYTES,
+    maxPages: MAX_BUFFER_PAGES,
+    nowMs,
+  });
 
-  try {
-    const res = await fetchImpl(url, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      return {
+  if (!queryOutcome.ok) {
+    const reasonNote =
+      queryOutcome.reason === 'timeout'
+        ? `${meta.label} query timed out; buffer status unknown.`
+        : `${meta.label} layer unavailable (${queryOutcome.errorMessage ?? queryOutcome.reason ?? 'upstream_error'}); buffer status unknown.`;
+    return {
+      result: {
         layerKey,
         label: meta.label,
         radiusMeters,
         status: 'UNAVAILABLE',
         featureCount: null,
         nearestDistanceM: null,
-        note: `${meta.label} layer returned HTTP ${res.status}; buffer status unknown.`,
+        note: reasonNote,
         sourceUrl: meta.url,
-      };
-    }
+      },
+      truncated: false,
+      truncationWarning: null,
+    };
+  }
 
-    const text = await res.text();
-    if (text.length > MAX_BUFFER_RESPONSE_BYTES) {
-      return {
-        layerKey,
-        label: meta.label,
-        radiusMeters,
-        status: 'UNAVAILABLE',
-        featureCount: null,
-        nearestDistanceM: null,
-        note: `${meta.label} response exceeded size limit; buffer status unknown.`,
-        sourceUrl: meta.url,
-      };
-    }
-
-    let parsed: unknown;
+  const intersectingFeatures: SitingGeoJsonFeature[] = [];
+  for (const rawFeature of queryOutcome.features) {
+    const geoFeature = esriFeatureToGeoJson(rawFeature);
+    if (!geoFeature) continue;
     try {
-      parsed = JSON.parse(text);
+      if (booleanIntersects(geoFeature, bufferPoly)) {
+        intersectingFeatures.push(geoFeature);
+      }
     } catch {
-      return {
-        layerKey,
-        label: meta.label,
-        radiusMeters,
-        status: 'UNAVAILABLE',
-        featureCount: null,
-        nearestDistanceM: null,
-        note: `${meta.label} returned non-JSON payload; buffer status unknown.`,
-        sourceUrl: meta.url,
-      };
+      // Ignore malformed geometry that fails intersection predicate.
     }
+  }
 
-    const payload = parsed as { error?: unknown; features?: unknown };
-    if (!payload || typeof payload !== 'object' || payload.error || !Array.isArray(payload.features)) {
-      return {
-        layerKey,
-        label: meta.label,
-        radiusMeters,
-        status: 'UNAVAILABLE',
-        featureCount: null,
-        nearestDistanceM: null,
-        note: `${meta.label} layer returned an upstream error; buffer status unknown.`,
-        sourceUrl: meta.url,
-      };
-    }
+  const count = intersectingFeatures.length;
+  const nearestDistanceM =
+    count > 0 ? extractNearestDistanceMeters(center, intersectingFeatures) : null;
 
-    const features = payload.features as EsriFeature[];
-    const count = features.length;
-    const nearestDistanceM =
-      count > 0 ? extractNearestDistanceMeters(center, features) : null;
+  const truncated = queryOutcome.truncated;
+  const truncationWarning = truncated
+    ? `${meta.label} query reached pagination limit (${queryOutcome.pagesFetched} page(s)); results may be incomplete.`
+    : null;
+  const truncationSuffix = truncationWarning ? ` ${truncationWarning}` : '';
 
-    if (meta.kind === 'sensitive') {
-      return {
+  if (meta.kind === 'sensitive') {
+    const baseNote =
+      count > 0
+        ? `${count} feature(s) detected within ${radiusMeters}m buffer; requires statutory mitigation / consent review.`
+        : `No intersecting features detected within ${radiusMeters}m buffer.`;
+    return {
+      result: {
         layerKey,
         label: meta.label,
         radiusMeters,
         status: count > 0 ? 'FLAGGED' : 'CLEAR',
         featureCount: count,
         nearestDistanceM,
-        note:
-          count > 0
-            ? `${count} feature(s) detected within ${radiusMeters}m buffer; requires statutory mitigation / consent review.`
-            : `No intersecting features detected within ${radiusMeters}m buffer.`,
+        note: `${baseNote}${truncationSuffix}`,
         sourceUrl: meta.url,
-      };
-    }
+      },
+      truncated,
+      truncationWarning,
+    };
+  }
 
-    if (meta.kind === 'access') {
-      return {
+  if (meta.kind === 'access') {
+    const baseNote =
+      count > 0
+        ? `${count} road centerline segment(s) within ${radiusMeters}m buffer.`
+        : `No mapped road centerline detected within ${radiusMeters}m buffer; vehicular access may be constrained.`;
+    return {
+      result: {
         layerKey,
         label: meta.label,
         radiusMeters,
         status: count > 0 ? 'PRESENT' : 'FLAGGED',
         featureCount: count,
         nearestDistanceM,
-        note:
-          count > 0
-            ? `${count} road centerline segment(s) within ${radiusMeters}m buffer.`
-            : `No mapped road centerline detected within ${radiusMeters}m buffer; vehicular access may be constrained.`,
+        note: `${baseNote}${truncationSuffix}`,
         sourceUrl: meta.url,
-      };
-    }
+      },
+      truncated,
+      truncationWarning,
+    };
+  }
 
-    return {
+  const baseNote =
+    count > 0
+      ? `${count} CoCT substation feature(s) located within ${radiusMeters}m.`
+      : `No CoCT substation point located within ${radiusMeters}m.`;
+  return {
+    result: {
       layerKey,
       label: meta.label,
       radiusMeters,
       status: count > 0 ? 'PRESENT' : 'CLEAR',
       featureCount: count,
       nearestDistanceM,
-      note:
-        count > 0
-          ? `${count} CoCT substation feature(s) located within ${radiusMeters}m.`
-          : `No CoCT substation point located within ${radiusMeters}m.`,
+      note: `${baseNote}${truncationSuffix}`,
       sourceUrl: meta.url,
-    };
-  } catch (err) {
-    const isTimeout = err instanceof Error && err.name === 'AbortError';
-    return {
-      layerKey,
-      label: meta.label,
-      radiusMeters,
-      status: 'UNAVAILABLE',
-      featureCount: null,
-      nearestDistanceM: null,
-      note: isTimeout
-        ? `${meta.label} query timed out; buffer status unknown.`
-        : `${meta.label} layer unreachable; buffer status unknown.`,
-      sourceUrl: meta.url,
-    };
-  } finally {
-    clearTimeout(timer);
-  }
+    },
+    truncated,
+    truncationWarning,
+  };
 }
 
 function summarizeSubstation(grid: GridCapacityResult): SitingSubstationSummary {
@@ -692,6 +858,7 @@ function scoreRoadAccess(
 function scoreBufferClearance(
   buffers: SpatialBufferCheckResult[],
   weight: number,
+  truncatedLayerKeys: ReadonlySet<BufferLayerKey>,
 ): SitingSubScore {
   const heritage = buffers.find((b) => b.layerKey === 'heritage');
   const schools = buffers.find((b) => b.layerKey === 'schools');
@@ -701,45 +868,67 @@ function scoreBufferClearance(
   );
 
   const unavailableCount = sensitive.filter((b) => b.status === 'UNAVAILABLE').length;
-  if (sensitive.length === 0 || unavailableCount === sensitive.length) {
+  const truncatedClearCount = sensitive.filter(
+    (b) => b.status === 'CLEAR' && truncatedLayerKeys.has(b.layerKey),
+  ).length;
+
+  const flaggedLabels: string[] = [];
+  if (heritage?.status === 'FLAGGED') {
+    flaggedLabels.push('Heritage');
+  }
+  if (schools?.status === 'FLAGGED') {
+    flaggedLabels.push('Schools');
+  }
+  if (health?.status === 'FLAGGED') {
+    flaggedLabels.push('Health');
+  }
+
+  if (sensitive.length < 3 || unavailableCount > 0 || truncatedClearCount > 0) {
+    const rationaleParts: string[] = [];
+    if (flaggedLabels.length > 0) {
+      rationaleParts.push(`Sensitive buffer intersections flagged: ${flaggedLabels.join(', ')}.`);
+    }
+    if (sensitive.length === 0 || unavailableCount === sensitive.length) {
+      rationaleParts.push(
+        'Heritage, school, and health buffer layers were unavailable; clearance cannot be confirmed.',
+      );
+    } else if (unavailableCount > 0) {
+      rationaleParts.push(
+        `${unavailableCount} sensitive-receptor buffer layer(s) unavailable; clearance cannot be confirmed.`,
+      );
+    }
+    if (truncatedClearCount > 0) {
+      rationaleParts.push(
+        `${truncatedClearCount} sensitive-receptor buffer layer(s) truncated at pagination limit; clearance cannot be confirmed.`,
+      );
+    }
     return {
       score: null,
       weight,
       status: 'UNKNOWN',
-      rationale: 'Heritage, school, and health buffer layers were unavailable; clearance cannot be confirmed.',
+      rationale: rationaleParts.join(' '),
     };
   }
 
   let pts = 100;
-  const flaggedLabels: string[] = [];
   if (heritage?.status === 'FLAGGED') {
     pts -= 40;
-    flaggedLabels.push('Heritage');
   }
   if (schools?.status === 'FLAGGED') {
     pts -= 35;
-    flaggedLabels.push('Schools');
   }
   if (health?.status === 'FLAGGED') {
     pts -= 35;
-    flaggedLabels.push('Health');
   }
-  pts -= unavailableCount * 15;
 
   const clamped = Math.max(0, Math.min(100, pts));
-  let status: SitingSubScore['status'] = 'CLEAR';
-  if (flaggedLabels.length > 0) {
-    status = clamped <= 40 ? 'CONSTRAINED' : 'CONDITIONAL';
-  } else if (unavailableCount > 0) {
-    status = 'UNKNOWN';
-  }
+  const status: SitingSubScore['status'] =
+    flaggedLabels.length > 0 ? (clamped <= 40 ? 'CONSTRAINED' : 'CONDITIONAL') : 'CLEAR';
 
   const rationale =
     flaggedLabels.length > 0
       ? `Sensitive buffer intersections flagged: ${flaggedLabels.join(', ')}.`
-      : unavailableCount > 0
-        ? `${unavailableCount} sensitive-receptor buffer layer(s) unavailable; partial clearance only.`
-        : 'No heritage, school, or health buffer intersections detected within configured radii.';
+      : 'No heritage, school, or health buffer intersections detected within configured radii.';
 
   return { score: clamped, weight, status, rationale };
 }
@@ -749,6 +938,7 @@ function buildScorecard(
   substationSummary: SitingSubstationSummary,
   statutory: SitingStatutoryAssessment,
   buffers: SpatialBufferCheckResult[],
+  truncatedLayerKeys: ReadonlySet<BufferLayerKey>,
 ): SitingScorecard {
   const { weights } = PROFILE_CONFIGS[profile];
   const roadBuffer = buffers.find((b) => b.layerKey === 'roadCenterline')!;
@@ -756,7 +946,11 @@ function buildScorecard(
   const gridHeadroom = scoreGridHeadroom(substationSummary, weights.gridHeadroom);
   const statutoryConsent = scoreStatutoryConsent(statutory, weights.statutoryConsent);
   const roadAccess = scoreRoadAccess(roadBuffer, weights.roadAccess);
-  const bufferClearance = scoreBufferClearance(buffers, weights.bufferClearance);
+  const bufferClearance = scoreBufferClearance(
+    buffers,
+    weights.bufferClearance,
+    truncatedLayerKeys,
+  );
 
   // Fail-closed weighted composite: unknown (null) sub-scores contribute 0.
   const weightedSum =
@@ -772,18 +966,22 @@ function buildScorecard(
     gridMapped && gridHeadroom.status === 'CLEAR';
 
   const hasSensitiveFlag = buffers.some(
-    (b) =>
-      (b.layerKey === 'heritage' || b.layerKey === 'schools' || b.layerKey === 'health') &&
-      b.status === 'FLAGGED',
+    (b) => SENSITIVE_BUFFER_LAYER_KEYS.has(b.layerKey) && b.status === 'FLAGGED',
   );
-  const hasUnavailableLayer = buffers.some((b) => b.status === 'UNAVAILABLE');
+  const hasRequiredUnavailableLayer = buffers.some(
+    (b) => REQUIRED_BUFFER_LAYER_KEYS.has(b.layerKey) && b.status === 'UNAVAILABLE',
+  );
+  const hasTruncatedClearSensitiveLayer = buffers.some(
+    (b) =>
+      SENSITIVE_BUFFER_LAYER_KEYS.has(b.layerKey) &&
+      b.status === 'CLEAR' &&
+      truncatedLayerKeys.has(b.layerKey),
+  );
 
   let verdict: SitingVerdict;
   if (statutory.regulatoryStatus === 'REZONING_REQUIRED') {
     verdict = 'BLOCKED';
-  } else if (!gridMapped) {
-    verdict = 'INCOMPLETE_DATA';
-  } else if (hasUnavailableLayer && compositeScore < 70) {
+  } else if (!gridMapped || hasRequiredUnavailableLayer || hasTruncatedClearSensitiveLayer) {
     verdict = 'INCOMPLETE_DATA';
   } else if (
     statutory.regulatoryStatus === 'CONSENT_REQUIRED' ||
@@ -849,7 +1047,8 @@ export async function screenParcelInfrastructureSiting(
     'health',
   ];
 
-  const [gridCapacity, ...buffers] = await Promise.all([
+  const nowMs = nowDate.getTime();
+  const [gridCapacity, ...bufferOutcomes] = await Promise.all([
     gridQueryFn(
       { coordinates: coords, parcelSg26 },
       {
@@ -866,9 +1065,17 @@ export async function screenParcelInfrastructureSiting(
         config.radiiMeters[layerKey],
         fetchImpl,
         timeoutMs,
+        nowMs,
       ),
     ),
   ]);
+
+  const buffers = bufferOutcomes.map((outcome) => outcome.result);
+  const truncatedLayerKeys = new Set<BufferLayerKey>(
+    bufferOutcomes
+      .filter((outcome) => outcome.truncated)
+      .map((outcome) => outcome.result.layerKey),
+  );
 
   const substationSummary = summarizeSubstation(gridCapacity);
   const statutory = evaluateStatutory(request.profile, request.zoningCode);
@@ -877,6 +1084,7 @@ export async function screenParcelInfrastructureSiting(
     substationSummary,
     statutory,
     buffers,
+    truncatedLayerKeys,
   );
 
   const unmappedSupplyNoteApplied =
@@ -894,9 +1102,11 @@ export async function screenParcelInfrastructureSiting(
       `Electricity capacity register unavailable (${gridCapacity.unavailableReason ?? 'upstream_error'}).`,
     );
   }
-  for (const buf of buffers) {
-    if (buf.status === 'UNAVAILABLE') {
-      partialWarnings.push(buf.note);
+  for (const outcome of bufferOutcomes) {
+    if (outcome.result.status === 'UNAVAILABLE') {
+      partialWarnings.push(outcome.result.note);
+    } else if (outcome.truncationWarning) {
+      partialWarnings.push(outcome.truncationWarning);
     }
   }
 

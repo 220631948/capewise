@@ -37,6 +37,13 @@ function makeMockFetch(opts: {
   gridFail?: boolean;
   bufferCounts?: Partial<Record<'substations' | 'road' | 'heritage' | 'schools' | 'health', number>>;
   bufferFail?: boolean;
+  bufferFailLayers?: ReadonlyArray<'substations' | 'road' | 'heritage' | 'schools' | 'health'>;
+  bufferFeatures?: Partial<
+    Record<
+      'substations' | 'road' | 'heritage' | 'schools' | 'health',
+      Array<{ attributes?: Record<string, unknown>; geometry?: Record<string, unknown> }>
+    >
+  >;
 }): typeof fetch {
   return (async (input: Parameters<typeof fetch>[0]) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -55,41 +62,46 @@ function makeMockFetch(opts: {
       return new Response('layer offline', { status: 502 });
     }
 
+    // Place default point features at the center of the queried envelope so circular
+    // buffer intersection filtering accurately reflects in-buffer mock features.
+    const parsedUrl = new URL(url);
+    const geomParam = parsedUrl.searchParams.get('geometry') ?? '';
+    const envParts = geomParam.split(',').map(Number);
+    const envCenter: [number, number] =
+      envParts.length === 4 && envParts.every(Number.isFinite)
+        ? [(envParts[0] + envParts[2]) / 2, (envParts[1] + envParts[3]) / 2]
+        : [18.4722, -33.9145];
+
     const makePointFeatures = (count: number) =>
       Array.from({ length: count }, (_, idx) => ({
         attributes: { OBJECTID: idx + 1 },
-        geometry: { x: 18.4722, y: -33.9145 },
+        geometry: { x: envCenter[0], y: envCenter[1] },
       }));
 
-    if (url.includes('ODP_SPLIT_1/FeatureServer/0')) {
-      return new Response(
-        JSON.stringify({ features: makePointFeatures(opts.bufferCounts?.substations ?? 1) }),
-        { status: 200 },
-      );
-    }
-    if (url.includes('ODP_SPLIT_6/FeatureServer/8')) {
-      return new Response(
-        JSON.stringify({ features: makePointFeatures(opts.bufferCounts?.road ?? 1) }),
-        { status: 200 },
-      );
-    }
-    if (url.includes('ODP_SPLIT_3/FeatureServer/3')) {
-      return new Response(
-        JSON.stringify({ features: makePointFeatures(opts.bufferCounts?.heritage ?? 0) }),
-        { status: 200 },
-      );
-    }
-    if (url.includes('Community_Services/MapServer/6')) {
-      return new Response(
-        JSON.stringify({ features: makePointFeatures(opts.bufferCounts?.schools ?? 0) }),
-        { status: 200 },
-      );
-    }
-    if (url.includes('ODP_SPLIT_2/FeatureServer/13')) {
-      return new Response(
-        JSON.stringify({ features: makePointFeatures(opts.bufferCounts?.health ?? 0) }),
-        { status: 200 },
-      );
+    const layerMatch: Array<{
+      key: 'substations' | 'road' | 'heritage' | 'schools' | 'health';
+      pattern: string;
+      defaultCount: number;
+    }> = [
+      { key: 'substations', pattern: 'ODP_SPLIT_1/FeatureServer/0', defaultCount: 1 },
+      { key: 'road', pattern: 'ODP_SPLIT_6/FeatureServer/8', defaultCount: 1 },
+      { key: 'heritage', pattern: 'ODP_SPLIT_3/FeatureServer/3', defaultCount: 0 },
+      { key: 'schools', pattern: 'Community_Services/MapServer/6', defaultCount: 0 },
+      { key: 'health', pattern: 'ODP_SPLIT_2/FeatureServer/13', defaultCount: 0 },
+    ];
+
+    for (const layer of layerMatch) {
+      if (url.includes(layer.pattern)) {
+        if (opts.bufferFailLayers?.includes(layer.key)) {
+          return new Response('layer offline', { status: 503 });
+        }
+        const custom = opts.bufferFeatures?.[layer.key];
+        const features =
+          custom !== undefined
+            ? custom
+            : makePointFeatures(opts.bufferCounts?.[layer.key] ?? layer.defaultCount);
+        return new Response(JSON.stringify({ features }), { status: 200 });
+      }
     }
 
     return new Response(JSON.stringify({ features: [] }), { status: 200 });
@@ -335,5 +347,317 @@ describe('infrastructureSitingService', () => {
     assert.equal(out.evidence.length, 1);
     assert.equal(out.evidence[0].tier, 1);
     assert.equal(out.evidence[0].toolName, 'infrastructure_siting_screen');
+  });
+
+  it('fails closed to INCOMPLETE_DATA on buffer-only outages across all profiles when grid is mapped', async () => {
+    const mappedDx = [
+      {
+        attributes: {
+          OBJECTID: 201,
+          MAINSUBSTATION: 'Paarden Eiland Main',
+          VOLTAGE: '132/11kV',
+          Instld_MVA: 40,
+          Firm_MVA: 25,
+          Spare: 1,
+          NumSpreBkr: 3,
+          Year: 2025,
+        },
+      },
+    ];
+
+    const cases: Array<{
+      profile: '5g_mast' | 'ev_charging_hub' | 'grid_scale_bess';
+      zoningCode: string;
+      failLayers: ReadonlyArray<'heritage' | 'schools' | 'health' | 'road'>;
+      expectBufferNull: boolean;
+    }> = [
+      { profile: '5g_mast', zoningCode: 'GI1', failLayers: ['heritage'], expectBufferNull: true },
+      {
+        profile: 'ev_charging_hub',
+        zoningCode: 'GB1',
+        failLayers: ['schools', 'health'],
+        expectBufferNull: true,
+      },
+      {
+        profile: 'grid_scale_bess',
+        zoningCode: 'GI1',
+        failLayers: ['road'],
+        expectBufferNull: false,
+      },
+    ];
+
+    for (const tc of cases) {
+      clearGridCapacityCache();
+      const result = await screenParcelInfrastructureSiting(
+        {
+          coordinates: [18.4721, -33.9145],
+          profile: tc.profile,
+          zoningCode: tc.zoningCode,
+        },
+        {
+          fetchImpl: makeMockFetch({
+            dxFeatures: mappedDx,
+            bufferFailLayers: tc.failLayers,
+          }),
+          now: () => new Date('2027-01-01T10:00:00.000Z'),
+        },
+      );
+
+      assert.equal(result.substationSummary.evidenceTier, 'TIER_1_OFFICIAL_GRID_CAPACITY');
+      assert.equal(
+        result.scorecard.verdict,
+        'INCOMPLETE_DATA',
+        `Expected INCOMPLETE_DATA for ${tc.profile} when ${tc.failLayers.join(', ')} unavailable`,
+      );
+      if (tc.expectBufferNull) {
+        assert.equal(result.scorecard.subScores.bufferClearance.score, null);
+        assert.equal(result.scorecard.subScores.bufferClearance.status, 'UNKNOWN');
+      } else {
+        assert.equal(result.scorecard.subScores.roadAccess.score, null);
+        assert.equal(result.scorecard.subScores.roadAccess.status, 'UNKNOWN');
+      }
+      assert.ok(result.provenance.partialWarnings.length >= tc.failLayers.length);
+    }
+  });
+
+  it('excludes square-envelope corner features outside radiusMeters via circular intersection', async () => {
+    clearGridCapacityCache();
+    // Parcel center; for 5g_mast, schools radius is 100m.
+    // A point +90m east and +90m north is ~127m away (inside square bbox, outside 100m circle).
+    const center: [number, number] = [18.4721, -33.9145];
+    const cornerSchool = {
+      attributes: { OBJECTID: 99 },
+      geometry: {
+        x: center[0] + 90 / 92430,
+        y: center[1] + 90 / 111195,
+      },
+    };
+    const cornerRoad = {
+      attributes: { OBJECTID: 100 },
+      geometry: {
+        x: center[0] + 90 / 92430,
+        y: center[1] + 90 / 111195,
+      },
+    };
+
+    const result = await screenParcelInfrastructureSiting(
+      {
+        coordinates: center,
+        profile: '5g_mast',
+        zoningCode: 'GI1',
+      },
+      {
+        fetchImpl: makeMockFetch({
+          dxFeatures: [
+            {
+              attributes: {
+                OBJECTID: 101,
+                MAINSUBSTATION: 'Paarden Eiland Main',
+                VOLTAGE: '132/11kV',
+                Instld_MVA: 40,
+                Firm_MVA: 25,
+                Spare: 1,
+                NumSpreBkr: 3,
+              },
+            },
+          ],
+          bufferFeatures: {
+            schools: [cornerSchool],
+            road: [cornerRoad],
+          },
+        }),
+        now: () => new Date('2027-01-01T10:00:00.000Z'),
+      },
+    );
+
+    const schoolsBuf = result.buffers.find((b) => b.layerKey === 'schools');
+    assert.equal(schoolsBuf?.status, 'CLEAR');
+    assert.equal(schoolsBuf?.featureCount, 0);
+    assert.equal(schoolsBuf?.nearestDistanceM, null);
+
+    const roadBuf = result.buffers.find((b) => b.layerKey === 'roadCenterline');
+    assert.equal(roadBuf?.status, 'FLAGGED');
+    assert.equal(roadBuf?.featureCount, 0);
+    assert.equal(roadBuf?.nearestDistanceM, null);
+  });
+
+  it('computes 0m for contained polygon rings and exact perpendicular distance for straight roads', async () => {
+    clearGridCapacityCache();
+    const center: [number, number] = [18.4721, -33.9145];
+    const degLng200m = 200 / 92430;
+    const degLat20m = 20 / 111195;
+    const degLat150m = 150 / 111195;
+
+    // Heritage polygon enclosing the parcel center with vertices ~200m+ away
+    const enclosingHeritagePolygon = {
+      attributes: { OBJECTID: 301 },
+      geometry: {
+        rings: [
+          [
+            [center[0] - degLng200m, center[1] - degLat150m],
+            [center[0] - degLng200m, center[1] + degLat150m],
+            [center[0] + degLng200m, center[1] + degLat150m],
+            [center[0] + degLng200m, center[1] - degLat150m],
+            [center[0] - degLng200m, center[1] - degLat150m],
+          ],
+        ],
+      },
+    };
+
+    // 400m straight east-west road passing 20m north of the parcel center (endpoints ~201m away)
+    const straightRoadSegment = {
+      attributes: { OBJECTID: 302 },
+      geometry: {
+        paths: [
+          [
+            [center[0] - degLng200m, center[1] + degLat20m],
+            [center[0] + degLng200m, center[1] + degLat20m],
+          ],
+        ],
+      },
+    };
+
+    const result = await screenParcelInfrastructureSiting(
+      {
+        coordinates: center,
+        profile: '5g_mast',
+        zoningCode: 'GI1',
+      },
+      {
+        fetchImpl: makeMockFetch({
+          dxFeatures: [
+            {
+              attributes: {
+                OBJECTID: 101,
+                MAINSUBSTATION: 'Paarden Eiland Main',
+                VOLTAGE: '132/11kV',
+                Instld_MVA: 40,
+                Firm_MVA: 25,
+                Spare: 1,
+                NumSpreBkr: 3,
+              },
+            },
+          ],
+          bufferFeatures: {
+            heritage: [enclosingHeritagePolygon],
+            road: [straightRoadSegment],
+          },
+        }),
+        now: () => new Date('2027-01-01T10:00:00.000Z'),
+      },
+    );
+
+    const heritageBuf = result.buffers.find((b) => b.layerKey === 'heritage');
+    assert.equal(heritageBuf?.status, 'FLAGGED');
+    assert.equal(heritageBuf?.nearestDistanceM, 0);
+
+    const roadBuf = result.buffers.find((b) => b.layerKey === 'roadCenterline');
+    assert.equal(roadBuf?.status, 'PRESENT');
+    assert.equal(roadBuf?.nearestDistanceM, 20);
+    assert.equal(result.scorecard.subScores.roadAccess.score, 100);
+  });
+
+  it('paginates via queryCoctOdpLayer on exceededTransferLimit and fails closed when truncated sensitive layer is CLEAR', async () => {
+    clearGridCapacityCache();
+    const center: [number, number] = [18.4721, -33.9145];
+    const heritageOffsets: string[] = [];
+    const outOfCirclePoint = {
+      attributes: { OBJECTID: 501 },
+      geometry: {
+        x: center[0] + 90 / 92430,
+        y: center[1] + 90 / 111195,
+      },
+    };
+
+    const baseFetch = makeMockFetch({
+      dxFeatures: [
+        {
+          attributes: {
+            OBJECTID: 101,
+            MAINSUBSTATION: 'Paarden Eiland Main',
+            VOLTAGE: '132/11kV',
+            Instld_MVA: 40,
+            Firm_MVA: 25,
+            Spare: 1,
+            NumSpreBkr: 3,
+          },
+        },
+      ],
+      bufferCounts: { substations: 1, road: 1, schools: 0, health: 0 },
+    });
+
+    const paginatedFetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('ODP_SPLIT_3/FeatureServer/3')) {
+        const parsed = new URL(url);
+        heritageOffsets.push(parsed.searchParams.get('resultOffset') ?? '0');
+        return new Response(
+          JSON.stringify({
+            features: [outOfCirclePoint],
+            exceededTransferLimit: true,
+          }),
+          { status: 200 },
+        );
+      }
+      return baseFetch(input, init);
+    }) as unknown as typeof fetch;
+
+    const result = await screenParcelInfrastructureSiting(
+      {
+        coordinates: center,
+        profile: '5g_mast',
+        zoningCode: 'GI1',
+      },
+      {
+        fetchImpl: paginatedFetch,
+        now: () => new Date('2027-01-01T10:00:00.000Z'),
+      },
+    );
+
+    assert.deepEqual(heritageOffsets, ['0', '1', '2']);
+    const heritageBuf = result.buffers.find((b) => b.layerKey === 'heritage');
+    assert.equal(heritageBuf?.status, 'CLEAR');
+    assert.ok(heritageBuf?.note.includes('pagination limit'));
+    assert.ok(
+      result.provenance.partialWarnings.some((w) => w.includes('pagination limit')),
+      'Expected truncation warning in provenance.partialWarnings',
+    );
+    assert.equal(result.scorecard.verdict, 'INCOMPLETE_DATA');
+    assert.equal(result.scorecard.subScores.bufferClearance.score, null);
+  });
+
+  it('agent-core tool suppresses Tier-1 evidence and appends partialWarnings during buffer-only outages', async () => {
+    clearGridCapacityCache();
+    const deps: AgentEngineDeps = {
+      fetch: makeMockFetch({
+        dxFeatures: [
+          {
+            attributes: {
+              OBJECTID: 7,
+              MAINSUBSTATION: 'Bellville Main',
+              VOLTAGE: '132/11kV',
+              Instld_MVA: 45,
+              Spare: 1,
+              NumSpreBkr: 2,
+            },
+          },
+        ],
+        bufferFailLayers: ['heritage'],
+      }),
+      now: () => new Date('2027-01-01T10:00:00.000Z'),
+      newId: () => 'test-id',
+    };
+
+    const tool = createInfrastructureSitingTool(deps);
+    const out = await tool.handler(
+      { center: [18.6301, -33.9001], profile: 'grid_scale_bess', zoningCode: 'GI1' },
+      { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr2', budgetRemainingCent: 100 },
+    );
+
+    assert.equal(out.evidence.length, 0);
+    const textItem = out.content.find((c) => c.type === 'text');
+    assert.ok(textItem && textItem.type === 'text');
+    assert.ok(textItem.text.includes('INCOMPLETE_DATA'));
+    assert.ok(textItem.text.includes('Heritage Protection & Inventory'));
   });
 });
