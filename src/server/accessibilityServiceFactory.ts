@@ -131,6 +131,8 @@ function loadCatalogSnapshotFromDisk(catalogPath: string): CatalogLoadResult {
   }
 }
 
+export { DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS };
+
 export function createConfiguredAccessibilityScorecardService(
   options: AccessibilityServiceFactoryOptions = {}
 ): ConfiguredAccessibilityServices {

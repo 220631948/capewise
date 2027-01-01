@@ -1,0 +1,12 @@
+# ============================================================
+# FILE: .dockerignore
+# PURPOSE:
+#   Keep the Express API Docker build context minimal by excluding
+#   dependencies, git metadata, source trees, and Valhalla tile archives.
+# ============================================================
+
+*
+!package.json
+!dist/server.cjs
+!public/data/suburb-choropleth.geojson
+!firebase-applet-config.json

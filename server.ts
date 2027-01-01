@@ -800,7 +800,11 @@ import { createCogReflectanceSampler } from './src/services/earthObservation/sen
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
-import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
+import {
+  DEFAULT_ROUTING_HEALTH_TIMEOUT_MS,
+  registerHealthRoute,
+} from './src/server/routes/healthRoute.ts';
+import type { ValhallaNetworkProvider } from './src/services/urban/ValhallaNetworkProvider.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createAccessibilityHealthHandler } from './src/server/routes/accessibilityHealthRoute.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
@@ -1485,10 +1489,16 @@ async function startServer() {
 
   // Health Check & Readiness — registered unconditionally before the dev/prod branch so
   // /api/health and /api/health/ready answer in production (dist) as well as dev (Vite middleware).
+  let accessibilityRoutingProvider: ValhallaNetworkProvider | null = null;
   let accessibilityHealthMonitor: AccessibilityHealthMonitor | null = null;
   registerHealthRoute(app, {
     getAdminApp,
     getAccessibilityHealthMonitor: () => accessibilityHealthMonitor,
+    checkRoutingHealth: () =>
+      accessibilityRoutingProvider
+        ? accessibilityRoutingProvider.checkHealth(DEFAULT_ROUTING_HEALTH_TIMEOUT_MS)
+        : Promise.resolve(null),
+    routingHealthTimeoutMs: DEFAULT_ROUTING_HEALTH_TIMEOUT_MS,
   });
 
   // ---------------------------------------------------------------------------
@@ -3242,6 +3252,7 @@ async function startServer() {
     amenityCatalog: accessibilityAmenityCatalog,
     metadata: accessibilityStartupMetadata,
   } = createConfiguredAccessibilityScorecardService();
+  accessibilityRoutingProvider = valhallaRoutingProvider;
   accessibilityHealthMonitor = configuredAccessibilityHealthMonitor;
 
   const enrichPropertyContextHandler = createEnrichPropertyContextHandler({
