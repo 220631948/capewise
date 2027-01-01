@@ -31,6 +31,7 @@ import {
 } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import {
+  getAcquisitionRadar,
   getAcquisitionRadarPreview,
   getLiveAcquisitionRadar,
   type AcquisitionRadarResult,
@@ -38,7 +39,10 @@ import {
 
 export interface AcquisitionRadarRouteDeps {
   getLiveRadar?: (opts: { suburb?: string; limit?: number }) => Promise<AcquisitionRadarResult>;
+  getAcquisitionRadar?: typeof getAcquisitionRadar;
 }
+
+export type AcquisitionRadarRouteDependencies = AcquisitionRadarRouteDeps;
 
 function hasAuthorizationHeader(req: Request): boolean {
   const raw = req.headers.authorization;
@@ -75,12 +79,27 @@ export function createOptionalRadarAuthMiddleware(
   };
 }
 
-export function handleAcquisitionRadarPreview(req: Request, res: Response): Response {
-  const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
-  const result = getAcquisitionRadarPreview({ suburb });
-  res.setHeader('Cache-Control', 'public, max-age=300');
-  res.setHeader('Vary', 'Authorization');
-  return res.status(200).json({ data: result });
+export function handleAcquisitionRadarPreview(
+  req: Request,
+  res: Response,
+  deps: AcquisitionRadarRouteDeps = {},
+): Response {
+  try {
+    const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
+    const result = deps.getAcquisitionRadar
+      ? deps.getAcquisitionRadar({ suburb, authenticated: false })
+      : getAcquisitionRadarPreview({ suburb });
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Vary', 'Authorization');
+    return res.status(200).json({ data: result });
+  } catch {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Vary', 'Authorization');
+    return res.status(500).json({
+      code: 'ACQUISITION_RADAR_ERROR',
+      message: 'Acquisition radar preview could not be assembled.',
+    });
+  }
 }
 
 export async function handleAcquisitionRadarFull(
@@ -93,8 +112,11 @@ export async function handleAcquisitionRadarFull(
     const suburb = typeof req.query.suburb === 'string' ? req.query.suburb : undefined;
     const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
     const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
-    const loadLive = deps.getLiveRadar ?? getLiveAcquisitionRadar;
-    const result = await loadLive({ suburb, limit });
+    const result = deps.getLiveRadar
+      ? await deps.getLiveRadar({ suburb, limit })
+      : deps.getAcquisitionRadar
+        ? deps.getAcquisitionRadar({ suburb, authenticated: true, limit })
+        : await getLiveAcquisitionRadar({ suburb, limit });
 
     if (result.dataStatus === 'upstream-unavailable') {
       res.setHeader('Cache-Control', 'no-store');
@@ -108,7 +130,7 @@ export async function handleAcquisitionRadarFull(
     res.setHeader('Cache-Control', 'private, no-store');
     return res.status(200).json({ data: result });
   } catch {
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'private, no-store');
     return res.status(500).json({
       code: 'ACQUISITION_RADAR_ERROR',
       message: 'Live acquisition radar rankings could not be assembled.',
@@ -118,13 +140,13 @@ export async function handleAcquisitionRadarFull(
 
 export function createAcquisitionRadarRouter(
   requireAuthMiddleware: RequestHandler,
-  previewLimiter?: RequestHandler,
+  limiter?: RequestHandler,
   deps: AcquisitionRadarRouteDeps = {},
 ): Router {
   const router = Router();
   const optionalAuth = createOptionalRadarAuthMiddleware(requireAuthMiddleware);
   const radarLimiter =
-    previewLimiter ??
+    limiter ??
     rateLimit({
       windowMs: 60 * 1000,
       max: 60,
@@ -136,7 +158,7 @@ export function createAcquisitionRadarRouter(
       },
     });
   router.get('/api/planning/acquisition-radar/preview', radarLimiter, (req, res) => {
-    handleAcquisitionRadarPreview(req, res);
+    handleAcquisitionRadarPreview(req, res, deps);
   });
 
   const dualModeHandler: RequestHandler = (req, res) => {
@@ -144,7 +166,7 @@ export function createAcquisitionRadarRouter(
       void handleAcquisitionRadarFull(req, res, deps);
       return;
     }
-    handleAcquisitionRadarPreview(req, res);
+    handleAcquisitionRadarPreview(req, res, deps);
   };
 
   router.get('/api/planning/acquisition-radar', radarLimiter, optionalAuth, dualModeHandler);
