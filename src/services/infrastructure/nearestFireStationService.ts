@@ -52,7 +52,7 @@ interface FireStationPoint {
 }
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const PER_ATTEMPT_TIMEOUT_MS = 5_000;
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 5_000;
 
 type StationLoadResult =
   | { ok: true; items: FireStationPoint[] }
@@ -65,6 +65,10 @@ let inFlightStationsLoad: Promise<StationLoadResult> | null = null;
 export function resetFireStationCache(): void {
   cachedStations = null;
   inFlightStationsLoad = null;
+}
+
+export function clearNearestFireStationCache(): void {
+  resetFireStationCache();
 }
 
 function makeUnavailableSummary(
@@ -83,23 +87,34 @@ function makeUnavailableSummary(
   };
 }
 
+function isTimeoutOrAbortError(err: unknown): boolean {
+  if (err instanceof Error) {
+    return err.name === 'AbortError' || err.name === 'TimeoutError';
+  }
+  if (typeof err === 'object' && err !== null && 'name' in err) {
+    const name = String((err as { name: unknown }).name);
+    return name === 'AbortError' || name === 'TimeoutError';
+  }
+  return false;
+}
+
 async function loadFireStations(
   fetchImpl: typeof fetch,
   nowMs: number,
-  perAttemptTimeoutMs: number,
+  attemptTimeoutMs: number,
   useSharedCache: boolean,
+  callerSignal?: AbortSignal,
 ): Promise<StationLoadResult> {
   try {
     const url =
       `${COCT_ODP_LAYERS.fireStations.url}/query` +
       `?where=1%3D1&outFields=FIRE_STN_NAME&outSR=4326&f=geojson&resultRecordCount=100`;
-    const res = await fetchWithCoctFailover(
-      url,
-      undefined,
+    const res = await fetchWithCoctFailover(url, {
+      attemptTimeoutMs,
+      callerSignal,
       fetchImpl,
       nowMs,
-      perAttemptTimeoutMs,
-    );
+    });
     if (!res.ok) {
       return { ok: false, unavailableReason: `http_${res.status}` };
     }
@@ -138,8 +153,7 @@ async function loadFireStations(
   } catch (err) {
     return {
       ok: false,
-      unavailableReason:
-        err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'upstream_error',
+      unavailableReason: isTimeoutOrAbortError(err) ? 'timeout' : 'upstream_error',
     };
   }
 }
@@ -158,7 +172,13 @@ function haversineMeters(a: [number, number], b: [number, number]): number {
 
 export async function findNearestFireStation(
   coordinates: [number, number],
-  deps: { fetchImpl?: typeof fetch; nowMs?: number; timeoutMs?: number } = {},
+  deps: {
+    fetchImpl?: typeof fetch;
+    nowMs?: number;
+    attemptTimeoutMs?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<NearestFireStationSummary> {
   const nowMs = deps.nowMs ?? Date.now();
   const retrievedAt = new Date(nowMs).toISOString();
@@ -168,8 +188,10 @@ export async function findNearestFireStation(
     return makeUnavailableSummary(retrievedAt, 'invalid_coordinates');
   }
 
-  const perAttemptTimeoutMs = deps.timeoutMs ?? PER_ATTEMPT_TIMEOUT_MS;
+  const attemptTimeoutMs =
+    deps.attemptTimeoutMs ?? deps.timeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
   const customFetch = deps.fetchImpl;
+  const callerSignal = deps.signal;
   let stations =
     !customFetch && cachedStations && cachedStations.expiresAtMs > nowMs
       ? cachedStations.items
@@ -177,11 +199,11 @@ export async function findNearestFireStation(
 
   if (!stations) {
     let loadResult: StationLoadResult;
-    if (!customFetch) {
+    if (!customFetch && !callerSignal) {
       if (inFlightStationsLoad) {
         loadResult = await inFlightStationsLoad;
       } else {
-        const task = loadFireStations(fetch, nowMs, perAttemptTimeoutMs, true);
+        const task = loadFireStations(fetch, nowMs, attemptTimeoutMs, true);
         inFlightStationsLoad = task;
         try {
           loadResult = await task;
@@ -190,7 +212,13 @@ export async function findNearestFireStation(
         }
       }
     } else {
-      loadResult = await loadFireStations(customFetch, nowMs, perAttemptTimeoutMs, false);
+      loadResult = await loadFireStations(
+        customFetch ?? fetch,
+        nowMs,
+        attemptTimeoutMs,
+        !customFetch,
+        callerSignal,
+      );
     }
 
     if (loadResult.ok === false) {
