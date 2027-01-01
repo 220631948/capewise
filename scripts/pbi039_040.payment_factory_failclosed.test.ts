@@ -272,13 +272,13 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
 
   test('T2.8 PayFast with PAYFAST_PASSPHRASE accepts valid signature and rejects tampered signature', async () => {
     const state: DbState = {};
-    const passphrase = 'factory_test_passphrase';
+    const itnSalt = 'factory_test_itn_salt';
     const svc = buildPaymentGatewayService(
       makeDb(state) as any,
       {
         PAYFAST_MERCHANT_ID: '10000100',
         PAYFAST_MERCHANT_KEY: 'test_key',
-        PAYFAST_PASSPHRASE: passphrase,
+        PAYFAST_PASSPHRASE: itnSalt,
         PAYMENT_HMAC_SECRET: 'test-secret',
       },
       {}
@@ -295,7 +295,7 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
         Object.keys(payload)
           .sort()
           .map((k) => `${k}=${encodeURIComponent(String(payload[k]).trim()).replace(/%20/g, '+')}`)
-          .join('&') + `&passphrase=${encodeURIComponent(passphrase)}`;
+          .join('&') + `&passphrase=${encodeURIComponent(itnSalt)}`;
       return crypto.createHash('md5').update(pfParamString).digest('hex');
     };
     const validSignature = buildSig(fields);

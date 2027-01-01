@@ -47,7 +47,7 @@ const firebaseConfig = JSON.parse(fs.readFileSync('firebase-applet-config.json',
 };
 const PROJECT_ID = firebaseConfig.projectId;
 const CONFIGURED_MERCHANT_ID = '10000100';
-const TEST_PASSPHRASE = 'test_credit_pack_webhook_passphrase';
+const TEST_ITN_SALT = 'test_credit_pack_webhook_itn_salt';
 const TEST_HMAC_SECRET = 'test_strong_hmac_secret_for_credit_pack_webhook_regression_only';
 
 async function freePort(): Promise<number> {
@@ -106,11 +106,11 @@ function fromFirestoreFields(fields: Record<string, any> | undefined): Record<st
   return out;
 }
 
-function buildPayFastSignature(params: Record<string, string>, passphrase: string): string {
+function buildPayFastSignature(params: Record<string, string>, itnSalt: string): string {
   const paramString =
     Object.keys(params)
       .map((k) => `${k}=${encodeURIComponent(params[k]).replace(/%20/g, '+')}`)
-      .join('&') + `&passphrase=${encodeURIComponent(passphrase).replace(/%20/g, '+')}`;
+      .join('&') + `&passphrase=${encodeURIComponent(itnSalt).replace(/%20/g, '+')}`;
   return crypto.createHash('md5').update(paramString).digest('hex');
 }
 
@@ -229,7 +229,7 @@ async function startServer(extraEnv: Record<string, string>) {
     PAYMENT_HMAC_SECRET: TEST_HMAC_SECRET,
     PAYFAST_MERCHANT_ID: CONFIGURED_MERCHANT_ID,
     PAYFAST_MERCHANT_KEY: '46f0cd694581a',
-    PAYFAST_PASSPHRASE: TEST_PASSPHRASE,
+    PAYFAST_PASSPHRASE: TEST_ITN_SALT,
     ...extraEnv,
   };
   const child = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
@@ -275,7 +275,7 @@ describe('POST /api/billing/webhook credit-pack amount and merchant_id validatio
 
       try {
         const postWebhook = async (payload: Record<string, string>) => {
-          const signature = buildPayFastSignature(payload, TEST_PASSPHRASE);
+          const signature = buildPayFastSignature(payload, TEST_ITN_SALT);
           const resp = await fetch(`${srv.base}/api/billing/webhook`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
