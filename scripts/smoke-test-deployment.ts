@@ -19,6 +19,7 @@
  *
  * KEY ELEMENTS:
  *   - probeEndpointWithRetry: Handles HTTP requests with exponential backoff
+ *   - reportConnectorContractOutcomes: Evaluates Step 5 connector probes (fail-open or fail-closed)
  *   - runSmokeTests: Main orchestrator executing all probes in sequence
  *
  * DEPENDENCIES:
@@ -30,6 +31,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-13: Initial implementation for production deployment pipeline.
+ *   - 2026-12-30: Added fail-closed contract probe enforcement via `--require-contracts`
+ *     and `REQUIRE_CONNECTOR_PROBES=true` in Step 5.
  *
  * AI AGENT NOTES:
  *   - Default API host is https://capewise-fd-dev-api.azurewebsites.net
@@ -38,7 +41,13 @@
  * ============================================================
  */
 
-import { runConnectorContractProbes } from './probe-connector-contracts.ts';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+  isRequireConnectorProbesEnabled,
+  runConnectorContractProbes,
+  type SingleProbeOutcome,
+} from './probe-connector-contracts.ts';
 
 interface ProbeResult {
   ok: boolean;
@@ -111,11 +120,41 @@ async function probeWithRetry(
   return { ok: false, status: 0, durationMs: 0, error: 'Max retries exhausted' };
 }
 
+export function reportConnectorContractOutcomes(
+  outcomes: readonly SingleProbeOutcome[],
+  requireContracts: boolean,
+  assertFn: (condition: boolean, testName: string, detail?: string) => void = assert,
+  logFn: (message: string) => void = console.log,
+): void {
+  for (const outcome of outcomes) {
+    if (outcome.status === 'skipped' && !requireContracts) {
+      logFn(`  ○ [SKIP] ${outcome.name} — ${outcome.detail}`);
+    } else if (outcome.status === 'skipped' && requireContracts) {
+      assertFn(
+        false,
+        `Contract probe ${outcome.name} (required)`,
+        `Skipped while fail-closed contract enforcement is active (--require-contracts / REQUIRE_CONNECTOR_PROBES=true): ${outcome.detail}`,
+      );
+    } else {
+      assertFn(
+        outcome.status === 'passed',
+        `Contract probe ${outcome.name}`,
+        outcome.detail,
+      );
+    }
+  }
+}
+
 async function runSmokeTests() {
+  const requireContracts = isRequireConnectorProbesEnabled();
+
   console.log('====================================================');
   console.log('CAPEWISE PRODUCTION DEPLOYMENT SMOKE TEST');
   console.log(`Azure API Host:    ${AZURE_API_HOST}`);
   console.log(`Firebase SPA Host: ${FIREBASE_SPA_HOST}`);
+  console.log(
+    `Contract Probes:   ${requireContracts ? 'REQUIRED (fail-closed)' : 'optional (skip when credentials unset)'}`,
+  );
   console.log('====================================================\n');
 
   // --- 1. Azure App Service API Health Probe ---
@@ -225,18 +264,8 @@ async function runSmokeTests() {
 
   // --- 5. Upstream Connector Contract Probes (BigQuery dryRun & OpenAQ v3 Schema) ---
   console.log('\n--- 5. Upstream Connector Contract Probes ---');
-  const contractSummary = await runConnectorContractProbes();
-  for (const outcome of contractSummary.outcomes) {
-    if (outcome.status === 'skipped') {
-      console.log(`  ○ [SKIP] ${outcome.name} — ${outcome.detail}`);
-    } else {
-      assert(
-        outcome.status === 'passed',
-        `Contract probe ${outcome.name}`,
-        outcome.detail,
-      );
-    }
-  }
+  const contractSummary = await runConnectorContractProbes({ requireContracts });
+  reportConnectorContractOutcomes(contractSummary.outcomes, requireContracts, assert);
 
   console.log('\n====================================================');
   console.log(`SMOKE TEST RESULTS: ${passedTests} / ${totalTests} assertions passed.`);
@@ -247,7 +276,15 @@ async function runSmokeTests() {
   }
 }
 
-runSmokeTests().catch((err) => {
-  console.error('Fatal error executing smoke tests:', err);
-  process.exit(1);
-});
+function isDirectCliRun(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  return import.meta.url === pathToFileURL(resolve(entry)).href;
+}
+
+if (isDirectCliRun()) {
+  runSmokeTests().catch((err) => {
+    console.error('Fatal error executing smoke tests:', err);
+    process.exit(1);
+  });
+}
