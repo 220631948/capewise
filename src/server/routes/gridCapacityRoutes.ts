@@ -20,7 +20,7 @@
  *   - createGridCapacityRouter()
  *
  * DEPENDENCIES:
- *   - express, ../authGuard, ../../services/infrastructure/gridCapacityService
+ *   - express, ./municipalArcgisRouteAdapter, ../../services/infrastructure/gridCapacityService
  *
  * DATA FLOW:
  *   Input: GET with lng, lat, optional sg26.
@@ -30,11 +30,11 @@
  *   - 2026-12-30: Added GET /api/public/infrastructure/grid-capacity bounded preview
  *     endpoint behind rate limiting while keeping GET /api/infrastructure/grid-capacity 401-only.
  *   - 2026-12-26: Created for Beyond Limits Cycle 3.
+ *   - 2026-12-30: Delegated shared auth guard, error mapping, and GET router setup to municipalArcgisRouteAdapter.ts.
  * ============================================================
  */
 
-import { Router, type Request, type RequestHandler, type Response } from 'express';
-import type { AuthedRequest } from '../authGuard.ts';
+import type { Request, RequestHandler, Response, Router } from 'express';
 import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags.ts';
 import type {
   GridCapacityBand,
@@ -47,6 +47,10 @@ import {
   queryGridCapacity,
   type GridCapacityDependencies,
 } from '../../services/infrastructure/gridCapacityService.ts';
+import {
+  createMunicipalArcgisRouter,
+  handleMunicipalArcgisRequest,
+} from './municipalArcgisRouteAdapter.ts';
 
 function parseStrictCoord(raw: unknown): number {
   if (typeof raw !== 'string' || raw.trim() === '') return Number.NaN;
@@ -198,41 +202,19 @@ export async function handleGridCapacityRequest(
   res: Response,
   deps: GridCapacityDependencies = {},
 ): Promise<Response> {
-  const authed = req as AuthedRequest;
-  if (!authed.auth && !(req as Request & { user?: unknown }).user) {
-    return res.status(401).json({
-      code: 'UNAUTHENTICATED',
-      message: 'Authentication required.',
-    });
-  }
-
-  const { lng, lat, sg26 } = parseGridQueryParams(req);
-
-  try {
-    const result = await queryGridCapacity(
-      { coordinates: [lng, lat], parcelSg26: sg26 },
-      deps,
-    );
-
-    if (result.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
-      const status = result.unavailableReason === 'timeout' ? 504 : 502;
-      return res.status(status).json({
-        code: result.unavailableReason === 'timeout' ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
-        message: 'The municipal electrical grid capacity register is currently unavailable.',
-        data: result,
-      });
-    }
-
-    return res.status(200).json({ data: result });
-  } catch (error) {
-    if (error instanceof GridCapacityInputError) {
-      return res.status(400).json({ code: error.code, message: error.message });
-    }
-    return res.status(500).json({
-      code: 'GRID_CAPACITY_ERROR',
-      message: 'Grid capacity could not be resolved.',
-    });
-  }
+  return handleMunicipalArcgisRequest(req, res, {
+    parseQuery: (request) => {
+      const { lng, lat, sg26 } = parseGridQueryParams(request);
+      return { coordinates: [lng, lat] as [number, number], parcelSg26: sg26 };
+    },
+    execute: (query) => queryGridCapacity(query, deps),
+    isInputError: (error): error is GridCapacityInputError =>
+      error instanceof GridCapacityInputError,
+    upstreamUnavailableMessage:
+      'The municipal electrical grid capacity register is currently unavailable.',
+    unexpectedErrorCode: 'GRID_CAPACITY_ERROR',
+    unexpectedErrorMessage: 'Grid capacity could not be resolved.',
+  });
 }
 
 export async function handlePublicGridCapacityRequest(
@@ -276,7 +258,11 @@ export function createGridCapacityRouter(
   deps: GridCapacityDependencies = {},
   publicRateLimiter?: RequestHandler,
 ): Router {
-  const router = Router();
+  const router = createMunicipalArcgisRouter(
+    '/api/infrastructure/grid-capacity',
+    requireAuthMiddleware,
+    (req, res) => handleGridCapacityRequest(req, res, deps),
+  );
   const summaryHandler: RequestHandler = (req, res) => {
     void handleGridCapacitySummaryRequest(req, res, deps);
   };
@@ -285,25 +271,13 @@ export function createGridCapacityRouter(
   } else {
     router.get('/api/infrastructure/grid-capacity/summary', summaryHandler);
   }
-  router.get(
-    '/api/infrastructure/grid-capacity',
-    requireAuthMiddleware,
-    (req, res) => {
-      void handleGridCapacityRequest(req, res, deps);
-    },
-  );
+  const publicHandler: RequestHandler = (req, res) => {
+    void handlePublicGridCapacityRequest(req, res, deps);
+  };
   if (publicRateLimiter) {
-    router.get(
-      '/api/public/infrastructure/grid-capacity',
-      publicRateLimiter,
-      (req, res) => {
-        void handlePublicGridCapacityRequest(req, res, deps);
-      },
-    );
+    router.get('/api/public/infrastructure/grid-capacity', publicRateLimiter, publicHandler);
   } else {
-    router.get('/api/public/infrastructure/grid-capacity', (req, res) => {
-      void handlePublicGridCapacityRequest(req, res, deps);
-    });
+    router.get('/api/public/infrastructure/grid-capacity', publicHandler);
   }
   return router;
 }
