@@ -37,6 +37,12 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Consolidated SiteMeasurementHUD, ParametricBufferPanel,
+ *     IntersectionResultsPanel, and CorridorWayleavePanel into a single
+ *     right-docked tool slot ([data-overlay-id="map-tool-dock"]) anchored below
+ *     map-top-hud-band, inset by --hud-control-stack-clearance + rightOffset,
+ *     height-constrained above OverviewMiniMap, and layered with z-controls
+ *     above --z-status so status pills never paint over active tool panels.
  *   - 2026-12-31: Added geoprocessingDataProvenance (defaulting to 'live-cadastre')
  *     and onGeoprocessingProvenanceChange props forwarded to ArcGisSpatialGeoprocessingHUD.
  *   - 2026-12-29: Updated SiteMeasurementHUD onClear to delete drawn features from
@@ -217,10 +223,53 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
 }) => {
   const [isQueryBuilderOpen, setIsQueryBuilderOpen] = React.useState(false);
   const [isAttributeTableOpen, setIsAttributeTableOpen] = React.useState(false);
+  const [toolDockTopPx, setToolDockTopPx] = React.useState<number | null>(null);
+  const topHudBandRef = React.useRef<HTMLDivElement | null>(null);
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const workspace = useOptionalMapWorkspace();
   const rightOffset = workspace?.rightOffset ?? 0;
   const isSpatialBuilderOpen = useOverlayRegistry((s) => s.showSpatialBuilder);
+
+  React.useEffect(() => {
+    const band = topHudBandRef.current;
+    if (!band) return;
+
+    const updateTop = () => {
+      const nextTop = Math.ceil(band.offsetTop + band.offsetHeight + 8);
+      if (Number.isFinite(nextTop) && nextTop > 0) {
+        setToolDockTopPx((prev) => (prev === nextTop ? prev : nextTop));
+      }
+    };
+
+    updateTop();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(updateTop);
+      observer.observe(band);
+    }
+    window.addEventListener("resize", updateTop);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", updateTop);
+    };
+  }, [isSpatialBuilderOpen, isMobileSheetOpen, lassoFeedback, isBufferPicking]);
+
+  const hasRightDockedTool = Boolean(
+    (isCorridorPanelOpen &&
+      onToggleCorridorPanel &&
+      onCorridorHalfWidthChange &&
+      onStartCorridorDraw &&
+      onRescreenCorridor &&
+      onClearCorridor) ||
+      showBuffer ||
+      isBufferPanelOpen ||
+      parametricBuffer.bufferFeature ||
+      intersectionError ||
+      isMeasuringMode ||
+      liveMeasurement
+  );
 
   if (isMobileSheetOpen) {
     return null;
@@ -235,9 +284,10 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
           - >=1280px (xl): 3-column grid keeping telemetry/scope in col 1 beside centered SpatialActionPill + status pills in col 2
           - <1280px: clean vertical flex rows (Row 1: SpatialActionPill, Row 2: telemetry/scope, Row 3: status pills) */}
       <div
+        ref={topHudBandRef}
         data-overlay-id="map-top-hud-band"
         className={cn(
-          "pointer-events-none absolute inset-x-[var(--hud-side-inset)] flex flex-col items-center gap-2 transition-[top] duration-300 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:items-start xl:gap-x-3 xl:gap-y-2",
+          "pointer-events-none absolute left-[var(--hud-side-inset)] right-[var(--hud-control-stack-clearance)] xl:inset-x-[var(--hud-side-inset)] flex flex-col items-center gap-2 transition-[top] duration-300 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:items-start xl:gap-x-3 xl:gap-y-2",
           isSpatialBuilderOpen
             ? "top-[calc(var(--hud-top-inset)+16.75rem)] sm:top-[calc(var(--hud-top-inset)+16.5rem)]"
             : "top-[calc(var(--hud-top-inset)+3.75rem)]"
@@ -356,185 +406,209 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
         </div>
       )}
 
-      {/* Parametric Buffer Panel & Intersection Results (Right Dock offset) */}
-      <div
-        style={{ right: rightOffset ? `calc(var(--hud-side-inset) + ${rightOffset}px)` : 'var(--hud-side-inset)' }}
-        className="absolute top-[calc(var(--hud-top-inset)+6.25rem)] flex max-h-[calc(100vh-10rem)] sm:max-h-[calc(100vh-8rem)] flex-col gap-4 sm:gap-6 overflow-y-auto pointer-events-auto transition-[right] duration-300 w-[calc(100vw-1rem)] sm:w-auto max-w-[calc(100vw-1rem)] sm:max-w-[min(45vw,26rem)]"
-      >
-        {isCorridorPanelOpen && onToggleCorridorPanel && onCorridorHalfWidthChange && onStartCorridorDraw && onRescreenCorridor && onClearCorridor && (
-          <Suspense fallback={null}>
-            <CorridorWayleavePanel
-              coordinates={corridorCoordinates}
-              halfWidthMeters={corridorHalfWidthMeters}
-              onHalfWidthChange={onCorridorHalfWidthChange}
-              isDrawingLine={drawMode === 'line'}
-              onStartDrawLine={onStartCorridorDraw}
-              isScreening={isCorridorScreening}
-              screeningError={corridorScreeningError}
-              result={corridorResult}
-              onRescreen={onRescreenCorridor}
-              onClear={onClearCorridor}
-              onClose={onToggleCorridorPanel}
-            />
-          </Suspense>
-        )}
-
-        {showBuffer && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsBufferPanelOpen((v) => !v)}
-              aria-pressed={isBufferPanelOpen}
-              aria-label={
-                isBufferPanelOpen
-                  ? "Hide Buffer — parametric buffer tools"
-                  : "Buffer Tools — show parametric buffer tools"
-              }
-              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-border-control bg-elevated/85 px-3.5 py-2 text-xs font-bold text-fg-secondary shadow-xl backdrop-blur-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-            >
-              <Ruler
-                className="h-4 w-4 text-primary-600 dark:text-primary-400"
-                aria-hidden
-              />
-              {isBufferPanelOpen ? "Hide Buffer" : "Buffer Tools"}
-            </button>
-            {parametricBuffer.bufferFeature && (
-              <span className="font-mono tabular-nums text-[11px] text-fg-secondary">
-                · {parametricBuffer.intersectingFlat.length} intersecting
-              </span>
-            )}
-          </div>
-        )}
-
-        {isBufferPanelOpen && (
-          <Suspense fallback={null}>
-            <ParametricBufferPanel
-              hook={parametricBuffer}
-              selectedCenter={selectedParcelCenter}
-              onUseSelectedCenter={() => {
-                if (selectedParcelCenter) {
-                  parametricBuffer.setCenter(selectedParcelCenter);
-                  toast({
-                    title: "Center set to selection",
-                    description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326`,
-                  });
-                } else {
-                  toast({
-                    title: "No selection",
-                    description: "Select a parcel first or pick on map.",
-                    variant: "destructive",
-                  });
-                }
-              }}
-              onPickOnMap={() => setIsBufferPicking((v) => !v)}
-              isPicking={isBufferPicking}
-              onGenerateWithFeatures={async () => {
-                let centerToUse: [number, number] | null =
-                  parametricBuffer.center ?? selectedParcelCenter;
-                if (!centerToUse && selectedParcelCenter) {
-                  parametricBuffer.setCenter(selectedParcelCenter);
-                  centerToUse = selectedParcelCenter;
-                }
-                if (!centerToUse) {
-                  toast({
-                    title: "No center",
-                    description:
-                      "Pick a center via selected parcel or map click.",
-                    variant: "destructive",
-                  });
-                  return;
-                }
-                try {
-                  const result = await parametricBuffer.generate({
-                    center: centerToUse,
-                    distance: parametricBuffer.distance,
-                    unit: parametricBuffer.unit,
-                  });
-                  if (result) {
-                    setIntersectionError(null);
-                    toast({
-                      title: "Buffer generated",
-                      description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326`,
-                    });
-                  } else if (parametricBuffer.error) {
-                    setIntersectionError(parametricBuffer.error);
-                  }
-                } catch (e: any) {
-                  setIntersectionError(e?.message || String(e));
-                }
-              }}
-              onClose={() => setIsBufferPanelOpen(false)}
-            />
-          </Suspense>
-        )}
-
-        {(parametricBuffer.bufferFeature || intersectionError) && (
-          <Suspense fallback={null}>
-            <IntersectionResultsPanel
-              grouped={parametricBuffer.intersectingGrouped as any}
-              flat={parametricBuffer.intersectingFlat as any}
-              bufferPresent={!!parametricBuffer.bufferFeature}
-              error={intersectionError ?? parametricBuffer.error}
-              onRowClick={(feature) => {
-                const f = feature as GeoJSON.Feature;
-                try {
-                  const b = bbox(f as any);
-                  mapRef.current?.fitBounds(
-                    [
-                      [b[0], b[1]],
-                      [b[2], b[3]],
-                    ],
-                    { padding: 80, duration: 900, maxZoom: 18 },
-                  );
-                } catch {
-                  const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as
-                    [number, number] | undefined;
-                  if (lngLat)
-                    mapRef.current?.flyTo({
-                      center: lngLat,
-                      zoom: 17,
-                      duration: 900,
-                    });
-                }
-                try {
-                  spatialSelection.toggleOne(f);
-                } catch {
-                  // Ignore feature selection error if geometry is unselectable
-                }
-              }}
-              onShowInTable={() => setIsSpreadsheetOpen(true)}
-              onClear={() => {
-                parametricBuffer.clear();
-                setIntersectionError(null);
-              }}
-            />
-          </Suspense>
-        )}
-      </div>
-
-      {/* Site Measurement HUD Overlay */}
-      {(isMeasuringMode || liveMeasurement) && (
+      {/* Unified Right-Docked Tool Slot:
+          Hosts CorridorWayleavePanel, ParametricBufferPanel, IntersectionResultsPanel,
+          and SiteMeasurementHUD in one slot anchored below map-top-hud-band,
+          inset by --hud-control-stack-clearance + rightOffset, height-constrained
+          above OverviewMiniMap, and layered above --z-status via z-controls. */}
+      {hasRightDockedTool && (
         <div
-          style={{ right: rightOffset ? `calc(var(--hud-side-inset) + ${rightOffset}px)` : 'var(--hud-side-inset)' }}
-          className="absolute top-[calc(var(--hud-top-inset)+3rem)] pointer-events-auto transition-[right] duration-300"
+          data-overlay-id="map-tool-dock"
+          style={{
+            top: toolDockTopPx !== null ? `${toolDockTopPx}px` : undefined,
+            maxHeight:
+              toolDockTopPx !== null
+                ? `calc(100% - ${toolDockTopPx}px - var(--hud-attribution-clearance) - 4.75rem)`
+                : undefined,
+            right: rightOffset
+              ? `calc(var(--hud-control-stack-clearance) + ${rightOffset}px)`
+              : "var(--hud-control-stack-clearance)",
+          }}
+          className={cn(
+            "absolute z-controls flex flex-col items-end gap-3 overflow-y-auto pointer-events-auto transition-[right,top] duration-300 max-w-[calc(100%-var(--hud-control-stack-clearance)-var(--hud-side-inset))] sm:max-w-[min(45vw,24rem)]",
+            toolDockTopPx === null &&
+              (isSpatialBuilderOpen
+                ? "top-[calc(var(--hud-top-inset)+23.5rem)] max-h-[calc(100%-var(--hud-top-inset)-23.5rem-var(--hud-attribution-clearance)-4.75rem)]"
+                : "top-[calc(var(--hud-top-inset)+10.75rem)] max-h-[calc(100%-var(--hud-top-inset)-10.75rem-var(--hud-attribution-clearance)-4.75rem)]")
+          )}
         >
-          <Suspense fallback={null}>
-            <SiteMeasurementHUD
-              activeMode={drawMode}
-              onModeChange={(mode) => setDrawMode(mode)}
-              measurement={liveMeasurement}
-              selectedErfArea={selectedErf?.areaSqm}
-              onClear={() => {
-                onClearMeasurement?.();
-                setLiveMeasurement(null);
-              }}
-              onClose={() => {
-                setIsMeasuringMode(false);
-                setLiveMeasurement(null);
-                setDrawMode('select');
-              }}
-            />
-          </Suspense>
+          {isCorridorPanelOpen && onToggleCorridorPanel && onCorridorHalfWidthChange && onStartCorridorDraw && onRescreenCorridor && onClearCorridor && (
+            <div data-overlay-id="corridor-wayleave-panel" className="w-full">
+              <Suspense fallback={null}>
+                <CorridorWayleavePanel
+                  coordinates={corridorCoordinates}
+                  halfWidthMeters={corridorHalfWidthMeters}
+                  onHalfWidthChange={onCorridorHalfWidthChange}
+                  isDrawingLine={drawMode === 'line'}
+                  onStartDrawLine={onStartCorridorDraw}
+                  isScreening={isCorridorScreening}
+                  screeningError={corridorScreeningError}
+                  result={corridorResult}
+                  onRescreen={onRescreenCorridor}
+                  onClear={onClearCorridor}
+                  onClose={onToggleCorridorPanel}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {showBuffer && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsBufferPanelOpen((v) => !v)}
+                aria-pressed={isBufferPanelOpen}
+                aria-label={
+                  isBufferPanelOpen
+                    ? "Hide Buffer — parametric buffer tools"
+                    : "Buffer Tools — show parametric buffer tools"
+                }
+                className="inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border border-border-control bg-elevated/85 px-3.5 py-2 text-xs font-bold text-fg-secondary shadow-xl backdrop-blur-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+              >
+                <Ruler
+                  className="h-4 w-4 text-primary-600 dark:text-primary-400"
+                  aria-hidden
+                />
+                {isBufferPanelOpen ? "Hide Buffer" : "Buffer Tools"}
+              </button>
+              {parametricBuffer.bufferFeature && (
+                <span className="font-mono tabular-nums text-[11px] text-fg-secondary">
+                  · {parametricBuffer.intersectingFlat.length} intersecting
+                </span>
+              )}
+            </div>
+          )}
+
+          {isBufferPanelOpen && (
+            <div data-overlay-id="parametric-buffer-panel" className="w-full">
+              <Suspense fallback={null}>
+                <ParametricBufferPanel
+                  hook={parametricBuffer}
+                  selectedCenter={selectedParcelCenter}
+                  onUseSelectedCenter={() => {
+                    if (selectedParcelCenter) {
+                      parametricBuffer.setCenter(selectedParcelCenter);
+                      toast({
+                        title: "Center set to selection",
+                        description: `[${selectedParcelCenter[0].toFixed(5)}, ${selectedParcelCenter[1].toFixed(5)}] EPSG:4326`,
+                      });
+                    } else {
+                      toast({
+                        title: "No selection",
+                        description: "Select a parcel first or pick on map.",
+                        variant: "destructive",
+                      });
+                    }
+                  }}
+                  onPickOnMap={() => setIsBufferPicking((v) => !v)}
+                  isPicking={isBufferPicking}
+                  onGenerateWithFeatures={async () => {
+                    let centerToUse: [number, number] | null =
+                      parametricBuffer.center ?? selectedParcelCenter;
+                    if (!centerToUse && selectedParcelCenter) {
+                      parametricBuffer.setCenter(selectedParcelCenter);
+                      centerToUse = selectedParcelCenter;
+                    }
+                    if (!centerToUse) {
+                      toast({
+                        title: "No center",
+                        description:
+                          "Pick a center via selected parcel or map click.",
+                        variant: "destructive",
+                      });
+                      return;
+                    }
+                    try {
+                      const result = await parametricBuffer.generate({
+                        center: centerToUse,
+                        distance: parametricBuffer.distance,
+                        unit: parametricBuffer.unit,
+                      });
+                      if (result) {
+                        setIntersectionError(null);
+                        toast({
+                          title: "Buffer generated",
+                          description: `Turf buffer steps 64 • ${parametricBuffer.distance} ${parametricBuffer.unit} • EPSG:4326`,
+                        });
+                      } else if (parametricBuffer.error) {
+                        setIntersectionError(parametricBuffer.error);
+                      }
+                    } catch (e: any) {
+                      setIntersectionError(e?.message || String(e));
+                    }
+                  }}
+                  onClose={() => setIsBufferPanelOpen(false)}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {(parametricBuffer.bufferFeature || intersectionError) && (
+            <div data-overlay-id="intersection-results-panel" className="w-full">
+              <Suspense fallback={null}>
+                <IntersectionResultsPanel
+                  grouped={parametricBuffer.intersectingGrouped as any}
+                  flat={parametricBuffer.intersectingFlat as any}
+                  bufferPresent={!!parametricBuffer.bufferFeature}
+                  error={intersectionError ?? parametricBuffer.error}
+                  onRowClick={(feature) => {
+                    const f = feature as GeoJSON.Feature;
+                    try {
+                      const b = bbox(f as any);
+                      mapRef.current?.fitBounds(
+                        [
+                          [b[0], b[1]],
+                          [b[2], b[3]],
+                        ],
+                        { padding: 80, duration: 900, maxZoom: 18 },
+                      );
+                    } catch {
+                      const lngLat = (f.geometry as GeoJSON.Point)?.coordinates as
+                        [number, number] | undefined;
+                      if (lngLat)
+                        mapRef.current?.flyTo({
+                          center: lngLat,
+                          zoom: 17,
+                          duration: 900,
+                        });
+                    }
+                    try {
+                      spatialSelection.toggleOne(f);
+                    } catch {
+                      // Ignore feature selection error if geometry is unselectable
+                    }
+                  }}
+                  onShowInTable={() => setIsSpreadsheetOpen(true)}
+                  onClear={() => {
+                    parametricBuffer.clear();
+                    setIntersectionError(null);
+                  }}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {(isMeasuringMode || liveMeasurement) && (
+            <div data-overlay-id="site-measurement-hud" className="w-full">
+              <Suspense fallback={null}>
+                <SiteMeasurementHUD
+                  activeMode={drawMode}
+                  onModeChange={(mode) => setDrawMode(mode)}
+                  measurement={liveMeasurement}
+                  selectedErfArea={selectedErf?.areaSqm}
+                  onClear={() => {
+                    onClearMeasurement?.();
+                    setLiveMeasurement(null);
+                  }}
+                  onClose={() => {
+                    setIsMeasuringMode(false);
+                    setLiveMeasurement(null);
+                    setDrawMode('select');
+                  }}
+                />
+              </Suspense>
+            </div>
+          )}
         </div>
       )}
 

@@ -40,6 +40,9 @@
  *   Output: Camera resets, style toggles, layer attribution removals
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Placed Yr timeline trigger beside UnifiedMapControlStack (flex-row-reverse)
+ *     and adjusted OverviewMiniMap right inset to 8.5rem so 3D control stack clears
+ *     MapWorkbenchActions vertically at 1024x768.
  *   - 2026-12-28: Exported MapTopLeftHud for consolidated responsive top HUD
  *     slot flow, mounted GuestMapTip and MapLegend in a shared bottom-left
  *     flex-col-reverse stack anchored to --hud-bottom-left-clearance, and
@@ -343,7 +346,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
           yields while a control-stack flyout is open). */}
       {!isTableDrawerOpen && activeControlFlyout === 'none' && (
         <div
-          style={{ right: rightOffset ? `calc(7rem + ${rightOffset}px)` : '7rem' }}
+          style={{ right: rightOffset ? `calc(8.5rem + ${rightOffset}px)` : '8.5rem' }}
           className="absolute bottom-[var(--hud-attribution-clearance)] pointer-events-auto hidden lg:block transition-[right] duration-300"
         >
           {isMapReady && (
@@ -364,7 +367,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
       {/* Unified Map Control Stack (Bottom-Right: camera/nav/layers only — Slice 1) */}
       <div
         style={{ right: rightOffset ? `calc(var(--hud-side-inset) + ${rightOffset}px)` : 'var(--hud-side-inset)' }}
-        className="absolute bottom-[var(--hud-attribution-clearance)] flex flex-col items-end gap-2 pointer-events-auto transition-[right] duration-300"
+        className="absolute bottom-[var(--hud-attribution-clearance)] flex flex-row-reverse items-end gap-2 pointer-events-auto transition-[right] duration-300"
       >
         <Suspense fallback={null}>
           <UnifiedMapControlStack

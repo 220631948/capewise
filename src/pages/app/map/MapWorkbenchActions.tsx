@@ -40,6 +40,9 @@
  *   Output: Triggers export flows, right-rail panels, and utility modals
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Compacted Agent Studio label to xl+ and Utilities label to 2xl+
+ *     so MapWorkbenchActions and MapSearchZone share non-overlapping horizontal
+ *     space at 1024x768 and 1280x800 while preserving 44x44px touch targets.
  *   - 2026-12-24: Initial creation as part of left-rail pruning and
  *     unified map export hub.
  *
@@ -213,10 +216,10 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
               )}
             >
               <Bot className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
-              <span className="hidden lg:inline">
+              <span className="hidden xl:inline">
                 {showMarketChat && !showGisAgent ? "Market Chat" : "Agent Studio"}
               </span>
-              <ChevronDown className="w-3.5 h-3.5 opacity-70 hidden lg:inline" aria-hidden="true" />
+              <ChevronDown className="w-3.5 h-3.5 opacity-70 hidden xl:inline" aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -269,7 +272,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
               )}
             >
               <MoreHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="hidden xl:inline">Utilities</span>
+              <span className="hidden 2xl:inline">Utilities</span>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent

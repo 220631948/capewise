@@ -36,6 +36,9 @@
  *     Dismissible onboarding card JSX or null; localStorage write on dismiss
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Yield while a primary GIS tool (Measure, Buffer, Corridor, Draw)
+ *     is active so right-docked tool panels remain completely unobstructed on
+ *     compact 1024x768 viewports.
  *   - 2026-12-28: Flow inside shared bottom-left HUD stack with MapLegend and
  *     yield while a control-stack flyout (basemap / 3D viewpoints) is open.
  *   - 2026-12-21: Created for guest map onboarding flow.
@@ -86,6 +89,7 @@ export const GuestMapTip: React.FC<GuestMapTipProps> = ({ className }) => {
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
   const activeMajorOverlay = useOverlayRegistry((s) => s.activeMajorOverlay);
   const activeControlFlyout = useOverlayRegistry((s) => s.activeControlFlyout);
+  const activePrimaryTool = useOverlayRegistry((s) => s.activePrimaryTool);
   const isModalLocked = useOverlayRegistry((s) => s.isModalLocked);
   const setGuestMapTipVisible = useOverlayRegistry((s) => s.setGuestMapTipVisible);
 
@@ -96,6 +100,7 @@ export const GuestMapTip: React.FC<GuestMapTipProps> = ({ className }) => {
     !isMobileSheetOpen &&
     activeMajorOverlay === 'none' &&
     activeControlFlyout === 'none' &&
+    activePrimaryTool === 'none' &&
     !isModalLocked &&
     !isMapFullscreen;
 

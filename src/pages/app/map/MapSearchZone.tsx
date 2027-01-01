@@ -33,6 +33,9 @@
  *   Output: Search query execution, tool deactivation, mode transitions
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Coordinated top-bar horizontal clearance with MapWorkbenchActions
+ *     so AI Command, active tool strip (Exit Tool Mode), and Export never overlap at
+ *     1280x800 or 1024x768; added Route icon for corridor active tool state.
  *   - 2026-12-27: Left-aligned [data-zone="map-search"] below sm to prevent mobile overlap with MapWorkbenchActions, scoped pointer-events to interactive children, and bounded mobile tool strip width.
  *   - 2026-12-26: Converted SpatialCommandBar to React.lazy() wrapped in a local Suspense boundary so geminiService is deferred off MapPage initial load.
  *    - 2026-11-29 (unslop pass 8/9): search icon no longer scales on group hover -
@@ -49,7 +52,7 @@
  */
 
 import React, { Suspense, lazy } from "react";
-import { X, PenTool, Ruler, Layers, Sparkles } from "lucide-react";
+import { X, PenTool, Ruler, Layers, Route, Sparkles } from "lucide-react";
 const SpatialCommandBar = lazy(() =>
   import("@/components/ai/SpatialCommandBar").then((m) => ({ default: m.SpatialCommandBar }))
 );
@@ -91,15 +94,16 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
       style={
         rightOffset > 0
           ? {
-              left: '50%',
-              transform: `translateX(calc(-50% - ${Math.round(rightOffset / 2)}px))`,
+              paddingRight: `${rightOffset}px`,
             }
           : undefined
       }
-      className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-[var(--hud-side-inset,0.75rem)] sm:left-1/2 sm:-translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-none flex flex-col items-start sm:items-center gap-2 max-w-[calc(100vw-1rem)] sm:max-w-2xl px-0 transition-[transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
+      className={cn(
+        "absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-[var(--hud-side-inset,0.75rem)] right-[calc(var(--hud-side-inset,0.75rem)+9.75rem)] lg:right-[calc(var(--hud-side-inset,0.75rem)+13.75rem)] xl:right-[calc(var(--hud-side-inset,0.75rem)+20rem)] 2xl:right-[calc(var(--hud-side-inset,0.75rem)+24rem)] isolate z-[var(--z-tool-strip,30)] pointer-events-none flex flex-col items-start sm:items-center lg:items-end gap-2 px-0 transition-[padding-right] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+      )}
     >
       {/* Top Search & Command Strip: AI Command trigger + Active Tool Parameter Strip */}
-      <div className="pointer-events-auto flex items-center gap-2 max-w-[calc(100vw-11rem)] sm:max-w-none">
+      <div className="pointer-events-auto flex items-center gap-2 max-w-full">
         <button
           type="button"
           onClick={() => setShowSpatialBuilder(!showSpatialBuilder)}
@@ -107,36 +111,37 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
           aria-label="AI Command"
           title="AI Command — Natural language spatial query"
           className={cn(
-            "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-[background-color,color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap",
+            "inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-[background-color,color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap",
             showSpatialBuilder
               ? "bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/40 ring-1 ring-primary-500/30"
               : "bg-elevated/90 text-fg-primary border-border-control hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
           )}
         >
           <Sparkles className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
-          <span className={cn(rightOffset > 0 && "hidden xl:inline")}>AI Command</span>
+          <span className={cn((rightOffset > 0 || isToolActive) && "hidden xl:inline")}>AI Command</span>
         </button>
 
         {isToolActive && (
           <div className="min-w-0 flex items-center gap-2 bg-elevated/85 backdrop-blur-md border border-border-default/70 shadow-xl rounded-xl p-1.5 transition-[top] duration-300 overflow-x-auto sm:overflow-visible scrollbar-none">
-            <div className="flex items-center gap-3 px-2 py-1 motion-enter-pop">
-              <div className="flex items-center gap-2 text-[11px] font-bold tracking-normal text-primary-600 dark:text-primary-400">
-                {activePrimaryTool === "draw" && <PenTool className="w-4 h-4" />}
-                {activePrimaryTool === "measure" && <Ruler className="w-4 h-4" />}
-                {activePrimaryTool === "buffer" && <Layers className="w-4 h-4" />}
+            <div className="flex items-center gap-2.5 px-2 py-0.5 motion-enter-pop">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-normal text-primary-600 dark:text-primary-400 whitespace-nowrap">
+                {activePrimaryTool === "draw" && <PenTool className="w-4 h-4 shrink-0" />}
+                {activePrimaryTool === "measure" && <Ruler className="w-4 h-4 shrink-0" />}
+                {activePrimaryTool === "buffer" && <Layers className="w-4 h-4 shrink-0" />}
+                {activePrimaryTool === "corridor" && <Route className="w-4 h-4 shrink-0" />}
                 <span>{activePrimaryTool} Active</span>
               </div>
 
               {/* Injected Tool Actions (Draw controls, Buffer radius slider, etc.) */}
               {children}
 
-              <div className="h-4 w-px bg-muted/70" />
+              <div className="h-4 w-px bg-muted/70 shrink-0" />
 
               {/* Exit Tool Mode Button */}
               <button
                 type="button"
                 onClick={() => setActivePrimaryTool("none")}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl p-2 text-fg-secondary hover:text-fg-primary hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded-xl p-2 text-fg-secondary hover:text-fg-primary hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 aria-label="Exit Tool Mode"
                 title="Exit Tool Mode (Escape)"
               >

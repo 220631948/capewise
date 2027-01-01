@@ -125,3 +125,85 @@ test("overlayRegistryStore clears previous overlay return focus without restorin
   useOverlayRegistry.getState().setActiveMajorOverlay("none");
 });
 
+test("overlayRegistryStore enforces mutual exclusivity across Measure, Buffer, and Corridor", () => {
+  useOverlayRegistry.setState({
+    activeMajorOverlay: "none",
+    activePrimaryTool: "none",
+    activeContextualTool: "none",
+    showBuffer: false,
+    isBufferPanelOpen: false,
+    isCorridorPanelOpen: false,
+    isMeasuringMode: false,
+    isModalLocked: false,
+  });
+
+  // 1. Activate Buffer
+  useOverlayRegistry.getState().setShowBuffer(true);
+  useOverlayRegistry.getState().setBufferPanelOpen(true);
+  assert.equal(useOverlayRegistry.getState().activePrimaryTool, "buffer");
+  assert.equal(useOverlayRegistry.getState().activeContextualTool, "buffer");
+  assert.equal(useOverlayRegistry.getState().showBuffer, true);
+  assert.equal(useOverlayRegistry.getState().isBufferPanelOpen, true);
+
+  // 2. Activate Corridor while Buffer is active -> Buffer must yield
+  useOverlayRegistry.getState().setCorridorPanelOpen(true);
+  assert.equal(useOverlayRegistry.getState().activePrimaryTool, "corridor");
+  assert.equal(useOverlayRegistry.getState().activeContextualTool, "corridor");
+  assert.equal(useOverlayRegistry.getState().isCorridorPanelOpen, true);
+  assert.equal(useOverlayRegistry.getState().showBuffer, false);
+  assert.equal(useOverlayRegistry.getState().isBufferPanelOpen, false);
+
+  // 3. Activate Measure while Corridor is active -> Corridor must yield
+  useOverlayRegistry.getState().setIsMeasuringMode(true);
+  assert.equal(useOverlayRegistry.getState().activePrimaryTool, "measure");
+  assert.equal(useOverlayRegistry.getState().activeContextualTool, "measurement");
+  assert.equal(useOverlayRegistry.getState().isMeasuringMode, true);
+  assert.equal(useOverlayRegistry.getState().isCorridorPanelOpen, false);
+
+  // 4. Exit Tool Mode (setActivePrimaryTool('none')) closes Measure cleanly
+  useOverlayRegistry.getState().setActivePrimaryTool("none");
+  assert.equal(useOverlayRegistry.getState().activePrimaryTool, "none");
+  assert.equal(useOverlayRegistry.getState().activeContextualTool, "none");
+  assert.equal(useOverlayRegistry.getState().isMeasuringMode, false);
+});
+
+test("overlayRegistryStore handleGlobalEscape dismisses Corridor, Measure, and Buffer deterministically", () => {
+  useOverlayRegistry.setState({
+    activeMajorOverlay: "none",
+    activePrimaryTool: "none",
+    activeContextualTool: "none",
+    activeSearch: "closed",
+    showSpatialBuilder: false,
+    showBuffer: false,
+    isBufferPanelOpen: false,
+    isCorridorPanelOpen: false,
+    isMeasuringMode: false,
+    isModalLocked: false,
+  });
+
+  // Corridor Escape
+  useOverlayRegistry.getState().setCorridorPanelOpen(true);
+  assert.equal(useOverlayRegistry.getState().handleGlobalEscape(), true);
+  assert.equal(useOverlayRegistry.getState().isCorridorPanelOpen, false);
+  assert.equal(useOverlayRegistry.getState().activePrimaryTool, "none");
+  assert.equal(useOverlayRegistry.getState().activeContextualTool, "none");
+
+  // Measure Escape
+  useOverlayRegistry.getState().setIsMeasuringMode(true);
+  assert.equal(useOverlayRegistry.getState().handleGlobalEscape(), true);
+  assert.equal(useOverlayRegistry.getState().isMeasuringMode, false);
+  assert.equal(useOverlayRegistry.getState().activePrimaryTool, "none");
+  assert.equal(useOverlayRegistry.getState().activeContextualTool, "none");
+
+  // Buffer Escape (panel closes first, then tool layer)
+  useOverlayRegistry.getState().setShowBuffer(true);
+  useOverlayRegistry.getState().setBufferPanelOpen(true);
+  assert.equal(useOverlayRegistry.getState().handleGlobalEscape(), true);
+  assert.equal(useOverlayRegistry.getState().isBufferPanelOpen, false);
+  assert.equal(useOverlayRegistry.getState().showBuffer, true);
+  assert.equal(useOverlayRegistry.getState().handleGlobalEscape(), true);
+  assert.equal(useOverlayRegistry.getState().showBuffer, false);
+  assert.equal(useOverlayRegistry.getState().activePrimaryTool, "none");
+  assert.equal(useOverlayRegistry.getState().activeContextualTool, "none");
+});
+

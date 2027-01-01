@@ -955,7 +955,8 @@ export const MapPage = () => {
   const { preferences: layerPrefs, updatePreferences } = useLayerPreferences();
 
   // Linear corridor trenching & wayleave conflict screener state (lazy service load)
-  const [isCorridorPanelOpen, setIsCorridorPanelOpen] = useState(false);
+  const isCorridorPanelOpen = useOverlayRegistry((s) => s.isCorridorPanelOpen);
+  const setIsCorridorPanelOpen = useOverlayRegistry((s) => s.setCorridorPanelOpen);
   const [corridorCoordinates, setCorridorCoordinates] = useState<CorridorLngLat[] | null>(null);
   const [corridorHalfWidthMeters, setCorridorHalfWidthMeters] = useState<number>(15);
   const [isCorridorScreening, setIsCorridorScreening] = useState(false);
@@ -5042,6 +5043,12 @@ export const MapPage = () => {
     }
     setLiveMeasurement(null);
   }, [setLiveMeasurement]);
+
+  useEffect(() => {
+    if (!isMeasuringMode) {
+      setLiveMeasurement(null);
+    }
+  }, [isMeasuringMode, setLiveMeasurement]);
 
   // Sync selection mode -> map draw mode for lasso/box
   const handleSelectionModeChange = useCallback((m: import("@/hooks/useSpatialSelection").SelectionMode) => {
