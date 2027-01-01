@@ -62,6 +62,7 @@ export interface DevelopmentPrecedentClientDeps {
   fetchImpl?: typeof fetch;
   getToken?: () => Promise<string | null>;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -135,12 +136,21 @@ export async function fetchDevelopmentPrecedent(
   const trimmedToken = token?.trim() ?? '';
   const isGuest = !trimmedToken;
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  if (deps.signal?.aborted) {
+    controller.abort();
+  } else {
+    deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
   if (isGuest) {
     try {
       const response = await fetchImpl(summaryUrl, {
         method: 'GET',
         headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: controller.signal,
       });
       if (response.status !== 200) {
         return { kind: 'unauthorized' };
@@ -154,6 +164,9 @@ export async function fetchDevelopmentPrecedent(
       return { kind: 'preview', summary: body.data };
     } catch {
       return { kind: 'unauthorized' };
+    } finally {
+      clearTimeout(timer);
+      deps.signal?.removeEventListener('abort', onExternalAbort);
     }
   }
 
@@ -167,10 +180,20 @@ export async function fetchDevelopmentPrecedent(
     response = await fetchImpl(url, {
       method: 'GET',
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: controller.signal,
     });
   } catch {
+    if (controller.signal.aborted && !deps.signal?.aborted) {
+      return {
+        kind: 'error',
+        status: 504,
+        message: 'Development precedent request timed out. Please try again.',
+      };
+    }
     return { kind: 'offline' };
+  } finally {
+    clearTimeout(timer);
+    deps.signal?.removeEventListener('abort', onExternalAbort);
   }
 
   let body: any;
