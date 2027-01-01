@@ -205,7 +205,14 @@ function makeInMemoryDb(options?: { failBatchCommit?: boolean }) {
     },
   };
 
-  return { db, store, hashStore, batchCommits, transactionRuns };
+  return {
+    db,
+    store,
+    hashStore,
+    batchCommits,
+    transactionRuns,
+    getBatchCommitCount: () => batchCommits.length,
+  };
 }
 
 async function withApiKeysServer(
@@ -359,7 +366,7 @@ test('GET/POST/DELETE /api/keys reject non-admin callers with 403', async () => 
 });
 
 test('tenant_admin can create, list without plaintext, and permanently revoke tenant-scoped API keys', async () => {
-  const { db, store } = makeInMemoryDb();
+  const { db, store, hashStore, getBatchCommitCount, transactionRuns } = makeInMemoryDb();
   const identities: Record<string, RequesterIdentity> = {
     'tok-admin-a': {
       uid: 'u-admin-a',
@@ -405,13 +412,23 @@ test('tenant_admin can create, list without plaintext, and permanently revoke te
       assert.equal(createBody.key.keyPrefix, 'cw_live_0123');
       assert.equal(createBody.key.last4, 'cdef');
 
-      // Verify Firestore stores only SHA-256 hash and NEVER plaintext token
+      // Verify Firestore stores only SHA-256 hash and NEVER plaintext token,
+      // and atomically populates /api_key_hashes/{tokenHash}
       const stored = store.get('tenant-A')?.get('key-1');
       assert.ok(stored, 'key document must be persisted under tenant-A');
       assert.equal('token' in stored, false, 'plaintext token must never be persisted');
       const expectedHash = crypto.createHash('sha256').update(fixedToken).digest('hex');
       assert.equal(stored.tokenHash, expectedHash);
       assert.equal(stored.status, 'active');
+
+      const hashDoc = hashStore.get(expectedHash);
+      assert.ok(hashDoc, '/api_key_hashes/{tokenHash} must be created atomically');
+      assert.equal('token' in hashDoc, false, 'plaintext token must never be stored in api_key_hashes');
+      assert.equal(hashDoc.keyId, 'key-1');
+      assert.equal(hashDoc.tenantId, 'tenant-A');
+      assert.equal(hashDoc.status, 'active');
+      assert.equal(hashDoc.revokedAt, null);
+      assert.equal(getBatchCommitCount(), 1, 'create must commit atomically via a single batch');
 
       // 2. List keys in tenant-A returns metadata without plaintext or tokenHash
       const listRes = await realFetch(`${baseUrl}/api/keys`, { headers: headersA });
@@ -443,6 +460,15 @@ test('tenant_admin can create, list without plaintext, and permanently revoke te
       });
       assert.equal(revokeRes.status, 200);
       assert.deepEqual(await revokeRes.json(), { success: true, id: 'key-1' });
+
+      // Both /tenants/tenant-A/api_keys/key-1 and /api_key_hashes/{tokenHash} must be revoked atomically
+      const revokedStored = store.get('tenant-A')?.get('key-1');
+      const revokedHash = hashStore.get(expectedHash);
+      assert.equal(revokedStored?.status, 'revoked');
+      assert.equal(revokedHash?.status, 'revoked');
+      assert.ok(typeof revokedHash?.revokedAt === 'string' && revokedHash.revokedAt.length > 0);
+      assert.equal(revokedHash?.revokedBy, 'u-admin-a');
+      assert.deepEqual(transactionRuns, [0, 2], 'revoke must commit atomically via a single transaction');
 
       // 5. Revoked key is excluded from subsequent GET and cannot be revoked again
       const listAfterRevoke = await (await realFetch(`${baseUrl}/api/keys`, { headers: headersA })).json();

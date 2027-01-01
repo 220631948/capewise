@@ -68,6 +68,7 @@ export interface ApiKeyMetadata {
   keyPrefix: string;
   last4: string;
   createdAt: string;
+  lastUsedAt?: string | null;
 }
 
 export interface CreatedApiKeyResponse extends ApiKeyMetadata {
@@ -84,6 +85,7 @@ interface StoredApiKeyDoc {
   status: 'active' | 'revoked';
   createdBy: string | null;
   createdAt: string;
+  lastUsedAt: string | null;
   revokedAt: string | null;
   revokedBy: string | null;
 }
@@ -93,7 +95,7 @@ export interface StoredApiKeyHashDoc {
   tenantId: string;
   name: string;
   keyPrefix: string;
-  last4: string;
+  last4?: string;
   status: 'active' | 'revoked';
   createdBy: string | null;
   createdAt: string;
@@ -148,6 +150,7 @@ function toPublicMetadata(id: string, data: Record<string, unknown>): ApiKeyMeta
     keyPrefix: typeof data.keyPrefix === 'string' ? data.keyPrefix : TOKEN_PREFIX,
     last4: typeof data.last4 === 'string' ? data.last4 : '',
     createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
+    lastUsedAt: typeof data.lastUsedAt === 'string' ? data.lastUsedAt : null,
   };
 }
 
@@ -225,6 +228,7 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
       status: 'active',
       createdBy: authz.identity.uid,
       createdAt: nowIso,
+      lastUsedAt: null,
       revokedAt: null,
       revokedBy: null,
     };
@@ -262,6 +266,7 @@ export function createCreateApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
         keyPrefix,
         last4,
         createdAt: nowIso,
+        lastUsedAt: null,
       };
 
       return res.status(201).json({ key: responseKey });
@@ -295,45 +300,86 @@ export function createRevokeApiKeyHandler(deps: ApiKeysRouteDependencies): Reque
         .collection('api_keys')
         .doc(rawId);
 
-      const outcome = await db.runTransaction(async (tx: any) => {
-        const snap = await tx.get(docRef);
+      let outcome: { status: 'not_found' | 'cross_tenant' | 'revoked' };
+
+      if (typeof db.runTransaction === 'function') {
+        outcome = await db.runTransaction(async (tx: any) => {
+          const snap = await tx.get(docRef);
+          if (!snap.exists) {
+            return { status: 'not_found' as const };
+          }
+
+          const data = (snap.data?.() ?? {}) as Record<string, unknown>;
+          if (typeof data.tenantId === 'string' && data.tenantId !== authz.tenantId) {
+            return { status: 'cross_tenant' as const };
+          }
+          if (data.status === 'revoked') {
+            return { status: 'not_found' as const };
+          }
+
+          const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
+          const revocationPatch = {
+            status: 'revoked' as const,
+            revokedAt: nowIso,
+            revokedBy: authz.identity.uid,
+          };
+
+          tx.update(docRef, revocationPatch);
+
+          const tokenHash = typeof data.tokenHash === 'string' ? data.tokenHash.trim() : '';
+          if (tokenHash) {
+            const hashDocRef = db.collection('api_key_hashes').doc(tokenHash);
+            tx.set(
+              hashDocRef,
+              {
+                keyId: rawId,
+                tenantId: authz.tenantId,
+                ...revocationPatch,
+              },
+              { merge: true },
+            );
+          }
+
+          return { status: 'revoked' as const };
+        });
+      } else {
+        const snap = await docRef.get();
         if (!snap.exists) {
-          return { status: 'not_found' as const };
+          outcome = { status: 'not_found' };
+        } else {
+          const data = (snap.data?.() ?? {}) as Record<string, unknown>;
+          if (typeof data.tenantId === 'string' && data.tenantId !== authz.tenantId) {
+            outcome = { status: 'cross_tenant' };
+          } else if (data.status === 'revoked') {
+            outcome = { status: 'not_found' };
+          } else {
+            const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
+            const revocationPatch = {
+              status: 'revoked' as const,
+              revokedAt: nowIso,
+              revokedBy: authz.identity.uid,
+            };
+            const batch = db.batch();
+            batch.update(docRef, revocationPatch);
+
+            const tokenHash = typeof data.tokenHash === 'string' ? data.tokenHash.trim() : '';
+            if (tokenHash) {
+              const hashDocRef = db.collection('api_key_hashes').doc(tokenHash);
+              batch.set(
+                hashDocRef,
+                {
+                  keyId: rawId,
+                  tenantId: authz.tenantId,
+                  ...revocationPatch,
+                },
+                { merge: true },
+              );
+            }
+            await batch.commit();
+            outcome = { status: 'revoked' };
+          }
         }
-
-        const data = (snap.data?.() ?? {}) as Record<string, unknown>;
-        if (typeof data.tenantId === 'string' && data.tenantId !== authz.tenantId) {
-          return { status: 'cross_tenant' as const };
-        }
-        if (data.status === 'revoked') {
-          return { status: 'not_found' as const };
-        }
-
-        const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
-        const revocationPatch = {
-          status: 'revoked' as const,
-          revokedAt: nowIso,
-          revokedBy: authz.identity.uid,
-        };
-
-        tx.update(docRef, revocationPatch);
-
-        const tokenHash = typeof data.tokenHash === 'string' ? data.tokenHash.trim() : '';
-        if (tokenHash) {
-          const hashDocRef = db.collection('api_key_hashes').doc(tokenHash);
-          tx.set(
-            hashDocRef,
-            {
-              keyId: rawId,
-              tenantId: authz.tenantId,
-              ...revocationPatch,
-            },
-            { merge: true },
-          );
-        }
-
-        return { status: 'revoked' as const };
-      });
+      }
 
       if (outcome.status === 'not_found') {
         return res.status(404).json({ error: 'API key not found.' });

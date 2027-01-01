@@ -260,11 +260,13 @@ test('backfillApiKeyHashes populates missing active hashes, skips revoked/invali
     tenantsScanned: 2,
     keysScanned: 6,
     created: 2,
+    updated: 0,
+    revokedSynced: 0,
+    skippedExisting: 1,
     skippedRevoked: 2,
-    skippedAlreadySynced: 1,
-    skippedMissingHash: 1,
-    skippedInactive: 0,
+    skippedMalformed: 1,
     batchesCommitted: 2,
+    dryRun: false,
   });
 
   assert.equal(hashes.has(hashA), true);
@@ -292,11 +294,13 @@ test('backfillApiKeyHashes populates missing active hashes, skips revoked/invali
     tenantsScanned: 2,
     keysScanned: 6,
     created: 0,
+    updated: 0,
+    revokedSynced: 0,
+    skippedExisting: 3,
     skippedRevoked: 2,
-    skippedAlreadySynced: 3,
-    skippedMissingHash: 1,
-    skippedInactive: 0,
+    skippedMalformed: 1,
     batchesCommitted: 0,
+    dryRun: false,
   });
 });
 

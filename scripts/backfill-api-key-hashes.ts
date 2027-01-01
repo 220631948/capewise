@@ -2,44 +2,42 @@
  * ============================================================
  * FILE: scripts/backfill-api-key-hashes.ts
  * PURPOSE:
- *   One-time, idempotent Firestore backfill script that populates missing
- *   `/api_key_hashes/{tokenHash}` lookup records for existing active tenant
- *   keys stored under `/tenants/{tenantId}/api_keys/{keyId}` so previously
- *   issued `cw_live_*` API keys authenticate without re-creation.
+ *   Idempotent Firestore backfill utility that synchronizes existing
+ *   `/tenants/{tenantId}/api_keys/{keyId}` records into the
+ *   `/api_key_hashes/{tokenHash}` verification lookup collection so
+ *   previously issued `cw_live_*` API keys authenticate without re-creation.
  *
  * RESPONSIBILITIES:
- *   - Scan `/tenants/{tenantId}/api_keys` across all tenants (or one `--tenant`)
- *   - Skip revoked keys (`status === 'revoked'` or non-null `revokedAt`)
- *   - Skip keys missing a valid `tokenHash` without ever requiring plaintext tokens
- *   - Skip already-synced active hash records (idempotent re-runs) and never
- *     resurrect an existing revoked hash record
- *   - Batch Firestore writes safely below Firestore's 500-write batch cap
- *   - Support `--dry-run`, `--tenant=<tenantId>`, and `--batch-size=<n>` CLI flags
+ *   - Scan `/tenants/{tenantId}/api_keys/*` across all tenants (or a single `--tenant` / `--tenant-id`)
+ *   - Populate missing `/api_key_hashes/{tokenHash}` lookup records for active keys
+ *   - Reconcile stale active hash records whose source tenant key is revoked
+ *   - Never resurrect an existing revoked hash record
+ *   - Skip already-synchronized records so repeated runs are strictly idempotent
+ *   - Batch Firestore writes below Firestore's 500-op batch cap (default 400)
+ *   - Never log plaintext tokens or full token hashes
  *   - Export `backfillApiKeyHashes` for deterministic unit testing
  *
  * ARCHITECTURE ROLE:
- *   Operational migration tooling invoked via
- *   `npx tsx scripts/backfill-api-key-hashes.ts [--dry-run] [--tenant=<id>]`.
+ *   Operational migration tooling invoked via:
+ *     `npx tsx scripts/backfill-api-key-hashes.ts [--dry-run] [--tenant-id <id>] [--batch-size <n>]`
  *
  * KEY ELEMENTS:
  *   - backfillApiKeyHashes
- *   - ApiKeyBackfillSummary
- *   - ApiKeyBackfillOptions
+ *   - ApiKeyHashBackfillOptions, ApiKeyHashBackfillSummary
+ *   - ApiKeyBackfillFirestoreLike, ApiKeyDocRefLike
  *
  * DEPENDENCIES:
  *   - firebase-admin/app, firebase-admin/firestore
  *   - node:fs, node:path, node:url
  *   - ../src/server/apiKeyAuth.ts (API_KEY_PREFIX)
- *   - ../src/server/routes/apiKeysRoutes.ts (StoredApiKeyHashDoc)
+ *   - ../src/server/routes/apiKeysRoutes.ts (type-only StoredApiKeyHashDoc)
  *
  * DATA FLOW:
- *   Input:
- *     Existing `/tenants/{tenantId}/api_keys/{keyId}` documents containing `tokenHash`
- *   Output:
- *     Batched writes creating missing `/api_key_hashes/{tokenHash}` documents
+ *   Input: Firestore `/tenants/{tenantId}/api_keys/{keyId}` documents
+ *   Output: Batched writes to `/api_key_hashes/{tokenHash}` + summary counters
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Initial idempotent backfill tool for API key hash lookup sync.
+ *   - 2026-12-30: Initial implementation for unified tenant API key hash sync.
  *
  * AI AGENT NOTES:
  *   - Never log or persist plaintext API tokens.
@@ -57,6 +55,7 @@ import { API_KEY_PREFIX } from '../src/server/apiKeyAuth.ts';
 import type { StoredApiKeyHashDoc } from '../src/server/routes/apiKeysRoutes.ts';
 
 export const DEFAULT_API_KEY_BACKFILL_BATCH_SIZE = 400;
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
 
 export interface ApiKeyDocSnapshotLike {
   id: string;
@@ -92,22 +91,28 @@ export interface ApiKeyBackfillFirestoreLike {
   batch(): ApiKeyBackfillBatchLike;
 }
 
-export interface ApiKeyBackfillOptions {
+export interface ApiKeyHashBackfillOptions {
   dryRun?: boolean;
   tenantId?: string;
   batchSize?: number;
 }
 
-export interface ApiKeyBackfillSummary {
+export type ApiKeyBackfillOptions = ApiKeyHashBackfillOptions;
+
+export interface ApiKeyHashBackfillSummary {
   tenantsScanned: number;
   keysScanned: number;
   created: number;
+  updated: number;
+  revokedSynced: number;
+  skippedExisting: number;
   skippedRevoked: number;
-  skippedAlreadySynced: number;
-  skippedMissingHash: number;
-  skippedInactive: number;
+  skippedMalformed: number;
   batchesCommitted: number;
+  dryRun: boolean;
 }
+
+export type ApiKeyBackfillSummary = ApiKeyHashBackfillSummary;
 
 function collectDocs<T>(snapshot: { docs?: T[]; forEach?(cb: (doc: T) => void): void }): T[] {
   if (Array.isArray(snapshot.docs)) {
@@ -118,132 +123,179 @@ function collectDocs<T>(snapshot: { docs?: T[]; forEach?(cb: (doc: T) => void): 
   return items;
 }
 
-function isValidTokenHash(value: unknown): value is string {
-  if (typeof value !== 'string') return false;
+function normalizeOptionalString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
   const trimmed = value.trim();
-  return trimmed.length > 0 && !trimmed.includes('/');
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function hashDocMatchesExpected(
+  existing: Record<string, unknown>,
+  expected: StoredApiKeyHashDoc,
+): boolean {
+  return (
+    existing.keyId === expected.keyId &&
+    existing.tenantId === expected.tenantId &&
+    existing.name === expected.name &&
+    existing.keyPrefix === expected.keyPrefix &&
+    existing.status === expected.status &&
+    (existing.createdBy ?? null) === expected.createdBy &&
+    (existing.createdAt ?? '') === expected.createdAt &&
+    (existing.revokedAt ?? null) === expected.revokedAt &&
+    (existing.revokedBy ?? null) === expected.revokedBy
+  );
 }
 
 /**
- * Backfills missing `/api_key_hashes/{tokenHash}` documents for active tenant
- * keys stored under `/tenants/{tenantId}/api_keys/{keyId}`.
- * Pure against `ApiKeyBackfillFirestoreLike` for deterministic unit testing.
+ * Idempotently backfills `/api_key_hashes/{tokenHash}` from
+ * `/tenants/{tenantId}/api_keys/{keyId}` documents.
  */
 export async function backfillApiKeyHashes(
-  db: ApiKeyBackfillFirestoreLike,
-  options: ApiKeyBackfillOptions = {},
-): Promise<ApiKeyBackfillSummary> {
-  const dryRun = options.dryRun ?? false;
-  const batchSize = Math.min(500, Math.max(1, options.batchSize ?? DEFAULT_API_KEY_BACKFILL_BATCH_SIZE));
+  db: ApiKeyBackfillFirestoreLike | any,
+  options: ApiKeyHashBackfillOptions = {},
+): Promise<ApiKeyHashBackfillSummary> {
+  const dryRun = Boolean(options.dryRun);
+  const requestedTenantId = normalizeOptionalString(options.tenantId);
+  const rawBatchSize = options.batchSize ?? DEFAULT_API_KEY_BACKFILL_BATCH_SIZE;
+  const batchSize = Math.max(1, Math.min(450, Math.floor(rawBatchSize)));
 
-  const summary: ApiKeyBackfillSummary = {
+  const summary: ApiKeyHashBackfillSummary = {
     tenantsScanned: 0,
     keysScanned: 0,
     created: 0,
+    updated: 0,
+    revokedSynced: 0,
+    skippedExisting: 0,
     skippedRevoked: 0,
-    skippedAlreadySynced: 0,
-    skippedMissingHash: 0,
-    skippedInactive: 0,
+    skippedMalformed: 0,
     batchesCommitted: 0,
+    dryRun,
   };
 
   let tenantIds: string[];
-  if (options.tenantId && options.tenantId.trim()) {
-    tenantIds = [options.tenantId.trim()];
+  if (requestedTenantId) {
+    tenantIds = [requestedTenantId];
   } else {
     const tenantsCollection = db.collection('tenants');
     const tenantsSnap = tenantsCollection.get ? await tenantsCollection.get() : { docs: [] };
-    tenantIds = collectDocs(tenantsSnap).map((doc) => doc.id);
+    tenantIds = collectDocs<{ id: string }>(tenantsSnap).map((doc) => doc.id);
   }
 
-  let batch = db.batch();
-  let pendingInBatch = 0;
+  let batch = dryRun ? null : db.batch();
+  let pendingOps = 0;
+
+  const flushBatch = async () => {
+    if (dryRun || !batch || pendingOps === 0) return;
+    await batch.commit();
+    summary.batchesCommitted += 1;
+    batch = db.batch();
+    pendingOps = 0;
+  };
 
   for (const tenantId of tenantIds) {
     summary.tenantsScanned += 1;
-
     const apiKeysCol = db.collection('tenants').doc(tenantId).collection?.('api_keys');
     if (!apiKeysCol) continue;
 
     const keysSnap = await apiKeysCol.get();
-    const keyDocs = collectDocs(keysSnap);
+    const keyDocs = collectDocs<ApiKeyDocSnapshotLike>(keysSnap);
 
     for (const keyDoc of keyDocs) {
       summary.keysScanned += 1;
-      const data = keyDoc.data() ?? {};
+      const data = (keyDoc.data?.() ?? {}) as Record<string, unknown>;
+      const keyId = normalizeOptionalString(data.id) ?? keyDoc.id;
+      const tokenHash = normalizeOptionalString(data.tokenHash);
 
-      const status = typeof data.status === 'string' ? data.status : '';
-      const revokedAt = data.revokedAt ?? null;
-
-      if (status === 'revoked' || revokedAt !== null) {
-        summary.skippedRevoked += 1;
+      if (!tokenHash || !SHA256_HEX_RE.test(tokenHash)) {
+        summary.skippedMalformed += 1;
         continue;
       }
 
-      if (status !== 'active') {
-        summary.skippedInactive += 1;
+      const recordTenantId = normalizeOptionalString(data.tenantId) ?? tenantId;
+      if (recordTenantId !== tenantId) {
+        summary.skippedMalformed += 1;
         continue;
       }
 
-      if (!isValidTokenHash(data.tokenHash)) {
-        summary.skippedMissingHash += 1;
-        continue;
-      }
-
-      const tokenHash = data.tokenHash.trim();
-      const keyId = typeof data.id === 'string' && data.id.trim() ? data.id.trim() : keyDoc.id;
+      const isActive = data.status === 'active' && (data.revokedAt === null || data.revokedAt === undefined);
       const hashDocRef = db.collection('api_key_hashes').doc(tokenHash);
-      const existingSnap = await hashDocRef.get();
+      const hashSnap = await hashDocRef.get();
 
-      if (existingSnap?.exists) {
-        const existingData = existingSnap.data() ?? {};
-        if (existingData.status === 'revoked' || (existingData.revokedAt ?? null) !== null) {
-          // Never resurrect an already-revoked hash record.
+      if (!isActive) {
+        if (!hashSnap?.exists) {
           summary.skippedRevoked += 1;
           continue;
         }
-        if (
-          existingData.status === 'active' &&
-          existingData.keyId === keyId &&
-          existingData.tenantId === tenantId
-        ) {
-          summary.skippedAlreadySynced += 1;
+        const existingHash = (hashSnap.data?.() ?? {}) as Record<string, unknown>;
+        if (existingHash.status === 'revoked' && existingHash.revokedAt !== null && existingHash.revokedAt !== undefined) {
+          summary.skippedRevoked += 1;
           continue;
         }
+        const revokedPayload = {
+          keyId,
+          tenantId,
+          status: 'revoked' as const,
+          revokedAt: normalizeOptionalString(data.revokedAt) ?? new Date().toISOString(),
+          revokedBy: normalizeOptionalString(data.revokedBy),
+        };
+        if (!dryRun && batch) {
+          batch.set(hashDocRef, revokedPayload, { merge: true });
+          pendingOps += 1;
+          if (pendingOps >= batchSize) {
+            await flushBatch();
+          }
+        }
+        summary.revokedSynced += 1;
+        continue;
       }
 
-      const hashRecord: StoredApiKeyHashDoc = {
+      const expectedHashDoc: StoredApiKeyHashDoc = {
         keyId,
         tenantId,
-        name: typeof data.name === 'string' && data.name.trim() ? data.name.trim() : 'API Key',
-        keyPrefix: typeof data.keyPrefix === 'string' && data.keyPrefix ? data.keyPrefix : API_KEY_PREFIX,
+        name: normalizeOptionalString(data.name) ?? 'API Key',
+        keyPrefix: normalizeOptionalString(data.keyPrefix) ?? API_KEY_PREFIX,
         last4: typeof data.last4 === 'string' ? data.last4 : '',
         status: 'active',
-        createdBy: typeof data.createdBy === 'string' ? data.createdBy : null,
-        createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
+        createdBy: normalizeOptionalString(data.createdBy),
+        createdAt: normalizeOptionalString(data.createdAt) ?? '',
         revokedAt: null,
         revokedBy: null,
       };
 
-      summary.created += 1;
-      if (!dryRun) {
-        batch.set(hashDocRef, hashRecord as unknown as Record<string, unknown>);
-        pendingInBatch += 1;
-        if (pendingInBatch >= batchSize) {
-          await batch.commit();
-          summary.batchesCommitted += 1;
-          batch = db.batch();
-          pendingInBatch = 0;
+      if (hashSnap?.exists) {
+        const existingHash = (hashSnap.data?.() ?? {}) as Record<string, unknown>;
+        if (existingHash.status === 'revoked' || (existingHash.revokedAt ?? null) !== null) {
+          // Never resurrect an already-revoked hash record.
+          summary.skippedRevoked += 1;
+          continue;
+        }
+        if (hashDocMatchesExpected(existingHash, expectedHashDoc)) {
+          summary.skippedExisting += 1;
+          continue;
+        }
+        if (!dryRun && batch) {
+          batch.set(hashDocRef, expectedHashDoc, { merge: true });
+          pendingOps += 1;
+          if (pendingOps >= batchSize) {
+            await flushBatch();
+          }
+        }
+        summary.updated += 1;
+        continue;
+      }
+
+      if (!dryRun && batch) {
+        batch.set(hashDocRef, expectedHashDoc);
+        pendingOps += 1;
+        if (pendingOps >= batchSize) {
+          await flushBatch();
         }
       }
+      summary.created += 1;
     }
   }
 
-  if (!dryRun && pendingInBatch > 0) {
-    await batch.commit();
-    summary.batchesCommitted += 1;
-  }
-
+  await flushBatch();
   return summary;
 }
 
@@ -262,13 +314,17 @@ function initAdminFirestore() {
   let app = getApps().find((a) => a.name === appName);
   if (!app) {
     const serviceAccountKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
+    const serviceAccountPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     if (serviceAccountKey) {
       app = initializeApp(
         { credential: cert(JSON.parse(serviceAccountKey)), projectId },
         appName,
       );
+    } else if (serviceAccountPath && fs.existsSync(serviceAccountPath)) {
+      const raw = JSON.parse(fs.readFileSync(path.resolve(serviceAccountPath), 'utf8'));
+      app = initializeApp({ credential: cert(raw), projectId }, appName);
     } else {
-      app = initializeApp({ projectId }, appName);
+      app = initializeApp(projectId ? { projectId } : undefined, appName);
     }
   }
 
@@ -277,39 +333,46 @@ function initAdminFirestore() {
     : getFirestore(app);
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const dryRun = args.includes('--dry-run');
-  const tenantArg = args.find((a) => a.startsWith('--tenant='));
-  const batchSizeArg = args.find((a) => a.startsWith('--batch-size='));
-
-  const tenantId = tenantArg ? tenantArg.slice('--tenant='.length).trim() : undefined;
-  const batchSize = batchSizeArg
-    ? Number(batchSizeArg.slice('--batch-size='.length))
-    : DEFAULT_API_KEY_BACKFILL_BATCH_SIZE;
-
-  const db = initAdminFirestore();
-  console.log(
-    `[backfill-api-key-hashes] Starting (${dryRun ? 'DRY RUN' : 'LIVE'})${tenantId ? ` for tenant=${tenantId}` : ' for all tenants'}`,
-  );
-  const summary = await backfillApiKeyHashes(db as unknown as ApiKeyBackfillFirestoreLike, {
-    dryRun,
-    tenantId,
-    batchSize,
-  });
-
-  console.log(
-    `[backfill-api-key-hashes] Complete: tenants=${summary.tenantsScanned} keys=${summary.keysScanned} created=${summary.created} alreadySynced=${summary.skippedAlreadySynced} revoked=${summary.skippedRevoked} inactive=${summary.skippedInactive} missingHash=${summary.skippedMissingHash} batches=${summary.batchesCommitted}`,
-  );
+function parseCliArgs(argv: string[]): ApiKeyHashBackfillOptions {
+  const opts: ApiKeyHashBackfillOptions = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--dry-run') {
+      opts.dryRun = true;
+    } else if ((arg === '--tenant-id' || arg === '--tenant') && argv[i + 1]) {
+      opts.tenantId = argv[++i];
+    } else if (arg.startsWith('--tenant=')) {
+      opts.tenantId = arg.slice('--tenant='.length).trim();
+    } else if (arg.startsWith('--tenant-id=')) {
+      opts.tenantId = arg.slice('--tenant-id='.length).trim();
+    } else if (arg === '--batch-size' && argv[i + 1]) {
+      const parsed = Number(argv[++i]);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        opts.batchSize = parsed;
+      }
+    } else if (arg.startsWith('--batch-size=')) {
+      const parsed = Number(arg.slice('--batch-size='.length));
+      if (Number.isFinite(parsed) && parsed > 0) {
+        opts.batchSize = parsed;
+      }
+    }
+  }
+  return opts;
 }
 
-const isDirectEntrypoint =
+const isEntrypoint =
   typeof process.argv[1] === 'string' &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
-if (isDirectEntrypoint) {
-  main().catch((err) => {
-    console.error('[backfill-api-key-hashes] Fatal error:', err);
-    process.exit(1);
-  });
+if (isEntrypoint) {
+  const options = parseCliArgs(process.argv.slice(2));
+  const db = initAdminFirestore();
+  backfillApiKeyHashes(db, options)
+    .then((summary) => {
+      console.log(JSON.stringify({ ok: true, ...summary }, null, 2));
+    })
+    .catch((err) => {
+      console.error('[backfill-api-key-hashes] Failed:', err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    });
 }
