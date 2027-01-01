@@ -149,10 +149,13 @@ async function withModalDom(
         onAddRasterLayer: wireRasterCallback
           ? (layer) => {
               rasterCalls.push({ layerId: layer.id, tileUrlTemplate: layer.tileUrlTemplate });
-              setActiveRasterIds((prev) =>
-                prev.includes(layer.id) ? prev.filter((id) => id !== layer.id) : [...prev, layer.id],
-              );
-              return true;
+              setActiveRasterIds((prev) => (prev.includes(layer.id) ? prev : [...prev, layer.id]));
+            }
+          : undefined,
+        onRemoveRasterLayer: wireRasterCallback
+          ? (layerId) => {
+              rasterCalls.push({ layerId });
+              setActiveRasterIds((prev) => prev.filter((id) => id !== layerId));
             }
           : undefined,
         activeRasterLayerIds: activeRasterIds,
@@ -441,15 +444,15 @@ describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
           '/api/earth-engine/tiles/sentinel2-ndvi/{z}/{x}/{y}',
         );
         assert.equal(getToasts()[0]?.variant, 'success');
-        assert.equal(getToasts()[0]?.title, 'Layer Added');
+        assert.equal(getToasts()[0]?.title, 'Raster Layer Mounted');
 
-        const removeBtn = findButtonByText(doc, 'Remove Raster Layer');
+        const removeBtn = findButtonByText(doc, 'Remove Layer');
         await act(async () => {
           removeBtn.click();
           await new Promise((r) => setTimeout(r, 25));
         });
         assert.equal(rasterCalls.length, 2);
-        assert.equal(getToasts()[0]?.title, 'Layer Removed');
+        assert.equal(getToasts()[0]?.title, 'Raster Layer Removed');
       },
     );
   });
@@ -484,7 +487,7 @@ describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
           await new Promise((r) => setTimeout(r, 40));
         });
 
-        assert.match(doc.body.textContent ?? '', /Degraded \(Upstream Error\)/);
+        assert.match(doc.body.textContent ?? '', /Partial Availability/);
         const unavailableBtn = findButtonByText(doc, 'Unavailable');
         assert.equal(unavailableBtn.disabled, true);
         assert.equal(rasterCalls.length, 0);
@@ -533,7 +536,7 @@ describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
           false,
           'Must never emit success toast when onAddRasterLayer is not provided',
         );
-        assert.equal(getToasts()[0]?.variant, 'warning');
+        assert.equal(getToasts()[0]?.variant, 'destructive');
       },
       { wireRasterCallback: false },
     );

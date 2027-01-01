@@ -104,9 +104,10 @@ export interface OpenDataExplorerModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAddDatasetToMap?: (dataset: OpenDatasetItem | DiscoveredGeospatialLayer, payload?: OpenDatasetFeaturePayload) => void;
-  onAddRasterLayer?: (layer: DiscoveredGeospatialLayer) => boolean | void;
-  activeRasterLayerIds?: string[];
   onOpenInSpreadsheet?: (dataset: OpenDatasetItem | DiscoveredGeospatialLayer, payload: OpenDatasetFeaturePayload) => void;
+  activeRasterLayerIds?: string[];
+  onAddRasterLayer?: (layer: DiscoveredGeospatialLayer) => void;
+  onRemoveRasterLayer?: (layerId: string) => void;
 }
 
 type ExplorerTab = 'curated' | 'live-search' | 'earth-engine' | 'custom-feed';
@@ -126,9 +127,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   isOpen,
   onClose,
   onAddDatasetToMap,
-  onAddRasterLayer,
+  onOpenInSpreadsheet,
   activeRasterLayerIds,
-  onOpenInSpreadsheet
+  onAddRasterLayer,
+  onRemoveRasterLayer,
 }) => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<ExplorerTab>('curated');
@@ -787,8 +789,9 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
               eeLayers={eeLayers}
               isLoadingEe={isLoadingEe}
               loadEarthEngineData={loadEarthEngineData}
-              onAddRasterLayer={onAddRasterLayer}
               activeRasterLayerIds={activeRasterLayerIds}
+              onAddRasterLayer={onAddRasterLayer}
+              onRemoveRasterLayer={onRemoveRasterLayer}
             />
           </TabsContent>
 
