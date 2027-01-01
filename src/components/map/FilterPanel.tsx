@@ -28,7 +28,8 @@
  * DEPENDENCIES:
  *   - React
  *   - UI primitives (Button, Dialog, Input, useToast)
- *   - useMapFilters, mapFilterStore, useGeminiQuery, useWatchlists
+ *   - useMapFilters, mapFilterStore, useGeminiQuery, useWatchlists,
+ *     spatialQueryFilterMapper (normalizeSpatialZonings)
  *
  * DATA FLOW:
  *   Input:
@@ -38,6 +39,8 @@
  *     immediately drive live MapLibre layer filters and Zoom to Fit Results.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Removed duplicated normalizeZoningSelections helper and wired
+ *     handleAiQuery directly to shared normalizeSpatialZonings.
  *   - 2026-12-27: Defaulted watchlistsHook and mapFiltersHook props, merged
  *     filters.zoning with filters.zonings, and persisted areaMin/areaMax on
  *     watchlist save.
@@ -69,6 +72,7 @@ import {
   CircleDollarSign,
 } from 'lucide-react';
 import { useMapFilters } from '@/hooks/useMapFilters';
+import { normalizeSpatialZonings } from '@/lib/spatialQueryFilterMapper';
 import { cn } from '@/lib/utils';
 import { formatZarCompact } from '@/utils/formatters';
 import { Button } from '@/components/ui/Button';
@@ -113,30 +117,6 @@ function normalizeMunicipalitySelection(
   if (exact) return exact;
   const partial = availableMunicipalities.find((m) => m.toLowerCase().includes(lower));
   return partial ?? trimmed;
-}
-
-function normalizeZoningSelections(rawZones: string[]): string[] {
-  const out = new Set<string>();
-  for (const raw of rawZones) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const lower = trimmed.toLowerCase();
-    const matchedChip = ZONING_OPTIONS.find((opt) => opt.toLowerCase() === lower);
-    if (matchedChip) {
-      out.add(matchedChip);
-      continue;
-    }
-    if (/^(gb\d*|mu\d*|commercial|business)/i.test(lower)) out.add('Commercial');
-    else if (/^(gi\d*|ri\d*|industrial)/i.test(lower)) out.add('Industrial');
-    else if (/^(sr\d*|gr\d*|residential)/i.test(lower)) out.add('Residential');
-    else if (/^(ag|ru|agricultur)/i.test(lower)) out.add('Agricultural');
-    else if (/^(os\d*|open\s*space)/i.test(lower)) out.add('Open Space');
-    else if (/^(tr\d*|transport)/i.test(lower)) out.add('Transport');
-    else if (/^(lb\d*|local\s*business)/i.test(lower)) out.add('Local Business');
-    else if (/^(co\d*|community)/i.test(lower)) out.add('Community Use');
-    else out.add(trimmed);
-  }
-  return Array.from(out);
 }
 
 function parseNumericInput(raw: string): number | null {
@@ -188,7 +168,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
       ];
     }
     if (result.zoning && result.zoning.length > 0) {
-      nextFilters.zoning = normalizeZoningSelections(result.zoning);
+      nextFilters.zoning = normalizeSpatialZonings(result.zoning);
     }
     if (result.keyword) {
       const kwLower = result.keyword.toLowerCase();
