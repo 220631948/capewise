@@ -64,6 +64,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (self-serve POPIA export & account deletion): mounted
+ *     GET /api/account/export and DELETE /api/account behind accountLimiter and
+ *     requireAuth() via src/server/routes/accountRoutes.ts; accepted optional
+ *     privacyMode ('no_pi' | 'standard') on POST /api/commercial/checkout/snapshot.
  *   - 2026-12-28 (bounded trust proxy + limiter checks): configured Express `trust proxy`
  *     immediately after `express()` via `resolveTrustProxySetting(process.env)` (default `1` in
  *     production, `false` outside production, fail-fast on permissive/invalid values) and removed
@@ -386,20 +390,26 @@ import {
   getAdminApp,
   getAdminAuth,
   getAdminDb,
+  getAdminStorage,
 } from './src/server/firebaseAdmin.ts';
-import { createRequireAuthOrApiKey } from './src/server/apiKeyAuth.ts';
 import {
-  invalidateLayerTileCache,
-  buildLayerTileCacheKey,
-  setTileCacheEntry,
-} from './src/server/http/tileCache.ts';
+  createAccountExportHandler,
+  createAccountDeleteHandler,
+  type AccountBlobItem,
+  type FirestoreDbLike,
+} from './src/server/routes/accountRoutes.ts';
+import {
+  createRequireAuthOrApiKey,
+  extractApiKey,
+  isApiKeyToken,
+  verifyTenantApiKey,
+  type ApiKeyVerifyResult,
+} from './src/server/apiKeyAuth.ts';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { BigQuery } from '@google-cloud/bigquery';
 import fs from 'fs';
 import crypto from 'crypto';
-import geojsonvt from 'geojson-vt';
-import vtpbf from 'vt-pbf';
 import { rateLimit } from 'express-rate-limit';
 import cors from 'cors';
 import compression from 'compression';
@@ -484,6 +494,7 @@ import {
   startTenantOverlayWorker,
 } from './src/backend/tenantOverlayWorker.ts';
 import { createPropertyTileService } from './src/server/tiles/propertyTileService.ts';
+import { createImportedLayerTileService } from './src/server/tiles/importedLayerTileService.ts';
 import { PmtilesCadastreService } from './src/services/spatial/pmtilesCadastreService.ts';
 import { CommunityMappingService } from './src/services/planning/CommunityMappingService.ts';
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
@@ -687,6 +698,8 @@ import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import { findNearestFireStation } from './src/services/infrastructure/nearestFireStationService.ts';
+import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
+import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { searchAndSampleSentinelCog } from './src/services/earthObservation/sentinelCogSampler.ts';
 import type { SeasonalSpectralDelta } from './src/services/PropertySpatialContextService.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
@@ -893,6 +906,16 @@ const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
+});
+
+// Baseline API rate limiter applied to /api/* ahead of route-level auth and
+// stricter per-route limiters so authorization handlers are always bounded.
+const apiBaselineLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 1200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { code: "RATE_LIMITED", message: "Too many API requests, try again later." },
 });
 
 let firebaseConfig: FirebaseAdminConfig | null = null;
@@ -1124,7 +1147,7 @@ async function startServer() {
   // in the handler on (req as AuthedRequest).auth.identity.
   const requireAuth = (options: { structuredErrors?: boolean; allowApiKey?: boolean } = {}): express.RequestHandler => {
     return (req, res, next) => {
-      if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && req.headers['x-api-key'])) {
+      if (options.structuredErrors && !extractBearerToken(req) && !(options.allowApiKey && extractApiKey(req))) {
         res.status(401).json({ error: 'missing bearer token', code: 'UNAUTHENTICATED' });
         return;
       }
@@ -1240,6 +1263,7 @@ async function startServer() {
     port: PORT,
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
+  app.use('/api', apiBaselineLimiter);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
@@ -1250,7 +1274,7 @@ async function startServer() {
     'services6.arcgis.com',
     'esapqa.capetown.gov.za',
     'opendata.arcgis.com',
-    'nominatim.openstreetmap.org',
+    'www.arcgis.com',
     'overpass-api.de',
     'overpass.kumi.systems',
     'api.opencagedata.com',
@@ -1265,6 +1289,9 @@ async function startServer() {
     'demotiles.maplibre.org',
     'basemaps.cartocdn.com',
   ]);
+  const domainPathPrefixes = new Map<string, readonly string[]>([
+    ['www.arcgis.com', ['/sharing/rest/content/items/']],
+  ]);
   const proxyLruCache = new ProxyLruCache({
     maxEntries: DEFAULT_PROXY_CACHE_MAX_ENTRIES,
     maxTotalBytes: DEFAULT_PROXY_CACHE_MAX_TOTAL_BYTES,
@@ -1273,6 +1300,7 @@ async function startServer() {
   });
   const { preLimiterMiddleware: proxyPreLimiter, proxyHandler } = createProxyHandlers({
     allowedDomains,
+    domainPathPrefixes,
     cache: proxyLruCache,
   });
 
@@ -1868,6 +1896,13 @@ async function startServer() {
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
+  const importedLayerTileService = createImportedLayerTileService({
+    referenceProviders: {
+      provincial_cadastre: () => getProvincialCadastreGeoJson() as GeoJSON.FeatureCollection,
+      coct_udz: () => COCT_UDZ_GEOJSON as GeoJSON.FeatureCollection,
+    },
+  });
+
   // CSV import — authenticated, rate-limited.
   const importLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
@@ -1875,7 +1910,13 @@ async function startServer() {
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
   });
   app.use('/api/import', importLimiter, requireAuth());
-  app.use(createImportRouter({ getDb, getAdminApp }));
+  app.use(createImportRouter({
+    getDb,
+    getAdminApp,
+    invalidateLayerTileCache: (layerIds) => {
+      importedLayerTileService.invalidateLayers(layerIds);
+    },
+  }));
 
   app.get('/api/streetview/static', mapsLimiter, requireMapsMediaAuth('streetview:static'), async (req, res) => {
     const { lat, lng, location, size = '600x400', heading = '0', pitch = '0', fov = '90' } = req.query;
@@ -5004,7 +5045,6 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(TRANSPARENT_PNG);
   });
-  const tileCache: Record<string, any> = {};
   const propertyTileService = createPropertyTileService({
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
   });
@@ -5072,7 +5112,7 @@ async function startServer() {
             f.properties.AREA_M2 = f.properties.GEOM_AREA || 0;
           }
           cachedProvincialCadastreGeoJson = data;
-          invalidateLayerTileCache(tileCache, [
+          importedLayerTileService.invalidateLayers([
             'wcg-provincial-cadastre',
             'provincial_cadastre',
             'wcg_cadastre',
@@ -5096,68 +5136,42 @@ async function startServer() {
     const callerTenant = identity.tenantId || null;
     const isSuper = identity.isSuperAdmin;
 
-    // Set cache headers
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    res.setHeader('Content-Type', 'application/x-protobuf');
-    
-    // Privilege- and tenant-scoped cache key so super_admin tiles never leak into
-    // non-admin buckets and one tenant never renders another tenant's layer tiles.
-    const cacheKey = buildLayerTileCacheKey(layerId, isSuper, callerTenant);
-    
     try {
-      let tileIndex = tileCache[cacheKey];
-      if (!tileIndex) {
-        let geojson: unknown = null;
-        const db = getDb();
-        if (db) {
-          try {
-            const doc = await db.collection('imported_geojson').doc(layerId).get();
-            if (doc.exists) {
-              const data = doc.data();
-              // Tenant ownership check: only the owning tenant (or super_admin)
-              // can render an imported layer's vector tiles.
-              if (!isSuper && data?.tenantId && data.tenantId !== callerTenant) {
-                return res.status(403).json({ error: 'Forbidden: Tenant mismatch for imported layer', code: 'TENANT_MISMATCH' });
-              }
-              geojson = data?.geojson;
-              if (!geojson && data?.features) {
-                geojson = { type: 'FeatureCollection', features: data.features };
-              }
-            }
-          } catch (e) {
-            console.warn('[Vector Tiles] Firestore lookup error for', layerId, e);
-          }
-        }
+      const result = await importedLayerTileService.getTilePbf({
+        db: getDb() as any,
+        layerId,
+        z,
+        x,
+        y,
+        callerTenant,
+        isSuper,
+      });
 
-        // Fallback for Western Cape provincial cadastre & regional farms
-        if (!geojson && (layerId === 'wcg-provincial-cadastre' || layerId === 'provincial_cadastre' || layerId === 'wcg_cadastre')) {
-          geojson = getProvincialCadastreGeoJson();
-        }
-
-        // Fallback for CoCT Urban Development Zone (UDZ) boundaries
-        if (!geojson && (layerId === 'cct-udz-boundary' || layerId === 'udz')) {
-          geojson = COCT_UDZ_GEOJSON;
-        }
-
-        if (!geojson) {
-          // Return 204 No Content for unpopulated layers so MapLibre does not record 404 network errors
-          return res.status(204).end();
-        }
-        
-        tileIndex = new geojsonvt(geojson as GeoJSON.FeatureCollection, { maxZoom: 20, indexMaxZoom: 7 });
-        setTileCacheEntry(tileCache, cacheKey, tileIndex);
+      if (result.status === 'invalid_coords') {
+        return res.status(400).json({
+          error: result.error,
+          code: 'INVALID_TILE_COORDINATES',
+        });
       }
-      
-      const tile = tileIndex.getTile(Number(z), Number(x), Number(y));
-      if (!tile) {
-         return res.status(204).end();
+
+      if (result.status === 'forbidden') {
+        return res.status(403).json({
+          error: result.error,
+          code: result.code,
+        });
       }
-      
-      const pbfBuffer = Buffer.from(vtpbf.fromGeojsonVt({ [layerId]: tile }));
-      res.send(pbfBuffer);
+
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('Content-Type', 'application/x-protobuf');
+
+      if (result.status === 'empty') {
+        return res.status(204).end();
+      }
+
+      return res.send(result.pbf);
     } catch (err) {
       console.error('Vector Tile Error:', err);
-      res.status(500).send('Tile generation failed');
+      return res.status(500).send('Tile generation failed');
     }
   });
 
@@ -5458,9 +5472,18 @@ async function startServer() {
     return crypto.timingSafeEqual(providedBuf, expectedBuf);
   };
 
-  const authenticateMcp = async (req: express.Request, res: express.Response): Promise<{ authed: boolean; decoded?: unknown }> => {
+  type VerifiedTenantApiKey = Extract<ApiKeyVerifyResult, { valid: true }>;
+
+  const authenticateMcp = async (
+    req: express.Request,
+    res: express.Response
+  ): Promise<{ authed: boolean; decoded?: unknown; tenantApiKey?: VerifiedTenantApiKey }> => {
     const apiKey = extractMcpApiKeyHeader(req);
     const authHeader = req.headers.authorization;
+    const token =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : undefined;
 
     // In dev / test environments, accept developer test key
     if (process.env.NODE_ENV !== 'production') {
@@ -5472,24 +5495,66 @@ async function startServer() {
       return { authed: true };
     }
 
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.slice(7);
-      const adminAuth = getAdminAuth();
-      if (adminAuth) {
-        try {
-          const decoded = await adminAuth.verifyIdToken(token);
-          return { authed: true, decoded };
-        } catch {
-          res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
-          return { authed: false };
-        }
-      }
+    // Tenant-scoped B2B API keys (cw_live_*) via X-CapeWise-API-Key or Bearer token
+    const candidateTenantKey = isApiKeyToken(apiKey)
+      ? apiKey
+      : isApiKeyToken(token)
+        ? token
+        : '';
+    const verification = await verifyTenantApiKey(candidateTenantKey, { getDb });
+    if (verification.valid) {
+      return {
+        authed: true,
+        tenantApiKey: verification,
+        decoded: {
+          uid: `apikey:${verification.keyId}`,
+          tenantId: verification.tenantId,
+          role: 'api_key',
+          apiKeyId: verification.keyId,
+        },
+      };
     }
 
-    res.status(401).json({
-      error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
-      code: 'UNAUTHORIZED_MCP',
-    });
+    if (candidateTenantKey) {
+      const failure = verification as Extract<ApiKeyVerifyResult, { valid: false }>;
+      if (failure.reason === 'unavailable') {
+        res.status(503).json({
+          error: 'API key verification service unavailable',
+          code: 'AUTH_PROVIDER_UNAVAILABLE',
+        });
+      } else {
+        res.status(401).json({
+          error: 'Unauthorized: Invalid or revoked tenant API key',
+          code: 'UNAUTHORIZED_MCP',
+        });
+      }
+      return { authed: false };
+    }
+
+    if (!token) {
+      res.status(401).json({
+        error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
+        code: 'UNAUTHORIZED_MCP',
+      });
+      return { authed: false };
+    }
+
+    const adminAuth = getAdminAuth();
+    if (!adminAuth) {
+      res.status(401).json({
+        error: 'Unauthorized: Valid X-CapeWise-API-Key or Bearer token required for MCP access',
+        code: 'UNAUTHORIZED_MCP',
+      });
+      return { authed: false };
+    }
+
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      return { authed: true, decoded };
+    } catch {
+      res.status(401).json({ error: 'Invalid or expired Firebase Auth token', code: 'UNAUTHORIZED_MCP' });
+    }
+
     return { authed: false };
   };
 
@@ -5547,7 +5612,15 @@ async function startServer() {
       // Resolve principal/tenant/session context from the verified token so
       // tool calls are tagged with the actor and tenant-scoped data is filtered.
       let actorContext: McpActorContext | null = null;
-      if (result.decoded && getAdminApp()) {
+      if (result.tenantApiKey) {
+        actorContext = {
+          userId: `apikey:${result.tenantApiKey.keyId}`,
+          tenantId: result.tenantApiKey.tenantId,
+          role: 'api_key',
+          isSuperAdmin: false,
+          sessionId: generatedSessionId,
+        };
+      } else if (result.decoded && getAdminApp()) {
         try {
           const identity = await resolveRequesterIdentity(result.decoded, { db: getDb() });
           actorContext = {
@@ -6045,6 +6118,82 @@ async function startServer() {
   // Handler lives in src/server/routes/workspacesRoutes.ts; requireAuth() stays inline here.
   app.get('/api/workspaces', requireAuth(), createWorkspacesHandler({ getDb }));
 
+  // Self-serve POPIA data export & re-authenticated account deletion.
+  const accountLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: {
+      success: false,
+      error: 'Too many account requests. Please wait a few minutes and try again.',
+      code: 'RATE_LIMITED',
+    },
+  });
+
+  const accountRouteDeps = {
+    getDb: () => getDb() as unknown as FirestoreDbLike | null,
+    getAdminAuth,
+    listUserBlobs: async (uid: string): Promise<AccountBlobItem[]> => {
+      const cfg = getAzureStorageConfig();
+      if (!cfg) return [];
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) return [];
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const container = service.getContainerClient(cfg.container);
+      const prefix = `users/${uid}/`;
+      const items: AccountBlobItem[] = [];
+      for await (const blob of container.listBlobsFlat({ prefix })) {
+        items.push({
+          name: blob.name,
+          sizeBytes: typeof blob.properties?.contentLength === 'number' ? blob.properties.contentLength : null,
+          contentType: blob.properties?.contentType ?? null,
+          lastModified: blob.properties?.lastModified ? blob.properties.lastModified.toISOString() : null,
+        });
+      }
+      return items;
+    },
+    purgeUserBlobs: async (uid: string): Promise<{ deletedCount: number; configured: boolean }> => {
+      const cfg = getAzureStorageConfig();
+      if (!cfg) return { deletedCount: 0, configured: false };
+      const sdk = await loadAzureBlobSdk();
+      if (!sdk) return { deletedCount: 0, configured: false };
+      const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
+      const container = service.getContainerClient(cfg.container);
+      const prefix = `users/${uid}/`;
+      let deletedCount = 0;
+      for await (const blob of container.listBlobsFlat({ prefix })) {
+        const result = await container.getBlockBlobClient(blob.name).deleteIfExists();
+        if (result.succeeded) deletedCount += 1;
+      }
+      return { deletedCount, configured: true };
+    },
+    purgeUserAvatars: async (uid: string): Promise<{ deletedCount: number; configured: boolean }> => {
+      const adminStorage = getAdminStorage();
+      const bucketName = process.env.FIREBASE_STORAGE_BUCKET || process.env.VITE_FIREBASE_STORAGE_BUCKET || '';
+      if (!adminStorage || !bucketName) {
+        return { deletedCount: 0, configured: false };
+      }
+      try {
+        const bucket = adminStorage.bucket(bucketName);
+        const [files] = await bucket.getFiles({ prefix: `avatars/${uid}/` });
+        let deletedCount = 0;
+        for (const file of files) {
+          await file.delete({ ignoreNotFound: true });
+          deletedCount += 1;
+        }
+        return { deletedCount, configured: true };
+      } catch (err: unknown) {
+        const code = typeof err === 'object' && err !== null && 'code' in err ? Number((err as { code?: unknown }).code) : 0;
+        if (code === 404 || /bucket.*does not exist|not found/i.test(String(err))) {
+          return { deletedCount: 0, configured: false };
+        }
+        throw err;
+      }
+    },
+  };
+
+  app.get('/api/account/export', accountLimiter, requireAuth(), createAccountExportHandler(accountRouteDeps));
+  app.delete('/api/account', accountLimiter, requireAuth(), createAccountDeleteHandler(accountRouteDeps));
+
   // =========================================================================
   // CAPEWISE URBAN PLANNING INTELLIGENCE API ROUTES (Features 1-10)
   // SECURITY: planning routes are authenticated when a Bearer token is
@@ -6318,7 +6467,7 @@ async function startServer() {
   });
 
   // 2. Parcel Urban Development Potential Profile API (Feature 8)
-  app.get('/api/planning/parcel/:id/potential', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/parcel/:id/potential', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     try {
       assertPlanningId(planningParamId(req));
       const parcel = resolvePlanningParcel(planningParamId(req));
@@ -6337,11 +6486,11 @@ async function startServer() {
   });
 
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
-  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
-  app.get('/api/planning/heritage', planningLimiter, requireAuth(), async (req, res) => {
+  app.get('/api/planning/heritage', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
@@ -6353,13 +6502,13 @@ async function startServer() {
   app.get(
     '/api/projects/:projectId/statutory-dossiers',
     planningLimiter,
-    requireAuth(),
+    requireAuth({ allowApiKey: true }),
     createListStatutoryDossiersHandler(statutoryDossiersDeps)
   );
   app.get(
     '/api/projects/:projectId/statutory-dossiers/:dossierId',
     planningLimiter,
-    requireAuth(),
+    requireAuth({ allowApiKey: true }),
     createGetStatutoryDossierHandler(statutoryDossiersDeps)
   );
   app.post(
@@ -6374,7 +6523,7 @@ async function startServer() {
     await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
-  app.get('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/spatial/parcels/:sg26/environmental-hazard', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await handleEnvironmentalHazardRequest(req as any, res, { parcelsStore: CADASTRE_PARCELS_STORE });
   });
 
@@ -7203,7 +7352,7 @@ async function startServer() {
     await handleGetScreeningMetricsRequest(req, res);
   });
 
-  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/solar/sites', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await handleListSolarSitesRequest(req, res, solarSiteService);
   });
 
@@ -7211,7 +7360,7 @@ async function startServer() {
     await handleCreateSolarSiteRequest(req, res, solarSiteService);
   });
 
-  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await handleGetSolarSiteRequest(req, res, solarSiteService);
   });
 
@@ -7271,7 +7420,7 @@ async function startServer() {
     await PermitwiseJobService.handleEnqueueAssessmentJob(req, res);
   });
 
-  app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/permitwise/jobs/:jobId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
@@ -7489,7 +7638,7 @@ async function startServer() {
   // ---------------------------------------------------------------------------
 
   // 1. Resolve Sectional Scheme for parent cadastral parcel (SG21 / PRCL_KEY)
-  app.get('/api/parcels/:parcelId/sectional-scheme', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/parcels/:parcelId/sectional-scheme', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const parcelId = String(req.params.parcelId);
       const { lng, lat } = req.query;
@@ -7539,7 +7688,7 @@ async function startServer() {
   // verificationStatus, limitation. allowFallback=false so synthetic demo data
   // is never returned as authoritative — a missing parcel yields 404.
   // ---------------------------------------------------------------------------
-  app.get('/api/parcels/detail/:identifier', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/parcels/detail/:identifier', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const identifier = String(req.params.identifier || '').trim();
       if (!identifier) {
@@ -7634,7 +7783,7 @@ async function startServer() {
   });
 
   // 3. Retrieve Sectional Scheme Metadata (PostgreSQL-backed)
-  app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
       const auth = (req as any).auth;
@@ -7655,7 +7804,7 @@ async function startServer() {
   });
 
   // 4. Retrieve Scheme Unit Roster & Verified CoCT GV2025 Rates (Entitlement Gated: Pro Tier)
-  app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+  app.get('/api/schemes/:schemeId/units', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
       const auth = (req as any).auth;
@@ -7938,16 +8087,49 @@ async function startServer() {
     }
   });
 
+  // 4a-iii. Public hospitality 500m sensitive-use proximity & nearest fire-station screen.
+  // Queries live CoCT ODP schools, health facilities, and fire stations with failover;
+  // rejects invalid or [0, 0] coordinates and fails closed per layer on upstream outages.
+  app.get('/api/commercial/hospitality/proximity', planningLimiter, async (req, res) => {
+    try {
+      const rawLng = req.query.lng ?? req.query.lon;
+      const rawLat = req.query.lat;
+      const lng = typeof rawLng === 'string' && rawLng.trim() !== '' ? Number(rawLng) : Number.NaN;
+      const lat = typeof rawLat === 'string' && rawLat.trim() !== '' ? Number(rawLat) : Number.NaN;
+
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 longitude and latitude coordinates are required.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const rawRadius =
+        typeof req.query.radiusMeters === 'string' && req.query.radiusMeters.trim() !== ''
+          ? Number(req.query.radiusMeters)
+          : undefined;
+
+      const result = await screenHospitalityProximity([lng, lat], {
+        radiusMeters: Number.isFinite(rawRadius) ? rawRadius : undefined,
+      });
+      return res.json(result);
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
   // 4b. Commercial checkout session — creates payment session for Profile A or B.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26 } = req.body || {};
+      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, privacyMode } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
         });
       }
+      const normalizedPrivacyMode: 'no_pi' | 'standard' =
+        privacyMode === 'standard' ? 'standard' : 'no_pi';
 
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
       const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
@@ -7981,6 +8163,7 @@ async function startServer() {
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
+        privacyMode: normalizedPrivacyMode,
       });
 
       res.json(session);
