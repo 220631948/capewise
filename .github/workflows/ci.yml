@@ -76,6 +76,9 @@
 #     SHA-256-verified `./.github/actions/setup-gitleaks` composite action and
 #     `scripts/quality/security-gate.sh` (`--range` for PR/push commits, `--full` fallback) to
 #     eliminate GitHub REST API license-lookup rate-limit failures while keeping `--dir .` working-tree scanning.
+#   - 2026-12-31: reordered `npm run qa:maplibre-worker` before `npm run build` in
+#     `jobs.lint-typecheck-build` so CI verifies committed worker parity before the build
+#     runs `scripts/sync-maplibre-worker.mjs`.
 #
 # AI AGENT NOTES:
 #   - Keep Node in sync with repo CI convention (Node 24 LTS via .nvmrc)
@@ -125,14 +128,14 @@ jobs:
       - name: Run UI Design Token Check
         run: npm run ui:tokens
 
+      - name: Verify MapLibre worker parity
+        run: npm run qa:maplibre-worker
+
       - name: Run Production Build
         run: npm run build
 
       - name: Verify lazy chunk boundaries
         run: npm run qa:lazy-chunks
-
-      - name: Verify MapLibre worker parity
-        run: npm run qa:maplibre-worker
 
   tests:
     name: Tests (shard ${{ matrix.shard }}/4)

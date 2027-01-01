@@ -36,16 +36,18 @@
  *   - dispatchCenterOnComparable (map:center-on-feature dispatcher)
  *
  * DEPENDENCIES:
- *   - @turf/buffer, @turf/helpers (modular tree-shaken imports)
- *   - @/services/offlineCadastreService (searchOfflineCadastre, CORE_CAPE_TOWN_SEED_FIXTURES)
+ *   - @/services/offlineCadastreService (searchOfflineCadastre, hydrateLiveCadastreRecords)
+ *   - @/services/spatialNeighborCoordinator (querySpatialNeighbors, resetSpatialNeighborCoordinator)
  *   - @/services/SpatialComputationService (SpatialComputationService.coctFY2025)
  *   - @/agent-core/tools/arcGisQuery (COCT_FEATURE_ENDPOINTS, queryFeatureServer)
  *   - @/types/confidence (DataConfidenceTier)
+ *   - @/utils/coordinateGuards (Wgs84Bbox)
+ *   - @/utils/haversine (EARTH_RADIUS_METERS, haversineMeters)
  *
  * DATA FLOW:
  *   Input:
  *     Subject parcel metadata (id, erfNumber, coordinates, areaSqm, zoning,
- *     suburb, municipalValuationZar) + filter options (radiusKm,
+ *     suburb, municipalValuationZar) + filter options (radiusKm, remoteRadiusKm,
  *     zoningMatchOnly, dateWindowMonths).
  *   Output:
  *     Ranked CadastreComparable[], summary metrics (median ZAR/m²,
@@ -53,6 +55,19 @@
  *     flags, and loading/hydration state.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Removed 2,000 m minimum remote clamp (preserving radii down
+ *     to 250 m) and upgraded fetchCoctSpatialNeighbors to bounded concentric
+ *     rings with resultOffset pagination, deterministic orderByFields,
+ *     deduplication, Haversine distance sorting, AbortSignal propagation, and
+ *     verified coverage bounds ({ neighbors, complete, completeUpToRadiusMeters }).
+ *   - 2026-12-30: Switched fetchCoctSpatialNeighbors from @turf/buffer polygons
+ *     to lightweight WGS84 bbox envelopes with AbortSignal propagation, delegated
+ *     Phase 2 to spatialNeighborCoordinator (deduplication, ref-counted aborts,
+ *     bounded LRU/TTL cache with wider-radius reuse), stabilized clamped
+ *     remoteRadiusM and boolean needsRemoteFallback, debounced subsequent
+ *     non-committed Phase 2 triggers, guarded IndexedDB hydration against
+ *     superseded responses, added remoteRadiusKm decoupling, and parallelized
+ *     Phase 1 suburb + Cape Town offline searches.
  *   - 2026-12-24: Initial creation unifying ComparableSalesFinder scoring,
  *     offlineCadastreService queries, and CoCT FeatureServer spatial fallback.
  *
@@ -63,9 +78,7 @@
  * ============================================================
  */
 
-import { useEffect, useMemo, useState } from 'react';
-import buffer from '@turf/buffer';
-import { point } from '@turf/helpers';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   searchOfflineCadastre,
   hydrateLiveCadastreRecords,
@@ -73,13 +86,20 @@ import {
   type OfflineParcelMetadata,
   type CadastreSeedInput,
 } from '@/services/offlineCadastreService';
+import {
+  querySpatialNeighbors,
+  resetSpatialNeighborCoordinator,
+} from '@/services/spatialNeighborCoordinator';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import {
   COCT_FEATURE_ENDPOINTS,
-  queryFeatureServer,
+  queryFeatureServerWithMeta,
 } from '@/agent-core/tools/arcGisQuery';
 import { DataConfidenceTier } from '@/types/confidence';
-import { haversineMeters } from '@/utils/haversine';
+import type { Wgs84Bbox } from '@/utils/coordinateGuards';
+import { EARTH_RADIUS_METERS, haversineMeters } from '@/utils/haversine';
+
+export { resetSpatialNeighborCoordinator };
 
 export type ComparableSourceKind = 'offline_cadastre' | 'coct_featureserver' | 'external_sales';
 
@@ -176,6 +196,12 @@ export interface ScoreAndFilterResult {
 export interface UseCadastreComparablesParams {
   subject: SubjectParcelInput | null | undefined;
   radiusKm: number;
+  /**
+   * Optional committed radius (km) for Phase 2 remote FeatureServer queries.
+   * When provided, live `radiusKm` changes update local scoring immediately
+   * without triggering remote fetches until `remoteRadiusKm` commits.
+   */
+  remoteRadiusKm?: number;
   zoningMatchOnly: boolean;
   dateWindowMonths?: number | null;
   maxResults?: number;
@@ -196,8 +222,22 @@ export interface UseCadastreComparablesResult extends ScoreAndFilterResult {
 
 const NULL_ISLAND_EPSILON = 0.0001;
 const MIN_LOCAL_CANDIDATES_BEFORE_REMOTE = 5;
-const REMOTE_FALLBACK_MIN_RADIUS_M = 2000;
+const REMOTE_FALLBACK_MIN_RADIUS_M = 250;
 const REMOTE_FALLBACK_MAX_RADIUS_M = 5000;
+export const COCT_SPATIAL_NEIGHBOR_MAX_FEATURES = 100;
+export const REMOTE_FALLBACK_DEBOUNCE_MS = 250;
+export const SPATIAL_INNER_RING_RADIUS_M = 500;
+export const SPATIAL_PAGE_SIZE = COCT_SPATIAL_NEIGHBOR_MAX_FEATURES;
+export const SPATIAL_MAX_REQUESTS = 3;
+export const SPATIAL_ORDER_BY_FIELDS = 'SL_LAND_PRCL_KEY ASC';
+
+export interface FetchCoctSpatialNeighborsResult {
+  neighbors: ComparableCandidateInput[];
+  complete: boolean;
+  completeUpToRadiusMeters: number;
+}
+
+export type SpatialNeighborFetchResult = FetchCoctSpatialNeighborsResult;
 
 /**
  * Validates that a coordinate pair is finite EPSG:4326 [lng, lat] and rejects
@@ -357,93 +397,205 @@ function extractFeatureCenter(geometry: unknown): [number, number] | null {
 }
 
 /**
- * Queries the CoCT Property FeatureServer for spatial neighbors within a buffer
- * polygon around `center`. Never fabricates street addresses, sale prices, or
- * transfer dates.
+ * Computes an EPSG:4326 [minLng, minLat, maxLng, maxLat] bounding box enclosing
+ * a circle of `radiusMeters` around `center` ([lng, lat]).
+ */
+export function computeRadiusBbox(
+  center: [number, number],
+  radiusMeters: number
+): Wgs84Bbox {
+  const [lng, lat] = center;
+  const latDeltaDeg = (radiusMeters / EARTH_RADIUS_METERS) * (180 / Math.PI);
+  const safeCosLat = Math.max(Math.abs(Math.cos((lat * Math.PI) / 180)), 1e-6);
+  const lngDeltaDeg = latDeltaDeg / safeCosLat;
+
+  const minLng = Math.max(-180, lng - lngDeltaDeg);
+  const maxLng = Math.min(180, lng + lngDeltaDeg);
+  const minLat = Math.max(-90, lat - latDeltaDeg);
+  const maxLat = Math.min(90, lat + latDeltaDeg);
+
+  return [minLng, minLat, maxLng, maxLat];
+}
+
+function createSpatialAbortError(reason?: unknown): Error {
+  if (reason instanceof Error) {
+    return reason;
+  }
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+const COCT_SPATIAL_OUT_FIELDS = [
+  'SL_LAND_PRCL_KEY',
+  'SG26_CODE',
+  'PRTY_NMBR',
+  'ZONING',
+  'STR_NAME',
+  'ADR_NO',
+  'ADR_NO_SFX',
+  'OFC_SBRB_NAME',
+  'LU_LGL_STS_DSCR',
+  'Shape__Area',
+];
+
+/**
+ * Queries the CoCT Property FeatureServer for spatial neighbors using bounded
+ * concentric WGS84 bounding-box rings with resultOffset pagination and
+ * deterministic ordering. Deduplicates parcels by key, sorts by Haversine
+ * distance from `center`, and reports verified coverage bounds. Never
+ * fabricates street addresses, sale prices, or transfer dates.
  */
 export async function fetchCoctSpatialNeighbors(
   center: [number, number],
   radiusMeters: number,
-  fetcher: typeof fetch = fetch
-): Promise<ComparableCandidateInput[]> {
-  if (!isValidCapeTownCoord(center)) return [];
+  fetcher: typeof fetch = fetch,
+  signal?: AbortSignal
+): Promise<FetchCoctSpatialNeighborsResult> {
+  if (!isValidCapeTownCoord(center)) {
+    return { neighbors: [], complete: true, completeUpToRadiusMeters: 0 };
+  }
+
+  if (signal?.aborted) {
+    throw createSpatialAbortError(signal.reason);
+  }
 
   const boundedRadiusM = Math.min(
     REMOTE_FALLBACK_MAX_RADIUS_M,
-    Math.max(250, radiusMeters)
+    Math.max(REMOTE_FALLBACK_MIN_RADIUS_M, Math.round(radiusMeters))
   );
-  const buffered = buffer(point(center), boundedRadiusM, { units: 'meters' });
-  if (!buffered?.geometry) return [];
+  const innerRadiusM = Math.min(boundedRadiusM, SPATIAL_INNER_RING_RADIUS_M);
+  const ringRadii =
+    innerRadiusM < boundedRadiusM
+      ? [innerRadiusM, boundedRadiusM]
+      : [boundedRadiusM];
 
-  const fc = await queryFeatureServer(
-    COCT_FEATURE_ENDPOINTS.parcels,
-    {
-      polygonJson: buffered.geometry,
-      outFields: [
-        'SL_LAND_PRCL_KEY',
-        'SG26_CODE',
-        'PRTY_NMBR',
-        'ZONING',
-        'STR_NAME',
-        'ADR_NO',
-        'ADR_NO_SFX',
-        'OFC_SBRB_NAME',
-        'LU_LGL_STS_DSCR',
-        'Shape__Area',
-      ],
-      maxFeatures: 25,
-    },
-    fetcher
-  );
+  const dedupedByKey = new Map<string, ComparableCandidateInput>();
+  let requestsUsed = 0;
+  let completeUpToRadiusMeters = 0;
+  let allRingsComplete = true;
 
-  const features = Array.isArray(fc?.features) ? fc.features : [];
-  const results: ComparableCandidateInput[] = [];
-
-  for (let i = 0; i < features.length; i++) {
-    const f = features[i] as Record<string, any> | null;
-    if (!f) continue;
-    const props = (f.properties as Record<string, any> | undefined) ?? {};
-    const coord = extractFeatureCenter(f.geometry);
-    if (!coord) continue;
-
-    const erfNumber = String(props.PRTY_NMBR ?? props.SG26_CODE ?? '').trim();
-    if (!erfNumber) continue;
-
-    const streetName = String(props.STR_NAME ?? '').trim();
-    const adrNo = String(props.ADR_NO ?? '').trim();
-    const adrSfx = String(props.ADR_NO_SFX ?? '').trim();
-    const suburb = String(props.OFC_SBRB_NAME ?? '').trim() || null;
-
-    // Never fabricate a street address: only assemble if upstream STR_NAME exists
-    let address: string | null = null;
-    if (streetName) {
-      const streetPart = adrNo ? `${adrNo}${adrSfx} ${streetName}`.trim() : streetName;
-      address = suburb ? `${streetPart}, ${suburb}` : streetPart;
+  for (const ringRadiusM of ringRadii) {
+    if (signal?.aborted) {
+      throw createSpatialAbortError(signal.reason);
+    }
+    if (requestsUsed >= SPATIAL_MAX_REQUESTS) {
+      allRingsComplete = false;
+      break;
     }
 
-    const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()']);
-    const areaSqm = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+    const bbox = computeRadiusBbox(center, ringRadiusM);
+    let resultOffset = 0;
+    let ringComplete = false;
 
-    const key = String(props.SL_LAND_PRCL_KEY ?? props.SG26_CODE ?? erfNumber).trim();
+    while (requestsUsed < SPATIAL_MAX_REQUESTS) {
+      if (signal?.aborted) {
+        throw createSpatialAbortError(signal.reason);
+      }
 
-    results.push({
-      id: `cct-${key}`,
-      erfNumber,
-      address,
-      suburb,
-      zoningCode: props.ZONING ? String(props.ZONING).trim() : null,
-      zoningDescription: props.LU_LGL_STS_DSCR ? String(props.LU_LGL_STS_DSCR).trim() : null,
-      areaSqm,
-      valuationZar: null, // CoCT Property FeatureServer carries no valuation columns
-      lastSalePrice: null, // Deeds Office transfer feed not integrated
-      transferDate: null,
-      lng: coord[0],
-      lat: coord[1],
-      source: 'coct_featureserver',
-    });
+      requestsUsed += 1;
+      const { featureCollection, exceededTransferLimit } =
+        await queryFeatureServerWithMeta(
+          COCT_FEATURE_ENDPOINTS.parcels,
+          {
+            bbox,
+            outFields: COCT_SPATIAL_OUT_FIELDS,
+            maxFeatures: SPATIAL_PAGE_SIZE,
+            resultOffset,
+            orderByFields: SPATIAL_ORDER_BY_FIELDS,
+            signal,
+          },
+          fetcher
+        );
+
+      const features = featureCollection.features;
+
+      for (let i = 0; i < features.length; i++) {
+        const f = features[i] as Record<string, any> | null;
+        if (!f) continue;
+        const props = (f.properties as Record<string, any> | undefined) ?? {};
+        const coord = extractFeatureCenter(f.geometry);
+        if (!coord) continue;
+
+        const erfNumber = String(props.PRTY_NMBR ?? props.SG26_CODE ?? '').trim();
+        if (!erfNumber) continue;
+
+        const streetName = String(props.STR_NAME ?? '').trim();
+        const adrNo = String(props.ADR_NO ?? '').trim();
+        const adrSfx = String(props.ADR_NO_SFX ?? '').trim();
+        const suburb = String(props.OFC_SBRB_NAME ?? '').trim() || null;
+
+        // Never fabricate a street address: only assemble if upstream STR_NAME exists
+        let address: string | null = null;
+        if (streetName) {
+          const streetPart = adrNo ? `${adrNo}${adrSfx} ${streetName}`.trim() : streetName;
+          address = suburb ? `${streetPart}, ${suburb}` : streetPart;
+        }
+
+        const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()']);
+        const areaSqm = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+
+        const key = String(props.SL_LAND_PRCL_KEY ?? props.SG26_CODE ?? erfNumber).trim();
+        const candidateId = `cct-${key}`;
+        if (dedupedByKey.has(candidateId)) continue;
+
+        dedupedByKey.set(candidateId, {
+          id: candidateId,
+          erfNumber,
+          address,
+          suburb,
+          zoningCode: props.ZONING ? String(props.ZONING).trim() : null,
+          zoningDescription: props.LU_LGL_STS_DSCR ? String(props.LU_LGL_STS_DSCR).trim() : null,
+          areaSqm,
+          valuationZar: null, // CoCT Property FeatureServer carries no valuation columns
+          lastSalePrice: null, // Deeds Office transfer feed not integrated
+          transferDate: null,
+          lng: coord[0],
+          lat: coord[1],
+          source: 'coct_featureserver',
+        });
+      }
+
+      const pageTruncated =
+        exceededTransferLimit || features.length >= SPATIAL_PAGE_SIZE;
+      if (!pageTruncated || features.length === 0) {
+        ringComplete = true;
+        break;
+      }
+
+      resultOffset += features.length;
+    }
+
+    if (ringComplete) {
+      completeUpToRadiusMeters = ringRadiusM;
+    } else {
+      allRingsComplete = false;
+      break;
+    }
   }
 
-  return results;
+  const [centerLng, centerLat] = center;
+  const neighbors = Array.from(dedupedByKey.values())
+    .map((candidate) => ({
+      candidate,
+      distanceMeters: haversineMeters(centerLat, centerLng, candidate.lat, candidate.lng),
+    }))
+    .sort((a, b) => {
+      if (a.distanceMeters !== b.distanceMeters) {
+        return a.distanceMeters - b.distanceMeters;
+      }
+      return a.candidate.id.localeCompare(b.candidate.id);
+    })
+    .map((entry) => entry.candidate);
+
+  return {
+    neighbors,
+    complete: allRingsComplete,
+    completeUpToRadiusMeters,
+  };
 }
 
 /**
@@ -816,6 +968,7 @@ export function dispatchCenterOnComparable(comparable: Pick<
 export function useCadastreComparables({
   subject,
   radiusKm,
+  remoteRadiusKm,
   zoningMatchOnly,
   dateWindowMonths = null,
   maxResults = 10,
@@ -829,15 +982,29 @@ export function useCadastreComparables({
   const lng = validCoords ? validCoords[0] : null;
   const lat = validCoords ? validCoords[1] : null;
   const suburbQuery = (subject?.suburb || 'Cape Town').trim();
+  const effectiveRemoteRadiusKm = remoteRadiusKm ?? radiusKm;
+  const remoteRadiusM = Math.min(
+    REMOTE_FALLBACK_MAX_RADIUS_M,
+    Math.max(REMOTE_FALLBACK_MIN_RADIUS_M, Math.round(effectiveRemoteRadiusKm * 1000))
+  );
+
+  const offlinePhaseKey =
+    !disabled && !externalCandidates && lng !== null && lat !== null
+      ? `${lng},${lat}:${suburbQuery}`
+      : null;
 
   // Seed Phase 1 strictly from synced offline records (never static demo fixtures)
   const [offlineCandidates, setOfflineCandidates] = useState<ComparableCandidateInput[]>(() =>
     externalCandidates ? externalCandidates : []
   );
   const [remoteCandidates, setRemoteCandidates] = useState<ComparableCandidateInput[]>([]);
-  const [isLoadingOffline, setIsLoadingOffline] = useState<boolean>(false);
+  const [isLoadingOffline, setIsLoadingOffline] = useState<boolean>(
+    () => offlinePhaseKey !== null
+  );
+  const [offlineLoadedKey, setOfflineLoadedKey] = useState<string | null>(null);
   const [isHydratingRemote, setIsHydratingRemote] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const hasTriggeredRemoteRef = useRef<boolean>(false);
 
   // Sync externalCandidates if explicitly supplied
   useEffect(() => {
@@ -847,12 +1014,14 @@ export function useCadastreComparables({
     }
   }, [externalCandidates]);
 
-  // Phase 1: Offline cadastre discovery (fast local IndexedDB / memory lookup)
+  // Phase 1: Offline cadastre discovery (parallel local IndexedDB / memory lookups)
   useEffect(() => {
     if (disabled || externalCandidates || lng === null || lat === null) {
       if (lng === null || lat === null) {
         setRemoteCandidates([]);
       }
+      setOfflineLoadedKey(null);
+      setIsLoadingOffline(false);
       return;
     }
 
@@ -862,10 +1031,19 @@ export function useCadastreComparables({
 
     const loadOffline = async () => {
       try {
-        const found = await cadastreSearcher(suburbQuery, {
+        const searchOpts = {
           mapCenter: { lat, lng },
           limit: 50,
-        });
+        };
+        const shouldQueryBroader = suburbQuery.toLowerCase() !== 'cape town';
+        const [found, broader] = shouldQueryBroader
+          ? await Promise.all([
+              cadastreSearcher(suburbQuery, searchOpts),
+              cadastreSearcher('Cape Town', searchOpts),
+            ])
+          : [await cadastreSearcher(suburbQuery, searchOpts), [] as OfflineParcelMetadata[]];
+
+        if (cancelled) return;
 
         const merged: ComparableCandidateInput[] = [];
         const seenIds = new Set<string>();
@@ -880,14 +1058,8 @@ export function useCadastreComparables({
           pushUnique(offlineRecordToCandidate(rec));
         }
 
-        if (merged.length < MIN_LOCAL_CANDIDATES_BEFORE_REMOTE && suburbQuery.toLowerCase() !== 'cape town') {
-          const broader = await cadastreSearcher('Cape Town', {
-            mapCenter: { lat, lng },
-            limit: 50,
-          });
-          for (const rec of broader) {
-            pushUnique(offlineRecordToCandidate(rec));
-          }
+        for (const rec of broader) {
+          pushUnique(offlineRecordToCandidate(rec));
         }
 
         if (!cancelled) {
@@ -900,6 +1072,7 @@ export function useCadastreComparables({
         }
       } finally {
         if (!cancelled) {
+          setOfflineLoadedKey(offlinePhaseKey);
           setIsLoadingOffline(false);
         }
       }
@@ -910,7 +1083,7 @@ export function useCadastreComparables({
     return () => {
       cancelled = true;
     };
-  }, [disabled, externalCandidates, lng, lat, suburbQuery, cadastreSearcher]);
+  }, [disabled, externalCandidates, lng, lat, suburbQuery, cadastreSearcher, offlinePhaseKey]);
 
   // Evaluate offline candidates immediately to determine if remote fallback is needed
   const offlineResult = useMemo(
@@ -924,6 +1097,33 @@ export function useCadastreComparables({
     [subject, offlineCandidates, radiusKm, zoningMatchOnly, dateWindowMonths, maxResults]
   );
 
+  // Evaluate local candidate coverage at the committed remote radius so live slider drags
+  // do not re-trigger Phase 2 remote fetches before the radius is committed.
+  const committedLocalWithinRadiusCount = useMemo(() => {
+    if (effectiveRemoteRadiusKm === radiusKm) {
+      return offlineResult.localWithinRadiusCount;
+    }
+    return scoreAndFilterComparables(subject, offlineCandidates, {
+      radiusKm: effectiveRemoteRadiusKm,
+      zoningMatchOnly,
+      dateWindowMonths,
+      maxResults,
+    }).localWithinRadiusCount;
+  }, [
+    effectiveRemoteRadiusKm,
+    radiusKm,
+    offlineResult.localWithinRadiusCount,
+    subject,
+    offlineCandidates,
+    zoningMatchOnly,
+    dateWindowMonths,
+    maxResults,
+  ]);
+
+  const needsRemoteFallback =
+    committedLocalWithinRadiusCount < MIN_LOCAL_CANDIDATES_BEFORE_REMOTE;
+  const hasExplicitRemoteRadius = remoteRadiusKm !== undefined;
+
   // Phase 2: Non-blocking asynchronous CoCT FeatureServer spatial neighbor fallback
   useEffect(() => {
     if (
@@ -933,31 +1133,45 @@ export function useCadastreComparables({
       lng === null ||
       lat === null ||
       isLoadingOffline ||
-      offlineResult.localWithinRadiusCount >= MIN_LOCAL_CANDIDATES_BEFORE_REMOTE
+      offlinePhaseKey === null ||
+      offlineLoadedKey !== offlinePhaseKey ||
+      !needsRemoteFallback
     ) {
+      setIsHydratingRemote(false);
       return;
     }
 
     const fetcherFn = remoteFetcher ?? (typeof fetch === 'function' ? fetch : undefined);
     if (!fetcherFn) return;
 
+    const controller = new AbortController();
     let cancelled = false;
-    setIsHydratingRemote(true);
-
-    const remoteRadiusM = Math.min(
-      REMOTE_FALLBACK_MAX_RADIUS_M,
-      Math.max(REMOTE_FALLBACK_MIN_RADIUS_M, Math.round(radiusKm * 1000))
-    );
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
     const hydrateRemote = async () => {
+      if (cancelled || controller.signal.aborted) {
+        return;
+      }
+      setIsHydratingRemote(true);
       try {
-        const neighbors = await fetchCoctSpatialNeighbors([lng, lat], remoteRadiusM, fetcherFn);
-        if (neighbors.length > 0) {
+        const { neighbors, fromCache } = await querySpatialNeighbors({
+          center: [lng, lat],
+          radiusMeters: remoteRadiusM,
+          signal: controller.signal,
+          queryFn: (center, radiusMeters, signal) =>
+            fetchCoctSpatialNeighbors(center, radiusMeters, fetcherFn, signal),
+        });
+
+        if (cancelled || controller.signal.aborted) {
+          return;
+        }
+
+        if (!fromCache && neighbors.length > 0) {
           const syncedAt = Date.now();
           const seeds = neighbors
             .map((n) => comparableNeighborToSeed(n, syncedAt))
             .filter((s): s is CadastreSeedInput => s !== null);
-          if (seeds.length > 0) {
+          if (seeds.length > 0 && !cancelled && !controller.signal.aborted) {
             void hydrateLiveCadastreRecords(seeds, {
               shardKey: 'comparables-neighbors',
               suburb: suburbQuery,
@@ -965,22 +1179,35 @@ export function useCadastreComparables({
             }).catch(() => {});
           }
         }
-        if (!cancelled) {
+
+        if (!cancelled && !controller.signal.aborted) {
           setRemoteCandidates(neighbors);
         }
       } catch {
-        // Non-blocking fallback: keep offline results visible if FeatureServer is unreachable
+        // Non-blocking fallback: keep offline results visible if FeatureServer is unreachable or aborted
       } finally {
-        if (!cancelled) {
+        if (!cancelled && !controller.signal.aborted) {
           setIsHydratingRemote(false);
         }
       }
     };
 
-    void hydrateRemote();
+    if (!hasTriggeredRemoteRef.current || hasExplicitRemoteRadius) {
+      hasTriggeredRemoteRef.current = true;
+      void hydrateRemote();
+    } else {
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        void hydrateRemote();
+      }, REMOTE_FALLBACK_DEBOUNCE_MS);
+    }
 
     return () => {
       cancelled = true;
+      if (debounceTimer !== null) {
+        clearTimeout(debounceTimer);
+      }
+      controller.abort();
     };
   }, [
     disabled,
@@ -988,9 +1215,12 @@ export function useCadastreComparables({
     externalCandidates,
     lng,
     lat,
-    radiusKm,
+    remoteRadiusM,
+    hasExplicitRemoteRadius,
     isLoadingOffline,
-    offlineResult.localWithinRadiusCount,
+    offlinePhaseKey,
+    offlineLoadedKey,
+    needsRemoteFallback,
     remoteFetcher,
     suburbQuery,
   ]);

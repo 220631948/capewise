@@ -27,6 +27,8 @@
  *   - buildAssemblyCsv, buildAssemblyPdf, exportAssemblyCsv, exportAssemblyPdf
  *   - buildRatesCsv, buildRatesPdf, exportRatesCsv, exportRatesPdf
  *   - buildUdzCsv, buildUdzPdf, exportUdzCsv, exportUdzPdf
+ *   - buildSecondDwellingPdf, exportSecondDwellingPdf
+ *   - buildStrScreenerPdf, exportStrScreenerPdf
  *
  * DEPENDENCIES:
  *   - pdf-lib (dynamically imported inside async PDF builders only)
@@ -35,16 +37,21 @@
  *   - @/utils/blobDownload (downloadBlob)
  *   - @/utils/formatters (formatZar, formatNumberZa)
  *   - @/types/siteAssembly, @/types/tax, @/services/SpatialComputationService
+ *   - @/services/planning/DevelopmentRightsService (type-only)
+ *   - @/services/permitwise/strComplianceScreener (type-only)
  *
  * DATA FLOW:
  *   Input:
  *     Typed studio calculation payloads (assembly scenarios, CoCT rates
- *     results + snapshots, UDZ amortization schedules + pinned scenarios)
+ *     results + snapshots, UDZ amortization schedules + pinned scenarios,
+ *     Second-Dwelling screener evaluations, STR compliance & rates shock)
  *   Output:
  *     RFC 4180 CSV strings, pdf-lib Uint8Array PDF documents, and browser
  *     Blob downloads via downloadBlob()
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added lazy pdf-lib summary PDF exports for the public
+ *     Second-Dwelling Screener and STR Compliance & Rates Shock Screener.
  *   - 2026-12-26: Created to replace the stub PDF toast in SiteAssemblyStudio
  *     and wire real PDF + CSV exports across all three feasibility studios.
  *
@@ -83,6 +90,11 @@ import type {
   UdzEligibilityResult,
   UdzProjectType,
 } from '@/types/tax';
+import type { DevelopmentRightsResult } from '@/services/planning/DevelopmentRightsService';
+import type {
+  StrComplianceResult,
+  StrRatesShockResult,
+} from '@/services/permitwise/strComplianceScreener';
 import { downloadBlob } from '@/utils/blobDownload';
 import { formatNumberZa, formatZar } from '@/utils/formatters';
 
@@ -145,6 +157,29 @@ export interface UdzExportPayload {
   erfNumber?: string | null;
   suburb?: string | null;
   pinnedScenarios?: UdzScenarioPin[];
+  generatedAt?: string;
+}
+
+export interface SecondDwellingPdfPayload {
+  zoningCode: string;
+  erfAreaSqm: number;
+  existingGfaSqm?: number | null;
+  parkingZone: 'Standard' | 'PT1' | 'PT2';
+  erfNumber?: string | null;
+  suburb?: string | null;
+  sg26?: string | null;
+  evaluation: DevelopmentRightsResult | null;
+  isEligibleSingleResidential: boolean;
+  engineeringSectors: ReadonlyArray<{ label: string; detail: string }>;
+  generatedAt?: string;
+}
+
+export interface StrScreenerPdfPayload {
+  compliance: StrComplianceResult;
+  ratesShock: StrRatesShockResult;
+  erfNumber?: string | null;
+  suburb?: string | null;
+  extentM2?: number | null;
   generatedAt?: string;
 }
 
@@ -1359,6 +1394,226 @@ export async function exportUdzPdf(payload: UdzExportPayload): Promise<string> {
   const bytes = await buildUdzPdf(payload);
   const erfSlug = sanitizeFilenameSegment(payload.erfNumber);
   const filename = `capewise-udz-13quat-${erfSlug}-${formatDateSlug(payload.generatedAt)}.pdf`;
+  downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
+  return filename;
+}
+
+// =============================================================================
+// 4. SECOND-DWELLING SCREENER SUMMARY PDF EXPORT (MPBL SECTION 35)
+// =============================================================================
+
+export async function buildSecondDwellingPdf(
+  payload: SecondDwellingPdfPayload
+): Promise<Uint8Array> {
+  const generatedAt = payload.generatedAt ?? new Date().toISOString();
+  const parcelLabel = payload.erfNumber
+    ? `Erf ${payload.erfNumber}${payload.suburb ? ` (${payload.suburb})` : ''}`
+    : payload.sg26
+      ? `SG26 ${payload.sg26}`
+      : 'Manual Screening';
+  const zoningDisplay = payload.zoningCode.trim()
+    ? payload.zoningCode.trim().toUpperCase()
+    : 'Unzoned / Missing';
+
+  const ctx = await createPdfContext(
+    'CAPEWISE SECOND-DWELLING SCREENER SUMMARY',
+    `CoCT DMS 2015 / MPBL Section 35 | ${parcelLabel} | Generated ${formatDateSlug(generatedAt)}`,
+    `CapeWise Second-Dwelling Screener Summary - ${parcelLabel}`,
+    generatedAt
+  );
+
+  drawSectionHeading(ctx, 'Parcel & Screening Inputs');
+  const inputPairs: Array<[string, string]> = [
+    ['Parcel Context', parcelLabel],
+    ['DMS 2015 Zoning Code', zoningDisplay],
+    ['Erf Area', `${formatNumPdf(payload.erfAreaSqm)} m2`],
+    [
+      'Existing Main Dwelling GFA',
+      payload.existingGfaSqm && payload.existingGfaSqm > 0
+        ? `${formatNumPdf(payload.existingGfaSqm)} m2`
+        : 'Not specified (120 m2 statutory ceiling)',
+    ],
+    ['Public Transport Parking Zone', payload.parkingZone],
+  ];
+  if (payload.sg26) {
+    inputPairs.push(['SG26 Parcel Code', payload.sg26]);
+  }
+  drawKeyValuePairs(ctx, inputPairs);
+
+  if (payload.isEligibleSingleResidential && payload.evaluation?.secondaryDwelling) {
+    const { evaluation } = payload;
+    const secondary = evaluation.secondaryDwelling;
+    drawSectionHeading(ctx, 'Indicative Second-Dwelling Envelope');
+    drawKeyValuePairs(ctx, [
+      ['Eligibility Status', `Eligible (${secondary.policyReference})`],
+      [
+        'Right Classification',
+        evaluation.zoningCode === 'SR2'
+          ? 'Primary Right (Item 26(a))'
+          : 'Additional Use Right (Item 21(b) / MPBL Section 35)',
+      ],
+      ['Max Second-Dwelling Floor Space', `${formatNumPdf(secondary.maxFootprintSqm)} m2`],
+      [
+        'Site Coverage Ceiling',
+        `${evaluation.coveragePct}% (max ${formatNumPdf(evaluation.maxCoverageSqm)} m2 combined)`,
+      ],
+      [
+        'Height Limits',
+        `${secondary.maxHeightWallPlateM.toFixed(1)}m wall plate / ${secondary.maxHeightRoofM.toFixed(1)}m top of roof`,
+      ],
+      [
+        'Parking Requirement',
+        `${evaluation.parkingStandard.secondaryDwellingBays} additional bay(s) (${evaluation.parkingStandard.totalBaysRequired} total)`,
+      ],
+    ]);
+
+    drawSectionHeading(ctx, 'Statutory Building Line Setbacks (5-Tier Erf Band)');
+    drawKeyValuePairs(ctx, [
+      ['Street Boundary Setback', `${evaluation.setbacks.streetSetbackM.toFixed(1)}m`],
+      ['Common Boundary Setback', `${evaluation.setbacks.commonSetbackM.toFixed(1)}m`],
+      ['Rear Boundary Setback', `${evaluation.setbacks.rearSetbackM.toFixed(1)}m`],
+    ]);
+
+    if (secondary.conditions.length > 0) {
+      drawSectionHeading(ctx, 'Key MPBL Section 35 Conditions');
+      for (const condition of secondary.conditions) {
+        drawParagraph(ctx, `- ${condition}`, { size: 8 });
+      }
+    }
+  } else {
+    drawCalloutBox(
+      ctx,
+      'SR1 / SR2 ELIGIBILITY REQUIREMENT (MPBL SECTION 35)',
+      payload.zoningCode.trim()
+        ? `The selected zoning (${zoningDisplay}) is outside Single Residential 1 (SR1) and Single Residential 2 (SR2). Automatic MPBL Section 35 second-dwelling rights do not apply to commercial, industrial, general residential, or unzoned parcels.`
+        : 'This parcel does not have an indexed zoning code, so CapeWise will not assume SR1 or fabricate second-dwelling rights.'
+    );
+  }
+
+  drawSectionHeading(ctx, 'MPBL Item 139 Development Charges Advisory');
+  drawParagraph(
+    ctx,
+    'Adding a self-contained second dwelling may trigger municipal Development Charges (DCs) under City of Cape Town Municipal Planning By-Law Item 139 across five civil engineering sectors:',
+    { size: 8 }
+  );
+  for (const sector of payload.engineeringSectors) {
+    drawParagraph(ctx, `- ${sector.label}: ${sector.detail}`, { size: 8 });
+  }
+  drawParagraph(
+    ctx,
+    'Actual monetary Development Charges liability is determined by municipal civil engineering calculations during building plan approval and is not a CapeWise tariff estimate.',
+    { size: 7.8, color: ctx.theme.textMuted }
+  );
+
+  finalizeFooters(ctx, DOSSIER_STATUTORY_DISCLAIMER);
+  return ctx.doc.save();
+}
+
+export async function exportSecondDwellingPdf(
+  payload: SecondDwellingPdfPayload
+): Promise<string> {
+  const bytes = await buildSecondDwellingPdf(payload);
+  const parcelSlug = sanitizeFilenameSegment(payload.erfNumber || payload.sg26);
+  const filename = `capewise-second-dwelling-${parcelSlug}-${formatDateSlug(payload.generatedAt)}.pdf`;
+  downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
+  return filename;
+}
+
+// =============================================================================
+// 5. SHORT-TERM RENTAL COMPLIANCE & RATES SHOCK SUMMARY PDF EXPORT
+// =============================================================================
+
+export async function buildStrScreenerPdf(
+  payload: StrScreenerPdfPayload
+): Promise<Uint8Array> {
+  const { compliance, ratesShock } = payload;
+  const generatedAt = payload.generatedAt ?? new Date().toISOString();
+  const parcelLabel = payload.erfNumber
+    ? `Erf ${payload.erfNumber}${payload.suburb ? ` (${payload.suburb})` : ''}`
+    : 'Manual STR Scenario';
+
+  const ctx = await createPdfContext(
+    'CAPEWISE STR COMPLIANCE & RATES SHOCK SUMMARY',
+    `CoCT DMS 2015 & FY2026/27 Rates | ${parcelLabel} | Generated ${formatDateSlug(generatedAt)}`,
+    `CapeWise STR Compliance & Rates Shock Summary - ${parcelLabel}`,
+    generatedAt
+  );
+
+  drawSectionHeading(ctx, 'Property & Letting Scenario');
+  const scenarioPairs: Array<[string, string]> = [
+    ['Parcel Context', parcelLabel],
+    ['Base DMS 2015 Zoning', `${compliance.zoneCode} - ${compliance.zoneName}`],
+    ['Guest Bedrooms Let Short-Term', String(compliance.guestRooms)],
+    [
+      'Operator Occupancy',
+      compliance.residentOperator ? 'Resident owner/operator lives on site' : 'Non-resident / whole-unit let',
+    ],
+    ['Municipal Roll Valuation', formatZarPdf(ratesShock.marketValueZar)],
+  ];
+  if (typeof payload.extentM2 === 'number' && Number.isFinite(payload.extentM2) && payload.extentM2 > 0) {
+    scenarioPairs.push(['Parcel Extent', `${formatNumPdf(Math.round(payload.extentM2))} m2`]);
+  }
+  drawKeyValuePairs(ctx, scenarioPairs);
+
+  drawSectionHeading(ctx, 'Indicative DMS 2015 Zoning Pathway');
+  const pathwayPairs: Array<[string, string]> = [
+    ['Regulatory Pathway', compliance.pathwayLabel],
+    ['Canonical DMS Use', compliance.canonicalUseName],
+    ['Statutory Citation', compliance.statutoryCitation],
+    ['Application Type', compliance.applicationType ?? 'None required under indicative pathway'],
+  ];
+  if (compliance.maxPayingGuestsNote) {
+    pathwayPairs.push(['Occupancy Cap Note', compliance.maxPayingGuestsNote]);
+  }
+  drawKeyValuePairs(ctx, pathwayPairs);
+  drawParagraph(ctx, compliance.summary, { size: 8.2 });
+
+  if (compliance.conditions.length > 0) {
+    for (const condition of compliance.conditions) {
+      drawParagraph(ctx, `- ${condition}`, { size: 8 });
+    }
+  }
+
+  drawSectionHeading(ctx, 'FY2026/27 Residential-to-Commercial Rates Shock (0% VAT)');
+  drawKeyValuePairs(ctx, [
+    [
+      'Residential Property Rates',
+      `${formatZarPdf(ratesShock.residential.monthlyRatesZar)}/mo (${formatZarPdf(ratesShock.residential.annualRatesZar)}/yr)`,
+    ],
+    [
+      'Commercial Property Rates',
+      `${formatZarPdf(ratesShock.commercial.monthlyRatesZar)}/mo (${formatZarPdf(ratesShock.commercial.annualRatesZar)}/yr)`,
+    ],
+    ['Estimated Monthly Rates Shock', `+${formatZarPdf(ratesShock.monthlyDeltaZar)} / month`],
+    ['Estimated Annual Rates Shock', `+${formatZarPdf(ratesShock.annualDeltaZar)} / year`],
+    [
+      'Effective Rates Multiplier',
+      ratesShock.effectiveMultiplier !== null
+        ? `${ratesShock.effectiveMultiplier.toFixed(2)}x residential rates`
+        : `${ratesShock.baseFactorRatio.toFixed(2)}x base tariff ratio`,
+    ],
+    [
+      'Residential Exemption Lost',
+      `${formatZarPdf(ratesShock.residentialExemptionLostZar)} (R 620,000 residential threshold forfeited)`,
+    ],
+  ]);
+
+  drawSectionHeading(ctx, 'Statutory Disclaimers');
+  drawParagraph(ctx, `- ${compliance.disclaimer}`, { size: 8 });
+  for (const disclaimer of ratesShock.disclaimers) {
+    drawParagraph(ctx, `- ${disclaimer}`, { size: 8 });
+  }
+
+  finalizeFooters(ctx, DOSSIER_STATUTORY_DISCLAIMER);
+  return ctx.doc.save();
+}
+
+export async function exportStrScreenerPdf(
+  payload: StrScreenerPdfPayload
+): Promise<string> {
+  const bytes = await buildStrScreenerPdf(payload);
+  const parcelSlug = sanitizeFilenameSegment(payload.erfNumber);
+  const filename = `capewise-str-screener-${parcelSlug}-${formatDateSlug(payload.generatedAt)}.pdf`;
   downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
   return filename;
 }

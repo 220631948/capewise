@@ -381,6 +381,70 @@ describe('AIZoningPanel component lifecycle', () => {
         env.container.textContent?.includes('Statutory Verification Required — Unmapped Zoning Code'),
         'must render fail-closed unmapped notice for TR1 on quota exhaustion',
       );
+      assert.ok(
+        env.container.querySelector('[data-testid="deterministic-fallback-indicator"]'),
+        'must render explicit deterministic fallback indicator on quota exhaustion',
+      );
+    } finally {
+      geminiService.generateText = originalGenerateText;
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
+
+  it('passes structured ragContext and renders verified bylaw and workspace citation badges', async () => {
+    const env = setupJsdom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+
+    const originalGenerateText = geminiService.generateText;
+    let capturedRagContext: Record<string, unknown> | undefined;
+
+    geminiService.generateText = (async (_prompt, _sys, _signal, options) => {
+      capturedRagContext = options?.ragContext as Record<string, unknown> | undefined;
+      options?.onGroundingCitations?.([
+        {
+          type: 'bylaw',
+          id: 'DMS-2015-SR1',
+          source: 'DMS 2015 Item 21',
+          title: 'Single Residential 1 Development Rules',
+        },
+        {
+          type: 'workspace',
+          id: 'note-101',
+          source: 'workspace:property_note:erf-101',
+          title: 'Setback inspection note',
+        },
+      ]);
+      return 'Grounded SR1 synthesis referencing DMS 2015 Item 21.';
+    }) as typeof geminiService.generateText;
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(AIZoningPanel, {
+            zoningCode: 'SR1',
+            zoningCategory: 'Single Residential',
+            municipality: 'Claremont',
+            parcelData: { id: 'erf-101', erfNumber: '101', properties: { SHAPE_Area: 600 } },
+          }),
+        );
+        await flushMicrotasks();
+      });
+
+      assert.equal(capturedRagContext?.enabled, true);
+      assert.equal(capturedRagContext?.erfNumber, '101');
+      assert.equal(capturedRagContext?.currentZoning, 'SR1');
+      assert.deepEqual(capturedRagContext?.zoningCodes, ['SR1']);
+      assert.ok(env.container.textContent?.includes('DMS 2015 Item 21'));
+      assert.ok(env.container.textContent?.includes('Property Note · Erf 101'));
+      assert.equal(
+        env.container.querySelector('[data-testid="deterministic-fallback-indicator"]'),
+        null,
+        'live AI response must not show deterministic fallback indicator',
+      );
     } finally {
       geminiService.generateText = originalGenerateText;
       await act(async () => {

@@ -19,6 +19,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
+import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { ProfileContext, type ProfileContextValue } from '@/contexts/useProfile';
 import type { SuburbListItem } from '@/types/suburb';
@@ -242,9 +243,13 @@ describe('AnalyticsPage live market brief lifecycle', () => {
       await act(async () => {
         root.render(
           React.createElement(
-            ProfileContext.Provider,
-            { value: mockProfileContext },
-            React.createElement(AnalyticsPage),
+            MemoryRouter,
+            null,
+            React.createElement(
+              ProfileContext.Provider,
+              { value: mockProfileContext },
+              React.createElement(AnalyticsPage),
+            ),
           ),
         );
         await flushMicrotasks();
@@ -332,9 +337,13 @@ describe('AnalyticsPage live market brief lifecycle', () => {
       await act(async () => {
         root.render(
           React.createElement(
-            ProfileContext.Provider,
-            { value: mockProfileContext },
-            React.createElement(AnalyticsPage),
+            MemoryRouter,
+            null,
+            React.createElement(
+              ProfileContext.Provider,
+              { value: mockProfileContext },
+              React.createElement(AnalyticsPage),
+            ),
           ),
         );
         await flushMicrotasks();

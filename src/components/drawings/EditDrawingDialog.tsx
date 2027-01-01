@@ -129,8 +129,8 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
         <div className="p-8 space-y-6">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-3 text-2xl font-bold tracking-tight text-surface-900">
-              <div className="w-10 h-10 bg-primary-50 rounded-xl flex items-center justify-center">
-                <Palette className="w-5 h-5 text-primary-600" />
+              <div className="w-10 h-10 bg-primary-tint rounded-xl flex items-center justify-center">
+                <Palette className="w-5 h-5 text-fg-primary-tint" />
               </div>
               Edit Drawing
             </DialogTitle>
@@ -138,7 +138,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
 
           <div className="space-y-6">
             <div className="space-y-2">
-              <label htmlFor="edit-drawing-title" className="text-[10px] font-bold uppercase tracking-[0.2em] text-surface-400 ml-1">Drawing Title</label>
+              <label htmlFor="edit-drawing-title" className="text-[10px] font-bold uppercase tracking-[0.2em] text-fg-secondary ml-1">Drawing Title</label>
               <Input 
                 id="edit-drawing-title"
                 name="drawingTitle"
@@ -151,7 +151,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="edit-drawing-project" className="text-[10px] font-bold uppercase tracking-[0.2em] text-surface-400 ml-1">Associate with Project</label>
+              <label htmlFor="edit-drawing-project" className="text-[10px] font-bold uppercase tracking-[0.2em] text-fg-secondary ml-1">Associate with Project</label>
               <div className="space-y-3">
                 <select 
                   id="edit-drawing-project"
@@ -190,7 +190,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="edit-drawing-image-url" className="text-[10px] font-bold uppercase tracking-[0.2em] text-surface-400 ml-1">Image Annotation</label>
+              <label htmlFor="edit-drawing-image-url" className="text-[10px] font-bold uppercase tracking-[0.2em] text-fg-secondary ml-1">Image Annotation</label>
               <div className="flex gap-2">
                 <div className="relative group flex-1">
                   <Input 
@@ -231,13 +231,13 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                   )}
                 </Button>
               </div>
-              <p className="text-[10px] text-surface-400 italic ml-1">Upload a photo or paste a URL for this site annotation.</p>
+              <p className="text-[10px] text-fg-secondary italic ml-1">Upload a photo or paste a URL for this site annotation.</p>
             </div>
 
             <div className="pt-4 border-t border-surface-50 space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="drawing-stroke-color-picker" className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Stroke</label>
+                  <label htmlFor="drawing-stroke-color-picker" className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Stroke</label>
                   <div className="flex gap-2">
                      <input 
                        id="drawing-stroke-color-picker"
@@ -259,7 +259,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="drawing-stroke-width" className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Stroke Width</label>
+                  <label htmlFor="drawing-stroke-width" className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Stroke Width</label>
                   <Input 
                     id="drawing-stroke-width"
                     name="strokeWidth"
@@ -276,7 +276,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label htmlFor="drawing-fill-color-picker" className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Fill</label>
+                  <label htmlFor="drawing-fill-color-picker" className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Fill</label>
                   <div className="flex gap-2">
                     <input 
                       id="drawing-fill-color-picker"
@@ -298,7 +298,7 @@ export const EditDrawingDialog: React.FC<EditDrawingDialogProps> = ({
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="drawing-fill-opacity" className="text-[10px] font-bold uppercase tracking-wider text-surface-400">Opacity</label>
+                  <label htmlFor="drawing-fill-opacity" className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">Opacity</label>
                   <Input 
                     id="drawing-fill-opacity"
                     name="fillOpacity"

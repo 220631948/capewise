@@ -35,6 +35,11 @@
  *   Output: Verified MonitoringRunSummary, persisted snapshots, and match_logs entries
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added tests for commit-before-snapshot ordering, deterministic
+ *     `match_logs` IDs and cross-engine parity, catch-block `saveSnapshot` failure
+ *     isolation, and snapshot record/size bounding with stale key pruning.
+ *   - 2026-12-30: Added regression and benchmark tests for deferred match_logs hash reads,
+ *     run-scoped owner/erf caching, parallel register polling, and Firestore .select() projections.
  *   - 2026-12-29: Initial test suite for scheduled spatial monitoring agents.
  * ============================================================
  */
@@ -43,13 +48,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as functionsIndex from '../functions/src/index.js';
 import {
+  ERF_VALUATION_SELECT_FIELDS,
+  WATCHLIST_MONITORING_SELECT_FIELDS,
   assertAllowedOutboundHost,
+  buildDeterministicMatchLogId,
   buildSnapshotId,
+  compactAndBoundSnapshotRecords,
   createSpatialMonitoringFirestoreAdapter,
+  MAX_SNAPSHOT_BYTES,
+  MAX_SNAPSHOT_RECORDS,
   runScheduledSpatialMonitoring,
   type MonitorSnapshotDoc,
+  type NormalizedRegisterRecord,
   type SpatialMonitoringDbAdapter,
 } from '../functions/src/spatialMonitoringAgent.js';
+import {
+  buildDeterministicMatchLogId as buildExpressDeterministicMatchLogId,
+} from '../src/server/services/watchlistMonitorService.ts';
 import {
   geometryIntersectsAoi,
   validateSpatialAoi,
@@ -86,27 +101,46 @@ function createInMemoryAdapter(options: {
     Object.entries(options.snapshots ?? {})
   );
   const matchLogs: Array<Record<string, unknown>> = [...(options.existingMatchLogs ?? [])];
+  const callCounts = {
+    getWatchlists: 0,
+    getUserDoc: 0,
+    getSnapshot: 0,
+    saveSnapshot: 0,
+    getErfsForTenant: 0,
+    getExistingChangeHashes: 0,
+    commitMatchLogs: 0,
+    erfDocsRead: 0,
+    matchLogDocsRead: 0,
+  };
 
   const adapter: SpatialMonitoringDbAdapter = {
-    getWatchlists: async () =>
-      options.watchlists.map((w) => ({
+    getWatchlists: async () => {
+      callCounts.getWatchlists += 1;
+      return options.watchlists.map((w) => ({
         id: w.id,
         data: () => w.data,
-      })),
+      }));
+    },
     getUserDoc: async (uid: string) => {
+      callCounts.getUserDoc += 1;
       const user = options.users[uid];
       return {
         exists: Boolean(user),
         data: () => user,
       };
     },
-    getSnapshot: async (snapshotId: string) => snapshots.get(snapshotId) ?? null,
+    getSnapshot: async (snapshotId: string) => {
+      callCounts.getSnapshot += 1;
+      return snapshots.get(snapshotId) ?? null;
+    },
     saveSnapshot: async (snapshotId: string, snapshot: MonitorSnapshotDoc) => {
+      callCounts.saveSnapshot += 1;
       snapshots.set(snapshotId, snapshot);
     },
     getErfsForTenant: async (tenantId: string | null) => {
+      callCounts.getErfsForTenant += 1;
       const allErfs = options.erfs ?? [];
-      return allErfs
+      const matched = allErfs
         .filter((e) => {
           const erfTenant = typeof e.data.tenantId === 'string' ? e.data.tenantId.trim() : '';
           if (tenantId) {
@@ -115,22 +149,29 @@ function createInMemoryAdapter(options: {
           return erfTenant === '';
         })
         .map((e) => ({ id: e.id, data: () => e.data }));
+      callCounts.erfDocsRead += matched.length;
+      return matched;
     },
     getExistingChangeHashes: async (watchlistId: string) => {
+      callCounts.getExistingChangeHashes += 1;
       const hashes = new Set<string>();
       for (const log of matchLogs) {
-        if (log.watchlistId === watchlistId && typeof log.changeHash === 'string') {
-          hashes.add(log.changeHash);
+        if (log.watchlistId === watchlistId) {
+          callCounts.matchLogDocsRead += 1;
+          if (typeof log.changeHash === 'string') {
+            hashes.add(log.changeHash);
+          }
         }
       }
       return hashes;
     },
     commitMatchLogs: async (entries: Array<Record<string, unknown>>) => {
+      callCounts.commitMatchLogs += 1;
       matchLogs.push(...entries);
     },
   };
 
-  return { adapter, snapshots, matchLogs };
+  return { adapter, snapshots, matchLogs, callCounts };
 }
 
 test('functions/src/index.ts exports scheduledSpatialMonitoringAgent alongside existing functions', () => {
@@ -601,4 +642,686 @@ test('geometryIntersectsAoi handles polygon and radius intersection accurately i
     ),
     false
   );
+});
+
+test('commitMatchLogs runs before saveSnapshot so a commit failure leaves snapshots unchanged and retry delivers alerts', async () => {
+  const callOrder: string[] = [];
+  let failCommit = true;
+
+  const { adapter, snapshots, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-order',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+
+  const instrumentedAdapter: SpatialMonitoringDbAdapter = {
+    ...adapter,
+    saveSnapshot: async (snapshotId, snapshot) => {
+      callOrder.push(`saveSnapshot:${snapshotId}`);
+      await adapter.saveSnapshot(snapshotId, snapshot);
+    },
+    commitMatchLogs: async (entries) => {
+      callOrder.push(`commitMatchLogs:${entries.length}`);
+      if (failCommit) {
+        throw new Error('Simulated Firestore batch commit failure');
+      }
+      await adapter.commitMatchLogs(entries);
+    },
+  };
+
+  const fetchImpl = (async () =>
+    new Response(
+      JSON.stringify({
+        features: [
+          {
+            attributes: {
+              Case_ID: 'BP-ORDER-1',
+              ERF_Number: '4400',
+              Suburb: 'CAMPS BAY',
+              Type_of_Work_Description: 'New garage',
+              Approval_Date: '2026-12-20',
+            },
+            geometry: { x: 18.378, y: -33.952 },
+          },
+        ],
+      }),
+      { status: 200 }
+    )) as typeof fetch;
+
+  const snapId = buildSnapshotId('wl-order', 'building_plans');
+  const now = () => new Date('2026-12-30T08:00:00.000Z');
+
+  // Attempt 1: commitMatchLogs fails -> snapshot must NOT be saved
+  await assert.rejects(
+    () =>
+      runScheduledSpatialMonitoring({
+        dbAdapter: instrumentedAdapter,
+        fetchImpl,
+        now,
+      }),
+    /Simulated Firestore batch commit failure/
+  );
+  assert.equal(snapshots.has(snapId), false, 'Snapshot must remain untouched when commitMatchLogs fails');
+  assert.equal(matchLogs.length, 0);
+  assert.deepEqual(callOrder, ['commitMatchLogs:1']);
+
+  // Attempt 2 (retry): commitMatchLogs succeeds first, then saveSnapshot persists baseline
+  failCommit = false;
+  callOrder.length = 0;
+  const retrySummary = await runScheduledSpatialMonitoring({
+    dbAdapter: instrumentedAdapter,
+    fetchImpl,
+    now,
+  });
+
+  assert.equal(retrySummary.alertsWritten, 1);
+  assert.equal(matchLogs.length, 1);
+  assert.equal(snapshots.get(snapId)?.lastSuccessAt, '2026-12-30T08:00:00.000Z');
+  assert.deepEqual(callOrder, ['commitMatchLogs:1', `saveSnapshot:${snapId}`]);
+});
+
+test('Firestore adapter commits deterministic match_logs document IDs matching Express engine format', async () => {
+  const writtenDocs = new Map<string, Record<string, unknown>>();
+  const mockDb: any = {
+    collection(name: string) {
+      assert.equal(name, 'match_logs');
+      return {
+        doc(id?: string) {
+          assert.ok(typeof id === 'string' && id.startsWith('ml_'), `Expected deterministic doc ID, got ${String(id)}`);
+          return { id };
+        },
+      };
+    },
+    batch() {
+      const staged: Array<{ id: string; data: Record<string, unknown> }> = [];
+      return {
+        set(ref: { id: string }, data: Record<string, unknown>) {
+          staged.push({ id: ref.id, data });
+        },
+        async commit() {
+          for (const item of staged) {
+            writtenDocs.set(item.id, item.data);
+          }
+        },
+      };
+    },
+  };
+
+  const adapter = createSpatialMonitoringFirestoreAdapter(mockDb);
+  const entry = {
+    watchlistId: 'wl-shared',
+    ownerUid: 'user-1',
+    erfNumber: '1234',
+    allotmentArea: 'CAMPS BAY',
+    sourceRegister: 'coct_property_zoning',
+    changeSummary: 'zoning: SR1 -> GR4',
+    changeHash: 'abcdef0123456789abcdef01',
+    matchedAt: '2026-12-30T08:00:00.000Z',
+    retrievedAt: '2026-12-30T08:00:00.000Z',
+    read: false,
+  };
+
+  // Writing twice must overwrite the exact same deterministic document ID
+  await adapter.commitMatchLogs([entry]);
+  await adapter.commitMatchLogs([entry]);
+  assert.equal(writtenDocs.size, 1, 'Repeated commit must write at most one match_logs document');
+
+  // Verify cross-engine deterministic ID parity (coct_property_zoning === zoning)
+  const functionsId = buildDeterministicMatchLogId({
+    watchlistId: 'wl-shared',
+    sourceRegister: 'coct_property_zoning',
+    erfNumber: '1234',
+    changeFingerprint: 'abcdef0123456789abcdef01',
+  });
+  const expressId = buildExpressDeterministicMatchLogId({
+    watchlistId: 'wl-shared',
+    sourceRegister: 'zoning',
+    erfNumber: '1234',
+    changeFingerprint: 'abcdef0123456789abcdef01',
+  });
+  assert.equal(functionsId, expressId, 'Both monitoring engines must derive identical deterministic match_logs IDs');
+  assert.ok(writtenDocs.has(functionsId));
+});
+
+test('catch-block saveSnapshot failure logs error without aborting sibling watchlists in mapWithConcurrency', async () => {
+  const { adapter, snapshots, matchLogs } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-failing',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+      {
+        id: 'wl-sibling',
+        data: {
+          ownerUid: 'user-1',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['hpoz_gazette'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-1': { tenantId: 'tenant-a' } },
+  });
+
+  const failingCatchAdapter: SpatialMonitoringDbAdapter = {
+    ...adapter,
+    saveSnapshot: async (snapshotId, snapshot) => {
+      if (snapshotId === buildSnapshotId('wl-failing', 'building_plans') && snapshot.status === 'error') {
+        throw new Error('Simulated Firestore error-metadata write failure');
+      }
+      await adapter.saveSnapshot(snapshotId, snapshot);
+    },
+  };
+
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    if (urlStr.includes('Building_Plan_Approvals')) {
+      return new Response('Upstream 502', { status: 502 });
+    }
+    return new Response(
+      JSON.stringify({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: {
+              OBJECTID: 99,
+              CNSR_AREA: 'Camps Bay HPOZ',
+              STTS: 'Gazetted',
+            },
+            geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  }) as typeof fetch;
+
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: failingCatchAdapter,
+    fetchImpl,
+    maxConcurrentWatchlists: 2,
+    now: () => new Date('2026-12-30T08:00:00.000Z'),
+  });
+
+  assert.equal(summary.evaluatedWatchlists, 2);
+  assert.equal(summary.upstreamErrors, 1);
+  assert.equal(summary.alertsWritten, 1, 'Sibling watchlist alert must still be written');
+  assert.equal(matchLogs.length, 1);
+  assert.equal(matchLogs[0].watchlistId, 'wl-sibling');
+  assert.equal(snapshots.get(buildSnapshotId('wl-sibling', 'hpoz_gazette'))?.status, 'ok');
+});
+
+test('compactAndBoundSnapshotRecords enforces record count and byte ceiling well below 1 MiB and prunes stale keys', async () => {
+  const hugeRecords: Record<string, NormalizedRegisterRecord> = {};
+  for (let i = 0; i < MAX_SNAPSHOT_RECORDS + 150; i += 1) {
+    const key = `erf:doc-${String(i).padStart(4, '0')}`;
+    hugeRecords[key] = {
+      recordKey: key,
+      erfNumber: String(10000 + i),
+      allotmentArea: 'CAMPS BAY',
+      fields: {
+        askingPrice: 5_000_000 + i,
+        emptyField: null,
+        longDescription: 'X'.repeat(1000),
+      },
+    };
+  }
+
+  const bounded = compactAndBoundSnapshotRecords(hugeRecords);
+  const keys = Object.keys(bounded);
+  assert.ok(keys.length <= MAX_SNAPSHOT_RECORDS, `Expected <= ${MAX_SNAPSHOT_RECORDS} records, got ${keys.length}`);
+  const serializedBytes = Buffer.byteLength(JSON.stringify(bounded), 'utf8');
+  assert.ok(serializedBytes <= MAX_SNAPSHOT_BYTES, `Expected <= ${MAX_SNAPSHOT_BYTES} bytes, got ${serializedBytes}`);
+  assert.ok(serializedBytes < 1024 * 1024, 'Snapshot must stay well below 1 MiB');
+
+  // Verify null fields stripped and long strings truncated
+  const first = bounded[keys[0]];
+  assert.equal('emptyField' in first.fields, false);
+  assert.ok(String(first.fields.longDescription).length <= 200);
+});
+
+test('non-due 6h tick and zero-diff due tick perform zero getExistingChangeHashes calls', async () => {
+  const now = new Date('2026-12-30T12:00:00.000Z');
+  const sixHoursAgo = new Date(now.getTime() - 6 * 60 * 60 * 1000).toISOString();
+
+  const watchlists: Array<{ id: string; data: Record<string, unknown> }> = [];
+  const snapshots: Record<string, MonitorSnapshotDoc> = {};
+  const existingMatchLogs: Array<Record<string, unknown>> = [];
+
+  for (let i = 0; i < 20; i += 1) {
+    const wlId = `wl-daily-${i}`;
+    watchlists.push({
+      id: wlId,
+      data: {
+        ownerUid: `user-${i % 4}`,
+        alertsEnabled: true,
+        monitoringCadence: 'daily',
+        monitoredRegisters: ['building_plans', 'erf_valuations'],
+        spatialAoi: CAMPS_BAY_RADIUS_AOI,
+      },
+    });
+    for (const register of ['building_plans', 'erf_valuations'] as const) {
+      snapshots[buildSnapshotId(wlId, register)] = {
+        watchlistId: wlId,
+        ownerUid: `user-${i % 4}`,
+        tenantId: 'tenant-non-due',
+        register,
+        records: {},
+        lastRunAt: sixHoursAgo,
+        lastSuccessAt: sixHoursAgo,
+        lastError: null,
+        status: 'ok',
+      };
+    }
+    for (let m = 0; m < 500; m += 1) {
+      existingMatchLogs.push({
+        watchlistId: wlId,
+        changeHash: `hash-${i}-${m}`,
+      });
+    }
+  }
+
+  let fetchCalls = 0;
+  const { adapter, callCounts } = createInMemoryAdapter({
+    watchlists,
+    users: {
+      'user-0': { tenantId: 'tenant-non-due' },
+      'user-1': { tenantId: 'tenant-non-due' },
+      'user-2': { tenantId: 'tenant-non-due' },
+      'user-3': { tenantId: 'tenant-non-due' },
+    },
+    snapshots,
+    existingMatchLogs,
+  });
+
+  const nonDueSummary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    now: () => now,
+    fetchImpl: (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as typeof fetch,
+  });
+
+  assert.equal(nonDueSummary.evaluatedWatchlists, 20);
+  assert.equal(nonDueSummary.alertsWritten, 0);
+  assert.equal(callCounts.getExistingChangeHashes, 0, 'Non-due tick must execute 0 hash queries');
+  assert.equal(callCounts.matchLogDocsRead, 0, 'Non-due tick must execute 0 match_logs reads');
+  assert.equal(callCounts.getUserDoc, 0, 'Non-due tick must execute 0 user reads');
+  assert.equal(callCounts.getErfsForTenant, 0, 'Non-due tick must execute 0 erf reads');
+  assert.equal(fetchCalls, 0, 'Non-due tick must execute 0 upstream fetches');
+
+  // Due tick with unchanged empty payloads (zero diffs) must also skip getExistingChangeHashes
+  const nextDay = new Date(now.getTime() + 25 * 60 * 60 * 1000);
+  const zeroDiffSummary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    now: () => nextDay,
+    fetchImpl: (async () => {
+      fetchCalls += 1;
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as typeof fetch,
+  });
+
+  assert.equal(zeroDiffSummary.evaluatedWatchlists, 20);
+  assert.equal(zeroDiffSummary.alertsWritten, 0);
+  assert.equal(
+    callCounts.getExistingChangeHashes,
+    0,
+    'Due tick with zero candidate diffs must skip getExistingChangeHashes'
+  );
+  assert.equal(callCounts.matchLogDocsRead, 0);
+  assert.equal(fetchCalls, 20);
+});
+
+test('multi-watchlist tenant caches getErfsForTenant once per tenant and getUserDoc once per unique owner', async () => {
+  const erfs: Array<{ id: string; data: Record<string, unknown> }> = [
+    {
+      id: 'erf-in-aoi',
+      data: {
+        tenantId: 'tenant-shared',
+        erfNumber: '4001',
+        allotmentArea: 'CAMPS BAY',
+        askingPrice: 9200000,
+        lastValuation: 8100000,
+        location: [18.378, -33.952],
+      },
+    },
+    {
+      id: 'erf-other-tenant-in-aoi',
+      data: {
+        tenantId: 'tenant-other',
+        erfNumber: '9999',
+        allotmentArea: 'CAMPS BAY',
+        askingPrice: 15000000,
+        location: [18.378, -33.952],
+      },
+    },
+  ];
+  for (let i = 1; i < 1000; i += 1) {
+    erfs.push({
+      id: `erf-outside-${i}`,
+      data: {
+        tenantId: 'tenant-shared',
+        erfNumber: String(5000 + i),
+        allotmentArea: 'STELLENBOSCH',
+        askingPrice: 4000000,
+        location: [18.86, -33.93],
+      },
+    });
+  }
+
+  const ownerUids = ['owner-1', 'owner-2', 'owner-3'];
+  const watchlists = Array.from({ length: 10 }, (_, idx) => ({
+    id: `wl-tenant-${idx}`,
+    data: {
+      ownerUid: ownerUids[idx % ownerUids.length],
+      alertsEnabled: true,
+      monitoringCadence: 'daily',
+      monitoredRegisters: ['erf_valuations'],
+      spatialAoi: CAMPS_BAY_RADIUS_AOI,
+    },
+  }));
+
+  const { adapter, matchLogs, callCounts } = createInMemoryAdapter({
+    watchlists,
+    users: {
+      'owner-1': { tenantId: 'tenant-shared' },
+      'owner-2': { tenantId: 'tenant-shared' },
+      'owner-3': { tenantId: 'tenant-shared' },
+    },
+    erfs,
+  });
+
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    now: () => new Date('2026-12-30T12:00:00.000Z'),
+  });
+
+  assert.equal(summary.evaluatedWatchlists, 10);
+  assert.equal(summary.alertsWritten, 10);
+  assert.equal(
+    callCounts.getErfsForTenant,
+    1,
+    '10 watchlists in 1 tenant must execute exactly 1 getErfsForTenant query'
+  );
+  assert.equal(
+    callCounts.erfDocsRead,
+    1000,
+    '10 watchlists in a 1,000-erf tenant must read 1,000 erf docs total, not 10,000'
+  );
+  assert.equal(
+    callCounts.getUserDoc,
+    ownerUids.length,
+    'Must execute at most 1 getUserDoc call per unique ownerUid'
+  );
+  assert.equal(
+    callCounts.getExistingChangeHashes,
+    10,
+    'Watchlists with diffs should each check existing hashes once'
+  );
+  assert.ok(
+    matchLogs.every((l) => l.erfNumber === '4001' && l.tenantId === 'tenant-shared'),
+    'Cross-tenant erfs must never leak into alerts'
+  );
+});
+
+test('polls configured HTTP registers in parallel and isolates per-register failures', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const delayMs = 40;
+
+  const delayedFetchImpl = (async (input: RequestInfo | URL) => {
+    const urlStr = String(input);
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      if (urlStr.includes('Building_Plan_Approvals')) {
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                attributes: {
+                  Case_ID: 'BP-PAR-1',
+                  ERF_Number: '1234',
+                  Suburb: 'CAMPS BAY',
+                  Case_Type: 'New Building',
+                },
+                geometry: { x: 18.378, y: -33.952 },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (urlStr.includes('ODP_SPLIT_3')) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: { OBJECTID: 7, CNSR_AREA: 'Camps Bay', STTS: 'Gazetted' },
+                geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (urlStr.includes('/Property/FeatureServer/0')) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  SL_LAND_PRCL_KEY: 'PAR-1',
+                  PRTY_NMBR: '1234',
+                  OFC_SBRB_NAME: 'CAMPS BAY',
+                  ZONING: 'GR2',
+                },
+                geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+      });
+    } finally {
+      inFlight -= 1;
+    }
+  }) as typeof fetch;
+
+  const { adapter, callCounts } = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-parallel',
+        data: {
+          ownerUid: 'user-par',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans', 'hpoz_gazette', 'coct_property_zoning'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-par': { tenantId: 'tenant-par' } },
+  });
+
+  const startMs = performance.now();
+  const summary = await runScheduledSpatialMonitoring({
+    dbAdapter: adapter,
+    fetchImpl: delayedFetchImpl,
+    now: () => new Date('2026-12-30T12:00:00.000Z'),
+  });
+  const elapsedMs = performance.now() - startMs;
+
+  assert.equal(summary.alertsWritten, 3);
+  assert.equal(callCounts.getUserDoc, 1, 'Parallel registers must share 1 cached user lookup');
+  assert.ok(
+    maxInFlight >= 3,
+    `Expected >= 3 concurrent HTTP requests across registers, observed maxInFlight=${maxInFlight}`
+  );
+  assert.ok(
+    elapsedMs < 110,
+    `Expected parallel 40ms register polls to complete well under serial 120ms, took ${elapsedMs.toFixed(1)}ms`
+  );
+
+  // Partial failure isolation: building_plans returns 504 while hpoz_gazette succeeds
+  const priorBpBaseline: MonitorSnapshotDoc = {
+    watchlistId: 'wl-partial',
+    ownerUid: 'user-par',
+    tenantId: 'tenant-par',
+    register: 'building_plans',
+    records: {
+      'bp:prior': {
+        recordKey: 'bp:prior',
+        erfNumber: '1234',
+        allotmentArea: 'CAMPS BAY',
+        fields: { caseId: 'prior' },
+      },
+    },
+    lastRunAt: '2026-12-28T06:00:00.000Z',
+    lastSuccessAt: '2026-12-28T06:00:00.000Z',
+    lastError: null,
+    status: 'ok',
+  };
+  const bpSnapId = buildSnapshotId('wl-partial', 'building_plans');
+  const hpozSnapId = buildSnapshotId('wl-partial', 'hpoz_gazette');
+
+  const partial = createInMemoryAdapter({
+    watchlists: [
+      {
+        id: 'wl-partial',
+        data: {
+          ownerUid: 'user-par',
+          alertsEnabled: true,
+          monitoringCadence: 'daily',
+          monitoredRegisters: ['building_plans', 'hpoz_gazette'],
+          spatialAoi: CAMPS_BAY_POLYGON_AOI,
+        },
+      },
+    ],
+    users: { 'user-par': { tenantId: 'tenant-par' } },
+    snapshots: { [bpSnapId]: priorBpBaseline },
+  });
+
+  const partialSummary = await runScheduledSpatialMonitoring({
+    dbAdapter: partial.adapter,
+    now: () => new Date('2026-12-30T12:00:00.000Z'),
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      const urlStr = String(input);
+      if (urlStr.includes('Building_Plan_Approvals')) {
+        return new Response('Gateway Timeout', { status: 504 });
+      }
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: { OBJECTID: 99, CNSR_AREA: 'Camps Bay', STTS: 'Gazetted' },
+              geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }) as typeof fetch,
+  });
+
+  assert.equal(partialSummary.upstreamErrors, 1);
+  assert.equal(partialSummary.alertsWritten, 1);
+  assert.equal(partial.matchLogs.length, 1);
+  assert.equal(partial.matchLogs[0].sourceRegister, 'hpoz_gazette');
+  assert.equal(partial.snapshots.get(bpSnapId)?.status, 'error');
+  assert.deepEqual(partial.snapshots.get(bpSnapId)?.records, priorBpBaseline.records);
+  assert.equal(partial.snapshots.get(bpSnapId)?.lastSuccessAt, priorBpBaseline.lastSuccessAt);
+  assert.equal(partial.snapshots.get(hpozSnapId)?.status, 'ok');
+});
+
+test('Firestore adapter projects only required fields via .select() on watchlists, erfs, and match_logs', async () => {
+  const selectCalls: Record<string, string[][]> = {
+    watchlists: [],
+    erfs: [],
+    match_logs: [],
+  };
+  let queriedWatchlistsWithWhere = false;
+
+  const mockDb: any = {
+    collection(name: string) {
+      if (name === 'watchlists') {
+        return {
+          where() {
+            queriedWatchlistsWithWhere = true;
+            throw new Error('Must never query watchlists with where()');
+          },
+          select(...fields: string[]) {
+            selectCalls.watchlists.push(fields);
+            return {
+              async get() {
+                return { docs: [] };
+              },
+            };
+          },
+          async get() {
+            return { docs: [] };
+          },
+        };
+      }
+      if (name === 'erfs' || name === 'match_logs') {
+        return {
+          where() {
+            return {
+              select(...fields: string[]) {
+                selectCalls[name].push(fields);
+                return {
+                  async get() {
+                    return { docs: [] };
+                  },
+                };
+              },
+              async get() {
+                return { docs: [] };
+              },
+            };
+          },
+        };
+      }
+      throw new Error(`Unexpected collection: ${name}`);
+    },
+  };
+
+  const adapter = createSpatialMonitoringFirestoreAdapter(mockDb);
+  await adapter.getWatchlists();
+  await adapter.getErfsForTenant('tenant-a');
+  await adapter.getExistingChangeHashes('wl-1');
+
+  assert.equal(queriedWatchlistsWithWhere, false);
+  assert.deepEqual(selectCalls.watchlists, [[...WATCHLIST_MONITORING_SELECT_FIELDS]]);
+  assert.deepEqual(selectCalls.erfs, [[...ERF_VALUATION_SELECT_FIELDS]]);
+  assert.deepEqual(selectCalls.match_logs, [['changeHash']]);
 });

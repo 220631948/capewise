@@ -41,6 +41,12 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Patched provincial farm branch in createPlanningDossierHandler
+ *     to resolve Enterprise branding, use buildBrandedFilename, enforce atomic
+ *     export quota (with isSuperAdmin check) ahead of seal persistence, and fail
+ *     closed with HTTP 503 on Firestore quota/seal errors.
+ *   - 2026-12-30: Validated and bounded client-supplied ndvi and wildfire
+ *     telemetry fields on provincial farm dossier generation requests.
  *   - 2026-12-29: Hardened PDF generation in createPlanningDossierHandler with
  *     sanitizePdfText, WCAG 2.1 AA banner/card contrast tokens, wrapTextLines
  *     disclaimer wrapping, and multi-page overflow/footer guards.
@@ -80,8 +86,20 @@ import {
 } from '../../services/pdf/pdfTextLayout.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { SubscriptionStore } from '../../services/billing/SubscriptionStore.ts';
+import { CreditBalanceStore } from '../../services/billing/CreditBalanceStore.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
+import type {
+  ProvincialFarmNdviSnapshot,
+  ProvincialFarmWildfireSnapshot,
+} from '../../services/dossierPdfService.ts';
+import { buildAndSealLiquorSitingDossier } from '../../services/reports/liquorSitingDossierSeal.ts';
+import {
+  evaluateLiquorCompliance,
+  type LiquorLicenceType,
+  type LiquorVenueSubtype,
+} from '../../services/permitwise/LiquorComplianceService.ts';
+import { screenLiquorSensitiveSites } from '../../services/permitwise/LiquorSensitiveSiteScreener.ts';
 import {
   FeasibilityDossierService,
   type DossierProfile,
@@ -95,6 +113,75 @@ import {
 import type { ErfRecord } from '../../types/spatial.ts';
 import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts';
 
+const SANITIZED_WILDFIRE_RISK_TIERS = new Set(['LOW', 'MODERATE', 'HIGH', 'EXTREME']);
+
+function sanitizeBoundedString(value: unknown, maxLen: number): string | null {
+  if (typeof value !== 'string') return null;
+  let cleaned = '';
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    cleaned += code < 0x20 || code === 0x7f ? ' ' : value[i];
+  }
+  const trimmed = cleaned.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, maxLen);
+}
+
+function sanitizeFiniteRange(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (value < min || value > max) return null;
+  return value;
+}
+
+function sanitizeNonNegativeInt(value: unknown, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  if (rounded < 0 || rounded > max) return null;
+  return rounded;
+}
+
+export function sanitizeProvincialFarmNdviInput(raw: unknown): ProvincialFarmNdviSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const sceneId = sanitizeBoundedString(obj.sceneId, 120);
+  const acquisitionDate = sanitizeBoundedString(obj.acquisitionDate, 40);
+  if (!acquisitionDate && !sceneId) {
+    return null;
+  }
+
+  return {
+    sceneId,
+    acquisitionDate,
+    cloudCoverPercent: sanitizeFiniteRange(obj.cloudCoverPercent, 0, 100),
+    ndviScore: sanitizeFiniteRange(obj.ndviScore, -1, 1),
+    sceneCount: sanitizeNonNegativeInt(obj.sceneCount, 10_000),
+    previousAcquisitionDate: sanitizeBoundedString(obj.previousAcquisitionDate, 40),
+    retrievedAt: sanitizeBoundedString(obj.retrievedAt, 40),
+  };
+}
+
+export function sanitizeProvincialFarmWildfireInput(raw: unknown): ProvincialFarmWildfireSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawTier = sanitizeBoundedString(obj.riskTier, 24)?.toUpperCase() ?? null;
+  if (!rawTier || !SANITIZED_WILDFIRE_RISK_TIERS.has(rawTier)) {
+    return null;
+  }
+
+  return {
+    riskTier: rawTier,
+    activeFiresWithin10km: sanitizeNonNegativeInt(obj.activeFiresWithin10km, 100_000),
+    historicalFiresWithin5km: sanitizeNonNegativeInt(obj.historicalFiresWithin5km, 100_000),
+    nearestFireDistanceMeters: sanitizeFiniteRange(obj.nearestFireDistanceMeters, 0, 5_000_000),
+    wuiDistanceMeters: sanitizeFiniteRange(obj.wuiDistanceMeters, 0, 5_000_000),
+    queriedAt: sanitizeBoundedString(obj.queriedAt, 40),
+  };
+}
+
 export interface PlanningDossierDependencies {
   getDb: () => any;
   sanitizeAgentText: (value: string, max?: number) => string;
@@ -104,9 +191,260 @@ export interface PlanningDossierDependencies {
   verificationLedger: VerificationLedgerWritable;
 }
 
+const ALLOWED_WILDFIRE_RISK_TIERS = new Set([
+  'LOW',
+  'MODERATE',
+  'HIGH',
+  'EXTREME',
+  'UNAVAILABLE',
+]);
+
+const ISO_DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_TIMESTAMP_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-](\d{2}):(\d{2}))$/;
+
+function isValidIsoDateParts(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+function isValidIsoDateOrTimestamp(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+
+  const dateOnly = ISO_DATE_ONLY_PATTERN.exec(trimmed);
+  if (dateOnly) {
+    return isValidIsoDateParts(
+      Number(dateOnly[1]),
+      Number(dateOnly[2]),
+      Number(dateOnly[3])
+    );
+  }
+
+  const tsMatch = ISO_TIMESTAMP_PATTERN.exec(trimmed);
+  if (!tsMatch) return false;
+  if (!isValidIsoDateParts(Number(tsMatch[1]), Number(tsMatch[2]), Number(tsMatch[3]))) {
+    return false;
+  }
+  const hour = Number(tsMatch[4]);
+  const minute = Number(tsMatch[5]);
+  const second = Number(tsMatch[6]);
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  if (tsMatch[8] !== 'Z') {
+    const tzHour = Number(tsMatch[9]);
+    const tzMinute = Number(tsMatch[10]);
+    if (tzHour > 23 || tzMinute > 59) return false;
+  }
+  return Number.isFinite(Date.parse(trimmed));
+}
+
+type EoValidationResult<T> =
+  | { ok: true; value: T | null }
+  | { ok: false; error: string };
+
+export function validateProvincialFarmNdviPayload(
+  rawNdvi: unknown
+): EoValidationResult<ProvincialFarmNdviSnapshot> {
+  if (rawNdvi === undefined || rawNdvi === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof rawNdvi !== 'object' || Array.isArray(rawNdvi)) {
+    return { ok: false, error: 'ndvi payload must be a JSON object or null.' };
+  }
+
+  const obj = rawNdvi as Record<string, unknown>;
+  let sceneId: string | null = null;
+  if (obj.sceneId !== undefined && obj.sceneId !== null) {
+    if (typeof obj.sceneId !== 'string' || obj.sceneId.trim().length === 0 || obj.sceneId.trim().length > 128) {
+      return { ok: false, error: 'ndvi.sceneId must be a non-empty string up to 128 characters.' };
+    }
+    sceneId = obj.sceneId.trim();
+  }
+
+  let acquisitionDate: string | null = null;
+  if (obj.acquisitionDate !== undefined && obj.acquisitionDate !== null) {
+    if (!isValidIsoDateOrTimestamp(obj.acquisitionDate)) {
+      return { ok: false, error: 'ndvi.acquisitionDate must be a valid ISO-8601 date or timestamp.' };
+    }
+    acquisitionDate = obj.acquisitionDate.trim();
+  }
+
+  let cloudCoverPercent: number | null = null;
+  if (obj.cloudCoverPercent !== undefined && obj.cloudCoverPercent !== null) {
+    if (
+      typeof obj.cloudCoverPercent !== 'number' ||
+      !Number.isFinite(obj.cloudCoverPercent) ||
+      obj.cloudCoverPercent < 0 ||
+      obj.cloudCoverPercent > 100
+    ) {
+      return { ok: false, error: 'ndvi.cloudCoverPercent must be a finite number between 0 and 100.' };
+    }
+    cloudCoverPercent = obj.cloudCoverPercent;
+  }
+
+  let ndviScore: number | null = null;
+  if (obj.ndviScore !== undefined && obj.ndviScore !== null) {
+    if (
+      typeof obj.ndviScore !== 'number' ||
+      !Number.isFinite(obj.ndviScore) ||
+      obj.ndviScore < -1 ||
+      obj.ndviScore > 1
+    ) {
+      return { ok: false, error: 'ndvi.ndviScore must be a finite number between -1 and 1.' };
+    }
+    ndviScore = obj.ndviScore;
+  }
+
+  let sceneCount: number | null = null;
+  if (obj.sceneCount !== undefined && obj.sceneCount !== null) {
+    if (
+      typeof obj.sceneCount !== 'number' ||
+      !Number.isInteger(obj.sceneCount) ||
+      obj.sceneCount < 0 ||
+      obj.sceneCount > 10_000
+    ) {
+      return { ok: false, error: 'ndvi.sceneCount must be a non-negative integer.' };
+    }
+    sceneCount = obj.sceneCount;
+  }
+
+  let previousAcquisitionDate: string | null = null;
+  if (obj.previousAcquisitionDate !== undefined && obj.previousAcquisitionDate !== null) {
+    if (!isValidIsoDateOrTimestamp(obj.previousAcquisitionDate)) {
+      return { ok: false, error: 'ndvi.previousAcquisitionDate must be a valid ISO-8601 date or timestamp.' };
+    }
+    previousAcquisitionDate = obj.previousAcquisitionDate.trim();
+  }
+
+  let retrievedAt: string | null = null;
+  if (obj.retrievedAt !== undefined && obj.retrievedAt !== null) {
+    if (!isValidIsoDateOrTimestamp(obj.retrievedAt)) {
+      return { ok: false, error: 'ndvi.retrievedAt must be a valid ISO-8601 date or timestamp.' };
+    }
+    retrievedAt = obj.retrievedAt.trim();
+  }
+
+  return {
+    ok: true,
+    value: {
+      sceneId,
+      acquisitionDate,
+      cloudCoverPercent,
+      ndviScore,
+      sceneCount,
+      previousAcquisitionDate,
+      retrievedAt,
+    },
+  };
+}
+
+export function validateProvincialFarmWildfirePayload(
+  rawWildfire: unknown
+): EoValidationResult<ProvincialFarmWildfireSnapshot> {
+  if (rawWildfire === undefined || rawWildfire === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof rawWildfire !== 'object' || Array.isArray(rawWildfire)) {
+    return { ok: false, error: 'wildfire payload must be a JSON object or null.' };
+  }
+
+  const obj = rawWildfire as Record<string, unknown>;
+  let riskTier: string | null = null;
+  if (obj.riskTier !== undefined && obj.riskTier !== null) {
+    if (typeof obj.riskTier !== 'string' || !ALLOWED_WILDFIRE_RISK_TIERS.has(obj.riskTier)) {
+      return {
+        ok: false,
+        error: 'wildfire.riskTier must be one of LOW, MODERATE, HIGH, EXTREME, or UNAVAILABLE.',
+      };
+    }
+    riskTier = obj.riskTier;
+  }
+
+  let activeFiresWithin10km: number | null = null;
+  if (obj.activeFiresWithin10km !== undefined && obj.activeFiresWithin10km !== null) {
+    if (
+      typeof obj.activeFiresWithin10km !== 'number' ||
+      !Number.isInteger(obj.activeFiresWithin10km) ||
+      obj.activeFiresWithin10km < 0
+    ) {
+      return { ok: false, error: 'wildfire.activeFiresWithin10km must be a non-negative integer.' };
+    }
+    activeFiresWithin10km = obj.activeFiresWithin10km;
+  }
+
+  let historicalFiresWithin5km: number | null = null;
+  if (obj.historicalFiresWithin5km !== undefined && obj.historicalFiresWithin5km !== null) {
+    if (
+      typeof obj.historicalFiresWithin5km !== 'number' ||
+      !Number.isInteger(obj.historicalFiresWithin5km) ||
+      obj.historicalFiresWithin5km < 0
+    ) {
+      return { ok: false, error: 'wildfire.historicalFiresWithin5km must be a non-negative integer.' };
+    }
+    historicalFiresWithin5km = obj.historicalFiresWithin5km;
+  }
+
+  let nearestFireDistanceMeters: number | null = null;
+  if (obj.nearestFireDistanceMeters !== undefined && obj.nearestFireDistanceMeters !== null) {
+    if (
+      typeof obj.nearestFireDistanceMeters !== 'number' ||
+      !Number.isFinite(obj.nearestFireDistanceMeters) ||
+      obj.nearestFireDistanceMeters < 0
+    ) {
+      return { ok: false, error: 'wildfire.nearestFireDistanceMeters must be a non-negative finite number.' };
+    }
+    nearestFireDistanceMeters = obj.nearestFireDistanceMeters;
+  }
+
+  let wuiDistanceMeters: number | null = null;
+  if (obj.wuiDistanceMeters !== undefined && obj.wuiDistanceMeters !== null) {
+    if (
+      typeof obj.wuiDistanceMeters !== 'number' ||
+      !Number.isFinite(obj.wuiDistanceMeters) ||
+      obj.wuiDistanceMeters < 0
+    ) {
+      return { ok: false, error: 'wildfire.wuiDistanceMeters must be a non-negative finite number.' };
+    }
+    wuiDistanceMeters = obj.wuiDistanceMeters;
+  }
+
+  let queriedAt: string | null = null;
+  if (obj.queriedAt !== undefined && obj.queriedAt !== null) {
+    if (!isValidIsoDateOrTimestamp(obj.queriedAt)) {
+      return { ok: false, error: 'wildfire.queriedAt must be a valid ISO-8601 date or timestamp.' };
+    }
+    queriedAt = obj.queriedAt.trim();
+  }
+
+  return {
+    ok: true,
+    value: {
+      riskTier,
+      activeFiresWithin10km,
+      historicalFiresWithin5km,
+      nearestFireDistanceMeters,
+      wuiDistanceMeters,
+      queriedAt,
+    },
+  };
+}
+
 export function createPlanningDossierHandler(deps: PlanningDossierDependencies): RequestHandler {
   const { getDb, sanitizeAgentText, clampInt, planningError, resolvePlanningTenant, verificationLedger } = deps;
   return async (req, res) => {
+    let activeCreditReservation: {
+      db: any;
+      tenantId: string;
+      operationId: string;
+      actorId?: string;
+    } | null = null;
+
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
@@ -135,8 +473,75 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         raw.isProvincialFarm === true ||
         Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
 
+      let validatedProvincialFarmNdvi: ProvincialFarmNdviSnapshot | null = null;
+      let validatedProvincialFarmWildfire: ProvincialFarmWildfireSnapshot | null = null;
+      if (isProvincialFarmRequest) {
+        const ndviValidation = validateProvincialFarmNdviPayload(raw.ndvi);
+        if (ndviValidation.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: ndviValidation.error,
+            code: 'INVALID_EO_PAYLOAD',
+          });
+        }
+        validatedProvincialFarmNdvi = ndviValidation.value;
+
+        const wildfireValidation = validateProvincialFarmWildfirePayload(raw.wildfire);
+        if (wildfireValidation.ok === false) {
+          return res.status(400).json({
+            success: false,
+            error: wildfireValidation.error,
+            code: 'INVALID_EO_PAYLOAD',
+          });
+        }
+        validatedProvincialFarmWildfire = wildfireValidation.value;
+      }
+
+      const dbForPreReserve = getDb();
+      const isSuperAdminRequester =
+        (req as any).auth?.identity?.role === 'super_admin' ||
+        Boolean((req as any).auth?.identity?.isSuperAdmin);
+      const actorId = (req as any).auth?.identity?.uid
+        ? String((req as any).auth.identity.uid)
+        : undefined;
+
+      // Atomically reserve 1 prepaid credit BEFORE generating the dossier when using credit_pack entitlement
+      if (
+        dbForPreReserve &&
+        !isSuperAdminRequester &&
+        !(req as any).isTokenEntitled &&
+        (req as any).entitlementSource === 'credit_pack' &&
+        typeof dbForPreReserve.runTransaction === 'function'
+      ) {
+        const creditStore = new CreditBalanceStore({ db: dbForPreReserve });
+        const operationId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+        const reserveRes = await creditStore.reserveCredit({
+          tenantId,
+          operationId,
+          units: 1,
+          actorId,
+          correlationId: operationId,
+        });
+        if (!reserveRes.reserved) {
+          return res.status(402).json({
+            error: 'Monthly dossier export quota and prepaid dossier credits have been exhausted. Upgrade your plan or purchase a credit pack in Billing & Plans.',
+            code: 'QUOTA_EXHAUSTED',
+            creditBalance: reserveRes.remainingBalance,
+            upgradeUrl: '/app/settings?tab=billing',
+          });
+        }
+        activeCreditReservation = {
+          db: dbForPreReserve,
+          tenantId,
+          operationId,
+          actorId,
+        };
+      }
+
       if (isProvincialFarmRequest) {
         const timestamp = new Date().toISOString();
+        const db = getDb();
+        const resolvedBranding = await resolveServerTenantBranding(db, tenantId);
         const farmProperties: Record<string, unknown> = {
           ...(raw.properties && typeof raw.properties === 'object' ? raw.properties : {}),
           PRCL_KEY: raw.PRCL_KEY ?? raw.prclKey ?? raw.parcelId,
@@ -156,9 +561,10 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           {
             properties: farmProperties,
             coordinates: [coordLng, coordLat],
-            ndvi: raw.ndvi ?? null,
-            wildfire: raw.wildfire ?? null,
+            ndvi: validatedProvincialFarmNdvi,
+            wildfire: validatedProvincialFarmWildfire,
             generatedAt: timestamp,
+            branding: resolvedBranding,
           },
           {
             tenantId,
@@ -166,24 +572,114 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           },
         );
 
-        const db = getDb();
+        // Atomically deduct subscription quota before persisting seal or returning PDF (prepaid credit reservations finalize right before response)
         if (db) {
+          if (!isSuperAdminRequester && !(req as any).isTokenEntitled && !activeCreditReservation) {
+            let usage: Awaited<ReturnType<SubscriptionStore['recordExportUsage']>>;
+            try {
+              const subStore = new SubscriptionStore({ db });
+              usage = await subStore.recordExportUsage(tenantId);
+            } catch (quotaErr) {
+              console.error('[QUOTA] Failed to deduct provincial farm export quota in Firestore:', quotaErr);
+              return res.status(503).json({
+                success: false,
+                error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+                code: 'QUOTA_STORE_UNAVAILABLE',
+              });
+            }
+            if (!usage.allowed) {
+              // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
+              if (typeof db.runTransaction === 'function') {
+                const creditStore = new CreditBalanceStore({ db });
+                const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+                let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
+                try {
+                  reserveRes = await creditStore.reserveCredit({
+                    tenantId,
+                    operationId: fallbackOpId,
+                    units: 1,
+                    actorId,
+                    correlationId: fallbackOpId,
+                  });
+                } catch (creditErr) {
+                  console.error('[QUOTA] Failed to verify prepaid credit balance for provincial farm export:', creditErr);
+                  return res.status(503).json({
+                    success: false,
+                    error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+                    code: 'QUOTA_STORE_UNAVAILABLE',
+                  });
+                }
+                if (reserveRes.reserved) {
+                  activeCreditReservation = {
+                    db,
+                    tenantId,
+                    operationId: fallbackOpId,
+                    actorId,
+                  };
+                } else {
+                  return res.status(402).json({
+                    error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
+                    code: 'QUOTA_EXHAUSTED',
+                    planId: usage.planId,
+                    exportsUsed: usage.exportsUsed,
+                    exportQuota: usage.exportQuota,
+                    creditBalance: reserveRes.remainingBalance,
+                    currentPeriodEnd: usage.currentPeriodEnd,
+                    upgradeUrl: '/app/settings?tab=billing',
+                  });
+                }
+              } else {
+                return res.status(402).json({
+                  error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
+                  code: 'QUOTA_EXHAUSTED',
+                  planId: usage.planId,
+                  exportsUsed: usage.exportsUsed,
+                  exportQuota: usage.exportQuota,
+                  currentPeriodEnd: usage.currentPeriodEnd,
+                  upgradeUrl: '/app/settings?tab=billing',
+                });
+              }
+            }
+          }
+
           try {
             const sealStore = new ReportSealStore({ db });
             await sealStore.saveSeal(sealed.sealRecord);
-            if ((req as any).auth?.identity?.role !== 'super_admin' && !(req as any).isTokenEntitled) {
-              const subStore = new SubscriptionStore({ db });
-              await subStore.recordExportUsage(tenantId);
-            }
           } catch (sealErr) {
-            console.warn('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
+            if (activeCreditReservation) {
+              try {
+                const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+                await creditStore.reverseReservation({
+                  tenantId: activeCreditReservation.tenantId,
+                  operationId: activeCreditReservation.operationId,
+                  reason: 'SEAL_PERSISTENCE_UNAVAILABLE',
+                  actorId: activeCreditReservation.actorId,
+                  correlationId: activeCreditReservation.operationId,
+                });
+                activeCreditReservation = null;
+              } catch (revErr) {
+                console.error('[Billing] Failed to reverse reserved credit after provincial farm seal error:', revErr);
+              }
+            }
+            console.error('[SEAL] Failed to persist provincial farm report seal to Firestore:', sealErr);
+            return res.status(503).json({
+              success: false,
+              error: 'Cryptographic seal ledger is temporarily unavailable. Export could not be certified.',
+              code: 'SEAL_PERSISTENCE_UNAVAILABLE',
+            });
           }
         }
 
         const dossierId = `CW-FARM-${sealed.sealRecord.shortCode}`;
         const safeFarmSlug = (sealed.model.farmMetadata?.prclKey || erfNumber || 'farm')
           .replace(/[^a-zA-Z0-9_-]/g, '_');
-        const filename = `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`;
+        const filename = buildBrandedFilename(
+          resolvedBranding,
+          `Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
+          {
+            defaultFilename: `CapeWise_Provincial_Farm_Dossier_${safeFarmSlug}.pdf`,
+          }
+        );
         const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
 
         verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
@@ -200,9 +696,132 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           tenantId,
         });
 
+        if (activeCreditReservation) {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.consumeReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+          activeCreditReservation = null;
+        }
+
         return res.json({
           success: true,
           jurisdictionMode: 'provincial_farm',
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          shortCode: sealed.sealRecord.shortCode,
+          filename,
+          certificate: {
+            sha256Digest: sealed.sealRecord.id.toUpperCase(),
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+            dossierId,
+            shortCode: sealed.sealRecord.shortCode,
+            status: 'valid',
+            verifiedAt: timestamp,
+            payloadFingerprint: sealed.sealRecord.id.slice(0, 16).toUpperCase(),
+            attestationText: 'Cryptographically registered and verified in CapeWise Ledger',
+          },
+          pdfBase64,
+        });
+      }
+
+      if (raw.reportType === 'liquor_siting_dossier') {
+        const timestamp = new Date().toISOString();
+        const licenceType: LiquorLicenceType =
+          raw.licenceType === 'off_consumption' ? 'off_consumption' : 'on_consumption';
+        const allowedSubtypes = new Set<LiquorVenueSubtype>([
+          'restaurant_bar',
+          'hotel_lounge',
+          'place_of_entertainment',
+          'tavern',
+          'liquor_shop',
+          'micro_manufacturer_taproom',
+        ]);
+        const venueSubtype: LiquorVenueSubtype | undefined =
+          typeof raw.venueSubtype === 'string' && allowedSubtypes.has(raw.venueSubtype as LiquorVenueSubtype)
+            ? (raw.venueSubtype as LiquorVenueSubtype)
+            : undefined;
+        const compliance = evaluateLiquorCompliance({
+          zoningCode: raw.zoningCode ?? null,
+          licenceType,
+          venueSubtype,
+          proposedTradingWindow:
+            raw.proposedTradingWindow && typeof raw.proposedTradingWindow === 'object'
+              ? {
+                  closingHour24: clampInt(raw.proposedTradingWindow.closingHour24, 23, 0, 28),
+                  sundayTradingRequested: Boolean(raw.proposedTradingWindow.sundayTradingRequested),
+                }
+              : undefined,
+        });
+        const sensitiveScreening =
+          raw.sensitiveScreening && typeof raw.sensitiveScreening === 'object'
+            ? raw.sensitiveScreening
+            : await screenLiquorSensitiveSites([coordLng, coordLat], { timeoutMs: 4000 });
+
+        const authReq = req as {
+          auth?: { identity?: { uid?: string; role?: string } };
+          isTokenEntitled?: boolean;
+        };
+
+        const sealed = await buildAndSealLiquorSitingDossier(
+          {
+            parcelId: String(raw.parcelId || `cct-${erfNumber}`),
+            erfNumber,
+            allotmentArea: suburb,
+            zoningCode: compliance.normalizedZoneCode ?? zoningCode,
+            coordinates: [coordLng, coordLat],
+            compliance,
+            sensitiveScreening,
+            generatedAt: timestamp,
+          },
+          {
+            tenantId,
+            valuationZar,
+            monthlyRatesZar: 0,
+            generatedByUserId: authReq.auth?.identity?.uid,
+          },
+        );
+
+        const db = getDb();
+        if (db) {
+          try {
+            const sealStore = new ReportSealStore({ db });
+            await sealStore.saveSeal(sealed.sealRecord);
+            if (authReq.auth?.identity?.role !== 'super_admin' && !authReq.isTokenEntitled) {
+              const subStore = new SubscriptionStore({ db });
+              await subStore.recordExportUsage(tenantId);
+            }
+          } catch (sealErr) {
+            console.warn('[SEAL] Failed to persist liquor siting dossier seal to Firestore:', sealErr);
+          }
+        }
+
+        const dossierId = `CW-WCLA-${sealed.sealRecord.shortCode}`;
+        const safeErfSlug = (erfNumber || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const filename = `CapeWise_WCLA_Liquor_Siting_Dossier_Erf_${safeErfSlug}.pdf`;
+        const pdfBase64 = Buffer.from(sealed.pdfBytes).toString('base64');
+
+        verificationLedger.set(sealed.sealRecord.id.toLowerCase(), {
+          dossierId,
+          sha256Digest: sealed.sealRecord.id.toUpperCase(),
+          canonicalPayload: sealed.sealRecord.canonicalJson,
+          metadata: {
+            reportType: 'liquor_siting_dossier',
+            licenceType,
+            completenessStatus: sensitiveScreening?.completenessStatus ?? 'UNVERIFIED',
+            pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
+          },
+          createdAt: timestamp,
+          tenantId,
+        });
+
+        return res.json({
+          success: true,
+          reportType: 'liquor_siting_dossier',
           dossierId,
           sha256Digest: sealed.sealRecord.id.toUpperCase(),
           pdfBinarySha256: sealed.sealRecord.pdfBinarySha256 ?? null,
@@ -456,20 +1075,41 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         (req as any).auth?.identity?.role === "super_admin" ||
         Boolean((req as any).auth?.identity?.isSuperAdmin);
 
-      // Atomically deduct subscription quota before persisting seal or returning PDF
+      // Atomically deduct subscription quota before persisting seal or returning PDF (prepaid credit reservations finalize right before response)
       if (db && !isSuperAdmin && !(req as any).isTokenEntitled && typeof db.runTransaction === 'function') {
-        const subStore = new SubscriptionStore({ db });
-        const usage = await subStore.recordExportUsage(tenantId);
-        if (!usage.allowed) {
-          return res.status(402).json({
-            error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan in Billing & Plans or purchase a single-parcel unlock.`,
-            code: 'QUOTA_EXHAUSTED',
-            planId: usage.planId,
-            exportsUsed: usage.exportsUsed,
-            exportQuota: usage.exportQuota,
-            currentPeriodEnd: usage.currentPeriodEnd,
-            upgradeUrl: '/app/settings?tab=billing',
-          });
+        if (!activeCreditReservation) {
+          const subStore = new SubscriptionStore({ db });
+          const usage = await subStore.recordExportUsage(tenantId);
+          if (!usage.allowed) {
+            // Race fallback: check prepaid credit pack balance if monthly quota ran out concurrently
+            const creditStore = new CreditBalanceStore({ db });
+            const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+            const reserveRes = await creditStore.reserveCredit({
+              tenantId,
+              operationId: fallbackOpId,
+              units: 1,
+              actorId,
+              correlationId: fallbackOpId,
+            });
+            if (!reserveRes.reserved) {
+              return res.status(402).json({
+                error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
+                code: 'QUOTA_EXHAUSTED',
+                planId: usage.planId,
+                exportsUsed: usage.exportsUsed,
+                exportQuota: usage.exportQuota,
+                creditBalance: reserveRes.remainingBalance,
+                currentPeriodEnd: usage.currentPeriodEnd,
+                upgradeUrl: '/app/settings?tab=billing',
+              });
+            }
+            activeCreditReservation = {
+              db,
+              tenantId,
+              operationId: fallbackOpId,
+              actorId,
+            };
+          }
         }
       }
 
@@ -510,6 +1150,17 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       };
       verificationLedger.set(sha256Digest.toLowerCase(), record);
 
+      if (activeCreditReservation) {
+        const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+        await creditStore.consumeReservation({
+          tenantId: activeCreditReservation.tenantId,
+          operationId: activeCreditReservation.operationId,
+          actorId: activeCreditReservation.actorId,
+          correlationId: activeCreditReservation.operationId,
+        });
+        activeCreditReservation = null;
+      }
+
       res.json({
         success: true,
         dossierId,
@@ -528,6 +1179,20 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         pdfBase64
       });
     } catch (err: any) {
+      if (activeCreditReservation) {
+        try {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.reverseReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            reason: 'DOSSIER_GENERATION_FAILED',
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+        } catch (revErr) {
+          console.error('[Billing] Failed to reverse reserved credit after dossier generation error:', revErr);
+        }
+      }
       planningError(res, err);
     }
   };

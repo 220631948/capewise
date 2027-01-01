@@ -72,7 +72,9 @@ import {
   Wind,
   Trees,
   Info,
-  Satellite
+  Satellite,
+  Shield,
+  TrendingUp
 } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -80,8 +82,10 @@ import { Badge } from '@/components/ui/Badge';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 import {
   PropertySpatialDossier,
-  propertySpatialContextService
+  propertySpatialContextService,
+  type SeasonalSpectralDelta
 } from '@/services/PropertySpatialContextService';
+import type { NearestFireStationSummary } from '@/services/infrastructure/nearestFireStationService';
 import { ErfRecord } from '@/types/spatial';
 import { auth } from '@/lib/firebase';
 import { cn } from '@/lib/utils';
@@ -200,16 +204,40 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           return; // Suppress updates if user switched parcels
         }
 
-        // Fail-soft fallback: direct client-side assembly via service
+        // Fail-soft fallback: direct client-side assembly via service + lightweight context proxy routes
         try {
-          const directDossier = await propertySpatialContextService.assemblePropertyDossier({
-            erfNumber,
-            coordinates: [centerLon, centerLat],
-            address,
-            suburb,
-            zoningCode,
-            marketValuationZar
-          });
+          const directDossier = await propertySpatialContextService.assemblePropertyDossier(
+            {
+              erfNumber,
+              coordinates: [centerLon, centerLat],
+              address,
+              suburb,
+              zoningCode,
+              marketValuationZar
+            },
+            {
+              resolveNearestFireStation: async ([lon, lat]) => {
+                const res = await fetch(
+                  `/api/context/nearest-fire-station?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}`,
+                  { signal: abortController.signal }
+                );
+                if (!res.ok) {
+                  throw new Error(`Fire station proxy returned ${res.status}`);
+                }
+                return (await res.json()) as NearestFireStationSummary;
+              },
+              resolveSeasonalSpectralDelta: async ([lon, lat]) => {
+                const res = await fetch(
+                  `/api/context/seasonal-spectral-delta?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}`,
+                  { signal: abortController.signal }
+                );
+                if (!res.ok) {
+                  throw new Error(`Seasonal spectral proxy returned ${res.status}`);
+                }
+                return (await res.json()) as SeasonalSpectralDelta;
+              },
+            }
+          );
           if (isCurrent) {
             setDossier(directDossier);
           }
@@ -253,8 +281,20 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
   const seismicRisk = dossier?.environmentalContext?.seismicRisk;
   const transit = dossier?.transportAccessibility;
   const eo = dossier?.environmentalContext?.earthObservation;
+  const nearestFireStation = dossier?.environmentalContext?.nearestFireStation ?? null;
+  const seasonalSpectralDelta = dossier?.environmentalContext?.seasonalSpectralDelta ?? null;
   const floodIndex = dossier?.environmentalContext?.floodVulnerabilityIndex || 'LOW';
   const compositeScore = dossier?.compositeIntelligence?.compositeScore || 70;
+
+  const formatDistance = (meters: number | null): string => {
+    if (meters === null || !Number.isFinite(meters)) return 'N/A';
+    return meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`;
+  };
+
+  const formatSignedDelta = (value: number | null): string => {
+    if (value === null || !Number.isFinite(value)) return 'N/A';
+    return `${value >= 0 ? '+' : ''}${value.toFixed(3)}`;
+  };
 
   return (
     <div className={cn('space-y-3', className)}>
@@ -268,7 +308,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <h4 className="text-xs font-bold text-surface-900 uppercase tracking-widest leading-none">
               Environmental & Spatial Context
             </h4>
-            <p className="text-[10px] text-surface-500 dark:text-surface-400 mt-0.5">
+            <p className="text-[10px] text-fg-secondary mt-0.5">
               Live atmospheric, wildfire, seismic & transit feeds
             </p>
           </div>
@@ -325,7 +365,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <span className="text-xl font-extrabold text-surface-900">
               {isLoading ? '--' : compositeScore}
             </span>
-            <span className="text-xs text-surface-400 font-medium">/ 100</span>
+            <span className="text-xs text-fg-secondary font-medium">/ 100</span>
             <span className="text-[11px] font-medium text-surface-600 ml-2">
               {compositeScore >= 80 ? 'Low Hazard · High Connectivity' : compositeScore >= 65 ? 'Balanced Urban Context' : 'Elevated Hazard Vulnerability'}
             </span>
@@ -345,7 +385,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               {floodIndex}
             </span>
           </div>
-          <span className="text-caption text-surface-400">
+          <span className="text-caption text-fg-secondary">
             {centerLat.toFixed(4)}°, {centerLon.toFixed(4)}°
           </span>
         </div>
@@ -394,7 +434,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                   {eo.ndvi !== null ? eo.ndvi.toFixed(2) : 'Unavailable'}
                 </span>
                 {eo.reflectanceRed !== null && eo.reflectanceNir !== null && (
-                  <span className="text-[10px] text-surface-400 ml-1">
+                  <span className="text-[10px] text-fg-secondary ml-1">
                     (Red: {eo.reflectanceRed.toFixed(2)}, NIR: {eo.reflectanceNir.toFixed(2)})
                   </span>
                 )}
@@ -423,7 +463,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               {eo.canopyHealthDescription}
             </p>
 
-            <div className="flex flex-wrap items-center justify-between text-[10px] text-surface-500 dark:text-surface-400 pt-1 border-t border-surface-200">
+            <div className="flex flex-wrap items-center justify-between text-[10px] text-fg-secondary pt-1 border-t border-surface-200">
               <span>
                 Acquired: {new Date(eo.acquisitionDate).toLocaleDateString()} · {eo.cloudCoverPercent.toFixed(1)}% cloud
               </span>
@@ -443,7 +483,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             )}
           </div>
         ) : (
-          <div className="text-[10px] text-surface-400 italic py-1">
+          <div className="text-[10px] text-fg-secondary italic py-1">
             {isLoading ? 'Querying STAC Sentinel-2 L2A multispectral scenes…' : 'Earth Observation feed idle'}
           </div>
         )}
@@ -472,7 +512,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <p className="font-semibold text-surface-800">
                 {weather.conditionDescription}
               </p>
-              <div className="grid grid-cols-2 gap-1 text-[10px] text-surface-500 dark:text-surface-400 pt-0.5">
+              <div className="grid grid-cols-2 gap-1 text-[10px] text-fg-secondary pt-0.5">
                 <span className="flex items-center gap-1">
                   <Waves className="w-3 h-3 text-state-info" />
                   Rain: {weather.precipitationMm} mm
@@ -484,7 +524,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               </div>
             </div>
           ) : (
-            <div className="text-[10px] text-surface-400 italic py-1">
+            <div className="text-[10px] text-fg-secondary italic py-1">
               {isLoading ? 'Querying atmospheric feeds…' : 'Atmospheric feed idle'}
             </div>
           )}
@@ -519,12 +559,12 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                   ? `${fireRisk.nearestFireDistanceKm.toFixed(1)} km to thermal hotspot`
                   : 'No active hotspots within 25km'}
               </p>
-              <div className="text-[10px] text-surface-500 dark:text-surface-400">
+              <div className="text-[10px] text-fg-secondary">
                 {fireRisk.activeFireCountRegional} regional detections · {fireRisk.seasonalContext.slice(0, 32)}…
               </div>
             </div>
           ) : (
-            <div className="text-[10px] text-surface-400 italic py-1">
+            <div className="text-[10px] text-fg-secondary italic py-1">
               {isLoading ? 'Scanning VIIRS/MODIS passes…' : 'Fire feed idle'}
             </div>
           )}
@@ -551,12 +591,12 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <p className="text-surface-800 font-medium">
                 ~{seismicRisk.nearestFaultDistanceEstimateKm} km to {seismicRisk.nearestFaultZone}
               </p>
-              <div className="text-[10px] text-surface-500 dark:text-surface-400">
+              <div className="text-[10px] text-fg-secondary">
                 {seismicRisk.regionalEventCount30d} tremors recorded (30d) · Stable basement
               </div>
             </div>
           ) : (
-            <div className="text-[10px] text-surface-400 italic py-1">
+            <div className="text-[10px] text-fg-secondary italic py-1">
               {isLoading ? 'Checking tectonic catalogs…' : 'Seismic feed idle'}
             </div>
           )}
@@ -583,12 +623,12 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               <p className="text-surface-800 font-medium truncate" title={transit.nearestTransitStop?.name || 'Local Stop'}>
                 Nearest: {transit.nearestTransitStop?.name || 'Stop within corridor'} ({transit.nearestTransitStop?.distanceMeters ?? '<500'}m)
               </p>
-              <div className="text-[10px] text-surface-500 dark:text-surface-400">
+              <div className="text-[10px] text-fg-secondary">
                 {transit.busStopsCount500m} stops (&lt;500m) · {transit.walkabilityAssessment.replace('_', ' ')}
               </div>
             </div>
           ) : (
-            <div className="text-[10px] text-surface-400 italic py-1">
+            <div className="text-[10px] text-fg-secondary italic py-1">
               {isLoading ? 'Computing walkability buffers…' : 'Transit feed idle'}
             </div>
           )}
@@ -628,11 +668,11 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                 <span className="font-semibold text-surface-800">
                   {eo.canopyHealthRating ?? 'UNMEASURED'} Canopy · {eo.urbanHeatResilienceIndex ?? 'UNMEASURED'} Heat Resilience · {eo.burnScarRiskTier ?? 'UNMEASURED'} Burn Risk
                 </span>
-                <span className="text-[10px] font-mono text-surface-500 dark:text-surface-400">
+                <span className="text-[10px] font-mono text-fg-secondary">
                   {new Date(eo.acquisitionDate).toLocaleDateString()} ({eo.cloudCoverPercent.toFixed(1)}% cloud)
                 </span>
               </div>
-              <p className="text-[10px] text-surface-600 dark:text-surface-400 leading-relaxed font-light">
+              <p className="text-[10px] text-fg-secondary leading-relaxed font-light">
                 {eo.canopyHealthDescription} {eo.urbanHeatResilienceDescription}
               </p>
               {eo.fallbackApplied && (
@@ -642,8 +682,143 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
               )}
             </div>
           ) : (
-            <div className="text-[10px] text-surface-400 italic py-1">
+            <div className="text-[10px] text-fg-secondary italic py-1">
               {isLoading ? 'Querying STAC Sentinel-2 catalog…' : 'Earth observation feed idle'}
+            </div>
+          )}
+        </Card>
+
+        {/* 6. Nearest Fire Station (CoCT ODP) */}
+        <Card
+          data-testid="spatial-card-fire-station"
+          className="p-3 bg-elevated border border-border-default space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-layer-risk">
+              <Shield className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-fg-primary">
+                Nearest Fire Station (CoCT)
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {nearestFireStation?.status === 'available' &&
+                nearestFireStation.distanceMeters !== null && (
+                  <span className="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-state-info/15 text-state-info">
+                    {formatDistance(nearestFireStation.distanceMeters)}
+                  </span>
+                )}
+              {nearestFireStation && (
+                <span
+                  className={cn(
+                    'text-caption font-bold px-1.5 py-0.5 rounded uppercase',
+                    nearestFireStation.status === 'available'
+                      ? 'bg-state-success/15 text-state-success'
+                      : 'bg-muted text-fg-secondary'
+                  )}
+                >
+                  {nearestFireStation.status === 'available' ? 'Available' : 'Unavailable'}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {nearestFireStation?.status === 'available' &&
+          nearestFireStation.distanceMeters !== null ? (
+            <div className="space-y-1 text-[11px]">
+              <p className="font-semibold text-fg-primary truncate" title={nearestFireStation.name ?? undefined}>
+                {nearestFireStation.name || 'City of Cape Town Fire Station'}
+              </p>
+              <div className="text-[10px] text-fg-secondary">
+                {nearestFireStation.dataset} · {nearestFireStation.source}
+              </div>
+            </div>
+          ) : (
+            <div className="text-[10px] text-fg-secondary italic py-1">
+              {isLoading
+                ? 'Locating nearest CoCT fire station…'
+                : `Nearest fire station unavailable${nearestFireStation?.unavailableReason ? ` (${nearestFireStation.unavailableReason})` : ' — server dossier enrichment required'}`}
+            </div>
+          )}
+        </Card>
+
+        {/* 7. Seasonal Spectral Delta (Sentinel-2) */}
+        <Card
+          data-testid="spatial-card-spectral-delta"
+          className="p-3 bg-elevated border border-border-default space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-layer-environment">
+              <TrendingUp className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-fg-primary">
+                Seasonal Spectral Delta
+              </span>
+            </div>
+            {seasonalSpectralDelta && (
+              <span
+                className={cn(
+                  'text-caption font-bold px-1.5 py-0.5 rounded uppercase',
+                  seasonalSpectralDelta.status === 'measured'
+                    ? 'bg-state-success/15 text-state-success'
+                    : seasonalSpectralDelta.status === 'partial'
+                      ? 'bg-state-warning/15 text-state-warning'
+                      : 'bg-muted text-fg-secondary'
+                )}
+              >
+                {seasonalSpectralDelta.status === 'measured'
+                  ? 'Measured'
+                  : seasonalSpectralDelta.status === 'partial'
+                    ? 'Partial Coverage'
+                    : 'Unavailable'}
+              </span>
+            )}
+          </div>
+
+          {seasonalSpectralDelta?.status === 'measured' ? (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="grid grid-cols-3 gap-1.5 text-center font-mono">
+                <div className="p-1.5 rounded bg-muted border border-border-default">
+                  <div className="text-caption uppercase text-fg-secondary">Δ NDVI</div>
+                  <div className="text-[11px] font-bold text-fg-primary">
+                    {formatSignedDelta(seasonalSpectralDelta.ndviDelta)}
+                  </div>
+                </div>
+                <div className="p-1.5 rounded bg-muted border border-border-default">
+                  <div className="text-caption uppercase text-fg-secondary">Δ NDWI</div>
+                  <div className="text-[11px] font-bold text-fg-primary">
+                    {formatSignedDelta(seasonalSpectralDelta.ndwiDelta)}
+                  </div>
+                </div>
+                <div className="p-1.5 rounded bg-muted border border-border-default">
+                  <div className="text-caption uppercase text-fg-secondary">Δ NBR</div>
+                  <div className="text-[11px] font-bold text-fg-primary">
+                    {formatSignedDelta(seasonalSpectralDelta.nbrDelta)}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[10px] text-fg-secondary">
+                {seasonalSpectralDelta.priorSceneDate ?? 'Prior'} → {seasonalSpectralDelta.recentSceneDate ?? 'Recent'}
+              </div>
+            </div>
+          ) : seasonalSpectralDelta?.status === 'partial' ? (
+            <div className="space-y-1 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-fg-primary font-semibold">
+                {seasonalSpectralDelta.recentNdvi !== null && (
+                  <span>Recent NDVI {seasonalSpectralDelta.recentNdvi.toFixed(2)}</span>
+                )}
+                {seasonalSpectralDelta.priorNdvi !== null && (
+                  <span>Prior NDVI {seasonalSpectralDelta.priorNdvi.toFixed(2)}</span>
+                )}
+              </div>
+              <p className="text-[10px] text-state-warning leading-snug">
+                {seasonalSpectralDelta.unavailableReason ??
+                  'Single seasonal window available; full 180-day delta incomplete.'}
+              </p>
+            </div>
+          ) : (
+            <div className="text-[10px] text-fg-secondary italic py-1">
+              {isLoading
+                ? 'Computing seasonal Sentinel-2 spectral deltas…'
+                : `Seasonal spectral delta unavailable${seasonalSpectralDelta?.unavailableReason ? ` (${seasonalSpectralDelta.unavailableReason})` : ' — server Sentinel-2 enrichment required'}`}
             </div>
           )}
         </Card>

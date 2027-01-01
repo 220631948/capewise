@@ -48,6 +48,7 @@ export interface ErrorStateProps extends React.HTMLAttributes<HTMLDivElement> {
   description?: string;
   error?: string | Error | null;
   onRetry: () => void;
+  headingAs?: 'h1' | 'h2' | 'h3';
   className?: string;
 }
 
@@ -57,8 +58,10 @@ export function ErrorState({
   description,
   error,
   onRetry,
+  headingAs = 'h3',
   ...props
 }: ErrorStateProps) {
+  const Heading = headingAs;
   const displayDescription = description || 
     (error ? (error instanceof Error ? error.message : String(error)) : "We encountered an issue loading this information. Please try again.");
 
@@ -67,7 +70,7 @@ export function ErrorState({
       role="alert"
       aria-live="assertive"
       className={cn(
-        "flex flex-col items-center justify-center p-6 sm:p-8 text-center rounded-xl bg-state-error/10 border border-state-error/20",
+        "flex flex-col items-center justify-center p-6 sm:p-8 text-center rounded-xl bg-state-error-bg border border-state-error-border",
         className
       )}
       {...props}
@@ -75,8 +78,8 @@ export function ErrorState({
       <div className="h-10 w-10 rounded-full bg-state-error/15 flex items-center justify-center mb-3">
         <AlertCircle className="h-5 w-5 text-state-error" />
       </div>
-      <h3 className="text-base font-semibold text-state-error mb-1">{title}</h3>
-      <p className="text-state-error/80 text-sm max-w-sm mb-4">{displayDescription}</p>
+      <Heading className="text-base font-semibold text-state-error mb-1">{title}</Heading>
+      <p className="text-state-error text-sm max-w-sm mb-4">{displayDescription}</p>
       <Button variant="destructive" size="sm" onClick={onRetry} className="gap-2">
         <RefreshCw className="h-4 w-4" />
         Retry
