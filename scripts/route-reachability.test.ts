@@ -99,6 +99,7 @@ const PUBLIC_NOT_GATED = [
   '/api/layers/udz',
   '/api/context/weather',
   '/api/raster/stac/sample?lng=18.42&lat=-33.92',
+  '/api/public/infrastructure/grid-capacity?lng=18.4241&lat=-33.9249',
   // Public by contract: endpoints.tsv row 17 lists /api/auth/status with no guard.
   // It answers { exists: boolean } from a limit(1) read, so it is cheap and
   // credential-free — exactly the kind of route a pathless gate silently swallows.

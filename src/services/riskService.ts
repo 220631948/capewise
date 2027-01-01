@@ -32,8 +32,6 @@
  * DEPENDENCIES:
  *   - ../types/risk (PropertyRiskResult, RiskBand, RiskSubScore,
  *     ConfidenceBand)
- *   - ./floodWaterTableRiskCore (pure Turf-free catchment and water-table core)
- *   - ./spatial/EnvironmentalHazardService (canonical coordinate hazard screening)
  *
  * DATA FLOW:
  *   Input:
@@ -45,9 +43,6 @@
  *     FloodAndWaterTableRiskResult with floodRiskTier, waterTableDepthEstimate, warnings, and recommendations.
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted Turf-free catchment and water-table core into
- *     src/services/floodWaterTableRiskCore.ts so lightweight public screeners
- *     do not pull EnvironmentalHazardService / vendor-turf into their chunks.
  *   - 2026-09-22: Added evaluateFloodAndWaterTableRisk and FloodAndWaterTableRiskResult
  *     for unified statutory flood line warnings, Cape Flats water table depth alerts,
  *     and engineering recommendations.
@@ -73,11 +68,10 @@ import { EnvironmentalHazardService } from './spatial/EnvironmentalHazardService
 import {
   CAPE_FLATS_LOW_LYING_SUBURBS,
   isCapeFlatsLowLyingCatchment,
-  isProvincialWaterTableScope,
-  evaluateFloodAndWaterTableRiskCore,
+  evaluateFloodAndWaterTableScreening,
   type FloodAndWaterTableRiskOptions,
   type FloodAndWaterTableRiskResult,
-} from './floodWaterTableRiskCore';
+} from './floodWaterTableScreening';
 
 export {
   CAPE_FLATS_LOW_LYING_SUBURBS,
@@ -219,7 +213,6 @@ function getRiskBand(score: number): RiskBand {
 // high-frequency map feature mousemove hover frames, and detail drawer re-renders.
 const CACHE_LIMIT = 500;
 const floodRiskEvalCache = new Map<string, FloodAndWaterTableRiskResult>();
-
 /**
  * Comprehensive evaluator for flood hazard line intersection, Cape Flats stormwater
  * catchment vulnerability, seasonal shallow water table depth, and provincial
@@ -234,7 +227,10 @@ export function evaluateFloodAndWaterTableRisk(
 ): FloodAndWaterTableRiskResult {
   const municipality = (options?.municipality ?? '').trim();
   const district = (options?.district ?? '').trim();
-  const isProvincial = isProvincialWaterTableScope(options);
+  const isNonCoctMunicipality =
+    (municipality.length > 0 && !/city of cape town|cape town metro/i.test(municipality)) ||
+    (district.length > 0 && !/city of cape town|cape town metro/i.test(district));
+  const isProvincial = Boolean(options?.isProvincialFarm || isNonCoctMunicipality);
   const precomputedHazard = options?.hazardAssessment ?? null;
 
   const coordKey =
@@ -253,17 +249,17 @@ export function evaluateFloodAndWaterTableRisk(
     }
   }
 
-  const hazardAssessment = isProvincial
+  const resolvedHazardAssessment = isProvincial
     ? precomputedHazard
     : (precomputedHazard ?? EnvironmentalHazardService.evaluateCoordinate(coordinates));
 
-  const result = evaluateFloodAndWaterTableRiskCore(
+  const result = evaluateFloodAndWaterTableScreening(
     suburbOrAddress,
     elevationM,
     floodHazardArea,
     {
       ...options,
-      hazardAssessment,
+      hazardAssessment: resolvedHazardAssessment,
     }
   );
 
@@ -274,6 +270,9 @@ export function evaluateFloodAndWaterTableRisk(
     floodRiskEvalCache.set(key, result);
   }
 
-  return result;
+  return {
+    ...result,
+    recommendations: [...result.recommendations],
+  };
 }
 
