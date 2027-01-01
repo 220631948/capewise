@@ -97,3 +97,24 @@ export interface AccessibilityScorecard {
   };
   unavailableReason?: string;
 }
+
+export interface PublicAccessibilityAmenityCounts {
+  schools: number;
+  healthcare: number;
+  groceryRetail: number;
+  publicParks: number;
+  mycitiBusStops: number;
+  railStations: number;
+}
+
+export interface PublicAccessibilitySummary {
+  parcelSg26: string;
+  status: AccessibilityStatus;
+  walkScore15Min: number | null;
+  transitScore15Min: number | null;
+  amenitiesWithin15MinWalk: PublicAccessibilityAmenityCounts;
+  provenance: {
+    networkVersion: string;
+  };
+  unavailableReason?: string;
+}
