@@ -104,6 +104,9 @@ import { createBylawRagSearchTool } from './bylawRagSearch';
 import { valuationEstimateTool } from './valuationEstimate';
 import { siteAssemblyEvaluateTool } from './siteAssemblyEvaluate';
 import { parcelMcdaCompareTool } from './parcelMcdaCompare';
+import { coctDevelopmentChargesTool } from './coctDevelopmentCharges';
+import { permitwisePrescreenTool } from './permitwisePrescreen';
+import { parcelPotentialScoreTool } from './parcelPotentialScore';
 
 export type {
   CapeWiseTool,
@@ -155,6 +158,9 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'valuation_estimate',
   'site_assembly_evaluate',
   'parcel_mcda_compare',
+  'coct_development_charges',
+  'permitwise_prescreen',
+  'parcel_potential_score',
 ]);
 
 function widen<TSchema>(
@@ -265,6 +271,9 @@ export function createDefaultRegistry(
     widen(valuationEstimateTool),
     widen(siteAssemblyEvaluateTool),
     widen(parcelMcdaCompareTool),
+    widen(coctDevelopmentChargesTool),
+    widen(permitwisePrescreenTool),
+    widen(parcelPotentialScoreTool),
   ];
 
   // Drift guard both directions. A tool built here but missing from
