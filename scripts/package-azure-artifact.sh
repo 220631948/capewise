@@ -8,7 +8,8 @@
 # RESPONSIBILITIES:
 #   - Validate required build and runtime artifacts exist before packaging
 #   - Stage dist/server.cjs (stripping any trailing sourceMappingURL comment),
-#     package.json, public/data/suburb-choropleth.geojson, and optional
+#     package.json, public/data/suburb-choropleth.geojson,
+#     src/data/wcg_provincial_cadastre_seed.json, and optional
 #     firebase-applet-config.json
 #   - Produce a deterministic zip archive at the requested output path
 #
@@ -40,6 +41,11 @@ if [ ! -f "public/data/suburb-choropleth.geojson" ]; then
   exit 1
 fi
 
+if [ ! -f "src/data/wcg_provincial_cadastre_seed.json" ] || [ ! -s "src/data/wcg_provincial_cadastre_seed.json" ]; then
+  echo "ERROR: src/data/wcg_provincial_cadastre_seed.json is missing or empty!" >&2
+  exit 1
+fi
+
 case "${ZIP_PATH}" in
   /*) ZIP_ABS="${ZIP_PATH}" ;;
   *)  ZIP_ABS="$(pwd)/${ZIP_PATH}" ;;
@@ -51,7 +57,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "${STAGE_DIR}/dist" "${STAGE_DIR}/public/data" "$(dirname "${ZIP_ABS}")"
+mkdir -p "${STAGE_DIR}/dist" "${STAGE_DIR}/public/data" "${STAGE_DIR}/src/data" "$(dirname "${ZIP_ABS}")"
 
 cp dist/server.cjs "${STAGE_DIR}/dist/server.cjs"
 # The source map is intentionally NOT packaged. Drop the dangling
@@ -65,6 +71,11 @@ cp package.json "${STAGE_DIR}/package.json"
 # The choropleth route reads process.cwd()/public/data at runtime, so the
 # generated artifact must ship with the server bundle.
 cp public/data/suburb-choropleth.geojson "${STAGE_DIR}/public/data/suburb-choropleth.geojson"
+
+# The provincial cadastre tile fallback reads process.cwd()/src/data at runtime,
+# so the committed seed must ship with the server bundle for cold starts and
+# upstream WCG MapServer outages.
+cp src/data/wcg_provincial_cadastre_seed.json "${STAGE_DIR}/src/data/wcg_provincial_cadastre_seed.json"
 
 if [ -f "firebase-applet-config.json" ]; then
   cp firebase-applet-config.json "${STAGE_DIR}/firebase-applet-config.json"
