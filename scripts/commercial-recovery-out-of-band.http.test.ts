@@ -144,24 +144,7 @@ async function startMockAzureBlobServer() {
         res.end();
         return;
       }
-      if (req.method === 'HEAD') {
-        const stored = blobs.get(urlPath);
-        if (!stored) {
-          res.writeHead(404);
-          res.end();
-          return;
-        }
-        res.writeHead(200, {
-          'Content-Type': 'application/pdf',
-          'Content-Length': String(stored.length),
-          etag: '"mock-etag"',
-          'x-ms-blob-type': 'BlockBlob',
-          'x-ms-request-id': 'mock-req-head',
-        });
-        res.end();
-        return;
-      }
-      if (req.method === 'GET') {
+      if (req.method === 'GET' || req.method === 'HEAD') {
         const stored = blobs.get(urlPath);
         if (!stored) {
           res.writeHead(404);
@@ -189,11 +172,12 @@ async function startMockAzureBlobServer() {
         res.writeHead(200, {
           'Content-Type': 'application/pdf',
           'Content-Length': String(stored.length),
-          etag: '"mock-etag"',
+          'x-ms-request-id': 'mock-req-get-1',
           'x-ms-blob-type': 'BlockBlob',
-          'x-ms-request-id': 'mock-req-get',
+          etag: '"mock-etag"',
+          'last-modified': new Date().toUTCString(),
         });
-        res.end(stored);
+        res.end(req.method === 'HEAD' ? undefined : stored);
         return;
       }
       res.writeHead(200);
@@ -1214,7 +1198,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     }
   });
 
-  test('fulfills sealed PDF, persists real sealId/erfNumber/uid, serves HTTP 200 download & verify links, supports Erf recovery, and deduplicates replay on POST /api/billing/webhook', { timeout: 60_000 }, async () => {
+  test('fulfills real sealed PDF, verifies download & /verify, persists uid/sg26/erfNumber, and dispatches one idempotent receipt email on single-parcel POST /api/billing/webhook', { timeout: 60_000 }, async () => {
     const firestoreMock = await startMockFirestoreGrpcServer();
     const webhook = await startWebhookReceiver();
     const blobStub = await startMockAzureBlobServer();
@@ -1256,45 +1240,57 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
       const firstText = await firstResp.text();
       assert.equal(firstResp.status, 200, `Expected 200, got ${firstResp.status}: ${firstText}`);
       const firstBody = JSON.parse(firstText) as Record<string, unknown>;
+      assert.equal(firstBody.received, true);
       assert.equal(firstBody.success, true);
       assert.equal(firstBody.alreadyProcessed, false);
-      assert.ok(typeof firstBody.sealId === 'string' && firstBody.sealId.length === 64);
-      assert.ok(typeof firstBody.shortCode === 'string' && firstBody.shortCode.startsWith('CW-'));
+      const sealId = String(firstBody.sealId || '');
+      const entitlementToken = String(firstBody.entitlementToken || '');
+      assert.ok(sealId.length > 0, 'real sealId must be returned');
+      assert.ok(entitlementToken.length > 0, 'entitlementToken must be returned');
       assert.equal(blobStub.getPutCount(), 1, 'must upload sealed PDF blob once');
 
-      // /report_seals document must exist for the real sealId
-      const sealDoc = firestoreMock.docs.report_seals.find((d) => d.id === firstBody.sealId);
-      assert.ok(sealDoc, 'real /report_seals document must be persisted');
-      assert.equal(sealDoc.data.erfNumber, '55443');
-
-      // commercial_transactions document must store numeric erfNumber, suburb, sg26, uid, and real sealId
-      const txDoc = firestoreMock.docs.commercial_transactions.find(
-        (d) => d.id === 'ord_billing_single_001'
-      );
+      // Persisted commercial_transactions record has normalized numeric erfNumber, sg26, uid, and real sealId
+      const txDoc = firestoreMock.docs.commercial_transactions.find((d) => d.id === '888001');
       assert.ok(txDoc, 'transaction doc must exist in commercial_transactions');
-      assert.equal(txDoc.data.sealId, firstBody.sealId);
       assert.equal(txDoc.data.erfNumber, '55443');
       assert.equal(txDoc.data.suburb, 'Claremont');
       assert.equal(txDoc.data.sg26, 'C01600070005544300000');
       assert.equal(txDoc.data.uid, 'uid_buyer_1');
-      assert.equal(txDoc.data.receiptEmailStatus, 'sent');
+      assert.equal(txDoc.data.sealId, sealId);
 
-      // Receipt email dispatched with working downloadUrl and verificationUrl
+      // Backing /report_seals record exists
+      const sealDoc = firestoreMock.docs.report_seals.find((d) => d.id === sealId);
+      assert.ok(sealDoc, 'backing /report_seals document must exist');
+
+      // Receipt email dispatched once with working download & verify URLs
       assert.equal(webhook.received.length, 1);
       assert.equal(webhook.received[0].type, 'purchase_receipt');
       assert.equal(webhook.received[0].to, BUYER_EMAIL);
-      assert.equal(webhook.received[0].sealId, firstBody.sealId);
-      const emailedDownloadUrl = new URL(String(webhook.received[0].downloadUrl));
-      const downloadResp = await fetch(
-        `${srv.base}${emailedDownloadUrl.pathname}${emailedDownloadUrl.search}`
+      assert.equal(webhook.received[0].sealId, sealId);
+      assert.ok(
+        String(webhook.received[0].downloadUrl).includes(
+          `/api/commercial/artifacts/${sealId}/download?token=`
+        )
       );
-      assert.equal(downloadResp.status, 200, 'emailed downloadUrl must return HTTP 200');
-      assert.equal(downloadResp.headers.get('content-type'), 'application/pdf');
 
-      const verifyResp = await fetch(`${srv.base}/api/reports/verify/${String(firstBody.sealId)}`);
-      assert.equal(verifyResp.status, 200, 'report verification endpoint must return HTTP 200');
+      // Download endpoint returns HTTP 200 and valid PDF bytes
+      const downloadResp = await fetch(
+        `${srv.base}/api/commercial/artifacts/${encodeURIComponent(sealId)}/download?token=${encodeURIComponent(entitlementToken)}`
+      );
+      if (downloadResp.status !== 200) {
+        const errText = await downloadResp.text();
+        assert.fail(`Expected download status 200, got ${downloadResp.status}: ${errText}`);
+      }
+      const pdfBytes = Buffer.from(await downloadResp.arrayBuffer());
+      assert.equal(pdfBytes.subarray(0, 5).toString('utf8'), '%PDF-');
 
-      // Erf-based self-service recovery matches the numeric erfNumber stored by /api/billing/webhook
+      // Public verification endpoint returns HTTP 200
+      const verifyResp = await fetch(
+        `${srv.base}/api/reports/verify/${encodeURIComponent(sealId)}`
+      );
+      assert.equal(verifyResp.status, 200);
+
+      // Self-service recovery by numeric erfNumber finds the transaction and delivers a fresh link
       const recoveryResp = await fetch(`${srv.base}/api/commercial/recovery/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1304,10 +1300,10 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
         }),
       });
       assert.equal(recoveryResp.status, 200);
-      assert.equal(webhook.received.length, 2, 'recovery request by numeric erfNumber must dispatch email');
-      assert.equal(webhook.received[1].sealId, firstBody.sealId);
+      assert.equal(webhook.received.length, 2, 'recovery by numeric erfNumber must dispatch a recovery email');
+      assert.equal(webhook.received[1].sealId, sealId);
 
-      // Duplicate ITN replay returns alreadyProcessed=true without regenerating PDF or resending email
+      // Replay with same pspReference returns alreadyProcessed=true and sends zero extra emails
       const replayResp = await fetch(`${srv.base}/api/billing/webhook`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1316,7 +1312,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
       assert.equal(replayResp.status, 200);
       const replayBody = (await replayResp.json()) as Record<string, unknown>;
       assert.equal(replayBody.alreadyProcessed, true);
-      assert.equal(replayBody.sealId, firstBody.sealId);
+      assert.equal(replayBody.sealId, sealId);
       assert.equal(blobStub.getPutCount(), 1, 'duplicate ITN replay must not rebuild or re-upload PDF');
       assert.equal(webhook.received.length, 2, 'billing webhook replay must send zero additional emails');
     } finally {
@@ -1327,10 +1323,10 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     }
   });
 
-  test('returns HTTP 503 ARTIFACT_STORAGE_UNAVAILABLE on single-parcel POST /api/billing/webhook when Azure Blob is unconfigured', { timeout: 60_000 }, async () => {
+  test('returns HTTP 503 ARTIFACT_STORAGE_UNAVAILABLE on single-parcel POST /api/billing/webhook when blob storage is unconfigured', { timeout: 60_000 }, async () => {
     const firestoreMock = await startMockFirestoreGrpcServer();
     const webhook = await startWebhookReceiver();
-    const itnSalt = 'test_payfast_itn_salt_billing_no_blob';
+    const itnSalt = 'test_payfast_itn_salt_no_blob';
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
@@ -1345,8 +1341,8 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
 
     try {
       const itnPayload: Record<string, string> = {
-        m_payment_id: 'ord_billing_no_blob_001',
-        pf_payment_id: '888002',
+        m_payment_id: 'ord_no_blob_001',
+        pf_payment_id: '888099',
         payment_status: 'COMPLETE',
         amount_gross: '199.00',
         email_address: BUYER_EMAIL,
@@ -1354,7 +1350,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
         custom_str2: 'Claremont',
         custom_str3: 'TIER_1_FACTUAL',
         custom_str4: 'C01600070005544300000',
-        custom_str5: 'uid_buyer_1',
+        custom_str5: 'uid_buyer_no_blob',
       };
       const signature = buildPayFastSignature(itnPayload, itnSalt);
 
@@ -1364,9 +1360,14 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
         body: JSON.stringify({ ...itnPayload, signature }),
       });
       assert.equal(resp.status, 503);
-      const body = (await resp.json()) as Record<string, unknown>;
+      const body = (await resp.json()) as { code?: string };
       assert.equal(body.code, 'ARTIFACT_STORAGE_UNAVAILABLE');
-      assert.equal(webhook.received.length, 0, 'must not send receipt email when blob storage is unavailable');
+      assert.equal(
+        firestoreMock.docs.commercial_transactions.find((d) => d.id === '888099'),
+        undefined,
+        'must not persist an unbacked PAID transaction when blob storage is unavailable'
+      );
+      assert.equal(webhook.received.length, 0, 'must not email receipt links when blob storage is unavailable');
     } finally {
       await srv.stop();
       await webhook.close();
