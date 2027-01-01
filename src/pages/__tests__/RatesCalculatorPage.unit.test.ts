@@ -14,18 +14,65 @@ import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { RatesCalculatorPage } from '@/pages/RatesCalculatorPage';
 import { PaiaPage } from '@/pages/PaiaPage';
 import { TermsPage } from '@/pages/TermsPage';
-import {
-  RatesCalculatorPanel,
-  deriveRatesUiState,
-} from '@/components/rates/RatesCalculatorPanel';
 import { buildMapParcelPath, buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
 import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 
+type RatesModules = {
+  RatesCalculatorPage: typeof import('@/pages/RatesCalculatorPage').RatesCalculatorPage;
+  RatesCalculatorPanel: typeof import('@/components/rates/RatesCalculatorPanel').RatesCalculatorPanel;
+  deriveRatesUiState: typeof import('@/components/rates/RatesCalculatorPanel').deriveRatesUiState;
+};
+
+let cachedRatesModules: RatesModules | null = null;
+
+/**
+ * Defer importing RatesCalculatorPage / RatesCalculatorPanel until a DOM is
+ * attached for initial module evaluation so @radix-ui/utils (pulled in via
+ * DestructiveActionContext -> ConfirmDialog) caches canUseDOM === true while
+ * keeping SSR tests running without global window/document.
+ */
+async function loadRatesModules(): Promise<RatesModules> {
+  if (cachedRatesModules) return cachedRatesModules;
+
+  const g = globalThis as Record<string, unknown>;
+  const needsBootstrapDom = typeof g.window === 'undefined' || typeof g.document === 'undefined';
+  const prevWindow = g.window;
+  const prevDocument = g.document;
+  let bootstrapDom: JSDOM | null = null;
+
+  if (needsBootstrapDom) {
+    bootstrapDom = new JSDOM('<!doctype html><html><body></body></html>', {
+      url: 'http://localhost/rates',
+    });
+    g.window = bootstrapDom.window;
+    g.document = bootstrapDom.window.document;
+  }
+
+  try {
+    const [pageMod, panelMod] = await Promise.all([
+      import('@/pages/RatesCalculatorPage'),
+      import('@/components/rates/RatesCalculatorPanel'),
+    ]);
+    cachedRatesModules = {
+      RatesCalculatorPage: pageMod.RatesCalculatorPage,
+      RatesCalculatorPanel: panelMod.RatesCalculatorPanel,
+      deriveRatesUiState: panelMod.deriveRatesUiState,
+    };
+    return cachedRatesModules;
+  } finally {
+    if (bootstrapDom) {
+      g.window = prevWindow;
+      g.document = prevDocument;
+      bootstrapDom.window.close();
+    }
+  }
+}
+
 describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
-  it('renders RatesCalculatorPage, PaiaPage, and TermsPage via SSR without throwing', () => {
+  it('renders RatesCalculatorPage, PaiaPage, and TermsPage via SSR without throwing', async () => {
+    const { RatesCalculatorPage } = await loadRatesModules();
     const ratesHtml = renderToStaticMarkup(
       React.createElement(MemoryRouter, null, React.createElement(RatesCalculatorPage))
     );
@@ -46,7 +93,8 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     assert.ok(termsHtml.includes('/support'));
   });
 
-  it('deriveRatesUiState covers all 10 mandatory UI states cleanly', () => {
+  it('deriveRatesUiState covers all 10 mandatory UI states cleanly', async () => {
+    const { deriveRatesUiState } = await loadRatesModules();
     const requiredStates = [
       'loading',
       'success',
@@ -96,6 +144,7 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
     const { createRoot } = await import('react-dom/client');
+    const { RatesCalculatorPanel } = await loadRatesModules();
     const container = dom.window.document.getElementById('app')!;
     const root = createRoot(container);
 
@@ -185,6 +234,7 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     g.IS_REACT_ACT_ENVIRONMENT = true;
 
     const { createRoot } = await import('react-dom/client');
+    const { RatesCalculatorPage } = await loadRatesModules();
     const container = dom.window.document.getElementById('app')!;
     const root = createRoot(container);
 
@@ -292,6 +342,7 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     );
 
     const { createRoot } = await import('react-dom/client');
+    const { RatesCalculatorPage } = await loadRatesModules();
     const container = dom.window.document.getElementById('app')!;
 
     let latestSearch = '';
@@ -388,7 +439,8 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     assert.strictEqual(buildMapParcelPath('ERF 99').includes('location='), false);
   });
 
-  it('renders RatesCalculatorPage via SSR without AuthProvider with ?erf= map link and dossier CTA', () => {
+  it('renders RatesCalculatorPage via SSR without AuthProvider with ?erf= map link and dossier CTA', async () => {
+    const { RatesCalculatorPage } = await loadRatesModules();
     const html = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -403,7 +455,8 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     );
   });
 
-  it('omits dossier CTA in workspace variant and when onRequestDossier is not provided', () => {
+  it('omits dossier CTA in workspace variant and when onRequestDossier is not provided', async () => {
+    const { RatesCalculatorPanel } = await loadRatesModules();
     const workspaceHtml = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -452,6 +505,7 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       'SVGElement',
       'Element',
       'Node',
+      'DocumentFragment',
       'MutationObserver',
       'getComputedStyle',
       'requestAnimationFrame',
@@ -478,6 +532,7 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     g.SVGElement = dom.window.SVGElement;
     g.Element = dom.window.Element;
     g.Node = dom.window.Node;
+    g.DocumentFragment = dom.window.DocumentFragment;
     g.MutationObserver = dom.window.MutationObserver;
     g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
     g.requestAnimationFrame =
@@ -508,6 +563,7 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     };
 
     const { createRoot } = await import('react-dom/client');
+    const { RatesCalculatorPage } = await loadRatesModules();
     const container = dom.window.document.getElementById('app')!;
     const root = createRoot(container);
 
@@ -560,13 +616,16 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
         dossierBtnBefore.click();
       });
       // Wait for React.lazy modal chunk to resolve
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      });
-
-      const emptyErfInput = dom.window.document.querySelector(
-        '#checkout-erf-number'
-      ) as HTMLInputElement | null;
+      let emptyErfInput: HTMLInputElement | null = null;
+      const modalDeadline = Date.now() + 1000;
+      while (!emptyErfInput && Date.now() < modalDeadline) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        });
+        emptyErfInput = dom.window.document.querySelector(
+          '#checkout-erf-number'
+        ) as HTMLInputElement | null;
+      }
       assert.ok(emptyErfInput, 'Checkout modal must render editable erf input when no erf is resolved');
       assert.strictEqual(emptyErfInput.value, '');
 
@@ -650,6 +709,7 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
       'NodeFilter',
       'Node',
       'Element',
+      'DocumentFragment',
       'HTMLElement',
       'HTMLInputElement',
       'HTMLFormElement',
@@ -675,6 +735,7 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     g.NodeFilter = dom.window.NodeFilter;
     g.Node = dom.window.Node;
     g.Element = dom.window.Element;
+    g.DocumentFragment = dom.window.DocumentFragment;
     g.HTMLElement = dom.window.HTMLElement;
     g.HTMLInputElement = dom.window.HTMLInputElement;
     g.HTMLFormElement = dom.window.HTMLFormElement;
@@ -686,6 +747,7 @@ describe('Slice 1A Public Pages & RatesCalculatorPanel Unit Suite', () => {
     g.IS_REACT_ACT_ENVIRONMENT = true;
 
     const { createRoot } = await import('react-dom/client');
+    const { RatesCalculatorPage } = await loadRatesModules();
     const container = dom.window.document.getElementById('app')!;
 
     try {
