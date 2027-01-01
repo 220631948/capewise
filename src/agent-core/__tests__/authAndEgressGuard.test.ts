@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Verify unauthenticated/anonymous/empty-tenant callers fail before
- *     tool.handler invocation or budget commitment for all 24 requiresAuth
+ *     tool.handler invocation or budget commitment for all 25 requiresAuth
  *     tools.
  *   - Verify all 6 requiresAuth:false tools succeed with empty userId.
  *   - Verify egress guard blocks empty egress lists, HTTP schemes, embedded
@@ -48,6 +48,9 @@
  *     6 public including evidence_compile) after merging
  *     coct_development_charges, permitwise_prescreen, and
  *     parcel_potential_score from master.
+ *   - 2027-01-01: Updated requiresAuth tool count from 24 to 25 (31 total tools,
+ *     6 public including evidence_compile) after merging
+ *     infrastructure_siting_screen from master.
  *
  * AI AGENT NOTES:
  *   - Runs fully offline without real DNS or HTTP calls.
@@ -78,12 +81,12 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
 }
 
 describe('AgentEngine runtime requiresAuth enforcement', () => {
-  it('inventory matches expected 24 requiresAuth:true and 6 requiresAuth:false tools', () => {
+  it('inventory matches expected 25 requiresAuth:true and 6 requiresAuth:false tools', () => {
     const registry = createDefaultRegistry(makeBaseDeps());
     const authRequired = registry.filter((t) => t.requiresAuth).map((t) => t.name);
     const publicTools = registry.filter((t) => !t.requiresAuth).map((t) => t.name).sort();
 
-    assert.equal(authRequired.length, 24);
+    assert.equal(authRequired.length, 25);
     assert.deepEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
@@ -100,7 +103,7 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
       .filter((t) => t.requiresAuth)
       .map((t) => t.name);
 
-    assert.equal(authGatedToolNames.length, 24);
+    assert.equal(authGatedToolNames.length, 25);
 
     const badContexts: Array<{ label: string; ctx: AgentToolContext }> = [
       {

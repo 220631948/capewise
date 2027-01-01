@@ -6,7 +6,7 @@
  *   the hostname-only HTTPS egress fetch guard in createDefaultRegistry.
  *
  * RESPONSIBILITIES:
- *   - Reject all 24 requiresAuth: true tools when ctx.userId is empty,
+ *   - Reject all 25 requiresAuth: true tools when ctx.userId is empty,
  *     whitespace, or 'anonymous' without invoking tool.handler.
  *   - Allow all 6 requiresAuth: false tools (coct_municipal_rates,
  *     evidence_compile, tax_udz_simulator, flood_risk, env_airquality,
@@ -41,6 +41,9 @@
  *     6 public including evidence_compile) after merging
  *     coct_development_charges, permitwise_prescreen, and
  *     parcel_potential_score from master.
+ *   - 2027-01-01: Updated requiresAuth tool count to 25 (31 total tools,
+ *     6 public including evidence_compile) after merging
+ *     infrastructure_siting_screen from master.
  * ============================================================
  */
 
@@ -83,7 +86,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 24 requiresAuth: true tools and 6 requiresAuth: false tools', () => {
+  it('registry keeps 25 requiresAuth: true tools and 6 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -91,7 +94,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
       .map((t) => t.name)
       .sort();
 
-    assert.strictEqual(authRequired.length, 24);
+    assert.strictEqual(authRequired.length, 25);
     assert.deepStrictEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
@@ -145,10 +148,10 @@ describe('AgentEngine.run requiresAuth guard', () => {
     }
   });
 
-  it('blocks all 24 requiresAuth: true tools when called with anonymous userId', async () => {
+  it('blocks all 25 requiresAuth: true tools when called with anonymous userId', async () => {
     const defaultRegistry = createDefaultRegistry(makeDeps());
     const authRequiredTools = defaultRegistry.filter((t) => t.requiresAuth);
-    assert.strictEqual(authRequiredTools.length, 24);
+    assert.strictEqual(authRequiredTools.length, 25);
 
     // Every auth-required tool, when wired under a deterministic planner step
     // name ('cct_zoning'), must be blocked before its handler runs.

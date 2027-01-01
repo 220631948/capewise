@@ -15,8 +15,8 @@
       "api-key"
     ],
     "caveats": {
-      "apiKey": "API-key and unbound stdio sessions may invoke public Tier-0/Tier-1 and legacy spatial tools only. The 24 bridged agent-core tools marked requiresAuth require a verified firebase-id-token-bearer session.",
-      "firebaseIdTokenBearer": "Required for all 24 auth-gated bridged agent-core tools and tenant-scoped operations."
+      "apiKey": "API-key and unbound stdio sessions may invoke public Tier-0/Tier-1 and legacy spatial tools only. The 25 bridged agent-core tools marked requiresAuth require a verified firebase-id-token-bearer session.",
+      "firebaseIdTokenBearer": "Required for all 25 auth-gated bridged agent-core tools and tenant-scoped operations."
     },
     "toolAuth": {
       "apiKeyOrFirebase": [
@@ -55,6 +55,7 @@
         "heritage_lookup",
         "development_pipeline",
         "grid_capacity",
+        "infrastructure_siting_screen",
         "bylaw_rag_search",
         "valuation_estimate",
         "site_assembly_evaluate",
@@ -117,6 +118,7 @@
       "heritage_lookup",
       "development_pipeline",
       "grid_capacity",
+      "infrastructure_siting_screen",
       "coct_municipal_rates",
       "bylaw_rag_search",
       "valuation_estimate",
