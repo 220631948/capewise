@@ -3,38 +3,42 @@
  * FILE: src/components/infrastructure/GridCapacitySection.tsx
  * PURPOSE:
  *   Stateful 10-state container fetching live City of Cape Town electrical
- * grid capacity (Transmission & Distribution) for the selected parcel.
+ *   grid capacity (Transmission & Distribution) for the selected parcel.
  *
  * RESPONSIBILITIES:
- * - Extract sg26 and [lng, lat] center from ErfRecord.
- * - Handle Loading, Slow network, Success, Empty, Partial, Error, Retry,
- *     Unauthorized, Forbidden, and Offline states.
- * - Cancel AbortController and clear slow-network timer cleanly on unmount.
+ *   - Extract sg26 and [lng, lat] center from ErfRecord.
+ *   - Delegate 7-state async fetch lifecycle, slow-network timer, stale guard,
+ *     and AbortController cleanup to useParcelIntelligenceQuery.
+ *   - Render GridCapacityCard on ready (with UPSTREAM_UNAVAILABLE retry) and
+ *     delegate non-ready status cards to ParcelSectionStatusCard.
  *
  * ARCHITECTURE ROLE:
  *   Stateful wrapper mounted inside ParcelPlanningTab beneath
  *   DevelopmentPipelineSection.
  *
  * KEY ELEMENTS:
- * - GridCapacitySection
+ *   - GridCapacitySection
  *
  * DEPENDENCIES:
- * - react, lucide-react, @/components/ui/Button
- * - ./GridCapacityCard
- * - @/services/infrastructure/gridCapacityClient
- * - @/types/spatial, @/types/gridCapacity
+ *   - react, lucide-react, @/components/ui/Button
+ *   - @/hooks/useParcelIntelligenceQuery
+ *   - @/components/ui/ParcelSectionStatusCard
+ *   - ./GridCapacityCard
+ *   - @/services/infrastructure/gridCapacityClient
+ *   - @/types/spatial, @/types/gridCapacity
  *
  * DATA FLOW:
  *   Input: ErfRecord
  *   Output: rendered GridCapacityCard or explicit fallback state
  *
  * CHANGE NOTES:
- * - 2026-12-26: Created for Beyond Limits Cycle 3.
+ *   - 2026-12-30: Refactored to reuse useParcelIntelligenceQuery and ParcelSectionStatusCard.
+ *   - 2026-12-26: Created for Beyond Limits Cycle 3.
  * ============================================================
  */
 
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, RefreshCw, WifiOff } from 'lucide-react';
+import React, { useContext, useMemo } from 'react';
+import { RefreshCw } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type {
   GridCapacityBand,
@@ -47,6 +51,8 @@ import {
   type ProgressiveAuthGateMetric,
 } from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
+import { ParcelSectionStatusCard } from '@/components/ui/ParcelSectionStatusCard';
+import { useParcelIntelligenceQuery } from '@/hooks/useParcelIntelligenceQuery';
 import { GridCapacityCard } from './GridCapacityCard';
 import {
   extractGridIdentity,
@@ -54,17 +60,13 @@ import {
   type GridCapacityClientDeps,
 } from '@/services/infrastructure/gridCapacityClient';
 
-type SectionState =
-  | { kind: 'loading'; slow: boolean }
-  | { kind: 'ready'; result: GridCapacityResult }
-  | { kind: 'preview'; summary: GridCapacityTeaserSummary }
-  | { kind: 'empty' }
-  | { kind: 'unauthorized' }
-  | { kind: 'forbidden' }
-  | { kind: 'offline' }
-  | { kind: 'error'; message: string };
-
-const SLOW_NETWORK_MS = 6_000;
+const GRID_STATUS_MESSAGES = {
+  empty: 'Grid capacity lookup is unavailable because valid coordinates are missing for this parcel.',
+  slow: 'The municipal electricity capacity register is responding slowly — still working…',
+  unauthorized: 'Sign in to view electrical grid capacity zones for this parcel.',
+  forbidden: 'Your account does not have access to electrical grid capacity data.',
+  offline: 'You appear to be offline. Electrical grid capacity will load once your connection returns.',
+};
 
 export interface GridCapacitySectionProps {
   feature: ErfRecord;
@@ -130,82 +132,26 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
   const sg26 = identity.sg26;
   const lng = identity.center?.[0] ?? null;
   const lat = identity.center?.[1] ?? null;
-  const [state, setState] = useState<SectionState>({ kind: 'loading', slow: false });
-  const [reloadTick, setReloadTick] = useState(0);
-  const runIdRef = useRef(0);
+  const resolvedGetToken =
+    clientDeps?.getToken ??
+    (authContext
+      ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
+      : undefined);
 
-  const retry = useCallback(() => {
-    setReloadTick((t) => t + 1);
-  }, []);
-
-  useEffect(() => {
-    if (lng === null || lat === null) {
-      setState({ kind: 'empty' });
-      return;
-    }
-
-    if (authLoading && !clientDeps?.getToken) {
-      setState({ kind: 'loading', slow: false });
-      return;
-    }
-    const requestIdentity = { sg26, center: [lng, lat] as [number, number] };
-    const runId = ++runIdRef.current;
-    const controller = new AbortController();
-    setState({ kind: 'loading', slow: false });
-    const slowTimer = setTimeout(() => {
-      if (runIdRef.current === runId) {
-        setState({ kind: 'loading', slow: true });
-      }
-    }, SLOW_NETWORK_MS);
-
-    const resolvedGetToken =
-      clientDeps?.getToken ??
-      (authContext
-        ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
-        : undefined);
-
-    fetchGridCapacity(requestIdentity, {
-      ...clientDeps,
-      signal: controller.signal,
-      getToken: resolvedGetToken,
-    })
-      .then((outcome) => {
-        clearTimeout(slowTimer);
-        if (controller.signal.aborted || runIdRef.current !== runId) return;
-        switch (outcome.kind) {
-          case 'ok':
-          case 'unavailable':
-            setState({ kind: 'ready', result: outcome.result });
-            break;
-          case 'preview':
-            setState({ kind: 'preview', summary: outcome.summary });
-            break;
-          case 'unauthorized':
-            setState({ kind: 'unauthorized' });
-            break;
-          case 'forbidden':
-            setState({ kind: 'forbidden' });
-            break;
-          case 'offline':
-            setState({ kind: 'offline' });
-            break;
-          case 'error':
-            setState({ kind: 'error', message: outcome.message });
-            break;
-        }
-      })
-      .catch(() => {
-        clearTimeout(slowTimer);
-        if (controller.signal.aborted || runIdRef.current !== runId) return;
-        setState({ kind: 'error', message: 'Electrical grid capacity could not be loaded.' });
-      });
-
-    return () => {
-      clearTimeout(slowTimer);
-      controller.abort();
-    };
-  }, [sg26, lng, lat, reloadTick, authContext, authUser, authUid, authLoading, clientDeps]);
-
+  const { state, retry } = useParcelIntelligenceQuery<
+    GridCapacityResult,
+    GridCapacityTeaserSummary
+  >({
+    enabled: lng !== null && lat !== null,
+    pending: authLoading && !clientDeps?.getToken,
+    deps: [sg26, lng, lat, authUid, Boolean(authContext)],
+    fetcher: (signal) =>
+      fetchGridCapacity(
+        { sg26, center: [lng as number, lat as number] },
+        { ...clientDeps, signal, getToken: resolvedGetToken },
+      ),
+    fallbackErrorMessage: 'Electrical grid capacity could not be loaded.',
+  });
   if (state.kind === 'ready') {
     const featureZoning =
       feature.zoning ??
@@ -237,33 +183,6 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
     );
   }
 
-  if (state.kind === 'empty') {
-    return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 text-sm text-fg-secondary">
-        Grid capacity lookup is unavailable because valid coordinates are missing for this parcel.
-      </div>
-    );
-  }
-
-  if (state.kind === 'loading') {
-    return (
-      <div
-        className="rounded-xl border border-border-default bg-elevated p-4"
-        aria-busy="true"
-        aria-live="polite"
-      >
-        <div className="h-4 w-2/5 rounded bg-muted animate-pulse" />
-        <div className="mt-3 h-3 w-4/5 rounded bg-muted animate-pulse" />
-        <div className="mt-2 h-3 w-3/5 rounded bg-muted animate-pulse" />
-        {state.slow && (
-          <p className="mt-3 text-xs text-fg-secondary">
-            The municipal electricity capacity register is responding slowly — still working…
-          </p>
-        )}
-      </div>
-    );
-  }
-
   if (state.kind === 'unauthorized') {
     return (
       <ProgressiveAuthGateCard
@@ -277,42 +196,12 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
     );
   }
 
-  if (state.kind === 'forbidden') {
-    return (
-      <div
-        className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3"
-        data-testid="grid-capacity-forbidden"
-      >
-        <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
-        <p className="text-sm text-fg-secondary">
-          Your account does not have access to electrical grid capacity data.
-        </p>
-      </div>
-    );
-  }
-
- if (state.kind === 'offline') {
- return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4">
-        <div className="flex items-start gap-3">
-          <WifiOff className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
-          <p className="text-sm text-fg-secondary">
-            You appear to be offline. Electrical grid capacity will load once your connection returns.
-          </p>
-        </div>
-        <Button variant="secondary" size="sm" className="mt-3 min-h-[44px]" onClick={retry}>
-          <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Retry
-        </Button>
-      </div>
-    );
-  }
-
- return (
-    <div className="rounded-xl border border-state-error/40 bg-elevated p-4" role="alert">
-      <p className="text-sm text-state-error">{state.message}</p>
-      <Button variant="secondary" size="sm" className="mt-3 min-h-[44px]" onClick={retry}>
-        <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Retry
-      </Button>
-    </div>
+  return (
+    <ParcelSectionStatusCard
+      state={state}
+      onRetry={retry}
+      messages={GRID_STATUS_MESSAGES}
+      forbiddenTestId="grid-capacity-forbidden"
+    />
   );
 };
