@@ -45,6 +45,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
@@ -53,6 +54,10 @@ import {
   sanitizeProvincialFarmNdviInput,
   sanitizeProvincialFarmWildfireInput,
 } from './planningDossierRoutes.ts';
+import {
+  DossierVerificationLedger,
+  resolveDossierVerificationRecord,
+} from './dossierVerificationLedger.ts';
 import { sanitizeAgentText } from '../text/sanitizeAgentText.ts';
 import { coctFY2025 } from '../../services/SpatialComputationService.ts';
 import {
@@ -160,8 +165,16 @@ before(async () => {
     resolvePlanningTenant: async () => ({ tenantId: 'char-test-tenant' }),
     verificationLedger: ledger,
   }));
+  const testDossierLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 1000,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: { trustProxy: false, forwardedHeader: false },
+  });
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
+    testDossierLimiter,
     createPermitwiseDossierCompileHandler({
       planningError: (res, err) => {
         res.status(err?.status || 500).json({
@@ -169,6 +182,47 @@ before(async () => {
           error: 'Failed to compile feasibility dossier.',
           code: err?.code || 'PLANNING_ERROR',
         });
+      },
+      verifyAuthToken: async (idToken) => {
+        if (idToken === 'valid-workspace-session-credential') {
+          return { uid: 'workspace-user-1', email: 'analyst@capewise.io' };
+        }
+        throw new Error('INVALID_SESSION');
+      },
+      verifyEntitlementToken: (token) => {
+        if (token === 'entitled-tier1-match') {
+          return {
+            valid: true,
+            sg26: 'C016000000000000102900000',
+            profile: 'TIER_1_FACTUAL',
+            buyerEmail: 'guest@buyer.co.za',
+            sealId: 'seal-tier1-1029',
+            expiresAt: Date.now() + 60_000,
+          };
+        }
+        if (token === 'entitled-tier2-match') {
+          return {
+            valid: true,
+            sg26: 'C016000000000000102900000',
+            profile: 'TIER_2_FEASIBILITY',
+            buyerEmail: 'guest@buyer.co.za',
+            sealId: 'seal-tier2-1029',
+            expiresAt: Date.now() + 60_000,
+          };
+        }
+        if (token === 'entitled-wrong-parcel') {
+          return {
+            valid: true,
+            sg26: 'C016000000000000999900000',
+            profile: 'TIER_2_FEASIBILITY',
+            buyerEmail: 'guest@buyer.co.za',
+            expiresAt: Date.now() + 60_000,
+          };
+        }
+        if (token === 'entitled-expired') {
+          return { valid: false, reason: 'TOKEN_EXPIRED' };
+        }
+        return { valid: false, reason: 'MALFORMED' };
       },
     })
   );
@@ -227,31 +281,42 @@ test('dossier generate returns an attested PDF and records the ledger entry', as
   assert.equal(json.metadata.monthlyRatesZar, expected.monthlyPropertyRatesZar);
 });
 
-async function postCompile(sg26: string, body: unknown) {
+async function postCompile(
+  sg26: string,
+  body: unknown,
+  extraHeaders: Record<string, string> = {}
+) {
   return realFetch(`${baseUrl}/api/permitwise/parcels/${encodeURIComponent(sg26)}/dossier/compile`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...extraHeaders },
     body: JSON.stringify(body),
   });
 }
 
-test('permitwise dossier compile returns sealed TIER_1_FACTUAL payload', async () => {
-  const res = await postCompile('C016000000000000102900000', {
-    profile: 'TIER_1_FACTUAL',
-    feature: {
-      id: 'erf-1029-claremont',
-      propertyId: 'C016000000000000102900000',
-      erfNumber: '1029',
-      suburb: 'Claremont',
-      zoning: 'SR1',
-      areaSqm: 850,
-      lastValuation: 3_500_000,
-      center: { lng: 18.465, lat: -33.985 },
+const AUTH_HEADER = { authorization: 'Bearer valid-workspace-session-credential' };
+
+test('permitwise dossier compile returns sealed TIER_1_FACTUAL payload for authenticated session', async () => {
+  const res = await postCompile(
+    'C016000000000000102900000',
+    {
+      profile: 'TIER_1_FACTUAL',
+      feature: {
+        id: 'erf-1029-claremont',
+        propertyId: 'C016000000000000102900000',
+        erfNumber: '1029',
+        suburb: 'Claremont',
+        zoning: 'SR1',
+        areaSqm: 850,
+        lastValuation: 3_500_000,
+        center: { lng: 18.465, lat: -33.985 },
+      },
     },
-  });
+    AUTH_HEADER
+  );
   assert.equal(res.status, 200);
   const payload: any = await res.json();
   assert.equal(payload.dossierProfile, 'TIER_1_FACTUAL');
+  assert.equal(payload.previewOnly, undefined);
   assert.equal(payload.property.erfNumber, '1029');
   assert.equal(payload.property.sg26Code, 'C016000000000000102900000');
   assert.match(payload.legalAndProvenance.cryptographicSealSha256, /^[0-9a-f]{64}$/);
@@ -263,12 +328,48 @@ test('permitwise dossier compile returns sealed TIER_1_FACTUAL payload', async (
   assert.equal(payload.municipalRates.promulgatedModel.monthlyRatesZar, expected.monthlyPropertyRatesZar);
 });
 
-test('permitwise dossier compile returns sealed TIER_2_FEASIBILITY payload with envelope and scoring', async () => {
+test('permitwise dossier compile returns sealed TIER_2_FEASIBILITY payload with envelope and scoring for authenticated session', async () => {
+  const res = await postCompile(
+    'C016000000000000102900000',
+    {
+      profile: 'TIER_2_FEASIBILITY',
+      opportunityScore: 84,
+      departuresCount: 2,
+      hardBlockers: ['Heritage Overlay'],
+      feature: {
+        id: 'erf-1029-claremont',
+        propertyId: 'C016000000000000102900000',
+        erfNumber: '1029',
+        suburb: 'Claremont',
+        zoning: 'SR1',
+        areaSqm: 850,
+        lastValuation: 4_200_000,
+        center: { lng: 18.465, lat: -33.985 },
+      },
+    },
+    AUTH_HEADER
+  );
+  assert.equal(res.status, 200);
+  const payload: any = await res.json();
+  assert.equal(payload.dossierProfile, 'TIER_2_FEASIBILITY');
+  assert.equal(payload.previewOnly, undefined);
+  assert.match(payload.legalAndProvenance.cryptographicSealSha256, /^[0-9a-f]{64}$/);
+  assert.match(payload.legalAndProvenance.shortCode, /^CW-[0-9A-F]{8}$/);
+  assert.ok(payload.statutoryEnvelope && typeof payload.statutoryEnvelope.permissibleGfaM2 === 'number');
+  assert.equal(payload.departures?.requiredDeparturesCount, 2);
+  assert.equal(payload.departures?.hardBlockersDetected, true);
+  assert.equal(payload.opportunityScoring?.score, 84);
+  const expected = coctFY2025(4_200_000, 'SR1');
+  assert.equal(payload.municipalRates.promulgatedModel.monthlyRatesZar, expected.monthlyPropertyRatesZar);
+});
+
+test('permitwise dossier compile restricts unauthenticated requests without entitlement token to redacted previewOnly summary', async () => {
   const res = await postCompile('C016000000000000102900000', {
     profile: 'TIER_2_FEASIBILITY',
-    opportunityScore: 84,
-    departuresCount: 2,
+    opportunityScore: 88,
+    departuresCount: 3,
     hardBlockers: ['Heritage Overlay'],
+    strHospitality: { enabled: true, guestBedrooms: 4, payingGuests: 8 },
     feature: {
       id: 'erf-1029-claremont',
       propertyId: 'C016000000000000102900000',
@@ -282,15 +383,92 @@ test('permitwise dossier compile returns sealed TIER_2_FEASIBILITY payload with 
   });
   assert.equal(res.status, 200);
   const payload: any = await res.json();
-  assert.equal(payload.dossierProfile, 'TIER_2_FEASIBILITY');
-  assert.match(payload.legalAndProvenance.cryptographicSealSha256, /^[0-9a-f]{64}$/);
-  assert.match(payload.legalAndProvenance.shortCode, /^CW-[0-9A-F]{8}$/);
-  assert.ok(payload.statutoryEnvelope && typeof payload.statutoryEnvelope.permissibleGfaM2 === 'number');
-  assert.equal(payload.departures?.requiredDeparturesCount, 2);
-  assert.equal(payload.departures?.hardBlockersDetected, true);
-  assert.equal(payload.opportunityScoring?.score, 84);
-  const expected = coctFY2025(4_200_000, 'SR1');
-  assert.equal(payload.municipalRates.promulgatedModel.monthlyRatesZar, expected.monthlyPropertyRatesZar);
+  assert.equal(payload.previewOnly, true);
+  assert.equal(payload.dossierProfile, 'TIER_1_FACTUAL');
+  assert.equal(payload.property.erfNumber, '1029');
+  assert.equal(payload.property.registeredOwner, 'Redacted (Preview Only)');
+  assert.equal(payload.statutoryEnvelope, undefined);
+  assert.equal(payload.departures, undefined);
+  assert.equal(payload.opportunityScoring, undefined);
+  assert.equal(payload.environmentalHazards, undefined);
+  assert.equal(payload.strHospitalityAppendix, undefined);
+  assert.equal(payload.legalAndProvenance.cryptographicSealSha256, '');
+  assert.equal(payload.legalAndProvenance.shortCode, 'PREVIEW-ONLY');
+  assert.deepEqual(payload.zoning.consentUses, []);
+  assert.deepEqual(payload.zoning.prohibitedUses, []);
+});
+
+test('permitwise dossier compile unlocks full payload with matching commercial entitlement token and fails closed on invalid tokens', async () => {
+  const baseBody = {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 79,
+    departuresCount: 1,
+    feature: {
+      id: 'erf-1029-claremont',
+      propertyId: 'C016000000000000102900000',
+      erfNumber: '1029',
+      suburb: 'Claremont',
+      zoning: 'SR1',
+      areaSqm: 850,
+      lastValuation: 4_200_000,
+      center: { lng: 18.465, lat: -33.985 },
+    },
+  };
+
+  // Matching Tier 2 entitlement token unlocks full Tier 2 payload without Bearer auth
+  const okTier2 = await postCompile('C016000000000000102900000', baseBody, {
+    'x-capewise-entitlement-token': 'entitled-tier2-match',
+  });
+  assert.equal(okTier2.status, 200);
+  const tier2Payload: any = await okTier2.json();
+  assert.equal(tier2Payload.previewOnly, undefined);
+  assert.equal(tier2Payload.dossierProfile, 'TIER_2_FEASIBILITY');
+  assert.match(tier2Payload.legalAndProvenance.shortCode, /^CW-[0-9A-F]{8}$/);
+  assert.ok(tier2Payload.statutoryEnvelope);
+
+  // Tier 1 entitlement token requesting Tier 2 fails closed with 403
+  const tierMismatch = await postCompile('C016000000000000102900000', baseBody, {
+    'x-capewise-entitlement-token': 'entitled-tier1-match',
+  });
+  assert.equal(tierMismatch.status, 403);
+  assert.equal(((await tierMismatch.json()) as any).code, 'ENTITLEMENT_PROFILE_MISMATCH');
+
+  // Mismatched parcel fails closed with 403
+  const parcelMismatch = await postCompile('C016000000000000102900000', baseBody, {
+    'x-capewise-entitlement-token': 'entitled-wrong-parcel',
+  });
+  assert.equal(parcelMismatch.status, 403);
+  assert.equal(((await parcelMismatch.json()) as any).code, 'ENTITLEMENT_PARCEL_MISMATCH');
+
+  // Expired token fails closed with 403
+  const expired = await postCompile('C016000000000000102900000', baseBody, {
+    'x-capewise-entitlement-token': 'entitled-expired',
+  });
+  assert.equal(expired.status, 403);
+  assert.equal(((await expired.json()) as any).code, 'TOKEN_EXPIRED');
+
+  // Malformed token fails closed with 403
+  const malformed = await postCompile('C016000000000000102900000', baseBody, {
+    'x-capewise-entitlement-token': 'not-a-valid-token',
+  });
+  assert.equal(malformed.status, 403);
+  assert.equal(((await malformed.json()) as any).code, 'MALFORMED');
+
+  // Invalid Bearer token without entitlement fails closed with 401 so fetchWithAuthRetry can refresh
+  const badBearer = await postCompile('C016000000000000102900000', baseBody, {
+    authorization: 'Bearer stale-expired-credential',
+  });
+  assert.equal(badBearer.status, 401);
+  assert.equal(((await badBearer.json()) as any).code, 'INVALID_AUTH_TOKEN');
+
+  // Adversarial whitespace-padded Bearer header parses in linear time (no ReDoS)
+  const t0 = performance.now();
+  const paddedBearer = await postCompile('C016000000000000102900000', baseBody, {
+    authorization: `Bearer${' '.repeat(4000)}stale-token`,
+  });
+  const elapsedMs = performance.now() - t0;
+  assert.equal(paddedBearer.status, 401);
+  assert.ok(elapsedMs < 2000, `Expected linear-time Bearer parsing, got ${elapsedMs.toFixed(1)}ms`);
 });
 
 test('permitwise dossier compile enforces strict payload validation', async () => {
@@ -757,6 +935,280 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
   }
 });
 
+test('provincial farm dossier hydrates live NDVI & wildfire telemetry, applies Enterprise branding, and verifies in ledger', async () => {
+  const farmLedger = new DossierVerificationLedger();
+  const savedSeals: any[] = [];
+  const subDoc: Record<string, any> = {
+    tenantId: 'enterprise-farm-tenant',
+    planId: 'enterprise',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+    exportQuota: 500,
+    exportsUsed: 0,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+  const fakeDb = {
+    runTransaction: async (fn: (tx: any) => Promise<any>) => {
+      const tx = {
+        get: async (ref: any) => ref.get(),
+        set: async (ref: any, data: any, options?: { merge?: boolean }) => ref.set(data, options),
+        update: async (ref: any, data: any) => ref.set(data, { merge: true }),
+      };
+      return fn(tx);
+    },
+    collection: (name: string) => ({
+      doc: (id: string) => ({
+        get: async () => {
+          if (name === 'subscriptions' && id === 'enterprise-farm-tenant') {
+            return { exists: true, data: () => ({ ...subDoc }) };
+          }
+          return { exists: false, data: () => undefined };
+        },
+        set: async (record: any, options?: { merge?: boolean }) => {
+          if (name === 'report_seals') savedSeals.push(record);
+          if (name === 'subscriptions' && id === 'enterprise-farm-tenant') {
+            if (options?.merge) {
+              Object.assign(subDoc, record);
+            } else {
+              for (const key of Object.keys(subDoc)) delete subDoc[key];
+              Object.assign(subDoc, record);
+            }
+          }
+        },
+        collection: (sub: string) => ({
+          doc: (subId: string) => ({
+            get: async () => {
+              if (name === 'tenants' && id === 'enterprise-farm-tenant' && sub === 'settings' && subId === 'branding') {
+                return {
+                  exists: true,
+                  data: () => ({
+                    agencyName: 'Karoo Land Advisory',
+                    primaryColorHex: '#1d4ed8',
+                    logoUrl: '',
+                    whiteLabeling: true,
+                  }),
+                };
+              }
+              return { exists: false, data: () => undefined };
+            },
+          }),
+        }),
+      }),
+    }),
+  };
+
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => fakeDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'enterprise-farm-tenant' }),
+    verificationLedger: farmLedger,
+    provincialFarmTelemetry: {
+      telemetryTimeoutMs: 1000,
+      getParcelObservation: async (lon, lat) => ({
+        state: 'LIVE',
+        retrievedAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+        latencyMs: 12,
+        fromCache: false,
+        data: {
+          parcelCoordinates: [lon, lat],
+          bbox: [lon - 0.002, lat - 0.002, lon + 0.002, lat + 0.002],
+          sceneId: 'S2A_34HBH_20261215_L2A',
+          acquisitionDate: '2026-12-15T08:30:00Z',
+          cloudCoverPercent: 3.4,
+          fallbackApplied: false,
+          ndvi: 0.61,
+          reflectanceRed: 0.08,
+          reflectanceNir: 0.33,
+          indexComputed: true,
+          canopyHealthRating: 'GOOD',
+          canopyHealthDescription: 'Healthy vegetation',
+          urbanHeatResilienceIndex: 'HIGH',
+          urbanHeatResilienceDescription: 'High resilience',
+          burnScarRiskTier: 'LOW',
+          burnScarRiskDescription: 'Low burn scar risk',
+          lifecycleStatus: 'LIVE',
+          retrievedAt: '2026-12-30T10:00:00Z',
+          attribution: 'Copernicus Sentinel-2',
+        },
+      }),
+      getPropertyFireRisk: async () => ({
+        state: 'LIVE',
+        retrievedAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+        latencyMs: 15,
+        fromCache: false,
+        data: {
+          activeFireCountRegional: 3,
+          nearestFireDistanceKm: 14.2,
+          wuiRiskTier: 'HIGH',
+          seasonalContext: 'Summer Dry Season',
+          retrievedAt: '2026-12-30T10:00:00Z',
+          attribution: 'NASA FIRMS',
+        },
+      }),
+    },
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jurisdictionMode: 'provincial_farm',
+        isProvincialFarm: true,
+        PRCL_KEY: 'W053C009000000000162000440',
+        FARM_NAME: 'BEAUFORT WEST Farm',
+        PORTION_NO: '44/162',
+        RD_name: 'BEAUFORT WEST',
+        DISTRICT: 'Central Karoo',
+        MUNICNAME: 'Beaufort West',
+        AREA_M2: 450_000,
+        coordinates: [22.5829, -32.3567],
+      }),
+    });
+
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(json.jurisdictionMode, 'provincial_farm');
+    assert.match(json.sha256Digest, /^[0-9A-F]{64}$/);
+    assert.match(json.shortCode, /^CW-[0-9A-F]{8}$/);
+    assert.ok(
+      json.filename.toLowerCase().includes('karoo_land_advisory'),
+      `Expected branded filename, got: ${json.filename}`
+    );
+    assert.equal(savedSeals.length, 1, 'Seal record must be saved to ReportSealStore');
+
+    // Verify digest resolves as valid in DossierVerificationLedger (backing /api/planning/dossier/verify/:sha256)
+    const verified = await resolveDossierVerificationRecord(json.sha256Digest.toLowerCase(), {
+      ledger: farmLedger,
+      getDb: () => undefined,
+    });
+    assert.ok(verified, 'Sealed provincial farm digest must verify in ledger');
+    assert.equal(verified.dossierId, json.dossierId);
+
+    // Inspect PDF text ops for live NDVI, live FIRMS wildfire, Enterprise brand, and VERIFY footer
+    const pdfBytes = Uint8Array.from(Buffer.from(json.pdfBase64, 'base64'));
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((op) => op.text).join(' ');
+    assert.ok(allText.includes('2026-12-15'), 'PDF must contain live Sentinel-2 acquisition date');
+    assert.ok(allText.includes('3.4%'), 'PDF must contain live Sentinel-2 cloud cover');
+    assert.ok(allText.includes('0.61'), 'PDF must contain live NDVI score');
+    assert.ok(allText.includes('HIGH tier'), 'PDF must contain live NASA FIRMS wildfire risk tier');
+    assert.ok(allText.includes('14.2 km'), 'PDF must contain nearest thermal anomaly distance');
+    assert.ok(allText.includes('KAROO LAND ADVISORY'), 'PDF header must reflect Enterprise tenant branding');
+    assert.ok(
+      allText.includes(`VERIFY: https://capewise.io/verify/${json.shortCode}`),
+      'Sealed PDF footer must include registered VERIFY URL'
+    );
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('provincial farm dossier degrades fail-soft when telemetry providers time out or fail', async () => {
+  const farmLedger = new DossierVerificationLedger();
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => undefined,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'failsoft-farm-tenant' }),
+    verificationLedger: farmLedger,
+    provincialFarmTelemetry: {
+      telemetryTimeoutMs: 50,
+      // Simulate STAC hang exceeding timeout
+      getParcelObservation: () => new Promise(() => {}),
+      // Simulate FIRMS upstream rejection
+      getPropertyFireRisk: async () => {
+        throw new Error('NASA FIRMS upstream 503');
+      },
+    },
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const startedAt = Date.now();
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        jurisdictionMode: 'provincial_farm',
+        isProvincialFarm: true,
+        PRCL_KEY: 'W053C009000000000162000440',
+        FARM_NAME: 'BEAUFORT WEST Farm',
+        PORTION_NO: '44/162',
+        coordinates: [22.5829, -32.3567],
+      }),
+    });
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.equal(res.status, 200, 'Timeout/error in telemetry must not fail dossier sealing');
+    assert.ok(elapsedMs < 2000, `Expected bounded fail-soft timeout, took ${elapsedMs}ms`);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+
+    const verified = await resolveDossierVerificationRecord(json.sha256Digest.toLowerCase(), {
+      ledger: farmLedger,
+      getDb: () => undefined,
+    });
+    assert.ok(verified, 'Degraded provincial farm dossier must still be registered in ledger');
+
+    const pdfBytes = Uint8Array.from(Buffer.from(json.pdfBase64, 'base64'));
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((op) => op.text).join(' ');
+    assert.ok(
+      allText.includes('Unavailable'),
+      'Degraded PDF must print explicit Unavailable status for timed-out/failed telemetry feeds'
+    );
+    assert.ok(
+      allText.includes(`VERIFY: https://capewise.io/verify/${json.shortCode}`),
+      'Degraded but sealed PDF must still include registered VERIFY URL'
+    );
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
 test('provincial farm dossier enforces atomic pre-flight quota, propagates store errors, and preserves super_admin & token bypasses', async () => {
   type DocData = Record<string, unknown>;
   type MockDocRef = {
@@ -865,6 +1317,25 @@ test('provincial farm dossier enforces atomic pre-flight quota, propagates store
     },
     resolvePlanningTenant: async () => ({ tenantId: 'farm-tenant' }),
     verificationLedger: new Map<string, Record<string, unknown>>(),
+    provincialFarmTelemetry: {
+      telemetryTimeoutMs: 50,
+      getParcelObservation: async () => ({
+        state: 'UNAVAILABLE' as const,
+        retrievedAt: Date.now(),
+        expiresAt: Date.now(),
+        latencyMs: 1,
+        fromCache: false,
+        data: null as any,
+      }),
+      getPropertyFireRisk: async () => ({
+        state: 'UNAVAILABLE' as const,
+        retrievedAt: Date.now(),
+        expiresAt: Date.now(),
+        latencyMs: 1,
+        fromCache: false,
+        data: null as any,
+      }),
+    },
   }));
 
   const srv = await new Promise<Server>((resolve) => {
