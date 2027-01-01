@@ -507,6 +507,7 @@ describe('server.ts tile cache wiring contract', () => {
           ],
         },
       ],
+      allowDemoFixtures: true,
       env: { PMTILES_CADASTRE_ENABLED: 'false' },
     });
 
