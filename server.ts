@@ -5346,14 +5346,17 @@ async function startServer() {
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(TRANSPARENT_PNG);
   });
+  const allowDemoTileFixtures = process.env.CAPEWISE_DEMO_MODE === 'true';
   const propertyTileService = createPropertyTileService({
     cadastreParcelsStore: CADASTRE_PARCELS_STORE,
+    allowDemoFixtures: allowDemoTileFixtures,
   });
 
   const propertiesTileFallbackHandler = createPropertiesTileFallbackHandler({
     getDb: () => getDb() as any,
     parcelsStore: CADASTRE_PARCELS_STORE,
     propertyTileService,
+    allowDemoFixtures: allowDemoTileFixtures,
   });
 
   app.get('/api/tiles/properties/:z/:x/:y.pbf', requireAuth(), async (req, res, next) => {
@@ -6389,7 +6392,8 @@ async function startServer() {
   app.use(createDevelopmentPrecedentRouter(requireAuth()));
   app.use(createDevelopmentPipelineRouter(requireAuth()));
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
-  app.use(createGridCapacityRouter(requireAuth()));
+  app.use('/api/public/infrastructure/grid-capacity', mapsLimiter);
+  app.use(createGridCapacityRouter(requireAuth(), {}, mapsLimiter));
   app.use(createInfrastructureSitingRouter(requireAuth(), mapsLimiter));
   app.use(
     createCadDxfRouter(requireAuth(), mapsLimiter, {
