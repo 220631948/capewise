@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-031).
+ *   - 2026-12-31: Added optional `truncated` provenance flag for bounded pagination.
  *
  * AI AGENT NOTES:
  *   - Coordinates are strictly EPSG:4326 [longitude, latitude].
@@ -79,6 +80,7 @@ export interface DevelopmentPipelineProvenance {
   retrievedAt: string;
   sourcesQueried: string[];
   partialWarning?: string;
+  truncated?: boolean;
 }
 
 export interface DevelopmentPipelineResult {
