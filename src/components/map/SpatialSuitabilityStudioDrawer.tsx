@@ -44,6 +44,12 @@
  *     Live score updates, server-rendered PDF blobs, cryptographic verification status
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Debounced parcel override inputs and MCDA weights by 300ms via
+ *     useDebouncedValue while keeping controls bound to immediate state; added
+ *     AbortController + monotonic request-sequence guards to cancel stale evaluations
+ *     on new input, parcel switch, drawer close, and unmount; wired useOptionalAuth,
+ *     useAuthRedirect, and ProgressiveAuthGateCard for guest/401 dossier gates plus
+ *     an inline billing entitlement recovery panel for HTTP 402 responses.
  *   - 2026-12-31: Enforced real parcel selection with empty state when no parcel is
  *     selected; removed hardcoded Erf 1042, GB1, 1250 m2, R4.2M, and capewise-demo-tenant
  *     fallbacks; added inline editable override inputs with per-field provenance
@@ -77,8 +83,17 @@
  */
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Link, useInRouterContext } from 'react-router';
 import { motion, AnimatePresence } from 'motion/react';
 import { useFocusRestoration } from '@/hooks/useFocusRestoration';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import {
+  saveCurrentWindowReturnContext,
+  useAuthRedirect,
+} from '@/hooks/useAuthRedirect';
+import { buildAuthEntryPath } from '@/utils/returnPath';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { ProgressiveAuthGateCard } from '@/components/auth/ProgressiveAuthGateCard';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { 
   Sliders, 
@@ -95,11 +110,17 @@ import {
   MapPin,
   FileText,
   Search,
-  AlertTriangle
+  AlertTriangle,
+  CreditCard,
+  ArrowUpRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
-import { SuitabilityDossierService } from '@/services/suitabilityDossierService';
+import {
+  DossierGenerationError,
+  SuitabilityDossierService,
+  isAbortError,
+} from '@/services/suitabilityDossierService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { DEFAULT_HOUSING_WEIGHTS } from '@/services/planning/HousingSuitabilityService';
 import {
@@ -139,6 +160,172 @@ const OVERRIDE_FIELD_LABELS: Record<DossierOverridableField, string> = {
   valuationZar: 'Municipal Valuation (ZAR)',
 };
 
+const EVALUATION_DEBOUNCE_MS = 300;
+const DEFAULT_BILLING_UPGRADE_URL = '/app/settings?tab=billing';
+
+type DossierRecoveryState =
+  | {
+      kind: 'auth_required';
+      message?: string;
+    }
+  | {
+      kind: 'entitlement_required';
+      code: string;
+      title: string;
+      message: string;
+      upgradeUrl: string;
+      exportsUsed?: number;
+      exportQuota?: number;
+    };
+
+function normalizeUpgradeUrl(rawUrl?: string): string {
+  if (typeof rawUrl === 'string') {
+    const trimmed = rawUrl.trim();
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+      return trimmed;
+    }
+  }
+  return DEFAULT_BILLING_UPGRADE_URL;
+}
+
+function buildEntitlementRecoveryState(err: DossierGenerationError): DossierRecoveryState {
+  const code = err.code || 'SUBSCRIPTION_REQUIRED';
+  const upgradeUrl = normalizeUpgradeUrl(err.upgradeUrl);
+
+  let title = 'Workspace Plan Required';
+  let fallbackMessage =
+    'Certified SHA-256 due diligence dossiers require an active workspace subscription. Review your plan in Billing & Plans to continue.';
+
+  if (code === 'QUOTA_EXHAUSTED') {
+    title = 'Monthly Dossier Quota Reached';
+    fallbackMessage =
+      'Your workspace has reached its monthly certified dossier export limit. Upgrade your plan in Billing & Plans to continue exporting.';
+  } else if (code === 'SUBSCRIPTION_INACTIVE') {
+    title = 'Workspace Subscription Inactive';
+    fallbackMessage =
+      'Your workspace subscription is currently inactive. Reactivate your plan in Billing & Plans to export certified dossiers.';
+  }
+
+  return {
+    kind: 'entitlement_required',
+    code,
+    title,
+    message: err.message && !err.message.trim().startsWith('{') ? err.message : fallbackMessage,
+    upgradeUrl,
+    ...(typeof err.exportsUsed === 'number' ? { exportsUsed: err.exportsUsed } : {}),
+    ...(typeof err.exportQuota === 'number' ? { exportQuota: err.exportQuota } : {}),
+  };
+}
+
+interface StudioAuthGateProps {
+  parcelLabel: string | null;
+  customMessage?: string;
+  scoreSummary: { score: number; tier: string } | null;
+}
+
+const RouterStudioAuthGate: React.FC<StudioAuthGateProps> = ({
+  parcelLabel,
+  customMessage,
+  scoreSummary,
+}) => {
+  const { redirectToSignIn, redirectToSignUp } = useAuthRedirect();
+  const description =
+    customMessage ||
+    (parcelLabel
+      ? `Sign in or create a free account to generate a certified SHA-256 due diligence dossier for ${parcelLabel}. You will return directly to this parcel on the map.`
+      : 'Sign in or create a free account to generate a certified SHA-256 due diligence dossier. Your current map context will be preserved.');
+
+  return (
+    <ProgressiveAuthGateCard
+      title="Certified Dossier Sign-In Required"
+      description={description}
+      teaserMetrics={
+        scoreSummary
+          ? [
+              {
+                label: 'Suitability Index',
+                value: `${scoreSummary.score}/100`,
+                tone:
+                  scoreSummary.score >= 75
+                    ? 'success'
+                    : scoreSummary.score >= 55
+                      ? 'warning'
+                      : 'neutral',
+              },
+              {
+                label: 'Rating Tier',
+                value: scoreSummary.tier,
+                tone: 'info',
+              },
+            ]
+          : undefined
+      }
+      onSignIn={() => redirectToSignIn()}
+      onSignUp={() => redirectToSignUp()}
+      testId="suitability-dossier-auth-gate"
+    />
+  );
+};
+
+const StandaloneStudioAuthGate: React.FC<StudioAuthGateProps> = ({
+  parcelLabel,
+  customMessage,
+  scoreSummary,
+}) => {
+  const description =
+    customMessage ||
+    (parcelLabel
+      ? `Sign in or create a free account to generate a certified SHA-256 due diligence dossier for ${parcelLabel}. You will return directly to this parcel on the map.`
+      : 'Sign in or create a free account to generate a certified SHA-256 due diligence dossier. Your current map context will be preserved.');
+
+  const navigateWithReturn = (target: '/sign-in' | '/sign-up') => {
+    saveCurrentWindowReturnContext();
+    const loc =
+      typeof window !== 'undefined' && window.location
+        ? {
+            pathname: window.location.pathname,
+            search: window.location.search,
+            hash: window.location.hash,
+          }
+        : null;
+    const url = buildAuthEntryPath(target, loc);
+    if (typeof window !== 'undefined' && window.location) {
+      window.location.assign(url);
+    }
+  };
+
+  return (
+    <ProgressiveAuthGateCard
+      title="Certified Dossier Sign-In Required"
+      description={description}
+      teaserMetrics={
+        scoreSummary
+          ? [
+              {
+                label: 'Suitability Index',
+                value: `${scoreSummary.score}/100`,
+                tone:
+                  scoreSummary.score >= 75
+                    ? 'success'
+                    : scoreSummary.score >= 55
+                      ? 'warning'
+                      : 'neutral',
+              },
+              {
+                label: 'Rating Tier',
+                value: scoreSummary.tier,
+                tone: 'info',
+              },
+            ]
+          : undefined
+      }
+      onSignIn={() => navigateWithReturn('/sign-in')}
+      onSignUp={() => navigateWithReturn('/sign-up')}
+      testId="suitability-dossier-auth-gate"
+    />
+  );
+};
+
 export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDrawerProps> = ({
   isOpen,
   onClose,
@@ -147,13 +334,21 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
   tenantId,
 }) => {
   const { toast } = useToast();
+  const inRouter = useInRouterContext();
+  const authContext = useOptionalAuth();
+  const isGuest = !authContext?.user;
+
   const [activeTab, setActiveTab] = useState<'mcda' | 'dossier' | 'verify'>('mcda');
   const [weights, setWeights] = useState<HousingSuitabilityWeights>(DEFAULT_HOUSING_WEIGHTS);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
   const [isGeneratingDossier, setIsGeneratingDossier] = useState<boolean>(false);
   const [scoreData, setScoreData] = useState<HousingSuitabilityScore | null>(null);
   const [dossierResponse, setDossierResponse] = useState<DossierGenerationResponse | null>(null);
+  const [dossierRecovery, setDossierRecovery] = useState<DossierRecoveryState | null>(null);
   const [copiedHash, setCopiedHash] = useState<boolean>(false);
+
+  const evalAbortControllerRef = useRef<AbortController | null>(null);
+  const evalRequestSeqRef = useRef<number>(0);
 
   // Explicit user override inputs for missing cadastral attributes only
   const [zoningOverride, setZoningOverride] = useState<string>('');
@@ -184,17 +379,50 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
     selectedParcel && anchorErfNumber.length > 0 && anchorSuburb.length > 0 && validatedCoords
   );
 
-  // Reset overrides and prior results when the selected parcel changes
+  const abortPendingEvaluation = useCallback((resetLoading: boolean) => {
+    evalRequestSeqRef.current += 1;
+    if (evalAbortControllerRef.current) {
+      evalAbortControllerRef.current.abort();
+      evalAbortControllerRef.current = null;
+    }
+    if (resetLoading) {
+      setIsEvaluating(false);
+    }
+  }, []);
+
+  // Abort any in-flight evaluation on unmount without triggering state updates
+  useEffect(() => {
+    return () => {
+      evalRequestSeqRef.current += 1;
+      if (evalAbortControllerRef.current) {
+        evalAbortControllerRef.current.abort();
+        evalAbortControllerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Clear auth recovery gate when transitioning from guest to signed-in
+  const prevIsGuestRef = useRef<boolean>(isGuest);
+  useEffect(() => {
+    if (prevIsGuestRef.current && !isGuest && dossierRecovery?.kind === 'auth_required') {
+      setDossierRecovery(null);
+    }
+    prevIsGuestRef.current = isGuest;
+  }, [isGuest, dossierRecovery]);
+
+  // Reset overrides, prior results, and abort in-flight evaluations when the selected parcel changes
   const parcelSelectionKey = hasValidParcelAnchor
     ? `${anchorErfNumber}|${anchorSuburb}|${validatedCoords![0]}|${validatedCoords![1]}`
     : 'none';
   useEffect(() => {
+    abortPendingEvaluation(true);
     setZoningOverride('');
     setExtentOverride('');
     setValuationOverride('');
     setScoreData(null);
     setDossierResponse(null);
-  }, [parcelSelectionKey]);
+    setDossierRecovery(null);
+  }, [parcelSelectionKey, abortPendingEvaluation]);
 
   // Cadastral field presence checks (no synthetic defaults)
   const cadastralZoning = useMemo(() => {
@@ -285,59 +513,179 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
     effectiveValuationZar !== null
   );
 
-  // Recalculate suitability evaluation whenever valid parcel, overrides, coordinates, or weights change
-  const runEvaluation = useCallback(async () => {
-    if (!canEvaluate || !validatedCoords || !effectiveZoningCode || effectiveExtentM2 === null || effectiveValuationZar === null) {
+  // Debounce user-entered overrides and MCDA weights by 300ms while keeping controls bound to immediate local state
+  const debouncedOverrideInput = useDebouncedValue(
+    {
+      parcelSelectionKey,
+      zoningOverride,
+      extentOverride,
+      valuationOverride,
+    },
+    EVALUATION_DEBOUNCE_MS
+  );
+  const debouncedWeights = useDebouncedValue(weights, EVALUATION_DEBOUNCE_MS);
+
+  const debouncedEffectiveZoningCode = useMemo(() => {
+    if (cadastralZoning) return cadastralZoning;
+    if (debouncedOverrideInput.parcelSelectionKey !== parcelSelectionKey) return null;
+    const trimmed = debouncedOverrideInput.zoningOverride.trim().toUpperCase();
+    return trimmed.length > 0 ? trimmed : null;
+  }, [cadastralZoning, debouncedOverrideInput, parcelSelectionKey]);
+
+  const debouncedEffectiveExtentM2 = useMemo(() => {
+    if (cadastralExtentM2 !== null) return cadastralExtentM2;
+    if (debouncedOverrideInput.parcelSelectionKey !== parcelSelectionKey) return null;
+    if (!debouncedOverrideInput.extentOverride.trim()) return null;
+    const parsed = Number(debouncedOverrideInput.extentOverride);
+    if (!Number.isFinite(parsed)) return null;
+    const rounded = Math.floor(parsed);
+    return rounded >= EXTENT_M2_MIN && rounded <= EXTENT_M2_MAX ? rounded : null;
+  }, [cadastralExtentM2, debouncedOverrideInput, parcelSelectionKey]);
+
+  const debouncedEffectiveValuationZar = useMemo(() => {
+    if (cadastralValuationZar !== null) return cadastralValuationZar;
+    if (debouncedOverrideInput.parcelSelectionKey !== parcelSelectionKey) return null;
+    if (!debouncedOverrideInput.valuationOverride.trim()) return null;
+    const parsed = Number(debouncedOverrideInput.valuationOverride);
+    if (!Number.isFinite(parsed)) return null;
+    const rounded = Math.floor(parsed);
+    return rounded >= VALUATION_ZAR_MIN && rounded <= VALUATION_ZAR_MAX ? rounded : null;
+  }, [cadastralValuationZar, debouncedOverrideInput, parcelSelectionKey]);
+
+  const debouncedCanEvaluate = Boolean(
+    hasValidParcelAnchor &&
+    debouncedEffectiveZoningCode &&
+    debouncedEffectiveExtentM2 !== null &&
+    debouncedEffectiveValuationZar !== null
+  );
+
+  // Execute a single suitability evaluation with AbortController + monotonic request-sequence guard
+  const executeEvaluation = useCallback(
+    async (params: {
+      zoningCode: string | null;
+      extentM2: number | null;
+      valuationZar: number | null;
+      evalWeights: HousingSuitabilityWeights;
+    }) => {
+      if (
+        !hasValidParcelAnchor ||
+        !validatedCoords ||
+        !params.zoningCode ||
+        params.extentM2 === null ||
+        params.valuationZar === null
+      ) {
+        abortPendingEvaluation(true);
+        setScoreData(null);
+        return;
+      }
+
+      if (evalAbortControllerRef.current) {
+        evalAbortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      evalAbortControllerRef.current = controller;
+      const requestSeq = ++evalRequestSeqRef.current;
+
+      setIsEvaluating(true);
+      try {
+        const res = await SuitabilityDossierService.evaluateSuitability(
+          {
+            parcelId: `erf-${anchorErfNumber}`,
+            erfNumber: anchorErfNumber,
+            suburb: anchorSuburb,
+            zoningCode: params.zoningCode,
+            extentM2: params.extentM2,
+            valuationZar: params.valuationZar,
+            coordinates: validatedCoords,
+            provenance,
+            weights: params.evalWeights,
+            ...(tenantId ? { tenantId } : {}),
+          },
+          { signal: controller.signal }
+        );
+        if (requestSeq !== evalRequestSeqRef.current || controller.signal.aborted) {
+          return;
+        }
+        setScoreData(res.score);
+      } catch (err) {
+        if (
+          requestSeq !== evalRequestSeqRef.current ||
+          controller.signal.aborted ||
+          isAbortError(err, controller.signal)
+        ) {
+          return;
+        }
+        console.error('[SpatialSuitabilityStudioDrawer] Evaluation error:', err);
+        setScoreData(null);
+        toast({
+          title: 'Suitability Evaluation Unavailable',
+          description:
+            err instanceof Error
+              ? err.message
+              : 'Provide all required parcel attributes to evaluate suitability.',
+          variant: 'warning',
+        });
+      } finally {
+        if (requestSeq === evalRequestSeqRef.current) {
+          if (evalAbortControllerRef.current === controller) {
+            evalAbortControllerRef.current = null;
+          }
+          setIsEvaluating(false);
+        }
+      }
+    },
+    [
+      hasValidParcelAnchor,
+      validatedCoords,
+      anchorErfNumber,
+      anchorSuburb,
+      provenance,
+      tenantId,
+      toast,
+      abortPendingEvaluation,
+    ]
+  );
+
+  // Manual recalculate button uses immediate local inputs
+  const runEvaluation = useCallback(() => {
+    void executeEvaluation({
+      zoningCode: effectiveZoningCode,
+      extentM2: effectiveExtentM2,
+      valuationZar: effectiveValuationZar,
+      evalWeights: weights,
+    });
+  }, [executeEvaluation, effectiveZoningCode, effectiveExtentM2, effectiveValuationZar, weights]);
+
+  // Automatically evaluate after 300ms debounce; abort when closed or missing required attributes
+  useEffect(() => {
+    if (!isOpen) {
+      abortPendingEvaluation(true);
+      return;
+    }
+    if (!canEvaluate) {
+      abortPendingEvaluation(true);
       setScoreData(null);
       return;
     }
-    setIsEvaluating(true);
-    try {
-      const res = await SuitabilityDossierService.evaluateSuitability({
-        parcelId: `erf-${anchorErfNumber}`,
-        erfNumber: anchorErfNumber,
-        suburb: anchorSuburb,
-        zoningCode: effectiveZoningCode,
-        extentM2: effectiveExtentM2,
-        valuationZar: effectiveValuationZar,
-        coordinates: validatedCoords,
-        provenance,
-        weights,
-        ...(tenantId ? { tenantId } : {}),
+    if (debouncedCanEvaluate) {
+      void executeEvaluation({
+        zoningCode: debouncedEffectiveZoningCode,
+        extentM2: debouncedEffectiveExtentM2,
+        valuationZar: debouncedEffectiveValuationZar,
+        evalWeights: debouncedWeights,
       });
-      setScoreData(res.score);
-    } catch (err) {
-      console.error('[SpatialSuitabilityStudioDrawer] Evaluation error:', err);
-      setScoreData(null);
-      toast({
-        title: 'Suitability Evaluation Unavailable',
-        description: err instanceof Error ? err.message : 'Provide all required parcel attributes to evaluate suitability.',
-        variant: 'warning',
-      });
-    } finally {
-      setIsEvaluating(false);
     }
   }, [
+    isOpen,
     canEvaluate,
-    validatedCoords,
-    anchorErfNumber,
-    anchorSuburb,
-    effectiveZoningCode,
-    effectiveExtentM2,
-    effectiveValuationZar,
-    provenance,
-    weights,
-    tenantId,
-    toast,
+    debouncedCanEvaluate,
+    debouncedEffectiveZoningCode,
+    debouncedEffectiveExtentM2,
+    debouncedEffectiveValuationZar,
+    debouncedWeights,
+    executeEvaluation,
+    abortPendingEvaluation,
   ]);
-
-  useEffect(() => {
-    if (isOpen && canEvaluate) {
-      runEvaluation();
-    } else if (!canEvaluate) {
-      setScoreData(null);
-    }
-  }, [isOpen, canEvaluate, runEvaluation]);
 
   // Bottom-right corner exclusivity (mirror of MapRightRail): when the user opens the GIS agent or
   // market chat rail, that floating rail would cover this fixed drawer — close the drawer instead.
@@ -362,6 +710,12 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
 
   // Generate Cryptographic Due Diligence Dossier
   const handleGenerateDossier = async () => {
+    if (isGuest) {
+      setDossierRecovery({ kind: 'auth_required' });
+      setActiveTab('dossier');
+      return;
+    }
+
     if (!canEvaluate || !validatedCoords || !effectiveZoningCode || effectiveExtentM2 === null || effectiveValuationZar === null) {
       toast({
         title: 'Parcel Attributes Required',
@@ -371,6 +725,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
       return;
     }
 
+    setDossierRecovery(null);
     setIsGeneratingDossier(true);
     try {
       const res = await SuitabilityDossierService.generateCryptographicDossier({
@@ -387,6 +742,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
       });
 
       setDossierResponse(res);
+      setDossierRecovery(null);
       setActiveTab('dossier');
       toast({
         title: hasUserOverrides ? 'Watermarked Dossier Generated' : 'Cryptographic Dossier Generated',
@@ -396,10 +752,31 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
         variant: 'success',
       });
     } catch (err: unknown) {
+      if (err instanceof DossierGenerationError && err.status === 401) {
+        setDossierRecovery({
+          kind: 'auth_required',
+          ...(err.message ? { message: err.message } : {}),
+        });
+        setActiveTab('dossier');
+        return;
+      }
+
+      if (err instanceof DossierGenerationError && err.status === 402) {
+        setDossierRecovery(buildEntitlementRecoveryState(err));
+        setActiveTab('dossier');
+        return;
+      }
+
       console.error('[SpatialSuitabilityStudioDrawer] Dossier generation error:', err);
+      const safeDescription =
+        err instanceof DossierGenerationError
+          ? err.message
+          : err instanceof Error && err.message.trim().length > 0 && !err.message.trim().startsWith('{')
+            ? err.message
+            : 'Unable to generate the cryptographic dossier right now. Please try again.';
       toast({
         title: 'Generation Failed',
-        description: err instanceof Error ? err.message : 'Server geoprocessing timeout',
+        description: safeDescription,
         variant: 'destructive',
       });
     } finally {
@@ -473,9 +850,15 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
   });
 
   const handleClose = useCallback(() => {
+    abortPendingEvaluation(true);
     restoreFocus();
     onClose();
-  }, [restoreFocus, onClose]);
+  }, [abortPendingEvaluation, restoreFocus, onClose]);
+
+  const parcelSummaryLabel = hasValidParcelAnchor ? `Erf ${anchorErfNumber} (${anchorSuburb})` : null;
+  const authGateScoreSummary = scoreData
+    ? { score: scoreData.compositeScore, tier: scoreData.tier }
+    : null;
 
   return (
     <NonModalDrawer
@@ -1106,6 +1489,95 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </Button>
                   </div>
                 </>
+              ) : isGuest || dossierRecovery?.kind === 'auth_required' ? (
+                inRouter ? (
+                  <RouterStudioAuthGate
+                    parcelLabel={parcelSummaryLabel}
+                    customMessage={
+                      dossierRecovery?.kind === 'auth_required' ? dossierRecovery.message : undefined
+                    }
+                    scoreSummary={authGateScoreSummary}
+                  />
+                ) : (
+                  <StandaloneStudioAuthGate
+                    parcelLabel={parcelSummaryLabel}
+                    customMessage={
+                      dossierRecovery?.kind === 'auth_required' ? dossierRecovery.message : undefined
+                    }
+                    scoreSummary={authGateScoreSummary}
+                  />
+                )
+              ) : dossierRecovery?.kind === 'entitlement_required' ? (
+                <div
+                  role="region"
+                  aria-label={dossierRecovery.title}
+                  data-testid="suitability-dossier-entitlement-gate"
+                  className="p-4 rounded-xl border border-state-warning/40 bg-state-warning/10 space-y-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-state-warning/40 bg-surface-50 text-state-warning">
+                      <CreditCard className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <h3 className="text-sm font-bold text-surface-900">
+                        {dossierRecovery.title}
+                      </h3>
+                      <p className="text-xs text-fg-secondary leading-relaxed">
+                        {dossierRecovery.message}
+                      </p>
+                      {typeof dossierRecovery.exportsUsed === 'number' &&
+                        typeof dossierRecovery.exportQuota === 'number' && (
+                          <p className="text-[11px] font-semibold font-mono text-surface-900 pt-0.5">
+                            Usage: {dossierRecovery.exportsUsed} / {dossierRecovery.exportQuota} monthly exports
+                          </p>
+                        )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {inRouter ? (
+                      <Button
+                        asChild
+                        variant="primary"
+                        size="sm"
+                        className="min-h-[44px] text-xs font-semibold"
+                      >
+                        <Link
+                          to={dossierRecovery.upgradeUrl}
+                          data-testid="suitability-dossier-upgrade-link"
+                        >
+                          <span>Manage Billing &amp; Plans</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 ml-1.5" aria-hidden="true" />
+                        </Link>
+                      </Button>
+                    ) : (
+                      <Button
+                        asChild
+                        variant="primary"
+                        size="sm"
+                        className="min-h-[44px] text-xs font-semibold"
+                      >
+                        <a
+                          href={dossierRecovery.upgradeUrl}
+                          data-testid="suitability-dossier-upgrade-link"
+                        >
+                          <span>Manage Billing &amp; Plans</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 ml-1.5" aria-hidden="true" />
+                        </a>
+                      </Button>
+                    )}
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setActiveTab('mcda')}
+                      className="min-h-[44px] text-xs font-semibold"
+                    >
+                      Back to MCDA Studio
+                    </Button>
+                  </div>
+                </div>
               ) : (
                 <div className="text-center py-10 space-y-3">
                   <ShieldCheck className="w-12 h-12 text-surface-300 dark:text-surface-600 mx-auto" />
