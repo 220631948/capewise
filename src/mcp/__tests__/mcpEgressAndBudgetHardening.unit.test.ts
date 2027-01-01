@@ -270,10 +270,16 @@ describe('c3_service_velocity and resolveCoctHubServiceUrl egress & redirect har
       assert.equal(res.isError, undefined);
       const text = getToolText(res);
       assert.ok(Buffer.byteLength(text, 'utf8') <= MCP_MAX_RESPONSE_BYTES);
-      const parsed = JSON.parse(text) as { value: unknown; source: string; reason: string };
+      const parsed = JSON.parse(text) as {
+        value: unknown;
+        source: string;
+        reason: string;
+        egressErrorCode?: string;
+      };
       assert.equal(parsed.value, null);
       assert.equal(parsed.source, 'coct-c3-service-requests');
-      assert.equal(parsed.reason, 'egress_blocked');
+      assert.equal(parsed.reason, 'egress_blocked:egress_redirect_blocked');
+      assert.equal(parsed.egressErrorCode, 'EGRESS_REDIRECT_BLOCKED');
       assert.ok(observedRedirects.every((r) => r === 'manual'));
     } finally {
       await close();
@@ -299,9 +305,14 @@ describe('c3_service_velocity and resolveCoctHubServiceUrl egress & redirect har
       });
       assert.equal(res.isError, undefined);
       const text = getToolText(res);
-      const parsed = JSON.parse(text) as { value: unknown; reason: string };
+      const parsed = JSON.parse(text) as {
+        value: unknown;
+        reason: string;
+        egressErrorCode?: string;
+      };
       assert.equal(parsed.value, null);
-      assert.equal(parsed.reason, 'egress_blocked');
+      assert.equal(parsed.reason, 'egress_blocked:egress_private_ip');
+      assert.equal(parsed.egressErrorCode, 'EGRESS_PRIVATE_IP');
       assert.equal(text.includes('127.0.0.1'), false, 'Error envelope must not leak internal IP');
       assert.equal(fetchCalled, false);
     } finally {
