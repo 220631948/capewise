@@ -33,8 +33,9 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Forward validated location.state.from.state via resolvePostAuthNavigation
- *     on post-auth redirect so guarded parcel context (e.g. selectedErf) survives sign-in.
+ *   - 2026-12-31: Consume sessionStorage auth return context (with fallback to
+ *     location.state.from, ?returnTo=, ?plan=, and /app/map) and forward restored
+ *     routeState (e.g. selectedErf) on post-auth navigation.
  *   - 2026-12-27: Replaced non-underlined Create an account link with shared
  *     InlineLink primitive (resting underline + focus-visible ring).
  *   - 2026-12-21: Migrated AnimatePresence import from framer-motion to motion/react so recovery status transitions share one presence context.
@@ -78,8 +79,11 @@ import { cn } from '@/lib/utils';
 import {
   buildAuthSwitchPath,
   isInviteJoinReturnDestination,
-  resolvePostAuthNavigation,
 } from '@/utils/returnPath';
+import {
+  isPendingInviteJoinFlow,
+  resolvePostAuthNavigation,
+} from '@/utils/authReturnContext';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -105,6 +109,7 @@ export const SignInPage = () => {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotStatus, setForgotStatus] = useState<'' | 'loading' | 'success' | 'error'>('');
   const recoveryTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const hasCompletedAuthNavRef = useRef(false);
 
   const openPasswordRecovery = (event: React.MouseEvent<HTMLButtonElement>) => {
     recoveryTriggerRef.current = event.currentTarget;
@@ -141,9 +146,17 @@ export const SignInPage = () => {
       : '';
 
   useEffect(() => {
-    if (user && !isProvisioningWorkspace) {
-      const { to, state } = resolvePostAuthNavigation(location.state?.from, location.search);
-      navigate(to, { replace: true, state });
+    if (user && !isProvisioningWorkspace && !hasCompletedAuthNavRef.current) {
+      hasCompletedAuthNavRef.current = true;
+      const destination = resolvePostAuthNavigation({
+        from: location.state?.from,
+        search: location.search,
+        consume: true,
+      });
+      navigate(destination.to, {
+        replace: true,
+        ...(destination.state ? { state: destination.state } : {}),
+      });
     }
   }, [user, isProvisioningWorkspace, navigate, location]);
 
@@ -200,7 +213,9 @@ export const SignInPage = () => {
     }
   };
 
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from, location.search);
+  const isInviteClaimFlow =
+    isInviteJoinReturnDestination(location.state?.from, location.search) ||
+    isPendingInviteJoinFlow(location.state?.from);
 
   const handleGoogleSignIn = () => {
     setError('');
