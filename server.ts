@@ -3597,6 +3597,12 @@ async function startServer() {
         const normalizedStatus =
           rawStatus === 'COMPLETE' ? 'COMPLETE' : rawStatus === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
 
+        const rawAmount = payload.amount_gross ?? payload.amountZar;
+        const amountZar =
+          rawAmount === undefined || rawAmount === null || String(rawAmount).trim() === ''
+            ? Number.NaN
+            : Number(rawAmount);
+
         const creditStore = new CreditBalanceStore({ db });
         const grantResult = await Promise.race([
           creditStore.grantCreditsFromPayment({
@@ -3605,6 +3611,7 @@ async function startServer() {
             gatewayPaymentId,
             gatewayId: provider.name || 'payfast',
             status: normalizedStatus,
+            amountZar,
             correlationId: gatewayPaymentId,
           }),
           new Promise<never>((_, reject) =>
@@ -3614,6 +3621,9 @@ async function startServer() {
 
         if (!grantResult.success && grantResult.message === 'INVALID_CREDIT_PACK') {
           return res.status(400).json({ error: 'Invalid credit pack', code: 'INVALID_CREDIT_PACK' });
+        }
+        if (!grantResult.success && grantResult.message === 'AMOUNT_MISMATCH') {
+          return res.status(400).json({ error: 'Payment amount mismatch', code: 'AMOUNT_MISMATCH' });
         }
 
         return res.status(200).json({

@@ -286,18 +286,27 @@ describe('B-T2: fail-closed webhook, status guard, secret parity', () => {
 
     const fields = {
       m_payment_id: 'pf_t28',
+      merchant_id: '10000100',
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
     };
-    const pfParamString =
-      Object.keys(fields)
-        .sort()
-        .map((k) => `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase)}`;
-    const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
+    const buildSig = (payload: Record<string, string>) => {
+      const pfParamString =
+        Object.keys(payload)
+          .sort()
+          .map((k) => `${k}=${encodeURIComponent(String(payload[k]).trim()).replace(/%20/g, '+')}`)
+          .join('&') + `&passphrase=${encodeURIComponent(passphrase)}`;
+      return crypto.createHash('md5').update(pfParamString).digest('hex');
+    };
+    const validSignature = buildSig(fields);
 
     assert.equal(await svc.verifyWebhookSignature({}, { ...fields, signature: validSignature }), true);
     assert.equal(await svc.verifyWebhookSignature({}, { ...fields, signature: '0'.repeat(32) }), false);
+    const wrongMerchantFields = { ...fields, merchant_id: '99999999' };
+    assert.equal(
+      await svc.verifyWebhookSignature({}, { ...wrongMerchantFields, signature: buildSig(wrongMerchantFields) }),
+      false
+    );
   });
 
   test('T2.9 Stripe resolved without STRIPE_WEBHOOK_SECRET fails closed; stale timestamps rejected when configured', async () => {

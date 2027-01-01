@@ -339,18 +339,39 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
 
     const fields = {
       m_payment_id: 'ord_pf_signed_1',
+      merchant_id: '10000100',
       payment_status: 'COMPLETE',
       amount_gross: '199.00',
       item_name: 'CapeWise Factual Snapshot',
     };
-    const pfParamString =
-      Object.keys(fields)
-        .sort()
-        .map((k) => `${k}=${encodeURIComponent(String((fields as Record<string, string>)[k]).trim()).replace(/%20/g, '+')}`)
-        .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
-    const validSignature = crypto.createHash('md5').update(pfParamString).digest('hex');
+    const buildSig = (payload: Record<string, string>) => {
+      const pfParamString =
+        Object.keys(payload)
+          .sort()
+          .map((k) => `${k}=${encodeURIComponent(String(payload[k]).trim()).replace(/%20/g, '+')}`)
+          .join('&') + `&passphrase=${encodeURIComponent(passphrase.trim())}`;
+      return crypto.createHash('md5').update(pfParamString).digest('hex');
+    };
+    const validSignature = buildSig(fields);
 
     assert.equal(await pfProvider.verifyWebhook({}, { ...fields, signature: validSignature }), true);
+
+    // Missing or mismatched merchant_id must be rejected even with a valid signature
+    const missingMerchantFields = {
+      m_payment_id: 'ord_pf_signed_1',
+      payment_status: 'COMPLETE',
+      amount_gross: '199.00',
+      item_name: 'CapeWise Factual Snapshot',
+    };
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...missingMerchantFields, signature: buildSig(missingMerchantFields) }),
+      false
+    );
+    const wrongMerchantFields = { ...fields, merchant_id: '99999999' };
+    assert.equal(
+      await pfProvider.verifyWebhook({}, { ...wrongMerchantFields, signature: buildSig(wrongMerchantFields) }),
+      false
+    );
 
     // Tampered signature (same length)
     const tamperedSignature = (validSignature[0] === 'a' ? 'b' : 'a') + validSignature.slice(1);

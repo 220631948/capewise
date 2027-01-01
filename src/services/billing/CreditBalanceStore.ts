@@ -79,6 +79,7 @@ export interface GrantCreditsFromPaymentInput {
   gatewayPaymentId: string;
   gatewayId: string;
   status: 'COMPLETE' | 'CANCELLED' | 'FAILED';
+  amountZar: number;
   actorId?: string;
   correlationId?: string;
   now?: Date;
@@ -235,6 +236,14 @@ export class CreditBalanceStore {
     }
 
     const pack = CREDIT_PACK_CATALOG[input.packId];
+    if (
+      typeof input.amountZar !== 'number' ||
+      !Number.isFinite(input.amountZar) ||
+      input.amountZar <= 0 ||
+      input.amountZar + 0.01 < pack.priceZar
+    ) {
+      return { success: false, alreadyProcessed: false, message: 'AMOUNT_MISMATCH' };
+    }
     const now = input.now ?? new Date();
     const nowIso = now.toISOString();
     const txDocId = buildTransactionDocId(gatewayPaymentId);
