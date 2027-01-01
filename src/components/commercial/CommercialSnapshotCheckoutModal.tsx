@@ -123,6 +123,7 @@ export interface CommercialSnapshotCheckoutModalProps {
     shortCode: string;
     entitlementToken: string;
     downloadUrl: string;
+    buyerEmail?: string;
   }) => void;
 }
 
@@ -468,6 +469,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       shortCode,
       entitlementToken: token,
       downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
+      buyerEmail: buyerEmailRef.current.trim() || undefined,
     });
   }, [onComplete]);
 
