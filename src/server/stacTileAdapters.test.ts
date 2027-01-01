@@ -192,7 +192,7 @@ test('PlanetaryComputerTileAdapter registers mosaic searchId, sets asset_as_band
     const urlStr = String(url);
     if (urlStr.endsWith('/mosaic/register')) {
       registerCount += 1;
-      return jsonResponse({ searchid: `search_hash_${registerCount}` });
+      return jsonResponse({ searchid: `pc1.1798724021.search_hash_${registerCount}` });
     }
     tileFetchCount += 1;
     tileUrls.push(urlStr);
@@ -219,11 +219,37 @@ test('PlanetaryComputerTileAdapter registers mosaic searchId, sets asset_as_band
   const parsed = new URL(tileUrls[1]);
   assert.equal(
     parsed.pathname,
-    '/api/data/v1/mosaic/tiles/search_hash_2/WebMercatorQuad/11/1128/1230@1x.png',
+    '/api/data/v1/mosaic/pc1.1798724021.search_hash_2/tiles/WebMercatorQuad/11/1128/1230@1x.png',
   );
-  assert.equal(parsed.searchParams.get('collection'), 'sentinel-2-l2a');
+  assert.equal(parsed.searchParams.get('collection'), null);
   assert.equal(parsed.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
   assert.equal(parsed.searchParams.get('asset_as_band'), 'true');
+});
+
+test('PlanetaryComputerTileAdapter deduplicates concurrent mosaic registrations via single-flight map', async () => {
+  let registerCount = 0;
+
+  const fetchImpl = (async (url: string | URL | Request) => {
+    const urlStr = String(url);
+    if (urlStr.endsWith('/mosaic/register')) {
+      registerCount += 1;
+      await new Promise((r) => setTimeout(r, 15));
+      return jsonResponse({ searchid: 'pc1.1798724021.sharedhash' });
+    }
+    return pngResponse();
+  }) as unknown as typeof fetch;
+
+  const adapter = new PlanetaryComputerTileAdapter();
+  const [r1, r2, r3] = await Promise.all([
+    adapter.fetchTile({ mapId: 'sentinel2-ndvi', z: 11, x: 1128, y: 1230, fetchImpl, timeoutMs: 5000 }),
+    adapter.fetchTile({ mapId: 'sentinel2-ndvi', z: 11, x: 1129, y: 1230, fetchImpl, timeoutMs: 5000 }),
+    adapter.fetchTile({ mapId: 'sentinel2-ndvi', z: 11, x: 1128, y: 1231, fetchImpl, timeoutMs: 5000 }),
+  ]);
+
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(r3.ok, true);
+  assert.equal(registerCount, 1, 'concurrent tile requests must share a single mosaic/register call');
 });
 
 test('StacTileFailoverCoordinator switches to fallback TiTiler COG adapter when Planetary Computer fails', async () => {

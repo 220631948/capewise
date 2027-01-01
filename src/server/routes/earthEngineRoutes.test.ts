@@ -452,14 +452,14 @@ test('tiles registers Planetary Computer mosaic searchId and passes asset_as_ban
 
   const ndviRes = await client('/api/earth-engine/tiles/sentinel2-ndvi/14/3/4');
   assert.equal(ndviRes.status, 200);
-  const tileCall = calls.find((c) => c.url.includes('/mosaic/tiles/'));
+  const tileCall = calls.find((c) => c.url.includes('/tiles/WebMercatorQuad/'));
   assert.ok(tileCall, 'expected registered mosaic tile fetch');
   const ndviUrl = new URL(tileCall.url);
   assert.equal(
     ndviUrl.pathname,
-    '/api/data/v1/mosaic/tiles/reg_sentinel-2-l2a/WebMercatorQuad/14/3/4@1x.png',
+    '/api/data/v1/mosaic/reg_sentinel-2-l2a/tiles/WebMercatorQuad/14/3/4@1x.png',
   );
-  assert.equal(ndviUrl.searchParams.get('collection'), 'sentinel-2-l2a');
+  assert.equal(ndviUrl.searchParams.get('collection'), null);
   assert.equal(ndviUrl.searchParams.get('expression'), '(B08-B04)/(B08+B04)');
   assert.equal(ndviUrl.searchParams.get('asset_as_band'), 'true');
   assert.ok(tileCall.init?.signal, 'upstream fetch must pass an abort/timeout signal');
@@ -468,7 +468,7 @@ test('tiles registers Planetary Computer mosaic searchId and passes asset_as_ban
   const yearRes = await client('/api/earth-engine/tiles/2021/12/2000/1300');
   assert.equal(yearRes.status, 200);
   const yearTileCall = calls.find(
-    (c) => c.url.includes('/mosaic/tiles/') && c.url.includes('landsat-c2-l2'),
+    (c) => c.url.includes('/mosaic/reg_landsat-c2-l2/tiles/WebMercatorQuad/'),
   );
   assert.ok(yearTileCall);
 });
@@ -538,12 +538,12 @@ test('tile handler falls back to layerId when the route binds that param name', 
       `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/earth-engine/tiles/sentinel2-ndvi/9/8/7`,
     );
     assert.equal(res.status, 200);
-    const tileCall = calls.find((c) => c.url.includes('/mosaic/tiles/'));
+    const tileCall = calls.find((c) => c.url.includes('/tiles/WebMercatorQuad/'));
     assert.ok(tileCall);
     const fetched = new URL(tileCall.url);
     assert.equal(
       fetched.pathname,
-      '/api/data/v1/mosaic/tiles/reg_sentinel-2-l2a/WebMercatorQuad/9/8/7@1x.png',
+      '/api/data/v1/mosaic/reg_sentinel-2-l2a/tiles/WebMercatorQuad/9/8/7@1x.png',
     );
   } finally {
     srv.close();
