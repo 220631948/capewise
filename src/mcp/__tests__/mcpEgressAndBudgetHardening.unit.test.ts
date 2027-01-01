@@ -151,8 +151,8 @@ describe('MCP bridged egress SSRF DNS hardening', () => {
       await assert.rejects(
         async () => {
           const res = await client.callTool({
-            name: 'osm_geocoder',
-            arguments: { query: 'Cape Town City Hall' },
+            name: 'cct_zoning',
+            arguments: { lngLat: [18.4241, -33.9249] },
           });
           if (res.isError) {
             throw new Error(getToolText(res));
@@ -422,41 +422,33 @@ describe('enforceMcpResponseBudget UTF-8 byte-exact truncation', () => {
 
 describe('MCP tool response budget enforcement across bridged, agent, and legacy tools', () => {
   it('truncates oversized bridged tool output through enforceMcpResponseBudget', async () => {
-    const hugeName = 'Cape Town "Heritage" Parcel 中 '.repeat(600);
+    const hugeZoneCode = `GR2-${'Cape Town "Heritage" Parcel 中 '.repeat(1200)}`;
     const stubFetch: typeof fetch = async () =>
       new Response(
-        JSON.stringify([
-          {
-            place_id: 1,
-            osm_type: 'way',
-            osm_id: 101,
-            lat: '-33.9249',
-            lon: '18.4241',
-            display_name: hugeName,
-            category: 'place',
-            type: 'house',
-          },
-          {
-            place_id: 2,
-            osm_type: 'way',
-            osm_id: 102,
-            lat: '-33.9250',
-            lon: '18.4242',
-            display_name: hugeName,
-            category: 'place',
-            type: 'house',
-          },
-          {
-            place_id: 3,
-            osm_type: 'way',
-            osm_id: 103,
-            lat: '-33.9251',
-            lon: '18.4243',
-            display_name: hugeName,
-            category: 'place',
-            type: 'house',
-          },
-        ]),
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              id: 'z-1',
+              geometry: {
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [18.42, -33.92],
+                    [18.43, -33.92],
+                    [18.43, -33.93],
+                    [18.42, -33.93],
+                    [18.42, -33.92],
+                  ],
+                ],
+              },
+              properties: {
+                INT_ZONE_CODE: hugeZoneCode,
+              },
+            },
+          ],
+        }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
 
@@ -470,8 +462,8 @@ describe('MCP tool response budget enforcement across bridged, agent, and legacy
 
     try {
       const res = await client.callTool({
-        name: 'osm_geocoder',
-        arguments: { query: 'Cape Town' },
+        name: 'cct_zoning',
+        arguments: { lngLat: [18.4241, -33.9249] },
       });
       assert.equal(res.isError, undefined);
       const text = getToolText(res);
