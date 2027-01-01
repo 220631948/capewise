@@ -151,7 +151,7 @@ export const REQUIRED_DMS_ZONE_CODES = Object.freeze([
   'GR1', 'GR2', 'GR3', 'GR4', 'GR5', 'GR6',
   'GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6', 'GB7',
   'MU1', 'MU2', 'MU3',
-  'GI1', 'GI2',
+  'GI1', 'GI2', 'RI',
   'LB1', 'LB2',
   'OS1', 'OS2', 'OS3',
   'CO1', 'CO2',
