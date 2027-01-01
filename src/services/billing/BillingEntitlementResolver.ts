@@ -31,6 +31,8 @@
  *   Output: ResolvedEntitlementResult indicating grant source, plan, and quota usage
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Invoked verifyEntitlementToken unconditionally when configured so
+ *     user-controlled token presence does not guard the HMAC check (CodeQL js/user-controlled-bypass).
  *   - 2026-12-28: Honored currentPeriodEnd grace period for canceled subscriptions with cancelAtPeriodEnd=true.
  *   - 2026-12-24: Initial unified entitlement resolver bridging per-parcel and workspace subscription access.
  * ============================================================
@@ -105,7 +107,7 @@ export class BillingEntitlementResolver {
     const trimmedToken = typeof input.token === 'string' ? input.token.trim() : '';
 
     // 1. Stateless bound per-parcel HMAC token fast-path
-    if (trimmedToken && this.deps.verifyEntitlementToken) {
+    if (this.deps.verifyEntitlementToken) {
       const verifyRes = this.deps.verifyEntitlementToken(trimmedToken);
       if (
         verifyRes.valid &&

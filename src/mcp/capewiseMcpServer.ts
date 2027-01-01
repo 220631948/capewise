@@ -53,15 +53,17 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-30: Wired bylawRagSearch into engineDeps, added live searchCCTParcels fallback
+ *     to get_property_dossier and capewise://dossiers/{erfNumber}, wired shared server dossier
+ *     enrichment hooks (nearestFireStation + parallel Sentinel-2 COG seasonalSpectralDelta)
+ *     across all three MCP dossier call sites via CapewiseMcpServerDeps.dossierEnrichmentHooks /
+ *     dossierHooks, and removed hardcoded SR1/1450000 defaults from gemini_area_summary.
  *   - 2026-12-30: Hardened MCP egress by injecting resolveHost into engineDeps, guarding
  *     c3_service_velocity with createToolEgressFetch, making enforceMcpResponseBudget UTF-8
  *     byte-exact via binary search, and applying it across all MCP tool responses.
  *   - 2026-12-30: Enforced CAPEWISE_MCP_TIER=core allowlist across tool registration, routed
  *     c3_service_velocity outbound fetches through createToolEgressFetch SSRF guard, and
  *     replaced suburb_stress_profile null stub with live getSuburbList() + C3 aggregation.
- *   - 2026-12-30: Wired shared server dossier enrichment hooks (nearestFireStation + parallel
- *     Sentinel-2 COG seasonalSpectralDelta) across get_property_dossier, gemini_area_summary,
- *     and property_dossier resource via CapewiseMcpServerDeps.dossierHooks.
  *   - 2026-12-31: Extracted queryC3ServiceVelocity() with indexed Suburb equality filter,
  *     12s timeout, HTTP 200 ArcGIS json.error reporting, and TimeoutError/AbortError handling.
  *   - 2026-12-31: Routed createMcpParcelLookup, search_parcels, get_property_dossier,
@@ -99,6 +101,7 @@ import {
   queryCCTZoningByCoords,
   searchCCTParcels,
 } from '../source_connectors/cctOpenDataClient.ts';
+import { createAgentGeocoderAdapter } from '../server/services/geocodingAdapter.ts';
 import {
   DEMO_CADASTRE_PROVENANCE_FIELDS,
   listGatedDemoParcels,
@@ -114,6 +117,8 @@ import {
   PropertySpatialContextService,
   type DossierEnrichmentHooks,
 } from '../services/PropertySpatialContextService.ts';
+import { createServerDossierEnrichmentHooks } from '../server/services/dossierEnrichmentHooks.ts';
+import { retrieveBylawsAndNotes } from '../server/rag/lexicalRagService.ts';
 import { registerServerGeospatialProviders } from '../services/geospatialProviders/registerServerProviders.ts';
 
 registerServerGeospatialProviders();
@@ -121,6 +126,10 @@ import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
 } from '../services/ZoningEnvelopeMassingService.ts';
+import {
+  CAD_DXF_STATUTORY_DISCLAIMER,
+  MCP_ADVISORY_DISCLOSURE_SHORT,
+} from '../services/dossierStatutoryConstants.ts';
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
@@ -522,6 +531,9 @@ export interface CapewiseMcpServerDeps {
   queryParcelsByCoords?: typeof queryCCTParcelsByCoords;
   queryZoningByCoords?: typeof queryCCTZoningByCoords;
   searchParcels?: typeof searchCCTParcels;
+  searchParcelsByErf?: typeof searchCCTParcels;
+  bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
+  dossierEnrichmentHooks?: DossierEnrichmentHooks;
   getSuburbList?: typeof getSuburbList;
   fetch?: typeof fetch;
   resolveHost?: HostResolver;
@@ -529,6 +541,14 @@ export interface CapewiseMcpServerDeps {
   env?: NodeJS.ProcessEnv;
   dossierHooks?: DossierEnrichmentHooks;
   allowSyntheticSeeds?: boolean | (() => boolean);
+}
+
+/**
+ * Builds default v4 dossier enrichment hooks matching POST /api/context/property-dossier:
+ * nearest CoCT Fire Station (ODP_SPLIT_5/7) and parallel Sentinel-2 L2A seasonal spectral delta.
+ */
+export function createDefaultDossierEnrichmentHooks(): DossierEnrichmentHooks {
+  return createServerDossierEnrichmentHooks();
 }
 
 /**
@@ -675,7 +695,7 @@ export function createCapewiseMcpServerWithDeps(
 ): McpServer {
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
-  const searchParcelsImpl = deps?.searchParcels ?? searchCCTParcels;
+  const searchParcelsImpl = deps?.searchParcels ?? deps?.searchParcelsByErf ?? searchCCTParcels;
   const getSuburbListImpl = deps?.getSuburbList ?? getSuburbList;
   const resolverDeps: LiveCadastreResolverDeps = {
     queryParcelsByCoords,
@@ -691,7 +711,24 @@ export function createCapewiseMcpServerWithDeps(
     deps?.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
   const resolveCoctHubServiceUrlImpl = deps?.resolveCoctHubServiceUrl ?? resolveCoctHubServiceUrl;
   const runtimeEnv = deps?.env ?? process.env;
-  const dossierHooks = deps?.dossierHooks;
+  const dossierEnrichmentHooks: DossierEnrichmentHooks | undefined =
+    deps?.dossierEnrichmentHooks ?? deps?.dossierHooks;
+  const defaultBylawRagSearch: NonNullable<AgentEngineDeps['bylawRagSearch']> = async (
+    ragInput,
+    ragCtx
+  ) => {
+    const ragResult = await retrieveBylawsAndNotes(ragInput, {
+      uid: ragCtx.userId,
+      tenantId: ragCtx.tenantId,
+      isSuperAdmin: Boolean(actorContext?.isSuperAdmin),
+    });
+    return {
+      clauses: ragResult.clauses,
+      workspaceRecords: ragResult.workspaceRecords,
+      backend: ragResult.backend,
+      latencyMs: ragResult.latencyMs,
+    };
+  };
   const server = new McpServer(
     {
       name: 'capewise-mcp',
@@ -699,7 +736,7 @@ export function createCapewiseMcpServerWithDeps(
     },
     {
       instructions:
-        'CapeWise Urban Property Intelligence MCP v2. Interchange coordinates are strictly WGS84 EPSG:4326 [longitude, latitude] (reject [0, 0]). Never invent missing valuations, coordinates, or zoning codes — inspect { value, source, retrieved_at, reason } envelopes. All rates, zoning, heritage, and CAD outputs are advisory only (non-PLS / Planning Profession Act Section 41).',
+        `CapeWise Urban Property Intelligence MCP v2. Interchange coordinates are strictly WGS84 EPSG:4326 [longitude, latitude] (reject [0, 0]). Never invent missing valuations, coordinates, or zoning codes — inspect { value, source, retrieved_at, reason } envelopes. All rates, zoning, heritage, and CAD outputs are advisory only (${MCP_ADVISORY_DISCLOSURE_SHORT}).`,
     },
   );
   const activeTier = getActiveMcpTier(
@@ -816,6 +853,8 @@ export function createCapewiseMcpServerWithDeps(
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(resolverDeps),
+    bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
+    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
   };
 
   // ==========================================================================
@@ -990,7 +1029,7 @@ export function createCapewiseMcpServerWithDeps(
             zoningCode: resolvedIdentity.zoningCode,
             marketValuationZar: resolvedIdentity.marketValuationZar,
           },
-          dossierHooks,
+          dossierEnrichmentHooks,
         );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
@@ -1335,7 +1374,7 @@ export function createCapewiseMcpServerWithDeps(
         inputSchema: zodShape,
         annotations: {
           readOnlyHint: true,
-          openWorldHint: tool.egress.length > 0,
+          openWorldHint: tool.egress.length > 0 || tool.name === 'osm_geocoder',
         },
         _meta: {
           source: 'agent-core',
@@ -1395,7 +1434,7 @@ export function createCapewiseMcpServerWithDeps(
                   zoningCode: resolvedIdentity?.zoningCode ?? null,
                   marketValuationZar: resolvedIdentity?.marketValuationZar ?? null,
                 },
-                dossierHooks,
+                dossierEnrichmentHooks,
               );
               dossierSummary = scrubPayloadDeep(dossier);
             } catch {
@@ -1793,7 +1832,7 @@ export function createCapewiseMcpServerWithDeps(
             zoningCode: resolvedIdentity.zoningCode,
             marketValuationZar: resolvedIdentity.marketValuationZar,
           },
-          dossierHooks,
+          dossierEnrichmentHooks,
         );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
@@ -1819,6 +1858,9 @@ export function createCapewiseMcpServerWithDeps(
           ],
         };
       } catch (err: unknown) {
+        if (err instanceof McpError) {
+          throw err;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         throw new McpError(ErrorCode.InternalError, `Failed assembling dossier resource: ${msg}`);
       }
@@ -2300,7 +2342,7 @@ export function createCapewiseMcpServerWithDeps(
     'capewise://reference/dms-2015',
     {
       title: 'Cape Town DMS 2015 Reference & Advisory Notice',
-      description: 'Statutory reference summary for Cape Town DMS 2015 zoning envelopes and PPA Section 41 disclaimer.',
+      description: 'Statutory reference summary for Cape Town DMS 2015 zoning envelopes and canonical advisory disclaimer.',
       mimeType: 'application/json',
     },
     async (uri) => ({
@@ -2312,8 +2354,7 @@ export function createCapewiseMcpServerWithDeps(
             {
               scheme: 'City of Cape Town Municipal Planning By-law — DMS 2015',
               disclaimer: DMS_STATUTORY_DISCLAIMER,
-              dxfDisclaimer:
-                'ADVISORY ONLY (Planning Profession Act Section 41): Derived from open cadastral boundaries and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor (PLS).',
+              dxfDisclaimer: CAD_DXF_STATUTORY_DISCLAIMER,
               note: 'Restricted zoning_dms polygons (ODP_SPLIT_5/0) are never redistributed inside exported DXF files.',
             },
             null,
@@ -2348,7 +2389,7 @@ export function createCapewiseMcpServerWithDeps(
               '1. Fetch both via `capewise://parcels/{erf}` (flag missing polygon geometry via `coordinateProvenance.reason`; never invent coordinates).',
               '2. Compare DMS 2015 bulk envelopes using `compute_zoning_envelope` and municipal rates using `calculate_municipal_rates`.',
               '3. Check `development_pipeline`, `grid_capacity`, and `get_satellite_ndvi` when authenticated.',
-              '4. Present a concise side-by-side markdown table citing provenance and Planning Profession Act Section 41 advisory disclaimers.',
+              `4. Present a concise side-by-side markdown table citing provenance and canonical statutory advisory disclaimers (${MCP_ADVISORY_DISCLOSURE_SHORT}).`,
             ].join('\n'),
           },
         },
