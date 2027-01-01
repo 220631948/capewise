@@ -56,10 +56,9 @@
  */
 
 import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
-import { useLocation, useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
 import { useAuth } from '@/contexts/AuthContext';
-import { buildAuthRouteUrl } from '@/utils/returnPath';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import {
   getDmsZoningRules,
   matchLandUseIntent,
@@ -108,15 +107,9 @@ export interface PermitRightsMatrixViewProps {
 type FilterCategory = 'ALL' | 'PRIMARY' | 'ADDITIONAL' | 'CONSENT';
 
 export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ feature }) => {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const { redirectToSignIn } = useAuthRedirect();
   const { user } = useAuth();
   const isAuthenticated = !!user;
-  const handleSignIn = () => {
-    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
-      state: { from: location },
-    });
-  };
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<FilterCategory>('ALL');
@@ -564,7 +557,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <Button
                 size="sm"
                 variant="default"
-                onClick={handleSignIn}
+                onClick={() => redirectToSignIn()}
                 className="text-[11px] min-h-[44px] px-3 bg-primary-500 hover:bg-primary-600 text-surface-50 shrink-0 cursor-pointer"
               >
                 Sign In
@@ -752,7 +745,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={handleSignIn}
+                      onClick={() => redirectToSignIn()}
                       className="text-xs font-semibold min-h-[44px] px-4 text-fg-primary cursor-pointer"
                     >
                       Sign in
@@ -1036,7 +1029,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <Button
                 size="sm"
                 variant="outline"
-                onClick={handleSignIn}
+                onClick={() => redirectToSignIn()}
                 className="text-xs font-semibold min-h-[44px] px-4 border-border-control bg-elevated text-fg-primary hover:bg-muted cursor-pointer"
               >
                 Sign in to unlock full matrix
