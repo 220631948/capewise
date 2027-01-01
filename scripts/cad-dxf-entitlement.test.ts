@@ -132,6 +132,8 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
     'exhausted-token': { uid: 'u-ex', email: 'ex@example.com', tenantId: 't-exhausted' },
   };
 
+  const FUTURE_PERIOD_END = '2099-01-01T00:00:00Z';
+
   const subs: Record<string, SubscriptionRecord | null> = {
     't-pilot': {
       tenantId: 't-pilot',
