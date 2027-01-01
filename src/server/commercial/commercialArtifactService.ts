@@ -41,6 +41,9 @@
  *   - 2026-12-28: Memoized Azure ContainerClient per AzureArtifactBlobStore instance
  *     (with retry reset on init failure and optional loadSdk hook) and removed
  *     preflight exists() HEAD check in downloadPdf().
+ *   - 2027-01-01: Reduced TIER_3_LIQUOR_SITING per-mirror sensitive-site screening
+ *     timeoutMs from 4000ms to 2500ms so sequential 3-mirror Overpass failover stays
+ *     within the 10s single-parcel webhook fulfillment timeout.
  *
  * AI AGENT NOTES:
  *   - Stored PDF bytes MUST match pdfBinarySha256 in ReportSealStore.
@@ -299,7 +302,7 @@ export async function fulfillAndStoreSealedDossier(
     const sensitiveScreening =
       cfg?.sensitiveScreening !== undefined
         ? cfg.sensitiveScreening
-        : await screenLiquorSensitiveSites(coordinates, { timeoutMs: 4000 });
+        : await screenLiquorSensitiveSites(coordinates, { timeoutMs: 2500 });
 
     const sealed = await buildAndSealLiquorSitingDossier(
       {
