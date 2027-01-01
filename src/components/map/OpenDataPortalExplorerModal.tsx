@@ -106,6 +106,9 @@ export interface OpenDataExplorerModalProps {
   onClose: () => void;
   onAddDatasetToMap?: (dataset: OpenDatasetItem | DiscoveredGeospatialLayer, payload?: OpenDatasetFeaturePayload) => void;
   onOpenInSpreadsheet?: (dataset: OpenDatasetItem | DiscoveredGeospatialLayer, payload: OpenDatasetFeaturePayload) => void;
+  activeRasterLayerIds?: string[];
+  onAddRasterLayer?: (layer: DiscoveredGeospatialLayer) => void;
+  onRemoveRasterLayer?: (layerId: string) => void;
 }
 
 type ExplorerTab = 'curated' | 'live-search' | 'earth-engine' | 'custom-feed';
@@ -135,7 +138,10 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   isOpen,
   onClose,
   onAddDatasetToMap,
-  onOpenInSpreadsheet
+  onOpenInSpreadsheet,
+  activeRasterLayerIds,
+  onAddRasterLayer,
+  onRemoveRasterLayer,
 }) => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<ExplorerTab>('curated');
@@ -854,6 +860,9 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
               eeLayers={eeLayers}
               isLoadingEe={isLoadingEe}
               loadEarthEngineData={loadEarthEngineData}
+              activeRasterLayerIds={activeRasterLayerIds}
+              onAddRasterLayer={onAddRasterLayer}
+              onRemoveRasterLayer={onRemoveRasterLayer}
             />
           </TabsContent>
 

@@ -74,6 +74,8 @@ import { OpenMeteoWeatherProvider } from './OpenMeteoWeatherProvider';
 import { FirmsFireProvider } from './FirmsFireProvider';
 import { UsgsSeismicProvider } from './UsgsSeismicProvider';
 import { OsmTransportProvider } from './OsmTransportProvider';
+import type { NearestFireStationProvider } from './NearestFireStationProvider';
+import type { SeasonalSpectralDeltaProvider } from './SeasonalSpectralDeltaProvider';
 
 export class GeospatialProviderRegistry {
   private static instance: GeospatialProviderRegistry | null = null;
@@ -116,6 +118,10 @@ export class GeospatialProviderRegistry {
     this.providers.set(provider.id, provider);
   }
 
+  public unregisterProvider(id: string): boolean {
+    return this.providers.delete(id);
+  }
+
   public getProvider(id: string): GeospatialDataProvider | undefined {
     return this.providers.get(id);
   }
@@ -150,6 +156,18 @@ export class GeospatialProviderRegistry {
 
   public getTransportProvider(): OsmTransportProvider | undefined {
     return this.providers.get('osm-transport-provider') as OsmTransportProvider | undefined;
+  }
+
+  public getNearestFireStationProvider(): NearestFireStationProvider | undefined {
+    return this.providers.get('coct-fire-station-provider') as
+      | NearestFireStationProvider
+      | undefined;
+  }
+
+  public getSeasonalSpectralDeltaProvider(): SeasonalSpectralDeltaProvider | undefined {
+    return this.providers.get('seasonal-spectral-delta-provider') as
+      | SeasonalSpectralDeltaProvider
+      | undefined;
   }
 
   /**
