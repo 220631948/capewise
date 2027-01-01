@@ -120,6 +120,12 @@ describe('HospitalityScreenerPage Unit & Interactive Suite', () => {
     assert.ok(html.includes('Section 42(i) Consent Use Required'));
     assert.ok(html.includes('5 Bays Required'));
     assert.ok(html.includes('Western Cape Liquor Licence'));
+    assert.ok(
+      html.includes('/liquor-screener?') &&
+        html.includes('erf=1234') &&
+        html.includes('zone=LB1'),
+      'liquor_hospitality preset must render /liquor-screener cross-link banner with prefilled erf and zone',
+    );
   });
 
   it('handles 409 suburb disambiguation, live 500m proximity fetch, fail-closed layer outage, and lazy Tier 2 checkout handoff', async () => {
