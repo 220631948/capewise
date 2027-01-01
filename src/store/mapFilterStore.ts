@@ -39,6 +39,8 @@
  *     Reactive state snapshots to all subscribed UI and map-layer consumers.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added 'Mixed Use' to canonical ZONING_OPTIONS so MIX and
+ *     Mixed Use natural-language queries map to a canonical filter chip.
  *   - 2026-12-30: Added isKnownWesternCapeLocation and filterKnownWesternCapeLocations
  *     defensive guards so malformed ?location=... deep links outside known Western
  *     Cape municipalities and suburbs never wipe out rendered map parcels.
@@ -87,6 +89,7 @@ export const ZONING_OPTIONS = [
   'Residential',
   'Commercial',
   'Industrial',
+  'Mixed Use',
   'Agricultural',
   'Open Space',
   'Transport',

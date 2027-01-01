@@ -51,6 +51,10 @@
  *     HTTP calls concurrently with AbortSignal.timeout via Promise.allSettled,
  *     and unifies areaSummaries cache reads/updates/writes on `${tenantId}_${evidenceHash}`
  *     with hex `inputHash` matching and Firestore Timestamp `expiresAt`.
+ *   - 2026-12-31: Aligned parseQuery prompt zoning instructions with canonical
+ *     ZONING_OPTIONS labels ('Residential', 'Commercial', 'Industrial',
+ *     'Mixed Use', 'Agricultural', 'Open Space', 'Transport', 'Local Business',
+ *     'Community Use') instead of short codes.
  *   - 2026-12-28: Enforced explicit per-call timeouts around ai.models.generateContent,
  *     replaced invalid hardcoded gemini-3.5-flash with gemini-2.5-flash, mapped
  *     non-429/non-503 upstream errors to HTTP 502/504 with sanitized messages,
@@ -330,7 +334,7 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           - priceMin (number)
           - priceMax (number)
           - municipality (string)
-          - zoning (array of short strings like 'COM', 'RES', 'IND')
+          - zoning (array of canonical labels from: 'Residential', 'Commercial', 'Industrial', 'Mixed Use', 'Agricultural', 'Open Space', 'Transport', 'Local Business', 'Community Use')
           - propertyExtentsMin (number in square meters)
           - propertyExtentsMax (number in square meters)
           - keyword (string)
