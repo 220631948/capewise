@@ -158,18 +158,19 @@
           "useName": "Home child care",
           "sectionReference": "CoCT MPBL Item 21(b)",
           "conditions": [
-            "Maximum 6 children",
+            "Maximum 6 children (<=6 tier under DMS Item 25)",
+            "Indoor (1.5 m²/child) and fenced outdoor (2.0 m²/child) play space required",
             "Must not cause public nuisance"
           ],
           "scaleConditions": [
             {
               "metric": "children",
               "max": 6,
-              "policyNote": "Maximum 6 children",
+              "policyNote": "Home child care capped at <=6 children (DMS Item 25); 7-34 children require Place of instruction Section 42(i) Consent Use; 35+ children require large-scale ECD Consent Use plus traffic, health, and fire review.",
               "citation": "CoCT MPBL Item 21(b)"
             }
           ],
-          "description": "Daytime child care within main dwelling."
+          "description": "Daytime child care for up to 6 children within main dwelling."
         }
       ],
       "consentUses": [
@@ -177,7 +178,21 @@
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 21(c)",
-          "description": "Crèche, nursery school, preschool, or instructional facility."
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility.",
+          "conditions": [
+            "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
+            "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
+              "citation": "CoCT MPBL Item 21(c)"
+            }
+          ]
         },
         {
           "useName": "Place of worship",
@@ -270,14 +285,43 @@
         },
         {
           "useName": "Home child care",
-          "sectionReference": "CoCT MPBL Item 26(b)"
+          "sectionReference": "CoCT MPBL Item 26(b)",
+          "conditions": [
+            "Maximum 6 children (<=6 tier under DMS Item 25)",
+            "Indoor (1.5 m²/child) and fenced outdoor (2.0 m²/child) play space required",
+            "Must not cause public nuisance"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 6,
+              "policyNote": "Home child care capped at <=6 children (DMS Item 25); 7-34 children require Place of instruction Section 42(i) Consent Use; 35+ children require large-scale ECD Consent Use plus traffic, health, and fire review.",
+              "citation": "CoCT MPBL Item 26(b)"
+            }
+          ],
+          "description": "Daytime child care for up to 6 children within main dwelling."
         }
       ],
       "consentUses": [
         {
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 26(c)"
+          "sectionReference": "CoCT MPBL Item 26(c)",
+          "conditions": [
+            "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
+            "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
+              "citation": "CoCT MPBL Item 26(c)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Place of worship",
@@ -348,7 +392,22 @@
         {
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 34(c)"
+          "sectionReference": "CoCT MPBL Item 34(c)",
+          "conditions": [
+            "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
+            "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
+              "citation": "CoCT MPBL Item 34(c)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Place of worship",
@@ -369,6 +428,42 @@
             "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
           ],
           "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Clinic",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 34(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 34(c)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 34(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 34(c)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -430,7 +525,22 @@
         {
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)"
+          "sectionReference": "CoCT MPBL Item 39(c)",
+          "conditions": [
+            "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
+            "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
+              "citation": "CoCT MPBL Item 39(c)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Place of worship",
@@ -476,6 +586,42 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
+        },
+        {
+          "useName": "Clinic",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 39(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 39(c)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 39(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 39(c)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -537,7 +683,22 @@
         {
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 39(c)"
+          "sectionReference": "CoCT MPBL Item 39(c)",
+          "conditions": [
+            "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
+            "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
+              "citation": "CoCT MPBL Item 39(c)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Place of worship",
@@ -588,6 +749,42 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
+        },
+        {
+          "useName": "Clinic",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 39(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 39(c)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 39(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 39(c)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -641,7 +838,22 @@
         {
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 41(c)"
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
+            "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
+              "citation": "CoCT MPBL Item 41(c)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Place of worship",
@@ -692,6 +904,42 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
+        },
+        {
+          "useName": "Clinic",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 41(c)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 41(c)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -755,7 +1003,22 @@
         {
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 41(c)"
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
+            "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
+              "citation": "CoCT MPBL Item 41(c)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Institution",
@@ -791,6 +1054,42 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
+        },
+        {
+          "useName": "Clinic",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 41(c)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 41(c)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -854,7 +1153,22 @@
         {
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 41(c)"
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
+            "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
+              "citation": "CoCT MPBL Item 41(c)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Institution",
@@ -890,6 +1204,42 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
+        },
+        {
+          "useName": "Clinic",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 41(c)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 4,
+              "policyNote": "Up to 4 consulting rooms / practitioners under Section 42(i) Consent Use; >4 requires departure or rezoning.",
+              "citation": "CoCT MPBL Item 41(c)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -922,7 +1272,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 59(a)"
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Dwelling house",
@@ -966,6 +1330,40 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -1041,7 +1439,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 59(a)"
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Flats",
@@ -1081,6 +1493,40 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -1156,7 +1602,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 59(a)"
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Flats",
@@ -1188,6 +1648,40 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -1263,7 +1757,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 59(a)"
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Flats",
@@ -1299,6 +1807,40 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -1388,7 +1930,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 59(a)"
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Flats",
@@ -1420,6 +1976,40 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -1504,7 +2094,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 59(a)"
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Flats",
@@ -1540,6 +2144,40 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -1624,7 +2262,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 59(a)"
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Flats",
@@ -1660,6 +2312,40 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 59(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -1744,7 +2430,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 63(a)"
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 63(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Flats",
@@ -1775,6 +2475,40 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Primary right up to 10 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 10,
+              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 63(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Primary right up to 10 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 10,
+              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 63(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -1845,7 +2579,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 63(a)"
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 63(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Flats",
@@ -1877,6 +2625,40 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Primary right up to 10 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 10,
+              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 63(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Primary right up to 10 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 10,
+              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 63(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -1961,7 +2743,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 63(a)"
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 63(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Flats",
@@ -1993,6 +2789,40 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Primary right up to 10 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 10,
+              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 63(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Primary right up to 10 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 10,
+              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 63(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -2287,6 +3117,38 @@
         "pt2Ratio": 0.5
       }
     },
+    "RI": {
+      "code": "RI",
+      "name": "Risk Industry: High-Hazard & Noxious Industrial",
+      "category": "INDUSTRIAL",
+      "bylawSection": "CoCT MPBL Items 82-87",
+      "primaryUses": [
+        { "useName": "Noxious trade", "sectionReference": "CoCT MPBL Item 82(a)" },
+        { "useName": "Risk activity", "sectionReference": "CoCT MPBL Item 82(a)" },
+        { "useName": "Industry", "sectionReference": "CoCT MPBL Item 82(a)" },
+        { "useName": "Warehouse", "sectionReference": "CoCT MPBL Item 82(a)" },
+        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 82(a)" }
+      ],
+      "additionalUses": [
+        { "useName": "Caretaker's quarters", "sectionReference": "CoCT MPBL Item 82(b)" }
+      ],
+      "consentUses": [
+        { "useName": "Abattoir", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
+        { "useName": "Crematorium", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
+        { "useName": "Scrap yard", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
+        { "useName": "Refuse site", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
+        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" }
+      ],
+      "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
+      "maxFloorFactor": 2.0,
+      "maxCoveragePct": 75,
+      "maxHeightM": 25.0,
+      "streetSetbackM": 5.0,
+      "commonSetbackM": 5.0,
+      "rearSetbackM": 5.0,
+      "minParkingBaysPerUnit": 1.0,
+      "parkingRules": { "standardRatio": 1.0, "pt1Ratio": 0.75, "pt2Ratio": 0.5 }
+    },
     "LB1": {
       "code": "LB1",
       "name": "Local Business 1: Intermediate Business",
@@ -2308,6 +3170,23 @@
         {
           "useName": "Utility service",
           "sectionReference": "CoCT MPBL Item 50(a)"
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 50(a)",
+          "conditions": [
+            "Up to 6 consulting rooms / practitioners as of right",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 6,
+              "policyNote": "Primary right up to 6 consulting rooms; exceeding ceiling requires departure review.",
+              "citation": "CoCT MPBL Item 50(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -2342,7 +3221,22 @@
         {
           "useName": "Place of instruction",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 50(c)"
+          "sectionReference": "CoCT MPBL Item 50(c)",
+          "conditions": [
+            "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
+            "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
+              "citation": "CoCT MPBL Item 50(c)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Restaurant",
@@ -2373,6 +3267,24 @@
             "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
           ],
           "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "Clinic",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 50(c)",
+          "conditions": [
+            "Up to 8 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 8,
+              "policyNote": "Up to 8 consulting rooms under Section 42(i) Consent Use; exceeding ceiling requires departure.",
+              "citation": "CoCT MPBL Item 50(c)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -2423,6 +3335,23 @@
             "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
           ],
           "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 55(a)",
+          "conditions": [
+            "Up to 8 consulting rooms / practitioners as of right",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 8,
+              "policyNote": "Primary right up to 8 consulting rooms; exceeding ceiling requires departure review.",
+              "citation": "CoCT MPBL Item 55(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -2487,6 +3416,44 @@
             "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
           ],
           "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "Place of instruction",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 55(c)",
+          "conditions": [
+            "7-34 children medium-scale ECD / crèche tier under Section 42(i) Consent Use",
+            "Minimum 1.5 m² indoor and 2.0 m² fenced outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "min": 7,
+              "max": 34,
+              "policyNote": "7-34 children permitted via Place of instruction Section 42(i) Consent Use; <=6 children qualify as Home child care where permitted; 35+ children exceed the standard 34-child tier and trigger large-scale ECD departure, traffic, and health review.",
+              "citation": "CoCT MPBL Item 55(c)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
+        },
+        {
+          "useName": "Clinic",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 55(c)",
+          "conditions": [
+            "Up to 10 consulting rooms / practitioners under Section 42(i) Consent Use",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 10,
+              "policyNote": "Up to 10 consulting rooms under Section 42(i) Consent Use; exceeding ceiling requires departure.",
+              "citation": "CoCT MPBL Item 55(c)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -2751,7 +3718,21 @@
       "primaryUses": [
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 46(a)"
+          "sectionReference": "CoCT MPBL Item 46(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 46(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Place of worship",
@@ -2759,11 +3740,41 @@
         },
         {
           "useName": "Clinic",
-          "sectionReference": "CoCT MPBL Item 46(a)"
+          "sectionReference": "CoCT MPBL Item 46(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 46(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
         },
         {
           "useName": "Open space",
           "sectionReference": "CoCT MPBL Item 46(a)"
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 46(a)",
+          "conditions": [
+            "Primary right up to 12 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 12,
+              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 46(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
@@ -2849,7 +3860,21 @@
         },
         {
           "useName": "Place of instruction",
-          "sectionReference": "CoCT MPBL Item 49(a)"
+          "sectionReference": "CoCT MPBL Item 49(a)",
+          "conditions": [
+            "Primary right for <=6 and 7-34 child tiers; 35+ children require large-scale partial care, traffic, and fire clearance",
+            "Minimum 1.5 m² indoor and 2.0 m² outdoor play space per child",
+            "DMS Item 137 stop-and-drop parking (1 bay per 20 learners)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "children",
+              "max": 34,
+              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
+              "citation": "CoCT MPBL Item 49(a)"
+            }
+          ],
+          "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
         },
         {
           "useName": "Place of worship",
@@ -2858,6 +3883,40 @@
         {
           "useName": "Place of assembly",
           "sectionReference": "CoCT MPBL Item 49(a)"
+        },
+        {
+          "useName": "Clinic",
+          "sectionReference": "CoCT MPBL Item 49(a)",
+          "conditions": [
+            "Primary right up to 20 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 20,
+              "policyNote": "Primary right up to 20 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 49(a)"
+            }
+          ],
+          "description": "Primary health care clinic or outpatient medical facility."
+        },
+        {
+          "useName": "Medical consulting rooms",
+          "sectionReference": "CoCT MPBL Item 49(a)",
+          "conditions": [
+            "Primary right up to 20 consulting rooms / practitioners",
+            "DMS Item 137 off-street parking (2.5-5 bays per consulting room)"
+          ],
+          "scaleConditions": [
+            {
+              "metric": "consulting_rooms",
+              "max": 20,
+              "policyNote": "Primary right up to 20 consulting rooms; larger facilities require departure or site development plan review.",
+              "citation": "CoCT MPBL Item 49(a)"
+            }
+          ],
+          "description": "Medical, dental, or allied health practitioner consulting rooms."
         }
       ],
       "additionalUses": [
