@@ -37,6 +37,8 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Reserved right --hud-control-stack-clearance on map-top-hud-band
+ *     below xl so SpatialActionPill and statusOverlaySlot clear the right quota pill.
  *   - 2026-12-31: Added geoprocessingDataProvenance (defaulting to 'live-cadastre')
  *     and onGeoprocessingProvenanceChange props forwarded to ArcGisSpatialGeoprocessingHUD.
  *   - 2026-12-29: Updated SiteMeasurementHUD onClear to delete drawn features from
@@ -237,14 +239,14 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
       <div
         data-overlay-id="map-top-hud-band"
         className={cn(
-          "pointer-events-none absolute inset-x-[var(--hud-side-inset)] flex flex-col items-center gap-2 transition-[top] duration-300 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:items-start xl:gap-x-3 xl:gap-y-2",
+          "pointer-events-none absolute left-[var(--hud-side-inset)] right-[var(--hud-control-stack-clearance)] xl:inset-x-[var(--hud-side-inset)] flex flex-col items-center gap-2 transition-[top] duration-300 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:items-start xl:gap-x-3 xl:gap-y-2",
           isSpatialBuilderOpen
             ? "top-[calc(var(--hud-top-inset)+16.75rem)] sm:top-[calc(var(--hud-top-inset)+16.5rem)]"
             : "top-[calc(var(--hud-top-inset)+3.75rem)]"
         )}
       >
         {/* Slot 1: Top-Center Spatial Action Pill */}
-        <div className="order-1 xl:order-none xl:col-start-2 xl:row-start-1 flex flex-col items-center gap-2 pointer-events-auto max-w-full">
+        <div className="relative z-[var(--z-dock,40)] order-1 xl:order-none xl:col-start-2 xl:row-start-1 flex flex-col items-center gap-2 pointer-events-auto max-w-full">
           <SpatialActionPill
             selectionMode={spatialSelection.mode}
             onSelectionModeChange={handleSelectionModeChange}

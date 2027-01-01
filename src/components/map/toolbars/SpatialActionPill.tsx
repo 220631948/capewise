@@ -39,6 +39,10 @@
  *     Callbacks for tool activations, mode mutations, and selection clearing.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Constrained toolbar width with max-w-full and an inner
+ *     overflow-x-auto button strip, hid the Select text label below sm with an
+ *     explicit aria-label and 44px minimum target width, and moved Selection/Draw
+ *     dropdowns outside the scrolling strip so open menus never clip vertically.
  *    - 2026-11-29 (unslop pass 8): inner control radius corrected to rounded-md (6px)
  *     = outer rounded-xl (12px) - p-1.5 (6px) gutters; the split select button keeps
  *     its pill silhouette via rounded-l-md / rounded-r-md (L15). All six
@@ -200,19 +204,20 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
       role="toolbar"
       aria-label="Spatial Action Bar"
       className={cn(
-        'relative inline-flex items-center gap-1 rounded-xl border border-border-default/70 bg-elevated/85 p-1.5 shadow-xl backdrop-blur-md transition-colors duration-200',
+        'relative inline-flex max-w-full items-center rounded-xl border border-border-default/70 bg-elevated/85 p-1.5 shadow-xl backdrop-blur-md transition-colors duration-200',
         className
       )}
     >
-      {/* 1. Selection Mode Button & Menu */}
-      <div className="relative">
-        <div className="flex items-center">
+      <div className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto">
+        {/* 1. Selection Mode Button & Menu Trigger */}
+        <div className="flex shrink-0 items-center">
           <button
             type="button"
             onClick={() => onSelectionModeChange(selectionMode === 'single' ? 'multi' : 'single')}
             aria-pressed={selectionMode !== 'single'}
+            aria-label={`Active selection: ${getSelectLabel()}`}
             className={cn(
-              'inline-flex min-h-[44px] items-center gap-1.5 rounded-l-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+              'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-l-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               selectionMode !== 'single'
                 ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
@@ -221,7 +226,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             title={`Active selection: ${getSelectLabel()}`}
           >
             {getSelectIcon()}
-            <span>{getSelectLabel()}</span>
+            <span className="hidden sm:inline">{getSelectLabel()}</span>
           </button>
           <button
             type="button"
@@ -232,7 +237,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             aria-expanded={selectMenuOpen}
             aria-label="More selection modes"
             className={cn(
-              'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-r-md px-2 py-2 transition-colors cursor-pointer',
+              'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-r-md px-2 py-2 transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring border-l border-border-default/70',
               selectMenuOpen
                 ? 'bg-muted text-fg-primary'
@@ -243,188 +248,39 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
           </button>
         </div>
 
-        {/* Selection Dropdown */}
+        {/* Selected Count Badge & Clear */}
         <AnimatePresence>
-          {selectMenuOpen && (
+          {selectedCount > 0 && (
             <motion.div
-              initial={{ opacity: 0, y: 6, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.96 }}
-              transition={{ duration: 0.15 }}
-              className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[190px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
+              initial={{ opacity: 0, scale: 0.8 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.8 }}
+              className="flex shrink-0 items-center gap-1 pl-1"
             >
+              <span
+                role="status"
+                aria-live="polite"
+                className="text-xs font-mono tabular-nums font-semibold text-primary-600 dark:text-primary-400"
+              >
+                {selectedCount}
+              </span>
               <button
                 type="button"
-                onClick={() => {
-                  onSelectionModeChange('single');
-                  setSelectMenuOpen(false);
-                }}
-                className={cn(
-                  'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  selectionMode === 'single'
-                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-fg-secondary hover:bg-muted'
-                )}
+                onClick={onClearSelection}
+                aria-label="Clear spatial selection"
+                title="Clear selection"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
-                <MousePointer2 className="w-4 h-4 shrink-0" />
-                <div className="flex flex-col text-left">
-                  <span>Single Select</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Click single parcel</span>
-                </div>
+                <X className="w-3.5 h-3.5" />
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectionModeChange('multi');
-                  setSelectMenuOpen(false);
-                }}
-                className={cn(
-                  'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  selectionMode === 'multi'
-                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-fg-secondary hover:bg-muted'
-                )}
-              >
-                <Users className="w-4 h-4 shrink-0" />
-                <div className="flex flex-col text-left">
-                  <span>Multi Select</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Ctrl/Cmd + click to add</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectionModeChange('box');
-                  setSelectMenuOpen(false);
-                }}
-                className={cn(
-                  'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  selectionMode === 'box'
-                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-fg-secondary hover:bg-muted'
-                )}
-              >
-                <Square className="w-4 h-4 shrink-0" />
-                <div className="flex flex-col text-left">
-                  <span>Box / Rectangle</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Drag bounding box</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectionModeChange('lasso');
-                  setSelectMenuOpen(false);
-                }}
-                className={cn(
-                  'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                  selectionMode === 'lasso'
-                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                    : 'text-fg-secondary hover:bg-muted'
-                )}
-              >
-                <Hexagon className="w-4 h-4 shrink-0" />
-                <div className="flex flex-col text-left">
-                  <span>Lasso / Polygon</span>
-                  <span className="text-[10px] text-surface-500 font-medium">Draw freeform boundary</span>
-                </div>
-              </button>
-              {onSelectByCircle && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectByCircle();
-                    setSelectMenuOpen(false);
-                  }}
-                  className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                >
-                  <CircleDot className="w-4 h-4 shrink-0" />
-                  <div className="flex flex-col text-left">
-                    <span>Circle / Radius</span>
-                    <span className="text-[10px] text-surface-500 font-medium">Centre + radius buffer</span>
-                  </div>
-                </button>
-              )}
-              {onOpenQueryBuilder && (
-                <>
-                  <div className="my-1 h-px bg-muted" role="separator" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenQueryBuilder();
-                      setSelectMenuOpen(false);
-                    }}
-                    className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                  >
-                    <Filter className="w-4 h-4 shrink-0" />
-                    <div className="flex flex-col text-left">
-                      <span>Select by attribute / location</span>
-                      <span className="text-[10px] text-surface-500 font-medium">Query builder</span>
-                    </div>
-                  </button>
-                </>
-              )}
-              {onOpenAttributeTable && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenAttributeTable();
-                    setSelectMenuOpen(false);
-                  }}
-                  aria-pressed={isAttributeTableOpen}
-                  className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    isAttributeTableOpen
-                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-fg-secondary hover:bg-muted'
-                  )}
-                >
-                  <Table2 className="w-4 h-4 shrink-0" />
-                  <div className="flex flex-col text-left">
-                    <span>Attribute table</span>
-                    <span className="text-[10px] text-surface-500 font-medium">Browse and select features</span>
-                  </div>
-                </button>
-              )}
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
 
-      {/* Selected Count Badge & Clear */}
-      <AnimatePresence>
-        {selectedCount > 0 && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            className="flex items-center gap-1 pl-1"
-          >
-            <span
-              role="status"
-              aria-live="polite"
-              className="text-xs font-mono tabular-nums font-semibold text-primary-600 dark:text-primary-400"
-            >
-              {selectedCount}
-            </span>
-            <button
-              type="button"
-              onClick={onClearSelection}
-              aria-label="Clear spatial selection"
-              title="Clear selection"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-fg-secondary hover:bg-muted hover:text-fg-primary cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        <div className="h-5 w-px shrink-0 bg-muted/70 my-auto" aria-hidden="true" />
 
-      <div className="h-5 w-px bg-muted/70 my-auto" aria-hidden="true" />
-
-      {/* 2. Drawing Tools Button & Menu */}
-      {onDrawModeChange && (
-        <div className="relative">
+        {/* 2. Drawing Tools Button */}
+        {onDrawModeChange && (
           <button
             type="button"
             onClick={() => {
@@ -434,7 +290,7 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             aria-expanded={drawMenuOpen}
             aria-pressed={isDrawingActive}
             className={cn(
-              'inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+              'inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               isDrawingActive
                 ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
@@ -446,166 +302,315 @@ export const SpatialActionPill: React.FC<SpatialActionPillProps> = ({
             <span className="hidden sm:inline">Draw</span>
             <ChevronDown className="w-3.5 h-3.5 opacity-70" />
           </button>
+        )}
 
-          {/* Draw Dropdown */}
-          <AnimatePresence>
-            {drawMenuOpen && (
-              <motion.div
-                initial={{ opacity: 0, y: 6, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 4, scale: 0.96 }}
-                transition={{ duration: 0.15 }}
-                className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[180px] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDrawModeChange('point');
-                    setDrawMenuOpen(false);
-                  }}
-                  className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    drawMode === 'point'
-                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-fg-secondary hover:bg-muted'
-                  )}
-                >
-                  <CircleDot className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Point Marker</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDrawModeChange('line');
-                    setDrawMenuOpen(false);
-                  }}
-                  className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    drawMode === 'line'
-                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-fg-secondary hover:bg-muted'
-                  )}
-                >
-                  <PenTool className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Line / Pathway</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDrawModeChange('polygon');
-                    setDrawMenuOpen(false);
-                  }}
-                  className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    drawMode === 'polygon'
-                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-fg-secondary hover:bg-muted'
-                  )}
-                >
-                  <Hexagon className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Polygon Parcel</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDrawModeChange('square');
-                    setDrawMenuOpen(false);
-                  }}
-                  className={cn(
-                    'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-                    drawMode === 'square' || drawMode === 'rectangle'
-                      ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
-                      : 'text-fg-secondary hover:bg-muted'
-                  )}
-                >
-                  <Square className="w-4 h-4 shrink-0 text-primary-500" />
-                  <span>Rectangle</span>
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      )}
-
-      {/* 3. Parametric Buffer Tool */}
-      {onToggleBuffer && (
-        <button
-          type="button"
-          onClick={onToggleBuffer}
-          aria-pressed={isBufferActive}
-          title={isBufferActive ? 'Close parametric buffer panel' : 'Open parametric buffer panel'}
-          className={cn(
-            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-            isBufferActive
-              ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-              : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
-          )}
-        >
-          <Layers className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">Buffer</span>
-        </button>
-      )}
-
-      {/* 3b. Linear Corridor Wayleave Screener */}
-      {onToggleCorridor && (
-        <button
-          type="button"
-          onClick={onToggleCorridor}
-          aria-pressed={isCorridorActive}
-          title={isCorridorActive ? 'Close corridor wayleave screener' : 'Open linear corridor wayleave screener'}
-          className={cn(
-            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-            isCorridorActive
-              ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-              : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
-          )}
-        >
-          <Route className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">Corridor</span>
-        </button>
-      )}
-
-      {/* 4. Measurement Mode */}
-      {onToggleMeasure && (
-        <button
-          type="button"
-          onClick={onToggleMeasure}
-          aria-pressed={isMeasuring}
-          title={isMeasuring ? 'Disable measurement mode' : 'Enable distance/area measurement'}
-          className={cn(
-            'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-            isMeasuring
-              ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
-              : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
-          )}
-        >
-          <Ruler className="w-4 h-4 shrink-0" />
-          <span className="hidden sm:inline">Measure</span>
-        </button>
-      )}
-
-      {/* 5. Share Map View Link */}
-      {onShareLinkClick && (
-        <>
-          <div className="h-5 w-px bg-muted mx-0.5" aria-hidden="true" />
+        {/* 3. Parametric Buffer Tool */}
+        {onToggleBuffer && (
           <button
             type="button"
-            onClick={onShareLinkClick}
-            title="Copy shareable map link"
-            aria-label="Share map link"
+            onClick={onToggleBuffer}
+            aria-pressed={isBufferActive}
+            title={isBufferActive ? 'Close parametric buffer panel' : 'Open parametric buffer panel'}
             className={cn(
-              'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+              'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-              'text-primary-600 hover:bg-primary-500/10 hover:text-primary-700 dark:text-primary-400 dark:hover:bg-primary-500/20 dark:hover:text-primary-300'
+              isBufferActive
+                ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
             )}
           >
-            <Share2 className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline">Share</span>
+            <Layers className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">Buffer</span>
           </button>
-        </>
+        )}
+
+        {/* 3b. Linear Corridor Wayleave Screener */}
+        {onToggleCorridor && (
+          <button
+            type="button"
+            onClick={onToggleCorridor}
+            aria-pressed={isCorridorActive}
+            title={isCorridorActive ? 'Close corridor wayleave screener' : 'Open linear corridor wayleave screener'}
+            className={cn(
+              'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              isCorridorActive
+                ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
+            )}
+          >
+            <Route className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">Corridor</span>
+          </button>
+        )}
+
+        {/* 4. Measurement Mode */}
+        {onToggleMeasure && (
+          <button
+            type="button"
+            onClick={onToggleMeasure}
+            aria-pressed={isMeasuring}
+            title={isMeasuring ? 'Disable measurement mode' : 'Enable distance/area measurement'}
+            className={cn(
+              'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+              isMeasuring
+                ? 'bg-primary-500/15 text-primary-600 dark:bg-primary-500/25 dark:text-primary-400'
+                : 'text-fg-secondary hover:bg-muted hover:text-fg-primary'
+            )}
+          >
+            <Ruler className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">Measure</span>
+          </button>
+        )}
+
+        {/* 5. Share Map View Link */}
+        {onShareLinkClick && (
+          <>
+            <div className="h-5 w-px shrink-0 bg-muted mx-0.5" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={onShareLinkClick}
+              title="Copy shareable map link"
+              aria-label="Share map link"
+              className={cn(
+                'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer select-none',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                'text-primary-600 hover:bg-primary-500/10 hover:text-primary-700 dark:text-primary-400 dark:hover:bg-primary-500/20 dark:hover:text-primary-300'
+              )}
+            >
+              <Share2 className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Share</span>
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Selection Dropdown — rendered outside overflow-x-auto strip to prevent vertical clipping */}
+      <AnimatePresence>
+        {selectMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 6, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.96 }}
+            transition={{ duration: 0.15 }}
+            className="absolute left-0 top-full mt-2 z-[var(--z-dock,40)] min-w-[190px] max-w-[calc(100vw-2rem)] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onSelectionModeChange('single');
+                setSelectMenuOpen(false);
+              }}
+              className={cn(
+                'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                selectionMode === 'single'
+                  ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                  : 'text-fg-secondary hover:bg-muted'
+              )}
+            >
+              <MousePointer2 className="w-4 h-4 shrink-0" />
+              <div className="flex flex-col text-left">
+                <span>Single Select</span>
+                <span className="text-[10px] text-surface-500 font-medium">Click single parcel</span>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onSelectionModeChange('multi');
+                setSelectMenuOpen(false);
+              }}
+              className={cn(
+                'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                selectionMode === 'multi'
+                  ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                  : 'text-fg-secondary hover:bg-muted'
+              )}
+            >
+              <Users className="w-4 h-4 shrink-0" />
+              <div className="flex flex-col text-left">
+                <span>Multi Select</span>
+                <span className="text-[10px] text-surface-500 font-medium">Ctrl/Cmd + click to add</span>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onSelectionModeChange('box');
+                setSelectMenuOpen(false);
+              }}
+              className={cn(
+                'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                selectionMode === 'box'
+                  ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                  : 'text-fg-secondary hover:bg-muted'
+              )}
+            >
+              <Square className="w-4 h-4 shrink-0" />
+              <div className="flex flex-col text-left">
+                <span>Box / Rectangle</span>
+                <span className="text-[10px] text-surface-500 font-medium">Drag bounding box</span>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onSelectionModeChange('lasso');
+                setSelectMenuOpen(false);
+              }}
+              className={cn(
+                'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                selectionMode === 'lasso'
+                  ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                  : 'text-fg-secondary hover:bg-muted'
+              )}
+            >
+              <Hexagon className="w-4 h-4 shrink-0" />
+              <div className="flex flex-col text-left">
+                <span>Lasso / Polygon</span>
+                <span className="text-[10px] text-surface-500 font-medium">Draw freeform boundary</span>
+              </div>
+            </button>
+            {onSelectByCircle && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectByCircle();
+                  setSelectMenuOpen(false);
+                }}
+                className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                <CircleDot className="w-4 h-4 shrink-0" />
+                <div className="flex flex-col text-left">
+                  <span>Circle / Radius</span>
+                  <span className="text-[10px] text-surface-500 font-medium">Centre + radius buffer</span>
+                </div>
+              </button>
+            )}
+            {onOpenQueryBuilder && (
+              <>
+                <div className="my-1 h-px bg-muted" role="separator" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenQueryBuilder();
+                    setSelectMenuOpen(false);
+                  }}
+                  className="flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors text-fg-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  <Filter className="w-4 h-4 shrink-0" />
+                  <div className="flex flex-col text-left">
+                    <span>Select by attribute / location</span>
+                    <span className="text-[10px] text-surface-500 font-medium">Query builder</span>
+                  </div>
+                </button>
+              </>
+            )}
+            {onOpenAttributeTable && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenAttributeTable();
+                  setSelectMenuOpen(false);
+                }}
+                aria-pressed={isAttributeTableOpen}
+                className={cn(
+                  'flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  isAttributeTableOpen
+                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                    : 'text-fg-secondary hover:bg-muted'
+                )}
+              >
+                <Table2 className="w-4 h-4 shrink-0" />
+                <div className="flex flex-col text-left">
+                  <span>Attribute table</span>
+                  <span className="text-[10px] text-surface-500 font-medium">Browse and select features</span>
+                </div>
+              </button>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Draw Dropdown — rendered outside overflow-x-auto strip to prevent vertical clipping */}
+      {onDrawModeChange && (
+        <AnimatePresence>
+          {drawMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: 6, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 4, scale: 0.96 }}
+              transition={{ duration: 0.15 }}
+              className="absolute left-0 sm:left-28 top-full mt-2 z-[var(--z-dock,40)] min-w-[180px] max-w-[calc(100vw-2rem)] rounded-xl border border-border-default/70 bg-elevated/95 p-1.5 shadow-xl backdrop-blur-md"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  onDrawModeChange('point');
+                  setDrawMenuOpen(false);
+                }}
+                className={cn(
+                  'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  drawMode === 'point'
+                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                    : 'text-fg-secondary hover:bg-muted'
+                )}
+              >
+                <CircleDot className="w-4 h-4 shrink-0 text-primary-500" />
+                <span>Point Marker</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDrawModeChange('line');
+                  setDrawMenuOpen(false);
+                }}
+                className={cn(
+                  'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  drawMode === 'line'
+                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                    : 'text-fg-secondary hover:bg-muted'
+                )}
+              >
+                <PenTool className="w-4 h-4 shrink-0 text-primary-500" />
+                <span>Line / Pathway</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDrawModeChange('polygon');
+                  setDrawMenuOpen(false);
+                }}
+                className={cn(
+                  'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  drawMode === 'polygon'
+                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                    : 'text-fg-secondary hover:bg-muted'
+                )}
+              >
+                <Hexagon className="w-4 h-4 shrink-0 text-primary-500" />
+                <span>Polygon Parcel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDrawModeChange('square');
+                  setDrawMenuOpen(false);
+                }}
+                className={cn(
+                  'flex w-full min-h-[44px] items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                  drawMode === 'square' || drawMode === 'rectangle'
+                    ? 'bg-primary-500/15 text-primary-600 font-semibold dark:text-primary-400'
+                    : 'text-fg-secondary hover:bg-muted'
+                )}
+              >
+                <Square className="w-4 h-4 shrink-0 text-primary-500" />
+                <span>Rectangle</span>
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       )}
     </div>
   );

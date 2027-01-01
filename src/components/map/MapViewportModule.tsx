@@ -23,6 +23,8 @@
  *   Input: map options, child layers, callbacks, and MapRefBridge.
  *   Output: mounted MapLibre canvas; onLoad releases queued camera intents.
  * CHANGE NOTES:
+ *   - 2027-01-01: Removed hardcoded compact={false} on AttributionControl so
+ *     MapLibre dynamically collapses attribution below 640px without covering ScaleControl.
  *   - 2026-12-30: Wrapped canvas in shared MapResilienceShell (surface="app-map",
  *     fallbackMode="none"), exposed resilienceRef handle, and removed dual remountKey.
  *   - 2026-10-30: MapLibre/CSS stay inside the dynamic chunk; named React
@@ -34,7 +36,7 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useCallback } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import Map, { AttributionControl } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from "@/utils/maplibreConfig";
@@ -105,22 +107,95 @@ function MapViewportCanvas({
   style,
   children,
 }: MapViewportCanvasProps) {
+  const cleanupAttributionObserverRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      cleanupAttributionObserverRef.current?.();
+      cleanupAttributionObserverRef.current = null;
+    };
+  }, []);
+
+  const attachCompactAttributionAutoCollapse = useCallback(
+    (mapInstance: {
+      getContainer?: () => HTMLElement;
+      on?: (event: string, listener: () => void) => void;
+      off?: (event: string, listener: () => void) => void;
+    } | null) => {
+      cleanupAttributionObserverRef.current?.();
+      cleanupAttributionObserverRef.current = null;
+
+      if (!attributionControl || !mapInstance) return;
+      const container = mapInstance.getContainer?.();
+      if (!container) return;
+
+      let userInteracted = false;
+      const collapseIfCompact = () => {
+        if (userInteracted) return;
+        container
+          .querySelectorAll(".maplibregl-ctrl-attrib.maplibregl-compact.maplibregl-compact-show")
+          .forEach((el) => {
+            el.classList.remove("maplibregl-compact-show");
+          });
+      };
+      const scheduleCollapse = () => {
+        if (userInteracted) return;
+        queueMicrotask(collapseIfCompact);
+      };
+      const handleContainerClick = (event: MouseEvent) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest(".maplibregl-ctrl-attrib-button")) {
+          userInteracted = true;
+        }
+      };
+
+      container.addEventListener("click", handleContainerClick, true);
+      mapInstance.on?.("styledata", scheduleCollapse);
+      mapInstance.on?.("sourcedata", scheduleCollapse);
+      mapInstance.on?.("resize", scheduleCollapse);
+      scheduleCollapse();
+
+      cleanupAttributionObserverRef.current = () => {
+        container.removeEventListener("click", handleContainerClick, true);
+        mapInstance.off?.("styledata", scheduleCollapse);
+        mapInstance.off?.("sourcedata", scheduleCollapse);
+        mapInstance.off?.("resize", scheduleCollapse);
+      };
+    },
+    [attributionControl]
+  );
+
   const handleMapRef = useCallback((mapRef: unknown | null) => {
     bridge.attach(mapRef);
-    const canvas =
-      (mapRef as { getMap?: () => { getCanvas?: () => HTMLCanvasElement } } | null)?.getMap?.()?.getCanvas?.() ??
-      (mapRef as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ??
+    const mapInstance =
+      (mapRef as { getMap?: () => any } | null)?.getMap?.() ??
+      (mapRef as any) ??
       null;
+    const canvas = mapInstance?.getCanvas?.() ?? null;
     attachCanvas(canvas);
-  }, [attachCanvas, bridge]);
+    attachCompactAttributionAutoCollapse(mapInstance);
+  }, [attachCanvas, attachCompactAttributionAutoCollapse, bridge]);
 
   const handleLoad = useCallback((event: any) => {
-    const canvas =
-      event?.target?.getCanvas?.() ??
-      (bridge.getMap() as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ??
-      null;
+    const mapInstance =
+      event?.target ??
+      (bridge.getMap() as {
+        getCanvas?: () => HTMLCanvasElement;
+        getContainer?: () => HTMLElement;
+      } | null);
+    const canvas = mapInstance?.getCanvas?.() ?? null;
     if (canvas) {
       attachCanvas(canvas);
+    }
+    const container = mapInstance?.getContainer?.() ?? null;
+    if (container) {
+      queueMicrotask(() => {
+        container
+          .querySelectorAll(".maplibregl-ctrl-attrib.maplibregl-compact.maplibregl-compact-show")
+          .forEach((el: Element) => {
+            el.classList.remove("maplibregl-compact-show");
+          });
+      });
     }
     bridge.markReady();
     onLoad?.(event);
@@ -157,7 +232,6 @@ function MapViewportCanvas({
       {attributionControl && (
         <AttributionControl
           position="bottom-right"
-          compact={false}
           style={{ marginRight: "8px", marginBottom: "8px" }}
         />
       )}
