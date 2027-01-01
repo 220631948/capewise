@@ -52,6 +52,12 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-30: Hardened MCP egress by injecting resolveHost into engineDeps, guarding
+ *     c3_service_velocity with createToolEgressFetch, making enforceMcpResponseBudget UTF-8
+ *     byte-exact via binary search, and applying it across all MCP tool responses.
+ *   - 2026-12-30: Enforced CAPEWISE_MCP_TIER=core allowlist across tool registration, routed
+ *     c3_service_velocity outbound fetches through createToolEgressFetch SSRF guard, and
+ *     replaced suburb_stress_profile null stub with live getSuburbList() + C3 aggregation.
  *   - 2026-12-30: Wired shared server dossier enrichment hooks (nearestFireStation + parallel
  *     Sentinel-2 COG seasonalSpectralDelta) across get_property_dossier, gemini_area_summary,
  *     and property_dossier resource via CapewiseMcpServerDeps.dossierHooks.
@@ -67,18 +73,22 @@
  */
 
 import crypto from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
   AgentEngine,
   createDefaultRegistry,
+  createToolEgressFetch,
+  EgressPolicyError,
   MAX_STEPS,
   sanitizeCent,
   type AgentEngineDeps,
   type AgentToolContext,
   type CapeWiseTool,
   type Feature,
+  type HostResolver,
 } from '../agent-core/index.ts';
 import {
   CADASTRE_PARCELS_STORE,
@@ -100,6 +110,11 @@ import { SpatialComputationService } from '../services/SpatialComputationService
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
 import { getSuburbList } from '../services/suburbRegistryService.ts';
+import {
+  DEFAULT_MIN_SAMPLE_FLOOR,
+  isIndustrialQuarantined,
+  SMALL_SAMPLE_SUPPRESSION_THRESHOLD,
+} from '../services/suburbStressService.ts';
 import { geminiService } from '../services/geminiService.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from './jsonSchemaToZod.ts';
 import {
@@ -113,6 +128,29 @@ import { isPlanTier, type PlanTier } from '../services/billing/types.ts';
 
 export const MCP_SERVER_VERSION = '2.0.0';
 export const MCP_MAX_RESPONSE_BYTES = 32_000; // ~8k-token budget guard
+export const DEFAULT_MCP_APP_BASE_URL = 'https://capewise.co.za';
+
+/** Allowed hosts for City of Cape Town ArcGIS Hub/catalog resolution and C3 Service Requests queries. */
+export const COCT_C3_HUB_EGRESS_HOSTS: readonly string[] = Object.freeze([
+  'www.arcgis.com',
+  'services6.arcgis.com',
+]);
+export const COCT_C3_EGRESS_HOSTS: readonly string[] = Object.freeze(['services6.arcgis.com']);
+
+/**
+ * Explicit allowlist of tools registered when CAPEWISE_MCP_TIER=core.
+ * Covers server health plus the 6 core spatial tools, omitting extended analytics
+ * and non-core bridged agent-core tools to minimize prompt token overhead.
+ */
+export const CORE_MCP_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
+  'capewise_health',
+  'search_parcels',
+  'get_property_dossier',
+  'compute_zoning_envelope',
+  'calculate_municipal_rates',
+  'query_overpass_transit',
+  'get_satellite_ndvi',
+]);
 
 export type McpTier = 'core' | 'all';
 
@@ -142,6 +180,28 @@ export function getActiveMcpTier(
   return raw === 'core' ? 'core' : 'all';
 }
 
+export function isToolEnabledForTier(toolName: string, tier: McpTier): boolean {
+  return tier === 'all' || CORE_MCP_TOOL_NAMES.has(toolName);
+}
+
+/**
+ * Resolves the canonical web app origin from APP_BASE_URL (stripping trailing slashes),
+ * falling back safely to https://capewise.co.za when unset or invalid.
+ */
+export function resolveMcpAppBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = typeof env.APP_BASE_URL === 'string' ? env.APP_BASE_URL.trim() : '';
+  if (!raw) return DEFAULT_MCP_APP_BASE_URL;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return DEFAULT_MCP_APP_BASE_URL;
+    }
+    return parsed.origin;
+  } catch {
+    return DEFAULT_MCP_APP_BASE_URL;
+  }
+}
+
 export interface ZeroInventionValue<T> {
   value: T | null;
   source: string;
@@ -163,18 +223,89 @@ export function makeZeroInventionEnvelope<T>(
   };
 }
 
+const MCP_TRUNCATION_NOTICE =
+  'Response truncated to stay within the 8k-token MCP budget. Narrow your query or add a suburb/limit filter.';
+
+function sliceWithoutSplittingSurrogate(str: string, end: number): string {
+  if (end <= 0) return '';
+  if (end >= str.length) return str;
+  const lastCode = str.charCodeAt(end - 1);
+  const nextCode = str.charCodeAt(end);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff && nextCode >= 0xdc00 && nextCode <= 0xdfff) {
+    return str.slice(0, end - 1);
+  }
+  return str.slice(0, end);
+}
+
+function binarySearchBudgetEnvelope(
+  payload: string,
+  maxBytes: number,
+  buildEnvelope: (preview: string) => string,
+): string | null {
+  const emptyEnvelope = buildEnvelope('');
+  if (Buffer.byteLength(emptyEnvelope, 'utf8') > maxBytes) {
+    return null;
+  }
+
+  let lo = 0;
+  let hi = Math.min(payload.length, maxBytes);
+  let best = emptyEnvelope;
+
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const candidatePreview = sliceWithoutSplittingSurrogate(payload, mid);
+    const candidate = buildEnvelope(candidatePreview);
+    if (Buffer.byteLength(candidate, 'utf8') <= maxBytes) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  return best;
+}
+
 export function enforceMcpResponseBudget(payload: string, maxBytes = MCP_MAX_RESPONSE_BYTES): string {
-  if (Buffer.byteLength(payload, 'utf8') <= maxBytes) return payload;
-  return JSON.stringify(
-    {
-      _truncated: true,
-      _maxBytes: maxBytes,
-      _notice: 'Response truncated to stay within the 8k-token MCP budget. Narrow your query or add a suburb/limit filter.',
-      preview: payload.slice(0, Math.max(256, maxBytes - 512)),
-    },
-    null,
-    2,
+  const limit = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : MCP_MAX_RESPONSE_BYTES;
+  if (Buffer.byteLength(payload, 'utf8') <= limit) return payload;
+
+  const prettyResult = binarySearchBudgetEnvelope(payload, limit, (preview) =>
+    JSON.stringify(
+      {
+        _truncated: true,
+        _maxBytes: limit,
+        _notice: MCP_TRUNCATION_NOTICE,
+        preview,
+      },
+      null,
+      2,
+    ),
   );
+  if (prettyResult !== null) return prettyResult;
+
+  const compactResult = binarySearchBudgetEnvelope(payload, limit, (preview) =>
+    JSON.stringify({
+      _truncated: true,
+      _maxBytes: limit,
+      _notice: 'Truncated',
+      preview,
+    }),
+  );
+  if (compactResult !== null) return compactResult;
+
+  const minimalWithKeys = JSON.stringify({
+    _truncated: true,
+    _maxBytes: limit,
+    _notice: '',
+    preview: '',
+  });
+  if (Buffer.byteLength(minimalWithKeys, 'utf8') <= limit) return minimalWithKeys;
+
+  const minimalFlag = JSON.stringify({ _truncated: true });
+  if (Buffer.byteLength(minimalFlag, 'utf8') <= limit) return minimalFlag;
+
+  return '{}';
 }
 
 export interface C3ServiceVelocityResult extends ZeroInventionValue<number> {
@@ -249,12 +380,18 @@ export async function queryC3ServiceVelocity(
       ),
     };
   } catch (err) {
+    const reason =
+      err instanceof EgressPolicyError
+        ? 'egress_blocked'
+        : isTimeoutOrAbortError(err)
+          ? 'timeout'
+          : 'upstream_error';
     return {
       suburb,
       ...makeZeroInventionEnvelope(
         null,
         'coct-c3-service-requests',
-        isTimeoutOrAbortError(err) ? 'timeout' : 'upstream_error',
+        reason,
         retrievedAt,
       ),
     };
@@ -368,6 +505,11 @@ function isVerifiedActor(actorContext?: McpActorContext | null): actorContext is
 export interface CapewiseMcpServerDeps {
   queryParcelsByCoords?: typeof queryCCTParcelsByCoords;
   queryZoningByCoords?: typeof queryCCTZoningByCoords;
+  getSuburbList?: typeof getSuburbList;
+  fetch?: typeof fetch;
+  resolveHost?: HostResolver;
+  resolveCoctHubServiceUrl?: typeof resolveCoctHubServiceUrl;
+  env?: NodeJS.ProcessEnv;
   dossierHooks?: DossierEnrichmentHooks;
 }
 
@@ -678,6 +820,12 @@ export function createCapewiseMcpServerWithDeps(
 ): McpServer {
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
+  const getSuburbListImpl = deps?.getSuburbList ?? getSuburbList;
+  const baseFetch = deps?.fetch ?? globalThis.fetch.bind(globalThis);
+  const resolveHost: HostResolver =
+    deps?.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
+  const resolveCoctHubServiceUrlImpl = deps?.resolveCoctHubServiceUrl ?? resolveCoctHubServiceUrl;
+  const runtimeEnv = deps?.env ?? process.env;
   const dossierHooks = deps?.dossierHooks ?? createServerDossierEnrichmentHooks();
   const server = new McpServer(
     {
@@ -694,10 +842,99 @@ export function createCapewiseMcpServerWithDeps(
       ? {
           planTier: actorContext.planTier ?? null,
           mcpToolTier: actorContext.mcpToolTier ?? null,
-          env: process.env,
+          env: runtimeEnv,
         }
-      : process.env,
+      : runtimeEnv,
   );
+
+  const hubEgressFetch = createToolEgressFetch({
+    toolName: 'c3_service_velocity',
+    allowedHosts: COCT_C3_HUB_EGRESS_HOSTS,
+    baseFetch,
+    resolveHost,
+  });
+  const c3QueryEgressFetch = createToolEgressFetch({
+    toolName: 'c3_service_velocity',
+    allowedHosts: COCT_C3_EGRESS_HOSTS,
+    baseFetch,
+    resolveHost,
+  });
+
+  async function queryC3ServiceVelocityCount(
+    suburb: string,
+    retrievedAt: string,
+  ): Promise<{
+    envelope: ZeroInventionValue<number>;
+    egressErrorCode: string | null;
+  }> {
+    const safeSuburb = suburb.replace(/'/g, "''").toUpperCase();
+    try {
+      const serviceUrl = await resolveCoctHubServiceUrlImpl(
+        'serviceRequests',
+        COCT_AGOL_LAYERS.serviceRequests.serviceUrl,
+        hubEgressFetch,
+      );
+      const layerUrl = `${serviceUrl.replace(/\/0$/, '')}/0/query?where=Suburb%3D%27${encodeURIComponent(safeSuburb)}%27&returnCountOnly=true&f=json`;
+      const res = await c3QueryEgressFetch(layerUrl, { signal: AbortSignal.timeout(C3_VELOCITY_TIMEOUT_MS) });
+      if (!res.ok) {
+        return {
+          envelope: makeZeroInventionEnvelope<number>(
+            null,
+            'coct-c3-service-requests',
+            `http_${res.status}`,
+            retrievedAt,
+          ),
+          egressErrorCode: null,
+        };
+      }
+      const json = (await res.json()) as {
+        count?: number;
+        error?: { code?: number | string; message?: string };
+      };
+      if (json.error) {
+        return {
+          envelope: makeZeroInventionEnvelope<number>(
+            null,
+            'coct-c3-service-requests',
+            `arcgis_error_${json.error.code ?? 'unknown'}`,
+            retrievedAt,
+          ),
+          egressErrorCode: null,
+        };
+      }
+      const count = typeof json.count === 'number' && Number.isFinite(json.count) ? json.count : null;
+      return {
+        envelope: makeZeroInventionEnvelope<number>(
+          count,
+          'coct-c3-service-requests',
+          count === null ? 'count_unavailable' : null,
+          retrievedAt,
+        ),
+        egressErrorCode: null,
+      };
+    } catch (err) {
+      if (err instanceof EgressPolicyError) {
+        return {
+          envelope: makeZeroInventionEnvelope<number>(
+            null,
+            'coct-c3-service-requests',
+            `egress_blocked:${err.code.toLowerCase()}`,
+            retrievedAt,
+          ),
+          egressErrorCode: err.code,
+        };
+      }
+      return {
+        envelope: makeZeroInventionEnvelope<number>(
+          null,
+          'coct-c3-service-requests',
+          isTimeoutOrAbortError(err) ? 'timeout' : 'upstream_error',
+          retrievedAt,
+        ),
+        egressErrorCode: null,
+      };
+    }
+  }
 
   const actorLabel = actorContext
     ? `actor=${actorContext.userId}|tenant=${actorContext.tenantId || 'none'}|role=${actorContext.role || 'none'}|session=${actorContext.sessionId || 'none'}`
@@ -709,7 +946,8 @@ export function createCapewiseMcpServerWithDeps(
   let sessionBudgetRemainingCent = DEFAULT_MCP_BUDGET_CAP_CENT;
 
   const engineDeps: AgentEngineDeps = {
-    fetch: globalThis.fetch.bind(globalThis),
+    fetch: baseFetch,
+    resolveHost,
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(),
@@ -849,17 +1087,19 @@ export function createCapewiseMcpServerWithDeps(
         content: [
           {
             type: 'text',
-            text: JSON.stringify(
-              {
-                success: true,
-                query: cleanQuery,
-                actor: actorLabel,
-                lookupDurationMs: durationMs,
-                matchCount: scrubbedMatches.length,
-                parcels: scrubbedMatches,
-              },
-              null,
-              2
+            text: enforceMcpResponseBudget(
+              JSON.stringify(
+                {
+                  success: true,
+                  query: cleanQuery,
+                  actor: actorLabel,
+                  lookupDurationMs: durationMs,
+                  matchCount: scrubbedMatches.length,
+                  parcels: scrubbedMatches,
+                },
+                null,
+                2
+              )
             ),
           },
         ],
@@ -964,10 +1204,12 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                { success: true, actor: actorLabel, dossier: scrubbedDossier },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  { success: true, actor: actorLabel, dossier: scrubbedDossier },
+                  null,
+                  2
+                )
               ),
             },
           ],
@@ -1042,7 +1284,9 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, actor: actorLabel, zoningEnvelope: envelopeData }, null, 2),
+              text: enforceMcpResponseBudget(
+                JSON.stringify({ success: true, actor: actorLabel, zoningEnvelope: envelopeData }, null, 2)
+              ),
             },
           ],
         };
@@ -1109,34 +1353,36 @@ export function createCapewiseMcpServerWithDeps(
         content: [
           {
             type: 'text',
-            text: JSON.stringify(
-              {
-                success: true,
-                rates: {
-                  valuationZar: rates.valuationZar,
-                  taxableValueZar: rates.taxableValueZar,
-                  exemptValueZar: rates.exemptValueZar,
-                  monthlyPropertyRatesZar: Number(finalMonthlyRates.toFixed(2)),
-                  pensionerRebateApplied: pensionerRebate,
-                  pensionerRebateZar,
-                  monthlyWaterBaseZar: rates.monthlyWaterBaseZar,
-                  monthlyElectricityBaseZar: rates.monthlyElectricityBaseZar,
-                  monthlyRefuseBaseZar: rates.monthlyRefuseBaseZar,
-                  totalMonthlyUtilityEstimateZar: Number(totalEstimate.toFixed(2)),
-                  isCommercial: rates.isCommercial,
-                  rateFactorApplied: rates.isCommercial
-                    ? rates.band.commercialRateFactor
-                    : rates.band.residentialRateFactor,
-                  valuationBand: rates.band.name,
-                  valuationTier: rates.band.tier,
-                  fiscalYear,
-                  statutoryDisclaimer:
-                    'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
+            text: enforceMcpResponseBudget(
+              JSON.stringify(
+                {
+                  success: true,
+                  rates: {
+                    valuationZar: rates.valuationZar,
+                    taxableValueZar: rates.taxableValueZar,
+                    exemptValueZar: rates.exemptValueZar,
+                    monthlyPropertyRatesZar: Number(finalMonthlyRates.toFixed(2)),
+                    pensionerRebateApplied: pensionerRebate,
+                    pensionerRebateZar,
+                    monthlyWaterBaseZar: rates.monthlyWaterBaseZar,
+                    monthlyElectricityBaseZar: rates.monthlyElectricityBaseZar,
+                    monthlyRefuseBaseZar: rates.monthlyRefuseBaseZar,
+                    totalMonthlyUtilityEstimateZar: Number(totalEstimate.toFixed(2)),
+                    isCommercial: rates.isCommercial,
+                    rateFactorApplied: rates.isCommercial
+                      ? rates.band.commercialRateFactor
+                      : rates.band.residentialRateFactor,
+                    valuationBand: rates.band.name,
+                    valuationTier: rates.band.tier,
+                    fiscalYear,
+                    statutoryDisclaimer:
+                      'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
+                  },
+                  actor: actorLabel,
                 },
-                actor: actorLabel,
-              },
-              null,
-              2
+                null,
+                2
+              )
             ),
           },
         ],
@@ -1174,16 +1420,18 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                {
-                  success: true,
-                  actor: actorLabel,
-                  transitSummary: res.data,
-                  lifecycleState: res.state,
-                  attribution: res.sourceAttribution || res.data?.attribution,
-                },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  {
+                    success: true,
+                    actor: actorLabel,
+                    transitSummary: res.data,
+                    lifecycleState: res.state,
+                    attribution: res.sourceAttribution || res.data?.attribution,
+                  },
+                  null,
+                  2
+                )
               ),
             },
           ],
@@ -1237,16 +1485,18 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                {
-                  success: true,
-                  actor: actorLabel,
-                  earthObservation: result.data,
-                  lifecycleState: result.state,
-                  attribution: result.data?.attribution ?? null,
-                },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  {
+                    success: true,
+                    actor: actorLabel,
+                    earthObservation: result.data,
+                    lifecycleState: result.state,
+                    attribution: result.data?.attribution ?? null,
+                  },
+                  null,
+                  2
+                )
               ),
             },
           ],
@@ -1267,6 +1517,9 @@ export function createCapewiseMcpServerWithDeps(
   const coreRegistry = createDefaultRegistry(engineDeps);
 
   for (const tool of coreRegistry) {
+    if (!isToolEnabledForTier(tool.name, activeTier)) {
+      continue;
+    }
     const zodShape = jsonSchemaToZodShape(tool.inputSchema);
     const isGeminiAreaSummary = tool.name === 'gemini_area_summary';
     const description = isGeminiAreaSummary
@@ -1365,25 +1618,27 @@ export function createCapewiseMcpServerWithDeps(
               content: [
                 {
                   type: 'text',
-                  text: JSON.stringify(
-                    {
-                      success: true,
-                      tool: tool.name,
-                      traceId: ctx.traceId,
-                      actor: actorLabel,
-                      tier: tool.tier,
-                      synthesisMode: 'mcp-server-side',
-                      center: [lon, lat],
-                      erfNumber: erfNumber || localParcel?.erfNumber || null,
-                      parcelRef: typeof args.parcelRef === 'string' ? args.parcelRef : null,
-                      include: Array.isArray(args.include) ? args.include : null,
-                      dossier: dossierSummary,
-                      evidence,
-                      statutoryDisclaimer:
-                        'AI-generated area synthesis is indicative and advisory only. Official zoning, municipal rates, heritage, and flood determinations must be verified with the City of Cape Town.',
-                    },
-                    null,
-                    2
+                  text: enforceMcpResponseBudget(
+                    JSON.stringify(
+                      {
+                        success: true,
+                        tool: tool.name,
+                        traceId: ctx.traceId,
+                        actor: actorLabel,
+                        tier: tool.tier,
+                        synthesisMode: 'mcp-server-side',
+                        center: [lon, lat],
+                        erfNumber: erfNumber || localParcel?.erfNumber || null,
+                        parcelRef: typeof args.parcelRef === 'string' ? args.parcelRef : null,
+                        include: Array.isArray(args.include) ? args.include : null,
+                        dossier: dossierSummary,
+                        evidence,
+                        statutoryDisclaimer:
+                          'AI-generated area synthesis is indicative and advisory only. Official zoning, municipal rates, heritage, and flood determinations must be verified with the City of Cape Town.',
+                      },
+                      null,
+                      2
+                    )
                   ),
                 },
               ],
@@ -1417,7 +1672,7 @@ export function createCapewiseMcpServerWithDeps(
             content: [
               {
                 type: 'text',
-                text: JSON.stringify(payload, null, 2),
+                text: enforceMcpResponseBudget(JSON.stringify(payload, null, 2)),
               },
             ],
           };
@@ -1438,6 +1693,7 @@ export function createCapewiseMcpServerWithDeps(
   // ==========================================================================
   // AGENT ENGINE DAG RUNNER TOOL: run_spatial_agent
   // ==========================================================================
+  if (isToolEnabledForTier('run_spatial_agent', activeTier)) {
   server.registerTool(
     'run_spatial_agent',
     {
@@ -1538,22 +1794,24 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                {
-                  success: true,
-                  actor: actorLabel,
-                  traceId: runResult.traceId,
-                  plan: runResult.plan,
-                  answer: runResult.answer,
-                  evidence: runResult.evidence,
-                  totalCostCent: runResult.totalCostCent,
-                  converged: runResult.converged,
-                  badges: runResult.badges,
-                  maxSteps: MAX_STEPS,
-                  budgetRemainingCent: sessionBudgetRemainingCent,
-                },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  {
+                    success: true,
+                    actor: actorLabel,
+                    traceId: runResult.traceId,
+                    plan: runResult.plan,
+                    answer: runResult.answer,
+                    evidence: runResult.evidence,
+                    totalCostCent: runResult.totalCostCent,
+                    converged: runResult.converged,
+                    badges: runResult.badges,
+                    maxSteps: MAX_STEPS,
+                    budgetRemainingCent: sessionBudgetRemainingCent,
+                  },
+                  null,
+                  2
+                )
               ),
             },
           ],
@@ -1570,6 +1828,7 @@ export function createCapewiseMcpServerWithDeps(
       }
     }
   );
+  }
 
   // ==========================================================================
   // MCP RESOURCES (capewise:// URI Templates)
@@ -2026,57 +2285,211 @@ export function createCapewiseMcpServerWithDeps(
     },
   );
 
-  if (activeTier === 'all') {
+  if (isToolEnabledForTier('c3_service_velocity', activeTier)) {
     server.registerTool(
       'c3_service_velocity',
       {
         title: 'CoCT C3 Service Request Velocity',
         description:
-          'Queries City of Cape Town open Service Requests via Hub Item ID resolution to measure aggregate counts for a suburb with zero-invention provenance.',
+          'Queries City of Cape Town open Service Requests via Hub Item ID resolution to measure aggregate counts for a suburb with SSRF-guarded egress and zero-invention provenance.',
         inputSchema: {
           suburb: z.string().trim().min(2).max(80).describe('Official CoCT suburb name'),
         },
       },
       async ({ suburb }) => {
-        const result = await queryC3ServiceVelocity(suburb);
+        const retrievedAt = new Date().toISOString();
+        const { envelope, egressErrorCode } = await queryC3ServiceVelocityCount(suburb, retrievedAt);
+        const payload: Record<string, unknown> = {
+          suburb,
+          ...envelope,
+          policy: 'City of Cape Town Open Data Policy 27781 v3',
+        };
+        if (egressErrorCode) {
+          payload.egressErrorCode = egressErrorCode;
+        }
         return {
           content: [
             {
               type: 'text',
-              text: enforceMcpResponseBudget(JSON.stringify(result, null, 2)),
+              text: enforceMcpResponseBudget(JSON.stringify(payload, null, 2)),
             },
           ],
         };
       },
     );
+  }
 
+  if (isToolEnabledForTier('suburb_stress_profile', activeTier)) {
     server.registerTool(
       'suburb_stress_profile',
       {
-        title: 'Suburb Infrastructure Stress Profile (Metadata Envelope)',
+        title: 'Suburb Valuation & Infrastructure Stress Profile',
         description:
-          'Returns suburb-level valuation and infrastructure stress provenance pointer with explicit n >= 200 leaderboard floor and n < 5 suppression rules.',
+          'Aggregates live City of Cape Town valuation roll metrics and C3 service request velocity for a suburb with explicit n >= 200 leaderboard floor, n < 5 suppression, industrial denominator quarantine, and zero-invention provenance.',
         inputSchema: {
           suburb: z.string().trim().min(2).max(80).describe('Cape Town suburb name'),
         },
       },
       async ({ suburb }) => {
         const retrievedAt = new Date().toISOString();
-        const payload = {
-          suburb,
+        const normalizedQuery = suburb.trim().toLowerCase();
+        const explorerUrl = `${resolveMcpAppBaseUrl(runtimeEnv)}/app/suburbs`;
+
+        const [suburbResult, c3Result] = await Promise.all([
+          getSuburbListImpl()
+            .then((rows) => ({ ok: true as const, rows }))
+            .catch((err: unknown) => ({
+              ok: false as const,
+              reason:
+                err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
+                  ? 'valuation_roll_timeout'
+                  : 'valuation_roll_unavailable',
+            })),
+          queryC3ServiceVelocityCount(suburb, retrievedAt),
+        ]);
+
+        let matchedSuburbName = suburb;
+        let suppressed = false;
+        let meetsLeaderboardFloor: boolean | null = null;
+        let industrialQuarantined = isIndustrialQuarantined(suburb);
+        let valuationEnvelope: ZeroInventionValue<Record<string, unknown>>;
+        let c3Envelope: ZeroInventionValue<Record<string, unknown>>;
+
+        if (suburbResult.ok === false) {
+          valuationEnvelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+            null,
+            'coct-valuation-roll',
+            suburbResult.reason,
+            retrievedAt,
+          );
+          c3Envelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+            c3Result.envelope.value === null
+              ? null
+              : {
+                  openCount: c3Result.envelope.value,
+                  c3Per100Properties: null,
+                },
+            'coct-c3-service-requests',
+            c3Result.envelope.reason,
+            retrievedAt,
+          );
+        } else {
+          const match =
+            suburbResult.rows.find((s) => s.suburb.toLowerCase() === normalizedQuery) ??
+            suburbResult.rows.find((s) => s.suburb.toLowerCase().includes(normalizedQuery));
+
+          if (!match) {
+            valuationEnvelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+              null,
+              'coct-valuation-roll',
+              'suburb_not_found',
+              retrievedAt,
+            );
+            c3Envelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+              c3Result.envelope.value === null
+                ? null
+                : {
+                    openCount: c3Result.envelope.value,
+                    c3Per100Properties: null,
+                  },
+              'coct-c3-service-requests',
+              c3Result.envelope.reason,
+              retrievedAt,
+            );
+          } else {
+            matchedSuburbName = match.suburb;
+            const propertyCount =
+              Number.isFinite(match.propertyCount) && match.propertyCount > 0
+                ? Math.floor(match.propertyCount)
+                : 0;
+            industrialQuarantined = isIndustrialQuarantined(match.suburb);
+            suppressed = propertyCount < SMALL_SAMPLE_SUPPRESSION_THRESHOLD;
+            meetsLeaderboardFloor = propertyCount >= DEFAULT_MIN_SAMPLE_FLOOR;
+
+            if (suppressed) {
+              valuationEnvelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+                null,
+                'coct-valuation-roll',
+                'sample_below_5_suppressed',
+                retrievedAt,
+              );
+              c3Envelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+                null,
+                'coct-c3-service-requests',
+                'sample_below_5_suppressed',
+                retrievedAt,
+              );
+            } else {
+              const valuationReason = industrialQuarantined
+                ? 'industrial_denominator_quarantined'
+                : meetsLeaderboardFloor
+                  ? null
+                  : 'below_leaderboard_floor_n_lt_200';
+              valuationEnvelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+                scrubPayloadDeep({
+                  suburb: match.suburb,
+                  propertyCount,
+                  medianValueZar: match.medianValueZar,
+                  zarPerSqm: match.zarPerSqm,
+                  valueChangePct: match.valueChangePct,
+                  provenanceBadge: match.provenanceBadge,
+                  meetsLeaderboardFloor,
+                  leaderboardStatus: meetsLeaderboardFloor
+                    ? 'eligible'
+                    : 'below_200_sample_floor',
+                  industrialQuarantined,
+                }),
+                'coct-valuation-roll',
+                valuationReason,
+                retrievedAt,
+              );
+
+              if (c3Result.envelope.value === null) {
+                c3Envelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+                  null,
+                  'coct-c3-service-requests',
+                  c3Result.envelope.reason ?? 'upstream_error',
+                  retrievedAt,
+                );
+              } else {
+                const c3Per100Properties =
+                  propertyCount > 0 && !industrialQuarantined
+                    ? Number(((c3Result.envelope.value / propertyCount) * 100).toFixed(2))
+                    : null;
+                c3Envelope = makeZeroInventionEnvelope<Record<string, unknown>>(
+                  {
+                    openCount: c3Result.envelope.value,
+                    c3Per100Properties,
+                  },
+                  'coct-c3-service-requests',
+                  industrialQuarantined ? 'industrial_denominator_quarantined' : null,
+                  retrievedAt,
+                );
+              }
+            }
+          }
+        }
+
+        const payload: Record<string, unknown> = {
+          suburb: matchedSuburbName,
+          requestedSuburb: suburb,
           statisticalRules: {
-            leaderboardMinSample: 200,
-            suppressionThreshold: 5,
+            leaderboardMinSample: DEFAULT_MIN_SAMPLE_FLOOR,
+            suppressionThreshold: SMALL_SAMPLE_SUPPRESSION_THRESHOLD,
             industrialDenominatorQuarantine: true,
           },
-          explorerUrl: `https://capewise-fd-dev.web.app/app/suburbs`,
-          dataEnvelope: makeZeroInventionEnvelope(
-            null,
-            'capewise-suburb-stress-registry',
-            'use_http_api_suburbs_stress_endpoint_for_aggregated_series',
-            retrievedAt,
-          ),
+          suppressed,
+          meetsLeaderboardFloor,
+          industrialQuarantined,
+          explorerUrl,
+          valuationMetrics: valuationEnvelope,
+          c3ServiceRequests: c3Envelope,
+          policy: 'City of Cape Town Open Data Policy 27781 v3',
+          statutoryDisclaimer: RATES_STATUTORY_DISCLAIMER,
         };
+        if (c3Result.egressErrorCode) {
+          payload.c3EgressErrorCode = c3Result.egressErrorCode;
+        }
         return {
           content: [{ type: 'text', text: enforceMcpResponseBudget(JSON.stringify(payload, null, 2)) }],
         };
