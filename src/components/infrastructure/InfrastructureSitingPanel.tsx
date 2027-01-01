@@ -36,11 +36,14 @@
  *   Output: Accessible siting scorecard & optional AI brief UI
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added AuthContext pre-fetch guard and replaced static
+ *     unauthorized notice with ProgressiveAuthGateCard while preserving
+ *     clientDeps injection for unit tests.
  *   - 2026-12-30: Created for parcel-level telecom, EV, and BESS siting screener.
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BatteryCharging,
@@ -56,6 +59,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { AuthContext } from '@/contexts/AuthContext';
+import { ProgressiveAuthGateCard } from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import type { ErfRecord } from '@/types/spatial';
 import type {
@@ -77,6 +82,8 @@ export interface InfrastructureSitingPanelProps {
   initialProfile?: InfrastructureAssetProfile;
   clientDeps?: InfrastructureSitingClientDeps;
   briefDeps?: SitingBriefGeneratorDeps;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
 }
 
 type PanelState =
@@ -162,7 +169,14 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
   initialProfile = '5g_mast',
   clientDeps,
   briefDeps,
+  onSignIn,
+  onSignUp,
 }) => {
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
+  const authLoading = Boolean(authContext?.loading);
+
   const identity = useMemo(() => extractSitingParcelIdentity(feature), [feature]);
   const [profile, setProfile] = useState<InfrastructureAssetProfile>(initialProfile);
   const [state, setState] = useState<PanelState>({ kind: 'loading', slow: false });
@@ -188,6 +202,11 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
       return;
     }
 
+    if (authLoading && !clientDeps?.getToken) {
+      setState({ kind: 'loading', slow: false });
+      return;
+    }
+
     const runId = ++runIdRef.current;
     const controller = new AbortController();
     setState({ kind: 'loading', slow: false });
@@ -198,6 +217,14 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
       }
     }, SLOW_NETWORK_MS);
 
+    const getToken =
+      clientDeps?.getToken ??
+      (authUser
+        ? async () => (authUser.getIdToken ? await authUser.getIdToken() : null)
+        : authContext !== undefined
+          ? async () => null
+          : undefined);
+
     fetchInfrastructureSiting(
       {
         sg26: identity.sg26,
@@ -206,7 +233,7 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
         erfAreaSqm: identity.erfAreaSqm,
       },
       profile,
-      { ...clientDeps, signal: controller.signal },
+      { ...clientDeps, getToken, signal: controller.signal },
     )
       .then((outcome) => {
         clearTimeout(slowTimer);
@@ -242,7 +269,7 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [identity.sg26, identity.zoningCode, identity.erfAreaSqm, lng, lat, profile, reloadTick, clientDeps]);
+  }, [identity.sg26, identity.zoningCode, identity.erfAreaSqm, lng, lat, profile, reloadTick, authUid, authLoading, authUser, authContext, clientDeps]);
 
   const handleGenerateBrief = async (result: InfrastructureSitingResult) => {
     setAiBriefLoading(true);
@@ -336,13 +363,24 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
         </div>
       )}
 
-      {(state.kind === 'unauthorized' || state.kind === 'forbidden') && (
-        <div className="rounded-lg border border-border-default bg-muted p-4 flex items-start gap-3">
+      {state.kind === 'unauthorized' && (
+        <ProgressiveAuthGateCard
+          title="Infrastructure Siting Screener"
+          description="Sign in to run parcel-level telecom, EV, and BESS siting screens."
+          onSignIn={onSignIn}
+          onSignUp={onSignUp}
+          testId="infrastructure-siting-gate"
+        />
+      )}
+
+      {state.kind === 'forbidden' && (
+        <div
+          data-testid="infrastructure-siting-forbidden"
+          className="rounded-lg border border-border-default bg-muted p-4 flex items-start gap-3"
+        >
           <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
           <p className="text-sm text-fg-secondary">
-            {state.kind === 'unauthorized'
-              ? 'Sign in to run parcel-level telecom, EV, and BESS siting screens.'
-              : 'Your account does not have access to infrastructure siting screening.'}
+            Your account does not have access to infrastructure siting screening.
           </p>
         </div>
       )}

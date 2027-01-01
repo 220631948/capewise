@@ -24,6 +24,9 @@
  *   JSDOM + MemoryRouter + AuthContext test suite.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added IndustrialScorecardSection, InfrastructureSitingPanel,
+ *     and pre-fetch token guard assertions for infrastructureSitingClient and
+ *     energyWheelingClient.
  *   - 2026-12-31: Created for shared guest sign-in gate and pre-fetch guards.
  * ============================================================
  */
@@ -42,26 +45,38 @@ async function loadUiModules() {
     { DevelopmentPrecedentSection },
     { DevelopmentPipelineSection },
     { GridCapacitySection },
+    { IndustrialScorecardSection },
+    { InfrastructureSitingPanel },
     { CadDxfExportCard },
     { SpectralVegetationSection },
     { EnvironmentTab },
+    { fetchInfrastructureSiting },
+    { fetchEnergyWheelingScreening },
   ] = await Promise.all([
     import('@/components/planning/ParcelPlanningTab'),
     import('@/components/planning/DevelopmentPrecedentSection'),
     import('@/components/planning/DevelopmentPipelineSection'),
     import('@/components/infrastructure/GridCapacitySection'),
+    import('@/components/planning/IndustrialScorecardSection'),
+    import('@/components/infrastructure/InfrastructureSitingPanel'),
     import('@/components/planning/CadDxfExportCard'),
     import('@/components/environmental/SpectralVegetationSection'),
     import('@/components/map/drawer/EnvironmentTab'),
+    import('@/services/infrastructure/infrastructureSitingClient'),
+    import('@/services/infrastructure/energyWheelingClient'),
   ]);
   return {
     ParcelPlanningTab,
     DevelopmentPrecedentSection,
     DevelopmentPipelineSection,
     GridCapacitySection,
+    IndustrialScorecardSection,
+    InfrastructureSitingPanel,
     CadDxfExportCard,
     SpectralVegetationSection,
     EnvironmentTab,
+    fetchInfrastructureSiting,
+    fetchEnergyWheelingScreening,
   };
 }
 
@@ -227,6 +242,7 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
         { testId: 'development-precedent-gate', key: 'development_precedent' },
         { testId: 'development-pipeline-gate', key: 'development_pipeline' },
         { testId: 'grid-capacity-gate', key: 'grid_capacity' },
+        { testId: 'industrial-scorecard-gate', key: 'industrial_scorecard' },
       ] as const;
 
       for (const item of cases) {
@@ -287,15 +303,141 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
         (u) =>
           (u.includes('/development-precedent') ||
             u.includes('/development-pipeline') ||
-            u.includes('/api/infrastructure/grid-capacity')) &&
+            u.includes('/api/infrastructure/grid-capacity') ||
+            u.includes('/industrial-scorecard') ||
+            u.includes('/api/infrastructure/siting-screen')) &&
           !u.includes('/summary'),
       );
       assert.deepEqual(
         forbiddenGuestCalls,
         [],
-        'Guests must trigger zero unauthenticated requests to protected precedent, pipeline, or grid capacity endpoints',
+        'Guests must trigger zero unauthenticated requests to protected precedent, pipeline, grid capacity, industrial scorecard, or infrastructure siting endpoints',
       );
     });
+  });
+
+  test('guest opening InfrastructureSitingPanel sub-tab in ParcelPlanningTab fires zero 401 calls and renders interactive gate with returnTo', async () => {
+    const requestedUrls: string[] = [];
+
+    await withDom(async ({ container, render, flush }) => {
+      const { ParcelPlanningTab } = await loadUiModules();
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        requestedUrls.push(String(input));
+        return {
+          status: 401,
+          json: async () => ({ error: 'unauthorized' }),
+        } as unknown as Response;
+      }) as unknown as typeof fetch;
+
+      await render(
+        React.createElement(
+          AuthContext.Provider,
+          { value: makeAuthValue(null) },
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/map?erf=1029'] },
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, {
+                path: '/app/map',
+                element: React.createElement(ParcelPlanningTab, {
+                  feature: SAMPLE_PARCEL,
+                  blockerDebounceMs: 0,
+                }),
+              }),
+              React.createElement(Route, {
+                path: '/sign-in',
+                element: React.createElement(AuthRouteProbe),
+              }),
+              React.createElement(Route, {
+                path: '/sign-up',
+                element: React.createElement(AuthRouteProbe),
+              }),
+            ),
+          ),
+        ),
+      );
+
+      const sitingTabTrigger = Array.from(container.querySelectorAll('[role="tab"]')).find((el) =>
+        /Infrastructure Siting/i.test(el.textContent || ''),
+      ) as HTMLElement | undefined;
+      assert.ok(sitingTabTrigger, 'Expected Infrastructure Siting tab trigger');
+
+      await act(async () => {
+        sitingTabTrigger.dispatchEvent(
+          new container.ownerDocument.defaultView!.MouseEvent('mousedown', {
+            bubbles: true,
+            button: 0,
+          }),
+        );
+      });
+      await flush();
+      await flush();
+
+      const gate = container.querySelector('[data-testid="infrastructure-siting-gate"]');
+      assert.ok(gate, 'Expected infrastructure-siting-gate to render for guest');
+
+      const buttons = Array.from(gate.querySelectorAll('button')) as HTMLButtonElement[];
+      const signInBtn = buttons.find((b) => /sign in/i.test(b.textContent || ''));
+      const signUpBtn = buttons.find((b) => /create (free )?account/i.test(b.textContent || ''));
+      assert.ok(signInBtn, 'infrastructure-siting-gate must include a Sign in button');
+      assert.ok(signUpBtn, 'infrastructure-siting-gate must include a Create free account button');
+      assert.ok(signInBtn.className.includes('min-h-[44px]'), 'Sign in button must have >=44px target');
+      assert.ok(signUpBtn.className.includes('min-h-[44px]'), 'Create account button must have >=44px target');
+
+      const sitingCalls = requestedUrls.filter((u) => u.includes('/api/infrastructure/siting-screen'));
+      assert.deepEqual(
+        sitingCalls,
+        [],
+        'Guests must trigger zero unauthenticated requests to /api/infrastructure/siting-screen',
+      );
+
+      await act(async () => {
+        signInBtn.click();
+      });
+
+      const probe = container.querySelector('[data-testid="auth-route-probe"]');
+      assert.ok(probe?.textContent, 'infrastructure-siting-gate Sign in must navigate to /sign-in');
+      const nav = JSON.parse(probe.textContent) as { pathname: string; search: string };
+      assert.equal(nav.pathname, '/sign-in');
+      const params = new URLSearchParams(nav.search);
+      assert.equal(params.get('returnTo'), '/app/map?erf=1029');
+    });
+  });
+
+  test('infrastructureSitingClient and energyWheelingClient short-circuit to unauthorized when token is null or empty', async () => {
+    const { fetchInfrastructureSiting, fetchEnergyWheelingScreening } = await loadUiModules();
+    let fetchCalls = 0;
+    const mockFetch = (async () => {
+      fetchCalls += 1;
+      return { status: 401, json: async () => ({}) } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const sitingNull = await fetchInfrastructureSiting(
+      { sg26: 'C016', center: [18.465, -33.985], zoningCode: 'GB4', erfAreaSqm: 850 },
+      '5g_mast',
+      { fetchImpl: mockFetch, getToken: async () => null },
+    );
+    const sitingEmpty = await fetchInfrastructureSiting(
+      { sg26: 'C016', center: [18.465, -33.985], zoningCode: 'GB4', erfAreaSqm: 850 },
+      '5g_mast',
+      { fetchImpl: mockFetch, getToken: async () => '   ' },
+    );
+    const wheelingNull = await fetchEnergyWheelingScreening(
+      { coordinates: [18.465, -33.985], parcelSg26: 'C016' },
+      { fetchImpl: mockFetch, getToken: async () => null },
+    );
+    const wheelingEmpty = await fetchEnergyWheelingScreening(
+      { coordinates: [18.465, -33.985], parcelSg26: 'C016' },
+      { fetchImpl: mockFetch, getToken: async () => '' },
+    );
+
+    assert.deepEqual(sitingNull, { kind: 'unauthorized' });
+    assert.deepEqual(sitingEmpty, { kind: 'unauthorized' });
+    assert.deepEqual(wheelingNull, { kind: 'unauthorized' });
+    assert.deepEqual(wheelingEmpty, { kind: 'unauthorized' });
+    assert.equal(fetchCalls, 0, 'Pre-fetch token guards must prevent any network calls');
   });
 
   test('CadDxfExportCard keeps 2D DXF preview guest-accessible, gates 3D DXF with interactive CTA, and distinguishes HTTP 403', async () => {
@@ -516,6 +658,8 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
         DevelopmentPrecedentSection,
         DevelopmentPipelineSection,
         GridCapacitySection,
+        IndustrialScorecardSection,
+        InfrastructureSitingPanel,
         SpectralVegetationSection,
       } = await loadUiModules();
       await render(
@@ -540,6 +684,16 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
               onSignIn: () => {},
               clientDeps: { fetchImpl: fetch403, getToken: async () => 'valid-token' },
             }),
+            React.createElement(IndustrialScorecardSection, {
+              feature: SAMPLE_PARCEL,
+              onSignIn: () => {},
+              clientDeps: { fetchImpl: fetch403, getToken: async () => 'valid-token' },
+            }),
+            React.createElement(InfrastructureSitingPanel, {
+              feature: SAMPLE_PARCEL,
+              onSignIn: () => {},
+              clientDeps: { fetchImpl: fetch403, getToken: async () => 'valid-token' },
+            }),
             React.createElement(SpectralVegetationSection, {
               feature: SAMPLE_PARCEL,
               onSignIn: () => {},
@@ -553,6 +707,8 @@ describe('DrawerGuestSignInGate & pre-fetch auth guards', () => {
         'development-precedent-forbidden',
         'development-pipeline-forbidden',
         'grid-capacity-forbidden',
+        'industrial-scorecard-forbidden',
+        'infrastructure-siting-forbidden',
         'spectral-vegetation-forbidden',
       ]) {
         const el = container.querySelector(`[data-testid="${id}"]`);

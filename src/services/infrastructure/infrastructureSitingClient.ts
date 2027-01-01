@@ -29,6 +29,8 @@
  *   Output: InfrastructureSitingFetchOutcome / AI siting brief text
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added pre-fetch token guard returning unauthorized before
+ *     calling fetchImpl when the resolved auth token is null or empty.
  *   - 2026-12-30: Created for parcel-level telecom, EV, and BESS siting screener.
  * ============================================================
  */
@@ -135,11 +137,14 @@ export async function fetchInfrastructureSiting(
   const fetchImpl = deps.fetchImpl ?? fetch;
   const getToken = deps.getToken ?? defaultGetToken;
   const token = await getToken();
+  if (!token || !token.trim()) {
+    return { kind: 'unauthorized' };
+  }
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
   };
-  if (token) headers.Authorization = `Bearer ${token}`;
 
   const controller = new AbortController();
   const timer = setTimeout(
