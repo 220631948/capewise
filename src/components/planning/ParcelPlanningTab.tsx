@@ -73,6 +73,8 @@
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
  *   - 2026-12-30: Passed deterministic parcelSimulatorKey to DepartureDeltaSimulator
  *     so fallback empty keys cannot leak simulator state across unrelated parcels.
+ *   - 2026-12-31: Lifted optional proposedHeightM state across DepartureDeltaSimulator and
+ *     Planning3DMassingView (reset on parcel change) so CAD/DXF exports reflect custom heights.
  *   - 2026-12-31: Gated authenticated GET /api/planning/parcel/:id/potential fetch behind
  *     resolved Firebase auth with a Bearer token so guest users trigger zero HTTP 401s.
  *
@@ -203,6 +205,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029 / Adaptive Reuse / Infrastructure Siting)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'infrastructure_siting' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const parcelSimulatorKey = getParcelSimulatorIdentityKey(feature);
+  const [proposedHeightM, setProposedHeightM] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    setProposedHeightM(undefined);
+  }, [parcelSimulatorKey]);
 
   // Construction Year state for Section 34 NHRA Screener
   const initialYear = React.useMemo(() => {
@@ -519,8 +527,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         <TabsContent value="departure_deltas" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
             <DepartureDeltaSimulator
-              key={getParcelSimulatorIdentityKey(feature)}
+              key={parcelSimulatorKey}
               parcel={feature}
+              proposedHeightM={proposedHeightM}
+              onProposedHeightChange={setProposedHeightM}
             />
           </Suspense>
         </TabsContent>
@@ -537,6 +547,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           <Suspense fallback={<SubViewLoadingFallback />}>
             <Planning3DMassingView
               feature={feature}
+              proposedHeightM={proposedHeightM}
+              onProposedHeightChange={setProposedHeightM}
               onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
               onNavigateToDossier={() => setIsExportModalOpen(true)}
               onSignIn={handleSignIn}

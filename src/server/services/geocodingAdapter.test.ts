@@ -36,6 +36,7 @@ import express from 'express';
 import {
   GeocoderConfigurationError,
   PUBLIC_NOMINATIM_HOST,
+  createAgentGeocoderAdapter,
   forwardGeocode,
   getConfiguredGeocoderEgressHosts,
   isPublicNominatimHost,
@@ -46,7 +47,9 @@ import {
   clearEnrichmentCachesForTesting,
   enrichCsvBatch,
 } from './csvEnrichmentService.ts';
-import { createOsmGeocoderTool } from '../../agent-core/tools/osmGeocoder.ts';
+import { createDefaultRegistry, createOsmGeocoderTool, findTool } from '../../agent-core/index.ts';
+import { MAX_RESPONSE_BYTES } from '../../agent-core/tools/boundedFetch.ts';
+import { resetNominatimGatewayForTesting } from '../../services/geocoding/nominatimGateway.ts';
 import { ProxyLruCache, createProxyHandlers } from '../http/proxyCoordinator.ts';
 
 function withEnv(
@@ -314,33 +317,36 @@ describe('osm_geocoder migration & dynamic egress', () => {
         GEOCODER_NOMINATIM_BASE_URL: 'https://nominatim.internal.capewise.co.za',
       },
       async () => {
+        resetNominatimGatewayForTesting({ minIntervalMs: 0 });
         const seenUrls: string[] = [];
+        const mockFetch = (async (url: string | URL) => {
+          seenUrls.push(String(url));
+          return new Response(
+            JSON.stringify([
+              {
+                place_id: 101,
+                osm_type: 'node',
+                osm_id: 555,
+                lat: '-33.9249',
+                lon: '18.4241',
+                display_name: 'Cape Town, Western Cape, South Africa',
+                category: 'place',
+                type: 'city',
+                importance: 0.91,
+              },
+            ]),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }) as unknown as typeof fetch;
+
         const tool = createOsmGeocoderTool({
-          fetch: (async (url: string | URL) => {
-            seenUrls.push(String(url));
-            return new Response(
-              JSON.stringify([
-                {
-                  place_id: 101,
-                  osm_type: 'node',
-                  osm_id: 555,
-                  lat: '-33.9249',
-                  lon: '18.4241',
-                  display_name: 'Cape Town, Western Cape, South Africa',
-                  category: 'place',
-                  type: 'city',
-                  importance: 0.91,
-                },
-              ]),
-              { status: 200, headers: { 'content-type': 'application/json' } },
-            );
-          }) as unknown as typeof fetch,
+          fetch: mockFetch,
+          geocoder: createAgentGeocoderAdapter({ fetchImpl: mockFetch }),
           now: () => new Date(),
           newId: () => 'id-1',
         });
 
-        assert.deepEqual(tool.egress, ['nominatim.internal.capewise.co.za']);
-        assert.ok(tool.egress.every((h) => h !== PUBLIC_NOMINATIM_HOST));
+        assert.deepEqual(tool.egress, []);
 
         const res = await tool.handler(
           { query: 'Cape Town', limit: 1 },
@@ -369,6 +375,217 @@ describe('osm_geocoder migration & dynamic egress', () => {
         assert.equal(jsonPart.data.mode, 'forward');
         assert.equal(jsonPart.data.count, 1);
         assert.equal(jsonPart.data.results[0].osm_id, 555);
+      },
+    );
+  });
+
+  it('succeeds through createDefaultRegistry for HTTP Docker Compose Nominatim and private-IP internal HTTPS Nominatim', async () => {
+    const scenarios = [
+      {
+        label: 'HTTP Docker Compose Nominatim',
+        baseUrl: 'http://nominatim-geocoder:8080',
+        resolvedIp: '172.18.0.2',
+        query: 'Woodstock, Cape Town',
+      },
+      {
+        label: 'Private-IP HTTPS Nominatim',
+        baseUrl: 'https://nominatim.internal.capewise.co.za',
+        resolvedIp: '10.0.0.15',
+        query: 'Observatory, Cape Town',
+      },
+    ] as const;
+
+    for (const scenario of scenarios) {
+      await withEnv(
+        {
+          NODE_ENV: 'production',
+          OPENCAGE_API_KEY: null,
+          GEOCODING_API_KEY: null,
+          GEOCODER_NOMINATIM_BASE_URL: scenario.baseUrl,
+        },
+        async () => {
+          resetNominatimGatewayForTesting({ minIntervalMs: 0 });
+          const seenRequests: Array<{ url: string; redirect?: RequestRedirect; referer?: string }> = [];
+          const upstreamFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+            const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+            const headers = (init?.headers ?? {}) as Record<string, string>;
+            seenRequests.push({
+              url,
+              redirect: init?.redirect,
+              referer: headers.Referer ?? headers.referer,
+            });
+            if (url.includes('/reverse')) {
+              return new Response(
+                JSON.stringify({
+                  place_id: 202,
+                  osm_type: 'way',
+                  osm_id: 888,
+                  lat: '-33.928',
+                  lon: '18.448',
+                  display_name: `${scenario.query}, Western Cape, South Africa`,
+                  category: 'place',
+                  type: 'suburb',
+                  importance: 0.82,
+                }),
+                { status: 200, headers: { 'content-type': 'application/json' } },
+              );
+            }
+            return new Response(
+              JSON.stringify([
+                {
+                  place_id: 201,
+                  osm_type: 'node',
+                  osm_id: 777,
+                  lat: '-33.928',
+                  lon: '18.448',
+                  display_name: `${scenario.query}, Western Cape, South Africa`,
+                  category: 'place',
+                  type: 'suburb',
+                  importance: 0.85,
+                },
+              ]),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+          }) as unknown as typeof fetch;
+
+          const registry = createDefaultRegistry({
+            fetch: (async () => {
+              throw new Error('guarded baseFetch must not be called by osm_geocoder');
+            }) as unknown as typeof fetch,
+            resolveHost: async () => [{ address: scenario.resolvedIp, family: 4 }],
+            geocoder: createAgentGeocoderAdapter({ fetchImpl: upstreamFetch }),
+            now: () => new Date('2026-12-31T00:00:00.000Z'),
+            newId: () => 'id-reg',
+          });
+
+          const tool = findTool(registry, 'osm_geocoder');
+          assert.deepEqual(tool.egress, []);
+
+          const ctx = {
+            userId: 'u-1',
+            tenantId: 't-1',
+            sessionId: 's-1',
+            traceId: 'trace-reg',
+            budgetRemainingCent: 100,
+          };
+
+          const fwd = await tool.handler({ query: scenario.query, limit: 1 }, ctx);
+          assert.equal(fwd.evidence.length, 1, `${scenario.label}: forward evidence expected`);
+          assert.equal(fwd.evidence[0].sourceUrl, `${scenario.baseUrl}/`);
+          assert.ok(
+            fwd.evidence[0].assertions.some((a) => a.includes('OpenStreetMap contributors (ODbL)')),
+            `${scenario.label}: forward ODbL attribution must be preserved`,
+          );
+
+          const rev = await tool.handler({ lat: -33.928, lon: 18.448 }, ctx);
+          assert.equal(rev.evidence.length, 1, `${scenario.label}: reverse evidence expected`);
+          assert.equal(rev.evidence[0].sourceUrl, `${scenario.baseUrl}/`);
+          assert.ok(
+            rev.evidence[0].assertions.some((a) => a.includes('OpenStreetMap contributors (ODbL)')),
+            `${scenario.label}: reverse ODbL attribution must be preserved`,
+          );
+
+          assert.equal(seenRequests.length, 2);
+          for (const req of seenRequests) {
+            assert.ok(req.url.startsWith(scenario.baseUrl));
+            assert.equal(req.redirect, 'manual');
+            assert.equal(req.referer, 'https://capewise-fd-dev.web.app');
+          }
+        },
+      );
+    }
+  });
+
+  it('succeeds through createDefaultRegistry with OpenCage configured and enforces redirect blocking and bounded JSON', async () => {
+    await withEnv(
+      {
+        NODE_ENV: 'production',
+        OPENCAGE_API_KEY: 'live_opencage_test_key_123456',
+        GEOCODER_NOMINATIM_BASE_URL: null,
+      },
+      async () => {
+        const opencageFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+          assert.equal(init?.redirect, 'manual');
+          return new Response(
+            JSON.stringify({
+              results: [
+                {
+                  formatted: 'Gardens, Cape Town, South Africa',
+                  geometry: { lat: -33.934, lng: 18.412 },
+                  confidence: 9,
+                  components: { _category: 'place', _type: 'suburb' },
+                  annotations: { OSM: { url: 'https://www.openstreetmap.org/node/424242' } },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }) as unknown as typeof fetch;
+
+        const registry = createDefaultRegistry({
+          fetch: (async () => new Response('{}', { status: 500 })) as unknown as typeof fetch,
+          resolveHost: async () => [{ address: '10.0.0.15', family: 4 }],
+          geocoder: createAgentGeocoderAdapter({ fetchImpl: opencageFetch }),
+          now: () => new Date('2026-12-31T00:00:00.000Z'),
+          newId: () => 'id-oc',
+        });
+
+        const tool = findTool(registry, 'osm_geocoder');
+        const res = await tool.handler(
+          { query: 'Gardens, Cape Town', limit: 1 },
+          {
+            userId: 'u-1',
+            tenantId: 't-1',
+            sessionId: 's-1',
+            traceId: 'trace-oc',
+            budgetRemainingCent: 100,
+          },
+        );
+
+        assert.equal(res.evidence.length, 1);
+        assert.equal(res.evidence[0].source, 'osm');
+        assert.ok(
+          res.evidence[0].assertions.some((a) => a.includes('OpenStreetMap contributors (ODbL)')),
+        );
+        const jsonPart = res.content.find((c) => c.type === 'json') as
+          | { type: 'json'; data: { mode: string; count: number; results: Array<{ display_name: string; osm_id: number }> } }
+          | undefined;
+        assert.ok(jsonPart);
+        assert.equal(jsonPart.data.mode, 'forward');
+        assert.equal(jsonPart.data.count, 1);
+        assert.equal(jsonPart.data.results[0].display_name, 'Gardens, Cape Town, South Africa');
+        assert.equal(jsonPart.data.results[0].osm_id, 424242);
+
+        // Verify 3xx redirect blocking on upstream adapter fetch
+        const redirectAdapter = createAgentGeocoderAdapter({
+          fetchImpl: (async () =>
+            new Response(null, {
+              status: 302,
+              headers: { location: 'http://169.254.169.254/latest/meta-data/' },
+            })) as unknown as typeof fetch,
+        });
+        await assert.rejects(
+          () =>
+            redirectAdapter.forward(
+              { query: 'Redirect Test', limit: 1 },
+              { userId: 'u-1', tenantId: 't-1', sessionId: 's-1', traceId: 't-r', budgetRemainingCent: 100 },
+            ),
+          /redirect blocked/i,
+        );
+
+        // Verify bounded JSON response ceiling (>2 MB rejected)
+        const bigBody = `{"results":[{"formatted":"${'x'.repeat(MAX_RESPONSE_BYTES + 100)}","geometry":{"lat":-33.9,"lng":18.4}}]}`;
+        const boundedAdapter = createAgentGeocoderAdapter({
+          fetchImpl: (async () => new Response(bigBody, { status: 200 })) as unknown as typeof fetch,
+        });
+        await assert.rejects(
+          () =>
+            boundedAdapter.forward(
+              { query: 'Huge Payload Test', limit: 1 },
+              { userId: 'u-1', tenantId: 't-1', sessionId: 's-1', traceId: 't-b', budgetRemainingCent: 100 },
+            ),
+          /exceeded maximum response size/,
+        );
       },
     );
   });
