@@ -37,9 +37,11 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Migrated defaultGeocodeAddress() to shared
- *     src/server/services/geocodingAdapter.ts; removed public
- *     nominatim.openstreetmap.org fallback, fake ops@capewise.example contact,
- *     and 1 req/s public Nominatim pacing bottleneck for bulk CSV imports.
+ *     src/server/services/geocodingAdapter.ts (backed by
+ *     src/services/geocoding/nominatimGateway.ts); disabled public
+ *     nominatim.openstreetmap.org fallback for bulk CSV imports, removed fake
+ *     ops@capewise.example contact, and removed the module-local 1 req/s
+ *     PacingRateLimiter bottleneck.
  *   - 2026-12-24: Added chunked HTTP POST batch parcel (PRTY_NMBR IN) and
  *     multipoint zoning lookups, bounded TTL + in-flight coalescing caches,
  *     1 req/s OSM Nominatim rate limiter, and raised default ArcGIS concurrency.
@@ -65,6 +67,12 @@ import {
   isNullIsland as isNullIslandGuard,
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards.ts';
+import { getOpenCageKey } from './openCageConfig.ts';
+import {
+  clearNominatimGatewayCacheForTesting,
+  configureNominatimRateLimitForTesting as configureGatewayRateLimitForTesting,
+  hasPrivateNominatimBaseUrl,
+} from '../../services/geocoding/nominatimGateway.ts';
 import {
   GeocoderConfigurationError,
   forwardGeocode,
@@ -208,40 +216,6 @@ class BoundedTtlCoalescingCache<T> {
   }
 }
 
-/**
- * Serialized rate limiter ensuring at most 1 request per `minIntervalMs`
- * (used to isolate OSM Nominatim fallback calls to <= 1 req/sec).
- */
-class PacingRateLimiter {
-  private nextAllowedAt = 0;
-  private tail: Promise<void> = Promise.resolve();
-
-  constructor(private minIntervalMs: number) {}
-
-  setMinIntervalMs(ms: number): void {
-    this.minIntervalMs = Math.max(0, ms);
-  }
-
-  reset(): void {
-    this.nextAllowedAt = 0;
-    this.tail = Promise.resolve();
-  }
-
-  async schedule<T>(fn: () => Promise<T>): Promise<T> {
-    const turn = this.tail.then(async () => {
-      const now = Date.now();
-      const waitMs = Math.max(0, this.nextAllowedAt - now);
-      if (waitMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, waitMs));
-      }
-      this.nextAllowedAt = Date.now() + this.minIntervalMs;
-    });
-    this.tail = turn.catch(() => undefined);
-    await turn;
-    return fn();
-  }
-}
-
 export function normalizeAddressCacheKey(query: string): string {
   return query.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -259,21 +233,18 @@ const parcelPointCache = new BoundedTtlCoalescingCache<GeoJSON.Feature[]>(DEFAUL
 const parcelErfCache = new BoundedTtlCoalescingCache<GeoJSON.Feature[]>(DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_MS);
 const zoningPointCache = new BoundedTtlCoalescingCache<GeoJSON.Feature | null>(DEFAULT_CACHE_MAX_ENTRIES, DEFAULT_CACHE_TTL_MS);
 
-const nominatimRateLimiter = new PacingRateLimiter(NOMINATIM_MIN_INTERVAL_MS);
-
-/** Test helper: clears all bounded enrichment caches and resets Nominatim pacing state. */
+/** Test helper: clears all bounded enrichment caches and resets Nominatim gateway state. */
 export function clearEnrichmentCachesForTesting(): void {
   geocodeCache.clear();
   parcelPointCache.clear();
   parcelErfCache.clear();
   zoningPointCache.clear();
-  nominatimRateLimiter.reset();
+  clearNominatimGatewayCacheForTesting();
 }
 
-/** Test helper: overrides the Nominatim pacing interval (default 1000ms). */
+/** Test helper: overrides the shared Nominatim gateway pacing interval (default 1000ms). */
 export function configureNominatimRateLimitForTesting(minIntervalMs: number): void {
-  nominatimRateLimiter.setMinIntervalMs(minIntervalMs);
-  nominatimRateLimiter.reset();
+  configureGatewayRateLimitForTesting(minIntervalMs);
 }
 
 export const isNullIsland = ([lng, lat]: [number, number]): boolean =>
@@ -422,6 +393,10 @@ async function postFormJsonWithTimeout(
   return JSON.parse(text);
 }
 async function defaultGeocodeAddress(query: string, timeoutMs: number): Promise<GeocodeCandidate | null> {
+  // Bulk CSV imports must never hammer the public OSM Nominatim host.
+  if (!getOpenCageKey() && !hasPrivateNominatimBaseUrl()) {
+    return null;
+  }
   const cacheKey = normalizeAddressCacheKey(query);
   return geocodeCache.getOrLoad(cacheKey, async () => {
     try {
@@ -874,6 +849,7 @@ async function enrichSingleRow(
   mapping: ImportColumnMapping | undefined,
   resolvedDeps: {
     geocodeAddress: (query: string) => Promise<GeocodeCandidate | null>;
+    usingDefaultGeocoder: boolean;
     queryParcelsByPoint: (lng: number, lat: number) => Promise<GeoJSON.Feature[]>;
     queryParcelsByErfSuburb: (erfNumber: string, suburb: string) => Promise<GeoJSON.Feature[]>;
     queryZoningByPoint: (lng: number, lat: number) => Promise<GeoJSON.Feature | null>;
@@ -1167,11 +1143,16 @@ async function enrichSingleRow(
 
     const geocoded = await resolvedDeps.geocodeAddress(query);
     if (!geocoded || !isValidLngLat([geocoded.lng, geocoded.lat])) {
+      const bulkGeocoderUnconfigured =
+        resolvedDeps.usingDefaultGeocoder && !getOpenCageKey() && !hasPrivateNominatimBaseUrl();
+      const reason = bulkGeocoderUnconfigured
+        ? `Could not geocode address "${streetAddress}": configure OPENCAGE_API_KEY or a private NOMINATIM_BASE_URL for bulk CSV address enrichment (public Nominatim fallback is disabled for bulk imports)`
+        : `Could not geocode address "${streetAddress}"`;
       return buildFailedResult(
         rowNum,
         row,
         'streetAddress',
-        `Could not geocode address "${streetAddress}"`,
+        reason,
         retrievedAt,
         'failed',
         { address: streetAddress, suburb: suburb || null, erfNumber: erfNumber || null },
@@ -1311,6 +1292,7 @@ export async function enrichCsvBatch(
 
   const resolvedDeps = {
     geocodeAddress: deps?.geocodeAddress ?? ((q: string) => defaultGeocodeAddress(q, timeoutMs)),
+    usingDefaultGeocoder: !deps?.geocodeAddress,
     queryParcelsByPoint: deps?.queryParcelsByPoint ?? ((lng: number, lat: number) => defaultQueryParcelsByPoint(lng, lat, timeoutMs)),
     queryParcelsByErfSuburb: deps?.queryParcelsByErfSuburb ?? ((erf: string, sub: string) => defaultQueryParcelsByErfSuburb(erf, sub, timeoutMs)),
     queryZoningByPoint: deps?.queryZoningByPoint ?? ((lng: number, lat: number) => zoningBatcher!.query(lng, lat)),
