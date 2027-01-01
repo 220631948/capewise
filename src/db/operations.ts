@@ -931,6 +931,22 @@ export function buildWorkspaceSearchSql(opts: WorkspaceSearchSqlOptions): SQL {
   `;
 }
 
+export interface WorkspaceSearchTsvSupport {
+  property_notes: boolean;
+  field_observations: boolean;
+  field_inspections: boolean;
+}
+
+export interface WorkspaceSearchSqlDeps {
+  checkSqlActive?: () => Promise<boolean>;
+  runTransaction?: <T>(fn: (tx: { execute: (query: any) => Promise<{ rows?: unknown[] }> }) => Promise<T>) => Promise<T>;
+  searchTsvSupport?: WorkspaceSearchTsvSupport;
+}
+
+export function resetWorkspaceSearchTsvCacheForTests(): void {
+  // No-op: buildWorkspaceSearchSql always targets stored search_tsv GIN columns.
+}
+
 /**
  * Searches tenant-scoped workspace records (`property_notes`,
  * `field_observations`, `field_inspections`) using a single unified
@@ -938,13 +954,14 @@ export function buildWorkspaceSearchSql(opts: WorkspaceSearchSqlOptions): SQL {
  * `location_geog` GIST indexes, and functional lowercase B-tree indexes
  * when SQL is active, and degrades cleanly to a bounded Firestore
  * keyword + trigram + Haversine fallback when SQL is inactive.
- * Enforces strict `tenantId` isolation and `RequesterScope` on every
- * returned row.
+ * Enforces strict `tenantId` isolation (RLS `app.tenant_id`) and
+ * `RequesterScope` on every returned row.
  */
 export async function searchWorkspaceRecords(
   params: WorkspaceSearchParams,
   firestoreDb: any,
-  scope: RequesterScope
+  scope: RequesterScope,
+  sqlDeps?: WorkspaceSearchSqlDeps
 ): Promise<{ records: WorkspaceRecordHit[]; backend: 'postgres' | 'firestore-fallback' }> {
   const safeLimit = Math.min(Math.max(1, Math.floor(params.limit ?? 8)), 25);
   const queryText = (params.query || '').trim().slice(0, 500);
@@ -971,11 +988,16 @@ export async function searchWorkspaceRecords(
       ? Math.min(params.radiusMeters, 50_000)
       : undefined;
 
-  const sqlReady = typeof params.sqlActive === 'boolean' ? params.sqlActive : await isSqlActive();
+  const checkSql = sqlDeps?.checkSqlActive ?? isSqlActive;
+  const runTx =
+    sqlDeps?.runTransaction ??
+    (<T,>(fn: (tx: { execute: (query: any) => Promise<{ rows?: unknown[] }> }) => Promise<T>) =>
+      sqlDb.transaction(fn as any) as Promise<T>);
+  const sqlReady = typeof params.sqlActive === 'boolean' ? params.sqlActive : await checkSql();
 
   if (sqlReady) {
     try {
-      const hits = await sqlDb.transaction(async (tx) => {
+      const hits = await runTx(async (tx) => {
         // Defense-in-depth RLS session binding
         if (tenantId) {
           await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`);
