@@ -51,6 +51,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { useInRouterContext, useLocation, useNavigate } from 'react-router';
 import { Layers, Activity, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { buildAuthRouteUrl } from '@/utils/returnPath';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { PropertySpatialContextCard } from '@/components/map/PropertySpatialContextCard';
@@ -330,9 +331,9 @@ export const EnvironmentTab: React.FC<DrawerTabComponentProps> = ({
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h5 className="text-sm font-semibold text-fg-primary">
+                  <SectionHeading className="text-sm font-semibold text-fg-primary">
                     500m Catchment Buffer
-                  </h5>
+                  </SectionHeading>
                   <span className="text-[10px] font-bold uppercase tracking-wider bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded-full border border-primary-200/50 dark:border-primary-800/50">
                     ~6 min walk
                   </span>

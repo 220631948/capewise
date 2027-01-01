@@ -6510,7 +6510,8 @@ export const MapPage = () => {
               />
 
               {/* Spatial GIS Action Pill & Tool Parameter Zone */}
-              <MapToolsZone
+              <HeadingSection level={2}>
+                <MapToolsZone
                 spatialSelection={spatialSelection}
                 handleSelectionModeChange={handleSelectionModeChange}
                 drawMode={drawMode}
@@ -6595,6 +6596,7 @@ export const MapPage = () => {
                   </Suspense>
                 }
               />
+              </HeadingSection>
             
             {/* MapLibre GL is the sole GIS & 3D engine on /app/map (single WebGL context) */}
             <div className="flex-1 min-h-0 min-w-0 relative w-full h-full">
@@ -8233,24 +8235,26 @@ export const MapPage = () => {
           )}
 
           {popupInfo && !drawerOpen && (
-                <Suspense fallback={null}>
-                  <FeaturePopup
-                    popupInfo={popupInfo}
-                    onClose={() => setPopupInfo(null)}
-                    onBookmark={() => setBookmarkDialogOpen(true)}
-                    onVerify={() => {
-                      setOsintPending({layerId: popupInfo.layerId, feature: popupInfo.feature});
-                      setPopupInfo(null);
-                    }}
-                    onOpenDrawer={() => {
-                      setDrawerOpen(true);
-                    }}
-                    onStartMeasure={() => {
-                      setIsMeasuringMode(true);
-                    }}
-                    onFindSimilar={handleFindSimilar}
-                  />
-                </Suspense>
+                <HeadingSection level={2}>
+                  <Suspense fallback={null}>
+                    <FeaturePopup
+                      popupInfo={popupInfo}
+                      onClose={() => setPopupInfo(null)}
+                      onBookmark={() => setBookmarkDialogOpen(true)}
+                      onVerify={() => {
+                        setOsintPending({layerId: popupInfo.layerId, feature: popupInfo.feature});
+                        setPopupInfo(null);
+                      }}
+                      onOpenDrawer={() => {
+                        setDrawerOpen(true);
+                      }}
+                      onStartMeasure={() => {
+                        setIsMeasuringMode(true);
+                      }}
+                      onFindSimilar={handleFindSimilar}
+                    />
+                  </Suspense>
+                </HeadingSection>
               )}
               <Suspense fallback={null}>
                 <MapCanvasControls showNavigation={false} showGeolocate={false} showFullscreen={false} showScale={!showGeoprocessing} />
@@ -8294,7 +8298,8 @@ export const MapPage = () => {
             </div>
 
             {/* Phase 2 Extracted Zone: Map Status, Legend, Attribution, MiniMap, Controls */}
-            <MapStatusZone
+            <HeadingSection level={2}>
+              <MapStatusZone
               viewState={viewState}
               activeLayers={activeLayers}
               setActiveLayers={setActiveLayers}
@@ -8333,6 +8338,7 @@ export const MapPage = () => {
               onSelectViewpoint={handleSelectViewpoint}
               activeViewpoint={activeViewpoint}
             />
+            </HeadingSection>
 
             {/* MapController + FloatingMapFAB consolidated into UnifiedMapControlStack (below) */}
 
@@ -8551,7 +8557,7 @@ export const MapPage = () => {
             )}
 
             {!showGeoprocessing && (
-              <>
+              <HeadingSection level={2}>
                 <Suspense
                   fallback={
                     // Same dock slot and collapsed-pill footprint as the diagnostics
@@ -8572,7 +8578,7 @@ export const MapPage = () => {
                     className="absolute bottom-1.5 left-[216px] z-[var(--z-status,10)] hidden sm:flex" 
                   />
                 </Suspense>
-              </>
+              </HeadingSection>
             )}
 
             {/* Hover Parcel Details Tooltip
@@ -8587,18 +8593,20 @@ export const MapPage = () => {
 
             {/* Time-Series Slider Overlay for property transactions and historical urban layers */}
             {isTimeSeriesOpen && (
-              <Suspense fallback={null}>
-                <TimeSeriesSliderHUD
-                  selectedYear={historicalYear}
-                  onYearChange={setHistoricalYear}
-                  isOpen={isTimeSeriesOpen}
-                  onClose={() => setIsTimeSeriesOpen(false)}
-                  mode={timeSeriesMode}
-                  onModeChange={setTimeSeriesMode}
-                  filterStrategy={timeSeriesFilterStrategy}
-                  onFilterStrategyChange={setTimeSeriesFilterStrategy}
-                />
-              </Suspense>
+              <HeadingSection level={2}>
+                <Suspense fallback={null}>
+                  <TimeSeriesSliderHUD
+                    selectedYear={historicalYear}
+                    onYearChange={setHistoricalYear}
+                    isOpen={isTimeSeriesOpen}
+                    onClose={() => setIsTimeSeriesOpen(false)}
+                    mode={timeSeriesMode}
+                    onModeChange={setTimeSeriesMode}
+                    filterStrategy={timeSeriesFilterStrategy}
+                    onFilterStrategyChange={setTimeSeriesFilterStrategy}
+                  />
+                </Suspense>
+              </HeadingSection>
             )}
 
             {mousePos && drawMode !== 'select' && drawMode !== 'radius' && drawMode !== 'edit' && (() => {

@@ -33,6 +33,7 @@
 import React from 'react';
 import { Flame, ShieldAlert, AlertTriangle, Info, Clock, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { cn } from '@/lib/utils';
 import type { EnvironmentalRiskResult } from '@/types/environmentalRisk';
 
@@ -123,11 +124,11 @@ export const WildfireRiskCard: React.FC<WildfireRiskCardProps> = ({
             <Flame className="h-4.5 w-4.5" />
           </div>
           <div>
-            <h5 className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
+            <SectionHeading className="text-sm font-semibold text-fg-primary flex items-center gap-1.5">
               {isProvincialFarm
                 ? 'Rural Wildfire & Veld Exposure Screener'
                 : 'Wildfire & Fynbos WUI Screener'}
-            </h5>
+            </SectionHeading>
             <p className="text-[11px] text-fg-secondary">
               NASA FIRMS NRT thermal detection &amp; Western Cape veld interface
             </p>

@@ -73,6 +73,7 @@ import {
   Layers
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { DrawMode } from './DrawToolbar';
 
 interface LiveMeasurementData {
@@ -167,12 +168,12 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
             <Ruler className="w-4 h-4 text-state-success" />
           </div>
           <div>
-            <h4 className="text-xs font-bold text-fg-primary flex items-center gap-1.5 leading-tight">
+            <SectionHeading className="text-xs font-bold text-fg-primary flex items-center gap-1.5 leading-tight">
               Site Dimension Calculator
               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-caption font-mono font-medium bg-state-success/20 text-state-success border border-state-success/30">
                 LIVE GIS
               </span>
-            </h4>
+            </SectionHeading>
             <p className="text-[10px] text-surface-500">Draw on canvas to measure real-time site dimensions</p>
           </div>
         </div>

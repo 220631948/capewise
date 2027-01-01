@@ -68,6 +68,7 @@ import { useToast } from '@/components/ui/useToast';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DataStatusBanner } from '@/components/ui/DataStatusBanner';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { HeadingSection } from '@/components/ui/SectionHeading';
 import { AddBookmarkDialog } from '@/components/map/AddBookmarkDialog';
 import { LinkToProjectDialog } from '@/components/workspace/LinkToProjectDialog';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
@@ -708,7 +709,9 @@ export const AreaDetailPage = () => {
           </TabsContent>
 
           <TabsContent value="env" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-                <EnvironmentalSummaryCard featureId={areaId} />
+                <HeadingSection level={2}>
+                  <EnvironmentalSummaryCard featureId={areaId} />
+                </HeadingSection>
           </TabsContent>
 
           <TabsContent value="infrastructure" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">

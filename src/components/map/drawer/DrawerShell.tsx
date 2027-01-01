@@ -51,6 +51,7 @@
 import { useCallback, useEffect, useRef, type FC, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { HeadingSection } from '@/components/ui/SectionHeading';
 import { NonModalDrawer, NonModalDrawerTitle } from '@/components/ui/Sheet';
 import { Tabs } from '@/components/ui/Tabs';
 import { cn } from '@/lib/utils';
@@ -219,7 +220,7 @@ export const DrawerShell: FC<DrawerShellProps> = ({
           ref={scrollContainerRef}
           className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-4 flex flex-col gap-4 scroll-p-6"
         >
-          {children}
+          <HeadingSection level={3}>{children}</HeadingSection>
         </div>
       </Tabs>
     </NonModalDrawer>

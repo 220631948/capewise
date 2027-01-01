@@ -22,8 +22,13 @@
  *   - Verify `AnnotationCard` supports optional `headingAs` (default `'h3'`),
  *     `AnnotationsPage` passes `headingAs="h2"`, and `InlineAlert` enforces
  *     `title?: string` with optional `titleAs`.
- *   - Self-test both `validateHeadingSequence` and branch-aware validation
- *     against synthetic regressions so failures are fail-closed.
+ *   - Self-test `validateHeadingSequence`, branch-aware validation, and
+ *     import-graph child-component traversal against synthetic regressions
+ *     (static/lazy imports, `DrawerShell`, `DialogContent`, and import cycles).
+ *   - Traverse relative and `@/` static/lazy imports (including
+ *     `src/pages/app/map/` and `src/components/map/drawer/tabRegistry.ts`)
+ *     with cycle protection and `HeadingSection` / `DrawerShell` /
+ *     `DialogContent` heading-depth propagation.
  *
  * ARCHITECTURE ROLE:
  *   Executed by `npm run test:quality` and `npm run test:discover` to prevent
@@ -46,6 +51,11 @@
  *   Output: TAP test assertions via `node:test`; non-zero exit on any regression
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added cross-file import-graph traversal (static, lazy, and
+ *     drawer tabRegistry imports) with cycle protection and heading-depth
+ *     propagation across HeadingSection, DrawerShell, and DialogContent;
+ *     added DialogTitle recognition and negative regression tests for child
+ *     component heading skips.
  *   - 2026-12-31: Added AST recognition for `ErrorState` and `PageLoadingState`,
  *     tightened `validateComponentBranches` to flag non-redirect zero-heading
  *     returns (allowing `null`, `undefined`, `<Navigate>`, same-file component
@@ -168,6 +178,29 @@ function getHeadingFromOpeningElement(opening, depth = 1) {
       line: opening.loc?.start?.line ?? 0,
       tag: '<CardTitle (h2)>',
     };
+  }
+
+  // Radix DialogTitle (src/components/ui/Dialog.tsx) renders a native <h2> element.
+  if (name === 'DialogTitle') {
+    return {
+      level: 2,
+      line: opening.loc?.start?.line ?? 0,
+      tag: '<DialogTitle (h2)>',
+    };
+  }
+
+  // NonModalDrawerTitle renders a native <h2> unless `asChild` delegates to a child element.
+  if (name === 'NonModalDrawerTitle') {
+    const hasAsChild = (opening.attributes ?? []).some(
+      (a) => a.type === 'JSXAttribute' && a.name?.name === 'asChild',
+    );
+    if (!hasAsChild) {
+      return {
+        level: 2,
+        line: opening.loc?.start?.line ?? 0,
+        tag: '<NonModalDrawerTitle (h2)>',
+      };
+    }
   }
 
   // PageLoadingState (src/components/ui/PageLoadingState.tsx) renders a native <h1>.
@@ -363,6 +396,30 @@ function validateJsxBranches(astNode, label, initialLevel = 0, initialDepth = 1)
           visit(child, state);
         }
         state.depth = prevDepth;
+        return state;
+      }
+
+      if (elemName && DELEGATED_H1_COMPONENTS.has(elemName)) {
+        state.hasH1 = true;
+        if (state.currentLevel === 0) {
+          state.currentLevel = 1;
+        }
+      }
+
+      if (elemName === 'DialogContent') {
+        const dialogState = {
+          currentLevel: 1,
+          depth: 3,
+          headingCount: 0,
+          hasH1: true,
+          contextLabel: `${state.contextLabel ?? label} (DialogContent)`,
+        };
+        for (const attr of opening?.attributes ?? []) {
+          visit(attr, dialogState);
+        }
+        for (const child of node.children ?? []) {
+          visit(child, dialogState);
+        }
         return state;
       }
 
@@ -564,6 +621,652 @@ function validateJsxBranches(astNode, label, initialLevel = 0, initialDepth = 1)
   }
 
   return { errors, headingCount: finalState.headingCount, hasH1: finalState.hasH1 };
+}
+
+// ============================================================
+// Cross-File Import-Graph Resolution & Traversal
+// ============================================================
+
+const MAX_IMPORT_GRAPH_DEPTH = 8;
+const parsedAstCache = new Map();
+
+function normalizeRelPath(p) {
+  return p.split(path.sep).join('/');
+}
+
+function getParsedModule(relPath, virtualFiles = null) {
+  const normalized = normalizeRelPath(relPath);
+  if (virtualFiles && virtualFiles.has(normalized)) {
+    return parseTsx(virtualFiles.get(normalized), normalized);
+  }
+  if (parsedAstCache.has(normalized)) {
+    return parsedAstCache.get(normalized);
+  }
+  const absPath = path.resolve(ROOT, normalized);
+  if (!fs.existsSync(absPath)) return null;
+  const source = fs.readFileSync(absPath, 'utf8');
+  const ast = parseTsx(source, normalized);
+  parsedAstCache.set(normalized, ast);
+  return ast;
+}
+
+/**
+ * Resolves a relative (`./`, `../`) or `@/` import specifier from `fromRelPath`
+ * to a workspace-relative `.tsx`/`.ts` file path (or null for external packages).
+ */
+function resolveModuleSpecifier(fromRelPath, specifier, virtualFiles = null) {
+  if (!specifier || typeof specifier !== 'string') return null;
+  if (!specifier.startsWith('.') && !specifier.startsWith('@/')) return null;
+
+  let baseRel;
+  if (specifier.startsWith('@/')) {
+    baseRel = `src/${specifier.slice(2)}`;
+  } else {
+    const fromDir = path.posix.dirname(normalizeRelPath(fromRelPath));
+    baseRel = path.posix.normalize(path.posix.join(fromDir, specifier));
+  }
+
+  const candidates = [
+    baseRel,
+    `${baseRel}.tsx`,
+    `${baseRel}.ts`,
+    `${baseRel}/index.tsx`,
+    `${baseRel}/index.ts`,
+  ];
+
+  for (const candidate of candidates) {
+    if (candidate.includes('__tests__') || /\.(test|spec)\.(tsx?|mjs)$/.test(candidate)) {
+      continue;
+    }
+    if (virtualFiles && virtualFiles.has(candidate)) {
+      return candidate;
+    }
+    const abs = path.resolve(ROOT, candidate);
+    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extracts `{ specifier, importedName }` from a `lazy(() => import('...'))`
+ * or `React.lazy(() => import('...').then(m => ({ default: m.Foo })))` AST node.
+ */
+function extractLazyImportDescriptor(initNode, fallbackName) {
+  if (!initNode || initNode.type !== 'CallExpression') return null;
+  const calleeName =
+    initNode.callee?.type === 'Identifier'
+      ? initNode.callee.name
+      : initNode.callee?.type === 'MemberExpression' && initNode.callee.property?.type === 'Identifier'
+        ? initNode.callee.property.name
+        : null;
+  if (calleeName !== 'lazy') return null;
+
+  let specifier = null;
+  let importedName = 'default';
+  walkAst(initNode.arguments?.[0], (node) => {
+    if (
+      !specifier &&
+      node.type === 'ImportExpression' &&
+      node.source?.type === 'Literal' &&
+      typeof node.source.value === 'string'
+    ) {
+      specifier = node.source.value;
+    }
+    if (
+      node.type === 'Property' &&
+      node.key?.type === 'Identifier' &&
+      node.key.name === 'default' &&
+      node.value?.type === 'MemberExpression' &&
+      node.value.property?.type === 'Identifier'
+    ) {
+      importedName = node.value.property.name;
+    }
+  });
+
+  if (!specifier) return null;
+  return { specifier, importedName: importedName === 'default' ? fallbackName : importedName };
+}
+
+/**
+ * Collects a map of local component identifier -> `{ targetRelPath, importedName }`
+ * for static imports, lazy declarations, and re-exported lazy wrappers in a module.
+ */
+function collectModuleImports(ast, relPath, virtualFiles = null) {
+  const imports = new Map();
+
+  for (const stmt of ast.body ?? []) {
+    if (stmt.type === 'ImportDeclaration' && stmt.importKind !== 'type') {
+      const specifier = stmt.source?.value;
+      const targetRelPath = resolveModuleSpecifier(relPath, specifier, virtualFiles);
+      if (!targetRelPath) continue;
+
+      for (const spec of stmt.specifiers ?? []) {
+        if (spec.importKind === 'type') continue;
+        if (spec.type === 'ImportSpecifier') {
+          imports.set(spec.local.name, {
+            targetRelPath,
+            importedName: spec.imported.name,
+          });
+        } else if (spec.type === 'ImportDefaultSpecifier') {
+          imports.set(spec.local.name, {
+            targetRelPath,
+            importedName: 'default',
+          });
+        }
+      }
+    } else if (stmt.type === 'VariableDeclaration') {
+      for (const decl of stmt.declarations ?? []) {
+        if (decl.id?.type === 'Identifier' && decl.init) {
+          const lazyDesc = extractLazyImportDescriptor(decl.init, decl.id.name);
+          if (lazyDesc) {
+            const targetRelPath = resolveModuleSpecifier(relPath, lazyDesc.specifier, virtualFiles);
+            if (targetRelPath) {
+              imports.set(decl.id.name, {
+                targetRelPath,
+                importedName: lazyDesc.importedName,
+              });
+            }
+          }
+        }
+      }
+    } else if (stmt.type === 'ExportNamedDeclaration' && stmt.declaration?.type === 'VariableDeclaration') {
+      for (const decl of stmt.declaration.declarations ?? []) {
+        if (decl.id?.type === 'Identifier' && decl.init) {
+          const lazyDesc = extractLazyImportDescriptor(decl.init, decl.id.name);
+          if (lazyDesc) {
+            const targetRelPath = resolveModuleSpecifier(relPath, lazyDesc.specifier, virtualFiles);
+            if (targetRelPath) {
+              imports.set(decl.id.name, {
+                targetRelPath,
+                importedName: lazyDesc.importedName,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return imports;
+}
+
+/**
+ * Resolves an exported component function node from `targetRelPath` by `importedName`,
+ * following one hop through re-export / lazy-chrome registries (such as `mapLazyChrome.ts`).
+ */
+function resolveExportedComponentInModule(targetRelPath, importedName, virtualFiles = null, hop = 0) {
+  if (hop > 3) return null;
+  const ast = getParsedModule(targetRelPath, virtualFiles);
+  if (!ast) return null;
+
+  const namedDecls = collectNamedComponentDeclarations(ast);
+  const moduleImports = collectModuleImports(ast, targetRelPath, virtualFiles);
+
+  // Check if `importedName` is itself a lazy export (e.g. mapLazyChrome.ts)
+  if (importedName !== 'default' && moduleImports.has(importedName)) {
+    const forwarded = moduleImports.get(importedName);
+    if (forwarded.targetRelPath !== targetRelPath) {
+      return resolveExportedComponentInModule(
+        forwarded.targetRelPath,
+        forwarded.importedName,
+        virtualFiles,
+        hop + 1,
+      );
+    }
+  }
+
+  // Check named export function/const
+  if (importedName !== 'default' && namedDecls.has(importedName)) {
+    return {
+      relPath: targetRelPath,
+      name: importedName,
+      node: namedDecls.get(importedName),
+      ast,
+    };
+  }
+
+  // Check export { X } from '...'
+  for (const stmt of ast.body ?? []) {
+    if (stmt.type === 'ExportNamedDeclaration' && stmt.source?.value) {
+      for (const spec of stmt.specifiers ?? []) {
+        if (spec.exported?.name === importedName) {
+          const nextRel = resolveModuleSpecifier(targetRelPath, stmt.source.value, virtualFiles);
+          if (nextRel) {
+            return resolveExportedComponentInModule(nextRel, spec.local.name, virtualFiles, hop + 1);
+          }
+        }
+      }
+    }
+    if (importedName === 'default' && stmt.type === 'ExportDefaultDeclaration') {
+      const decl = stmt.declaration;
+      if (decl.type === 'Identifier' && namedDecls.has(decl.name)) {
+        return { relPath: targetRelPath, name: decl.name, node: namedDecls.get(decl.name), ast };
+      }
+      if (
+        decl.type === 'FunctionDeclaration' ||
+        decl.type === 'ArrowFunctionExpression' ||
+        decl.type === 'FunctionExpression'
+      ) {
+        return {
+          relPath: targetRelPath,
+          name: decl.id?.name ?? path.basename(targetRelPath, path.extname(targetRelPath)),
+          node: decl,
+          ast,
+        };
+      }
+    }
+  }
+
+  // Fallback to primary exported component in module
+  const exported = findExportedComponentFunctions(ast, targetRelPath);
+  if (exported.length > 0) {
+    const match = exported.find((e) => e.name === importedName) ?? exported[0];
+    return { relPath: targetRelPath, name: match.name, node: match.node, ast };
+  }
+
+  return null;
+}
+
+/**
+ * Extracts component targets from `src/components/map/drawer/tabRegistry.ts`
+ * (both eager `Component: ZoningSection` and lazy `Component: lazy(() => import(...))`).
+ */
+function discoverDrawerTabRegistryTargets(registryRelPath = 'src/components/map/drawer/tabRegistry.ts', virtualFiles = null) {
+  const ast = getParsedModule(registryRelPath, virtualFiles);
+  if (!ast) return [];
+  const moduleImports = collectModuleImports(ast, registryRelPath, virtualFiles);
+  const targets = [];
+
+  walkAst(ast, (node) => {
+    if (
+      node.type === 'Property' &&
+      node.key?.type === 'Identifier' &&
+      node.key.name === 'Component'
+    ) {
+      if (node.value?.type === 'Identifier' && moduleImports.has(node.value.name)) {
+        targets.push(moduleImports.get(node.value.name));
+      } else {
+        const lazyDesc = extractLazyImportDescriptor(node.value, 'default');
+        if (lazyDesc) {
+          const targetRelPath = resolveModuleSpecifier(registryRelPath, lazyDesc.specifier, virtualFiles);
+          if (targetRelPath) {
+            targets.push({ targetRelPath, importedName: lazyDesc.importedName });
+          }
+        }
+      }
+    }
+  });
+
+  return targets;
+}
+
+function collectLocalFunctionDeclarations(fnNode) {
+  const locals = new Map();
+  if (!fnNode?.body || fnNode.body.type !== 'BlockStatement') return locals;
+  for (const stmt of fnNode.body.body ?? []) {
+    if (stmt.type === 'FunctionDeclaration' && stmt.id?.name) {
+      locals.set(stmt.id.name, stmt);
+    } else if (stmt.type === 'VariableDeclaration') {
+      for (const decl of stmt.declarations ?? []) {
+        if (decl.id?.type === 'Identifier' && decl.init) {
+          const unwrapped = unwrapComponentInit(decl.init);
+          if (unwrapped) locals.set(decl.id.name, unwrapped);
+        }
+      }
+    }
+  }
+  return locals;
+}
+
+/**
+ * Cross-file, branch-aware heading hierarchy validator that traverses imported
+ * child components (static, lazy, and same-file helpers) with cycle protection
+ * and depth propagation across `HeadingSection`, `DrawerShell`, and `DialogContent`.
+ */
+function validateImportGraphSubtree(
+  astNode,
+  relPath,
+  {
+    initialLevel = 0,
+    initialDepth = 1,
+    label = relPath,
+    virtualFiles = null,
+    maxImportDepth = MAX_IMPORT_GRAPH_DEPTH,
+    followImportedComponents = null,
+  } = {},
+) {
+  const errors = [];
+  const visitedFiles = new Set([normalizeRelPath(relPath)]);
+  const resolvedHeadingsByFile = new Map();
+
+  function recordHeading(fileKey, heading) {
+    if (!resolvedHeadingsByFile.has(fileKey)) {
+      resolvedHeadingsByFile.set(fileKey, []);
+    }
+    resolvedHeadingsByFile.get(fileKey).push(heading);
+  }
+
+  function visitNode(node, state, moduleCtx) {
+    if (!node || typeof node !== 'object') return state;
+
+    if (node.type === 'JSXElement') {
+      const opening = node.openingElement;
+      const elemName = opening?.name?.type === 'JSXIdentifier' ? opening.name.name : null;
+
+      if (elemName === 'HeadingSection') {
+        const explicit = readExplicitHeadingLevel(opening);
+        const nextDepth = explicit !== null ? explicit : clampLevel(state.depth + 1);
+        const prevDepth = state.depth;
+        state.depth = nextDepth;
+        for (const child of node.children ?? []) {
+          visitNode(child, state, moduleCtx);
+        }
+        state.depth = prevDepth;
+        return state;
+      }
+
+      // DrawerShell renders <h2> at DrawerShell.tsx:L177 and wraps {children} in <HeadingSection level={3}>
+      if (elemName === 'DrawerShell') {
+        const drawerState = {
+          currentLevel: 2,
+          depth: 3,
+          headingCount: 1,
+          hasH1: state.hasH1,
+          contextLabel: `${moduleCtx.relPath} (DrawerShell)`,
+        };
+        for (const attr of opening?.attributes ?? []) {
+          visitNode(attr, drawerState, moduleCtx);
+        }
+        for (const child of node.children ?? []) {
+          visitNode(child, drawerState, moduleCtx);
+        }
+        state.headingCount += drawerState.headingCount;
+        return state;
+      }
+
+      // DialogContent wraps {children} in <HeadingSection level={3}> beneath Radix <DialogTitle> (<h2>)
+      if (elemName === 'DialogContent') {
+        const dialogState = {
+          currentLevel: 1,
+          depth: 3,
+          headingCount: 0,
+          hasH1: true,
+          contextLabel: `${moduleCtx.relPath} (DialogContent)`,
+        };
+        for (const attr of opening?.attributes ?? []) {
+          visitNode(attr, dialogState, moduleCtx);
+        }
+        for (const child of node.children ?? []) {
+          visitNode(child, dialogState, moduleCtx);
+        }
+        state.headingCount += dialogState.headingCount;
+        return state;
+      }
+
+      if (elemName === 'Tabs' || elemName === 'TabsContent') {
+        if (elemName === 'TabsContent') {
+          const tabValueAttr = opening.attributes?.find(
+            (a) => a.type === 'JSXAttribute' && a.name?.name === 'value' && a.value?.type === 'Literal',
+          );
+          const tabLabel = tabValueAttr
+            ? `${state.contextLabel} (tab="${tabValueAttr.value.value}")`
+            : `${state.contextLabel} (TabsContent)`;
+          const tabState = {
+            currentLevel: state.currentLevel,
+            depth: state.depth,
+            headingCount: 0,
+            hasH1: state.hasH1,
+            contextLabel: tabLabel,
+          };
+          for (const child of node.children ?? []) {
+            visitNode(child, tabState, moduleCtx);
+          }
+          state.headingCount += tabState.headingCount;
+          return state;
+        }
+      }
+
+      const heading = getHeadingFromOpeningElement(opening, state.depth);
+      if (heading) {
+        recordHeading(moduleCtx.relPath, heading);
+        const ctx = state.contextLabel ?? label;
+        state.headingCount += 1;
+        if (heading.level === 1) state.hasH1 = true;
+
+        if (state.currentLevel === 0) {
+          if (heading.level !== 1) {
+            errors.push(`${ctx}: first heading must be <h1>, found ${heading.tag} at line ${heading.line}`);
+          }
+          state.currentLevel = heading.level;
+        } else {
+          if (heading.level > state.currentLevel + 1) {
+            errors.push(
+              `${ctx}: skipped heading level from <h${state.currentLevel}> to ${heading.tag} at line ${heading.line}`,
+            );
+          }
+          state.currentLevel = heading.level;
+        }
+      }
+
+      for (const attr of opening?.attributes ?? []) {
+        visitNode(attr, state, moduleCtx);
+      }
+      for (const child of node.children ?? []) {
+        visitNode(child, state, moduleCtx);
+      }
+
+      // Traverse same-file helper component or imported child component
+      if (elemName && /^[A-Z]/.test(elemName) && moduleCtx.importDepth < maxImportDepth) {
+        // 1. Same-file helper component (e.g. FeaturePopupContent, SymbologyPanel's `Section`)
+        if (moduleCtx.namedDecls.has(elemName) && elemName !== moduleCtx.componentName) {
+          const cycleKey = `${moduleCtx.relPath}#${elemName}@${state.depth}:${state.currentLevel}`;
+          if (!moduleCtx.activeStack.has(cycleKey)) {
+            moduleCtx.activeStack.add(cycleKey);
+            const helperNode = moduleCtx.namedDecls.get(elemName);
+            const helperReturns = collectDirectReturnStatements(helperNode);
+            for (const ret of helperReturns) {
+              if (!ret.argument || isNullOrRedirectReturn(ret.argument)) continue;
+              const helperState = {
+                currentLevel: state.currentLevel,
+                depth: state.depth,
+                headingCount: 0,
+                hasH1: state.hasH1,
+                contextLabel: `${moduleCtx.relPath} (<${elemName}>)`,
+              };
+              visitNode(ret.argument, helperState, {
+                ...moduleCtx,
+                componentName: elemName,
+                importDepth: moduleCtx.importDepth + 1,
+              });
+              state.headingCount += helperState.headingCount;
+            }
+            moduleCtx.activeStack.delete(cycleKey);
+          }
+        } else if (
+          moduleCtx.imports.has(elemName) &&
+          (!followImportedComponents || followImportedComponents(elemName, moduleCtx.relPath))
+        ) {
+          // 2. Imported child component (static or lazy)
+          const imp = moduleCtx.imports.get(elemName);
+          const resolved = resolveExportedComponentInModule(
+            imp.targetRelPath,
+            imp.importedName,
+            virtualFiles,
+          );
+          if (resolved) {
+            const normTarget = normalizeRelPath(resolved.relPath);
+            const cycleKey = `${normTarget}#${resolved.name}@${state.depth}:${state.currentLevel}`;
+            if (!moduleCtx.activeStack.has(cycleKey)) {
+              visitedFiles.add(normTarget);
+              moduleCtx.activeStack.add(cycleKey);
+              const childCtx = {
+                relPath: normTarget,
+                componentName: resolved.name,
+                namedDecls: collectNamedComponentDeclarations(resolved.ast),
+                localFns: collectLocalFunctionDeclarations(resolved.node),
+                imports: collectModuleImports(resolved.ast, normTarget, virtualFiles),
+                importDepth: moduleCtx.importDepth + 1,
+                activeStack: moduleCtx.activeStack,
+              };
+              const childReturns = collectDirectReturnStatements(resolved.node);
+              for (const ret of childReturns) {
+                if (!ret.argument || isNullOrRedirectReturn(ret.argument)) continue;
+                const childState = {
+                  currentLevel: state.currentLevel,
+                  depth: state.depth,
+                  headingCount: 0,
+                  hasH1: state.hasH1,
+                  contextLabel: `${normTarget} (<${resolved.name}> via ${moduleCtx.relPath})`,
+                };
+                visitNode(ret.argument, childState, childCtx);
+                state.headingCount += childState.headingCount;
+              }
+              moduleCtx.activeStack.delete(cycleKey);
+            }
+          }
+        }
+      }
+
+      return state;
+    }
+
+    if (node.type === 'JSXFragment') {
+      for (const child of node.children ?? []) {
+        visitNode(child, state, moduleCtx);
+      }
+      return state;
+    }
+
+    if (node.type === 'JSXExpressionContainer') {
+      visitNode(node.expression, state, moduleCtx);
+      return state;
+    }
+
+    if (
+      node.type === 'CallExpression' &&
+      node.callee?.type === 'Identifier' &&
+      moduleCtx.localFns?.has(node.callee.name)
+    ) {
+      const fnName = node.callee.name;
+      const cycleKey = `${moduleCtx.relPath}#fn:${fnName}@${state.depth}:${state.currentLevel}`;
+      if (!moduleCtx.activeStack.has(cycleKey)) {
+        moduleCtx.activeStack.add(cycleKey);
+        const fnNode = moduleCtx.localFns.get(fnName);
+        const fnReturns = collectDirectReturnStatements(fnNode);
+        for (const ret of fnReturns) {
+          if (!ret.argument || isNullOrRedirectReturn(ret.argument)) continue;
+          visitNode(ret.argument, state, moduleCtx);
+        }
+        moduleCtx.activeStack.delete(cycleKey);
+      }
+      return state;
+    }
+
+    if (node.type === 'JSXAttribute') {
+      if (node.value) visitNode(node.value, state, moduleCtx);
+      return state;
+    }
+
+    if (node.type === 'ConditionalExpression') {
+      const consState = {
+        currentLevel: state.currentLevel,
+        depth: state.depth,
+        headingCount: 0,
+        hasH1: state.hasH1,
+        contextLabel: state.contextLabel,
+      };
+      const altState = {
+        currentLevel: state.currentLevel,
+        depth: state.depth,
+        headingCount: 0,
+        hasH1: state.hasH1,
+        contextLabel: state.contextLabel,
+      };
+      visitNode(node.consequent, consState, moduleCtx);
+      visitNode(node.alternate, altState, moduleCtx);
+      state.headingCount += consState.headingCount + altState.headingCount;
+      if (consState.hasH1 || altState.hasH1) state.hasH1 = true;
+      if (consState.headingCount > 0 && altState.headingCount > 0) {
+        state.currentLevel = Math.min(consState.currentLevel, altState.currentLevel);
+      }
+      return state;
+    }
+
+    if (node.type === 'LogicalExpression') {
+      visitNode(node.left, state, moduleCtx);
+      const branchState = {
+        currentLevel: state.currentLevel,
+        depth: state.depth,
+        headingCount: 0,
+        hasH1: state.hasH1,
+        contextLabel: state.contextLabel,
+      };
+      visitNode(node.right, branchState, moduleCtx);
+      state.headingCount += branchState.headingCount;
+      if (branchState.hasH1) state.hasH1 = true;
+      return state;
+    }
+
+    if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') {
+      const cbState = {
+        currentLevel: state.currentLevel,
+        depth: state.depth,
+        headingCount: 0,
+        hasH1: state.hasH1,
+        contextLabel: state.contextLabel,
+      };
+      visitNode(node.body, cbState, moduleCtx);
+      state.headingCount += cbState.headingCount;
+      if (cbState.hasH1) state.hasH1 = true;
+      return state;
+    }
+
+    for (const key of Object.keys(node)) {
+      if (key === 'parent' || key === 'loc' || key === 'range') continue;
+      const child = node[key];
+      if (Array.isArray(child)) {
+        for (const item of child) {
+          if (item && typeof item === 'object' && typeof item.type === 'string') {
+            visitNode(item, state, moduleCtx);
+          }
+        }
+      } else if (child && typeof child === 'object' && typeof child.type === 'string') {
+        visitNode(child, state, moduleCtx);
+      }
+    }
+    return state;
+  }
+
+  const rootAst = getParsedModule(relPath, virtualFiles);
+  const rootCtx = {
+    relPath: normalizeRelPath(relPath),
+    componentName: path.basename(relPath, path.extname(relPath)),
+    namedDecls: rootAst ? collectNamedComponentDeclarations(rootAst) : new Map(),
+    imports: rootAst ? collectModuleImports(rootAst, relPath, virtualFiles) : new Map(),
+    importDepth: 0,
+    activeStack: new Set(),
+  };
+
+  const finalState = visitNode(
+    astNode,
+    {
+      currentLevel: initialLevel,
+      depth: clampLevel(initialDepth),
+      headingCount: 0,
+      hasH1: initialLevel >= 1,
+      contextLabel: label,
+    },
+    rootCtx,
+  );
+
+  return {
+    errors,
+    headingCount: finalState.headingCount,
+    visitedFiles,
+    resolvedHeadingsByFile,
+  };
 }
 
 /**
@@ -1383,4 +2086,358 @@ test('All auto-discovered page files under src/pages/ maintain valid branch-awar
     `expected at least 40 validated page return branches, validated ${totalValidatedBranches}`
   );
   assert.deepStrictEqual(allErrors, [], allErrors.join('\n'));
+});
+
+test('Import-graph QA catches synthetic child-component heading skips across static, lazy, drawer, and modal boundaries', () => {
+  // 1. Static imported child skipping h1 -> h4
+  {
+    const virtualFiles = new Map([
+      [
+        'src/pages/SyntheticStaticParent.tsx',
+        `
+          import { BadChild } from '../components/BadChild';
+          export function SyntheticStaticParent() {
+            return <main><h1>Root</h1><BadChild /></main>;
+          }
+        `,
+      ],
+      [
+        'src/components/BadChild.tsx',
+        `
+          export function BadChild() {
+            return <section><h4>Skipped Level</h4></section>;
+          }
+        `,
+      ],
+    ]);
+    const ast = getParsedModule('src/pages/SyntheticStaticParent.tsx', virtualFiles);
+    const result = validateImportGraphSubtree(ast, 'src/pages/SyntheticStaticParent.tsx', {
+      initialLevel: 0,
+      initialDepth: 1,
+      virtualFiles,
+    });
+    assert.ok(
+      result.errors.some((e) => e.includes('skipped heading level') && e.includes('BadChild.tsx')),
+      `expected static child skip error, got: ${result.errors.join('; ')}`,
+    );
+  }
+
+  // 2. Lazy imported child skipping h1 -> h4
+  {
+    const virtualFiles = new Map([
+      [
+        'src/pages/SyntheticLazyParent.tsx',
+        `
+          import { lazy, Suspense } from 'react';
+          const LazyHud = lazy(() => import('@/components/LazyHud').then((m) => ({ default: m.LazyHud })));
+          export function SyntheticLazyParent() {
+            return <main><h1>Map</h1><Suspense fallback={null}><LazyHud /></Suspense></main>;
+          }
+        `,
+      ],
+      [
+        'src/components/LazyHud.tsx',
+        `
+          export function LazyHud() {
+            return <div><h4>HUD Skip</h4></div>;
+          }
+        `,
+      ],
+    ]);
+    const ast = getParsedModule('src/pages/SyntheticLazyParent.tsx', virtualFiles);
+    const result = validateImportGraphSubtree(ast, 'src/pages/SyntheticLazyParent.tsx', {
+      initialLevel: 0,
+      initialDepth: 1,
+      virtualFiles,
+    });
+    assert.ok(
+      result.errors.some((e) => e.includes('skipped heading level') && e.includes('LazyHud.tsx')),
+      `expected lazy child skip error, got: ${result.errors.join('; ')}`,
+    );
+  }
+
+  // 3. DrawerShell child skipping h2 -> h4 inside drawer content
+  {
+    const virtualFiles = new Map([
+      [
+        'src/components/SyntheticDrawerHost.tsx',
+        `
+          import { BadDrawerTab } from './BadDrawerTab';
+          export function SyntheticDrawerHost() {
+            return (
+              <DrawerShell isOpen={true} setIsOpen={() => {}} title="Parcel" tabs={[]} activeTab="overview" onTabChange={() => {}}>
+                <BadDrawerTab />
+              </DrawerShell>
+            );
+          }
+        `,
+      ],
+      [
+        'src/components/BadDrawerTab.tsx',
+        `
+          export function BadDrawerTab() {
+            return <div><h4>Skipped Drawer Card</h4></div>;
+          }
+        `,
+      ],
+    ]);
+    const ast = getParsedModule('src/components/SyntheticDrawerHost.tsx', virtualFiles);
+    const result = validateImportGraphSubtree(ast, 'src/components/SyntheticDrawerHost.tsx', {
+      initialLevel: 1,
+      initialDepth: 1,
+      virtualFiles,
+    });
+    assert.ok(
+      result.errors.some((e) => e.includes('skipped heading level') && e.includes('BadDrawerTab.tsx')),
+      `expected drawer child skip error, got: ${result.errors.join('; ')}`,
+    );
+  }
+
+  // 4. Modal child skipping h2 (DialogTitle) -> h4 inside DialogContent
+  {
+    const virtualFiles = new Map([
+      [
+        'src/components/SyntheticModalHost.tsx',
+        `
+          import { ModalBody } from './ModalBody';
+          export function SyntheticModalHost() {
+            return (
+              <DialogContent>
+                <DialogTitle>Settings</DialogTitle>
+                <ModalBody />
+              </DialogContent>
+            );
+          }
+        `,
+      ],
+      [
+        'src/components/ModalBody.tsx',
+        `
+          export function ModalBody() {
+            return <div><h4>Skipped Modal Section</h4></div>;
+          }
+        `,
+      ],
+    ]);
+    const ast = getParsedModule('src/components/SyntheticModalHost.tsx', virtualFiles);
+    const result = validateImportGraphSubtree(ast, 'src/components/SyntheticModalHost.tsx', {
+      initialLevel: 1,
+      initialDepth: 1,
+      virtualFiles,
+    });
+    assert.ok(
+      result.errors.some((e) => e.includes('skipped heading level') && e.includes('ModalBody.tsx')),
+      `expected modal child skip error, got: ${result.errors.join('; ')}`,
+    );
+  }
+
+  // 4. Cyclic component imports terminate safely without infinite recursion
+  {
+    const virtualFiles = new Map([
+      [
+        'src/components/CycleA.tsx',
+        `
+          import { CycleB } from './CycleB';
+          export function CycleA() {
+            return <main><h1>Root</h1><HeadingSection level={2}><CycleB /></HeadingSection></main>;
+          }
+        `,
+      ],
+      [
+        'src/components/CycleB.tsx',
+        `
+          import { CycleA } from './CycleA';
+          export function CycleB() {
+            return <div><SectionHeading>Valid H2</SectionHeading><CycleA /></div>;
+          }
+        `,
+      ],
+    ]);
+    const ast = getParsedModule('src/components/CycleA.tsx', virtualFiles);
+    const result = validateImportGraphSubtree(ast, 'src/components/CycleA.tsx', {
+      initialLevel: 0,
+      initialDepth: 1,
+      virtualFiles,
+    });
+    assert.deepStrictEqual(result.errors, [], 'cyclic valid outline must terminate with zero errors');
+  }
+});
+
+test('Import-graph QA validates MapPage HUD overlays, src/pages/app/map/, drawer tabRegistry, AreaDetailPage, and modals', () => {
+  // 1. MapPage #app-root-container -> src/pages/app/map/ + floating HUD overlays
+  {
+    const relPath = 'src/pages/app/MapPage.tsx';
+    const ast = getParsedModule(relPath);
+    const normalNode = findJsxElementByAttr(ast, 'id', 'app-root-container');
+    assert.ok(normalNode, 'MapPage.tsx must contain #app-root-container');
+
+    const mapHudScope = new Set([
+      'MapToolsZone',
+      'MapStatusZone',
+      'SiteMeasurementHUD',
+      'FeaturePopup',
+      'LayerAttributionBar',
+      'SpatialDiagnosticsOverlay',
+      'RecentActivityPanel',
+      'TimeSeriesSliderHUD',
+    ]);
+
+    const result = validateImportGraphSubtree(normalNode, relPath, {
+      initialLevel: 0,
+      initialDepth: 1,
+      label: `${relPath} (#app-root-container import-graph)`,
+      followImportedComponents: (name) => mapHudScope.has(name),
+    });
+
+    assert.deepStrictEqual(result.errors, [], result.errors.join('\n'));
+    assert.ok(
+      result.visitedFiles.has('src/pages/app/map/MapStatusZone.tsx'),
+      'expected MapPage import-graph traversal to visit src/pages/app/map/MapStatusZone.tsx',
+    );
+    for (const expectedFile of [
+      'src/pages/app/map/MapToolsZone.tsx',
+      'src/components/map/SiteMeasurementHUD.tsx',
+      'src/components/map/FeaturePopup.tsx',
+      'src/components/map/LayerAttributionBar.tsx',
+      'src/components/map/SpatialDiagnosticsOverlay.tsx',
+      'src/components/map/RecentActivityPanel.tsx',
+      'src/components/map/TimeSeriesSliderHUD.tsx',
+    ]) {
+      assert.ok(
+        result.visitedFiles.has(expectedFile),
+        `expected MapPage import-graph traversal to visit ${expectedFile}`,
+      );
+      const fileHeadings = result.resolvedHeadingsByFile.get(expectedFile) ?? [];
+      assert.ok(
+        fileHeadings.some((h) => h.level === 2),
+        `expected ${expectedFile} to resolve to <h2> beneath MapPage <h1>, got: ${JSON.stringify(fileHeadings)}`,
+      );
+    }
+  }
+
+  // 2. Drawer tabRegistry.ts tabs inside DrawerShell (<HeadingSection level={3}> beneath <h2>)
+  {
+    const targets = discoverDrawerTabRegistryTargets('src/components/map/drawer/tabRegistry.ts');
+    assert.ok(
+      targets.length >= 6,
+      `expected at least 6 drawer tab targets in tabRegistry.ts, found ${targets.length}`,
+    );
+
+    const drawerCardScope = new Set([
+      'PropertySpatialContextCard',
+      'FloodWaterTableRiskCard',
+      'EnvironmentalSummaryCard',
+      'EarthEngineStatusBanner',
+      'ProgressiveAuthGateCard',
+      'WildfireRiskCard',
+      'NdviVegetationCard',
+      'SpectralVegetationSection',
+    ]);
+
+    const visitedAcrossDrawer = new Set();
+    const drawerErrors = [];
+    const drawerHeadingsByFile = new Map();
+
+    for (const target of targets) {
+      const resolved = resolveExportedComponentInModule(target.targetRelPath, target.importedName);
+      assert.ok(resolved, `must resolve drawer tab ${target.importedName} from ${target.targetRelPath}`);
+      const res = validateImportGraphSubtree(resolved.node, resolved.relPath, {
+        initialLevel: 2,
+        initialDepth: 3,
+        label: `DrawerShell -> ${resolved.relPath}`,
+        followImportedComponents: (name) => drawerCardScope.has(name),
+      });
+      drawerErrors.push(...res.errors);
+      for (const f of res.visitedFiles) visitedAcrossDrawer.add(f);
+      for (const [f, hs] of res.resolvedHeadingsByFile.entries()) {
+        drawerHeadingsByFile.set(f, [...(drawerHeadingsByFile.get(f) ?? []), ...hs]);
+      }
+    }
+
+    assert.deepStrictEqual(drawerErrors, [], drawerErrors.join('\n'));
+    for (const expectedFile of [
+      'src/components/map/drawer/ValuationTab.tsx',
+      'src/components/map/drawer/EnvironmentTab.tsx',
+      'src/components/map/PropertySpatialContextCard.tsx',
+      'src/components/map/drawer/FloodWaterTableRiskCard.tsx',
+      'src/components/map/EnvironmentalSummaryCard.tsx',
+      'src/components/map/EarthEngineStatusBanner.tsx',
+      'src/components/auth/ProgressiveAuthGateCard.tsx',
+      'src/components/environmental/WildfireRiskCard.tsx',
+      'src/components/environmental/NdviVegetationCard.tsx',
+    ]) {
+      assert.ok(
+        visitedAcrossDrawer.has(expectedFile),
+        `expected drawer tabRegistry traversal to visit ${expectedFile}`,
+      );
+      const hs = drawerHeadingsByFile.get(expectedFile) ?? [];
+      assert.ok(
+        hs.some((h) => h.level === 3),
+        `expected ${expectedFile} to resolve to <h3> inside DrawerShell, got: ${JSON.stringify(hs)}`,
+      );
+    }
+  }
+
+  // 3. AreaDetailPage env tab -> EnvironmentalSummaryCard & EarthEngineStatusBanner resolve to <h2>
+  {
+    const relPath = 'src/pages/app/AreaDetailPage.tsx';
+    const ast = getParsedModule(relPath);
+    const areaScope = new Set(['EnvironmentalSummaryCard', 'EarthEngineStatusBanner']);
+    const result = validateImportGraphSubtree(ast, relPath, {
+      initialLevel: 0,
+      initialDepth: 1,
+      label: `${relPath} (import-graph)`,
+      followImportedComponents: (name) => areaScope.has(name),
+    });
+    assert.deepStrictEqual(result.errors, [], result.errors.join('\n'));
+    for (const expectedFile of [
+      'src/components/map/EnvironmentalSummaryCard.tsx',
+      'src/components/map/EarthEngineStatusBanner.tsx',
+    ]) {
+      assert.ok(result.visitedFiles.has(expectedFile), `expected AreaDetailPage to visit ${expectedFile}`);
+      const hs = result.resolvedHeadingsByFile.get(expectedFile) ?? [];
+      assert.ok(
+        hs.length > 0 && hs.every((h) => h.level === 2),
+        `expected ${expectedFile} headings on AreaDetailPage to resolve to <h2>, got: ${JSON.stringify(hs)}`,
+      );
+    }
+  }
+
+  // 4. Modals: LayerPanel -> SymbologyPanel and FeasibilityDossierExportModal resolve to <h3> beneath <h2> DialogTitle
+  {
+    const layerPanelRel = 'src/components/map/LayerPanel.tsx';
+    const layerPanelAst = getParsedModule(layerPanelRel);
+    const symbologyResult = validateImportGraphSubtree(layerPanelAst, layerPanelRel, {
+      initialLevel: 2,
+      initialDepth: 3,
+      label: `${layerPanelRel} (SymbologyPanel modal)`,
+      followImportedComponents: (name) => name === 'SymbologyPanel' || name === 'Section',
+    });
+    assert.deepStrictEqual(symbologyResult.errors, [], symbologyResult.errors.join('\n'));
+    const symbologyHeadings =
+      symbologyResult.resolvedHeadingsByFile.get('src/components/map/SymbologyPanel.tsx') ?? [];
+    assert.ok(
+      symbologyHeadings.length > 0 && symbologyHeadings.every((h) => h.level === 3),
+      `expected SymbologyPanel sections to resolve to <h3> inside DialogContent, got: ${JSON.stringify(symbologyHeadings)}`,
+    );
+
+    const dossierRel = 'src/components/planning/permitwise/FeasibilityDossierExportModal.tsx';
+    const dossierAst = getParsedModule(dossierRel);
+    const dossierResult = validateImportGraphSubtree(dossierAst, dossierRel, {
+      initialLevel: 1,
+      initialDepth: 2,
+      label: `${dossierRel} (modal)`,
+      followImportedComponents: () => false,
+    });
+    assert.deepStrictEqual(dossierResult.errors, [], dossierResult.errors.join('\n'));
+    const dossierHeadings = dossierResult.resolvedHeadingsByFile.get(dossierRel) ?? [];
+    assert.ok(
+      dossierHeadings.some((h) => h.level === 2 && h.tag.includes('DialogTitle')),
+      'FeasibilityDossierExportModal must expose <h2> DialogTitle',
+    );
+    assert.ok(
+      dossierHeadings.filter((h) => h.level === 3).length >= 4,
+      `expected FeasibilityDossierExportModal to render >= 4 <h3> headings via SectionHeading, got: ${JSON.stringify(dossierHeadings)}`,
+    );
+  }
 });

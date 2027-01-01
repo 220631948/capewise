@@ -61,6 +61,7 @@ import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
 import { Popup } from "react-map-gl/maplibre";
 import { MapPin, TrendingUp, Building2, Ruler, Camera, FileDown, Loader2, UserCheck, Search, ExternalLink, X, Compass, ChevronLeft, ChevronRight, Image as ImageIcon, Waves, BadgeCheck, Map as MapIcon } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { getZoningDetails } from '@/utils/zoningLookup';
 import { isCapeFlatsLowLyingCatchment } from '@/services/riskService';
@@ -428,10 +429,10 @@ export const FeaturePopupContent: React.FC<FeaturePopupProps> = ({
         {/* Header */}
         <div className="bg-muted/80 border-b border-border-default/70 p-3.5 flex items-start justify-between shrink-0">
           <div>
-            <h4 className="font-bold text-fg-primary capitalize leading-tight flex items-center gap-1.5 text-sm">
+            <SectionHeading className="font-bold text-fg-primary capitalize leading-tight flex items-center gap-1.5 text-sm">
               <MapPin className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" />
               {isDrawingAnnotation ? 'Map Annotation' : `ERF ${erfNo} — ${suburb}`}
-            </h4>
+            </SectionHeading>
             <span className="text-[10px] font-bold text-fg-secondary uppercase tracking-wider mt-0.5 block">
                {isDrawingAnnotation ? popupInfo.feature.properties?.title : `Layer: ${layerName}`}
             </span>

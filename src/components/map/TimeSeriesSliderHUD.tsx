@@ -80,6 +80,7 @@ import {
   Sliders
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import {
   useOverlayRegistry,
   useHudExclusiveExpandSubscription,
@@ -278,7 +279,7 @@ export const TimeSeriesSliderHUD: React.FC<TimeSeriesSliderHUDProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-fg-primary tracking-wide">Spatial Time-Series Filter</h4>
+                    <SectionHeading className="text-sm font-bold text-fg-primary tracking-wide">Spatial Time-Series Filter</SectionHeading>
                     <span className="text-[11px] font-mono tracking-normal bg-primary-500/10 dark:bg-primary-950 text-primary-700 dark:text-primary-300 border border-primary-500/20 dark:border-primary-800/50 px-2 py-0.5 rounded-md">
                       CoCT Deeds & GIS
                     </span>

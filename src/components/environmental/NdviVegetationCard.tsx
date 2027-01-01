@@ -37,6 +37,7 @@
 import React from 'react';
 import { Trees, Satellite, Sun, Cloud, Layers, Check, AlertCircle, Droplets, Flame } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { cn } from '@/lib/utils';
 import { classifyNdviPresentation, formatSignedNdvi } from '@/utils/ndviThresholds';
 
@@ -142,9 +143,9 @@ export const NdviVegetationCard: React.FC<NdviVegetationCardProps> = ({
             <Trees className="h-4.5 w-4.5" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h5 className="text-sm font-semibold text-fg-primary">
+            <SectionHeading className="text-sm font-semibold text-fg-primary">
               Sentinel-2 Spectral Vegetation Health
-            </h5>
+            </SectionHeading>
             <p className="text-[11px] text-fg-secondary">
               Copernicus L2A 10m / 20m multispectral COG sampling
             </p>

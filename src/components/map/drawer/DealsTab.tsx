@@ -69,6 +69,7 @@ import {
   Legend
 } from 'recharts';
 import { Button } from '@/components/ui/Button';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { AnnotationCard } from '@/components/annotations/AnnotationCard';
@@ -295,9 +296,9 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-semibold text-fg-primary">
+                <SectionHeading className="text-xs font-semibold text-fg-primary">
                   CRM Acquisition Pipeline
-                </h4>
+                </SectionHeading>
               </div>
               <span className="text-[11px] font-mono bg-state-success/15 text-state-success px-2 py-0.5 rounded-full font-semibold border border-state-success/30">
                 10-stage pipeline
@@ -333,9 +334,9 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-semibold text-fg-primary">
+                <SectionHeading className="text-xs font-semibold text-fg-primary">
                   Site Assembly & Cadastral Union
-                </h4>
+                </SectionHeading>
               </div>
               <span className="tabular-nums font-mono text-[10px] text-surface-500 font-semibold">
                 {assembledParcels.length} Parcels Assembled
@@ -379,9 +380,9 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-                <h4 className="text-xs font-semibold text-fg-primary">
+                <SectionHeading className="text-xs font-semibold text-fg-primary">
                   SARS Section 13quat UDZ Tax Incentive
-                </h4>
+                </SectionHeading>
               </div>
               <span className="text-[11px] tabular-nums font-mono uppercase bg-primary-100 dark:bg-primary-950 text-primary-700 dark:text-primary-300 px-2 py-0.5 rounded-full font-bold border border-primary-200/50 dark:border-primary-800/50">
                 Sunset: 31 Mar 2030
@@ -479,9 +480,9 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
             /* Empty state: no sourced second parcel, so no audit table or variance chart. */
             <div className="p-4 rounded-xl border border-dashed border-border-default bg-elevated/60 text-center space-y-2">
               <Scale className="w-5 h-5 mx-auto text-surface-400" aria-hidden="true" />
-              <h4 className="text-xs font-bold text-fg-primary tracking-wider uppercase font-mono">
+              <SectionHeading className="text-xs font-bold text-fg-primary tracking-wider uppercase font-mono">
                 Side-By-Side Property Audit
-              </h4>
+              </SectionHeading>
               <p className="text-xs text-fg-secondary">
                 Add a second parcel to Compare to see sourced valuation, extent and zoning variance.
               </p>
@@ -492,9 +493,9 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
           ) : (
             <div className="space-y-4">
             <div className="space-y-2">
-            <h4 id="side-by-side-property-audit-heading" className="text-xs font-bold text-fg-primary tracking-wider uppercase font-mono">
+            <SectionHeading id="side-by-side-property-audit-heading" className="text-xs font-bold text-fg-primary tracking-wider uppercase font-mono">
               Side-By-Side Property Audit
-            </h4>
+            </SectionHeading>
             <div className="border border-border-default/80 rounded-xl overflow-hidden shadow-xs bg-elevated/80 backdrop-blur-xs">
               <Table disableWrapper aria-labelledby="side-by-side-property-audit-heading" className="w-full text-left border-collapse text-xs">
                 <thead>

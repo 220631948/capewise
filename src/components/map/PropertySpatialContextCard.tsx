@@ -78,6 +78,7 @@ import {
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 import {
   PropertySpatialDossier,
@@ -322,9 +323,9 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
             <Compass className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="text-xs font-bold text-surface-900 uppercase tracking-widest leading-none">
+            <SectionHeading className="text-xs font-bold text-surface-900 uppercase tracking-widest leading-none">
               Environmental & Spatial Context
-            </h4>
+            </SectionHeading>
             <p className="text-[10px] text-fg-secondary mt-0.5">
               Live atmospheric, wildfire, seismic & transit feeds
             </p>

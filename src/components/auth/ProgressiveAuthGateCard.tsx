@@ -44,6 +44,7 @@
 import React from 'react';
 import { FileDown, Lock, LogIn, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { cn } from '@/lib/utils';
 
 export type ProgressiveAuthGateMetricTone = 'neutral' | 'info' | 'warning' | 'success';
@@ -121,9 +122,9 @@ export const ProgressiveAuthGateCard: React.FC<ProgressiveAuthGateCardProps> = (
                 {title}
               </p>
             ) : (
-              <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
+              <SectionHeading className="text-xs font-bold uppercase tracking-wider text-fg-primary">
                 {title}
-              </h4>
+              </SectionHeading>
             )}
             {hasMetrics && (
               <span className="rounded-full border border-border-control bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-fg-secondary">
