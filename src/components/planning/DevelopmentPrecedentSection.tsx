@@ -98,7 +98,6 @@ function buildPrecedentTeaserMetrics(
     },
   ];
 }
-
 export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionProps> = ({
   feature,
   onSignIn,
@@ -106,8 +105,10 @@ export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionPr
   onExportDossier,
   clientDeps,
 }) => {
-  const authCtx = useContext(AuthContext);
-  const authUid = authCtx?.user?.uid ?? null;
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
+  const authLoading = Boolean(authContext?.loading);
   const identity = useMemo(() => extractParcelIdentity(feature), [feature]);
   const identityKey = `${identity.sg26 ?? ''}|${identity.erfNumber ?? ''}|${identity.suburb ?? ''}`;
 
@@ -116,12 +117,26 @@ export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionPr
 
   const run = useCallback(() => {
     const runId = ++runIdRef.current;
+    if (authLoading && !clientDeps?.getToken) {
+      setState({ kind: 'loading', slow: false });
+      return;
+    }
+
     setState({ kind: 'loading', slow: false });
     const slowTimer = setTimeout(() => {
       if (runIdRef.current === runId) setState({ kind: 'loading', slow: true });
     }, SLOW_NETWORK_MS);
 
-    fetchDevelopmentPrecedent(identity, clientDeps)
+    const resolvedGetToken =
+      clientDeps?.getToken ??
+      (authContext
+        ? async () => (authUser ? ((await authUser.getIdToken()) ?? null) : null)
+        : undefined);
+
+    fetchDevelopmentPrecedent(identity, {
+      ...clientDeps,
+      getToken: resolvedGetToken,
+    })
       .then((outcome: DevelopmentPrecedentFetchOutcome) => {
         clearTimeout(slowTimer);
         if (runIdRef.current !== runId) return;
@@ -156,7 +171,7 @@ export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionPr
         if (runIdRef.current !== runId) return;
         setState({ kind: 'error', message: 'Development precedent could not be loaded.' });
       });
-  }, [identity, clientDeps]);
+  }, [identity, authContext, authUser, authLoading, clientDeps]);
 
   useEffect(() => {
     run();
@@ -219,7 +234,10 @@ export const DevelopmentPrecedentSection: React.FC<DevelopmentPrecedentSectionPr
 
   if (state.kind === 'forbidden') {
     return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
+      <div
+        className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3"
+        data-testid="development-precedent-forbidden"
+      >
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
           Your account does not have access to this parcel’s approval history.

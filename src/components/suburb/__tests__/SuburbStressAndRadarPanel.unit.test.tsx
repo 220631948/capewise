@@ -724,7 +724,7 @@ describe('SuburbStressAndRadarPanel', () => {
 
     await withPanelDom(
       async ({ doc, click }) => {
-        // Attempt 1: HTTP 503 error alert with 44px Retry button
+        // Attempt 1: HTTP 500 error alert with 44px Retry button
         const alertBanner = doc.querySelector('[role="alert"]');
         assert.ok(alertBanner, 'Error alert banner should render on network failure');
         const retryBtn1 = alertBanner.querySelector('button');
@@ -732,7 +732,7 @@ describe('SuburbStressAndRadarPanel', () => {
         assert.ok(retryBtn1.className.includes('min-h-[44px]'));
         await click(retryBtn1);
 
-        // Attempt 2: upstream-unavailable banner with plain-language copy & no raw code
+        // Attempt 2: HTTP 502 upstream-unavailable banner with plain-language copy & no raw code
         const statusText = doc.body.textContent ?? '';
         assert.ok(
           !statusText.includes('arcgis_error_500'),
@@ -756,12 +756,12 @@ describe('SuburbStressAndRadarPanel', () => {
           if (url.includes('/api/suburbs/stress')) {
             stressAttempt += 1;
             if (stressAttempt === 1) {
-              return { ok: false, status: 503, json: async () => ({}) } as Response;
+              return { ok: false, status: 500, json: async () => ({}) } as Response;
             }
             if (stressAttempt === 2) {
               return {
-                ok: true,
-                status: 200,
+                ok: false,
+                status: 502,
                 json: async () => ({
                   data: {
                     rows: [],
