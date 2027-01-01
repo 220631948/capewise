@@ -10,6 +10,8 @@
  *   - Verify sync is idempotent on repeated invocations
  *   - Verify parity check passes when hashes match and obsolete files are absent
  *   - Verify parity check fails on SHA-256 mismatch, missing worker, or obsolete files
+ *   - Verify `--staged` mode inspects the git index snapshot (false-pass prevention,
+ *     false-fail prevention, staged deletion, and fail-closed exit 2 outside git repos)
  *   - Verify `.github/workflows/ci.yml` runs `npm run qa:maplibre-worker` before
  *     `npm run build` in `jobs.lint-typecheck-build`
  *
@@ -17,18 +19,23 @@
  *   Auto-discovered QA test suite run by `npm run test:discover`.
  *
  * DEPENDENCIES:
- *   - node:test, node:assert/strict, node:fs, node:os, node:path
+ *   - node:test, node:assert/strict, node:child_process, node:fs, node:os, node:path, node:url
  *   - ../sync-maplibre-worker.mjs, ./verify-maplibre-worker.mjs
  *
  * DATA FLOW:
- *   Input:  temporary fixture directories with mock worker files
+ *   Input:  temporary fixture directories and temporary git repos with mock worker files
  *   Output: pass/fail assertions
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-28: Created working-tree parity and CI workflow order tests.
+ *   - 2027-01-01: Added temporary-git-repo tests for `--staged` git index parity mode.
  * ============================================================
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +49,7 @@ import { verifyMaplibreWorker } from './verify-maplibre-worker.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(__filename), '..', '..');
+const SCRIPT_PATH = fileURLToPath(new URL('./verify-maplibre-worker.mjs', import.meta.url));
 
 /**
  * Extract ordered `run:` commands from a specific job in `.github/workflows/ci.yml`.
@@ -143,6 +151,26 @@ function makeTempFixture() {
   return dir;
 }
 
+function withTempGitRepo(initialFiles, fn) {
+  const dir = makeTempFixture();
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+    writeFileSync(join(dir, '.gitignore'), 'node_modules/\n', 'utf8');
+    for (const [relPath, content] of Object.entries(initialFiles)) {
+      const fullPath = join(dir, relPath);
+      mkdirSync(dirname(fullPath), { recursive: true });
+      writeFileSync(fullPath, content, 'utf8');
+    }
+    execFileSync('git', ['add', '.'], { cwd: dir });
+    execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: dir });
+    return fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 test('syncMaplibreWorker copies worker, removes obsolete files, and is idempotent', () => {
   const dir = makeTempFixture();
   try {
@@ -219,4 +247,128 @@ test('ci.yml runs npm run qa:maplibre-worker before npm run build in jobs.lint-t
     () => assertWorkerGateBeforeBuild(invertedCiYml),
     /must run `npm run qa:maplibre-worker`.*before `npm run build`/,
   );
+});
+
+test('--staged rejects stale staged worker even when working-tree worker on disk is synced', () => {
+  const syncedWorker = 'export const workerVersion = "6.23.1";\n';
+  const staleWorker = 'export const workerVersion = "6.15.0";\n';
+  withTempGitRepo({ [TARGET_WORKER_REL_PATH]: staleWorker }, (dir) => {
+    writeFileSync(join(dir, SOURCE_WORKER_REL_PATH), syncedWorker, 'utf8');
+    // Sync only on disk without staging public/maplibre-gl-worker.mjs.
+    writeFileSync(join(dir, TARGET_WORKER_REL_PATH), syncedWorker, 'utf8');
+
+    const result = verifyMaplibreWorker(dir, { staged: true });
+    assert.equal(result.ok, false);
+    assert.equal(result.blocked, false);
+    assert.ok(result.errors.some((e) => e.includes('SHA-256 mismatch')));
+
+    const cli = spawnSync(process.execPath, [SCRIPT_PATH, '--staged'], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(cli.status, 1);
+    assert.match(cli.stderr, /SHA-256 mismatch/);
+  });
+});
+
+test('--staged rejects obsolete worker file still in git index even after disk deletion', () => {
+  const syncedWorker = 'export const workerVersion = "6.23.1";\n';
+  const obsoleteFile = OBSOLETE_PUBLIC_WORKER_FILES[0];
+  withTempGitRepo(
+    {
+      [TARGET_WORKER_REL_PATH]: syncedWorker,
+      [obsoleteFile]: 'obsolete shared chunk\n',
+    },
+    (dir) => {
+      writeFileSync(join(dir, SOURCE_WORKER_REL_PATH), syncedWorker, 'utf8');
+      // Delete only on disk; git index still contains the obsolete file.
+      unlinkSync(join(dir, obsoleteFile));
+
+      const result = verifyMaplibreWorker(dir, { staged: true });
+      assert.equal(result.ok, false);
+      assert.equal(result.blocked, false);
+      assert.deepEqual(result.obsoletePresent, [obsoleteFile]);
+
+      const cli = spawnSync(process.execPath, [SCRIPT_PATH, '--staged'], {
+        cwd: dir,
+        encoding: 'utf8',
+      });
+      assert.equal(cli.status, 1);
+      assert.match(cli.stderr, /Obsolete worker artifact present in git index/);
+    },
+  );
+});
+
+test('--staged passes when staged worker is synced despite corrupted disk worker and untracked obsolete file', () => {
+  const syncedWorker = 'export const workerVersion = "6.23.1";\n';
+  const obsoleteFile = OBSOLETE_PUBLIC_WORKER_FILES[0];
+  withTempGitRepo({ [TARGET_WORKER_REL_PATH]: 'old worker\n' }, (dir) => {
+    writeFileSync(join(dir, SOURCE_WORKER_REL_PATH), syncedWorker, 'utf8');
+    writeFileSync(join(dir, TARGET_WORKER_REL_PATH), syncedWorker, 'utf8');
+    execFileSync('git', ['add', TARGET_WORKER_REL_PATH], { cwd: dir });
+
+    // Corrupt working-tree worker and leave an untracked obsolete artifact on disk.
+    writeFileSync(join(dir, TARGET_WORKER_REL_PATH), 'corrupted unstaged bytes\n', 'utf8');
+    writeFileSync(join(dir, obsoleteFile), 'untracked obsolete artifact\n', 'utf8');
+
+    const result = verifyMaplibreWorker(dir, { staged: true });
+    assert.equal(result.ok, true);
+    assert.equal(result.blocked, false);
+    assert.equal(result.sourceHash, result.targetHash);
+    assert.deepEqual(result.obsoletePresent, []);
+    assert.deepEqual(result.errors, []);
+
+    const cli = spawnSync(process.execPath, [SCRIPT_PATH, '--staged'], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(cli.status, 0);
+    assert.match(cli.stdout, /PASS/);
+  });
+});
+
+test('--staged rejects staged deletion of public/maplibre-gl-worker.mjs', () => {
+  const syncedWorker = 'export const workerVersion = "6.23.1";\n';
+  withTempGitRepo({ [TARGET_WORKER_REL_PATH]: syncedWorker }, (dir) => {
+    writeFileSync(join(dir, SOURCE_WORKER_REL_PATH), syncedWorker, 'utf8');
+    execFileSync('git', ['rm', '-q', TARGET_WORKER_REL_PATH], { cwd: dir });
+    // Even if recreated on disk without staging, git index still has it deleted.
+    mkdirSync(join(dir, 'public'), { recursive: true });
+    writeFileSync(join(dir, TARGET_WORKER_REL_PATH), syncedWorker, 'utf8');
+
+    const result = verifyMaplibreWorker(dir, { staged: true });
+    assert.equal(result.ok, false);
+    assert.equal(result.blocked, false);
+    assert.ok(result.errors.some((e) => e.includes('Missing synced worker in git index')));
+
+    const cli = spawnSync(process.execPath, [SCRIPT_PATH, '--staged'], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(cli.status, 1);
+    assert.match(cli.stderr, /Missing synced worker in git index/);
+  });
+});
+
+test('--staged fails closed with exit 2 in a non-git directory', () => {
+  const dir = makeTempFixture();
+  try {
+    const syncedWorker = 'export const workerVersion = "6.23.1";\n';
+    writeFileSync(join(dir, SOURCE_WORKER_REL_PATH), syncedWorker, 'utf8');
+    writeFileSync(join(dir, TARGET_WORKER_REL_PATH), syncedWorker, 'utf8');
+
+    const result = verifyMaplibreWorker(dir, { staged: true });
+    assert.equal(result.ok, false);
+    assert.equal(result.blocked, true);
+    assert.ok(result.errors.some((e) => e.includes('Git index lookup failed')));
+
+    const cli = spawnSync(process.execPath, [SCRIPT_PATH, '--staged'], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(cli.status, 2);
+    assert.match(cli.stderr, /BLOCKED/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

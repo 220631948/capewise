@@ -13,7 +13,7 @@
 #   - Reject staged files that still contain unresolved git conflict markers
 #   - Run ESLint on staged files inside configured lint targets (fail-closed when ESLint cannot run)
 #   - Run citation-drift verification when Markdown or adapter files are staged (fail-closed)
-#   - Run MapLibre worker parity verification when package.json, package-lock.json, or public/maplibre-gl-* files are staged (fail-closed)
+#   - Run staged MapLibre worker parity verification (scripts/qa/verify-maplibre-worker.mjs --staged) when package.json, package-lock.json, scripts/sync-maplibre-worker.mjs, or public/maplibre-gl-* files are staged (fail-closed)
 #
 # DEPENDENCIES:
 #   - scripts/quality/security-gate.sh + gitleaks (fail-closed when absent)
@@ -33,6 +33,9 @@
 #     (verify-no-conflict-markers --staged, lint-staged-blobs.mjs, verify-citation-drift --staged).
 #   - 2026-12-31: stage 7 added. Enforce MapLibre worker parity when package manifests
 #     or public/maplibre-gl-* assets are staged.
+#   - 2027-01-01: stage 7 now inspects the staged git index directly via
+#     `node scripts/qa/verify-maplibre-worker.mjs --staged`, triggers on
+#     `scripts/sync-maplibre-worker.mjs`, and treats exit 2 / unexpected codes as BLOCKED.
 # ============================================================
 set -euo pipefail
 
@@ -228,35 +231,42 @@ else
   esac
 fi
 
-# 7. MapLibre worker parity gate (package manifests & worker assets).
-# Runs whenever package.json, package-lock.json, or any public/maplibre-gl-* file is staged
-# (including deletions) so stale or obsolete worker artifacts fail closed at commit time
-# without slowing unrelated commits.
+# 7. MapLibre worker parity gate (package manifests, sync script & worker assets).
+# Runs whenever package.json, package-lock.json, scripts/sync-maplibre-worker.mjs, or any
+# public/maplibre-gl-* file is staged (including deletions) and verifies the staged git index
+# snapshot via --staged so unstaged disk files cannot mask drift or block valid commits.
 STAGED_MAPLIBRE_FILES=()
 while IFS= read -r -d '' file; do
   case "$file" in
-    package.json|package-lock.json|public/maplibre-gl-*)
+    package.json|package-lock.json|scripts/sync-maplibre-worker.mjs|public/maplibre-gl-*)
       STAGED_MAPLIBRE_FILES+=("$file")
       ;;
   esac
 done < <(git diff --cached --name-only --diff-filter=ACMRD -z)
 
 if [ "${#STAGED_MAPLIBRE_FILES[@]}" -eq 0 ]; then
-  echo "ℹ️  [MapLibre Worker Gate] No staged package manifests or MapLibre worker files — skipping parity check."
+  echo "ℹ️  [MapLibre Worker Gate] No staged package manifests, sync script, or MapLibre worker files — skipping parity check."
 else
   if [ ! -f scripts/qa/verify-maplibre-worker.mjs ]; then
-    echo "⚠️  [MapLibre Worker Gate] BLOCKED — scripts/qa/verify-maplibre-worker.mjs is missing."
-    exit 1
+    echo "⛔ [MapLibre Worker Gate] BLOCKED — scripts/qa/verify-maplibre-worker.mjs is missing."
+    exit 2
   fi
-  echo "🗺️  [MapLibre Worker Gate] Verifying MapLibre worker parity (${#STAGED_MAPLIBRE_FILES[@]} staged trigger file(s))..."
+  echo "🗺️  [MapLibre Worker Gate] Verifying staged MapLibre worker parity (${#STAGED_MAPLIBRE_FILES[@]} staged trigger file(s))..."
   WORKER_RC=0
-  npm run qa:maplibre-worker || WORKER_RC=$?
+  node scripts/qa/verify-maplibre-worker.mjs --staged || WORKER_RC=$?
   case "$WORKER_RC" in
     0)
-      echo "✅ [MapLibre Worker Gate] MapLibre worker parity check passed." ;;
-    *)
-      echo "❌ [MapLibre Worker Gate Error] MapLibre worker parity check failed (exit $WORKER_RC)."
+      echo "✅ [MapLibre Worker Gate] Staged MapLibre worker parity check passed." ;;
+    1)
+      echo "❌ [MapLibre Worker Gate Error] Staged MapLibre worker parity check failed."
       echo "Run 'npm run sync:maplibre-worker' and stage the updated public/maplibre-gl-* files before committing."
+      exit 1 ;;
+    2)
+      echo "⛔ [MapLibre Worker Gate] BLOCKED — MapLibre worker staged index check could not run."
+      echo "Resolve any git index error or merge conflict and re-commit."
+      exit 2 ;;
+    *)
+      echo "⚠️  [MapLibre Worker Gate] Unexpected exit $WORKER_RC — treat as BLOCKED, not as a pass."
       exit "$WORKER_RC" ;;
   esac
 fi
