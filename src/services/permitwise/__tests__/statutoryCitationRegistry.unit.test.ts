@@ -82,6 +82,18 @@ describe('statutoryCitationRegistry', () => {
     assert.ok(slope.fullCitation.includes('National Building Regulations and Building Standards Act 103 of 1977'));
     assert.ok(slope.fullCitation.includes('SANS 10400-H'));
 
+    const sans10400H = getStatutoryCitation('NBR_PART_H_FOUNDATIONS');
+    assert.ok(sans10400H.fullCitation.includes('SANS 10400-H'));
+    assert.deepStrictEqual(sans10400H.mpblSections, []);
+
+    const nhbrc = getStatutoryCitation('NHBRC_SITE_CLASSIFICATION');
+    assert.ok(nhbrc.fullCitation.includes('NHBRC Home Building Manual'));
+    assert.deepStrictEqual(nhbrc.mpblSections, []);
+
+    const dms126 = getStatutoryCitation('DMS_ITEM_126_RETAINING_STRUCTURES');
+    assert.ok(dms126.fullCitation.includes('CoCT MPBL Schedule 3 (DMS) Item 126'));
+    assert.deepStrictEqual(dms126.mpblSections, []);
+
     const preApp = getStatutoryCitation('MPBL_SECTION_70_PRE_APP');
     assert.strictEqual(preApp.sectionRef, 'MPBL Section 70');
 

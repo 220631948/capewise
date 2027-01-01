@@ -103,6 +103,8 @@ export interface BaseFeasibilityDossierInput {
   address?: string;
   pdfBinarySha256?: string;
   includeUnvaluedExplanatoryNote: boolean;
+  /** Optional deterministic appendix fields to include in the canonical SHA-256 seal digest. */
+  extraCanonicalFields?: Record<string, unknown>;
 }
 
 /**
@@ -145,6 +147,7 @@ export async function buildBaseFeasibilityDossierPayload(
     profile,
     generatedAt: generatedIso,
     tenantId,
+    ...(input.extraCanonicalFields ?? {}),
   };
 
   const seal = await computeCanonicalPayloadDigestAsync(

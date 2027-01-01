@@ -46,6 +46,9 @@ export type StatutoryCitationKey =
   | 'SEWER_CAPACITY_MORATORIUM'
   | 'NEM_PAA_PROTECTED_AREA'
   | 'STEEP_SLOPE_GEOTECHNICAL'
+  | 'NBR_PART_H_FOUNDATIONS'
+  | 'NHBRC_SITE_CLASSIFICATION'
+  | 'DMS_ITEM_126_RETAINING_STRUCTURES'
   | 'DMRE_EPC_SANS_1544'
   | 'SANS_10400_XA_ENERGY_USAGE'
   | 'MPBL_SECTION_35_BASE_RIGHTS'
@@ -254,6 +257,56 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
       'CoCT MPBL Schedule 3 (DMS) Item 126; National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H)',
     verificationNote:
       'Primary source: DMS Item 126 regulates earth banks, retaining structures, and slope modifications; foundation geotechnical engineering falls under the National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H). Main MPBL has 142 sections.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  NBR_PART_H_FOUNDATIONS: {
+    key: 'NBR_PART_H_FOUNDATIONS',
+    statuteName:
+      'National Building Regulations and Building Standards Act 103 of 1977 (Part H: Foundations)',
+    sectionRef:
+      'National Building Regulations and Building Standards Act 103 of 1977, Part H (SANS 10400-H)',
+    fullCitation:
+      'National Building Regulations and Building Standards Act 103 of 1977, Part H — Foundations (SANS 10400-H)',
+    noticePrefix:
+      'National Building Regulations Act 103 of 1977, Part H (SANS 10400-H)',
+    checklistLabel: 'SANS 10400-H Foundation & Excavation Geotechnical Design',
+    sourceRef:
+      'National Building Regulations and Building Standards Act 103 of 1977, Part H (SANS 10400-H)',
+    verificationNote:
+      'Primary source: Part H of the National Building Regulations under the National Building Regulations and Building Standards Act 103 of 1977 (deemed-to-satisfy standard SANS 10400-H) governs foundation site classes, competent-person geotechnical investigation, lateral support, and dewatering design.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  NHBRC_SITE_CLASSIFICATION: {
+    key: 'NHBRC_SITE_CLASSIFICATION',
+    statuteName:
+      'Housing Consumers Protection Measures Act 95 of 1998 — NHBRC Home Building Manual',
+    sectionRef:
+      'Housing Consumers Protection Measures Act 95 of 1998; NHBRC Home Building Manual (Part 1, Site Classification)',
+    fullCitation:
+      'Housing Consumers Protection Measures Act 95 of 1998 — NHBRC Home Building Manual Site Classification (Classes R, C, H, S, P)',
+    noticePrefix: 'NHBRC Home Building Manual (Act 95 of 1998)',
+    checklistLabel: 'NHBRC Site Classification & Competent Person Geotechnical Sign-Off',
+    sourceRef:
+      'Housing Consumers Protection Measures Act 95 of 1998; NHBRC Home Building Manual (Site Classification)',
+    verificationNote:
+      'Primary source: The NHBRC Home Building Manual issued under the Housing Consumers Protection Measures Act 95 of 1998 mandates formal site classification (Classes R, C, H, S, P) and competent-person (PrEng / PrSciNat) foundation sign-off for residential developments.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMS_ITEM_126_RETAINING_STRUCTURES: {
+    key: 'DMS_ITEM_126_RETAINING_STRUCTURES',
+    statuteName:
+      'City of Cape Town Municipal Planning By-Law (2015) Schedule 3 (Development Management Scheme)',
+    sectionRef: 'CoCT MPBL Schedule 3 (DMS) Item 126',
+    fullCitation:
+      'CoCT MPBL Schedule 3 (DMS) Item 126 — Earth Banks and Retaining Structures (>1.5 m)',
+    noticePrefix: 'CoCT MPBL Schedule 3 (DMS) Item 126',
+    checklistLabel: 'DMS Item 126 Retaining Structure & Earth Bank Compliance (>1.5 m)',
+    sourceRef: 'CoCT MPBL Schedule 3 (DMS) Item 126',
+    verificationNote:
+      'Primary source: City of Cape Town Development Management Scheme (Schedule 3 to MPBL 2015) Item 126 regulates earth banks, cut-and-fill modifications, and retaining structures exceeding 1.5 m above existing ground level. Main MPBL has 142 sections.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

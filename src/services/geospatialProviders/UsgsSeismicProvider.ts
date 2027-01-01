@@ -64,6 +64,10 @@ import { dataGovernor } from '@/services/DataGovernor';
 import { resolveBrowserProxyUrl } from '@/utils/apiConfig';
 import { haversineKilometers } from '@/utils/haversine';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
+import {
+  GeotechnicalScreeningService,
+  type SeismicAmplificationTier,
+} from '@/services/permitwise/GeotechnicalScreeningService';
 
 export interface SeismicEventRecord {
   id: string;
@@ -75,6 +79,14 @@ export interface SeismicEventRecord {
   distanceKmToParcel?: number;
 }
 
+export interface SeismicSiteAmplificationContext {
+  status: 'MAPPED' | 'UNKNOWN_COVERAGE';
+  geologicalUnitName: string | null;
+  siteClass: string;
+  amplificationFactor: SeismicAmplificationTier;
+  liquefactionSusceptibility: 'LOW' | 'MODERATE' | 'HIGH' | 'UNVERIFIED';
+}
+
 export interface PropertySeismicRiskSummary {
   nearestEvent: SeismicEventRecord | null;
   regionalEventCount30d: number;
@@ -82,6 +94,7 @@ export interface PropertySeismicRiskSummary {
   nearestFaultDistanceEstimateKm: number;
   baselineHazardTier: 'VERY_LOW' | 'LOW' | 'MODERATE' | 'NOTABLE';
   geotechnicalNote: string;
+  siteAmplificationContext: SeismicSiteAmplificationContext;
   retrievedAt: string;
   attribution: string;
 }
@@ -233,13 +246,28 @@ export class UsgsSeismicProvider implements GeospatialDataProvider {
           tier = 'LOW';
         }
 
+        const geotech = GeotechnicalScreeningService.screenParcel({
+          coordinates: [lon, lat],
+        });
+        const siteAmplificationContext: SeismicSiteAmplificationContext = {
+          status: geotech.status,
+          geologicalUnitName: geotech.geologicalUnit?.name ?? null,
+          siteClass: geotech.siteClass,
+          amplificationFactor: geotech.seismicAmplification.tier,
+          liquefactionSusceptibility: geotech.seismicAmplification.liquefactionSusceptibility,
+        };
+        const regionalBaseline =
+          'Western Cape is characterized as an intraplate stable continental region (SCR) with moderate historical seismic risk associated with the 1969 Ceres M6.3 event.';
+        const geotechnicalNote = `${regionalBaseline} ${geotech.seismicAmplification.advisory}`;
+
         return {
           nearestEvent: nearest,
           regionalEventCount30d: events.length,
           nearestFaultZone: nearestFaultName,
           nearestFaultDistanceEstimateKm: nearestFaultKm,
           baselineHazardTier: tier,
-          geotechnicalNote: 'Western Cape is characterized as an intraplate stable continental region (SCR); moderate historical seismic risk associated with 1969 Ceres M6.3 event.',
+          geotechnicalNote,
+          siteAmplificationContext,
           retrievedAt: new Date().toISOString(),
           attribution: this.defaultAttribution
         };

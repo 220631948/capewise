@@ -99,6 +99,11 @@ import {
   type SpatialEvidenceLedgerRecord,
   type SpatialEvidenceSourceDatasets,
 } from './SpatialEvidenceLedger';
+import {
+  GeotechnicalScreeningService,
+  type GeotechnicalScreeningInput,
+  type GeotechnicalScreeningResult,
+} from './GeotechnicalScreeningService';
 
 export type LayerAttestationStatus =
   | 'ATTESTED'
@@ -111,6 +116,7 @@ export type LayerAttestationKey =
   | 'heritage'
   | 'coastal'
   | 'flood'
+  | 'geotechnical'
   | 'schools'
   | 'health'
   | 'suburbWards'
@@ -141,6 +147,7 @@ export interface AttestedSpatialEvidence {
     readonly heritage: LayerAttestation;
     readonly coastal: LayerAttestation;
     readonly flood: LayerAttestation;
+    readonly geotechnical?: LayerAttestation;
     readonly schools?: LayerAttestation;
     readonly health?: LayerAttestation;
     readonly suburbWards?: LayerAttestation;
@@ -202,11 +209,17 @@ export interface ScreenParcelOptions {
   matchMode?: PermitwiseParcelMatchMode;
   /** Optional NHRA section 34 heritage check options. */
   heritageOptions?: HeritageCheckOptions;
+  /** Optional geotechnical & basement excavation inputs for geotechnical sub-screening. */
+  geotechnicalOptions?: Omit<GeotechnicalScreeningInput, 'coordinates'>;
   /** When true, invokes the liquor sensitive-site sub-screener if configured. */
   includeLiquorSensitiveLayers?: boolean;
   /** Bypass any cached ledger snapshot and trigger live hydration/re-screening. */
   forceRefresh?: boolean;
 }
+
+export type GeotechnicalSubScreenerFn = (
+  input: GeotechnicalScreeningInput
+) => Promise<GeotechnicalScreeningResult> | GeotechnicalScreeningResult;
 
 export type LiquorSensitiveSubScreenerFn = (
   coords: [number, number]
@@ -234,6 +247,7 @@ export interface ScreeningOrchestratorDeps {
   adapter: ParcelEvidenceAdapter;
   screenHeritage?: HeritageSubScreenerFn;
   screenEnvironmental?: EnvironmentalSubScreenerFn;
+  screenGeotechnical?: GeotechnicalSubScreenerFn;
   screenLiquorSensitiveSites?: LiquorSensitiveSubScreenerFn;
   subScreenerTimeoutMs?: number;
   now?: () => Date;
@@ -547,6 +561,23 @@ export class StoreParcelEvidenceAdapter implements ParcelEvidenceAdapter {
         props.slopePercentage,
         record.slopePercentage
       ),
+      retainingStructureHeightM: pickOptionalFiniteNumber(
+        props.retainingStructureHeightM,
+        record.retainingStructureHeightM
+      ),
+      plannedExcavationDepthM: pickOptionalFiniteNumber(
+        props.plannedExcavationDepthM,
+        record.plannedExcavationDepthM
+      ),
+      basementLevels: pickOptionalFiniteNumber(
+        props.basementLevels,
+        record.basementLevels
+      ),
+      nhbrcSiteClass: pickOptionalString(props.nhbrcSiteClass, record.nhbrcSiteClass),
+      requiresDewatering: pickOptionalBoolean(
+        props.requiresDewatering,
+        record.requiresDewatering
+      ),
       isProtectedNatureReserve: pickOptionalBoolean(
         props.isProtectedNatureReserve,
         record.isProtectedNatureReserve
@@ -637,6 +668,11 @@ function extractUserSpatialContext(
           : undefined,
     infrastructureTier,
     slopePercentage: pickOptionalFiniteNumber(raw.slopePercentage),
+    retainingStructureHeightM: pickOptionalFiniteNumber(raw.retainingStructureHeightM),
+    plannedExcavationDepthM: pickOptionalFiniteNumber(raw.plannedExcavationDepthM),
+    basementLevels: pickOptionalFiniteNumber(raw.basementLevels),
+    nhbrcSiteClass: pickOptionalString(raw.nhbrcSiteClass),
+    requiresDewatering: pickOptionalBoolean(raw.requiresDewatering),
     isProtectedNatureReserve: pickOptionalBoolean(raw.isProtectedNatureReserve),
   };
 }
@@ -688,6 +724,9 @@ function deepFreezeSubScreeners(
   if (subScreeners.consentPrerequisiteEngine) {
     copy.consentPrerequisiteEngine = Object.freeze({ ...subScreeners.consentPrerequisiteEngine });
   }
+  if (subScreeners.geotechnicalScreener) {
+    copy.geotechnicalScreener = Object.freeze({ ...subScreeners.geotechnicalScreener });
+  }
   return Object.freeze(copy);
 }
 
@@ -703,6 +742,7 @@ export class PermitWiseScreeningOrchestrator {
   private readonly adapter: ParcelEvidenceAdapter;
   private readonly screenHeritage: HeritageSubScreenerFn;
   private readonly screenEnvironmental: EnvironmentalSubScreenerFn;
+  private readonly screenGeotechnical: GeotechnicalSubScreenerFn;
   private readonly screenLiquorSensitiveSites?: LiquorSensitiveSubScreenerFn;
   private readonly subScreenerTimeoutMs: number;
   private readonly now: () => Date;
@@ -732,6 +772,10 @@ export class PermitWiseScreeningOrchestrator {
         }
         return envService.evaluateCoordinateAsync(input.coordinates ?? null);
       });
+
+    this.screenGeotechnical =
+      deps.screenGeotechnical ??
+      ((input) => GeotechnicalScreeningService.screenParcel(input));
   }
 
   /**
@@ -746,6 +790,7 @@ export class PermitWiseScreeningOrchestrator {
       adapter,
       screenHeritage: options?.screenHeritage,
       screenEnvironmental: options?.screenEnvironmental,
+      screenGeotechnical: options?.screenGeotechnical,
       screenLiquorSensitiveSites: options?.screenLiquorSensitiveSites,
       subScreenerTimeoutMs: options?.subScreenerTimeoutMs,
       now: options?.now,
@@ -805,7 +850,32 @@ export class PermitWiseScreeningOrchestrator {
       parcelFlags.hasCriticalInfrastructureMoratorium ??
       userCtx.hasCriticalInfrastructureMoratorium;
     const infrastructureTier = parcelFlags.infrastructureTier ?? userCtx.infrastructureTier;
-    const slopePercentage = parcelFlags.slopePercentage ?? userCtx.slopePercentage;
+    const slopePercentage =
+      parcelFlags.slopePercentage ??
+      userCtx.slopePercentage ??
+      options?.geotechnicalOptions?.slopePercentage ??
+      undefined;
+    const retainingStructureHeightM =
+      parcelFlags.retainingStructureHeightM ??
+      userCtx.retainingStructureHeightM ??
+      options?.geotechnicalOptions?.retainingHeightM ??
+      undefined;
+    const plannedExcavationDepthM =
+      parcelFlags.plannedExcavationDepthM ??
+      userCtx.plannedExcavationDepthM ??
+      options?.geotechnicalOptions?.excavationDepthM ??
+      undefined;
+    const basementLevels =
+      parcelFlags.basementLevels ??
+      userCtx.basementLevels ??
+      options?.geotechnicalOptions?.basementLevels ??
+      undefined;
+    let nhbrcSiteClass = isServerVerified
+      ? parcelFlags.nhbrcSiteClass
+      : (parcelFlags.nhbrcSiteClass ?? userCtx.nhbrcSiteClass);
+    let requiresDewatering = isServerVerified
+      ? parcelFlags.requiresDewatering
+      : (parcelFlags.requiresDewatering ?? userCtx.requiresDewatering);
     const isProtectedNatureReserve =
       parcelFlags.isProtectedNatureReserve ?? userCtx.isProtectedNatureReserve;
 
@@ -1204,6 +1274,93 @@ export class PermitWiseScreeningOrchestrator {
       }
     }
 
+    // Fail-closed geotechnical sub-screener attestation: runs only when verified
+    // SERVER_VERIFIED_SPATIAL coordinates are available; degrades to UNKNOWN_COVERAGE
+    // on timeout, error, unmapped parcels, or demo/unverified provenance.
+    let geotechnicalLayer: LayerAttestation = {
+      layer: 'geotechnical',
+      attested: false,
+      status: 'UNKNOWN_COVERAGE',
+      provenance: evidenceProvenance,
+      reason: isServerVerified
+        ? 'Verified parcel coordinates unavailable for geotechnical screening'
+        : 'Geotechnical layer requires SERVER_VERIFIED_SPATIAL parcel coordinates',
+    };
+
+    if (isServerVerified && parcel?.coordinates) {
+      const validGeoCoords = extractValidLngLat(
+        [parcel.coordinates[0], parcel.coordinates[1]],
+        NULL_ISLAND_EPSILON_1E4
+      );
+      if (validGeoCoords) {
+        const geotechOutcome = await runWithBoundedTimeout(
+          () =>
+            this.screenGeotechnical({
+              coordinates: validGeoCoords,
+              suburb: options?.geotechnicalOptions?.suburb,
+              elevationM: options?.geotechnicalOptions?.elevationM,
+              slopePercentage: slopePercentage ?? null,
+              floodHazardArea: isFloodLineHazard ?? options?.geotechnicalOptions?.floodHazardArea ?? null,
+              excavationDepthM: plannedExcavationDepthM ?? null,
+              basementLevels: basementLevels ?? null,
+              retainingHeightM: retainingStructureHeightM ?? null,
+            }),
+          this.subScreenerTimeoutMs
+        );
+
+        if (geotechOutcome.status === 'ok') {
+          const geoRes = geotechOutcome.value;
+          if (geoRes.status === 'MAPPED') {
+            nhbrcSiteClass = geoRes.siteClass;
+            requiresDewatering = geoRes.dewateringAlert.triggered;
+            mergedSubScreeners.geotechnicalScreener = {
+              status: 'MAPPED',
+              geologicalUnit: geoRes.geologicalUnit?.code ?? null,
+              siteClass: geoRes.siteClass,
+              excavationDepthM: geoRes.excavationSummary.effectiveExcavationDepthM,
+              retainingHeightM: geoRes.excavationSummary.retainingHeightM,
+              dewateringTriggered: geoRes.dewateringAlert.triggered,
+              isHighRiskFoundation: geoRes.isHighRiskFoundation,
+              shoringMethod: geoRes.shoringAdvisory.method,
+            };
+            geotechnicalLayer = {
+              layer: 'geotechnical',
+              attested: true,
+              status: 'ATTESTED',
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              source: geoRes.dataSource,
+            };
+          } else {
+            mergedSubScreeners.geotechnicalScreener = {
+              status: 'UNKNOWN_COVERAGE',
+            };
+            geotechnicalLayer = {
+              layer: 'geotechnical',
+              attested: false,
+              status: 'UNKNOWN_COVERAGE',
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              source: geoRes.dataSource,
+              reason: 'Parcel coordinates fall outside mapped Cape Town geological coverage',
+            };
+          }
+        } else {
+          mergedSubScreeners.geotechnicalScreener = {
+            status: 'UNKNOWN_COVERAGE',
+          };
+          geotechnicalLayer = {
+            layer: 'geotechnical',
+            attested: false,
+            status: 'UNKNOWN_COVERAGE',
+            provenance: 'SERVER_VERIFIED_SPATIAL',
+            reason:
+              geotechOutcome.status === 'timed_out'
+                ? `Geotechnical sub-screener exceeded ${this.subScreenerTimeoutMs}ms timeout`
+                : geotechOutcome.reason,
+          };
+        }
+      }
+    }
+
     const hasSubScreeners = Object.keys(mergedSubScreeners).length > 0;
     const spatialContext: SpatialBlockerContext = {
       isHeritageGrade1Or2,
@@ -1218,6 +1375,11 @@ export class PermitWiseScreeningOrchestrator {
       hasCriticalInfrastructureMoratorium,
       infrastructureTier,
       slopePercentage,
+      retainingStructureHeightM,
+      plannedExcavationDepthM,
+      basementLevels,
+      nhbrcSiteClass,
+      requiresDewatering,
       isProtectedNatureReserve,
       evidenceProvenance,
       subScreeners: hasSubScreeners ? deepFreezeSubScreeners(mergedSubScreeners) : undefined,
@@ -1322,6 +1484,7 @@ export class PermitWiseScreeningOrchestrator {
         heritage: Object.freeze(heritageLayer),
         coastal: Object.freeze(coastalLayer),
         flood: Object.freeze(floodLayer),
+        geotechnical: Object.freeze(geotechnicalLayer),
         ...(liquorLayers ?? {}),
       }),
       spatialContext: Object.freeze(spatialContext),

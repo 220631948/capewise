@@ -67,6 +67,13 @@ import {
   type StrParkingZone,
 } from '@/services/permitwise/StrHospitalityComplianceService';
 import { computeStrRatesReclassificationDelta } from '@/services/municipalRatesService';
+import {
+  GeotechnicalScreeningService,
+  type DewateringSeverity,
+  type GeotechnicalCoverageStatus,
+  type NhbrcSiteClass,
+  type ShoringMethod,
+} from '@/services/permitwise/GeotechnicalScreeningService';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
 
@@ -145,6 +152,43 @@ export interface SignagePermitAppendixPayload {
   screenedAt: string;
 }
 
+export interface GeotechnicalDossierAppendixOptions {
+  enabled: boolean;
+  coordinates?: readonly [number, number] | [number, number] | null;
+  elevationM?: number | null;
+  slopePercentage?: number | null;
+  floodHazardArea?: boolean | null;
+  excavationDepthM?: number;
+  basementLevels?: number;
+  retainingHeightM?: number;
+}
+
+export interface GeotechnicalDossierAppendixPayload {
+  status: GeotechnicalCoverageStatus;
+  geologicalUnitCode: string | null;
+  geologicalUnitName: string | null;
+  siteClass: NhbrcSiteClass;
+  siteClassLabel: string;
+  isHighRiskFoundation: boolean;
+  excavationDepthM: number;
+  basementLevels: number;
+  retainingHeightM: number;
+  slopePercentage: number | null;
+  shoringMethod: ShoringMethod;
+  shoringLabel: string;
+  dewateringTriggered: boolean;
+  dewateringSeverity: DewateringSeverity;
+  estimatedWaterTableDepthM: number | null;
+  statutoryTriggers: Array<{
+    key: string;
+    title: string;
+    statute: string;
+    notice: string;
+  }>;
+  dataSource: string;
+  safeHarborNotice: string;
+}
+
 export interface FeasibilityDossierOptions {
   profile?: DossierProfile;
   opportunityScore?: number;
@@ -162,6 +206,8 @@ export interface FeasibilityDossierOptions {
   pdfBytes?: Uint8Array | Buffer;
   /** Optional Tier 2 Short-Term Rental & Hospitality compliance/rates appendix. */
   strHospitality?: StrDossierAppendixOptions;
+  /** Optional geotechnical & basement excavation screening appendix (sealed into SHA-256 digest when enabled). */
+  geotechnical?: GeotechnicalDossierAppendixOptions;
 }
 
 export interface MunicipalRatesModelResult {
@@ -235,6 +281,7 @@ export interface FeasibilityDossierPayload {
   };
   strHospitalityAppendix?: StrHospitalityAppendixPayload;
   signagePermitAppendix?: SignagePermitAppendixPayload;
+  geotechnicalAppendix?: GeotechnicalDossierAppendixPayload;
   legalAndProvenance: {
     cryptographicSealSha256: string;
     shortCode: string;
@@ -287,6 +334,53 @@ export class FeasibilityDossierService {
       pdfBinarySha256 = await computeArtifactDigestAsync(options.pdfBytes);
     }
 
+    // Optional geotechnical screening appendix (computed before sealing so it is
+    // cryptographically bound into the canonical SHA-256 digest when enabled).
+    let geotechnicalAppendix: GeotechnicalDossierAppendixPayload | undefined;
+    if (options?.geotechnical?.enabled) {
+      const featureCenter =
+        options.geotechnical.coordinates ??
+        (Array.isArray((feature as unknown as { center?: unknown }).center)
+          ? ((feature as unknown as { center: [number, number] }).center)
+          : null);
+      const geoRes = GeotechnicalScreeningService.screenParcel({
+        coordinates: featureCenter,
+        suburb,
+        elevationM: options.geotechnical.elevationM ?? null,
+        slopePercentage: options.geotechnical.slopePercentage ?? null,
+        floodHazardArea: options.geotechnical.floodHazardArea ?? null,
+        excavationDepthM: options.geotechnical.excavationDepthM ?? 0,
+        basementLevels: options.geotechnical.basementLevels ?? 0,
+        retainingHeightM: options.geotechnical.retainingHeightM ?? 0,
+      });
+
+      geotechnicalAppendix = {
+        status: geoRes.status,
+        geologicalUnitCode: geoRes.geologicalUnit?.code ?? null,
+        geologicalUnitName: geoRes.geologicalUnit?.name ?? null,
+        siteClass: geoRes.siteClass,
+        siteClassLabel: geoRes.siteClassLabel,
+        isHighRiskFoundation: geoRes.isHighRiskFoundation,
+        excavationDepthM: geoRes.excavationSummary.effectiveExcavationDepthM,
+        basementLevels: geoRes.excavationSummary.basementLevels,
+        retainingHeightM: geoRes.excavationSummary.retainingHeightM,
+        slopePercentage: geoRes.excavationSummary.slopePercentage,
+        shoringMethod: geoRes.shoringAdvisory.method,
+        shoringLabel: geoRes.shoringAdvisory.label,
+        dewateringTriggered: geoRes.dewateringAlert.triggered,
+        dewateringSeverity: geoRes.dewateringAlert.severity,
+        estimatedWaterTableDepthM: geoRes.dewateringAlert.estimatedWaterTableDepthM,
+        statutoryTriggers: geoRes.statutoryTriggers.map((t) => ({
+          key: t.code,
+          title: t.title,
+          statute: t.statute,
+          notice: t.notice,
+        })),
+        dataSource: geoRes.dataSource,
+        safeHarborNotice: geoRes.safeHarborNotice,
+      };
+    }
+
     // 1-4. Delegate base payload assembly (rates, zoning rights, canonical SHA-256 seal, provenance)
     const payload = await buildBaseFeasibilityDossierPayload({
       erfNumber: erf,
@@ -303,7 +397,12 @@ export class FeasibilityDossierService {
       address: feature.address,
       pdfBinarySha256,
       includeUnvaluedExplanatoryNote: true,
+      ...(geotechnicalAppendix ? { extraCanonicalFields: { geotechnicalAppendix } } : {}),
     });
+
+    if (geotechnicalAppendix) {
+      payload.geotechnicalAppendix = geotechnicalAppendix;
+    }
 
     const zoningResolved = payload.zoning.code !== 'UNAVAILABLE';
 
