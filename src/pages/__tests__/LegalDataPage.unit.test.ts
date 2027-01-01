@@ -20,6 +20,7 @@ import { PaiaPage } from '../PaiaPage';
 import { PrivacyPage } from '../PrivacyPage';
 import { SourcesPage } from '../SourcesPage';
 import { TermsPage } from '../TermsPage';
+import { PUBLIC_TOOL_ROUTE_TABLE } from '../../config/appRouteTable';
 
 const PUBLIC_COMPONENTS = {
   PaiaPage,
@@ -43,10 +44,26 @@ describe('Legal & data transparency surface invariants', () => {
 
   it('mounts all five public transparency routes', () => {
     const appSource = readFileSync(new URL('../../App.tsx', import.meta.url), 'utf8');
+    const declarativePublicToolPaths = new Set(PUBLIC_TOOL_ROUTE_TABLE.map((entry) => entry.fullPath));
+    const mountsPublicToolTable = appSource.includes('PUBLIC_TOOL_ROUTE_TABLE.map(');
+    const componentsStart = appSource.indexOf('const PUBLIC_TOOL_COMPONENTS');
+    const componentsEnd = componentsStart !== -1 ? appSource.indexOf('};', componentsStart) : -1;
+    const publicComponentsBlock =
+      componentsStart !== -1 && componentsEnd !== -1
+        ? appSource.slice(componentsStart, componentsEnd)
+        : '';
 
     for (const route of PUBLIC_TRANSPARENCY_ROUTES) {
+      const routeKey = route.replace(/^\//, '');
+      const mountedDirectly = appSource.includes(`path="${route}"`);
+      const mountedDeclaratively =
+        mountsPublicToolTable &&
+        declarativePublicToolPaths.has(route) &&
+        (publicComponentsBlock.includes(`${routeKey}:`) ||
+          publicComponentsBlock.includes(`'${routeKey}':`));
+
       assert.ok(
-        appSource.includes(`path="${route}"`),
+        mountedDirectly || mountedDeclaratively,
         `App.tsx must mount ${route} in the public route surface`
       );
     }
