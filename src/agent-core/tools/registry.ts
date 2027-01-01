@@ -451,7 +451,7 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
         type: 'string',
         enum: ['residential', 'commercial', 'industrial', 'agricultural', 'community', 'pbo'],
         description:
-          'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural, community, and pbo are gated pending statutory tariff verification).',
+          'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural, community, and pbo are gated pending statutory/tariff verification).',
       },
       zoningCode: {
         type: 'string',
