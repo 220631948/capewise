@@ -479,8 +479,26 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(captured.body.dataQuality.notice, null);
     assert.deepEqual(captured.body.dataQuality.siteInputs.coordinates, [18.4233, -33.9189]);
     assert.equal(captured.body.dataQuality.siteInputs.systemCapexZar, 140_000);
+    assert.equal(captured.body.dataQuality.siteInputs.solarRadiationKwhM2Year, 1920);
+    assert.equal(captured.body.dataQuality.siteInputs.mainCircuitBreakerRatingKva, 13.8);
     assert.ok(captured.body.sealRecord, 'SEALED tier must return a seal record');
     assert.ok(String(captured.body.sealRecord.shortCode).startsWith('CW-'));
+    assert.equal(
+      captured.body.sha256Digest,
+      captured.body.sealRecord.id,
+      'SEALED response sha256Digest must return the seal record digest'
+    );
+    assert.match(captured.body.manifestSha256Digest, /^[0-9a-f]{64}$/);
+    assert.notEqual(
+      captured.body.sha256Digest,
+      captured.body.manifestSha256Digest,
+      'seal digest and manifestSha256Digest must be exposed separately'
+    );
+    assert.equal(
+      store.saved[0].tenantId,
+      'tenant-pro-1',
+      'report_seals record must store the authenticated caller tenantId, not manifest.siteId'
+    );
     assert.equal(
       store.saved[0].generatedByUserId,
       'verified-principal-1',
@@ -589,6 +607,8 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(captured.status, 200);
     assert.equal(captured.body.dataQuality.status, 'DEMO_FIXTURE');
     assert.equal(captured.body.dataQuality.notice, SOLAR_DEMO_FIXTURE_NOTICE);
+    assert.equal(captured.body.dataQuality.siteInputs.solarRadiationKwhM2Year, 1850);
+    assert.equal(captured.body.dataQuality.siteInputs.mainCircuitBreakerRatingKva, 6.0);
   });
 
   test('two concurrent SEALED solar requests with 1 remaining quota unit yield 1 HTTP 200 and 1 HTTP 402 with exportsUsed incremented once', async () => {
@@ -666,7 +686,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(saved.length, 1);
   });
 
-  test('forced error during ReportSealStore.saveSeal releases solar quota reservation and leaves exportsUsed unchanged', async () => {
+  test('forced error during ReportSealStore.saveSeal or PDF render releases solar quota reservation and leaves exportsUsed unchanged', async () => {
     const store = createCapturingSealStore({
       'tenant-pro-1': { ...ACTIVE_PRO_SUB, exportsUsed: 3, exportQuota: 25 },
     });
@@ -687,27 +707,43 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
       },
     };
 
+    const auth = {
+      decodedToken: { uid: 'u-fail' },
+      identity: { uid: 'u-fail', tenantId: 'tenant-pro-1', role: 'standard_user' },
+    };
+
     const handler = createSolarDossierHandler({
       errorHandler,
       getSealStoreDb: () => failingSealDb as any,
     });
     const { res, captured } = createFakeRes();
 
-    await handler(
-      {
-        body: VALID_SEALED_BODY,
-        query: {},
-        auth: {
-          decodedToken: { uid: 'u-fail' },
-          identity: { uid: 'u-fail', tenantId: 'tenant-pro-1', role: 'standard_user' },
-        },
-      },
-      res
-    );
+    await handler({ body: VALID_SEALED_BODY, query: {}, auth }, res);
 
     assert.equal(captured.status, 500);
     assert.equal(store.subscriptions['tenant-pro-1'].exportsUsed, 3, 'exportsUsed must remain unchanged on saveSeal failure');
     assert.deepEqual(store.subscriptions['tenant-pro-1'].activeReservations, {});
+
+    // Case B: PDF generation throws
+    const pdfFailStore = createCapturingSealStore({ 'tenant-pro-1': { ...ACTIVE_PRO_SUB } });
+    const pdfFailHandler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => pdfFailStore.db as any,
+      generatePdf: async () => {
+        throw new Error('Simulated PDF render failure');
+      },
+    });
+    const pdfFailRes = createFakeRes();
+    await pdfFailHandler({ body: VALID_SEALED_BODY, query: {}, auth }, pdfFailRes.res);
+
+    assert.equal(pdfFailRes.captured.status, 500);
+    assert.equal(
+      pdfFailStore.subscriptions['tenant-pro-1'].exportsUsed,
+      3,
+      'PDF generation failure must leave exportsUsed unchanged'
+    );
+    assert.deepEqual(pdfFailStore.subscriptions['tenant-pro-1'].activeReservations, {});
+    assert.equal(pdfFailStore.saved.length, 0);
   });
 
   test('SEALED request resolves tenant-owned persisted siteId server-side and rejects cross-tenant siteId without coordinates', async () => {
@@ -720,6 +756,8 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
       centerCoordinate: [18.3891, -33.9175],
       roofCaptures: [],
       totalRoofAreaM2: 64,
+      solarRadiationKwhM2Year: 1890,
+      mainCircuitBreakerRatingKva: 10.0,
       createdAt: '2026-12-01T00:00:00.000Z',
       updatedAt: '2026-12-01T00:00:00.000Z',
     };

@@ -63,7 +63,7 @@ export const MIN_SYSTEM_CAPEX_ZAR = 10_000;
 export const MAX_SYSTEM_CAPEX_ZAR = 50_000_000;
 
 /**
- * Server-side validation bounds for caller-supplied solarRadiationKwhM2Year
+ * Server-side validation bounds for caller- or site-supplied solarRadiationKwhM2Year
  * and mainCircuitBreakerRatingKva on SEALED solar dossier requests.
  */
 export const MIN_SOLAR_RADIATION_KWH_M2_YEAR = 100;

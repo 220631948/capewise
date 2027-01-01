@@ -62,6 +62,14 @@
  *     before sealing; rejected unknown tiers with 400; enforced fail-closed
  *     Cape Town site coordinates and systemCapexZar validation on SEALED
  *     requests and restricted demo-fixture defaults strictly to PLAIN tier.
+ *   - 2026-12-30: switched SEALED quota enforcement to read-only preflight
+ *     check (SubscriptionStore.checkExportEntitlement) before simulation and
+ *     post-save recordExportUsage after ReportSealStore.saveSeal succeeds;
+ *     failed closed on missing/invalid solarRadiationKwhM2Year and
+ *     mainCircuitBreakerRatingKva for SEALED requests and included them in
+ *     usedDemoDefaults for PLAIN; forwarded authenticated tenantId into
+ *     generateDossierPdf; returned seal digest in sha256Digest alongside
+ *     manifestSha256Digest.
  *
  * AI AGENT NOTES:
  *   - Do not change status codes or `code` strings without updating
@@ -166,11 +174,22 @@ export interface SolarReportHandlerDeps {
    */
   getSite?: (tenantId: string, siteId: string) => Promise<SolarSite | null>;
   /**
-   * Optional transactional export quota consumer. Defaults to
+   * Optional read-only pre-flight entitlement check run before simulation and
+   * PDF rendering. Defaults to `new SubscriptionStore({ db }).checkExportEntitlement(tenantId)`.
+   */
+  checkExportEntitlement?: (tenantId: string) => Promise<{ allowed: boolean; remaining: number }>;
+  /**
+   * Optional transactional export quota consumer called only after PDF rendering
+   * and ReportSealStore.saveSeal succeed. Defaults to
    * `new SubscriptionStore({ db }).recordExportUsage(tenantId)` when the
    * seal store db supports `runTransaction`.
    */
   recordExportUsage?: (tenantId: string) => Promise<{ allowed: boolean; remaining: number }>;
+  /**
+   * Optional PDF generation override for unit testing failure handling.
+   * Defaults to `generateDossierPdf`.
+   */
+  generatePdf?: typeof generateDossierPdf;
   /**
    * Express-compatible error responder. server.ts passes its `planningError`,
    * preserving the `{ success: false, error, code }` contract exactly.
@@ -216,6 +235,24 @@ function validateCallerCoordinates(raw: unknown): CoordinateValidationResult {
     };
   }
   return { ok: true, coordinates: [lng, lat] };
+}
+
+function isValidSolarRadiation(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= MIN_SOLAR_RADIATION_KWH_M2_YEAR &&
+    value <= MAX_SOLAR_RADIATION_KWH_M2_YEAR
+  );
+}
+
+function isValidBreakerRating(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= MIN_BREAKER_RATING_KVA &&
+    value <= MAX_BREAKER_RATING_KVA
+  );
 }
 
 /**
@@ -315,18 +352,15 @@ export function createSolarDossierHandler(
         usedDemoCapex = true;
       }
 
-      // Resolve solarRadiationKwhM2Year: SEALED requests require a validated finite value.
-      // PLAIN requests fall back to SOLAR_DEMO_FIXTURE when omitted.
+      // Resolve solarRadiationKwhM2Year: prefer persisted site, else caller-supplied.
+      // SEALED requests fail closed if neither supplies a valid value; PLAIN falls back to demo fixture.
       let resolvedSolarRadiation: number;
       let usedDemoSolarRadiation = false;
 
-      if (body.solarRadiationKwhM2Year !== undefined && body.solarRadiationKwhM2Year !== null) {
-        if (
-          typeof body.solarRadiationKwhM2Year !== 'number' ||
-          !Number.isFinite(body.solarRadiationKwhM2Year) ||
-          body.solarRadiationKwhM2Year < MIN_SOLAR_RADIATION_KWH_M2_YEAR ||
-          body.solarRadiationKwhM2Year > MAX_SOLAR_RADIATION_KWH_M2_YEAR
-        ) {
+      if (persistedSite && isValidSolarRadiation(persistedSite.solarRadiationKwhM2Year)) {
+        resolvedSolarRadiation = persistedSite.solarRadiationKwhM2Year;
+      } else if (body.solarRadiationKwhM2Year !== undefined && body.solarRadiationKwhM2Year !== null) {
+        if (!isValidSolarRadiation(body.solarRadiationKwhM2Year)) {
           res.status(400).json({
             error: `solarRadiationKwhM2Year must be a finite number between ${MIN_SOLAR_RADIATION_KWH_M2_YEAR} and ${MAX_SOLAR_RADIATION_KWH_M2_YEAR}.`,
             code: 'INVALID_SOLAR_RADIATION',
@@ -345,18 +379,15 @@ export function createSolarDossierHandler(
         usedDemoSolarRadiation = true;
       }
 
-      // Resolve mainCircuitBreakerRatingKva: SEALED requests require a validated finite value.
-      // PLAIN requests fall back to SOLAR_DEMO_FIXTURE when omitted.
+      // Resolve mainCircuitBreakerRatingKva: prefer persisted site, else caller-supplied.
+      // SEALED requests fail closed if neither supplies a valid value; PLAIN falls back to demo fixture.
       let resolvedBreakerRatingKva: number;
       let usedDemoBreakerRating = false;
 
-      if (body.mainCircuitBreakerRatingKva !== undefined && body.mainCircuitBreakerRatingKva !== null) {
-        if (
-          typeof body.mainCircuitBreakerRatingKva !== 'number' ||
-          !Number.isFinite(body.mainCircuitBreakerRatingKva) ||
-          body.mainCircuitBreakerRatingKva < MIN_BREAKER_RATING_KVA ||
-          body.mainCircuitBreakerRatingKva > MAX_BREAKER_RATING_KVA
-        ) {
+      if (persistedSite && isValidBreakerRating(persistedSite.mainCircuitBreakerRatingKva)) {
+        resolvedBreakerRatingKva = persistedSite.mainCircuitBreakerRatingKva;
+      } else if (body.mainCircuitBreakerRatingKva !== undefined && body.mainCircuitBreakerRatingKva !== null) {
+        if (!isValidBreakerRating(body.mainCircuitBreakerRatingKva)) {
           res.status(400).json({
             error: `mainCircuitBreakerRatingKva must be a finite number between ${MIN_BREAKER_RATING_KVA} and ${MAX_BREAKER_RATING_KVA}.`,
             code: 'INVALID_BREAKER_RATING',
@@ -524,7 +555,8 @@ export function createSolarDossierHandler(
           usedDemoSolarRadiation ||
           usedDemoBreakerRating;
 
-        const result = await generateDossierPdf(dossier, {
+        const runGeneratePdf = deps.generatePdf ?? generateDossierPdf;
+        const result = await runGeneratePdf(dossier, {
           tier,
           ...(tenantId ? { tenantId } : {}),
           ...(sealDb ? { sealStoreDb: sealDb } : {}),

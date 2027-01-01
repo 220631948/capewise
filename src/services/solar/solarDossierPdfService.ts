@@ -54,6 +54,9 @@
  *     using WCAG contrast-resolved branding tokens, index-based 2-column stats
  *     grids, auto-paginating wrapped sensitivity table, cryptographic seal box,
  *     and deterministic PDF metadata timestamps for SEALED SHA-256 stability.
+ *   - 2026-12-30: Require authenticated tenantId for SEALED tier, include solar
+ *     and financial metrics in CanonicalSealPayload, and pre-compute seal digest
+ *     and shortCode before rendering so the cryptographic seal box prints both.
  *
  * AI AGENT NOTES:
  *   - Deterministic output: pin PDFDocument creation/modification dates to
@@ -103,7 +106,7 @@ const white = rgb(1, 1, 1);
 
 export interface SolarDossierPdfOptions {
   tier: 'PLAIN' | 'SEALED';
-  /** Authenticated tenant identifier (required for SEALED tier). */
+  /** Authenticated tenant identifier (required for SEALED tier; never falls back to siteId). */
   tenantId?: string;
   sealStoreDb?: {
     collection: (name: string) => {
