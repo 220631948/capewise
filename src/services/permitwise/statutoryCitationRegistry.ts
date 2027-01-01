@@ -80,7 +80,10 @@ export type StatutoryCitationKey =
   | 'WCLA_SECTION_34_1_E_V_WORSHIP'
   | 'WCLA_SECTION_36_1_B_ZONING'
   | 'WCLA_SECTION_59_1_TRADING_HOURS'
-  | 'WCLA_REGULATIONS_2011';
+  | 'WCLA_REGULATIONS_2011'
+  | 'UNIFORM_RULE_46A_EXECUTION_SALE'
+  | 'MSA_SECTION_118_3_HISTORICAL_DEBT'
+  | 'PIE_ACT_SECTION_4_EVICTION';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -734,6 +737,52 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     sourceRef: 'Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941)',
     verificationNote:
       'Primary source: Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941) prescribe DLO proximity reporting, notice forms, and application procedures under the Western Cape Liquor Act 4 of 2008.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  UNIFORM_RULE_46A_EXECUTION_SALE: {
+    key: 'UNIFORM_RULE_46A_EXECUTION_SALE',
+    statuteName: 'Uniform Rules of Court (High Court of South Africa)',
+    sectionRef: 'Uniform Rule 46A',
+    fullCitation:
+      'Uniform Rules of Court (High Court of South Africa) Rule 46A (Execution Against Residential Immovable Property)',
+    noticePrefix: 'Uniform Rule 46A',
+    checklistLabel: 'High Court Sale-in-Execution Reserve Price & Judicial Oversight',
+    sourceRef:
+      'Uniform Rules of Court (High Court of South Africa) Rule 46A',
+    verificationNote:
+      'Primary source: Uniform Rule 46A of the Uniform Rules of Court governs High Court judicial oversight and court-set reserve prices for execution sales against residential immovable property, read with Uniform Rule 46 and Uniform Rule 68 Sheriff auction commission tariffs.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  MSA_SECTION_118_3_HISTORICAL_DEBT: {
+    key: 'MSA_SECTION_118_3_HISTORICAL_DEBT', // gitleaks:allow
+    statuteName: 'Local Government: Municipal Systems Act (Act 32 of 2000)',
+    sectionRef: 'Municipal Systems Act Section 118(3)',
+    fullCitation:
+      'Local Government: Municipal Systems Act (Act 32 of 2000) Section 118(3) (read with Jordaan and Others v City of Tshwane Metropolitan Municipality and Others [2017] ZACC 31)',
+    noticePrefix: 'Municipal Systems Act Section 118(3)',
+    checklistLabel: 'Historical Municipal Debt Charge & Non-Transferability Notice',
+    sourceRef:
+      'Local Government: Municipal Systems Act (Act 32 of 2000) Section 118(3)',
+    verificationNote:
+      'Primary source: Local Government: Municipal Systems Act (Act 32 of 2000) Section 118(3) creates a statutory charge over the property for municipal debts, but the Constitutional Court in Jordaan and Others v City of Tshwane Metropolitan Municipality and Others [2017] ZACC 31 held that historical municipal debt does not transfer to a new owner upon registration of transfer; purchasers must still review Sheriff Conditions of Sale for contractual clauses shifting municipal arrears.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  PIE_ACT_SECTION_4_EVICTION: {
+    key: 'PIE_ACT_SECTION_4_EVICTION',
+    statuteName:
+      'Prevention of Illegal Eviction from and Unlawful Occupation of Land Act (Act 19 of 1998)',
+    sectionRef: 'PIE Act Section 4',
+    fullCitation:
+      'Prevention of Illegal Eviction from and Unlawful Occupation of Land Act (Act 19 of 1998) Section 4',
+    noticePrefix: 'PIE Act Section 4',
+    checklistLabel: 'Unlawful Occupier Eviction Procedure & Carry Risk',
+    sourceRef:
+      'Prevention of Illegal Eviction from and Unlawful Occupation of Land Act (Act 19 of 1998) Section 4',
+    verificationNote:
+      'Primary source: Prevention of Illegal Eviction from and Unlawful Occupation of Land Act (Act 19 of 1998) Section 4 prescribes mandatory written notice, court hearing, and just-and-equitable judicial evaluation before evicting unlawful occupiers from residential property.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

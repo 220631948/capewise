@@ -153,6 +153,10 @@ const STATUTORY_ALLOWLIST = [
   { re: /\bMPRA\s*§\s*\d+/gi, reason: 'Municipal Property Rates Act 6/2005 s 49 — valuation objection right' },
   { re: /\bSRA\s*§\s*\d+/gi, reason: 'Survey Act 80/1997 — general plan register citation' },
   { re: /\bNEMA\s*§\s*\d+/gi, reason: 'National Environmental Management Act — listed-activity citation' },
+  {
+    re: /\bUniform\s+Rules?\s+of\s+Court(?:\s+\([^)]+\))?\s+Rule\s+(?:46A?|68)\b|\bUniform\s+Rule\s+(?:46A?|68)\b/gi,
+    reason: 'Uniform Rules of Court (High Court of South Africa) Rule 46 / 46A / 68 — Sheriff Sales-in-Execution judicial oversight, reserve price, and commission tariff',
+  },
 ];
 
 let ts;

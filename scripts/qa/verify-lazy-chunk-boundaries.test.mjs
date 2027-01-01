@@ -105,6 +105,8 @@ function makeCleanAssets() {
       'import{a as r}from"./vendor-react-RRR.js";export function StrScreenerPage(){return r("div",null,"str")}',
     'WaterResilienceScreenerPage-WRS1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function WaterResilienceScreenerPage(){return r("div",null,"water")}',
+    'AuctionUnderwriterPage-AUP1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function AuctionUnderwriterPage(){return r("div",null,"auction")}',
     'dossierPdfService-D1.js':
       'import{PDFDocument as p}from"./vendor-pdf-PPP.js";export const build=()=>p.create();',
     'geoExport-G1.js': 'export const exportDxf=()=>"dxf";',
