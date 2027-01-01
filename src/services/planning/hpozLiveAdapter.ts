@@ -52,8 +52,8 @@
  *   - 2026-12-30: Replaced full-layer where=1=1 fetch and global cache with
  *     0.05-degree buffered cell-scoped ArcGIS spatial envelope queries,
  *     byte/entry-bounded LRU TTL cache, per-cell single-flight coalescing,
- *     precomputed AABBs + Turf polygon wrappers, and explicit empty-cell
- *     handling.
+ *     precomputed AABBs + Turf polygon wrappers, static feature memoization,
+ *     evaluation pruning metrics, and explicit empty-cell handling.
  *
  * AI AGENT NOTES:
  *   - Coordinate order is strictly [longitude, latitude] (EPSG:4326).
@@ -81,6 +81,8 @@ export const LIVE_HERITAGE_DATASET_ID = 'DATA-022';
 const DEFAULT_TIMEOUT_MS = 12_000;
 const MAX_RESPONSE_BYTES = 3_000_000;
 const CACHE_TTL_MS = 15 * 60 * 1000;
+const EARTH_RADIUS_METERS = 6_371_008.8;
+const DEG_TO_RAD = Math.PI / 180;
 
 /** Coarse geographic grid cell size in degrees (~5 km in Cape Town). */
 export const HPOZ_GRID_CELL_DEGREES = 0.05;
@@ -91,7 +93,6 @@ export const DEFAULT_HPOZ_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 const CACHE_ENTRY_OVERHEAD_BYTES = 256;
 const CONSERVATIVE_METERS_PER_LAT_DEG = 110_574;
 const CONSERVATIVE_METERS_PER_LNG_DEG_AT_EQUATOR = 111_132;
-const EARTH_MEAN_RADIUS_METERS = 6_371_008.8;
 const DEFAULT_FALLBACK_CELL_COORDS: [number, number] = [18.4241, -33.9249];
 
 export type HeritageVerdict =
@@ -396,8 +397,34 @@ interface LiveCellFetchResult {
   cell: HpozGridCell;
 }
 
+export interface HpozEvalMetrics {
+  totalFeatures: number;
+  pointInPolygonCalls: number;
+  distanceCalls: number;
+  aabbPrunedPass1: number;
+  aabbPrunedPass2: number;
+}
+
 const defaultLiveCellCache = new HpozCellLruCache();
 const inFlightByCache = new WeakMap<HpozCellLruCache, Map<string, Promise<LiveCellFetchResult>>>();
+
+let memoizedStaticFeatures: NormalizedHpozFeature[] | null = null;
+
+let lastEvalTotalFeatures = 0;
+let lastEvalPointInPolygonCalls = 0;
+let lastEvalDistanceCalls = 0;
+let lastEvalAabbPrunedPass1 = 0;
+let lastEvalAabbPrunedPass2 = 0;
+
+export function getLastHpozEvalMetrics(): HpozEvalMetrics {
+  return {
+    totalFeatures: lastEvalTotalFeatures,
+    pointInPolygonCalls: lastEvalPointInPolygonCalls,
+    distanceCalls: lastEvalDistanceCalls,
+    aabbPrunedPass1: lastEvalAabbPrunedPass1,
+    aabbPrunedPass2: lastEvalAabbPrunedPass2,
+  };
+}
 
 function getInFlightMap(cache: HpozCellLruCache): Map<string, Promise<LiveCellFetchResult>> {
   let map = inFlightByCache.get(cache);
@@ -490,7 +517,10 @@ function isValidGeometry(geom: unknown): geom is Polygon | MultiPolygon {
 }
 
 export function normalizeStaticHpozFeatures(): NormalizedHpozFeature[] {
-  return COCT_HERITAGE_BOUNDARIES.features.map((f) => ({
+  if (memoizedStaticFeatures) {
+    return memoizedStaticFeatures;
+  }
+  const normalized: NormalizedHpozFeature[] = COCT_HERITAGE_BOUNDARIES.features.map((f) => ({
     type: 'Feature',
     id: f.id ?? f.properties.zoneId,
     properties: {
@@ -508,6 +538,9 @@ export function normalizeStaticHpozFeatures(): NormalizedHpozFeature[] {
     },
     geometry: f.geometry,
   }));
+  memoizedStaticFeatures = normalized;
+  prepareHpozFeatures(normalized);
+  return normalized;
 }
 
 export function parseLiveHpozGeoJson(raw: unknown): NormalizedHpozFeature[] {
@@ -631,6 +664,7 @@ export function evaluateSection34(
 }
 
 const preparedFeatureCache = new WeakMap<NormalizedHpozFeature, PreparedHpozFeature>();
+const preparedFeatureArrayCache = new WeakMap<NormalizedHpozFeature[], PreparedHpozFeature[]>();
 
 function computePolygonRingsBbox(rings: Position[][]): BoundingBox4 {
   let minLng = Infinity;
@@ -689,7 +723,12 @@ export function prepareHpozFeature(feature: NormalizedHpozFeature): PreparedHpoz
 }
 
 export function prepareHpozFeatures(features: NormalizedHpozFeature[]): PreparedHpozFeature[] {
-  return features.map((feature) => prepareHpozFeature(feature));
+  const cached = preparedFeatureArrayCache.get(features);
+  if (cached) return cached;
+
+  const prepared = features.map((feature) => prepareHpozFeature(feature));
+  preparedFeatureArrayCache.set(features, prepared);
+  return prepared;
 }
 
 function pointInBbox(lng: number, lat: number, bbox: BoundingBox4): boolean {
@@ -712,13 +751,12 @@ function aabbMinDistanceLowerBoundMeters(lng: number, lat: number, bbox: Boundin
   if (dLng > 180) dLng = 360 - dLng;
   const dLat = Math.abs(lat - clampedLat);
 
-  const degToRad = Math.PI / 180;
-  const sinHalfLat = Math.sin((dLat * degToRad) / 2);
-  const sinHalfLng = Math.sin((dLng * degToRad) / 2);
+  const sinHalfLat = Math.sin((dLat * DEG_TO_RAD) / 2);
+  const sinHalfLng = Math.sin((dLng * DEG_TO_RAD) / 2);
   const maxAbsLat = Math.min(89.999, Math.max(Math.abs(lat), Math.abs(minLat), Math.abs(maxLat)));
-  const cosMaxLat = Math.cos(maxAbsLat * degToRad);
+  const cosMaxLat = Math.cos(maxAbsLat * DEG_TO_RAD);
   const h = Math.min(1, sinHalfLat * sinHalfLat + cosMaxLat * cosMaxLat * sinHalfLng * sinHalfLng);
-  return 2 * EARTH_MEAN_RADIUS_METERS * Math.asin(Math.sqrt(h)) * 0.995;
+  return 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(h)) * 0.995;
 }
 
 function pointToPreparedFeatureDistanceMeters(
@@ -728,14 +766,36 @@ function pointToPreparedFeatureDistanceMeters(
   prepared: PreparedHpozFeature,
   upperBoundMeters: number
 ): number {
-  let min = upperBoundMeters;
-  for (const part of prepared.polygonParts) {
-    if (aabbMinDistanceLowerBoundMeters(lng, lat, part.bbox) >= min) {
-      continue;
+  const { polygonParts } = prepared;
+  if (polygonParts.length === 1) {
+    lastEvalDistanceCalls += 1;
+    return pointToPolygonDistance(evalPt, polygonParts[0].turfPolygon, { units: 'meters' });
+  }
+
+  const partCandidates = polygonParts.map((part) => ({
+    part,
+    lowerBound: aabbMinDistanceLowerBoundMeters(lng, lat, part.bbox),
+  }));
+  partCandidates.sort((a, b) => a.lowerBound - b.lowerBound);
+
+  let min = Infinity;
+  let cutoff = upperBoundMeters;
+  for (let i = 0; i < partCandidates.length; i++) {
+    const candidate = partCandidates[i];
+    if (candidate.lowerBound >= cutoff) {
+      break;
     }
-    const d = pointToPolygonDistance(evalPt, part.turfPolygon, { units: 'meters' });
-    if (d <= 0) return 0;
-    if (d < min) min = d;
+    lastEvalDistanceCalls += 1;
+    const d = pointToPolygonDistance(evalPt, candidate.part.turfPolygon, { units: 'meters' });
+    if (d <= 0) {
+      return d;
+    }
+    if (d < min) {
+      min = d;
+      if (d < cutoff) {
+        cutoff = d;
+      }
+    }
   }
   return min;
 }
@@ -749,6 +809,7 @@ function pointInsidePreparedFeature(
   if (!pointInBbox(lng, lat, prepared.bbox)) return false;
   for (const part of prepared.polygonParts) {
     if (!pointInBbox(lng, lat, part.bbox)) continue;
+    lastEvalPointInPolygonCalls += 1;
     if (booleanPointInPolygon(evalPt, part.turfPolygon)) {
       return true;
     }
@@ -852,14 +913,11 @@ function evaluateHeritageAgainstPreparedFeatures(
   }
 
   try {
-    const [lng, lat] = coords;
-    const evalPt = point(coords);
-
-    for (const prepared of preparedFeatures) {
-      if (pointInsidePreparedFeature(evalPt, lng, lat, prepared)) {
-        return buildInsideResult(prepared.feature, section34, meta);
-      }
-    }
+    lastEvalTotalFeatures = preparedFeatures.length;
+    lastEvalPointInPolygonCalls = 0;
+    lastEvalDistanceCalls = 0;
+    lastEvalAabbPrunedPass1 = 0;
+    lastEvalAabbPrunedPass2 = 0;
 
     if (preparedFeatures.length === 0) {
       const hasCellMargin =
@@ -895,20 +953,39 @@ function evaluateHeritageAgainstPreparedFeatures(
       };
     }
 
+    const [lng, lat] = coords;
+    const evalPt = point(coords);
+
+    for (let i = 0; i < preparedFeatures.length; i++) {
+      const prepared = preparedFeatures[i];
+      const callsBefore = lastEvalPointInPolygonCalls;
+      if (pointInsidePreparedFeature(evalPt, lng, lat, prepared)) {
+        return buildInsideResult(prepared.feature, section34, meta);
+      }
+      if (lastEvalPointInPolygonCalls === callsBefore) {
+        lastEvalAabbPrunedPass1 += 1;
+      }
+    }
+
     // Branch-and-bound distance evaluation using AABB spherical lower bounds.
-    const ranked = preparedFeatures.map((prepared) => ({
+    const candidates = preparedFeatures.map((prepared, originalIndex) => ({
       prepared,
       lowerBound: aabbMinDistanceLowerBoundMeters(lng, lat, prepared.bbox),
+      originalIndex,
     }));
-    ranked.sort((a, b) => a.lowerBound - b.lowerBound);
+    candidates.sort((a, b) => a.lowerBound - b.lowerBound || a.originalIndex - b.originalIndex);
 
     let minDistanceMeters = Infinity;
-    let nearestFeature = ranked[0].prepared.feature;
+    let nearestFeature = preparedFeatures[0].feature;
+    let nearestOriginalIndex = 0;
 
-    for (const candidate of ranked) {
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
       if (candidate.lowerBound >= minDistanceMeters) {
+        lastEvalAabbPrunedPass2 += candidates.length - i;
         break;
       }
+
       const d = pointToPreparedFeatureDistanceMeters(
         evalPt,
         lng,
@@ -919,9 +996,13 @@ function evaluateHeritageAgainstPreparedFeatures(
       if (d <= 0) {
         return buildInsideResult(candidate.prepared.feature, section34, meta);
       }
-      if (d < minDistanceMeters) {
+      if (
+        d < minDistanceMeters ||
+        (d === minDistanceMeters && candidate.originalIndex < nearestOriginalIndex)
+      ) {
         minDistanceMeters = d;
         nearestFeature = candidate.prepared.feature;
+        nearestOriginalIndex = candidate.originalIndex;
       }
     }
 
