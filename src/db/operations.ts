@@ -618,11 +618,25 @@ export interface WorkspaceSearchSqlTx {
   execute: (query: ReturnType<typeof sql>) => Promise<{ rows?: Array<Record<string, unknown>> }>;
 }
 
+export interface WorkspaceSearchTsvSupport {
+  property_notes: boolean;
+  field_observations: boolean;
+  field_inspections: boolean;
+}
+
 export interface WorkspaceSearchDeps {
   checkSqlActive?: () => Promise<boolean>;
   sqlDb?: {
     transaction: <T>(fn: (tx: WorkspaceSearchSqlTx) => Promise<T>) => Promise<T>;
   };
+  runTransaction?: <T>(fn: (tx: WorkspaceSearchSqlTx) => Promise<T>) => Promise<T>;
+  searchTsvSupport?: WorkspaceSearchTsvSupport;
+}
+
+export type WorkspaceSearchSqlDeps = WorkspaceSearchDeps;
+
+export function resetWorkspaceSearchTsvCacheForTests(): void {
+  // Stored search_tsv columns are always used directly; retained for test compatibility.
 }
 
 export const FIRESTORE_FALLBACK_MAX_DOCS_PER_COLLECTION = 100;
@@ -834,8 +848,8 @@ function buildSpatialFilterSql(
  * `search_tsv` GIN indexes + optional PostGIS `ST_DWithin` in a single
  * `UNION ALL` query when SQL is active, and degrades cleanly to a bounded,
  * field-projected Firestore keyword + trigram + Haversine fallback when SQL
- * is inactive. Enforces strict `tenantId` isolation and `RequesterScope` on
- * every returned row.
+ * is inactive. Enforces strict `tenantId` isolation (RLS `app.tenant_id`) and
+ * `RequesterScope` on every returned row.
  */
 export async function searchWorkspaceRecords(
   params: WorkspaceSearchParams,
@@ -846,6 +860,7 @@ export async function searchWorkspaceRecords(
   const safeLimit = Math.min(Math.max(1, Math.floor(params.limit ?? 8)), 25);
   const queryText = (params.query || '').trim().slice(0, 500);
   const targetPropertyId = params.propertyId?.trim() || undefined;
+  const hasTargetProperty = Boolean(targetPropertyId);
   const tenantId = scope.tenantId?.trim() || '';
 
   // Deny-by-default: non-super-admin without a verified uid cannot search.
@@ -872,14 +887,18 @@ export async function searchWorkspaceRecords(
 
   if (sqlActive) {
     try {
-      const dbClient = deps.sqlDb ?? (sqlDb as unknown as WorkspaceSearchDeps['sqlDb'])!;
-      const hits = await dbClient.transaction(async (tx) => {
+      const runTx =
+        deps.runTransaction ??
+        (<T,>(fn: (tx: WorkspaceSearchSqlTx) => Promise<T>) => {
+          const dbClient = deps.sqlDb ?? (sqlDb as unknown as WorkspaceSearchDeps['sqlDb'])!;
+          return dbClient.transaction(fn);
+        });
+      const hits = await runTx(async (tx) => {
         // Defense-in-depth RLS session binding
         if (tenantId) {
           await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`);
         }
 
-        const hasTargetProperty = Boolean(targetPropertyId);
         const applyLexicalFilter = Boolean(queryText && !hasTargetProperty);
 
         // Conditional predicates for property_notes (uses idx_property_notes_search_tsv_gin / idx_property_notes_tenant_property)

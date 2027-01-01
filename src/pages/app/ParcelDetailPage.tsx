@@ -117,6 +117,7 @@ import { useBookmarks } from '@/hooks/useBookmarks';
 import { extractNearestProximity, isValidCoordinate, type ParcelProximitySummary } from '@/utils/parcelProximity';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 import { PropertyRiskPanel, formatRiskSubScoreDisplay } from '@/components/risk/PropertyRiskPanel';
+import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
 import { InsightPanel } from '@/components/ai/InsightPanel';
 import { usePriceForecast } from '@/hooks/usePriceForecast';
 import { useMarketSegments } from '@/hooks/useMarketSegments';
@@ -160,6 +161,11 @@ const UdzTaxSimulatorStudio = lazy(() =>
 const StrHospitalityWorkbenchTab = lazy(() =>
   import('@/components/property/StrHospitalityWorkbenchTab').then((m) => ({
     default: m.StrHospitalityWorkbenchTab,
+  }))
+);
+const PbsaStudentWorkbenchTab = lazy(() =>
+  import('@/components/property/PbsaStudentWorkbenchTab').then((m) => ({
+    default: m.PbsaStudentWorkbenchTab,
   }))
 );
 const LiquorSitingWorkbench = lazy(() =>
@@ -610,6 +616,7 @@ const ParcelDetailPageContent = () => {
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
     { id: 'str_hospitality', label: 'STR Hospitality' },
+    { id: 'pbsa_student', label: 'PBSA Student' },
     { id: 'liquor_siting', label: 'Liquor Siting (WCLA)' },
     { id: 'tax_udz', label: 'Tax & UDZ' },
     { id: 'bulk_services_dc', label: 'Bulk Services DC' },
@@ -1169,6 +1176,9 @@ const ParcelDetailPageContent = () => {
                 </div>
               </div>
             </div>
+            {isAuthenticated && parcelData && (
+              <GridCapacitySection feature={parcelData} />
+            )}
           </TabsContent>
           <TabsContent value="zoning" className="mt-0 space-y-6">
             <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
@@ -1237,6 +1247,26 @@ const ParcelDetailPageContent = () => {
                   isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
                     ? [parcelData!.center!.lng, parcelData!.center!.lat]
                     : null
+                }
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="pbsa_student" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <PbsaStudentWorkbenchTab
+                parcelId={parcelId ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                officialRollValue={officialRollValue ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
+                origin={
+                  parcelData?.center &&
+                  Number.isFinite(parcelData.center.lng) &&
+                  Number.isFinite(parcelData.center.lat)
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : parcelData?.centroidLng && parcelData?.centroidLat
+                      ? [parcelData.centroidLng, parcelData.centroidLat]
+                      : null
                 }
               />
             </Suspense>
