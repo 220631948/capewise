@@ -61,6 +61,7 @@ import { z } from 'zod';
 import {
   CadDxfInputError,
   exportCorridorDxfAlignment,
+  exportLogisticsDxfOverlay,
   exportParcelDxfEnvelope,
   type DxfCoordinateMode,
   type Lo19AxisOrientation,
@@ -589,6 +590,121 @@ export function handleCadCorridorDxfDownload(req: Request, res: Response): Respo
   }
 }
 
+const cadLogisticsDxfRequestSchema = z.object({
+  craneMast: z.tuple([z.number(), z.number()]),
+  jibRadiusMeters: z.number().positive().max(200).default(40),
+  hoardingOffsetMeters: z.number().nonnegative().max(50).default(2.5),
+  parcelRing: z.array(z.tuple([z.number(), z.number()])).min(3).max(5000).nullable().optional(),
+  siteName: z.string().trim().max(120).nullable().optional(),
+  coordinateMode: z
+    .enum(['local_metric', 'georeferenced_lo19', 'utm_34s'])
+    .default('local_metric'),
+  lo19AxisOrientation: z
+    .enum(['south_oriented', 'cad_right_handed'])
+    .default('south_oriented'),
+  oversailingNeighborCount: z.number().nonnegative().nullable().optional(),
+  conflicts: z.array(cadCorridorConflictMarkerSchema).max(200).optional(),
+});
+
+export function handleCadLogisticsDxfPreview(req: Request, res: Response): Response {
+  const parsed = cadLogisticsDxfRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      code: 'INVALID_LOGISTICS_CAD_REQUEST',
+      message:
+        'Provide a valid EPSG:4326 craneMast [lng, lat], jibRadiusMeters (1-200), and hoardingOffsetMeters (0-50).',
+      issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    });
+  }
+
+  try {
+    const result = exportLogisticsDxfOverlay({
+      craneMast: [Number(parsed.data.craneMast[0]), Number(parsed.data.craneMast[1])],
+      jibRadiusMeters: parsed.data.jibRadiusMeters,
+      hoardingOffsetMeters: parsed.data.hoardingOffsetMeters,
+      parcelRing: parsed.data.parcelRing
+        ? parsed.data.parcelRing.map((p): [number, number] => [Number(p[0]), Number(p[1])])
+        : null,
+      siteName: parsed.data.siteName ?? null,
+      coordinateMode: parsed.data.coordinateMode as DxfCoordinateMode,
+      lo19AxisOrientation: parsed.data.lo19AxisOrientation as Lo19AxisOrientation,
+      oversailingNeighborCount: parsed.data.oversailingNeighborCount ?? null,
+      conflicts: (parsed.data.conflicts ?? []).map((c) => ({
+        layer: c.layer,
+        label: c.label,
+        coordinates: [Number(c.coordinates[0]), Number(c.coordinates[1])] as [number, number],
+        distanceMeters: c.distanceMeters ?? null,
+      })),
+    });
+    return res.status(200).json({ data: result });
+  } catch (err) {
+    if (err instanceof CadDxfInputError) {
+      return res.status(400).json({
+        code: err.code,
+        message: err.message,
+      });
+    }
+    sendSafeError(res, err, {
+      code: 'CAD_LOGISTICS_DXF_PREVIEW_ERROR',
+      message: 'Site logistics DXF preview could not be generated.',
+    });
+    return res;
+  }
+}
+
+export function handleCadLogisticsDxfDownload(req: Request, res: Response): Response {
+  const parsed = cadLogisticsDxfRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      code: 'INVALID_LOGISTICS_CAD_REQUEST',
+      message:
+        'Provide a valid EPSG:4326 craneMast [lng, lat], jibRadiusMeters (1-200), and hoardingOffsetMeters (0-50).',
+      issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    });
+  }
+
+  try {
+    const result = exportLogisticsDxfOverlay({
+      craneMast: [Number(parsed.data.craneMast[0]), Number(parsed.data.craneMast[1])],
+      jibRadiusMeters: parsed.data.jibRadiusMeters,
+      hoardingOffsetMeters: parsed.data.hoardingOffsetMeters,
+      parcelRing: parsed.data.parcelRing
+        ? parsed.data.parcelRing.map((p): [number, number] => [Number(p[0]), Number(p[1])])
+        : null,
+      siteName: parsed.data.siteName ?? null,
+      coordinateMode: parsed.data.coordinateMode as DxfCoordinateMode,
+      lo19AxisOrientation: parsed.data.lo19AxisOrientation as Lo19AxisOrientation,
+      oversailingNeighborCount: parsed.data.oversailingNeighborCount ?? null,
+      conflicts: (parsed.data.conflicts ?? []).map((c) => ({
+        layer: c.layer,
+        label: c.label,
+        coordinates: [Number(c.coordinates[0]), Number(c.coordinates[1])] as [number, number],
+        distanceMeters: c.distanceMeters ?? null,
+      })),
+    });
+    const slug = sanitizeFileSlug(parsed.data.siteName ?? 'site-logistics');
+    res.setHeader('Content-Type', 'application/dxf; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="capewise-logistics-${slug}.dxf"`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.status(200).send(result.dxf);
+  } catch (err) {
+    if (err instanceof CadDxfInputError) {
+      return res.status(400).json({
+        code: err.code,
+        message: err.message,
+      });
+    }
+    sendSafeError(res, err, {
+      code: 'CAD_LOGISTICS_DXF_EXPORT_ERROR',
+      message: 'Site logistics DXF export failed.',
+    });
+    return res;
+  }
+}
+
 export function createCadDxfRouter(
   requireAuthMiddleware: RequestHandler,
   previewLimiter?: RequestHandler,
@@ -609,6 +725,12 @@ export function createCadDxfRouter(
     router.post('/api/cad/dxf/corridor', previewLimiter, requireAuthMiddleware, (req, res) => {
       handleCadCorridorDxfDownload(req, res);
     });
+    router.post('/api/cad/dxf/logistics/preview', previewLimiter, (req, res) => {
+      handleCadLogisticsDxfPreview(req, res);
+    });
+    router.post('/api/cad/dxf/logistics', previewLimiter, requireAuthMiddleware, (req, res) => {
+      handleCadLogisticsDxfDownload(req, res);
+    });
   } else {
     router.post('/api/cad/dxf/preview', (req, res) => {
       handleCadDxfPreview(req, res, exporterDeps);
@@ -618,6 +740,12 @@ export function createCadDxfRouter(
     });
     router.post('/api/cad/dxf/corridor', requireAuthMiddleware, (req, res) => {
       handleCadCorridorDxfDownload(req, res);
+    });
+    router.post('/api/cad/dxf/logistics/preview', (req, res) => {
+      handleCadLogisticsDxfPreview(req, res);
+    });
+    router.post('/api/cad/dxf/logistics', requireAuthMiddleware, (req, res) => {
+      handleCadLogisticsDxfDownload(req, res);
     });
   }
 

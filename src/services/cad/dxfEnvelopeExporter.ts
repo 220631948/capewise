@@ -66,6 +66,7 @@
 
 import turfArea from '@turf/area';
 import turfBuffer from '@turf/buffer';
+import turfCircle from '@turf/circle';
 import { lineString as turfLineString, polygon as turfPolygon } from '@turf/helpers';
 import turfLength from '@turf/length';
 import {
@@ -160,10 +161,17 @@ export const DXF_LAYER_TRENCH_CENTERLINE = '01_TRENCH_CENTERLINE';
 export const DXF_LAYER_CORRIDOR_RESERVE = '02_CORRIDOR_RESERVE';
 export const DXF_LAYER_CONFLICT_MARKERS = '03_WAYLEAVE_CONFLICTS';
 
+export const DXF_LAYER_CRANE_SWEEP = '01_CRANE_JIB_SWEEP';
+export const DXF_LAYER_HOARDING_FOOTPRINT = '02_HOARDING_FOOTPRINT';
+export const DXF_LAYER_LOGISTICS_CONFLICTS = '03_LOGISTICS_CONFLICTS';
+
 export const DXF_STATUTORY_DISCLAIMER = CAD_DXF_STATUTORY_DISCLAIMER;
 
 export const DXF_WAYLEAVE_DISCLAIMER =
   'ADVISORY WAYLEAVE SCREENING ONLY: Preliminary linear corridor alignment derived from City of Cape Town open datasets. Not an approved City of Cape Town Wayleave Management System permit or Professional Land Surveyor (PLS) certified plan.';
+
+export const DXF_LOGISTICS_DISCLAIMER =
+  'ADVISORY SITE LOGISTICS SCREENING ONLY: Preliminary crane jib oversail and sidewalk hoarding footprint derived from City of Cape Town open datasets. Not a City of Cape Town hoarding permit, temporary road closure Traffic Management Plan, adjoining owner oversail agreement, or Professional Land Surveyor (PLS) certified plan.';
 
 export class DxfGeometryValidationError extends CadDxfInputError {
   declare public readonly code: 'CAD_GEOMETRY_ERROR';
@@ -1513,6 +1521,391 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     previewSvgPaths: {
       centerline: centerlineSvg,
       corridorReserve: reserveSvg,
+      viewBox: `0 0 ${width} ${height}`,
+    },
+  };
+}
+
+export interface DxfLogisticsInput {
+  craneMast: DxfLngLat;
+  jibRadiusMeters: number;
+  hoardingOffsetMeters: number;
+  parcelRing?: readonly DxfLngLat[] | null;
+  siteName?: string | null;
+  coordinateMode?: DxfCoordinateMode;
+  lo19AxisOrientation?: Lo19AxisOrientation;
+  oversailingNeighborCount?: number | null;
+  conflicts?: readonly DxfCorridorConflictMarkerInput[];
+  retrievedAt?: string;
+}
+
+export interface DxfLogisticsSummary {
+  siteName: string;
+  coordinateMode: DxfCoordinateMode;
+  epsg: number | null;
+  units: 'meters';
+  dxfVersion: 'AC1015';
+  measurement: 1;
+  jibRadiusMeters: number;
+  jibSweepAreaSqm: number;
+  hoardingOffsetMeters: number;
+  hoardingAreaSqm: number;
+  oversailingNeighborCount: number | null;
+  conflictMarkerCount: number;
+  layers: string[];
+  disclaimer: string;
+  retrievedAt: string;
+}
+
+export interface DxfLogisticsExportResult {
+  dxf: string;
+  summary: DxfLogisticsSummary;
+  previewSvgPaths: {
+    jibSweep: string;
+    hoardingFootprint: string;
+    viewBox: string;
+  };
+}
+
+/**
+ * Exports a 2D construction logistics overlay (crane jib sweep + sidewalk hoarding footprint)
+ * to AutoCAD R2000 (AC1015) ASCII DXF with:
+ * - 01_CRANE_JIB_SWEEP: closed circular jib sweep LWPOLYLINE + mast marker CIRCLE
+ * - 02_HOARDING_FOOTPRINT: closed dashed LWPOLYLINE hoarding perimeter
+ * - 03_LOGISTICS_CONFLICTS: conflict marker circles + TEXT callouts
+ * - 04_CONSTRAINTS_DISCLAIMER: non-PLS & non-permit advisory disclaimer
+ */
+export function exportLogisticsDxfOverlay(input: DxfLogisticsInput): DxfLogisticsExportResult {
+  if (!Array.isArray(input.craneMast) || input.craneMast.length < 2) {
+    throw new CadDxfInputError(
+      'Crane mast must be a [longitude, latitude] tuple.',
+      'CAD_GEOMETRY_ERROR',
+    );
+  }
+  const [mastLng, mastLat] = input.craneMast;
+  if (!isValidLngLat(mastLng, mastLat, NULL_ISLAND_EPSILON_1E4)) {
+    throw new CadDxfInputError(
+      `Rejected invalid or Null-Island crane mast coordinate [${String(mastLng)}, ${String(mastLat)}].`,
+      'CAD_GEOMETRY_ERROR',
+    );
+  }
+  const craneMast: [number, number] = [mastLng, mastLat];
+
+  if (
+    typeof input.jibRadiusMeters !== 'number' ||
+    !Number.isFinite(input.jibRadiusMeters) ||
+    input.jibRadiusMeters <= 0 ||
+    input.jibRadiusMeters > 200
+  ) {
+    throw new CadDxfInputError(
+      'Crane jibRadiusMeters must be a positive finite number up to 200m.',
+      'CAD_GEOMETRY_ERROR',
+    );
+  }
+
+  if (
+    typeof input.hoardingOffsetMeters !== 'number' ||
+    !Number.isFinite(input.hoardingOffsetMeters) ||
+    input.hoardingOffsetMeters < 0 ||
+    input.hoardingOffsetMeters > 50
+  ) {
+    throw new CadDxfInputError(
+      'Hoarding offset must be a non-negative finite number up to 50m.',
+      'CAD_GEOMETRY_ERROR',
+    );
+  }
+
+  const mode: DxfCoordinateMode = input.coordinateMode ?? 'local_metric';
+  const lo19AxisOrientation: Lo19AxisOrientation =
+    input.lo19AxisOrientation ?? 'south_oriented';
+  const retrievedAt = input.retrievedAt ?? new Date().toISOString();
+  const siteName = (input.siteName ?? '').trim() || 'Construction Site Logistics';
+
+  const jibCircle = turfCircle(craneMast, input.jibRadiusMeters, {
+    steps: 64,
+    units: 'meters',
+  });
+  const jibRingWgs84: [number, number][] = jibCircle.geometry.coordinates[0].map((c) => [
+    c[0],
+    c[1],
+  ]);
+  const jibSweepAreaSqm = Number(turfArea(jibCircle).toFixed(2));
+
+  const hoardingRingsWgs84: [number, number][][] = [];
+  let hoardingAreaSqm = 0;
+
+  if (input.parcelRing && input.parcelRing.length >= 3) {
+    const validatedParcel: [number, number][] = input.parcelRing.map((pt, idx) => {
+      if (!Array.isArray(pt) || pt.length < 2) {
+        throw new CadDxfInputError(
+          `Parcel vertex #${idx + 1} must be a [longitude, latitude] tuple.`,
+          'CAD_GEOMETRY_ERROR',
+        );
+      }
+      const [lng, lat] = pt;
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        throw new CadDxfInputError(
+          `Rejected invalid or Null-Island parcel vertex #${idx + 1} [${String(lng)}, ${String(lat)}].`,
+          'CAD_GEOMETRY_ERROR',
+        );
+      }
+      return [lng, lat];
+    });
+    const first = validatedParcel[0];
+    const last = validatedParcel[validatedParcel.length - 1];
+    if (first[0] !== last[0] || first[1] !== last[1]) {
+      validatedParcel.push([first[0], first[1]]);
+    }
+    const parcelPoly = turfPolygon([validatedParcel]);
+    const hoardingPoly =
+      input.hoardingOffsetMeters > 0
+        ? turfBuffer(parcelPoly, input.hoardingOffsetMeters, { units: 'meters' })
+        : parcelPoly;
+    const hGeom = hoardingPoly?.geometry;
+    if (hGeom?.type === 'Polygon' && hGeom.coordinates[0]?.length >= 4) {
+      hoardingRingsWgs84.push(hGeom.coordinates[0].map((c) => [c[0], c[1]]));
+      hoardingAreaSqm = Number(turfArea(hoardingPoly).toFixed(2));
+    } else if (hGeom?.type === 'MultiPolygon') {
+      for (const polyCoords of hGeom.coordinates) {
+        if (polyCoords[0]?.length >= 4) {
+          hoardingRingsWgs84.push(polyCoords[0].map((c) => [c[0], c[1]]));
+        }
+      }
+      hoardingAreaSqm = Number(turfArea(hoardingPoly).toFixed(2));
+    }
+  } else {
+    const fallbackRadius = Math.max(input.hoardingOffsetMeters, 5);
+    const hoardingCircle = turfCircle(craneMast, fallbackRadius, {
+      steps: 64,
+      units: 'meters',
+    });
+    hoardingRingsWgs84.push(hoardingCircle.geometry.coordinates[0].map((c) => [c[0], c[1]]));
+    hoardingAreaSqm = Number(turfArea(hoardingCircle).toFixed(2));
+  }
+
+  if (hoardingRingsWgs84.length === 0) {
+    throw new CadDxfInputError(
+      'Unable to compute hoarding footprint polygon for DXF export.',
+      'CAD_GEOMETRY_ERROR',
+    );
+  }
+
+  const validConflictMarkers: Array<{
+    layer: string;
+    label: string;
+    coordinates: [number, number];
+    distanceMeters: number | null;
+  }> = [];
+  for (const marker of input.conflicts ?? []) {
+    if (!Array.isArray(marker.coordinates) || marker.coordinates.length < 2) {
+      throw new CadDxfInputError(
+        'Each conflict marker must provide a [longitude, latitude] tuple.',
+        'CAD_GEOMETRY_ERROR',
+      );
+    }
+    const [lng, lat] = marker.coordinates;
+    if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+      throw new CadDxfInputError(
+        `Rejected invalid or Null-Island conflict marker coordinate [${String(lng)}, ${String(lat)}].`,
+        'CAD_GEOMETRY_ERROR',
+      );
+    }
+    validConflictMarkers.push({
+      layer: marker.layer,
+      label: marker.label,
+      coordinates: [lng, lat],
+      distanceMeters:
+        typeof marker.distanceMeters === 'number' && Number.isFinite(marker.distanceMeters)
+          ? marker.distanceMeters
+          : null,
+    });
+  }
+
+  const projectedMast = projectRing([craneMast], mode, craneMast, lo19AxisOrientation)[0];
+  const projectedJib = projectRing(jibRingWgs84, mode, craneMast, lo19AxisOrientation);
+  const projectedHoardings = hoardingRingsWgs84.map((r) =>
+    projectRing(r, mode, craneMast, lo19AxisOrientation),
+  );
+  const projectedMarkers = validConflictMarkers.map((m) => {
+    const [projected] = projectRing([m.coordinates], mode, craneMast, lo19AxisOrientation);
+    return { ...m, projected };
+  });
+
+  const allPts: [number, number][] = [
+    projectedMast,
+    ...projectedJib,
+    ...projectedHoardings.flat(),
+    ...projectedMarkers.map((m) => m.projected),
+  ];
+  const xs = allPts.map((p) => p[0]);
+  const ys = allPts.map((p) => p[1]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const span = Math.max(maxX - minX, maxY - minY, 1);
+
+  const layerDefs: Array<{ name: string; color: number; lineType?: string }> = [
+    { name: DXF_LAYER_CRANE_SWEEP, color: 5, lineType: 'DASHED' }, // Blue dashed crane sweep
+    { name: DXF_LAYER_HOARDING_FOOTPRINT, color: 2 }, // Yellow solid hoarding perimeter
+    { name: DXF_LAYER_LOGISTICS_CONFLICTS, color: 1 }, // Red conflict callouts
+    { name: DXF_LAYER_DISCLAIMER, color: 7 }, // Advisory disclaimer text
+  ];
+
+  const handles = createHandleAllocator();
+  const tables = buildDxfTables(layerDefs, handles);
+  const blocks = buildDxfBlocks(
+    tables.modelSpaceBlockRecordHandle,
+    tables.paperSpaceBlockRecordHandle,
+    handles,
+  );
+  const ownerHandle = tables.modelSpaceBlockRecordHandle;
+
+  const entities: string[] = [];
+  entities.push(
+    ...emitClosedLwPolyline(DXF_LAYER_CRANE_SWEEP, projectedJib, ownerHandle, handles, 0),
+    ...emitCircle(
+      DXF_LAYER_CRANE_SWEEP,
+      projectedMast[0],
+      projectedMast[1],
+      Math.max(1.0, span * 0.015),
+      ownerHandle,
+      handles,
+    ),
+  );
+  for (const hoardingRing of projectedHoardings) {
+    entities.push(
+      ...emitClosedLwPolyline(DXF_LAYER_HOARDING_FOOTPRINT, hoardingRing, ownerHandle, handles, 0),
+    );
+  }
+
+  const textHeight = Math.max(0.8, span * 0.025);
+  const markerRadius = Math.max(1.2, Math.min(input.jibRadiusMeters * 0.05, span * 0.015));
+  for (const marker of projectedMarkers) {
+    const [mx, my] = marker.projected;
+    const distTag =
+      marker.distanceMeters !== null ? ` (${Math.round(marker.distanceMeters)}m)` : '';
+    entities.push(
+      ...emitCircle(DXF_LAYER_LOGISTICS_CONFLICTS, mx, my, markerRadius, ownerHandle, handles),
+      ...emitText(
+        DXF_LAYER_LOGISTICS_CONFLICTS,
+        mx + markerRadius * 1.4,
+        my + markerRadius * 0.5,
+        textHeight * 0.72,
+        `CONFLICT [${marker.layer}]: ${marker.label}${distTag}`,
+        ownerHandle,
+        handles,
+      ),
+    );
+  }
+
+  const labelY = minY - textHeight * 2.4;
+  const crsLabel =
+    mode === 'utm_34s'
+      ? 'EPSG:32734 (UTM 34S, m)'
+      : mode === 'georeferenced_lo19'
+        ? lo19AxisOrientation === 'cad_right_handed'
+          ? 'EPSG:2048 (Lo19 CAD Right-Handed: -Y Easting, -X Northing, m)'
+          : 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
+        : 'Local Metric (m, crane mast origin)';
+  const neighborLabel =
+    typeof input.oversailingNeighborCount === 'number' &&
+    Number.isFinite(input.oversailingNeighborCount)
+      ? ` | Oversailing Neighbours: ${input.oversailingNeighborCount}`
+      : '';
+
+  entities.push(
+    ...emitText(
+      DXF_LAYER_DISCLAIMER,
+      minX,
+      labelY,
+      textHeight,
+      `SITE LOGISTICS: ${siteName} | Crane Jib R=${input.jibRadiusMeters.toFixed(1)}m (${jibSweepAreaSqm.toFixed(0)} m2) | Hoarding Offset=${input.hoardingOffsetMeters.toFixed(1)}m${neighborLabel}`,
+      ownerHandle,
+      handles,
+    ),
+    ...emitText(
+      DXF_LAYER_DISCLAIMER,
+      minX,
+      labelY - textHeight * 1.6,
+      textHeight * 0.82,
+      `CRS: ${crsLabel} | Conflicts Flagged: ${projectedMarkers.length} | Generated: ${retrievedAt.slice(0, 10)}`,
+      ownerHandle,
+      handles,
+    ),
+    ...emitText(
+      DXF_LAYER_DISCLAIMER,
+      minX,
+      labelY - textHeight * 3.2,
+      textHeight * 0.75,
+      DXF_LOGISTICS_DISCLAIMER,
+      ownerHandle,
+      handles,
+    ),
+  );
+
+  const objects = buildDxfObjects(handles);
+  const handseed = handles.peekNext();
+
+  const dxfLines = [
+    ...buildDxfComments(mode, lo19AxisOrientation, retrievedAt),
+    ...buildDxfHeader(6, minX, labelY - textHeight * 5.0, maxX, maxY, 0, handseed),
+    ...tables.lines,
+    ...blocks,
+    '0', 'SECTION',
+    '2', 'ENTITIES',
+    ...entities,
+    '0', 'ENDSEC',
+    ...objects,
+    '0', 'EOF',
+  ];
+
+  const width = 240;
+  const height = 160;
+  const pad = 16;
+  const dx = Math.max(maxX - minX, 0.01);
+  const dy = Math.max(maxY - minY, 0.01);
+  const scale = Math.min((width - pad * 2) / dx, (height - pad * 2) / dy);
+  const offsetX = pad + (width - pad * 2 - dx * scale) / 2;
+  const offsetY = pad + (height - pad * 2 - dy * scale) / 2;
+
+  const jibSweepSvg = toSvgPath(projectedJib, minX, maxY, scale, 0).replace(
+    /([ML])(-?[\d.]+),(-?[\d.]+)/g,
+    (_m, cmd: string, sx: string, sy: string) =>
+      `${cmd}${(Number(sx) + offsetX).toFixed(1)},${(Number(sy) + offsetY).toFixed(1)}`,
+  );
+  const hoardingSvg = projectedHoardings
+    .map((r) =>
+      toSvgPath(r, minX, maxY, scale, 0).replace(
+        /([ML])(-?[\d.]+),(-?[\d.]+)/g,
+        (_m, cmd: string, sx: string, sy: string) =>
+          `${cmd}${(Number(sx) + offsetX).toFixed(1)},${(Number(sy) + offsetY).toFixed(1)}`,
+      ),
+    )
+    .join(' ');
+
+  return {
+    dxf: `${dxfLines.join('\r\n')}\r\n`,
+    summary: {
+      siteName,
+      coordinateMode: mode,
+      epsg: mode === 'utm_34s' ? 32734 : mode === 'georeferenced_lo19' ? 2048 : null,
+      units: 'meters',
+      dxfVersion: 'AC1015',
+      measurement: 1,
+      jibRadiusMeters: input.jibRadiusMeters,
+      jibSweepAreaSqm,
+      hoardingOffsetMeters: input.hoardingOffsetMeters,
+      hoardingAreaSqm,
+      oversailingNeighborCount: input.oversailingNeighborCount ?? null,
+      conflictMarkerCount: projectedMarkers.length,
+      layers: layerDefs.map((l) => l.name),
+      disclaimer: DXF_LOGISTICS_DISCLAIMER,
+      retrievedAt,
+    },
+    previewSvgPaths: {
+      jibSweep: jibSweepSvg,
+      hoardingFootprint: hoardingSvg,
       viewBox: `0 0 ${width} ${height}`,
     },
   };

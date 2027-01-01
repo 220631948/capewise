@@ -90,7 +90,10 @@ export type StatutoryCitationKey =
   | 'WCLA_SECTION_34_1_E_V_WORSHIP'
   | 'WCLA_SECTION_36_1_B_ZONING'
   | 'WCLA_SECTION_59_1_TRADING_HOURS'
-  | 'WCLA_REGULATIONS_2011';
+  | 'WCLA_REGULATIONS_2011'
+  | 'COCT_SIDEWALK_HOARDING_PERMIT'
+  | 'COCT_TEMP_ROAD_CLOSURE_TMP'
+  | 'CRANE_OVERSAIL_NEIGHBOR_CONSENT';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -804,6 +807,57 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     sourceRef: 'Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941)',
     verificationNote:
       'Primary source: Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941) prescribe DLO proximity reporting, notice forms, and application procedures under the Western Cape Liquor Act 4 of 2008.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  COCT_SIDEWALK_HOARDING_PERMIT: {
+    key: 'COCT_SIDEWALK_HOARDING_PERMIT',
+    statuteName:
+      'City of Cape Town Streets, Public Places and the Prevention of Noise Nuisances By-Law, 2007 & National Building Regulations and Building Standards Act 103 of 1977 (Part F)',
+    sectionRef:
+      'CoCT Streets and Public Places By-Law (2007); National Building Regulations Part F (SANS 10400-F: Site Operations)',
+    fullCitation:
+      'City of Cape Town Streets, Public Places and the Prevention of Noise Nuisances By-Law (2007) & National Building Regulations Act 103 of 1977 Part F (SANS 10400-F)',
+    noticePrefix: 'CoCT Sidewalk Hoarding Permit (Streets By-Law 2007 / SANS 10400-F)',
+    checklistLabel: 'City of Cape Town Sidewalk Hoarding & Public Footway Encroachment Permit',
+    sourceRef:
+      'City of Cape Town Streets, Public Places and the Prevention of Noise Nuisances By-Law (2007); National Building Regulations Act 103 of 1977 Part F (SANS 10400-F)',
+    verificationNote:
+      'Primary source: Erection of construction hoarding, pedestrian gantries, or site boundary encroachments onto a municipal footway or road reserve requires written permission from the City of Cape Town under the Streets, Public Places and the Prevention of Noise Nuisances By-Law (2007) and site protection compliance under National Building Regulations Part F (SANS 10400-F).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  COCT_TEMP_ROAD_CLOSURE_TMP: {
+    key: 'COCT_TEMP_ROAD_CLOSURE_TMP',
+    statuteName:
+      'National Road Traffic Act 93 of 1996, City of Cape Town Traffic By-Law (2011) & South African Road Traffic Signs Manual (SARTSM Vol 2 Chapter 13)',
+    sectionRef:
+      'National Road Traffic Act 93 of 1996 Section 80; CoCT Traffic By-Law (2011); SARTSM Vol 2 Chapter 13',
+    fullCitation:
+      'National Road Traffic Act 93 of 1996 Section 80, City of Cape Town Traffic By-Law (2011) & SARTSM Vol 2 Chapter 13 Temporary Road Closure Traffic Management Plan',
+    noticePrefix: 'CoCT Temporary Road Closure & Traffic Management Plan (NRTA Section 80 / CoCT Traffic By-Law 2011)',
+    checklistLabel: 'Temporary Road Closure Permit & Approved Traffic Management Plan (TMP)',
+    sourceRef:
+      'National Road Traffic Act 93 of 1996 Section 80; City of Cape Town Traffic By-Law (2011); SARTSM Vol 2 Chapter 13',
+    verificationNote:
+      'Primary source: Temporary lane closures, street occupations, or transit corridor diversions affecting public roads, MyCiTi stops, or minibus taxi routes require City of Cape Town Traffic Services approval and a SARTSM Vol 2 Chapter 13 Traffic Management Plan under National Road Traffic Act 93 of 1996 Section 80 and the City of Cape Town Traffic By-Law (2011).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  CRANE_OVERSAIL_NEIGHBOR_CONSENT: {
+    key: 'CRANE_OVERSAIL_NEIGHBOR_CONSENT',
+    statuteName:
+      'South African Common Law of Property (Airspace Encroachment) & Occupational Health and Safety Act 85 of 1993 (Construction Regulations, 2014)',
+    sectionRef:
+      'South African Common Law Airspace Rights; OHS Act 85 of 1993 Construction Regulations (2014) Regulation 22 & Driven Machinery Regulations (2015) Regulation 18',
+    fullCitation:
+      'South African Common Law Airspace Encroachment Consent & OHS Act 85 of 1993 Construction Regulations (2014) Regulation 22 (Cranes)',
+    noticePrefix: 'Neighbour Crane Oversail Consent (Common Law Airspace / OHS Construction Reg 22)',
+    checklistLabel: 'Adjoining Property Owner Crane Oversail Agreement & OHS Crane Safety File',
+    sourceRef:
+      'South African Common Law of Property (Airspace Encroachment); OHS Act 85 of 1993 Construction Regulations (2014) Regulation 22; Driven Machinery Regulations (2015) Regulation 18',
+    verificationNote:
+      'Primary source: Under South African common law, slewing a tower crane jib over an adjoining erf without written owner consent constitutes an unlawful airspace encroachment; lifting operations must additionally comply with OHS Act 85 of 1993 Construction Regulations (2014) Regulation 22 and Driven Machinery Regulations (2015) Regulation 18.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

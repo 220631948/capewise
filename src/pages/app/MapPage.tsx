@@ -394,6 +394,10 @@ import type {
   CorridorLngLat,
   CorridorWayleaveScreeningResult,
 } from "@/services/corridor/corridorWayleaveService";
+import type {
+  ConstructionLogisticsScreeningResult,
+  LogisticsLngLat,
+} from "@/services/logistics/constructionLogisticsService";
 import {
   createMapRefBridge,
   clampPitch,
@@ -1043,6 +1047,155 @@ export const MapPage = () => {
       })),
     };
   }, [corridorResult]);
+
+  // Construction site logistics & tower crane oversail screener state (lazy service load)
+  const [isLogisticsPanelOpen, setIsLogisticsPanelOpen] = useState(false);
+  const [isPickingCraneMast, setIsPickingCraneMast] = useState(false);
+  const [craneMastCoordinates, setCraneMastCoordinates] = useState<LogisticsLngLat | null>(null);
+  const [craneJibRadiusMeters, setCraneJibRadiusMeters] = useState<number>(40);
+  const [hoardingOffsetMeters, setHoardingOffsetMeters] = useState<number>(2.5);
+  const [isLogisticsScreening, setIsLogisticsScreening] = useState(false);
+  const [logisticsScreeningError, setLogisticsScreeningError] = useState<string | null>(null);
+  const [logisticsResult, setLogisticsResult] =
+    useState<ConstructionLogisticsScreeningResult | null>(null);
+  const logisticsRunIdRef = useRef(0);
+  const logisticsSelectedErfRef = useRef<any>(null);
+
+  const runLogisticsScreening = useCallback(
+    async (mast: LogisticsLngLat, jibM: number, hoardingM: number) => {
+      const runId = ++logisticsRunIdRef.current;
+      setIsLogisticsScreening(true);
+      setLogisticsScreeningError(null);
+      try {
+        const { screenConstructionLogistics } = await import(
+          '@/services/logistics/constructionLogisticsService'
+        );
+        const activeErf = logisticsSelectedErfRef.current;
+        const erfGeom = activeErf?.geometry;
+        const parcelPolygon =
+          erfGeom && (erfGeom.type === 'Polygon' || erfGeom.type === 'MultiPolygon')
+            ? erfGeom
+            : null;
+        const hostErfNumber =
+          typeof activeErf?.erfNumber === 'string' && activeErf.erfNumber.trim()
+            ? activeErf.erfNumber.trim()
+            : null;
+        const hostSg26Code =
+          typeof activeErf?.sg26Code === 'string' && activeErf.sg26Code.trim()
+            ? activeErf.sg26Code.trim()
+            : null;
+        const screened = await screenConstructionLogistics({
+          craneMast: mast,
+          jibRadiusMeters: jibM,
+          hoardingOffsetMeters: hoardingM,
+          parcelPolygon,
+          hostErfNumber,
+          hostSg26Code,
+          siteName: hostErfNumber ? `ERF ${hostErfNumber} Site Logistics` : 'Construction Site Logistics',
+        });
+        if (logisticsRunIdRef.current !== runId) return;
+        setLogisticsResult(screened);
+      } catch (err) {
+        if (logisticsRunIdRef.current !== runId) return;
+        setLogisticsResult(null);
+        setLogisticsScreeningError(
+          err instanceof Error ? err.message : 'Unable to screen construction site logistics.'
+        );
+      } finally {
+        if (logisticsRunIdRef.current === runId) {
+          setIsLogisticsScreening(false);
+        }
+      }
+    },
+    []
+  );
+
+  const handleCraneJibRadiusChange = useCallback(
+    (meters: number) => {
+      setCraneJibRadiusMeters(meters);
+      if (craneMastCoordinates) {
+        void runLogisticsScreening(craneMastCoordinates, meters, hoardingOffsetMeters);
+      }
+    },
+    [craneMastCoordinates, hoardingOffsetMeters, runLogisticsScreening]
+  );
+
+  const handleHoardingOffsetChange = useCallback(
+    (meters: number) => {
+      setHoardingOffsetMeters(meters);
+      if (craneMastCoordinates) {
+        void runLogisticsScreening(craneMastCoordinates, craneJibRadiusMeters, meters);
+      }
+    },
+    [craneMastCoordinates, craneJibRadiusMeters, runLogisticsScreening]
+  );
+
+  const handleClearLogistics = useCallback(() => {
+    logisticsRunIdRef.current += 1;
+    setIsPickingCraneMast(false);
+    setCraneMastCoordinates(null);
+    setLogisticsResult(null);
+    setLogisticsScreeningError(null);
+    setIsLogisticsScreening(false);
+  }, []);
+
+  const logisticsMastGeoJson = useMemo(() => {
+    if (!craneMastCoordinates) return null;
+    return {
+      type: 'FeatureCollection' as const,
+      features: [
+        {
+          type: 'Feature' as const,
+          id: 'logistics-crane-mast',
+          geometry: {
+            type: 'Point' as const,
+            coordinates: [craneMastCoordinates[0], craneMastCoordinates[1]],
+          },
+          properties: {
+            jibRadiusMeters: craneJibRadiusMeters,
+          },
+        },
+      ],
+    };
+  }, [craneMastCoordinates, craneJibRadiusMeters]);
+
+  const logisticsNeighborsGeoJson = useMemo(() => {
+    if (!logisticsResult || logisticsResult.neighborOversail.parcels.length === 0) return null;
+    return {
+      type: 'FeatureCollection' as const,
+      features: logisticsResult.neighborOversail.parcels.map((parcel, idx) => ({
+        type: 'Feature' as const,
+        id: `logistics-neighbor-${idx}`,
+        geometry: parcel.geometry,
+        properties: {
+          erfNumber: parcel.erfNumber,
+          overlapAreaSqm: parcel.overlapAreaSqm,
+          overlapPct: parcel.overlapPct,
+        },
+      })),
+    };
+  }, [logisticsResult]);
+
+  const logisticsConflictsGeoJson = useMemo(() => {
+    if (!logisticsResult || logisticsResult.conflictMarkers.length === 0) return null;
+    return {
+      type: 'FeatureCollection' as const,
+      features: logisticsResult.conflictMarkers.map((marker, idx) => ({
+        type: 'Feature' as const,
+        id: `logistics-conflict-${marker.layerKey}-${idx}`,
+        geometry: {
+          type: 'Point' as const,
+          coordinates: marker.coordinates,
+        },
+        properties: {
+          layerKey: marker.layerKey,
+          layerLabel: marker.layerLabel,
+          label: marker.label,
+          distanceFromMastMeters: marker.distanceFromMastMeters,
+        },
+      })),
+    };
+  }, [logisticsResult]);
 
   // Stable layer toggle — declared here (before first use at the
   // map:add-custom-source listener) to satisfy exhaustive-deps TDZ.
@@ -4985,10 +5138,36 @@ export const MapPage = () => {
       }
       return;
     }
+    if (isPickingCraneMast) {
+      const { lng, lat } = evt.lngLat;
+      try {
+        assertValidLngLat([lng, lat], 'crane mast');
+        const mast: [number, number] = [lng, lat];
+        setCraneMastCoordinates(mast);
+        setIsPickingCraneMast(false);
+        void runLogisticsScreening(mast, craneJibRadiusMeters, hoardingOffsetMeters);
+      } catch (e) {
+        setLogisticsScreeningError(
+          e instanceof Error ? e.message : 'Invalid crane mast coordinate selected.'
+        );
+      }
+      return;
+    }
     if (drawMode !== "select") return;
     const { lng, lat } = evt.lngLat;
     await fetchParcelAtCoordinates(lng, lat);
-  }, [drawMode, fetchParcelAtCoordinates, isBufferPicking, parametricBuffer, setContextMenu, setIsBufferPicking]);
+  }, [
+    craneJibRadiusMeters,
+    drawMode,
+    fetchParcelAtCoordinates,
+    hoardingOffsetMeters,
+    isBufferPicking,
+    isPickingCraneMast,
+    parametricBuffer,
+    runLogisticsScreening,
+    setContextMenu,
+    setIsBufferPicking,
+  ]);
 
   // Task-2 perf: DrawControl mounts lazily on first draw-tool activation, i.e.
   // AFTER the click that requested the mode — flush any pending mode (+ its
@@ -6612,12 +6791,23 @@ export const MapPage = () => {
                 }}
                 onShareLinkClick={handleShareMapLink}
                 isCorridorPanelOpen={isCorridorPanelOpen}
-                onToggleCorridorPanel={() => setIsCorridorPanelOpen((prev) => !prev)}
+                onToggleCorridorPanel={() => {
+                  setIsCorridorPanelOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setIsLogisticsPanelOpen(false);
+                      setIsPickingCraneMast(false);
+                    }
+                    return next;
+                  });
+                }}
                 corridorCoordinates={corridorCoordinates}
                 corridorHalfWidthMeters={corridorHalfWidthMeters}
                 onCorridorHalfWidthChange={handleCorridorHalfWidthChange}
                 onStartCorridorDraw={() => {
                   setIsCorridorPanelOpen(true);
+                  setIsLogisticsPanelOpen(false);
+                  setIsPickingCraneMast(false);
                   handleModeChange('line');
                 }}
                 isCorridorScreening={isCorridorScreening}
@@ -6629,6 +6819,63 @@ export const MapPage = () => {
                   }
                 }}
                 onClearCorridor={handleClearCorridor}
+                isLogisticsPanelOpen={isLogisticsPanelOpen}
+                onToggleLogisticsPanel={() => {
+                  logisticsSelectedErfRef.current = selectedErf;
+                  setIsLogisticsPanelOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setIsCorridorPanelOpen(false);
+                      setIsBufferPanelOpen(false);
+                    } else {
+                      setIsPickingCraneMast(false);
+                    }
+                    return next;
+                  });
+                }}
+                isPickingCraneMast={isPickingCraneMast}
+                onTogglePickCraneMast={() => {
+                  logisticsSelectedErfRef.current = selectedErf;
+                  setIsPickingCraneMast((prev) => !prev);
+                }}
+                craneMastCoordinates={craneMastCoordinates}
+                logisticsParcelRing={
+                  selectedErf?.geometry?.type === 'Polygon'
+                    ? (selectedErf.geometry.coordinates[0] as [number, number][])
+                    : selectedErf?.geometry?.type === 'MultiPolygon'
+                      ? (selectedErf.geometry.coordinates[0]?.[0] as [number, number][] | undefined) ?? null
+                      : null
+                }
+                craneJibRadiusMeters={craneJibRadiusMeters}
+                onCraneJibRadiusChange={handleCraneJibRadiusChange}
+                hoardingOffsetMeters={hoardingOffsetMeters}
+                onHoardingOffsetChange={handleHoardingOffsetChange}
+                onUseSelectedParcelForCrane={() => {
+                  logisticsSelectedErfRef.current = selectedErf;
+                  if (selectedParcelCenter) {
+                    setCraneMastCoordinates(selectedParcelCenter);
+                    setIsPickingCraneMast(false);
+                    void runLogisticsScreening(
+                      selectedParcelCenter,
+                      craneJibRadiusMeters,
+                      hoardingOffsetMeters
+                    );
+                  }
+                }}
+                isLogisticsScreening={isLogisticsScreening}
+                logisticsScreeningError={logisticsScreeningError}
+                logisticsResult={logisticsResult}
+                onRescreenLogistics={() => {
+                  logisticsSelectedErfRef.current = selectedErf;
+                  if (craneMastCoordinates) {
+                    void runLogisticsScreening(
+                      craneMastCoordinates,
+                      craneJibRadiusMeters,
+                      hoardingOffsetMeters
+                    );
+                  }
+                }}
+                onClearLogistics={handleClearLogistics}
                 topLeftHudSlot={
                   <MapTopLeftHud
                     viewState={viewState}
@@ -7952,6 +8199,117 @@ export const MapPage = () => {
                 >
                   <Layer
                     id="corridor-conflicts-circle"
+                    type="circle"
+                    paint={{
+                      "circle-radius": 6,
+                      "circle-color": "#ef4444",
+                      "circle-stroke-color": "#ffffff",
+                      "circle-stroke-width": 2,
+                    }}
+                  />
+                </Source>
+              )}
+
+              {/* Construction Site Logistics & Crane Oversail Overlays */}
+              {logisticsResult && (
+                <>
+                  <Source
+                    id="logistics-jib-sweep-source"
+                    type="geojson"
+                    data={logisticsResult.geometry.jibSweepFeature}
+                  >
+                    <Layer
+                      id="logistics-jib-sweep-fill"
+                      type="fill"
+                      paint={{
+                        "fill-color": "#0e98d9",
+                        "fill-opacity": 0.12,
+                      }}
+                    />
+                    <Layer
+                      id="logistics-jib-sweep-outline"
+                      type="line"
+                      paint={{
+                        "line-color": "#0e98d9",
+                        "line-width": 2,
+                        "line-dasharray": [4, 2],
+                      }}
+                    />
+                  </Source>
+                  <Source
+                    id="logistics-hoarding-source"
+                    type="geojson"
+                    data={logisticsResult.geometry.hoardingFeature}
+                  >
+                    <Layer
+                      id="logistics-hoarding-fill"
+                      type="fill"
+                      paint={{
+                        "fill-color": "#f59e0b",
+                        "fill-opacity": 0.18,
+                      }}
+                    />
+                    <Layer
+                      id="logistics-hoarding-outline"
+                      type="line"
+                      paint={{
+                        "line-color": "#d97706",
+                        "line-width": 2.5,
+                      }}
+                    />
+                  </Source>
+                </>
+              )}
+              {logisticsNeighborsGeoJson && (
+                <Source
+                  id="logistics-neighbors-source"
+                  type="geojson"
+                  data={logisticsNeighborsGeoJson}
+                >
+                  <Layer
+                    id="logistics-neighbors-fill"
+                    type="fill"
+                    paint={{
+                      "fill-color": "#f97316",
+                      "fill-opacity": 0.22,
+                    }}
+                  />
+                  <Layer
+                    id="logistics-neighbors-outline"
+                    type="line"
+                    paint={{
+                      "line-color": "#ea580c",
+                      "line-width": 2,
+                    }}
+                  />
+                </Source>
+              )}
+              {logisticsMastGeoJson && (
+                <Source
+                  id="logistics-mast-source"
+                  type="geojson"
+                  data={logisticsMastGeoJson}
+                >
+                  <Layer
+                    id="logistics-mast-circle"
+                    type="circle"
+                    paint={{
+                      "circle-radius": 7,
+                      "circle-color": "#0284c7",
+                      "circle-stroke-color": "#ffffff",
+                      "circle-stroke-width": 2.5,
+                    }}
+                  />
+                </Source>
+              )}
+              {logisticsConflictsGeoJson && (
+                <Source
+                  id="logistics-conflicts-source"
+                  type="geojson"
+                  data={logisticsConflictsGeoJson}
+                >
+                  <Layer
+                    id="logistics-conflicts-circle"
                     type="circle"
                     paint={{
                       "circle-radius": 6,
