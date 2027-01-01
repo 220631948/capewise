@@ -52,6 +52,7 @@ export interface FindNearestFireStationDeps {
   nowMs?: number;
   signal?: AbortSignal;
   timeoutMs?: number;
+  attemptTimeoutMs?: number;
 }
 
 interface FireStationPoint {
@@ -59,14 +60,24 @@ interface FireStationPoint {
   coordinates: [number, number];
 }
 
-const DEFAULT_TIMEOUT_MS = 5_000;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 5_000;
 let cachedStations: { items: FireStationPoint[]; expiresAtMs: number } | null = null;
 
 export function clearNearestFireStationCache(): void {
   cachedStations = null;
 }
 
+function isTimeoutOrAbortError(err: unknown): boolean {
+  if (err instanceof Error) {
+    return err.name === 'AbortError' || err.name === 'TimeoutError';
+  }
+  if (typeof err === 'object' && err !== null && 'name' in err) {
+    const name = String((err as { name: unknown }).name);
+    return name === 'AbortError' || name === 'TimeoutError';
+  }
+  return false;
+}
 function haversineMeters(a: [number, number], b: [number, number]): number {
   const R = 6_371_000;
   const dLat = ((b[1] - a[1]) * Math.PI) / 180;
@@ -117,27 +128,36 @@ export async function findNearestFireStation(
       };
     }
 
-    const requestedTimeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    if (!Number.isFinite(requestedTimeoutMs) || requestedTimeoutMs <= 0) {
-      return {
-        status: 'unavailable',
-        name: null,
-        distanceMeters: null,
-        coordinates: null,
-        source: 'City of Cape Town Open Data Portal',
-        dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
-        retrievedAt,
-        unavailableReason: 'timeout',
-      };
+    let effectiveTimeoutMs: number | undefined;
+    if (deps.timeoutMs !== undefined) {
+      if (!Number.isFinite(deps.timeoutMs) || deps.timeoutMs <= 0) {
+        return {
+          status: 'unavailable',
+          name: null,
+          distanceMeters: null,
+          coordinates: null,
+          source: 'City of Cape Town Open Data Portal',
+          dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+          retrievedAt,
+          unavailableReason: 'timeout',
+        };
+      }
+      effectiveTimeoutMs = Math.max(1, Math.floor(deps.timeoutMs));
     }
-    const effectiveTimeoutMs = Math.max(1, Math.floor(requestedTimeoutMs));
+    const attemptTimeoutMs =
+      effectiveTimeoutMs !== undefined
+        ? Math.min(deps.attemptTimeoutMs ?? effectiveTimeoutMs, effectiveTimeoutMs)
+        : (deps.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS);
     const fetchImpl = deps.fetchImpl ?? fetch;
     const controller = new AbortController();
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, effectiveTimeoutMs);
+    const timer =
+      effectiveTimeoutMs !== undefined
+        ? setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, effectiveTimeoutMs)
+        : null;
     const onCallerAbort = () => controller.abort(deps.signal?.reason);
     if (deps.signal) {
       deps.signal.addEventListener('abort', onCallerAbort, { once: true });
@@ -146,7 +166,15 @@ export async function findNearestFireStation(
       const url =
         `${COCT_ODP_LAYERS.fireStations.url}/query` +
         `?where=1%3D1&outFields=FIRE_STN_NAME&outSR=4326&f=geojson&resultRecordCount=100`;
-      const res = await fetchWithCoctFailover(url, { signal: controller.signal }, fetchImpl, nowMs);
+      const res = await fetchWithCoctFailover(
+        url,
+        {
+          attemptTimeoutMs,
+          callerSignal: controller.signal,
+          fetchImpl,
+          nowMs,
+        },
+      );
       if (!res.ok) {
         return {
           status: 'unavailable',
@@ -206,14 +234,11 @@ export async function findNearestFireStation(
         cachedStations = { items, expiresAtMs: nowMs + CACHE_TTL_MS };
       }
     } catch (err) {
-      const isAbort =
-        (err instanceof Error && err.name === 'AbortError') ||
-        controller.signal.aborted;
       const unavailableReason = timedOut
         ? 'timeout'
         : deps.signal?.aborted
           ? 'aborted'
-          : isAbort
+          : isTimeoutOrAbortError(err) || controller.signal.aborted
             ? 'timeout'
             : 'upstream_error';
       return {
@@ -227,7 +252,9 @@ export async function findNearestFireStation(
         unavailableReason,
       };
     } finally {
-      clearTimeout(timer);
+      if (timer) {
+        clearTimeout(timer);
+      }
       if (deps.signal) {
         deps.signal.removeEventListener('abort', onCallerAbort);
       }

@@ -130,11 +130,15 @@ export function createDevelopmentPipelineTool(
         };
       }
 
-      const isIncomplete = Boolean(result.provenance.partialWarning || result.provenance.truncated);
+      const isDegraded = Boolean(
+        result.provenance.partialWarning ||
+        result.provenance.truncated ||
+        (result.provenance.failedSources && result.provenance.failedSources.length > 0),
+      );
       const coverageNote = result.provenance.partialWarning
         ? ` Incomplete coverage: ${result.provenance.partialWarning}`
-        : result.provenance.truncated
-          ? ' Incomplete coverage: results were truncated at the query page limit.'
+        : isDegraded
+          ? ' Incomplete coverage: results reflect partial or truncated register coverage.'
           : '';
 
       const summary =
@@ -151,7 +155,7 @@ export function createDevelopmentPipelineTool(
         toolName: 'development_pipeline',
         capturedAt: result.provenance.retrievedAt,
         geometryType: 'point',
-        confidence: isIncomplete ? 'medium' : 'high',
+        confidence: isDegraded ? 'medium' : 'high',
         tier: 1,
         assertions: [summary],
       };

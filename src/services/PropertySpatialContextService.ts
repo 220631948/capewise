@@ -78,7 +78,7 @@ import type { PropertyEarthObservationSummary } from '@/services/geospatialProvi
 import type { NearestFireStationSummary } from '@/services/infrastructure/nearestFireStationService';
 
 export interface SeasonalSpectralDelta {
-  status: 'measured' | 'unavailable';
+  status: 'measured' | 'partial' | 'unavailable';
   recentNdvi: number | null;
   recentNdwi: number | null;
   recentNbr: number | null;
@@ -237,9 +237,13 @@ export class PropertySpatialContextService {
     const seismicProvider = this.registry.getSeismicProvider();
     const transportProvider = this.registry.getTransportProvider();
     const eoProvider = this.registry.getStacSentinelProvider();
+    const nearestFireStationProvider = this.registry.getNearestFireStationProvider();
+    const seasonalSpectralDeltaProvider = this.registry.getSeasonalSpectralDeltaProvider();
 
     const hasFireStationHook = typeof hooks?.resolveNearestFireStation === 'function';
     const hasSpectralDeltaHook = typeof hooks?.resolveSeasonalSpectralDelta === 'function';
+    const hasFireStationSource = hasFireStationHook || Boolean(nearestFireStationProvider);
+    const hasSpectralDeltaSource = hasSpectralDeltaHook || Boolean(seasonalSpectralDeltaProvider);
     const enrichmentContext: DossierEnrichmentContext | undefined =
       hooks?.signal !== undefined || hooks?.timeoutMs !== undefined
         ? { signal: hooks.signal, timeoutMs: hooks.timeoutMs }
@@ -251,8 +255,16 @@ export class PropertySpatialContextService {
       seismicProvider ? seismicProvider.getPropertySeismicRisk(lon, lat) : Promise.reject('Seismic provider unconfigured'),
       transportProvider ? transportProvider.getPropertyTransitSummary(lon, lat, 800) : Promise.reject('Transport provider unconfigured'),
       eoProvider ? eoProvider.getParcelObservation(lon, lat) : Promise.reject('EO provider unconfigured'),
-      hasFireStationHook ? hooks!.resolveNearestFireStation!([lon, lat], enrichmentContext) : Promise.resolve(null),
-      hasSpectralDeltaHook ? hooks!.resolveSeasonalSpectralDelta!([lon, lat], enrichmentContext) : Promise.resolve(null),
+      hasFireStationHook
+        ? hooks!.resolveNearestFireStation!([lon, lat], enrichmentContext)
+        : nearestFireStationProvider
+          ? nearestFireStationProvider.getNearestFireStation(lon, lat, enrichmentContext)
+          : Promise.resolve(null),
+      hasSpectralDeltaHook
+        ? hooks!.resolveSeasonalSpectralDelta!([lon, lat], enrichmentContext)
+        : seasonalSpectralDeltaProvider
+          ? seasonalSpectralDeltaProvider.getSeasonalSpectralDelta(lon, lat)
+          : Promise.resolve(null),
     ]);
 
     const nowIso = new Date().toISOString();
@@ -267,7 +279,7 @@ export class PropertySpatialContextService {
     };
 
     let nearestFireStation: NearestFireStationSummary | null = null;
-    if (hasFireStationHook) {
+    if (hasFireStationSource) {
       if (fireStationRes.status === 'fulfilled' && fireStationRes.value) {
         nearestFireStation = fireStationRes.value;
         const isAvailable = nearestFireStation.status === 'available';
@@ -302,11 +314,10 @@ export class PropertySpatialContextService {
     }
 
     let seasonalSpectralDelta: SeasonalSpectralDelta | null = null;
-    if (hasSpectralDeltaHook) {
+    if (hasSpectralDeltaSource) {
       if (spectralDeltaRes.status === 'fulfilled' && spectralDeltaRes.value) {
         seasonalSpectralDelta = spectralDeltaRes.value;
-        const isMeasured = seasonalSpectralDelta.status === 'measured';
-        if (!isMeasured) {
+        if (seasonalSpectralDelta.status === 'unavailable') {
           console.warn('[PropertySpatialContextService] Enrichment hook unavailable:', {
             hook: 'resolveSeasonalSpectralDelta',
             coordinates: [lon, lat],
@@ -427,6 +438,7 @@ export class PropertySpatialContextService {
     const fireStationSource = nearestFireStation?.source || 'City of Cape Town Open Data Portal';
     const fireStationDataset = nearestFireStation?.dataset || 'ODP_SPLIT_5/7 (Fire Stations)';
     const spectralDeltaMeasured = seasonalSpectralDelta?.status === 'measured';
+    const spectralDeltaPartial = seasonalSpectralDelta?.status === 'partial';
     const spectralDeltaSource = 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling';
     const provenanceTrail: DossierProvenanceItem[] = [
       {
@@ -501,9 +513,15 @@ export class PropertySpatialContextService {
         attribution: seasonalSpectralDelta?.attribution || spectralDeltaSource,
         lifecycleState: spectralDeltaMeasured
           ? (seasonalSpectralDelta?.cached ? 'CACHED' : 'LIVE')
-          : 'UNAVAILABLE',
+          : spectralDeltaPartial
+            ? 'RECENT'
+            : 'UNAVAILABLE',
         retrievedAt: nowIso,
-        confidence: spectralDeltaMeasured ? 'CONFIRMED' : 'UNVERIFIED'
+        confidence: spectralDeltaMeasured
+          ? 'CONFIRMED'
+          : spectralDeltaPartial
+            ? 'PROBABLE'
+            : 'UNVERIFIED'
       }
     ];
 

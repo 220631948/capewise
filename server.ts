@@ -64,6 +64,8 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (Nominatim gateway): removed nominatim.openstreetmap.org from /api/proxy
+ *     allowedDomains and wired Firestore persistent cache backing into the shared Nominatim gateway.
  *   - 2026-12-30 (self-serve POPIA export & account deletion): mounted
  *     GET /api/account/export and DELETE /api/account behind accountLimiter and
  *     requireAuth() via src/server/routes/accountRoutes.ts; accepted optional
@@ -704,6 +706,7 @@ import {
   createPropertyDossierEnrichmentHooks,
   resolveDossierProvenanceHeader,
 } from './src/server/routes/propertyDossierEnrichment.ts';
+import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
@@ -715,6 +718,11 @@ import { createConfiguredAccessibilityScorecardService } from './src/server/acce
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
+import {
+  configureDefaultNominatimPersistentCache,
+  createFirestoreNominatimCache,
+  type FirestoreLike,
+} from './src/services/geocoding/nominatimGateway.ts';
 import { createImportRouter } from './src/server/routes/importRoutes.ts';
 import {
   createWeatherHandler,
@@ -723,6 +731,8 @@ import {
   createSeismicHandler,
   createEarthObservationGetHandler,
   createEarthObservationPostHandler,
+  createNearestFireStationHandler,
+  createSeasonalSpectralDeltaHandler,
   type ContextRouteDependencies
 } from './src/server/routes/contextRoutes.ts';
 import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
@@ -1897,6 +1907,9 @@ async function startServer() {
     max: 60,
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
   });
+  configureDefaultNominatimPersistentCache(
+    createFirestoreNominatimCache(() => getDb() as unknown as FirestoreLike | null),
+  );
   app.use('/api/geocode', geocodeLimiter, requireAuth());
   app.use(createGeocodeRouter({ getDb, getAdminApp }));
 
@@ -4264,12 +4277,21 @@ async function startServer() {
     }
   });
 
+  // Register server-only geospatial providers (CoCT Fire Stations + Sentinel-2 Seasonal Spectral Delta)
+  // so every dossier caller and public context proxy shares the same registry-managed adapters.
+  const {
+    nearestFireStationProvider,
+    seasonalSpectralDeltaProvider,
+  } = registerServerGeospatialProviders();
+
   // Environmental + geospatial context family (public, unauthenticated).
   // Handlers live in src/server/routes/contextRoutes.ts; registration stays inline here
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: stacSentinelProvider,
+    fireStationProvider: nearestFireStationProvider,
+    spectralDeltaProvider: seasonalSpectralDeltaProvider,
   };
 
   app.get('/api/context/weather', createWeatherHandler());
@@ -4283,6 +4305,18 @@ async function startServer() {
   app.get('/api/context/earth-observation', createEarthObservationGetHandler(contextRouteDeps));
 
   app.post('/api/context/earth-observation', createEarthObservationPostHandler(contextRouteDeps));
+
+  app.get(
+    '/api/context/nearest-fire-station',
+    proxyLimiter,
+    createNearestFireStationHandler(contextRouteDeps),
+  );
+
+  app.get(
+    '/api/context/seasonal-spectral-delta',
+    proxyLimiter,
+    createSeasonalSpectralDeltaHandler(contextRouteDeps),
+  );
 
   app.get('/api/map/style-config', (req, res) => {
     const tenantId = req.query.tenantId as string;
@@ -9987,14 +10021,16 @@ async function startServer() {
     // dist/index.html or 404 without synchronous disk I/O.
     registerProductionMapSsrRoute(app, { distPath, cachedIndexHtml, renderMapShell });
 
-    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json) with dotfiles
-    // allowed while keeping arbitrary root dotfiles ignored below.
+    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json, mcp.json, api-catalog)
+    // with dotfiles allowed while keeping arbitrary root dotfiles ignored below.
     app.use('/.well-known', express.static(path.join(distPath, '.well-known'), {
       dotfiles: 'allow',
       index: false,
       fallthrough: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.json')) {
+        if (path.basename(filePath) === 'api-catalog') {
+          res.setHeader('Content-Type', 'application/linkset+json; charset=utf-8');
+        } else if (filePath.endsWith('.json')) {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
         }
       },
