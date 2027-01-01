@@ -782,6 +782,7 @@ import { createInfrastructureSitingRouter } from './src/server/routes/infrastruc
 import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
+import { createSocialFacilityRouter } from './src/server/routes/socialFacilityRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import {
   PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
@@ -6397,6 +6398,7 @@ async function startServer() {
     }),
   );
   app.use(createSuburbStressRouter(mapsLimiter));
+  app.use(createSocialFacilityRouter(mapsLimiter));
   app.use(createAcquisitionRadarRouter(requireAuth(), mapsLimiter));
   app.use(
     createWatchlistMonitorRouter({
@@ -7867,12 +7869,29 @@ async function startServer() {
     await PermitwiseJobService.handleGetJobStatus(req, res);
   });
 
-  // Server-side feasibility dossier compilation (guest-accessible, rate-limited,
-  // strictly validated) so ReportSealEngine / node:crypto never enter browser bundles.
+  // Server-side feasibility dossier compilation (rate-limited, dual-mode auth:
+  // authenticated session or verified commercial entitlement token unlocks full
+  // dossiers; unauthenticated guests receive redacted previewOnly summaries).
   app.post(
     '/api/permitwise/parcels/:sg26/dossier/compile',
     planningLimiter,
-    createPermitwiseDossierCompileHandler({ planningError })
+    createPermitwiseDossierCompileHandler({
+      planningError,
+      verifyAuthToken: async (idToken) => {
+        const adminAuth = getAdminAuth();
+        if (!adminAuth) {
+          throw new Error('AUTH_PROVIDER_UNAVAILABLE');
+        }
+        return await adminAuth.verifyIdToken(idToken);
+      },
+      verifyEntitlementToken: (token) => {
+        const paymentService = getPaymentGatewayService(getDb());
+        if (!paymentService) {
+          return { valid: false, reason: 'MALFORMED' };
+        }
+        return paymentService.verifyEntitlementToken(token);
+      },
+    })
   );
 
   // PBI-032: authenticated registration of the client-computed feasibility
