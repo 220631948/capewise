@@ -930,4 +930,70 @@ export const WCG_SERVICES = Object.freeze({
     WCG_PROVINCIAL_SDF_MAP_SERVER,
     [24, 26, 28, 32, 33, 34],
   ),
+  coastalManagementLine: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/CoCT_Management_Boundaries'),
+    0,
+  ),
+  officialSuburbs: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/CoCT_Management_Boundaries'),
+    23,
+  ),
+  schools: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/WCED_Facilities'),
+    8,
+  ),
+  healthFacilities: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/DOH_Facilities'),
+    10,
+  ),
+  libraries: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/DCAS_Facilities'),
+    2,
+  ),
+  sportsGroundsCapeTown: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Facilities_WCGMunicipal'),
+    10,
+  ),
+  fireStationsCapeTown: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Facilities_WCGMunicipal'),
+    7,
+  ),
+  trainStations: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Transportation'),
+    3,
+  ),
+  mycitiStops: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Transportation'),
+    10,
+  ),
+  taxiRoutes: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Transportation'),
+    24,
+  ),
+  heritageSites: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Conservation'),
+    4,
+  ),
+  biodiversityNetwork: makeLayerEndpoint(
+    wcgMapServer('SpatialDataWarehouse/Conservation'),
+    8,
+  ),
+});
+
+/**
+ * Secondary mirror URLs hosted on WCG SpatialDataWarehouse (`gis.westerncape.gov.za`)
+ * keyed by canonical primary CoCT ODP/AGOL layer URL for automatic failover when
+ * primary CoCT endpoints degrade or time out.
+ */
+export const WCG_MIRROR_FALLBACK_BY_PRIMARY_URL: Readonly<Record<string, string>> = Object.freeze({
+  [COCT_ODP_LAYERS.suburbWards.url]: WCG_SERVICES.officialSuburbs.url,
+  [COCT_ODP_LAYERS.heritage.url]: WCG_SERVICES.heritageSites.url,
+  [COCT_ODP_LAYERS.schools.url]: WCG_SERVICES.schools.url,
+  [COCT_ODP_LAYERS.health.url]: WCG_SERVICES.healthFacilities.url,
+  [COCT_ODP_LAYERS.libraries.url]: WCG_SERVICES.libraries.url,
+  [COCT_ODP_LAYERS.sportsGrounds.url]: WCG_SERVICES.sportsGroundsCapeTown.url,
+  [COCT_ODP_LAYERS.fireStations.url]: WCG_SERVICES.fireStationsCapeTown.url,
+  [COCT_ODP_LAYERS.taxiRoutes.url]: WCG_SERVICES.taxiRoutes.url,
+  [COCT_ODP_LAYERS.trainStations.url]: WCG_SERVICES.trainStations.url,
+  [COCT_ODP_LAYERS.mycitiStops.url]: WCG_SERVICES.mycitiStops.url,
 });

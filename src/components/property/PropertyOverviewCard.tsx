@@ -521,8 +521,8 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
       {/* ============================================================ */}
       <div className="grid grid-cols-2 gap-2.5">
         {/* Metric 1: Area (m²) */}
-        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Ruler className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Area
@@ -542,8 +542,8 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         </div>
 
         {/* Metric 2: Zoning & Category */}
-        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Tag className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Zoning
@@ -563,8 +563,8 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         </div>
 
         {/* Metric 3: Municipal Valuation */}
-        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <CircleDollarSign className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Valuation
@@ -584,8 +584,8 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         </div>
 
         {/* Metric 4: Est. Monthly Rates */}
-        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Receipt className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Monthly Rates
@@ -607,8 +607,8 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         </div>
 
         {/* Metric 5: Land-use */}
-        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <Building2 className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Land-use
@@ -628,8 +628,8 @@ export const PropertyOverviewCard: React.FC<PropertyOverviewCardProps> = ({
         </div>
 
         {/* Metric 6: Location WGS84 */}
-        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-1.5 mb-1.5">
+        <div className="rounded-lg border border-border-default bg-elevated/40 p-3 flex flex-col justify-between min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 min-w-0">
             <span className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1">
               <MapPin className="h-3 w-3 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               Location WGS84

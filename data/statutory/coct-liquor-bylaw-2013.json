@@ -1,0 +1,319 @@
+{
+  "schemaVersion": "1.0.0",
+  "version": "COCT-LIQUOR-BYLAW-2013+2014-AMENDMENT",
+  "effectiveDate": "2014-12-12",
+  "municipality": "City of Cape Town",
+  "bylawTitle": "City of Cape Town: Control of Undertakings that Sell Liquor to the Public By-law, 2013 (as amended 12 December 2014)",
+  "gazetteReference": "Provincial Gazette 7219 (17 January 2014), as amended 12 December 2014",
+  "offConsumption": {
+    "standardTradingDays": "Monday to Saturday (Sunday closed by default)",
+    "standardOpeningTime": "09:00",
+    "standardClosingTime": "18:00",
+    "standardOpeningHour24": 9,
+    "standardClosingHour24": 18,
+    "extendedHoursEligible": true,
+    "maxExtendedClosingTime": "20:00",
+    "maxExtendedClosingHour24": 20,
+    "sundayDefaultPermitted": false,
+    "sundaySection6Eligible": true,
+    "sundayOpeningTime": "11:00",
+    "sundayClosingTime": "18:00",
+    "sundayHoursWindow": "11:00 - 18:00 (Section 6(7) approval required)",
+    "standardHoursCitation": "CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 Section 5",
+    "extendedHoursCitation": "CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 Section 6(6)(b) & Section 6(9)",
+    "sundayTradingCitation": "CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 Section 6(7) & Section 6(9)"
+  },
+  "sectionRules": {
+    "section5": {
+      "citation": "CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 Section 5",
+      "summary": "Sets standard off-consumption liquor trading days and hours to Monday to Saturday, 09:00 to 18:00, with no Sunday trading by default."
+    },
+    "section6_5": {
+      "citation": "CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 Section 6(5)",
+      "summary": "Prohibits applications for extended on-consumption liquor trading hours in Schedule Categories 1, 2, and 6."
+    },
+    "section6_6_a": {
+      "citation": "CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 Section 6(6)(a)",
+      "summary": "Permits applications for extended on-consumption trading hours up to 04:00 only for licensed premises in Schedule Categories 3, 4, and 5."
+    },
+    "section6_6_b": {
+      "citation": "CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 Section 6(6)(b)",
+      "summary": "Permits applications for extended Monday to Saturday off-consumption trading hours from 18:00 to 20:00."
+    },
+    "section6_7": {
+      "citation": "CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 Section 6(7)",
+      "summary": "Permits applications for Sunday off-consumption liquor trading from 11:00 to 18:00 subject to municipal approval."
+    },
+    "section6_9": {
+      "citation": "CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 Section 6(9)",
+      "summary": "Prescribes public-interest adjudication criteria (including proximity to residential areas, schools, places of worship, and compliance history) for Section 6 applications."
+    }
+  },
+  "categories": {
+    "CATEGORY_1": {
+      "id": "CATEGORY_1",
+      "categoryNumber": 1,
+      "label": "Category 1 — Residential, Community, Open Space & Agricultural Zones",
+      "zoningScope": "Single/General Residential, Community, and Open Space zones (SR1, SR2, GR1-GR6, CO1, CO2, OS1-OS3)",
+      "extendedHoursEligible": false,
+      "maxExtendedClosingTime": null,
+      "maxExtendedClosingHour24": null,
+      "section6Rule": "Section 6(5)",
+      "section6Summary": "Section 6(5) prohibits extended on-consumption trading-hours applications in Category 1 zones.",
+      "premisesRows": {
+        "business_premises": {
+          "label": "Business Premises / General On-Consumption",
+          "openingTime": "11:00",
+          "closingTime": "23:00",
+          "openingHour24": 11,
+          "closingHour24": 23
+        },
+        "guest_accommodation": {
+          "label": "Guest Accommodation (B&B / Guest House)",
+          "openingTime": "11:00",
+          "closingTime": "23:00",
+          "openingHour24": 11,
+          "closingHour24": 23
+        },
+        "hotel_casino": {
+          "label": "Hotel / Casino",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        }
+      }
+    },
+    "CATEGORY_2": {
+      "id": "CATEGORY_2",
+      "categoryNumber": 2,
+      "label": "Category 2 — Local Business & Mixed Use Zones",
+      "zoningScope": "Local Business and Mixed Use zones (LB1, LB2, MU1, MU2, MU3)",
+      "extendedHoursEligible": false,
+      "maxExtendedClosingTime": null,
+      "maxExtendedClosingHour24": null,
+      "section6Rule": "Section 6(5)",
+      "section6Summary": "Section 6(5) prohibits extended on-consumption trading-hours applications in Category 2 zones (Local Business and Mixed Use).",
+      "premisesRows": {
+        "business_premises": {
+          "label": "Business Premises / General On-Consumption",
+          "openingTime": "11:00",
+          "closingTime": "00:00",
+          "openingHour24": 11,
+          "closingHour24": 24
+        },
+        "guest_accommodation": {
+          "label": "Guest Accommodation (B&B / Guest House)",
+          "openingTime": "11:00",
+          "closingTime": "23:00",
+          "openingHour24": 11,
+          "closingHour24": 23
+        },
+        "hotel_casino": {
+          "label": "Hotel / Casino",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        }
+      }
+    },
+    "CATEGORY_3": {
+      "id": "CATEGORY_3",
+      "categoryNumber": 3,
+      "label": "Category 3 — General Business Zones",
+      "zoningScope": "General Business zones (GB1-GB7)",
+      "extendedHoursEligible": true,
+      "maxExtendedClosingTime": "04:00",
+      "maxExtendedClosingHour24": 28,
+      "section6Rule": "Section 6(6)(a) & Section 6(9)",
+      "section6Summary": "Eligible for Section 6(6)(a) extended on-consumption trading hours up to 04:00 subject to Section 6(9) public-interest criteria and Subcouncil approval.",
+      "premisesRows": {
+        "business_premises": {
+          "label": "Business Premises / General On-Consumption",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        },
+        "guest_accommodation": {
+          "label": "Guest Accommodation (B&B / Guest House)",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        },
+        "hotel_casino": {
+          "label": "Hotel / Casino",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        }
+      }
+    },
+    "CATEGORY_4": {
+      "id": "CATEGORY_4",
+      "categoryNumber": 4,
+      "label": "Category 4 — Industrial Zones",
+      "zoningScope": "General Industrial zones (GI1, GI2)",
+      "extendedHoursEligible": true,
+      "maxExtendedClosingTime": "04:00",
+      "maxExtendedClosingHour24": 28,
+      "section6Rule": "Section 6(6)(a) & Section 6(9)",
+      "section6Summary": "Eligible for Section 6(6)(a) extended on-consumption trading hours up to 04:00 subject to Section 6(9) public-interest criteria and Subcouncil approval.",
+      "premisesRows": {
+        "business_premises": {
+          "label": "Business Premises / General On-Consumption",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        },
+        "guest_accommodation": {
+          "label": "Guest Accommodation (B&B / Guest House)",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        },
+        "hotel_casino": {
+          "label": "Hotel / Casino",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        }
+      }
+    },
+    "CATEGORY_5": {
+      "id": "CATEGORY_5",
+      "categoryNumber": 5,
+      "label": "Category 5 — Special Entertainment & Casino Precincts",
+      "zoningScope": "Designated special entertainment, waterfront, and casino overlay precincts",
+      "extendedHoursEligible": true,
+      "maxExtendedClosingTime": "04:00",
+      "maxExtendedClosingHour24": 28,
+      "section6Rule": "Section 6(6)(a) & Section 6(9)",
+      "section6Summary": "Eligible for Section 6(6)(a) extended on-consumption trading hours up to 04:00 subject to Section 6(9) public-interest criteria.",
+      "premisesRows": {
+        "business_premises": {
+          "label": "Business Premises / General On-Consumption",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        },
+        "guest_accommodation": {
+          "label": "Guest Accommodation (B&B / Guest House)",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        },
+        "hotel_casino": {
+          "label": "Hotel / Casino",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        }
+      }
+    },
+    "CATEGORY_6": {
+      "id": "CATEGORY_6",
+      "categoryNumber": 6,
+      "label": "Category 6 — Rural, Smallholdings & Conservation Areas",
+      "zoningScope": "Rural, agricultural smallholdings, and conservation zones",
+      "extendedHoursEligible": false,
+      "maxExtendedClosingTime": null,
+      "maxExtendedClosingHour24": null,
+      "section6Rule": "Section 6(5)",
+      "section6Summary": "Section 6(5) prohibits extended on-consumption trading-hours applications in Category 6 zones.",
+      "premisesRows": {
+        "business_premises": {
+          "label": "Business Premises / General On-Consumption",
+          "openingTime": "11:00",
+          "closingTime": "23:00",
+          "openingHour24": 11,
+          "closingHour24": 23
+        },
+        "guest_accommodation": {
+          "label": "Guest Accommodation (B&B / Guest House)",
+          "openingTime": "11:00",
+          "closingTime": "23:00",
+          "openingHour24": 11,
+          "closingHour24": 23
+        },
+        "hotel_casino": {
+          "label": "Hotel / Casino",
+          "openingTime": "11:00",
+          "closingTime": "02:00",
+          "openingHour24": 11,
+          "closingHour24": 26
+        }
+      }
+    }
+  },
+  "zoneToCategory": {
+    "SR1": "CATEGORY_1",
+    "SR2": "CATEGORY_1",
+    "GR1": "CATEGORY_1",
+    "GR2": "CATEGORY_1",
+    "GR3": "CATEGORY_1",
+    "GR4": "CATEGORY_1",
+    "GR5": "CATEGORY_1",
+    "GR6": "CATEGORY_1",
+    "CO1": "CATEGORY_1",
+    "CO2": "CATEGORY_1",
+    "OS1": "CATEGORY_1",
+    "OS2": "CATEGORY_1",
+    "OS3": "CATEGORY_1",
+    "LB1": "CATEGORY_2",
+    "LB2": "CATEGORY_2",
+    "MU1": "CATEGORY_2",
+    "MU2": "CATEGORY_2",
+    "MU3": "CATEGORY_2",
+    "GB1": "CATEGORY_3",
+    "GB2": "CATEGORY_3",
+    "GB3": "CATEGORY_3",
+    "GB4": "CATEGORY_3",
+    "GB5": "CATEGORY_3",
+    "GB6": "CATEGORY_3",
+    "GB7": "CATEGORY_3",
+    "GI1": "CATEGORY_4",
+    "GI2": "CATEGORY_4"
+  },
+  "venueSubtypeMappings": {
+    "restaurant_bar": {
+      "canonicalDmsUse": "Sale of alcoholic beverages",
+      "schedulePremisesType": "business_premises",
+      "explanatoryNote": "Evaluated under canonical DMS 2015 'Sale of alcoholic beverages' (included within 'Business premises' under DMS Item 1)."
+    },
+    "hotel_lounge": {
+      "canonicalDmsUse": "Sale of alcoholic beverages",
+      "schedulePremisesType": "hotel_casino",
+      "explanatoryNote": "Evaluated under canonical DMS 2015 'Sale of alcoholic beverages' with CoCT 2013 By-law Schedule Hotel/Casino trading hours (11:00-02:00 in Categories 1 and 2)."
+    },
+    "place_of_entertainment": {
+      "canonicalDmsUse": "Place of entertainment",
+      "schedulePremisesType": "business_premises",
+      "explanatoryNote": "Evaluated under canonical DMS 2015 'Place of entertainment' (primary right across GB1-GB7 Item 59(a) and MU1-MU3 Item 63(a))."
+    },
+    "tavern": {
+      "canonicalDmsUse": "Place of entertainment",
+      "schedulePremisesType": "business_premises",
+      "explanatoryNote": "DMS 2015 does not define 'Tavern' as a separate land use; evaluated under canonical DMS 'Place of entertainment' rights."
+    },
+    "liquor_shop": {
+      "canonicalDmsUse": "Business premises",
+      "schedulePremisesType": "business_premises",
+      "explanatoryNote": "DMS 2015 does not define 'Liquor shop' as a separate land use; off-consumption bottle stores are evaluated under canonical DMS 'Business premises' (DMS Item 1 includes sale of alcoholic beverages)."
+    },
+    "micro_manufacturer_taproom": {
+      "canonicalDmsUse": "Sale of alcoholic beverages",
+      "schedulePremisesType": "business_premises",
+      "explanatoryNote": "Evaluated under canonical DMS 2015 'Sale of alcoholic beverages' for micro-manufacturer tasting rooms and off-sales."
+    }
+  }
+}
