@@ -24,7 +24,7 @@ import {
   handleUpdateSolarSiteRequest,
 } from '@/services/solar/SolarSiteService';
 import type { SubscriptionRecord } from '@/services/billing/types';
-import type { Request, Response } from 'express';
+import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 
 function createInProcessSealStore(subscriptions: Record<string, SubscriptionRecord>) {
   const saved: any[] = [];
@@ -397,7 +397,7 @@ describe('InsightsTab', () => {
 
       if (url.includes('/api/solar/sites') && method === 'GET') {
         const result = await invokeExpressHandler(
-          (req, res) => handleListSolarSitesRequest(req as Request, res as Response, siteService),
+          (req, res) => handleListSolarSitesRequest(req as ExpressRequest, res as ExpressResponse, siteService),
           { auth: reqAuth }
         );
         return new Response(JSON.stringify(result.body), {
@@ -607,7 +607,7 @@ describe('InsightsTab', () => {
 
       if (url.includes('/api/solar/sites') && method === 'GET') {
         const result = await invokeExpressHandler(
-          (req, res) => handleListSolarSitesRequest(req as Request, res as Response, siteService),
+          (req, res) => handleListSolarSitesRequest(req as ExpressRequest, res as ExpressResponse, siteService),
           { auth: reqAuth }
         );
         return new Response(JSON.stringify(result.body), {
@@ -620,7 +620,7 @@ describe('InsightsTab', () => {
         patchBodies.push(body);
         const siteIdParam = decodeURIComponent(url.split('/api/solar/sites/')[1]);
         const result = await invokeExpressHandler(
-          (req, res) => handleUpdateSolarSiteRequest(req as Request, res as Response, siteService),
+          (req, res) => handleUpdateSolarSiteRequest(req as ExpressRequest, res as ExpressResponse, siteService),
           { auth: reqAuth, params: { siteId: siteIdParam }, body }
         );
         return new Response(JSON.stringify(result.body), {
