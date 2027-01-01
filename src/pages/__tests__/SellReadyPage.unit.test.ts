@@ -21,7 +21,6 @@ import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { SellReadyPage } from '@/pages/SellReadyPage';
 import {
   DOSSIER_TIERS,
   getPopiaWarrantyNotice,
@@ -29,6 +28,43 @@ import {
 import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 
 const REPO_ROOT = join(new URL(import.meta.url).pathname, '..', '..', '..', '..');
+
+let cachedSellReadyPage: typeof import('@/pages/SellReadyPage').SellReadyPage | null = null;
+
+/**
+ * Defer importing SellReadyPage until a DOM is attached for initial module
+ * evaluation so @radix-ui/utils (pulled in via Switch / Dialog) caches
+ * canUseDOM === true while keeping SSR tests running without global window/document.
+ */
+async function loadSellReadyPage() {
+  if (cachedSellReadyPage) return cachedSellReadyPage;
+
+  const g = globalThis as Record<string, unknown>;
+  const needsBootstrapDom = typeof g.window === 'undefined' || typeof g.document === 'undefined';
+  const prevWindow = g.window;
+  const prevDocument = g.document;
+  let bootstrapDom: JSDOM | null = null;
+
+  if (needsBootstrapDom) {
+    bootstrapDom = new JSDOM('<!doctype html><html><body></body></html>', {
+      url: 'http://localhost/sell-ready',
+    });
+    g.window = bootstrapDom.window;
+    g.document = bootstrapDom.window.document;
+  }
+
+  try {
+    const mod = await import('@/pages/SellReadyPage');
+    cachedSellReadyPage = mod.SellReadyPage;
+    return cachedSellReadyPage;
+  } finally {
+    if (needsBootstrapDom) {
+      g.window = prevWindow;
+      g.document = prevDocument;
+      bootstrapDom?.window.close();
+    }
+  }
+}
 
 function setupJsdom(url: string) {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -44,6 +80,7 @@ function setupJsdom(url: string) {
     HTMLInputElement: g.HTMLInputElement,
     HTMLButtonElement: g.HTMLButtonElement,
     SVGElement: g.SVGElement,
+    DocumentFragment: g.DocumentFragment,
     Node: g.Node,
     NodeFilter: g.NodeFilter,
     Element: g.Element,
@@ -66,6 +103,7 @@ function setupJsdom(url: string) {
   g.HTMLInputElement = dom.window.HTMLInputElement;
   g.HTMLButtonElement = dom.window.HTMLButtonElement;
   g.SVGElement = dom.window.SVGElement;
+  g.DocumentFragment = dom.window.DocumentFragment;
   g.Node = dom.window.Node;
   g.NodeFilter = dom.window.NodeFilter;
   g.Element = dom.window.Element;
@@ -98,7 +136,8 @@ function setupJsdom(url: string) {
 }
 
 describe('SellReadyPage Unit & Interactive Suite', () => {
-  it('renders guest /sell-ready screen via SSR with Section 118 buffer, provisional utility notice, 5 CoCs, POPIA notice, and Team plan catalog values', () => {
+  it('renders guest /sell-ready screen via SSR with Section 118 buffer, provisional utility notice, 5 CoCs, POPIA notice, and Team plan catalog values', async () => {
+    const SellReadyPage = await loadSellReadyPage();
     const html = renderToStaticMarkup(
       React.createElement(MemoryRouter, null, React.createElement(SellReadyPage))
     );
@@ -121,7 +160,8 @@ describe('SellReadyPage Unit & Interactive Suite', () => {
     assert.ok(html.includes('/#pricing'));
   });
 
-  it('prefills valuation, advance window, CoC toggles, Erf, and suburb from URL query parameters', () => {
+  it('prefills valuation, advance window, CoC toggles, Erf, and suburb from URL query parameters', async () => {
+    const SellReadyPage = await loadSellReadyPage();
     const html = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -143,6 +183,7 @@ describe('SellReadyPage Unit & Interactive Suite', () => {
   it('jsdom: updates buffer, CoCs, and URL search params immediately on interaction and launches lazy checkout modal', async () => {
     const { dom, restore } = setupJsdom('http://localhost/sell-ready?erf=8810&suburb=Claremont');
     const { createRoot } = await import('react-dom/client');
+    const SellReadyPage = await loadSellReadyPage();
     const container = dom.window.document.getElementById('app')!;
     const root = createRoot(container);
 
@@ -197,12 +238,26 @@ describe('SellReadyPage Unit & Interactive Suite', () => {
 
       await act(async () => {
         tier1Btn.click();
-        await new Promise((resolve) => setTimeout(resolve, 50));
       });
 
-      const dialogText = dom.window.document.body.textContent ?? '';
+      const popiaNotice = getPopiaWarrantyNotice();
+      let dialogText = dom.window.document.body.textContent ?? '';
+      const modalDeadline = Date.now() + 2000;
+      while (
+        !(
+          (dialogText.includes('Commercial Checkout') || dialogText.includes('8810')) &&
+          dialogText.includes(popiaNotice)
+        ) &&
+        Date.now() < modalDeadline
+      ) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        });
+        dialogText = dom.window.document.body.textContent ?? '';
+      }
+
       assert.ok(dialogText.includes('Commercial Checkout') || dialogText.includes('8810'));
-      assert.ok(dialogText.includes(getPopiaWarrantyNotice()));
+      assert.ok(dialogText.includes(popiaNotice));
     } finally {
       await act(async () => {
         root.unmount();
