@@ -58,3 +58,7 @@ export const PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION =
 export const PROVINCIAL_FARM_CADASTRAL_SOURCE =
   'Chief Surveyor-General SG21 Cadastre • Western Cape Provincial Cadastre';
 
+export const OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER =
+  'STATUTORY SAFE-HARBOR NOTICE: Results are indicative pre-screening intelligence under the City of Cape Town Outdoor Advertising and Signage By-law (2001, as amended) and do not replace formal municipal permit approval from the City of Cape Town Environmental Management Department or statutory written consent from the South African National Roads Agency SOC Ltd (SANRAL) under the SANRAL Act (Act 7 of 1998).';
+
+
