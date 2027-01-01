@@ -279,8 +279,16 @@ describe('useCadastreComparables pure engine', () => {
             {
               type: 'Feature',
               geometry: {
-                type: 'Point',
-                coordinates: [18.412, -33.9075],
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [18.4119, -33.9076],
+                    [18.4121, -33.9076],
+                    [18.4121, -33.9074],
+                    [18.4119, -33.9074],
+                    [18.4119, -33.9076],
+                  ],
+                ],
               },
               properties: {
                 SL_LAND_PRCL_KEY: '77701',
@@ -349,7 +357,7 @@ describe('useCadastreComparables pure engine', () => {
     assert.strictEqual(completeUpToRadiusMeters, 2000);
     assert.strictEqual(neighbors.length, 1);
     assert.strictEqual(neighbors[0].erfNumber, '77701');
-    assert.strictEqual(neighbors[0].areaSqm, 680, 'must parse Shape__Area into areaSqm');
+    assert.strictEqual(neighbors[0].areaSqm, 410, 'must compute geodesic WGS84 area from polygon geometry instead of Shape__Area');
     assert.strictEqual(neighbors[0].address, null, 'must never fabricate street address');
     assert.strictEqual(neighbors[0].lastSalePrice, null, 'must never fabricate Deeds sale price');
     assert.strictEqual(neighbors[0].transferDate, null, 'must never fabricate transfer date');

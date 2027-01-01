@@ -79,6 +79,7 @@ import {
   createPersistedParcelEvidenceAdapter,
   escapeArcGisSqlLiteral,
 } from '../PersistedParcelEvidenceAdapter';
+import { computeGeodesicAreaSqm } from '../../../utils/geodesicArea';
 import { PermitWiseScreeningOrchestrator } from '../PermitWiseScreeningOrchestrator';
 import {
   StatutoryHardBlockerService,
@@ -250,10 +251,13 @@ describe('SpatialEvidenceLedger & PersistedParcelEvidenceAdapter', () => {
 
     // Verify ledger persisted statutory metadata only (no user PII)
     const persisted = await ledger.get(REAL_COCT_SG26);
+    const expectedGeodesicArea = Math.round(computeGeodesicAreaSqm(SAMPLE_POLYGON) ?? 0);
     assert.ok(persisted, 'Snapshot must be persisted in ledger');
     assert.equal(persisted.sg26, REAL_COCT_SG26);
     assert.equal(persisted.zoningCode, 'SR1');
-    assert.equal(persisted.areaSqm, 740);
+    assert.equal(persisted.areaSqm, expectedGeodesicArea);
+    assert.notEqual(persisted.areaSqm, 740, 'Must compute geodesic WGS84 area instead of ingesting Shape__Area');
+    assert.equal(persisted.areaMethod, 'geodesic_wgs84');
     assert.ok(persisted.centroid);
     assert.ok(persisted.geometry);
     assert.equal(persisted.heritageVerdict?.verdict, 'OUTSIDE_MAPPED_EXTENT');
@@ -427,6 +431,7 @@ describe('SpatialEvidenceLedger & PersistedParcelEvidenceAdapter', () => {
       sg26: REAL_COCT_SG26,
       zoningCode: 'GR4',
       areaSqm: 900,
+      areaMethod: 'geodesic_wgs84',
       centroid: [18.411, -33.908],
       heritageVerdict: { verdict: 'OUTSIDE_MAPPED_EXTENT' },
       environmentalVerdict: { verdict: 'NO_MAPPED_INTERSECTION', hazardTypes: [] },
@@ -917,5 +922,83 @@ describe('SpatialEvidenceLedger & PersistedParcelEvidenceAdapter', () => {
     const recovered = await store.get(REAL_COCT_SG26);
     assert.ok(recovered, 'Failed Firestore read must fall back to fallbackStore');
     assert.equal(recovered.sg26, REAL_COCT_SG26);
+  });
+
+  it('self-heals legacy Firestore ledger records without areaMethod from stored geometry, or forces live refresh when geometry is absent', async () => {
+    const currentNow = new Date('2026-12-30T10:00:00.000Z');
+    const sgWithGeom = 'C01600070000200100000';
+    const sgWithoutGeom = 'C01600070000200200000';
+    const expectedGeodesicArea = Math.round(computeGeodesicAreaSqm(SAMPLE_POLYGON) ?? 0);
+
+    const docs = new Map<string, Record<string, unknown>>([
+      [
+        sgWithGeom,
+        {
+          sg26: sgWithGeom,
+          geometryJson: JSON.stringify({ type: 'Feature', properties: {}, geometry: SAMPLE_POLYGON }),
+          centroid: [18.411, -33.908],
+          zoningCode: 'SR1',
+          areaSqm: 99999, // Inflated legacy Web Mercator Shape__Area without areaMethod
+          sourceDatasets: { cadastre: 'coct-property-featureserver' },
+          verifiedAt: '2026-12-30T09:00:00.000Z',
+          expiresAt: '2026-12-31T09:00:00.000Z',
+          ttlMs: 86_400_000,
+        },
+      ],
+      [
+        sgWithoutGeom,
+        {
+          sg26: sgWithoutGeom,
+          centroid: [18.411, -33.908],
+          zoningCode: 'SR1',
+          areaSqm: 99999, // Inflated legacy area with no geometry and no areaMethod
+          sourceDatasets: { cadastre: 'coct-property-featureserver' },
+          verifiedAt: '2026-12-30T09:00:00.000Z',
+          expiresAt: '2026-12-31T09:00:00.000Z',
+          ttlMs: 86_400_000,
+        },
+      ],
+    ]);
+
+    const mockDb: FirestoreLikeDb = {
+      collection: () => ({
+        doc: (id: string) => ({
+          get: async () => ({
+            exists: docs.has(id),
+            data: () => docs.get(id),
+          }),
+          set: async (data: Record<string, unknown>) => {
+            docs.set(id, data);
+          },
+        }),
+      }),
+    };
+
+    const store = new FirestoreSpatialEvidenceLedgerStore({ getDb: () => mockDb });
+
+    // 1. Legacy record WITH geometry self-heals on read without upstream ArcGIS call
+    let fetchCalls = 0;
+    const adapter = createPersistedParcelEvidenceAdapter({
+      ledger: store,
+      now: () => currentNow,
+      fetchFn: (async () => {
+        fetchCalls += 1;
+        return makeCoctParcelResponse(sgWithoutGeom, 'SR1', 88888);
+      }) as unknown as typeof fetch,
+    });
+
+    const healed = await adapter.resolveParcel(sgWithGeom);
+    assert.ok(healed);
+    assert.equal(healed.provenance, 'SERVER_VERIFIED_SPATIAL');
+    assert.equal(healed.areaSqm, expectedGeodesicArea);
+    assert.notEqual(healed.areaSqm, 99999);
+    assert.equal(fetchCalls, 0, 'Self-healed legacy record with geometry must not trigger upstream fetch');
+
+    // 2. Legacy record WITHOUT geometry and WITHOUT areaMethod triggers live CoCT refresh
+    const refreshed = await adapter.resolveParcel(sgWithoutGeom);
+    assert.ok(refreshed);
+    assert.equal(refreshed.provenance, 'SERVER_VERIFIED_SPATIAL');
+    assert.equal(refreshed.areaSqm, expectedGeodesicArea);
+    assert.equal(fetchCalls, 1, 'Legacy record without geometry must force live CoCT refresh');
   });
 });

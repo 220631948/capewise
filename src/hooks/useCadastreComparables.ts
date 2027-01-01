@@ -79,6 +79,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { computeGeodesicAreaSqm } from '../utils/geodesicArea';
 import {
   searchOfflineCadastre,
   hydrateLiveCadastreRecords,
@@ -535,8 +536,8 @@ export async function fetchCoctSpatialNeighbors(
           address = suburb ? `${streetPart}, ${suburb}` : streetPart;
         }
 
-        const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()']);
-        const areaSqm = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+        const geodesicArea = computeGeodesicAreaSqm(f.geometry);
+        const areaSqm = geodesicArea !== undefined ? Math.round(geodesicArea) : null;
 
         const key = String(props.SL_LAND_PRCL_KEY ?? props.SG26_CODE ?? erfNumber).trim();
         const candidateId = `cct-${key}`;

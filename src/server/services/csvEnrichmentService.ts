@@ -67,6 +67,7 @@ import {
   isNullIsland as isNullIslandGuard,
   isValidLngLat as isValidLngLatGuard,
 } from '../../utils/coordinateGuards.ts';
+import { computeGeodesicAreaSqm } from '../../utils/geodesicArea.ts';
 import { getOpenCageKey } from './openCageConfig.ts';
 import {
   clearNominatimGatewayCacheForTesting,
@@ -777,10 +778,9 @@ function extractParcelAttributes(
     stringOrNull(props.ZONING) ??
     zoningCode;
 
-  const rawArea = props.Shape__Area ?? props.extentM2;
-  const extentM2 = rawArea != null && Number.isFinite(Number(rawArea)) && Number(rawArea) > 0
-    ? Math.round(Number(rawArea) * 100) / 100
-    : null;
+  const geodesicArea = computeGeodesicAreaSqm(feature.geometry);
+  const extentM2 =
+    geodesicArea !== undefined ? Math.round(geodesicArea * 100) / 100 : null;
 
   // Never fabricate municipal valuations: only use explicit numeric valuation if present on live record.
   const rawVal = props.MARKET_VALUATION ?? props.VALUATION;

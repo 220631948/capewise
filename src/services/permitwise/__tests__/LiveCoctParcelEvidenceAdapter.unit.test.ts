@@ -51,6 +51,7 @@ import {
   LiveCoctParcelEvidenceAdapter,
   createLiveCoctParcelEvidenceAdapter,
 } from '../LiveCoctParcelEvidenceAdapter';
+import { computeGeodesicAreaSqm } from '../../../utils/geodesicArea';
 import { PermitWiseScreeningOrchestrator } from '../PermitWiseScreeningOrchestrator';
 import { handleStatutoryBlockerRequest } from '../StatutoryHardBlockerService';
 import { handleDepartureEvaluationRequest } from '../DepartureDeltaService';
@@ -170,7 +171,9 @@ describe('LiveCoctParcelEvidenceAdapter', () => {
     assert.equal(record.sg26, REAL_SG26);
     assert.equal(record.provenance, 'SERVER_VERIFIED_SPATIAL');
     assert.equal(record.zoningCode, 'GR4');
-    assert.equal(record.areaSqm, 685.5);
+    const expectedGeodesicArea = Math.round((computeGeodesicAreaSqm(CAPE_TOWN_POLYGON) ?? 0) * 100) / 100;
+    assert.equal(record.areaSqm, expectedGeodesicArea);
+    assert.notEqual(record.areaSqm, 685.5, 'Must ignore inflated Shape__Area and compute geodesic WGS84 area');
     assert.ok(record.coordinates, 'Expected validated WGS84 centroid coordinates');
     assert.equal(record.coordinates[0], 18.411);
     assert.equal(record.coordinates[1], -33.908);

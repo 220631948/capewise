@@ -1178,6 +1178,7 @@ export class PermitWiseScreeningOrchestrator {
           ...(parcel.coordinates ? { centroid: parcel.coordinates } : {}),
           ...(parcel.zoningCode ? { zoningCode: parcel.zoningCode } : {}),
           ...(parcel.areaSqm !== undefined ? { areaSqm: parcel.areaSqm } : {}),
+          areaMethod: 'geodesic_wgs84',
           heritageVerdict: persistedHeritage,
           environmentalVerdict: persistedEnvironmental,
           sourceDatasets: {

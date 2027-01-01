@@ -117,7 +117,7 @@ describe('resolveParcelByErf & statutory parcel resolution', () => {
     assert.equal(resolved.address, '42A WALE STREET, BO-KAAP');
     assert.equal(resolved.zoningCode, 'SR1');
     assert.equal(resolved.zoningDescription, 'Single Residential 1 (SR1)');
-    assert.equal(resolved.extentM2, 313);
+    assert.equal(resolved.extentM2, 10260);
     assert.equal(
       resolved.municipalValuationZar,
       null,

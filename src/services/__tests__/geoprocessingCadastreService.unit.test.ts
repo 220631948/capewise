@@ -175,7 +175,7 @@ describe('geoprocessingCadastreService', () => {
     assert.equal(normalized.record.suburb, 'SEA POINT');
     assert.equal(normalized.record.address, '120 MAIN RD, SEA POINT');
     assert.equal(normalized.record.zoningCode, 'GR4');
-    assert.equal(normalized.record.extentM2, 640);
+    assert.equal(normalized.record.extentM2, 1642);
     assert.equal(normalized.record.valuationZar, 8500000);
     assert.equal(isSyntheticFeatureOrRecord(normalized.record), false);
 

@@ -48,6 +48,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   isValidLngLat,
 } from '../../utils/coordinateGuards.js';
+import { computeGeodesicAreaSqm } from '../../utils/geodesicArea.js';
 
 export interface LiveCoctParcelRecord {
   sg26Code: string;
@@ -314,8 +315,8 @@ export async function lookupLiveCoctErf(
     zoning = await fetchZoningForParcel({ landParcelKey, coordinates }, fetchFn, Math.min(timeoutMs, 8000));
   }
 
-  const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()'] ?? props.AREA_SQM);
-  const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+  const geodesicArea = computeGeodesicAreaSqm(matchedFeature.geometry);
+  const extentM2 = geodesicArea !== undefined ? Math.round(geodesicArea) : null;
 
   const sg26Code = String(
     props.SG26_CODE || props.SL_LAND_PRCL_KEY || props.OBJECTID || ''
@@ -517,8 +518,8 @@ export async function searchLiveCoctAddresses(
     if (seenKeys.has(dedupeKey)) continue;
     seenKeys.add(dedupeKey);
 
-    const rawArea = Number(props.Shape__Area ?? props['SHAPE.STArea()'] ?? props.AREA_SQM);
-    const extentM2 = Number.isFinite(rawArea) && rawArea > 0 ? Math.round(rawArea) : null;
+    const geodesicArea = computeGeodesicAreaSqm(feature?.geometry);
+    const extentM2 = geodesicArea !== undefined ? Math.round(geodesicArea) : null;
     const sg26Code = String(
       props.SG26_CODE || props.SL_LAND_PRCL_KEY || props.OBJECTID || ''
     ).trim();

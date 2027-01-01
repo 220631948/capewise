@@ -62,6 +62,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
+import { computeGeodesicAreaSqm } from '../../utils/geodesicArea';
 import type { SubScreenerAdapters } from './StatutoryHardBlockerService';
 
 export const DEFAULT_SPATIAL_EVIDENCE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -92,6 +93,8 @@ export interface SpatialEvidenceSourceDatasets {
   readonly environmental?: string;
 }
 
+export type SpatialEvidenceAreaMethod = 'geodesic_wgs84';
+
 /**
  * Statutory-only persisted snapshot for a Cape Town SG26 parcel.
  * Deliberately excludes all user PII and principal-to-parcel associations.
@@ -102,6 +105,7 @@ export interface SpatialEvidenceLedgerRecord {
   readonly centroid?: readonly [number, number];
   readonly zoningCode?: string;
   readonly areaSqm?: number;
+  readonly areaMethod?: SpatialEvidenceAreaMethod;
   readonly heritageVerdict?: PersistedHeritageVerdict;
   readonly environmentalVerdict?: PersistedEnvironmentalVerdict;
   readonly sourceDatasets: SpatialEvidenceSourceDatasets;
@@ -190,7 +194,22 @@ function sanitizeLedgerRecord(record: SpatialEvidenceLedgerRecord): SpatialEvide
   if (typeof record.zoningCode === 'string' && record.zoningCode.trim().length > 0) {
     clean.zoningCode = record.zoningCode.trim();
   }
-  if (typeof record.areaSqm === 'number' && Number.isFinite(record.areaSqm)) {
+  if (record.areaMethod === 'geodesic_wgs84') {
+    clean.areaMethod = 'geodesic_wgs84';
+    if (typeof record.areaSqm === 'number' && Number.isFinite(record.areaSqm) && record.areaSqm > 0) {
+      clean.areaSqm = record.areaSqm;
+    }
+  } else if (record.geometry) {
+    const geodesicArea = computeGeodesicAreaSqm(record.geometry);
+    if (geodesicArea !== undefined) {
+      clean.areaSqm = Math.round(geodesicArea);
+      clean.areaMethod = 'geodesic_wgs84';
+    }
+  } else if (
+    typeof record.areaSqm === 'number' &&
+    Number.isFinite(record.areaSqm) &&
+    record.areaSqm > 0
+  ) {
     clean.areaSqm = record.areaSqm;
   }
   if (record.heritageVerdict) {
@@ -446,6 +465,7 @@ export class FirestoreSpatialEvidenceLedgerStore implements ISpatialEvidenceLedg
       }
       if (typeof raw.zoningCode === 'string') record.zoningCode = raw.zoningCode;
       if (typeof raw.areaSqm === 'number') record.areaSqm = raw.areaSqm;
+      if (raw.areaMethod === 'geodesic_wgs84') record.areaMethod = 'geodesic_wgs84';
       if (raw.heritageVerdict && typeof raw.heritageVerdict === 'object') {
         record.heritageVerdict = raw.heritageVerdict;
       }
@@ -487,6 +507,9 @@ export class FirestoreSpatialEvidenceLedgerStore implements ISpatialEvidenceLedg
     }
     if (clean.areaSqm !== undefined) {
       payload.areaSqm = clean.areaSqm;
+    }
+    if (clean.areaMethod !== undefined) {
+      payload.areaMethod = clean.areaMethod;
     }
     if (clean.heritageVerdict) {
       payload.heritageVerdict = clean.heritageVerdict;

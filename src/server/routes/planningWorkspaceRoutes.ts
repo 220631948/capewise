@@ -88,6 +88,7 @@ import {
 import { InfrastructureDemandService } from '../../services/planning/InfrastructureDemandService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
+import { computeGeodesicAreaSqm } from '../../utils/geodesicArea.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
 import type { ParcelRecord } from '../../types/domain.ts';
 import type {
@@ -545,6 +546,7 @@ async function fetchAllowlistedCadastreParcel(
       ? `${streetNo}${streetName}, ${suburbName}`
       : `Erf ${erfNumber}, ${suburbName}`;
 
+    const geodesicArea = computeGeodesicAreaSqm(feature.geometry);
     const parcel: ParcelRecord = {
       id: `cct-${String(attrs.OBJECTID ?? erfNumber)}`,
       erfNumber,
@@ -555,9 +557,7 @@ async function fetchAllowlistedCadastreParcel(
       center: { lng: centroid[0], lat: centroid[1] },
       status: 'live',
       zoning: typeof attrs.ZONING === 'string' && attrs.ZONING.trim() ? attrs.ZONING.trim() : 'Unspecified',
-      areaSqm: typeof attrs.Shape__Area === 'number' && Number.isFinite(attrs.Shape__Area)
-        ? Math.round(attrs.Shape__Area)
-        : undefined,
+      areaSqm: geodesicArea !== undefined ? Math.round(geodesicArea) : undefined,
       properties: attrs,
     };
 

@@ -72,6 +72,7 @@ import {
   isSyntheticFeatureOrRecord,
 } from './cadastreProvenance.ts';
 import type { SuburbListItem } from '../types/suburb.ts';
+import { computeGeodesicAreaSqm } from '../utils/geodesicArea.ts';
 
 export interface DemoCadastreProvenanceFields {
   readonly provenance: typeof CADASTRE_PARCELS_STORE_PROVENANCE;
@@ -485,10 +486,8 @@ function mapRemoteFeatureToResolvedParcel(
   const identity = extractLiveCadastreIdentity(feature);
   const polygonCoords = extractPolygonVertexCoord(feature.geometry);
   const zoning = identity.zoningCode;
-  const extent =
-    typeof props.Shape__Area === 'number' && props.Shape__Area > 0
-      ? Number(props.Shape__Area)
-      : null;
+  const geodesicArea = computeGeodesicAreaSqm(feature.geometry);
+  const extent = geodesicArea !== undefined ? Math.round(geodesicArea) : null;
   const valuation =
     typeof props.VALUATION === 'number' && props.VALUATION > 0
       ? Number(props.VALUATION)
