@@ -81,6 +81,10 @@
  *     MapPage, binding reload/dismiss banner actions to triggerRemount()/clearDegradedState(),
  *     routing handleViewportError through reportMapError(), and passing onCanvasChange +
  *     remountKey to MapViewportModule.
+ *   - 2026-12-30: Resolved /app/map?address=<query> deep links inside the URL sync
+ *     effect via resolveMapAddressDeepLink (using router-state addressMatch or
+ *     GET /api/commercial/lookup/address + getLiveErfRecord(lng, lat)), selecting
+ *     the parcel, opening the detail drawer, and flying to [lng, lat] at zoom 17.
  *   - 2026-12-30: Removed unreferenced local handlers/callbacks, unused hook calls
  *     (useOSINTVerification and handleSaveDrawingProps useAsyncAction), unread
  *     destructured hook bindings, and unused local declarations.
@@ -440,6 +444,10 @@ import { useMapHoverStore } from "@/store/mapHoverStore";
 import { needsLiveParcelLookup } from "@/lib/mapNavigationState";
 import { ParcelHoverHighlightLayer } from "@/components/map/ParcelHoverHighlightLayer";
 import { exceedsCameraDriftThreshold, reconcileCameraViewState } from "./map/cameraDriftGuard";
+import {
+  resolveMapAddressDeepLink,
+  type MapAddressNavigationState,
+} from "./map/addressDeepLink";
 import { useScenarioEngine } from "@/hooks/useScenarioEngine";
 import { useEnvironmentalContext } from "@/contexts/EnvironmentalContext";
 import { MAX_COMPARE_ITEMS, useCompareState } from "@/contexts/CompareContext";
@@ -1944,11 +1952,15 @@ export const MapPage = () => {
   const isPanelExpandedSyncRef = useRef(isPanelExpanded);
   isPanelExpandedSyncRef.current = isPanelExpanded;
 
-  // Synchronize URL search params (?erf, ?tab, ?importLayer, ?view, ?viewpoint) with MapPage state
+  // Synchronize URL search params (?erf, ?address, ?tab, ?importLayer, ?view, ?viewpoint) with MapPage state
   const lastUrl3DViewRef = useRef<string | null>(initialIs3D ? '3d' : null);
   const lastUrlViewpointRef = useRef<string | null>(initialViewpoint?.id ?? null);
+  const lastResolvedAddressRef = useRef<string | null>(null);
+  const locationStateSyncRef = useRef(location.state);
+  locationStateSyncRef.current = location.state;
   useEffect(() => {
     const erfParam = searchParams.get('erf');
+    const addressParam = searchParams.get('address')?.trim() ?? '';
     const tabParam = searchParams.get('tab');
     const locationParam = searchParams.get('location');
     const importLayerParam = searchParams.get('importLayer');
@@ -2028,7 +2040,12 @@ export const MapPage = () => {
     }
 
     let cancelled = false;
+    let addressResolutionPending = false;
     const abortController = new AbortController();
+
+    if (!addressParam) {
+      lastResolvedAddressRef.current = null;
+    }
 
     if (erfParam) {
       const cleanId = erfParam.replace(/^erf\s*/i, '').replace(/^wcgp-/i, '');
@@ -2075,6 +2092,51 @@ export const MapPage = () => {
             });
           });
       }
+    } else if (addressParam && lastResolvedAddressRef.current !== addressParam) {
+      lastResolvedAddressRef.current = addressParam;
+      addressResolutionPending = true;
+      const routerAddressMatch =
+        (locationStateSyncRef.current as MapAddressNavigationState | null)?.addressMatch ?? null;
+
+      void resolveMapAddressDeepLink({
+        addressParam,
+        routerStateMatch: routerAddressMatch,
+        signal: abortController.signal,
+        getLiveErfRecordImpl: (lng, lat) => getLiveErfRecord(lng, lat),
+        onParcelResolved: (record, [lng, lat]) => {
+          if (cancelled) return;
+          setSelectedErf(record);
+          setDrawerOpen(true);
+          if (viewParam === '3d' && !tabParam) {
+            setRightDrawerTab('massing3d');
+          }
+          if (mapRef.current) {
+            mapRef.current.flyTo({
+              center: [lng, lat],
+              zoom: 17,
+              ...(viewParam === '3d' ? { pitch: 55, bearing: 30 } : {}),
+              duration: isMotionReduced ? 0 : 1200,
+            });
+          }
+        },
+        onCoordinatesOnly: ([lng, lat]) => {
+          if (cancelled) return;
+          if (mapRef.current) {
+            mapRef.current.flyTo({
+              center: [lng, lat],
+              zoom: 17,
+              ...(viewParam === '3d' ? { pitch: 55, bearing: 30 } : {}),
+              duration: isMotionReduced ? 0 : 1200,
+            });
+          }
+        },
+        onToast: (payload) => {
+          if (cancelled) return;
+          toast(payload);
+        },
+      }).finally(() => {
+        addressResolutionPending = false;
+      });
     }
     if (tabParam) {
       // Canonical ids + legacy aliases that normalizeDrawerTab still accepts.
@@ -2089,6 +2151,9 @@ export const MapPage = () => {
     return () => {
       cancelled = true;
       abortController.abort();
+      if (addressResolutionPending) {
+        lastResolvedAddressRef.current = null;
+      }
     };
   }, [searchParams, isMotionReduced, setActiveLayersRaw, setBaseMap, setDrawerOpen, setIs3DMap, setRightDrawerTab, setSearchParams, setSelectedErf, setViewState, toast]);
 
@@ -3188,7 +3253,7 @@ export const MapPage = () => {
       mapInitRef.current = true;
       // Only apply defaults if location.state or shared URL params didn't override bounds
       const state = location.state as any;
-      if (!urlOverrides.hasCamera && !hasMapHandoffIntent(state) && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam && !state?.focusAnnotation) {
+      if (!urlOverrides.hasCamera && !hasMapHandoffIntent(state) && !state?.focusErf && !state?.focusDrawing && !state?.savedMapId && !importLayerParam && !state?.focusAnnotation && !searchParamsSyncRef.current.get('address')) {
         if (layerPrefs?.viewState) {
           setViewState((prev) => ({
             ...prev,
