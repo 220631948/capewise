@@ -61,7 +61,8 @@ export type DmsScaleMetric =
   | 'bedrooms'
   | 'floor_area_sqm'
   | 'children'
-  | 'occupants';
+  | 'occupants'
+  | 'consulting_rooms';
 
 export interface DmsScaleCondition {
   metric: DmsScaleMetric;
