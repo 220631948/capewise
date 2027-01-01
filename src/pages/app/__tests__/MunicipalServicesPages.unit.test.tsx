@@ -1020,6 +1020,9 @@ describe('Municipal services connectors, registry, and pages', () => {
       if (decoded.includes('FeatureServer/6')) {
         return jsonResponse({ type: 'FeatureCollection', features: [] });
       }
+      if (decoded.includes('Valuations_Suburbs') || decoded.includes('ODP_SPLIT_1')) {
+        return jsonResponse({ type: 'FeatureCollection', features: [] });
+      }
       if (decoded.includes(COCT_AGOL_SERVICES_CATALOG_URL) || decoded.includes('/sharing/rest/content/items/')) {
         return new Response('Hub fallback', { status: 503 });
       }

@@ -698,22 +698,76 @@ function parseOptionalCoord(raw: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+export interface WorkspaceSearchTsvSupport {
+  property_notes: boolean;
+  field_observations: boolean;
+  field_inspections: boolean;
+}
+
+export interface WorkspaceSearchSqlDeps {
+  checkSqlActive?: () => Promise<boolean>;
+  runTransaction?: <T>(fn: (tx: { execute: (query: any) => Promise<{ rows?: unknown[] }> }) => Promise<T>) => Promise<T>;
+  searchTsvSupport?: WorkspaceSearchTsvSupport;
+}
+
+let cachedWorkspaceSearchTsvSupport: WorkspaceSearchTsvSupport | null = null;
+
+export function resetWorkspaceSearchTsvCacheForTests(): void {
+  cachedWorkspaceSearchTsvSupport = null;
+}
+
+async function detectWorkspaceSearchTsvSupport(
+  tx: { execute: (query: any) => Promise<{ rows?: unknown[] }> }
+): Promise<WorkspaceSearchTsvSupport> {
+  if (cachedWorkspaceSearchTsvSupport) {
+    return cachedWorkspaceSearchTsvSupport;
+  }
+  try {
+    const res = await tx.execute(sql`
+      SELECT table_name
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND column_name = 'search_tsv'
+        AND table_name IN ('property_notes', 'field_observations', 'field_inspections')
+    `);
+    const found = new Set(
+      ((res.rows ?? []) as Array<Record<string, unknown>>).map((r) => String(r.table_name ?? ''))
+    );
+    const support: WorkspaceSearchTsvSupport = {
+      property_notes: found.has('property_notes'),
+      field_observations: found.has('field_observations'),
+      field_inspections: found.has('field_inspections'),
+    };
+    cachedWorkspaceSearchTsvSupport = support;
+    return support;
+  } catch {
+    return {
+      property_notes: false,
+      field_observations: false,
+      field_inspections: false,
+    };
+  }
+}
+
 /**
  * Searches tenant-scoped workspace records (`property_notes`,
- * `field_observations`, `field_inspections`) using PostgreSQL `tsvector` +
- * `pg_trgm` + optional PostGIS `ST_DWithin` when SQL is active, and degrades
+ * `field_observations`, `field_inspections`) using PostgreSQL stored `search_tsv`
+ * GIN indexes + optional PostGIS `ST_DWithin` when SQL is active, and degrades
  * cleanly to Firestore keyword + trigram + Haversine matching when SQL is
- * inactive. Enforces strict `tenantId` isolation and `RequesterScope` on
- * every returned row.
+ * inactive. Enforces strict `tenantId` isolation (RLS `app.tenant_id`) and
+ * `RequesterScope` on every returned row.
  */
 export async function searchWorkspaceRecords(
   params: WorkspaceSearchParams,
   firestoreDb: any,
-  scope: RequesterScope
+  scope: RequesterScope,
+  sqlDeps?: WorkspaceSearchSqlDeps
 ): Promise<{ records: WorkspaceRecordHit[]; backend: 'postgres' | 'firestore-fallback' }> {
   const safeLimit = Math.min(Math.max(1, Math.floor(params.limit ?? 8)), 25);
   const queryText = (params.query || '').trim().slice(0, 500);
+  const hasQueryText = queryText.length > 0;
   const targetPropertyId = params.propertyId?.trim() || undefined;
+  const hasTargetProperty = Boolean(targetPropertyId);
   const tenantId = scope.tenantId?.trim() || '';
 
   // Deny-by-default: non-super-admin without a verified uid cannot search.
@@ -731,18 +785,50 @@ export async function searchWorkspaceRecords(
     hasCenter && typeof params.radiusMeters === 'number' && params.radiusMeters > 0
       ? Math.min(params.radiusMeters, 50_000)
       : undefined;
+  const hasSpatialRadius = Boolean(hasCenter && radiusMeters);
 
-  if (await isSqlActive()) {
+  const checkSql = sqlDeps?.checkSqlActive ?? isSqlActive;
+  const runTx =
+    sqlDeps?.runTransaction ??
+    (<T,>(fn: (tx: { execute: (query: any) => Promise<{ rows?: unknown[] }> }) => Promise<T>) =>
+      sqlDb.transaction(fn as any) as Promise<T>);
+
+  if (await checkSql()) {
     try {
-      const hits = await sqlDb.transaction(async (tx) => {
+      const hits = await runTx(async (tx) => {
         // Defense-in-depth RLS session binding
         if (tenantId) {
           await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`);
         }
 
+        const tsvSupport =
+          sqlDeps?.searchTsvSupport ?? (await detectWorkspaceSearchTsvSupport(tx));
+
         const results: WorkspaceRecordHit[] = [];
 
-        // 1. property_notes (lexical tsvector)
+        // 1. property_notes (stored search_tsv GIN index when migrated, inline fallback otherwise)
+        const pnTsvExpr = tsvSupport.property_notes
+          ? sql`pn.search_tsv`
+          : sql`(
+              setweight(to_tsvector('english', coalesce(pn.title, '')), 'A') ||
+              setweight(to_tsvector('english', coalesce(pn.property_id, '')), 'B') ||
+              setweight(to_tsvector('english', coalesce(pn.content, '')), 'C')
+            )`;
+        const pnScoreExpr = hasQueryText
+          ? sql`coalesce(ts_rank_cd(${pnTsvExpr}, websearch_to_tsquery('english', ${queryText})), 0)`
+          : sql`0`;
+        const pnTenantPredicate = scope.isSuperAdmin
+          ? sql`TRUE`
+          : sql`pn.tenant_id = ${tenantId}`;
+        const pnPropertyPredicate = hasTargetProperty
+          ? sql`lower(pn.property_id) = lower(${targetPropertyId!})`
+          : sql`TRUE`;
+        const pnLexicalPredicate = hasQueryText
+          ? hasTargetProperty
+            ? sql`(${pnTsvExpr} @@ websearch_to_tsquery('english', ${queryText}) OR lower(pn.property_id) = lower(${targetPropertyId!}))`
+            : sql`${pnTsvExpr} @@ websearch_to_tsquery('english', ${queryText})`
+          : sql`TRUE`;
+
         const noteRows = await tx.execute(sql`
           SELECT
             pn.id::text AS id,
@@ -753,32 +839,15 @@ export async function searchWorkspaceRecords(
             pn.content AS excerpt,
             pn.created_at AS "createdAt",
             (
-              CASE
-                WHEN ${queryText} <> '' THEN
-                  coalesce(ts_rank_cd(
-                    setweight(to_tsvector('english', coalesce(pn.title, '')), 'A') ||
-                    setweight(to_tsvector('english', coalesce(pn.property_id, '')), 'B') ||
-                    setweight(to_tsvector('english', coalesce(pn.content, '')), 'C'),
-                    websearch_to_tsquery('english', ${queryText})
-                  ), 0)
-                ELSE 0
-              END
-              + CASE WHEN ${targetPropertyId ?? ''} <> '' AND lower(pn.property_id) = lower(${targetPropertyId ?? ''}) THEN 0.5 ELSE 0 END
+              ${pnScoreExpr}
+              + CASE WHEN ${hasTargetProperty} AND lower(pn.property_id) = lower(${targetPropertyId ?? ''}) THEN 0.5 ELSE 0 END
             )::double precision AS score
           FROM public.property_notes pn
           INNER JOIN public.users u ON u.id = pn.user_id
           WHERE pn.is_archived = false
-            AND (${scope.isSuperAdmin} OR pn.tenant_id = ${tenantId})
-            AND (${targetPropertyId ?? ''} = '' OR lower(pn.property_id) = lower(${targetPropertyId ?? ''}))
-            AND (
-              ${queryText} = ''
-              OR (
-                setweight(to_tsvector('english', coalesce(pn.title, '')), 'A') ||
-                setweight(to_tsvector('english', coalesce(pn.property_id, '')), 'B') ||
-                setweight(to_tsvector('english', coalesce(pn.content, '')), 'C')
-              ) @@ websearch_to_tsquery('english', ${queryText})
-              OR (${targetPropertyId ?? ''} <> '' AND lower(pn.property_id) = lower(${targetPropertyId ?? ''}))
-            )
+            AND ${pnTenantPredicate}
+            AND ${pnPropertyPredicate}
+            AND ${pnLexicalPredicate}
           ORDER BY score DESC, pn.created_at DESC
           LIMIT ${safeLimit}
         `);
@@ -797,7 +866,40 @@ export async function searchWorkspaceRecords(
           });
         }
 
-        // 2. field_observations (lexical + optional PostGIS ST_DWithin)
+        // 2. field_observations (stored search_tsv GIN index + optional PostGIS ST_DWithin)
+        const foTsvExpr = tsvSupport.field_observations
+          ? sql`fo.search_tsv`
+          : sql`(
+              setweight(to_tsvector('english', coalesce(fo.property_id, '') || ' ' || coalesce(fo.risk_rating, '')), 'A') ||
+              setweight(to_tsvector('english', coalesce(fo.observation_text, '')), 'B')
+            )`;
+        const foScoreExpr = hasQueryText
+          ? sql`coalesce(ts_rank_cd(${foTsvExpr}, websearch_to_tsquery('english', ${queryText})), 0)`
+          : sql`0`;
+        const foTenantPredicate = scope.isSuperAdmin
+          ? sql`TRUE`
+          : sql`fo.tenant_id = ${tenantId}`;
+        const foPropertyPredicate = hasTargetProperty
+          ? sql`lower(fo.property_id) = lower(${targetPropertyId!})`
+          : sql`TRUE`;
+        const foSpatialPredicate = hasSpatialRadius
+          ? sql`(
+              fo.lat ~ '^-?[0-9]+(\\.[0-9]+)?$'
+              AND fo.lng ~ '^-?[0-9]+(\\.[0-9]+)?$'
+              AND ST_DWithin(
+                ST_SetSRID(ST_MakePoint(fo.lng::double precision, fo.lat::double precision), 4326)::geography,
+                ST_SetSRID(ST_MakePoint(${params.center![0]}, ${params.center![1]}), 4326)::geography,
+                ${radiusMeters!}
+              )
+            )`
+          : sql`TRUE`;
+        const foLexicalPredicate =
+          hasQueryText && !hasSpatialRadius
+            ? hasTargetProperty
+              ? sql`(${foTsvExpr} @@ websearch_to_tsquery('english', ${queryText}) OR lower(fo.property_id) = lower(${targetPropertyId!}))`
+              : sql`${foTsvExpr} @@ websearch_to_tsquery('english', ${queryText})`
+            : sql`TRUE`;
+
         const obsRows = await tx.execute(sql`
           SELECT
             fo.id::text AS id,
@@ -810,16 +912,8 @@ export async function searchWorkspaceRecords(
             fo.lng AS lng,
             fo.created_at AS "createdAt",
             (
-              CASE
-                WHEN ${queryText} <> '' THEN
-                  coalesce(ts_rank_cd(
-                    setweight(to_tsvector('english', coalesce(fo.property_id, '') || ' ' || coalesce(fo.risk_rating, '')), 'A') ||
-                    setweight(to_tsvector('english', coalesce(fo.observation_text, '')), 'B'),
-                    websearch_to_tsquery('english', ${queryText})
-                  ), 0)
-                ELSE 0
-              END
-              + CASE WHEN ${targetPropertyId ?? ''} <> '' AND lower(fo.property_id) = lower(${targetPropertyId ?? ''}) THEN 0.5 ELSE 0 END
+              ${foScoreExpr}
+              + CASE WHEN ${hasTargetProperty} AND lower(fo.property_id) = lower(${targetPropertyId ?? ''}) THEN 0.5 ELSE 0 END
             )::double precision AS score,
             CASE
               WHEN ${hasCenter} AND fo.lat ~ '^-?[0-9]+(\\.[0-9]+)?$' AND fo.lng ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN
@@ -831,29 +925,10 @@ export async function searchWorkspaceRecords(
             END AS "distanceMeters"
           FROM public.field_observations fo
           INNER JOIN public.users u ON u.id = fo.user_id
-          WHERE (${scope.isSuperAdmin} OR fo.tenant_id = ${tenantId})
-            AND (${targetPropertyId ?? ''} = '' OR lower(fo.property_id) = lower(${targetPropertyId ?? ''}))
-            AND (
-              NOT ${Boolean(hasCenter && radiusMeters)}
-              OR (
-                fo.lat ~ '^-?[0-9]+(\\.[0-9]+)?$'
-                AND fo.lng ~ '^-?[0-9]+(\\.[0-9]+)?$'
-                AND ST_DWithin(
-                  ST_SetSRID(ST_MakePoint(fo.lng::double precision, fo.lat::double precision), 4326)::geography,
-                  ST_SetSRID(ST_MakePoint(${hasCenter ? params.center![0] : 0}, ${hasCenter ? params.center![1] : 0}), 4326)::geography,
-                  ${radiusMeters ?? 0}
-                )
-              )
-            )
-            AND (
-              ${queryText} = ''
-              OR (
-                setweight(to_tsvector('english', coalesce(fo.property_id, '') || ' ' || coalesce(fo.risk_rating, '')), 'A') ||
-                setweight(to_tsvector('english', coalesce(fo.observation_text, '')), 'B')
-              ) @@ websearch_to_tsquery('english', ${queryText})
-              OR (${targetPropertyId ?? ''} <> '' AND lower(fo.property_id) = lower(${targetPropertyId ?? ''}))
-              OR ${Boolean(hasCenter && radiusMeters)}
-            )
+          WHERE ${foTenantPredicate}
+            AND ${foPropertyPredicate}
+            AND ${foSpatialPredicate}
+            AND ${foLexicalPredicate}
           ORDER BY score DESC, fo.created_at DESC
           LIMIT ${safeLimit}
         `);
@@ -876,7 +951,41 @@ export async function searchWorkspaceRecords(
           });
         }
 
-        // 3. field_inspections (lexical + optional PostGIS ST_DWithin)
+        // 3. field_inspections (stored search_tsv GIN index + optional PostGIS ST_DWithin)
+        const fiTsvExpr = tsvSupport.field_inspections
+          ? sql`fi.search_tsv`
+          : sql`(
+              setweight(to_tsvector('english', coalesce(fi.parcel_id, '') || ' ' || coalesce(fi.observed_land_use, '')), 'A') ||
+              setweight(to_tsvector('english', coalesce(fi.building_condition, '') || ' ' || coalesce(fi.access_status, '')), 'B') ||
+              setweight(to_tsvector('english', coalesce(fi.notes, '') || ' ' || coalesce(fi.qa_notes, '')), 'C')
+            )`;
+        const fiScoreExpr = hasQueryText
+          ? sql`coalesce(ts_rank_cd(${fiTsvExpr}, websearch_to_tsquery('english', ${queryText})), 0)`
+          : sql`0`;
+        const fiTenantPredicate = scope.isSuperAdmin
+          ? sql`TRUE`
+          : sql`fi.tenant_id = ${tenantId}`;
+        const fiPropertyPredicate = hasTargetProperty
+          ? sql`lower(fi.parcel_id) = lower(${targetPropertyId!})`
+          : sql`TRUE`;
+        const fiSpatialPredicate = hasSpatialRadius
+          ? sql`(
+              fi.lat ~ '^-?[0-9]+(\\.[0-9]+)?$'
+              AND fi.lng ~ '^-?[0-9]+(\\.[0-9]+)?$'
+              AND ST_DWithin(
+                ST_SetSRID(ST_MakePoint(fi.lng::double precision, fi.lat::double precision), 4326)::geography,
+                ST_SetSRID(ST_MakePoint(${params.center![0]}, ${params.center![1]}), 4326)::geography,
+                ${radiusMeters!}
+              )
+            )`
+          : sql`TRUE`;
+        const fiLexicalPredicate =
+          hasQueryText && !hasSpatialRadius
+            ? hasTargetProperty
+              ? sql`(${fiTsvExpr} @@ websearch_to_tsquery('english', ${queryText}) OR lower(fi.parcel_id) = lower(${targetPropertyId!}))`
+              : sql`${fiTsvExpr} @@ websearch_to_tsquery('english', ${queryText})`
+            : sql`TRUE`;
+
         const inspRows = await tx.execute(sql`
           SELECT
             fi.id AS id,
@@ -890,17 +999,8 @@ export async function searchWorkspaceRecords(
             fi.lng AS lng,
             fi.created_at AS "createdAt",
             (
-              CASE
-                WHEN ${queryText} <> '' THEN
-                  coalesce(ts_rank_cd(
-                    setweight(to_tsvector('english', coalesce(fi.parcel_id, '') || ' ' || coalesce(fi.observed_land_use, '')), 'A') ||
-                    setweight(to_tsvector('english', coalesce(fi.building_condition, '') || ' ' || coalesce(fi.access_status, '')), 'B') ||
-                    setweight(to_tsvector('english', coalesce(fi.notes, '') || ' ' || coalesce(fi.qa_notes, '')), 'C'),
-                    websearch_to_tsquery('english', ${queryText})
-                  ), 0)
-                ELSE 0
-              END
-              + CASE WHEN ${targetPropertyId ?? ''} <> '' AND lower(fi.parcel_id) = lower(${targetPropertyId ?? ''}) THEN 0.5 ELSE 0 END
+              ${fiScoreExpr}
+              + CASE WHEN ${hasTargetProperty} AND lower(fi.parcel_id) = lower(${targetPropertyId ?? ''}) THEN 0.5 ELSE 0 END
             )::double precision AS score,
             CASE
               WHEN ${hasCenter} AND fi.lat ~ '^-?[0-9]+(\\.[0-9]+)?$' AND fi.lng ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN
@@ -911,30 +1011,10 @@ export async function searchWorkspaceRecords(
               ELSE NULL
             END AS "distanceMeters"
           FROM public.field_inspections fi
-          WHERE (${scope.isSuperAdmin} OR fi.tenant_id = ${tenantId})
-            AND (${targetPropertyId ?? ''} = '' OR lower(fi.parcel_id) = lower(${targetPropertyId ?? ''}))
-            AND (
-              NOT ${Boolean(hasCenter && radiusMeters)}
-              OR (
-                fi.lat ~ '^-?[0-9]+(\\.[0-9]+)?$'
-                AND fi.lng ~ '^-?[0-9]+(\\.[0-9]+)?$'
-                AND ST_DWithin(
-                  ST_SetSRID(ST_MakePoint(fi.lng::double precision, fi.lat::double precision), 4326)::geography,
-                  ST_SetSRID(ST_MakePoint(${hasCenter ? params.center![0] : 0}, ${hasCenter ? params.center![1] : 0}), 4326)::geography,
-                  ${radiusMeters ?? 0}
-                )
-              )
-            )
-            AND (
-              ${queryText} = ''
-              OR (
-                setweight(to_tsvector('english', coalesce(fi.parcel_id, '') || ' ' || coalesce(fi.observed_land_use, '')), 'A') ||
-                setweight(to_tsvector('english', coalesce(fi.building_condition, '') || ' ' || coalesce(fi.access_status, '')), 'B') ||
-                setweight(to_tsvector('english', coalesce(fi.notes, '') || ' ' || coalesce(fi.qa_notes, '')), 'C')
-              ) @@ websearch_to_tsquery('english', ${queryText})
-              OR (${targetPropertyId ?? ''} <> '' AND lower(fi.parcel_id) = lower(${targetPropertyId ?? ''}))
-              OR ${Boolean(hasCenter && radiusMeters)}
-            )
+          WHERE ${fiTenantPredicate}
+            AND ${fiPropertyPredicate}
+            AND ${fiSpatialPredicate}
+            AND ${fiLexicalPredicate}
           ORDER BY score DESC, fi.created_at DESC
           LIMIT ${safeLimit}
         `);
