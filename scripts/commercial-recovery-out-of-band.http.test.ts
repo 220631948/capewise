@@ -77,6 +77,10 @@ function toFirestoreValue(val: unknown): Record<string, unknown> {
   if (typeof val === 'boolean') return { booleanValue: val };
   if (typeof val === 'number') return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
   if (val === null || val === undefined) return { nullValue: 0 };
+  if (Array.isArray(val)) return { arrayValue: { values: val.map(toFirestoreValue) } };
+  if (typeof val === 'object') {
+    return { mapValue: { fields: toFirestoreFields(val as Record<string, unknown>) } };
+  }
   return { stringValue: String(val) };
 }
 
@@ -95,6 +99,9 @@ function fromFirestoreValue(val: any): unknown {
   if ('integerValue' in val) return Number(val.integerValue);
   if ('doubleValue' in val) return Number(val.doubleValue);
   if ('nullValue' in val) return null;
+  if ('arrayValue' in val && Array.isArray(val.arrayValue?.values)) {
+    return val.arrayValue.values.map(fromFirestoreValue);
+  }
   if ('mapValue' in val && val.mapValue?.fields) {
     return fromFirestoreFields(val.mapValue.fields);
   }
@@ -120,6 +127,7 @@ function buildPayFastSignature(params: Record<string, string>, itnSalt: string):
 
 async function startMockAzureBlobServer() {
   const blobs = new Map<string, Buffer>();
+  let putCount = 0;
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
@@ -127,6 +135,7 @@ async function startMockAzureBlobServer() {
       const body = Buffer.concat(chunks);
       const urlPath = (req.url || '/').split('?')[0];
       if (req.method === 'PUT') {
+        putCount += 1;
         blobs.set(urlPath, body);
         res.writeHead(201, {
           'x-ms-request-id': 'mock-req-1',
@@ -140,6 +149,24 @@ async function startMockAzureBlobServer() {
         if (!stored) {
           res.writeHead(404);
           res.end();
+          return;
+        }
+        const rangeHeader = String(req.headers['x-ms-range'] || req.headers.range || '');
+        const rangeMatch = /^bytes=(\d+)-(\d*)$/i.exec(rangeHeader);
+        if (rangeMatch) {
+          const start = Number(rangeMatch[1]);
+          const requestedEnd = rangeMatch[2] ? Number(rangeMatch[2]) : stored.length - 1;
+          const end = Math.min(requestedEnd, stored.length - 1);
+          const slice = stored.subarray(start, end + 1);
+          res.writeHead(206, {
+            'Content-Type': 'application/pdf',
+            'Content-Length': String(slice.length),
+            'Content-Range': `bytes ${start}-${end}/${stored.length}`,
+            etag: '"mock-etag"',
+            'x-ms-blob-type': 'BlockBlob',
+            'x-ms-request-id': 'mock-req-get',
+          });
+          res.end(slice);
           return;
         }
         res.writeHead(200, {
@@ -165,6 +192,7 @@ async function startMockAzureBlobServer() {
   return {
     connectionString: `DefaultEndpointsProtocol=http;AccountName=localtest;AccountKey=${stubKey};BlobEndpoint=http://127.0.0.1:${address.port}/localtest;`,
     blobs,
+    getPutCount: () => putCount,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -1219,6 +1247,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
       const entitlementToken = String(firstBody.entitlementToken || '');
       assert.ok(sealId.length > 0, 'real sealId must be returned');
       assert.ok(entitlementToken.length > 0, 'entitlementToken must be returned');
+      assert.equal(blobStub.getPutCount(), 1, 'must upload sealed PDF blob once');
 
       // Persisted commercial_transactions record has normalized numeric erfNumber, sg26, uid, and real sealId
       const txDoc = firestoreMock.docs.commercial_transactions.find((d) => d.id === '888001');
@@ -1284,6 +1313,7 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
       const replayBody = (await replayResp.json()) as Record<string, unknown>;
       assert.equal(replayBody.alreadyProcessed, true);
       assert.equal(replayBody.sealId, sealId);
+      assert.equal(blobStub.getPutCount(), 1, 'duplicate ITN replay must not rebuild or re-upload PDF');
       assert.equal(webhook.received.length, 2, 'billing webhook replay must send zero additional emails');
     } finally {
       await srv.stop();
@@ -1345,24 +1375,25 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     }
   });
 
-  test('POST /api/commercial/recovery/request skips emailing broken links when legacy transaction has no backing /report_seals doc', { timeout: 60_000 }, async () => {
+  test('POST /api/commercial/recovery/request skips transactions with missing /report_seals record and returns uniform response', { timeout: 60_000 }, async () => {
     const firestoreMock = await startMockFirestoreGrpcServer();
-    // Seed a legacy broken PAID transaction whose dummySealId does not exist in /report_seals
+    const webhook = await startWebhookReceiver();
+    // Seed a legacy broken transaction whose sealId has no backing /report_seals record
+    const unbackedSealId = 'f'.repeat(64);
     firestoreMock.docs.commercial_transactions.push({
-      id: 'pf_legacy_broken_001',
+      id: 'tx_unbacked_legacy_1',
       data: {
-        pspReference: 'pf_legacy_broken_001',
-        sessionId: 'pf_ord_legacy_broken_001',
-        buyerEmail: BUYER_EMAIL,
-        erfNumber: '77711',
-        suburb: 'Cape Town',
-        profile: 'TIER_1_FACTUAL',
+        pspReference: 'tx_unbacked_legacy_1',
+        sessionId: 'pf_ord_unbacked_legacy_1',
+        sealId: unbackedSealId,
+        erfNumber: '77777',
+        suburb: 'Claremont',
         status: 'PAID',
-        sealId: 'deadbeef00000000000000000000000000000000000000000000000000000000',
-        paidAt: '2026-12-20T00:00:00.000Z',
+        buyerEmail: BUYER_EMAIL,
+        profile: 'TIER_1_FACTUAL',
+        paidAt: '2026-12-29T10:00:00.000Z',
       },
     });
-    const webhook = await startWebhookReceiver();
     const srv = await startServer({
       FIRESTORE_EMULATOR_HOST: firestoreMock.host,
       RECOVERY_EMAIL_WEBHOOK_URL: webhook.url,
@@ -1372,24 +1403,38 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
     });
 
     try {
-      const resp = await fetch(`${srv.base}/api/commercial/recovery/request`, {
+      const byRefResp = await fetch(`${srv.base}/api/commercial/recovery/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           buyerEmail: BUYER_EMAIL,
-          paymentReference: 'pf_legacy_broken_001',
+          paymentReference: 'pf_ord_unbacked_legacy_1',
         }),
       });
-      assert.equal(resp.status, 200);
-      const body = (await resp.json()) as Record<string, unknown>;
-      assert.deepEqual(body, {
+      assert.equal(byRefResp.status, 200);
+      assert.deepEqual(await byRefResp.json(), {
         accepted: true,
         message: UNIFORM_RECOVERY_RESPONSE_MESSAGE,
       });
+
+      const byErfResp = await fetch(`${srv.base}/api/commercial/recovery/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          buyerEmail: BUYER_EMAIL,
+          erfNumber: '77777',
+        }),
+      });
+      assert.equal(byErfResp.status, 200);
+      assert.deepEqual(await byErfResp.json(), {
+        accepted: true,
+        message: UNIFORM_RECOVERY_RESPONSE_MESSAGE,
+      });
+
       assert.equal(
         webhook.received.length,
         0,
-        'must not send a broken recovery link when /report_seals has no matching seal'
+        'recovery request must not email a download link when /report_seals has no matching seal'
       );
     } finally {
       await srv.stop();

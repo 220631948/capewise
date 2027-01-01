@@ -121,7 +121,7 @@ export const SR1_ENVELOPE_BANDS: readonly DmsSr1EnvelopeBand[] = Object.freeze(
 
 const NORMALIZE_ZONING_CACHE_LIMIT = 500;
 const normalizeZoningCache = new Map<string, string>();
-const STANDARD_CODE_PATTERN = /\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|LB[12]|OS[1-3]|CO[12])\b/;
+const STANDARD_CODE_PATTERN = /\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|RI|LB[12]|OS[1-3]|CO[12])\b/;
 
 /**
  * Normalizes arbitrary zoning strings (e.g. "General Business 5", "sr 1", "R1")
@@ -249,7 +249,9 @@ export function normalizeDmsZoningCode(
     }
 
     if (!foundLoopMatch) {
-      if (clean.includes('BUSINESS') || clean.includes('COMMERCIAL') || clean.includes('RETAIL')) {
+      if (clean.includes('RISK INDUSTRY') || clean.includes('RISK-INDUSTRY')) {
+        result = 'RI';
+      } else if (clean.includes('BUSINESS') || clean.includes('COMMERCIAL') || clean.includes('RETAIL')) {
         result = 'GB1';
       } else if (clean.includes('MIXED')) {
         result = 'MU1';
@@ -629,7 +631,80 @@ const INTENT_MAPPINGS: Array<{
     ],
     statutoryUseName: 'Sale of alcoholic beverages',
   },
+  {
+    keywords: [
+      '5g mast',
+      '5g tower',
+      'freestanding mast',
+      'freestanding base telecommunication station',
+      'telecom mast',
+      'telecom tower',
+      'cell tower',
+      'cellular mast',
+      'base telecommunication station',
+      'dms item 130',
+      'tmip',
+    ],
+    statutoryUseName: 'Freestanding base telecommunication station',
+  },
+  {
+    keywords: [
+      'rooftop mast',
+      'rooftop 5g',
+      'rooftop antenna',
+      'rooftop telecom',
+      'rooftop cellular',
+      'rooftop base telecommunication station',
+    ],
+    statutoryUseName: 'Rooftop base telecommunication station',
+  },
+  {
+    keywords: [
+      'ev charging',
+      'ev charger',
+      'ev charging station',
+      'ev fast-charging hub',
+      'ev fast charging',
+      'ev hub',
+      'electric vehicle charging',
+      'charge point',
+      'charging station',
+    ],
+    statutoryUseName: 'EV charging station',
+  },
+  {
+    keywords: [
+      'bess',
+      'grid-scale bess',
+      'grid scale bess',
+      'front-of-meter bess',
+      'battery storage',
+      'battery energy storage',
+      'grid-scale battery energy storage system',
+      'utility battery',
+      'energy storage facility',
+    ],
+    statutoryUseName: 'Grid-scale battery energy storage system',
+  },
 ];
+
+/**
+ * Canonical CoCT DMS 2015 Item 130 & Telecommunication Mast Infrastructure
+ * Policy (TMIP) statutory screening criteria for freestanding and rooftop
+ * base telecommunication stations.
+ */
+export const DMS_ITEM_130_CRITERIA = Object.freeze({
+  bylawReference: 'CoCT DMS 2015 Item 130 (Telecommunication Infrastructure)',
+  policyReference: 'CoCT Telecommunication Mast Infrastructure Policy (TMIP)',
+  freestandingMaxHeightM: 25,
+  freestandingMinCommonSetbackM: 5,
+  rooftopMaxProjectionAboveRoofM: 1.5,
+  tmipSchoolBufferM: 50,
+  tmipHealthBufferM: 50,
+  tmipHeritageBufferM: 100,
+  requiresColocationAssessment: true,
+  requiresIcnirpCompliance: true,
+});
 
 /**
  * Resolves a natural language query or statutory use name to its canonical statutory use name.
@@ -751,6 +826,7 @@ export function matchLandUseIntent(
       query: intentQuery,
       statutoryUseName: statutoryName,
       regulatoryStatus: 'PRIMARY_RIGHT',
+      conditions: primaryMatch.conditions || [],
       policyReference: primaryMatch.sectionReference || 'DMS 2015 Part 2',
       explanation: appendAliasNote(
         `Permitted as of right under ${rules.code} (${rules.name}) without municipal land use approval.`,
@@ -783,6 +859,7 @@ export function matchLandUseIntent(
       statutoryUseName: statutoryName,
       regulatoryStatus: 'CONSENT_REQUIRED',
       applicationType: consentMatch.applicationType || 'Section 42(i) Consent Use',
+      conditions: consentMatch.conditions || [],
       policyReference: consentMatch.sectionReference || 'CoCT MPBL §42(i)',
       explanation: appendAliasNote(
         `Requires formal municipal consent application under CoCT MPBL Section 42(i).`,
