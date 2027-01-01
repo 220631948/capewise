@@ -47,6 +47,7 @@ async function withDom(
     'KeyboardEvent',
     'Node',
     'NodeFilter',
+    'DocumentFragment',
     'Element',
     'HTMLElement',
     'HTMLInputElement',
@@ -66,6 +67,14 @@ async function withDom(
       (globalThis as Record<string, unknown>)[key] = (dom.window as unknown as Record<string, unknown>)[key];
     }
   }
+  const prevResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+  class MockResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  (globalThis as Record<string, unknown>).ResizeObserver = MockResizeObserver;
+  (dom.window as unknown as Record<string, unknown>).ResizeObserver = MockResizeObserver;
   const prevRAF = (globalThis as Record<string, unknown>).requestAnimationFrame;
   const prevCAF = (globalThis as Record<string, unknown>).cancelAnimationFrame;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
@@ -94,6 +103,7 @@ async function withDom(
     for (const key of domGlobalKeys) {
       (globalThis as Record<string, unknown>)[key] = prevGlobals.get(key);
     }
+    (globalThis as Record<string, unknown>).ResizeObserver = prevResizeObserver;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRAF;
     (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCAF;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
@@ -156,7 +166,7 @@ describe('ParcelDetailPage guest preview', () => {
     const expectedMonthlyRatesText = `R ${Math.round(expectedRates.monthlyPropertyRatesZar).toLocaleString('en-ZA')}/mo`;
 
     try {
-      await withDom('http://localhost/app/parcel/cct-104958', async ({ container, render }) => {
+      await withDom('http://localhost/app/parcel/cct-104958', async ({ dom, container, render }) => {
         const { ParcelDetailPage } = await import('../ParcelDetailPage');
         let signInLocationState: unknown = null;
 
@@ -306,7 +316,6 @@ describe('ParcelDetailPage guest preview', () => {
         await act(async () => {
           closeR450Btn?.click();
         });
-
         // Clicking Bookmark Parcel must show inline sign-in prompt instead of opening auth dialog
         const bookmarkBtn = Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Bookmark Parcel'),

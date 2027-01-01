@@ -33,7 +33,7 @@ CapeWise is a map-centric Urban Property Intelligence and Spatial Decision Platf
 
 ### Strategic Imbalances (Overbuilt vs. Underbuilt)
 - **Overbuilt**: 3D terrain and massing visualization has multiple competing prototypes (`TerrainHeroMap`, `Map3DPage`, `Parcel3DMassingCard`) relative to the primary 2D statutory planning workflows.
-- **Underbuilt**: Automated Section 13 zoning certificate application preparation and objection letter generation for municipal valuations are high-demand workflows with limited direct automation.
+- **Underbuilt**: Automated MPBL Section 137 zoning certificate application preparation and objection letter generation for municipal valuations are high-demand workflows with limited direct automation.
 
 ---
 

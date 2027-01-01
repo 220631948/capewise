@@ -22,10 +22,13 @@
  * KEY ELEMENTS:
  *   - MassingSimulator (main exported component)
  *   - DMS 2015 bulk math integration
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-31: Added optional proposedHeightM and onProposedHeightChange props to forward height changes to parent views and DXF exports.
  * ============================================================
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Sun, Building, RotateCcw, AlertTriangle } from 'lucide-react';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
 import { cn } from '@/lib/utils';
@@ -34,6 +37,8 @@ export interface MassingSimulatorProps {
   parcelAreaM2?: number;
   zoningCode?: string;
   erfNumber?: string;
+  proposedHeightM?: number;
+  onProposedHeightChange?: (heightM: number | undefined) => void;
   className?: string;
 }
 
@@ -41,6 +46,8 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   parcelAreaM2 = 540,
   zoningCode = 'SR1',
   erfNumber = '1029',
+  proposedHeightM,
+  onProposedHeightChange,
   className,
 }) => {
   // Baseline DMS 2015 params
@@ -51,12 +58,18 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
   );
 
   // User simulation overrides
-  const [simHeight, setSimHeight] = useState<number>(baseBulk.maxPermissibleHeightMeters);
+  const [simHeight, setSimHeight] = useState<number>(
+    () => proposedHeightM ?? baseBulk.maxPermissibleHeightMeters
+  );
   const [simCoverage, setSimCoverage] = useState<number>(baseBulk.maxCoveragePercent);
   const [streetSetback, setStreetSetback] = useState<number>(baseParams.setbacks.streetMeters);
   const [commonSetback, setCommonSetback] = useState<number>(baseParams.setbacks.commonBoundaryMeters);
   const [solarHour, setSolarHour] = useState<number>(12); // Solar hour (12 = solar noon)
   const [solarMonth, setSolarMonth] = useState<number>(6); // 6 = June (Winter solstice, longest shadow)
+
+  useEffect(() => {
+    setSimHeight(proposedHeightM ?? baseBulk.maxPermissibleHeightMeters);
+  }, [proposedHeightM, baseBulk.maxPermissibleHeightMeters]);
 
   // Recalculate simulated bulk
   const simGfa = useMemo(() => {
@@ -107,6 +120,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
 
   const handleReset = () => {
     setSimHeight(baseBulk.maxPermissibleHeightMeters);
+    onProposedHeightChange?.(undefined);
     setSimCoverage(baseBulk.maxCoveragePercent);
     setStreetSetback(baseParams.setbacks.streetMeters);
     setCommonSetback(baseParams.setbacks.commonBoundaryMeters);
@@ -202,10 +216,14 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
           <input
             type="range"
             min={4}
-            max={40}
+            max={Math.max(40, Math.ceil(simHeight))}
             step={1}
             value={simHeight}
-            onChange={(e) => setSimHeight(Number(e.target.value))}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              setSimHeight(next);
+              onProposedHeightChange?.(next);
+            }}
             className="w-full accent-primary-600 cursor-pointer min-h-[44px]"
             aria-label="Simulate building height in metres"
           />
