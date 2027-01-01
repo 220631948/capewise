@@ -47,6 +47,9 @@
 #   - 2026-12-24: pinned all external actions to 40-char commit SHAs, set
 #     persist-credentials: false on checkout, and scoped git push auth to a
 #     single-command http extraheader derived from GH_TOKEN.
+#   - 2026-12-30: validate and bundle required runtime data assets
+#     (public/data/suburb-choropleth.geojson and
+#     src/data/wcg_provincial_cadastre_seed.json) in the release tarball.
 #
 # AI AGENT NOTES:
 #   - Never trigger releases from push events; dispatch only
@@ -145,6 +148,14 @@ jobs:
             echo "Expected build outputs (dist/ and dist/server.cjs) are missing." >&2
             exit 1
           fi
+          if [[ ! -f public/data/suburb-choropleth.geojson || ! -s public/data/suburb-choropleth.geojson ]]; then
+            echo "Required runtime asset public/data/suburb-choropleth.geojson is missing or empty." >&2
+            exit 1
+          fi
+          if [[ ! -f src/data/wcg_provincial_cadastre_seed.json || ! -s src/data/wcg_provincial_cadastre_seed.json ]]; then
+            echo "Required runtime asset src/data/wcg_provincial_cadastre_seed.json is missing or empty." >&2
+            exit 1
+          fi
           BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           ARCHIVE="capewise-${TAG}.tar.gz"
           BUILT_AT="$BUILT_AT" node -e '
@@ -157,7 +168,7 @@ jobs:
             };
             fs.writeFileSync("release-manifest.json", JSON.stringify(manifest, null, 2) + "\n");
           '
-          tar -czf "$ARCHIVE" dist package.json release-manifest.json
+          tar -czf "$ARCHIVE" dist package.json public/data/suburb-choropleth.geojson src/data/wcg_provincial_cadastre_seed.json release-manifest.json
           sha256sum "$ARCHIVE" > SHA256SUMS.txt
           cat SHA256SUMS.txt
           echo "archive=${ARCHIVE}" >> "$GITHUB_OUTPUT"
