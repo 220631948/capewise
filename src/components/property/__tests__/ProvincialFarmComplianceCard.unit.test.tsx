@@ -79,6 +79,14 @@ async function withDom(
       (globalThis as Record<string, unknown>)[key] = (dom.window as unknown as Record<string, unknown>)[key];
     }
   }
+  const prevResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+  class MockResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  (globalThis as Record<string, unknown>).ResizeObserver = MockResizeObserver;
+  (dom.window as unknown as Record<string, unknown>).ResizeObserver = MockResizeObserver;
   const prevRAF = (globalThis as Record<string, unknown>).requestAnimationFrame;
   const prevCAF = (globalThis as Record<string, unknown>).cancelAnimationFrame;
   const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT;
@@ -107,6 +115,7 @@ async function withDom(
     for (const key of domGlobalKeys) {
       (globalThis as Record<string, unknown>)[key] = prevGlobals.get(key);
     }
+    (globalThis as Record<string, unknown>).ResizeObserver = prevResizeObserver;
     (globalThis as Record<string, unknown>).requestAnimationFrame = prevRAF;
     (globalThis as Record<string, unknown>).cancelAnimationFrame = prevCAF;
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct;
@@ -436,8 +445,10 @@ describe('ParcelDetailPage provincial farm seal API routing & 401/402 handling',
       await withDom(
         'http://localhost:3000/app/parcel/wcgp-W053C009000000000162000440',
         async ({ container, render }) => {
-          const { ToastProvider } = await import('@/components/ui/Toast');
-          const { ParcelDetailPage } = await import('@/pages/app/ParcelDetailPage');
+          const [{ ParcelDetailPage }, { ToastProvider }] = await Promise.all([
+            import('@/pages/app/ParcelDetailPage'),
+            import('@/components/ui/Toast'),
+          ]);
           await render(
             React.createElement(
               AuthContext.Provider,
