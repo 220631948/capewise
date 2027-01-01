@@ -42,9 +42,9 @@
  *     request, or a newly initiated upstream fetch.
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Stored `complete` flag on CacheEntry, gated wider-radius
- *     cache reuse on `entry.complete === true`, and restricted `findInFlight`
- *     deduplication to exact coordKey + radiusMeters matches.
+ *   - 2026-12-31: Added complete and completeUpToRadiusMeters coverage bounds
+ *     to CacheEntry, gated wider-radius cache reuse on verified coverage, and
+ *     restricted in-flight deduplication to exact coordKey + radiusMeters.
  *   - 2026-12-30: Initial creation implementing bounded LRU/TTL cache,
  *     wider-radius reuse, in-flight deduplication, and ref-counted aborts.
  *
@@ -65,9 +65,16 @@ export interface SpatialNeighborCoordinatorOptions {
   now?: () => number;
 }
 
+export interface SpatialNeighborCoverageResult<T> {
+  neighbors: T[];
+  complete: boolean;
+  completeUpToRadiusMeters: number;
+}
+
 export interface SpatialNeighborFetchResponse<T> {
   neighbors: T[];
   complete: boolean;
+  completeUpToRadiusMeters?: number;
 }
 
 export interface SpatialNeighborQueryRequest<T> {
@@ -78,13 +85,14 @@ export interface SpatialNeighborQueryRequest<T> {
     center: [number, number],
     radiusMeters: number,
     signal: AbortSignal
-  ) => Promise<SpatialNeighborFetchResponse<T>>;
+  ) => Promise<SpatialNeighborCoverageResult<T> | SpatialNeighborFetchResponse<T> | T[]>;
 }
 
 export interface SpatialNeighborQueryResult<T> {
   neighbors: T[];
   fromCache: boolean;
   complete: boolean;
+  completeUpToRadiusMeters: number;
 }
 
 interface CacheEntry<T> {
@@ -93,6 +101,7 @@ interface CacheEntry<T> {
   radiusMeters: number;
   neighbors: T[];
   complete: boolean;
+  completeUpToRadiusMeters: number;
   expiresAt: number;
 }
 
@@ -102,7 +111,7 @@ interface InFlightEntry<T> {
   radiusMeters: number;
   controller: AbortController;
   subscribers: number;
-  promise: Promise<SpatialNeighborFetchResponse<T>>;
+  promise: Promise<SpatialNeighborCoverageResult<T>>;
 }
 
 export interface SpatialNeighborCoordinator {
@@ -157,21 +166,19 @@ export function createSpatialNeighborCoordinator(
     coordKey: string,
     radiusMeters: number,
     exactKey: string
-  ): SpatialNeighborFetchResponse<T> | null => {
+  ): CacheEntry<T> | null => {
     const currentTime = now();
     const exact = cache.get(exactKey);
     if (exact) {
       if (exact.expiresAt > currentTime) {
         touchLru(exactKey, exact);
-        return {
-          neighbors: exact.neighbors as T[],
-          complete: exact.complete,
-        };
+        return exact as CacheEntry<T>;
       }
       cache.delete(exactKey);
     }
 
-    // Check for any valid, verified-complete cached wider-radius entry for the same parcel coordinates.
+    // Reuse a valid cached wider-radius entry only when its verified coverage
+    // bounds cover the requested radius.
     let bestKey: string | null = null;
     let bestEntry: CacheEntry<unknown> | null = null;
 
@@ -182,8 +189,8 @@ export function createSpatialNeighborCoordinator(
       }
       if (
         entry.coordKey === coordKey &&
-        entry.radiusMeters > radiusMeters &&
-        entry.complete === true
+        entry.radiusMeters >= radiusMeters &&
+        (entry.complete === true || entry.completeUpToRadiusMeters >= radiusMeters)
       ) {
         if (!bestEntry || entry.radiusMeters < bestEntry.radiusMeters) {
           bestKey = key;
@@ -194,10 +201,7 @@ export function createSpatialNeighborCoordinator(
 
     if (bestKey && bestEntry) {
       touchLru(bestKey, bestEntry);
-      return {
-        neighbors: bestEntry.neighbors as T[],
-        complete: bestEntry.complete,
-      };
+      return bestEntry as CacheEntry<T>;
     }
 
     return null;
@@ -207,8 +211,7 @@ export function createSpatialNeighborCoordinator(
     key: string,
     coordKey: string,
     radiusMeters: number,
-    neighbors: T[],
-    complete: boolean
+    result: SpatialNeighborCoverageResult<T>
   ): void => {
     if (ttlMs <= 0) return;
     const currentTime = now();
@@ -227,15 +230,25 @@ export function createSpatialNeighborCoordinator(
       key,
       coordKey,
       radiusMeters,
-      neighbors,
-      complete,
+      neighbors: result.neighbors,
+      complete: result.complete,
+      completeUpToRadiusMeters: result.completeUpToRadiusMeters,
       expiresAt: currentTime + ttlMs,
     });
   };
 
-  const findInFlight = <T>(exactKey: string): InFlightEntry<T> | null => {
+  const findInFlight = <T>(
+    coordKey: string,
+    radiusMeters: number,
+    exactKey: string
+  ): InFlightEntry<T> | null => {
     const exact = inFlight.get(exactKey);
-    if (exact && !exact.controller.signal.aborted) {
+    if (
+      exact &&
+      !exact.controller.signal.aborted &&
+      exact.coordKey === coordKey &&
+      exact.radiusMeters === radiusMeters
+    ) {
       return exact as InFlightEntry<T>;
     }
     return null;
@@ -260,29 +273,45 @@ export function createSpatialNeighborCoordinator(
         neighbors: cached.neighbors,
         fromCache: true,
         complete: cached.complete,
+        completeUpToRadiusMeters: cached.completeUpToRadiusMeters,
       });
     }
 
-    let entry = findInFlight<T>(exactKey);
+    let entry = findInFlight<T>(coordKey, roundedRadiusM, exactKey);
     if (!entry) {
       const controller = new AbortController();
       const centerTuple: [number, number] = [center[0], center[1]];
 
       const sharedPromise = queryFn(centerTuple, roundedRadiusM, controller.signal).then(
-        (response) => {
+        (rawResult) => {
+          const normalized: SpatialNeighborCoverageResult<T> = Array.isArray(rawResult)
+            ? {
+                neighbors: rawResult,
+                complete: true,
+                completeUpToRadiusMeters: roundedRadiusM,
+              }
+            : (() => {
+                const isComplete = Boolean(rawResult.complete);
+                const coverageMeters =
+                  typeof rawResult.completeUpToRadiusMeters === 'number' &&
+                  Number.isFinite(rawResult.completeUpToRadiusMeters)
+                    ? Math.max(0, rawResult.completeUpToRadiusMeters)
+                    : isComplete
+                      ? roundedRadiusM
+                      : 0;
+                return {
+                  neighbors: rawResult.neighbors,
+                  complete: isComplete,
+                  completeUpToRadiusMeters: coverageMeters,
+                };
+              })();
           if (inFlight.get(exactKey)?.controller === controller) {
             inFlight.delete(exactKey);
           }
           if (!controller.signal.aborted) {
-            writeCache(
-              exactKey,
-              coordKey,
-              roundedRadiusM,
-              response.neighbors,
-              Boolean(response.complete)
-            );
+            writeCache(exactKey, coordKey, roundedRadiusM, normalized);
           }
-          return response;
+          return normalized;
         },
         (err) => {
           if (inFlight.get(exactKey)?.controller === controller) {
@@ -341,7 +370,7 @@ export function createSpatialNeighborCoordinator(
       }
 
       activeEntry.promise.then(
-        (response) => {
+        (result) => {
           if (settled) return;
           settled = true;
           if (signal) {
@@ -349,9 +378,10 @@ export function createSpatialNeighborCoordinator(
           }
           activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
           resolve({
-            neighbors: response.neighbors,
+            neighbors: result.neighbors,
             fromCache: false,
-            complete: response.complete,
+            complete: result.complete,
+            completeUpToRadiusMeters: result.completeUpToRadiusMeters,
           });
         },
         (err) => {

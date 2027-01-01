@@ -53,9 +53,10 @@
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
  *   - 2026-12-30: Wired bylawRagSearch into engineDeps, added live searchCCTParcels fallback
- *     to get_property_dossier and capewise://dossiers/{erfNumber}, wired v4 DossierEnrichmentHooks
- *     (nearestFireStation + seasonalSpectralDelta) across all three MCP dossier call sites,
- *     and removed hardcoded SR1/1450000 defaults from gemini_area_summary.
+ *     to get_property_dossier and capewise://dossiers/{erfNumber}, wired shared server dossier
+ *     enrichment hooks (nearestFireStation + parallel Sentinel-2 COG seasonalSpectralDelta)
+ *     across all three MCP dossier call sites via CapewiseMcpServerDeps.dossierEnrichmentHooks /
+ *     dossierHooks, and removed hardcoded SR1/1450000 defaults from gemini_area_summary.
  *   - 2026-12-31: Extracted queryC3ServiceVelocity() with indexed Suburb equality filter,
  *     12s timeout, HTTP 200 ArcGIS json.error reporting, and TimeoutError/AbortError handling.
  *
@@ -91,11 +92,9 @@ import {
 import {
   PropertySpatialContextService,
   type DossierEnrichmentHooks,
-  type SeasonalSpectralDelta,
 } from '../services/PropertySpatialContextService.ts';
+import { createServerDossierEnrichmentHooks } from '../server/services/dossierEnrichmentHooks.ts';
 import { retrieveBylawsAndNotes } from '../server/rag/lexicalRagService.ts';
-import { findNearestFireStation } from '../services/infrastructure/nearestFireStationService.ts';
-import { searchAndSampleSentinelCog } from '../services/earthObservation/sentinelCogSampler.ts';
 import {
   calculateStatutoryBulk,
   DMS_STATUTORY_DISCLAIMER,
@@ -326,63 +325,15 @@ export interface CapewiseMcpServerDeps {
   searchParcelsByErf?: typeof searchCCTParcels;
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
   dossierEnrichmentHooks?: DossierEnrichmentHooks;
+  dossierHooks?: DossierEnrichmentHooks;
 }
 
 /**
  * Builds default v4 dossier enrichment hooks matching POST /api/context/property-dossier:
- * nearest CoCT Fire Station (ODP_SPLIT_5/7) and Sentinel-2 L2A seasonal spectral delta.
+ * nearest CoCT Fire Station (ODP_SPLIT_5/7) and parallel Sentinel-2 L2A seasonal spectral delta.
  */
 export function createDefaultDossierEnrichmentHooks(): DossierEnrichmentHooks {
-  return {
-    resolveNearestFireStation: (coords) => findNearestFireStation(coords),
-    resolveSeasonalSpectralDelta: async (coords): Promise<SeasonalSpectralDelta> => {
-      const dLat = 40 / 111_320;
-      const dLng = 40 / (111_320 * Math.max(0.1, Math.cos((coords[1] * Math.PI) / 180)));
-      const bbox: [number, number, number, number] = [
-        coords[0] - dLng,
-        coords[1] - dLat,
-        coords[0] + dLng,
-        coords[1] + dLat,
-      ];
-      const now = new Date();
-      const recent = await searchAndSampleSentinelCog(
-        { bbox, daysLookback: 60, maxCloudCover: 25 },
-        { now: () => now },
-      );
-      const priorDate = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
-      const prior = await searchAndSampleSentinelCog(
-        { bbox, daysLookback: 60, maxCloudCover: 25 },
-        { now: () => priorDate },
-      );
-      const recentNdvi = recent.indexComputed ? recent.ndvi?.mean ?? null : null;
-      const priorNdvi = prior.indexComputed ? prior.ndvi?.mean ?? null : null;
-      const recentNdwi = recent.indexComputed ? recent.ndwi?.mean ?? null : null;
-      const priorNdwi = prior.indexComputed ? prior.ndwi?.mean ?? null : null;
-      const recentNbr = recent.indexComputed ? recent.nbr?.mean ?? null : null;
-      const priorNbr = prior.indexComputed ? prior.nbr?.mean ?? null : null;
-      const delta = (a: number | null, b: number | null): number | null =>
-        a !== null && b !== null ? Number((a - b).toFixed(4)) : null;
-      const anyMeasured = recentNdvi !== null || priorNdvi !== null;
-      return {
-        status: anyMeasured ? 'measured' : 'unavailable',
-        recentNdvi,
-        recentNdwi,
-        recentNbr,
-        recentSceneDate: recent.acquisitionDate ?? null,
-        priorNdvi,
-        priorNdwi,
-        priorNbr,
-        priorSceneDate: prior.acquisitionDate ?? null,
-        ndviDelta: delta(recentNdvi, priorNdvi),
-        ndwiDelta: delta(recentNdwi, priorNdwi),
-        nbrDelta: delta(recentNbr, priorNbr),
-        attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
-        unavailableReason: anyMeasured
-          ? null
-          : (recent.indexUnavailableReason ?? 'No clear Sentinel-2 pixels available for seasonal comparison.'),
-      };
-    },
-  };
+  return createServerDossierEnrichmentHooks();
 }
 
 interface ResolvedLiveCadastreIdentity {
@@ -696,7 +647,7 @@ export function createCapewiseMcpServerWithDeps(
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
   const searchParcelsByErf = deps?.searchParcelsByErf ?? searchCCTParcels;
   const dossierEnrichmentHooks: DossierEnrichmentHooks =
-    deps?.dossierEnrichmentHooks ?? createDefaultDossierEnrichmentHooks();
+    deps?.dossierEnrichmentHooks ?? deps?.dossierHooks ?? createServerDossierEnrichmentHooks();
   const defaultBylawRagSearch: NonNullable<AgentEngineDeps['bylawRagSearch']> = async (
     ragInput,
     ragCtx
@@ -1027,7 +978,7 @@ export function createCapewiseMcpServerWithDeps(
             zoningCode: zoning,
             marketValuationZar: valuation,
           },
-          dossierEnrichmentHooks
+          dossierEnrichmentHooks,
         );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
@@ -1450,7 +1401,7 @@ export function createCapewiseMcpServerWithDeps(
                   zoningCode: resolvedZoning,
                   marketValuationZar: resolvedValuation,
                 },
-                dossierEnrichmentHooks
+                dossierEnrichmentHooks,
               );
               dossierSummary = scrubPayloadDeep(dossier);
             } catch {
@@ -1878,7 +1829,7 @@ export function createCapewiseMcpServerWithDeps(
             zoningCode: resolvedZoning,
             marketValuationZar: resolvedValuation,
           },
-          dossierEnrichmentHooks
+          dossierEnrichmentHooks,
         );
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
