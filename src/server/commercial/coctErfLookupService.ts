@@ -58,6 +58,7 @@ export interface LiveCoctParcelRecord {
   zoning: string;
   address: string;
   coordinates: [number, number] | null; // [lng, lat] EPSG:4326
+  ring?: [number, number][] | null; // Exterior cadastral boundary ring [lng, lat] EPSG:4326
   landParcelKey?: string;
   wardName?: string;
   source: 'coct-property-featureserver';
@@ -122,6 +123,31 @@ function extractCentroidFromGeometry(geometry: any): [number, number] | null {
   const avgLng = Number((sumLng / count).toFixed(6));
   const avgLat = Number((sumLat / count).toFixed(6));
   return isValidLngLat(avgLng, avgLat, NULL_ISLAND_EPSILON_1E4) ? [avgLng, avgLat] : null;
+}
+
+function extractExteriorRingFromGeometry(geometry: any): [number, number][] | null {
+  if (!geometry || typeof geometry !== 'object') return null;
+
+  let rawRing: unknown = null;
+  if (geometry.type === 'Polygon' && Array.isArray(geometry.coordinates?.[0])) {
+    rawRing = geometry.coordinates[0];
+  } else if (geometry.type === 'MultiPolygon' && Array.isArray(geometry.coordinates?.[0]?.[0])) {
+    rawRing = geometry.coordinates[0][0];
+  }
+  if (!Array.isArray(rawRing) || rawRing.length < 3) return null;
+
+  const cleaned: [number, number][] = [];
+  for (const pt of rawRing) {
+    if (cleaned.length >= 500) break;
+    if (Array.isArray(pt) && pt.length >= 2) {
+      const lng = Number(pt[0]);
+      const lat = Number(pt[1]);
+      if (isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        cleaned.push([lng, lat]);
+      }
+    }
+  }
+  return cleaned.length >= 3 ? cleaned : null;
 }
 
 function buildAddress(props: Record<string, any>): string {
@@ -280,6 +306,7 @@ export async function lookupLiveCoctErf(
 
   const props = matchedFeature.properties || {};
   const coordinates = extractCentroidFromGeometry(matchedFeature.geometry);
+  const ring = extractExteriorRingFromGeometry(matchedFeature.geometry);
   const landParcelKey = props.SL_LAND_PRCL_KEY ? String(props.SL_LAND_PRCL_KEY).trim() : undefined;
 
   let zoning = String(props.ZONING || '').trim();
@@ -307,6 +334,7 @@ export async function lookupLiveCoctErf(
       zoning,
       address: buildAddress(props),
       coordinates,
+      ring,
       landParcelKey,
       wardName: props.WARD_NAME ? String(props.WARD_NAME).trim() : undefined,
       source: 'coct-property-featureserver',
