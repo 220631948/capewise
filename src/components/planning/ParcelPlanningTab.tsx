@@ -570,17 +570,20 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                 size="sm"
                 variant="outline"
                 onClick={() => {
+                  const extentValue = Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0);
+                  const valuationValue = Number(feature.lastValuation || (feature.properties as any)?.currentValuationZar || 0);
+                  const zoningValue = feature.zoning || feature.zoningCategory;
                   window.dispatchEvent(new CustomEvent('capewise:open-suitability-studio', {
                     detail: {
                       selectedParcel: {
-                        erfNumber: feature.erfNumber || feature.id,
-                        suburb: feature.suburb || feature.allotmentArea || 'Cape Town Metro',
-                        zoningCode: feature.zoning || 'GB1',
-                        extentM2: Number(feature.areaSqm || 1250),
-                        valuationZar: Number(feature.lastValuation || (feature.properties as any)?.currentValuationZar || 4200000),
-                        address: feature.address
+                        erfNumber: feature.erfNumber || feature.id || '',
+                        suburb: feature.suburb || feature.allotmentArea || '',
+                        ...(zoningValue ? { zoningCode: zoningValue } : {}),
+                        ...(Number.isFinite(extentValue) && extentValue > 0 ? { extentM2: extentValue } : {}),
+                        ...(Number.isFinite(valuationValue) && valuationValue > 0 ? { valuationZar: valuationValue } : {}),
+                        address: feature.address,
                       },
-                      coordinates: feature.center ? [feature.center.lng, feature.center.lat] : null
+                      coordinates: feature.center ? [feature.center.lng, feature.center.lat] : null,
                     }
                   }));
                 }}
