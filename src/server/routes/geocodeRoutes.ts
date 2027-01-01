@@ -37,8 +37,10 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Migrated upstream provider dispatch to shared
- *     src/server/services/geocodingAdapter.ts; removed public
- *     nominatim.openstreetmap.org fallback and return HTTP 503 when
+ *     src/server/services/geocodingAdapter.ts (backed by
+ *     src/services/geocoding/nominatimGateway.ts for Nominatim 1 req/s
+ *     serialization, HTTP 429 Retry-After backoff, compliant headers, shared
+ *     caching, and Firestore persistent cache); return HTTP 503 when
  *     geocoding providers are unconfigured or prohibited in production.
  *   - 2026-12-29: Fixed Nominatim single-object reverse normalization, unified
  *     OpenCage/Nominatim confidence to [0, 1], persisted reverse cache writes,
@@ -68,15 +70,21 @@ import {
 import {
   GeocoderConfigurationError,
   forwardGeocode,
-  getGeocoderUserAgent,
   reverseGeocode,
   type GeocodeResult,
 } from '../services/geocodingAdapter';
+import {
+  clearNominatimGatewayCacheForTesting,
+  createFirestoreNominatimCache,
+  getNominatimUserAgent,
+  type FirestoreLike,
+} from '../../services/geocoding/nominatimGateway';
 import {
   captureServerException,
   captureServerMessage,
 } from '../sentry';
 
+export { getNominatimUserAgent };
 export type { GeocodeResult };
 
 const MAX_RESULTS = 5;
@@ -103,14 +111,7 @@ export function clearGeocodeCacheForTesting(): void {
   for (const cache of activeGeocodeCaches) {
     cache.clear();
   }
-}
-
-/**
- * Builds a compliant geocoder User-Agent header using configurable
- * server environment variables instead of a placeholder contact address.
- */
-export function getNominatimUserAgent(): string {
-  return getGeocoderUserAgent();
+  clearNominatimGatewayCacheForTesting();
 }
 
 const getErrorMessage = (err: unknown): string =>
@@ -144,6 +145,9 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
   activeGeocodeCaches.add(geocodeCache);
   const inFlightForward = new Map<string, Promise<ForwardLookupResult>>();
   const inFlightReverse = new Map<string, Promise<GeocodeResult | null>>();
+  const nominatimPersistentCache = createFirestoreNominatimCache(
+    () => deps.getDb() as unknown as FirestoreLike | null,
+  );
   let openCageCooldownUntil = 0;
 
   const isOpenCageInCooldown = (): boolean => now() < openCageCooldownUntil;
@@ -213,6 +217,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
           query: q,
           limit: MAX_RESULTS,
           timeoutMs: UPSTREAM_TIMEOUT_MS,
+          persistentCache: nominatimPersistentCache,
           isOpenCageInCooldown,
           onOpenCageFailure: (err) => {
             openCageCooldownUntil = now() + openCageCooldownMs;
@@ -293,6 +298,7 @@ export function createGeocodeRouter(deps: GeocodeRouteDependencies): Router {
           lat,
           lng,
           timeoutMs: UPSTREAM_TIMEOUT_MS,
+          persistentCache: nominatimPersistentCache,
           isOpenCageInCooldown,
           onOpenCageFailure: (err) => {
             openCageCooldownUntil = now() + openCageCooldownMs;
