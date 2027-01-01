@@ -2,35 +2,32 @@
  * ============================================================
  * FILE: src/services/planning/droughtGuidance.ts
  * PURPOSE:
- *   Pure, Turf-free statutory drought and bulk water-stress guidance
- *   constant shared by ClimateResilienceService and lightweight public
- *   screeners such as waterResilienceScreenerService.
+ *   Lightweight, Turf-free constant module exporting Cape Town drought and
+ *   bulk water stress resilience guidance shared by ClimateResilienceService
+ *   and public water resilience screeners without pulling spatial libraries
+ *   into public route chunks.
  *
  * RESPONSIBILITIES:
  *   - Export frozen DROUGHT_WATER_STRESS_GUIDANCE HazardRiskFactor constant
- *   - Maintain zero runtime dependency on @turf/* or EnvironmentalHazardService
  *
  * ARCHITECTURE ROLE:
- *   Lightweight constant module consumed by ClimateResilienceService.ts
- *   (which re-exports it for callers) and waterResilienceScreenerService.ts.
+ *   Pure domain constant module consumed by ClimateResilienceService and
+ *   waterResilienceScreenerService. Zero I/O, zero spatial/Turf dependencies.
  *
  * KEY ELEMENTS:
  *   - DROUGHT_WATER_STRESS_GUIDANCE
  *
  * DEPENDENCIES:
- *   - @/types/planning (type-only: HazardRiskFactor)
- *
- * DATA FLOW:
- *   Input:  None (static frozen statutory guidance constant)
- *   Output: Readonly<HazardRiskFactor>
+ *   - @/types/planning (HazardRiskFactor type only)
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted from ClimateResilienceService.ts so
- *     WaterResilienceScreenerPage does not statically pull in
- *     EnvironmentalHazardService and vendor-turf.
+ *   - 2027-01-01: Extracted from ClimateResilienceService.ts so public
+ *     screeners (WaterResilienceScreenerPage) do not statically pull
+ *     EnvironmentalHazardService / vendor-turf into their route chunk.
  *
  * AI AGENT NOTES:
- *   - Keep this module strictly Turf-free and free of spatial service imports.
+ *   - Keep this module strictly free of @turf/*, MapLibre, and spatial
+ *     service imports so lazy chunk boundaries remain clean.
  * ============================================================
  */
 
