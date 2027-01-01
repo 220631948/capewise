@@ -53,6 +53,8 @@
  *   - 2026-12-29: Made parcel identity and statutory planning fields nullable so missing
  *     parcel data stays null, coctFY2025 runs only with valuation + zoning, flood catchment
  *     baseline requires a non-null suburb, and unresolved cadastre provenance reports UNVERIFIED.
+ *   - 2026-12-30: Added nearestFireStation and seasonalSpectralDelta enrichment hook entries
+ *     to provenanceTrail with explicit source, license, lifecycleState, and retrievedAt metadata.
  *
  * AI AGENT NOTES:
  *   - Never omit statutory CoCT advisory disclaimers on municipal rates
@@ -315,6 +317,11 @@ export class PropertySpatialContextService {
     // 5. Build Provenance Trail
     const nowIso = new Date().toISOString();
     const hasResolvedCadastre = erf !== null;
+    const fireStationAvailable = nearestFireStation?.status === 'available';
+    const fireStationSource = nearestFireStation?.source || 'City of Cape Town Open Data Portal';
+    const fireStationDataset = nearestFireStation?.dataset || 'ODP_SPLIT_5/7 (Fire Stations)';
+    const spectralDeltaMeasured = seasonalSpectralDelta?.status === 'measured';
+    const spectralDeltaSource = 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling';
     const provenanceTrail: DossierProvenanceItem[] = [
       {
         layer: 'Statutory Municipal Cadastre & Valuation',
@@ -369,6 +376,24 @@ export class PropertySpatialContextService {
         lifecycleState: transportState,
         retrievedAt: nowIso,
         confidence: transportData ? 'CORROBORATED' : 'INFERRED'
+      },
+      {
+        layer: 'Nearest Fire Station Proximity',
+        source: `${fireStationSource} (${fireStationDataset})`,
+        license: 'OGL-CCT Open Government Licence',
+        attribution: `${fireStationSource} — ${fireStationDataset} (OGL-CCT)`,
+        lifecycleState: fireStationAvailable ? 'LIVE' : 'UNAVAILABLE',
+        retrievedAt: nearestFireStation?.retrievedAt || nowIso,
+        confidence: fireStationAvailable ? 'CONFIRMED' : 'UNVERIFIED'
+      },
+      {
+        layer: 'Sentinel-2 Seasonal Spectral Delta (COG)',
+        source: spectralDeltaSource,
+        license: 'Copernicus Open Access / CC BY 4.0',
+        attribution: seasonalSpectralDelta?.attribution || spectralDeltaSource,
+        lifecycleState: spectralDeltaMeasured ? 'LIVE' : 'UNAVAILABLE',
+        retrievedAt: nowIso,
+        confidence: spectralDeltaMeasured ? 'CONFIRMED' : 'UNVERIFIED'
       }
     ];
 
