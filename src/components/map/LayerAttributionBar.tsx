@@ -236,7 +236,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     : isSelected
                       ? 'bg-muted border-primary-500/60 text-fg-primary'
                       : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40',
-                  isHidden && 'opacity-60'
+                  isHidden && !isFailed && 'border-dashed text-fg-secondary'
                 )}
               >
                 <button
