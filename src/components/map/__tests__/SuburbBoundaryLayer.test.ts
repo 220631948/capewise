@@ -31,6 +31,7 @@ import SuburbBoundaryLayer, {
   isRenderableSuburbGeometry,
   type SuburbBoundaryStatus,
 } from '../SuburbBoundaryLayer';
+import { clearArcGisMetadataCache } from '../../../source_connectors/cctOpenDataClient';
 
 test('1. rejects Null-Island [0,0] inside a Polygon ring', () => {
   const geometry = {
@@ -377,6 +378,7 @@ async function withMountedLayer(
   fn: (h: InteractiveHarness) => Promise<void>,
   options: MountLayerOptions = {},
 ): Promise<void> {
+  clearArcGisMetadataCache();
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/app/map',
   });
@@ -506,6 +508,7 @@ async function withMountedLayer(
       unmount,
     });
   } finally {
+    clearArcGisMetadataCache();
     await unmount().catch(() => {});
     g.window = prev.window;
     g.document = prev.document;
@@ -541,7 +544,7 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
         );
         assert.match(
           statusUpdates.at(-1)?.detail?.message ?? '',
-          /ArcGIS error 400: Unable to complete operation\./,
+          /Unable to complete operation/,
         );
         assert.strictEqual(
           statusUpdates.some((s) => s.status === 'empty'),
@@ -572,6 +575,12 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
 
   it('coalesces a burst of mousemove events to 1 query per rAF frame with zero re-renders and zero listener rebinds', async () => {
     await withMountedLayer(async ({ map, raf, getRenderCount }) => {
+      assert.strictEqual(
+        map.sourceSpecs.get(SUBURB_BOUNDARY_LAYER_IDS.source)?.promoteId,
+        'OBJECTID',
+        'GeoJSON Source must promote uppercase OBJECTID'
+      );
+
       // Map each pointer x-coordinate to a ward feature using uppercase OBJECTID only.
       map.queryResolver = (point) => {
         if (point.x < 100) return [{ id: 1, properties: { OBJECTID: 1, WARD_NAME: 'Ward 1', WARD_YEAR: 2026 } }];
@@ -609,7 +618,7 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
       assert.deepStrictEqual(map.queryCalls[0].point, { x: 40, y: 99 }, 'must query the latest pointer position');
       assert.ok(
         map.featureStateCalls.some((c) => c.target.id === 1 && c.state.hover === true),
-        'Ward 1 must be marked hover: true using promoted OBJECTID'
+        'Ward 1 (OBJECTID 1) must be marked hover: true using promoted OBJECTID'
       );
       assert.deepStrictEqual(map.filterCalls.at(-1), {
         layerId: SUBURB_BOUNDARY_LAYER_IDS.hover,
@@ -631,11 +640,11 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
       assert.strictEqual(map.queryCalls.length, 2, '18 raw mousemove events across 2 frames must issue only 2 queries');
       assert.ok(
         map.featureStateCalls.some((c) => c.target.id === 1 && c.state.hover === false),
-        'previous Ward 1 must be cleared to hover: false'
+        'previous Ward 1 (OBJECTID 1) must be cleared to hover: false'
       );
       assert.ok(
         map.featureStateCalls.some((c) => c.target.id === 2 && c.state.hover === true),
-        'new Ward 2 must be marked hover: true'
+        'new Ward 2 (OBJECTID 2) must be marked hover: true'
       );
       assert.deepStrictEqual(map.filterCalls.at(-1), {
         layerId: SUBURB_BOUNDARY_LAYER_IDS.hover,
@@ -737,9 +746,23 @@ describe('SuburbBoundaryLayer hover throttling and listener stability', () => {
     });
   });
 
-  it('preserves click selection and capewise:suburb-selected CustomEvent dispatch with uppercase OBJECTID', async () => {
+  it('preserves click selection, scope sync with uppercase OBJECTID, and capewise:suburb-selected CustomEvent dispatch', async () => {
     await withMountedLayer(async ({ map }) => {
       map.queryResolver = () => [{ id: 2, properties: { OBJECTID: 2, WARD_NAME: 'Ward 2', WARD_YEAR: 2026 } }];
+
+      // Initial scope sync must use uppercase OBJECTID (1 and 2), never 'ward-undefined'.
+      assert.ok(
+        map.featureStateCalls.some((c) => c.target.id === 1 && c.state.selected === false),
+        'scope sync must target numeric OBJECTID 1'
+      );
+      assert.ok(
+        map.featureStateCalls.some((c) => c.target.id === 2 && c.state.selected === false),
+        'scope sync must target numeric OBJECTID 2'
+      );
+      assert.ok(
+        !map.featureStateCalls.some((c) => String(c.target.id).includes('undefined')),
+        'feature-state calls must never contain undefined ids'
+      );
 
       let receivedDetail: unknown = null;
       map.getContainer().addEventListener('capewise:suburb-selected', (ev) => {

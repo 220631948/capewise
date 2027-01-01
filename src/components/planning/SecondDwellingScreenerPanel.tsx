@@ -48,8 +48,11 @@
  *   Output: Instant MPBL §35 evaluation, guest parcel preview, shareable URL sync, and Tier 2 checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added GR1–GR6 cross-link in non-SR warning panel to /micro-developer
+ *     carrying active parcel query parameters forward.
  *   - 2026-12-31: Wired buildAuthRouteUrl and state.from using the live buildSecondDwellingPath
- *     snapshot into both sign-in links so parcel and manual edits survive auth redirects.
+ *     snapshot into both sign-in links alongside useAuthRedirect().captureReturnContext so
+ *     parcel and manual edits survive auth redirects and reloads.
  *   - 2026-12-30: Preserved parcel handoff params on /app/map links, added guest Erf + Suburb
  *     lookup with 409 suburb disambiguation, and added lazy summary PDF export.
  *   - 2026-12-28: Created for public /second-dwelling screener launch.
@@ -95,13 +98,17 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { useOptionalAuth } from '@/contexts/AuthContext';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import {
   buildScreenerMapHref,
   buildSecondDwellingPath,
   isSingleResidentialZone,
   type ScreenerParkingZone,
 } from '@/utils/secondDwellingScreenerUrl';
-import { buildAuthRouteUrl } from '@/utils/returnPath';
+import {
+  buildMicroDeveloperPath,
+  isGeneralResidentialZone,
+} from '@/utils/microDeveloperScreenerUrl';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -215,6 +222,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
   onStateChange,
 }) => {
   const auth = useOptionalAuth();
+  const { getAuthLinkProps } = useAuthRedirect();
 
   const [zoningCode, setZoningCode] = useState<string>(initialZone ?? DEFAULT_ZONE);
   const [erfAreaInput, setErfAreaInput] = useState<string>(
@@ -265,6 +273,21 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
 
   const hasValidZone = zoningCode.trim().length > 0 && !lookupMissingZoning;
   const isEligibleSingleResidential = hasValidZone && isSingleResidentialZone(zoningCode);
+  const isGeneralResidential = hasValidZone && isGeneralResidentialZone(zoningCode);
+
+  const microDeveloperHref = useMemo(
+    () =>
+      buildMicroDeveloperPath({
+        zone: zoningCode,
+        area: parsedErfArea > 0 ? parsedErfArea : undefined,
+        gfa: parsedExistingGfa ?? null,
+        parking: parkingZone,
+        sg26: activeSg26,
+        erf: activeErf,
+        suburb: activeSuburb,
+      }),
+    [zoningCode, parsedErfArea, parsedExistingGfa, parkingZone, activeSg26, activeErf, activeSuburb]
+  );
 
   const evaluation = useMemo(() => {
     if (!hasValidZone || parsedErfArea <= 0) return null;
@@ -728,9 +751,9 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
     ],
   );
 
-  const signInReturnUrl = useMemo(
-    () => buildAuthRouteUrl('/sign-in', { returnTo: currentScreenerPath }),
-    [currentScreenerPath],
+  const signInLinkProps = useMemo(
+    () => getAuthLinkProps('/sign-in', currentScreenerPath),
+    [getAuthLinkProps, currentScreenerPath],
   );
 
   const handleCopyShareLink = async () => {
@@ -997,8 +1020,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                     'Sign in to unlock full statutory additional and consent use matrix with departure delta evaluation.'}
                 </span>
                 <Link
-                  to={signInReturnUrl}
-                  state={{ from: currentScreenerPath }}
+                  {...signInLinkProps}
                   className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   Sign in for full matrix
@@ -1146,7 +1168,7 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
                     className={`min-h-[44px] rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                       selected
                         ? 'border-primary-500 bg-primary-600/20 text-fg-primary'
-                        : 'border-border-default bg-muted text-fg-secondary hover:border-border-control'
+                        : 'border-border-control bg-muted text-fg-secondary hover:border-border-control'
                     }`}
                   >
                     <span className="block text-xs font-bold font-mono">{opt.value}</span>
@@ -1184,16 +1206,29 @@ export const SecondDwellingScreenerPanel: React.FC<SecondDwellingScreenerPanelPr
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
+            {isGeneralResidential && (
+              <Link
+                to={microDeveloperHref}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover px-4 py-2 text-sm font-semibold text-fg-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <Building2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Open Micro-Developer SSRU &amp; Yield Screener
+                <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+              </Link>
+            )}
             <Link
               to={mapHref}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-sm font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className={
+                isGeneralResidential
+                  ? 'inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
+                  : 'inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary-600 hover:bg-primary-500 px-4 py-2 text-sm font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]'
+              }
             >
               <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
               Inspect parcel on Live Map
             </Link>
             <Link
-              to={signInReturnUrl}
-              state={{ from: currentScreenerPath }}
+              {...signInLinkProps}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border-control bg-muted px-4 py-2 text-sm font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />

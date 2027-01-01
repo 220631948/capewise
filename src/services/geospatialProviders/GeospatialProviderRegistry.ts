@@ -68,11 +68,13 @@ import { CityOfCapeTownProvider } from './CityOfCapeTownProvider';
 import { WesternCapeProvider } from './WesternCapeProvider';
 import { EarthEngineProvider } from './EarthEngineProvider';
 import { OpenGeoJsonProvider } from './OpenGeoJsonProvider';
-import { StacSentinelProvider } from './StacSentinelProvider';
+import { StacSentinelProvider, stacSentinelProvider } from './StacSentinelProvider';
 import { OpenMeteoWeatherProvider } from './OpenMeteoWeatherProvider';
 import { FirmsFireProvider } from './FirmsFireProvider';
 import { UsgsSeismicProvider } from './UsgsSeismicProvider';
 import { OsmTransportProvider } from './OsmTransportProvider';
+import type { NearestFireStationProvider } from './NearestFireStationProvider';
+import type { SeasonalSpectralDeltaProvider } from './SeasonalSpectralDeltaProvider';
 
 export class GeospatialProviderRegistry {
   private static instance: GeospatialProviderRegistry | null = null;
@@ -94,7 +96,7 @@ export class GeospatialProviderRegistry {
     const wcg = new WesternCapeProvider();
     const ee = new EarthEngineProvider();
     const openGeoJson = new OpenGeoJsonProvider();
-    const stacSentinel = new StacSentinelProvider();
+    const stacSentinel = stacSentinelProvider;
     const weather = new OpenMeteoWeatherProvider();
     const fire = new FirmsFireProvider();
     const seismic = new UsgsSeismicProvider();
@@ -113,6 +115,10 @@ export class GeospatialProviderRegistry {
 
   public registerProvider(provider: GeospatialDataProvider): void {
     this.providers.set(provider.id, provider);
+  }
+
+  public unregisterProvider(id: string): boolean {
+    return this.providers.delete(id);
   }
 
   public getProvider(id: string): GeospatialDataProvider | undefined {
@@ -149,6 +155,18 @@ export class GeospatialProviderRegistry {
 
   public getTransportProvider(): OsmTransportProvider | undefined {
     return this.providers.get('osm-transport-provider') as OsmTransportProvider | undefined;
+  }
+
+  public getNearestFireStationProvider(): NearestFireStationProvider | undefined {
+    return this.providers.get('coct-fire-station-provider') as
+      | NearestFireStationProvider
+      | undefined;
+  }
+
+  public getSeasonalSpectralDeltaProvider(): SeasonalSpectralDeltaProvider | undefined {
+    return this.providers.get('seasonal-spectral-delta-provider') as
+      | SeasonalSpectralDeltaProvider
+      | undefined;
   }
 
   /**

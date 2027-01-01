@@ -38,6 +38,8 @@
  *     Google Meet space creation via POST https://meet.googleapis.com/v2/spaces
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mapped Google Meet account mismatch and credential-in-use errors
+ *     via formatGoogleMeetAuthError in handleCreateInstantMeet.
  *   - 2026-12-31: Removed all non-Meet Google Workspace integrations (Contacts/People,
  *     Gmail, Chat, Keep, Drive, Docs, Sheets, Slides, Calendar, Tasks, Forms, Picker)
  *     and background harvesting effects; wired Meet creation to incremental Meet-only
@@ -56,6 +58,8 @@
  *   - 2026-12-29: Replaced explicit-any catch clauses with typed unknown
  *     error handling via getErrorMessage helper to stay within ESLint
  *     --max-warnings budget.
+ *   - 2026-12-31: Removed unused legacy Google Keep note creation
+ *     handler; manual Google Keep exports use handlePushExistingNoteToKeep.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
@@ -65,7 +69,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePropertyAttachments } from '@/hooks/usePropertyAttachments';
-import { createGoogleMeetSpace } from '@/services/googleMeetService';
+import { createGoogleMeetSpace, formatGoogleMeetAuthError } from '@/services/googleMeetService';
 import { isAbortError } from '@/utils/apiConfig';
 import {
   FileSpreadsheet,
@@ -566,7 +570,10 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
           }));
         } catch (err: unknown) {
           console.error('Failed to create instant Meet space:', err);
-          setActionError(prev => ({ ...prev, meet: getErrorMessage(err, 'Error creating video room') }));
+          setActionError(prev => ({
+            ...prev,
+            meet: formatGoogleMeetAuthError(err, 'Error creating video room', user?.email),
+          }));
         } finally {
           setLoadingAction(null);
         }
@@ -1012,6 +1019,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
                     <label className="text-[10px] font-medium text-fg-secondary block">Investor/Client Name</label>
                     <input 
                       type="text" 
+                      autoComplete="off"
                       placeholder="e.g. Redefine Properties Ltd" 
                       value={newLeadName}
                       onChange={(e) => setNewLeadName(e.target.value)}
@@ -1023,6 +1031,7 @@ export const PropertyWorkspacePanel = ({ parcel, valuation, risk, insights }: Pr
                     <label className="text-[10px] font-medium text-fg-secondary block">Contact Information</label>
                     <input 
                       type="text" 
+                      autoComplete="off"
                       placeholder="e.g. projects@redefine.co.za / +27..." 
                       value={newLeadContact}
                       onChange={(e) => setNewLeadContact(e.target.value)}

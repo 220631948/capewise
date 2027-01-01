@@ -202,7 +202,7 @@ export const SoftDeleteManager = () => {
             label="Refresh deleted records"
             onClick={fetchDeletedRecords}
             disabled={loading}
-            className="border border-border-default hover:bg-muted text-fg-secondary hover:text-fg-primary"
+            className="border border-border-control hover:bg-muted text-fg-secondary hover:text-fg-primary"
           />
         </div>
       </CardHeader>

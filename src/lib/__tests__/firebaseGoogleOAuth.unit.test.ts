@@ -35,9 +35,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { GoogleAuthProvider, type User, type UserCredential } from 'firebase/auth';
 import {
   GOOGLE_MEET_SPACE_SCOPE,
   GOOGLE_OAUTH_REVOKE_ENDPOINT,
+  clearCachedGoogleAccessToken,
+  createGoogleMeetProvider,
+  getCachedGoogleAccessToken,
+  requestGoogleMeetAccess,
   revokeGoogleAccessToken,
 } from '../firebase';
 
@@ -132,5 +137,169 @@ describe('firebase Google OAuth scope minimization and revocation', () => {
     await assert.doesNotReject(() =>
       revokeGoogleAccessToken('mock-meet-oauth-session', failingFetch)
     );
+  });
+
+  it('never calls signInWithPopup inside requestGoogleMeetAccess and configures login_hint with prompt=consent', () => {
+    const firebaseSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/lib/firebase.ts'),
+      'utf8'
+    );
+
+    const reqStart = firebaseSrc.indexOf('export async function requestGoogleMeetAccess');
+    const reqEnd = firebaseSrc.indexOf('export async function revokeGoogleAccessToken');
+    assert.ok(reqStart > -1 && reqEnd > reqStart, 'requestGoogleMeetAccess block must exist');
+    const reqBody = firebaseSrc.slice(reqStart, reqEnd);
+
+    assert.equal(
+      reqBody.includes('signInWithPopup'),
+      false,
+      'requestGoogleMeetAccess must never call signInWithPopup'
+    );
+    assert.match(reqBody, /reauthenticateWithPopup/);
+    assert.match(reqBody, /linkWithPopup/);
+    assert.equal(
+      firebaseSrc.includes("select_account consent"),
+      false,
+      'src/lib/firebase.ts must not set prompt: select_account consent for Meet consent'
+    );
+
+    const providerWithEmail = createGoogleMeetProvider('planner@capewise.test');
+    const paramsWithEmail = providerWithEmail.getCustomParameters();
+    assert.equal(paramsWithEmail.prompt, 'consent');
+    assert.equal(paramsWithEmail.include_granted_scopes, 'false');
+    assert.equal(paramsWithEmail.login_hint, 'planner@capewise.test');
+
+    const providerWithoutEmail = createGoogleMeetProvider(null);
+    const paramsWithoutEmail = providerWithoutEmail.getCustomParameters();
+    assert.equal(paramsWithoutEmail.prompt, 'consent');
+    assert.equal(paramsWithoutEmail.include_granted_scopes, 'false');
+    assert.equal('login_hint' in paramsWithoutEmail, false);
+  });
+
+  it('rejects requestGoogleMeetAccess when auth.currentUser is null', async () => {
+    clearCachedGoogleAccessToken();
+    await assert.rejects(
+      () => requestGoogleMeetAccess({ currentUser: null }),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.equal((err as { code?: string }).code, 'auth/no-current-user');
+        return true;
+      }
+    );
+    assert.equal(getCachedGoogleAccessToken(), null);
+  });
+
+  it('uses reauthenticateWithPopup for Google-linked users and linkWithPopup for email/password users with login_hint', async () => {
+    clearCachedGoogleAccessToken();
+    let reauthCalls = 0;
+    let linkCalls = 0;
+    let capturedHint = '';
+
+    const googleUser = {
+      uid: 'uid-google-1',
+      email: 'google.user@capewise.test',
+      providerData: [{ providerId: 'google.com' }],
+    } as unknown as User;
+
+    const googleToken = await requestGoogleMeetAccess({
+      currentUser: googleUser,
+      reauthenticate: async (_user, provider) => {
+        reauthCalls += 1;
+        capturedHint = String((provider as GoogleAuthProvider).getCustomParameters().login_hint ?? '');
+        return { user: { uid: 'uid-google-1' } } as UserCredential;
+      },
+      link: async () => {
+        linkCalls += 1;
+        return { user: { uid: 'uid-google-1' } } as UserCredential;
+      },
+      credentialFromResult: () => ({ accessToken: 'mock-meet-token-google' } as never),
+    });
+
+    assert.equal(reauthCalls, 1);
+    assert.equal(linkCalls, 0);
+    assert.equal(capturedHint, 'google.user@capewise.test');
+    assert.equal(googleToken, 'mock-meet-token-google');
+    assert.equal(getCachedGoogleAccessToken(), 'mock-meet-token-google');
+
+    const emailUser = {
+      uid: 'uid-email-2',
+      email: 'email.user@capewise.test',
+      providerData: [{ providerId: 'password' }],
+    } as unknown as User;
+
+    const linkedToken = await requestGoogleMeetAccess({
+      currentUser: emailUser,
+      reauthenticate: async () => {
+        reauthCalls += 1;
+        return { user: { uid: 'uid-email-2' } } as UserCredential;
+      },
+      link: async (_user, provider) => {
+        linkCalls += 1;
+        capturedHint = String((provider as GoogleAuthProvider).getCustomParameters().login_hint ?? '');
+        return { user: { uid: 'uid-email-2' } } as UserCredential;
+      },
+      credentialFromResult: () => ({ accessToken: 'mock-meet-token-linked' } as never),
+    });
+
+    assert.equal(reauthCalls, 1);
+    assert.equal(linkCalls, 1);
+    assert.equal(capturedHint, 'email.user@capewise.test');
+    assert.equal(linkedToken, 'mock-meet-token-linked');
+    assert.equal(getCachedGoogleAccessToken(), 'mock-meet-token-linked');
+    clearCachedGoogleAccessToken();
+  });
+
+  it('rejects UID mismatch and preserves existing cached token without overwriting', async () => {
+    clearCachedGoogleAccessToken();
+    const activeUser = {
+      uid: 'uid-tenant-a',
+      email: 'a@tenant-a.test',
+      providerData: [{ providerId: 'google.com' }],
+    } as unknown as User;
+
+    // Seed an existing valid token for uid-tenant-a
+    await requestGoogleMeetAccess({
+      currentUser: activeUser,
+      reauthenticate: async () => ({ user: { uid: 'uid-tenant-a' } } as UserCredential),
+      credentialFromResult: () => ({ accessToken: 'existing-valid-session-token' } as never),
+    });
+    assert.equal(getCachedGoogleAccessToken(), 'existing-valid-session-token');
+
+    // Simulate a mismatched UID returned by the popup
+    await assert.rejects(
+      () =>
+        requestGoogleMeetAccess({
+          currentUser: activeUser,
+          reauthenticate: async () => ({ user: { uid: 'uid-tenant-b' } } as UserCredential),
+          credentialFromResult: () => ({ accessToken: 'attacker-tenant-b-token' } as never),
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.equal((err as { code?: string }).code, 'auth/user-mismatch');
+        return true;
+      }
+    );
+
+    assert.equal(getCachedGoogleAccessToken(), 'existing-valid-session-token');
+
+    // Simulate Firebase rejecting with auth/user-mismatch
+    await assert.rejects(
+      () =>
+        requestGoogleMeetAccess({
+          currentUser: activeUser,
+          reauthenticate: async () => {
+            const err = new Error('User mismatch') as Error & { code: string };
+            err.code = 'auth/user-mismatch';
+            throw err;
+          },
+        }),
+      (err: unknown) => {
+        assert.equal((err as { code?: string }).code, 'auth/user-mismatch');
+        return true;
+      }
+    );
+
+    assert.equal(getCachedGoogleAccessToken(), 'existing-valid-session-token');
+    clearCachedGoogleAccessToken();
   });
 });

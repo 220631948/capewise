@@ -50,6 +50,9 @@
  *     canvas, input-guarded Escape, and controlled onCloseAutoFocus restoration).
  *     Fallback selector targets main[tabindex="-1"], main instead of role="main"
  *     to honor the single-main-landmark static contract.
+ *   - 2026-12-31: Removed deprecated React.MutableRefObject casts from
+ *     SheetContent and NonModalDrawer ref merging (React 19 RefObject.current
+ *     is directly mutable).
  *
  * AI AGENT NOTES:
  *   - Keep per-side slide classes in sideClasses map
@@ -214,7 +217,7 @@ export const SheetContent = ({
     if (typeof ref === 'function') {
       ref(node);
     } else if (ref && 'current' in ref) {
-      (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
+      ref.current = node;
     }
   };
 
@@ -263,6 +266,8 @@ export interface NonModalDrawerProps
   preventOutsideDismiss?: boolean;
   /** CSS selector to focus inside onCloseAutoFocus if the original trigger is detached or document.body. */
   fallbackFocusSelector?: string;
+  /** Marks the drawer with data-fixed-bottom-bar="true" so parent scroll containers reserve bottom clearance (WCAG 2.2 SC 2.4.11). */
+  fixedBottomBar?: boolean;
 }
 
 export const NonModalDrawer = ({
@@ -272,6 +277,7 @@ export const NonModalDrawer = ({
   showOverlay = false,
   preventOutsideDismiss = true,
   fallbackFocusSelector,
+  fixedBottomBar = false,
   className,
   children,
   onEscapeKeyDown,
@@ -303,7 +309,7 @@ export const NonModalDrawer = ({
     if (typeof ref === 'function') {
       ref(node);
     } else if (ref && 'current' in ref) {
-      (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
+      ref.current = node;
     }
   };
 
@@ -342,6 +348,7 @@ export const NonModalDrawer = ({
       <DialogPrimitive.Content
         ref={setMergedRef}
         aria-describedby={props['aria-describedby'] ?? undefined}
+        data-fixed-bottom-bar={fixedBottomBar ? 'true' : undefined}
         onEscapeKeyDown={handleEscapeKeyDown}
         onInteractOutside={handleInteractOutside}
         onPointerDownOutside={handlePointerDownOutside}

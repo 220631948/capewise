@@ -25,6 +25,9 @@
  *   - node:crypto (randomBytes)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added optional customRoleId/customRoleName on invite records and
+ *     tenant-scoped custom role validation via TenantCustomRoleResolver while
+ *     preserving canonical security tiers and server-side role ceilings.
  *   - 2026-12-25: Require emailVerified === true for email-locked invite redemption and redact raw targetEmail from INVITE_EMAIL_MISMATCH errors.
  *   - 2026-11-12: FirestoreTenantInviteStore.listInvites now chains .orderBy('createdAt','desc').limit(50) to bound reads; InMemoryTenantInviteStore unaffected (no query ordering).
  * ============================================================
@@ -40,6 +43,8 @@ export interface TenantInviteRecord {
   tenantId: string;
   tenantName: string;
   role: CanonicalRole;
+  customRoleId?: string | null;
+  customRoleName?: string | null;
   email?: string | null;
   targetEmail?: string | null;
   active: boolean;
@@ -52,6 +57,59 @@ export interface TenantInviteRecord {
   lastUsedAt?: string | null;
   revokedAt?: string | null;
   revokedByUid?: string | null;
+}
+
+export interface ResolvedTenantCustomRole {
+  id: string;
+  name: string;
+  permissions: string[];
+  tenantId: string;
+  isSystem?: boolean;
+}
+
+export type TenantCustomRoleResolver = (
+  tenantId: string,
+  roleId: string
+) => Promise<ResolvedTenantCustomRole | null>;
+
+export interface FirestoreCustomRoleDb {
+  collection: (name: string) => {
+    doc: (id: string) => {
+      collection: (sub: string) => {
+        doc: (subId: string) => {
+          get: () => Promise<{ exists: boolean; data: () => Record<string, unknown> | undefined }>;
+        };
+      };
+    };
+  };
+}
+
+export function createFirestoreCustomRoleResolver(
+  db: FirestoreCustomRoleDb | null | undefined
+): TenantCustomRoleResolver {
+  return async (tenantId: string, roleId: string): Promise<ResolvedTenantCustomRole | null> => {
+    if (!db || !tenantId || !roleId) return null;
+    const cleanRoleId = roleId.trim();
+    if (!cleanRoleId || cleanRoleId.includes('/')) return null;
+    const snap = await db.collection('tenants').doc(tenantId).collection('roles').doc(cleanRoleId).get();
+    if (!snap.exists) return null;
+    const data = snap.data() || {};
+    if (data.isSystem === true) return null;
+    const permissions = Array.isArray(data.permissions)
+      ? data.permissions.filter((p: unknown): p is string => typeof p === 'string')
+      : [];
+    const name =
+      typeof data.name === 'string' && data.name.trim()
+        ? data.name.trim()
+        : cleanRoleId;
+    return {
+      id: cleanRoleId,
+      name,
+      permissions,
+      tenantId,
+      isSystem: false,
+    };
+  };
 }
 
 export class TenantInviteError extends Error {
@@ -372,14 +430,17 @@ export class FirestoreTenantInviteStore implements TenantInviteStore {
 const CANONICAL_ROLES: readonly CanonicalRole[] = ['standard_user', 'tenant_admin', 'super_admin'];
 
 export class TenantInviteService {
-  constructor(private readonly store: TenantInviteStore) {}
+  constructor(
+    private readonly store: TenantInviteStore,
+    private readonly customRoleResolver?: TenantCustomRoleResolver
+  ) {}
 
   async createInvite(
     requester: { uid: string; role: string; tenantId?: string },
     params: {
       tenantId?: string;
       tenantName?: string;
-      role?: CanonicalRole;
+      role?: CanonicalRole | string;
       maxUses?: number;
       expiresInHours?: number;
       targetEmail?: string;
@@ -390,18 +451,6 @@ export class TenantInviteService {
 
     if (!isSuper && !isTenantAdmin) {
       throw new TenantInviteError('Only tenant administrators or platform admins can mint invitations', 'PERMISSION_DENIED', 403);
-    }
-
-    const assignedRole: CanonicalRole = params.role || 'standard_user';
-    if (!CANONICAL_ROLES.includes(assignedRole)) {
-      throw new TenantInviteError(
-        `Invalid role "${String(assignedRole)}". Allowed: ${CANONICAL_ROLES.join(', ')}`,
-        'INVALID_ROLE',
-        400
-      );
-    }
-    if (!isSuper && assignedRole === 'super_admin') {
-      throw new TenantInviteError('Tenant administrators cannot mint super_admin invitations', 'ROLE_ESCALATION_FORBIDDEN', 403);
     }
 
     const callerTenantId = typeof requester.tenantId === 'string' ? requester.tenantId.trim() : '';
@@ -420,6 +469,55 @@ export class TenantInviteService {
         'TENANT_MISMATCH',
         403
       );
+    }
+
+    const rawRole =
+      typeof params.role === 'string' && params.role.trim() !== ''
+        ? params.role.trim()
+        : 'standard_user';
+
+    let assignedRole: CanonicalRole;
+    let customRoleId: string | null = null;
+    let customRoleName: string | null = null;
+
+    if (CANONICAL_ROLES.includes(rawRole as CanonicalRole)) {
+      assignedRole = rawRole as CanonicalRole;
+      if (!isSuper && assignedRole === 'super_admin') {
+        throw new TenantInviteError(
+          'Tenant administrators cannot mint super_admin invitations',
+          'ROLE_ESCALATION_FORBIDDEN',
+          403
+        );
+      }
+    } else {
+      const resolvedCustomRole = this.customRoleResolver
+        ? await this.customRoleResolver(effectiveTenantId, rawRole)
+        : null;
+
+      if (
+        !resolvedCustomRole ||
+        resolvedCustomRole.tenantId !== effectiveTenantId ||
+        resolvedCustomRole.isSystem === true ||
+        CANONICAL_ROLES.includes(resolvedCustomRole.id as CanonicalRole)
+      ) {
+        throw new TenantInviteError(
+          `Invalid role "${String(rawRole)}". Allowed: ${CANONICAL_ROLES.join(', ')} or an active workspace custom role`,
+          'INVALID_ROLE',
+          400
+        );
+      }
+
+      if (!isSuper && resolvedCustomRole.permissions.includes('*:*:*')) {
+        throw new TenantInviteError(
+          'Tenant administrators cannot mint invitations with platform super admin permissions',
+          'ROLE_ESCALATION_FORBIDDEN',
+          403
+        );
+      }
+
+      assignedRole = 'standard_user';
+      customRoleId = resolvedCustomRole.id;
+      customRoleName = resolvedCustomRole.name;
     }
 
     const maxUses = params.maxUses ?? 1;
@@ -442,6 +540,7 @@ export class TenantInviteService {
       tenantId: effectiveTenantId,
       tenantName: params.tenantName || effectiveTenantId,
       role: assignedRole,
+      ...(customRoleId ? { customRoleId, customRoleName } : {}),
       email: params.targetEmail ? params.targetEmail.trim() : null,
       targetEmail: params.targetEmail ? params.targetEmail.trim() : null,
       active: true,

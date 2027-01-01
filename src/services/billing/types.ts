@@ -16,6 +16,12 @@
 export const VALID_PLAN_TIERS = ['free', 'pro', 'team', 'enterprise'] as const;
 export type PlanTier = (typeof VALID_PLAN_TIERS)[number];
 
+export const VALID_BILLING_CYCLES = ['monthly', 'annual'] as const;
+export type BillingCycle = (typeof VALID_BILLING_CYCLES)[number];
+
+export const VALID_CREDIT_PACK_IDS = ['pack_5', 'pack_15', 'pack_50'] as const;
+export type CreditPackId = (typeof VALID_CREDIT_PACK_IDS)[number];
+
 export const VALID_SUBSCRIPTION_STATUSES = ['active', 'past_due', 'canceled', 'incomplete'] as const;
 export type SubscriptionStatus = (typeof VALID_SUBSCRIPTION_STATUSES)[number];
 
@@ -66,25 +72,42 @@ export function isSubscriptionActive(status: SubscriptionStatus): boolean {
 
 /**
  * Determines whether a subscription record is currently entitled to paid features
- * and export metering. Returns true when status is 'active', or when status is
+ * and export metering. Returns true when status is 'active' for free plans (whose
+ * 30-day period rollover is handled by isFreePlanPeriodExpired), when status is
+ * 'active' for paid plans with an unexpired currentPeriodEnd, or when status is
  * 'canceled' with cancelAtPeriodEnd === true and an unexpired currentPeriodEnd.
  */
 export function isSubscriptionEntitledForPeriod(
-  subscription: Pick<SubscriptionRecord, 'status' | 'cancelAtPeriodEnd' | 'currentPeriodEnd'>,
+  subscription: Pick<SubscriptionRecord, 'status' | 'cancelAtPeriodEnd' | 'currentPeriodEnd'> & {
+    planId?: PlanTier;
+  },
   now: Date | number = Date.now()
 ): boolean {
+  const nowMs = typeof now === 'number' ? now : now.getTime();
   if (subscription.status === 'active') {
-    return true;
+    if (subscription.planId === 'free') {
+      return true;
+    }
+    if (!subscription.currentPeriodEnd) {
+      return false;
+    }
+    const periodEndMs = Date.parse(subscription.currentPeriodEnd);
+    return Number.isFinite(periodEndMs) && periodEndMs > nowMs;
   }
   if (subscription.status === 'canceled' && subscription.cancelAtPeriodEnd === true) {
     if (!subscription.currentPeriodEnd) {
       return false;
     }
     const periodEndMs = Date.parse(subscription.currentPeriodEnd);
-    const nowMs = typeof now === 'number' ? now : now.getTime();
     return Number.isFinite(periodEndMs) && periodEndMs > nowMs;
   }
   return false;
+}
+
+export interface ExportQuotaReservation {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
 }
 
 export interface SubscriptionRecord {
@@ -96,14 +119,19 @@ export interface SubscriptionRecord {
   exportQuota: number;
   exportsUsed: number;
   updatedAt: string;
+  billingCycle?: BillingCycle;
   maxUsers?: number;
   monthlyPriceZar?: number;
+  annualPriceZar?: number;
   cancelAtPeriodEnd?: boolean;
   canceledAt?: string | null;
   gatewaySubscriptionToken?: string | null;
   pendingPlanId?: PlanTier | null;
+  pendingBillingCycle?: BillingCycle | null;
   previousGatewaySubscriptionToken?: string | null;
   requiresManualReconciliation?: boolean;
+  /** Active in-flight export quota reservations awaiting commit or release. */
+  activeReservations?: Record<string, ExportQuotaReservation>;
 }
 
 export interface PaymentTransactionRecord {
@@ -115,6 +143,9 @@ export interface PaymentTransactionRecord {
   gatewayId: PaymentGatewayId;
   createdAt: string;
   planId?: PlanTier;
+  billingCycle?: BillingCycle;
+  creditPackId?: CreditPackId;
+  creditsGranted?: number;
   invoiceNumber?: string;
   description?: string;
   vatZar?: number;

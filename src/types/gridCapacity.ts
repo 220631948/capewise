@@ -41,6 +41,37 @@ export type GridCapacityEvidenceTier =
   | 'NO_MAPPED_CAPACITY_ZONE'
   | 'UPSTREAM_UNAVAILABLE';
 
+export type SupplyAuthority = 'CCT' | 'ESKOM' | 'UNKNOWN';
+
+export type SuburbSupplyAuthority = 'CCT' | 'ESKOM' | 'MIXED' | 'UNKNOWN';
+
+export interface NearestSubstationInfo {
+  objectId: number;
+  name: string | null;
+  voltageKv: number | null;
+  voltageLabel: string | null;
+  distanceMeters: number;
+  coordinates: [number, number];
+}
+
+export type WheelingEligibilityStatus = 'ELIGIBLE' | 'CONDITIONAL' | 'INELIGIBLE';
+
+export type WheelingCriterionStatus = 'met' | 'unmet' | 'pending';
+
+export interface WheelingEligibilityCriterion {
+  id: 'supply_authority' | 'tariff_class' | 'ami_meter';
+  label: string;
+  status: WheelingCriterionStatus;
+  detail: string;
+}
+
+export interface WheelingEligibilityAssessment {
+  status: WheelingEligibilityStatus;
+  summary: string;
+  criteria: WheelingEligibilityCriterion[];
+  amiMeterNote: string;
+}
+
 export interface TransmissionCapacityZone {
   objectId: number;
   substation: string | null;
@@ -76,16 +107,39 @@ export interface GridCapacityProvenance {
   retrievedAt: string;
   sourcesQueried: string[];
   partialWarning?: string;
+  truncated?: boolean;
+  failedSources?: string[];
 }
 
 export interface GridCapacityResult {
   evidenceTier: GridCapacityEvidenceTier;
   coordinates: [number, number];
   parcelSg26: string | null;
+  supplyAuthority?: SupplyAuthority;
+  supplyAuthorityRaw?: string | null;
+  nearestSubstation?: NearestSubstationInfo | null;
   transmissionZones: TransmissionCapacityZone[];
   distributionZones: DistributionCapacityZone[];
   supplyAreaNote: string;
   statutoryNotice: string;
   provenance: GridCapacityProvenance;
   unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
+}
+
+export type GridCapacityBand = 'available' | 'constrained' | 'unmapped' | 'unknown';
+
+/**
+ * Coarse, anonymized, non-PII public teaser summary returned to unauthenticated
+ * guests. Never includes substation names, exact MVA ratings, breaker counts,
+ * fault levels, or gated commercial ODP fields.
+ */
+export interface GridCapacityTeaserSummary {
+  evidenceTier: GridCapacityEvidenceTier;
+  mappedZone: boolean;
+  capacityBand: GridCapacityBand;
+  hasTransmissionCoverage: boolean;
+  hasDistributionCoverage: boolean;
+  supplyAreaNote: string;
+  commercialClearanceApproved: boolean;
+  statutoryNotice: string;
 }

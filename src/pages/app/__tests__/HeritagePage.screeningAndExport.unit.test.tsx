@@ -191,7 +191,8 @@ async function withDomEnv(
       routePath?: string,
       authOverrides?: Partial<AuthContextValue>
     ) => Promise<void>;
-  }) => Promise<void>
+  }) => Promise<void>,
+  options?: { user?: AuthContextValue['user']; fetchImpl?: typeof fetch }
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: `http://localhost${initialUrl}`,
@@ -243,7 +244,7 @@ async function withDomEnv(
   (globalThis as Record<string, unknown>).requestAnimationFrame = (cb: FrameRequestCallback) =>
     setTimeout(() => cb(Date.now()), 0) as unknown as number;
   (globalThis as Record<string, unknown>).cancelAnimationFrame = (id: number) => clearTimeout(id);
-  globalThis.fetch = createFetchStub();
+  globalThis.fetch = options?.fetchImpl ?? createFetchStub();
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
   const container = dom.window.document.getElementById('app')!;
@@ -279,7 +280,7 @@ async function withDomEnv(
       root.render(
         React.createElement(
           AuthContext.Provider,
-          { value: makeAuthValue(authOverrides) },
+          { value: makeAuthValue({ user: options?.user ?? null, ...authOverrides }) },
           React.createElement(
             MemoryRouter,
             { initialEntries: [initialUrl] },
@@ -516,56 +517,63 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
     }) as typeof URL.revokeObjectURL;
 
     try {
-      await withDomEnv('/app/heritage', async ({ container, renderInRouter }) => {
-        await renderInRouter(React.createElement(HeritagePage), '/app/heritage', {
-          user: { uid: 'signed-in-user-1', email: 'planner@capewise.test' } as AuthContextValue['user'],
-        });
+      await withDomEnv(
+        '/app/heritage',
+        async ({ container, renderInRouter }) => {
+          await renderInRouter(React.createElement(HeritagePage));
 
-        await waitForCondition(() => {
-          const btn = Array.from(container.querySelectorAll('button')).find((b) =>
+          await waitForCondition(() => {
+            const btn = Array.from(container.querySelectorAll('button')).find((b) =>
+              b.textContent?.includes('Export PDF')
+            );
+            return Boolean(btn && !btn.disabled);
+          });
+
+          const exportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
             b.textContent?.includes('Export PDF')
           );
-          return Boolean(btn && !btn.disabled);
-        });
+          assert.ok(exportBtn, 'Export PDF button must be present');
+          assert.equal(exportBtn.disabled, false, 'Export PDF button must be enabled after screening');
 
-        const exportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Export PDF')
-        );
-        assert.ok(exportBtn, 'Export PDF button must be present');
-        assert.equal(exportBtn.disabled, false, 'Export PDF button must be enabled after screening');
+          // Spy on setTimeout only around the click to capture downloadBlob's 1000ms revocation timer
+          const origSetTimeout = globalThis.setTimeout;
+          globalThis.setTimeout = ((cb: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+            if (delay === 1000) {
+              scheduledRevocations.push({ fn: () => cb(...args), delay });
+              return 9999 as unknown as ReturnType<typeof setTimeout>;
+            }
+            return origSetTimeout(cb, delay, ...args);
+          }) as typeof setTimeout;
 
-        // Spy on setTimeout only around the click to capture downloadBlob's 1000ms revocation timer
-        const origSetTimeout = globalThis.setTimeout;
-        globalThis.setTimeout = ((cb: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
-          if (delay === 1000) {
-            scheduledRevocations.push({ fn: () => cb(...args), delay });
-            return 9999 as unknown as ReturnType<typeof setTimeout>;
+          try {
+            await act(async () => {
+              exportBtn.click();
+            });
+            await waitForCondition(() => createdBlobs.length >= 1, 3000, 25);
+          } finally {
+            globalThis.setTimeout = origSetTimeout;
           }
-          return origSetTimeout(cb, delay, ...args);
-        }) as typeof setTimeout;
 
-        try {
-          await act(async () => {
-            exportBtn.click();
-          });
-          await waitForCondition(() => createdBlobs.length >= 1, 3000, 25);
-        } finally {
-          globalThis.setTimeout = origSetTimeout;
+          assert.equal(createdBlobs.length, 1, 'should create one PDF Blob via downloadBlob');
+          assert.equal(createdBlobs[0].type, 'application/pdf', 'exported Blob must have type application/pdf');
+          assert.equal(revokedUrls.length, 0, 'URL.revokeObjectURL must NOT be called synchronously');
+          assert.equal(
+            scheduledRevocations.length,
+            1,
+            'URL.revokeObjectURL must be scheduled with 1000ms delay via downloadBlob'
+          );
+          assert.equal(scheduledRevocations[0].delay, 1000);
+
+          scheduledRevocations[0].fn();
+          assert.deepEqual(revokedUrls, ['blob:heritage-pdf-test-1']);
+        },
+        {
+          user: {
+            uid: 'signed-in-planner-1',
+            email: 'planner@capewise.test',
+          } as AuthContextValue['user'],
         }
-
-        assert.equal(createdBlobs.length, 1, 'should create one PDF Blob via downloadBlob');
-        assert.equal(createdBlobs[0].type, 'application/pdf', 'exported Blob must have type application/pdf');
-        assert.equal(revokedUrls.length, 0, 'URL.revokeObjectURL must NOT be called synchronously');
-        assert.equal(
-          scheduledRevocations.length,
-          1,
-          'URL.revokeObjectURL must be scheduled with 1000ms delay via downloadBlob'
-        );
-        assert.equal(scheduledRevocations[0].delay, 1000);
-
-        scheduledRevocations[0].fn();
-        assert.deepEqual(revokedUrls, ['blob:heritage-pdf-test-1']);
-      });
+      );
     } finally {
       HeritageService.checkHeritageStatusLive = origCheckLive;
       URL.createObjectURL = origCreateObjectURL;
@@ -573,7 +581,7 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
     }
   });
 
-  it('gates guest PDF export behind a sign-in or R450 sealed-dossier prompt without creating a PDF Blob', async () => {
+  it('gates guest PDF export behind sign-in or R450 sealed dossier prompt without downloading a PDF', async () => {
     const origCheckLive = HeritageService.checkHeritageStatusLive;
     const origCreateObjectURL = URL.createObjectURL;
 
@@ -582,7 +590,7 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
     const createdBlobs: Blob[] = [];
     URL.createObjectURL = ((obj: Blob | MediaSource) => {
       createdBlobs.push(obj as Blob);
-      return 'blob:should-not-happen';
+      return 'blob:unexpected-guest-pdf';
     }) as typeof URL.createObjectURL;
 
     try {
@@ -599,21 +607,17 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
         const exportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Export PDF')
         );
-        assert.ok(exportBtn, 'Export PDF button must be present for guests');
+        assert.ok(exportBtn, 'Export PDF button must be present');
 
         await act(async () => {
           exportBtn.click();
         });
 
         await waitForCondition(() =>
-          Boolean(container.textContent?.includes('Sign in or order a sealed dossier to export PDF'))
+          Boolean(container.textContent?.includes('Sign in to export the branded PDF summary'))
         );
 
-        assert.equal(createdBlobs.length, 0, 'Guests must NOT receive a direct PDF Blob download');
-        assert.ok(
-          container.textContent?.includes('Sign in to Export PDF'),
-          'Guest export gate must offer a Sign in to Export PDF action'
-        );
+        assert.equal(createdBlobs.length, 0, 'Guest clicking Export PDF must NOT download a branded PDF');
         assert.ok(
           container.textContent?.includes('Order Sealed Dossier (R450)'),
           'Guest export gate must offer an Order Sealed Dossier (R450) action'
@@ -622,14 +626,14 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
         const signInExportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
           b.textContent?.includes('Sign in to Export PDF')
         );
-        assert.ok(signInExportBtn, 'Expected Sign in to Export PDF button');
+        assert.ok(signInExportBtn, 'Expected Sign in to Export PDF button in guest prompt');
 
         await act(async () => {
           signInExportBtn.click();
         });
 
         const nav = getSignInNavigation();
-        assert.ok(nav, 'Expected navigation to /sign-in');
+        assert.ok(nav, 'Expected navigation to /sign-in from guest PDF export prompt');
         assert.equal(nav.pathname, '/sign-in');
         assert.deepEqual((nav.state as { from?: unknown })?.from, {
           pathname: '/app/heritage',
@@ -798,7 +802,7 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
     }
   });
 
-  it('renders due-diligence R450 CTA with adapted headline for outside-HPOZ parcels with verified <60yr structures while keeping statutory + POPIA notices visible', async () => {
+  it('renders verification-focused R450 PermitWise CTA for outside-HPOZ parcels with verified <60yr structures while keeping statutory + POPIA notices visible', async () => {
     const origCheckLive = HeritageService.checkHeritageStatusLive;
     HeritageService.checkHeritageStatusLive = async () =>
       buildMockAssessment({
@@ -829,17 +833,21 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
         );
 
         assert.ok(
-          container.textContent?.includes('Order Sealed Dossier (R450)'),
-          'R450 PermitWise due-diligence CTA must appear for outside-HPOZ parcels as well'
+          container.textContent?.includes('Pre-Renovation Statutory Due Diligence'),
+          'Outside-HPOZ screening should render verification-focused due-diligence badge'
         );
         assert.ok(
-          container.textContent?.includes('Confirm Full Permit & Zoning Due Diligence'),
-          'Outside-HPOZ CTA must adapt its headline to full permit & zoning due diligence'
+          container.textContent?.includes('Verify Full Permit & Zoning Constraints'),
+          'Outside-HPOZ screening should render verification-focused R450 CTA heading'
+        );
+        assert.ok(
+          container.textContent?.includes('Order Sealed Dossier (R450)'),
+          'R450 PermitWise CTA must remain visible for every completed screening including OUTSIDE_MAPPED_EXTENT'
         );
         assert.equal(
           container.textContent?.includes('Flagged Heritage Risk on Erf'),
           false,
-          'Outside-HPOZ CTA must not display the flagged-heritage-risk headline'
+          'Outside-HPOZ screening with verified <60yr structure should not show risk-flagged heading'
         );
         assert.equal(
           container.textContent?.includes('Live ODP_SPLIT_3 unavailable'),
@@ -875,6 +883,66 @@ describe('HeritagePage screening deduplication, failure toast gating, and PDF ex
     } finally {
       HeritageService.checkHeritageStatusLive = origCheckLive;
     }
+  });
+
+  it('uses public Express GET /api/planning/heritage/:parcelId for guests with live provenance and zero fallback warning', async () => {
+    const requestedUrls: string[] = [];
+    const baseStub = createFetchStub();
+    const liveAssessment = buildMockAssessment({
+      dataSource: 'cct-odp-split3-live',
+    });
+
+    const apiFetchStub = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('/api/planning/heritage/')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            timestamp: '2026-12-30T00:00:00.000Z',
+            parcelId: 'cct-987654',
+            data: liveAssessment,
+            assessment: liveAssessment,
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+      }
+      return baseStub(input, init);
+    }) as typeof fetch;
+
+    await withDomEnv(
+      '/app/heritage?erf=1423',
+      async ({ container, renderInRouter }) => {
+        await renderInRouter(React.createElement(HeritagePage));
+
+        await waitForCondition(() =>
+          Boolean(container.textContent?.includes('HPOZ Source: cct-odp-split3-live'))
+        );
+
+        assert.ok(
+          requestedUrls.some((u) => u.includes('/api/planning/heritage/')),
+          `Expected guest to call Express heritage API, got: ${JSON.stringify(requestedUrls)}`
+        );
+        assert.equal(
+          requestedUrls.some((u) => u.includes('esapqa.capetown.gov.za')),
+          false,
+          `Guest browser must NOT call esapqa.capetown.gov.za directly, got: ${JSON.stringify(requestedUrls)}`
+        );
+        assert.equal(
+          container.textContent?.includes('Live ODP_SPLIT_3 unavailable'),
+          false,
+          'Live server screening must display zero static fallback warning'
+        );
+        assert.ok(
+          container.textContent?.includes('Order Sealed Dossier (R450)'),
+          'Live guest screening must render R450 PermitWise CTA'
+        );
+      },
+      { fetchImpl: apiFetchStub }
+    );
   });
 });
 

@@ -38,6 +38,9 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Wired OmniSearchPalette to shared mapLayerStore (activeLayers
+ *     and onToggleLayer) and guarded onSelectResult with extractValidLngLat
+ *     without redundant /app/map navigation when already on the map route.
  *   - 2026-12-26: Added scroll-pad-has-bottom-bar on the inner main scroll container so descendant fixed bottom action bars (e.g. TenantSettingsPage) automatically receive bottom scroll-padding clearance via CSS :has().
  *   - 2026-12-24: Budgeted mobile header width below sm: (icon-only 44x44px brand link, tightened px-2/gap-1.5 spacing, shrink-0 mobile menu button and search slot) so all guest and authenticated controls fit within 320px without collapsing the 44x44px OmniSearchPalette trigger.
  *   - 2026-12-21: Consolidated header chrome and banner priority: single CapeWise GIS brand mark per viewport, merged duplicate connectivity pills into one status pill with EPSG:4326 on lg+, coordinated operational banners (offline > profileError > apiError) beneath ImpersonationBanner, and removed continuous animate-pulse/animate-bounce from static chrome.
@@ -153,11 +156,13 @@ import { MotionToggle } from '@/components/MotionToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
-import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
+import { buildParcelFocusHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
+import { mapLayerStore, useMapLayerStore } from '@/store/mapLayerStore';
 import type { ParcelRecord } from '@/types/domain';
 import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
 import { AppScrollContainerContext } from '@/hooks/useAppScrollContainer';
@@ -196,6 +201,7 @@ export const AppLayout = () => {
   const { announcement: routeAnnouncement, contextValue: titleContextValue } = useAppRouteTitle();
   const mainScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { activeLayers } = useMapLayerStore();
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
   // renders (React #310). App-map QA 2026-10-04.
@@ -479,10 +485,18 @@ export const AppLayout = () => {
             {/* Unified Omni-Search & Command Palette Bar */}
             <div className="relative shrink-0 sm:flex-1 sm:min-w-[12rem] max-w-full sm:max-w-md z-50">
                <OmniSearchPalette
+                  activeLayers={activeLayers}
+                  onToggleLayer={mapLayerStore.toggleLayer}
                   onSelectResult={(hit) => {
-                    const lng = hit.lng || hit.center?.lng || (hit.geometry?.coordinates && hit.geometry.coordinates[0]);
-                    const lat = hit.lat || hit.center?.lat || (hit.geometry?.coordinates && hit.geometry.coordinates[1]);
-                    if (lng && lat) {
+                    if (isMapRoute) return;
+                    const validCoords = extractValidLngLat(
+                      hit.center ??
+                        (typeof hit.lng === 'number' && typeof hit.lat === 'number'
+                          ? [hit.lng, hit.lat]
+                          : hit.geometry?.coordinates),
+                    );
+                    if (validCoords) {
+                      const [lng, lat] = validCoords;
                       const parcel: ParcelRecord = {
                         ...hit,
                         id: hit.objectID || hit.id,
@@ -631,12 +645,14 @@ export const AppLayout = () => {
               fallbackRouteLabel="Return to Map"
             >
               <Suspense fallback={
-                <div className="absolute inset-0 flex items-center justify-center bg-surface-50">
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                    <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
-                  </div>
-                </div>
+                <PageLoadingState
+                  heading="Loading spatial workspace"
+                  message="Retrieving spatial workspace..."
+                  className="absolute inset-0 bg-surface-50"
+                  contentClassName="gap-3"
+                  spinnerClassName="border-2 border-primary-500 border-t-transparent"
+                  messageClassName="text-xs font-mono text-surface-500 mt-0"
+                />
               }>
                 <Outlet />
               </Suspense>

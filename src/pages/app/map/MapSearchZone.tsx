@@ -54,6 +54,7 @@ const SpatialCommandBar = lazy(() =>
   import("@/components/ai/SpatialCommandBar").then((m) => ({ default: m.SpatialCommandBar }))
 );
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
+import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import { cn } from "@/lib/utils";
 
 export interface MapSearchZoneProps {
@@ -75,6 +76,8 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
     (s) => s.setActivePrimaryTool,
   );
   const isMobileSheetOpen = useOverlayRegistry((s) => s.isMobileSheetOpen);
+  const workspace = useOptionalMapWorkspace();
+  const rightOffset = workspace?.rightOffset ?? 0;
 
   const isToolActive = activePrimaryTool !== "none";
 
@@ -85,7 +88,15 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
   return (
     <div
       data-zone="map-search"
-      className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-[var(--hud-side-inset,0.75rem)] sm:left-1/2 sm:-translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-none flex flex-col items-start sm:items-center gap-2 max-w-[calc(100vw-1rem)] sm:max-w-2xl px-0"
+      style={
+        rightOffset > 0
+          ? {
+              left: '50%',
+              transform: `translateX(calc(-50% - ${Math.round(rightOffset / 2)}px))`,
+            }
+          : undefined
+      }
+      className="absolute top-[calc(env(safe-area-inset-top,0px)+0.375rem)] sm:top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-[var(--hud-side-inset,0.75rem)] sm:left-1/2 sm:-translate-x-1/2 isolate z-[var(--z-tool-strip,30)] pointer-events-none flex flex-col items-start sm:items-center gap-2 max-w-[calc(100vw-1rem)] sm:max-w-2xl px-0 transition-[transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
     >
       {/* Top Search & Command Strip: AI Command trigger + Active Tool Parameter Strip */}
       <div className="pointer-events-auto flex items-center gap-2 max-w-[calc(100vw-11rem)] sm:max-w-none">
@@ -96,14 +107,14 @@ export const MapSearchZone: React.FC<MapSearchZoneProps> = ({
           aria-label="AI Command"
           title="AI Command — Natural language spatial query"
           className={cn(
-            "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap",
+            "inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-[background-color,color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring whitespace-nowrap",
             showSpatialBuilder
               ? "bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/40 ring-1 ring-primary-500/30"
-              : "bg-elevated/90 text-fg-primary border-border-default/70 hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
+              : "bg-elevated/90 text-fg-primary border-border-control hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
           )}
         >
           <Sparkles className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
-          <span>AI Command</span>
+          <span className={cn(rightOffset > 0 && "hidden xl:inline")}>AI Command</span>
         </button>
 
         {isToolActive && (

@@ -18,7 +18,7 @@
  *   - createGridCapacityRouter()
  *
  * DEPENDENCIES:
- *   - express, ../authGuard, ../../services/infrastructure/gridCapacityService
+ *   - express, ./municipalArcgisRouteAdapter, ../../services/infrastructure/gridCapacityService
  *
  * DATA FLOW:
  *   Input: authenticated GET with lng, lat, optional sg26.
@@ -26,30 +26,105 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3.
+ *   - 2026-12-30: Delegated shared auth guard, error mapping, and GET router setup to municipalArcgisRouteAdapter.ts.
  * ============================================================
  */
 
-import { Router, type Request, type Response } from 'express';
-import type { AuthedRequest } from '../authGuard.ts';
+import type { Request, RequestHandler, Response, Router } from 'express';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags.ts';
+import type {
+  GridCapacityBand,
+  GridCapacityResult,
+  GridCapacityTeaserSummary,
+} from '../../types/gridCapacity.ts';
 import {
   GridCapacityInputError,
   queryGridCapacity,
   type GridCapacityDependencies,
 } from '../../services/infrastructure/gridCapacityService.ts';
+import {
+  createMunicipalArcgisRouter,
+  handleMunicipalArcgisRequest,
+} from './municipalArcgisRouteAdapter.ts';
 
-export async function handleGridCapacityRequest(
+const SUMMARY_CACHE_TTL_MS = 5 * 60 * 1000;
+const SUMMARY_CACHE_MAX_ENTRIES = 256;
+
+interface GridSummaryCacheEntry {
+  expiresAt: number;
+  summary: GridCapacityTeaserSummary;
+}
+
+const gridSummaryCache = new Map<string, GridSummaryCacheEntry>();
+
+export function clearGridCapacitySummaryCache(): void {
+  gridSummaryCache.clear();
+}
+
+function deriveCapacityBand(result: GridCapacityResult): GridCapacityBand {
+  if (result.evidenceTier === 'NO_MAPPED_CAPACITY_ZONE') return 'unmapped';
+  if (result.evidenceTier !== 'TIER_1_OFFICIAL_GRID_CAPACITY') return 'unknown';
+
+  const hasAvailableDx = result.distributionZones.some(
+    (z) =>
+      (typeof z.spareCapacityFlag === 'number' && z.spareCapacityFlag > 0) ||
+      (typeof z.spareBreakers === 'number' && z.spareBreakers > 0),
+  );
+  const hasConstrainedDx = result.distributionZones.some(
+    (z) =>
+      (typeof z.spareCapacityFlag === 'number' && z.spareCapacityFlag <= 0) ||
+      (typeof z.spareBreakers === 'number' && z.spareBreakers === 0),
+  );
+  const hasAvailableTx = result.transmissionZones.some(
+    (z) =>
+      (typeof z.spareBreakers === 'number' && z.spareBreakers > 0) ||
+      (typeof z.statusCode === 'string' && /avail|spare|open|ok|green/i.test(z.statusCode)),
+  );
+  const hasConstrainedTx = result.transmissionZones.some(
+    (z) =>
+      (typeof z.spareBreakers === 'number' && z.spareBreakers === 0) ||
+      (typeof z.statusCode === 'string' && /constrain|full|limit|red|amber/i.test(z.statusCode)),
+  );
+
+  if (hasConstrainedDx || hasConstrainedTx) return 'constrained';
+  if (hasAvailableDx || hasAvailableTx) return 'available';
+  return 'unknown';
+}
+
+/**
+ * Redact a full GridCapacityResult into a coarse, anonymized, non-PII public
+ * teaser summary compliant with COCT_COMMERCIAL_CLEARANCE_APPROVED=false.
+ */
+export function redactGridCapacitySummary(
+  result: GridCapacityResult,
+): GridCapacityTeaserSummary {
+  const mappedZone =
+    result.evidenceTier === 'TIER_1_OFFICIAL_GRID_CAPACITY' &&
+    (result.transmissionZones.length > 0 || result.distributionZones.length > 0);
+
+  return {
+    evidenceTier: result.evidenceTier,
+    mappedZone,
+    capacityBand: deriveCapacityBand(result),
+    hasTransmissionCoverage: result.transmissionZones.length > 0,
+    hasDistributionCoverage: result.distributionZones.length > 0,
+    supplyAreaNote: result.supplyAreaNote,
+    commercialClearanceApproved: COCT_COMMERCIAL_CLEARANCE_APPROVED,
+    statutoryNotice: result.statutoryNotice,
+  };
+}
+
+function evictGridSummaryCacheIfFull(): void {
+  if (gridSummaryCache.size < SUMMARY_CACHE_MAX_ENTRIES) return;
+  const oldest = gridSummaryCache.keys().next().value;
+  if (oldest !== undefined) gridSummaryCache.delete(oldest);
+}
+
+export async function handleGridCapacitySummaryRequest(
   req: Request,
   res: Response,
   deps: GridCapacityDependencies = {},
 ): Promise<Response> {
-  const authed = req as AuthedRequest;
-  if (!authed.auth && !(req as Request & { user?: unknown }).user) {
-    return res.status(401).json({
-      code: 'UNAUTHENTICATED',
-      message: 'Authentication required.',
-    });
-  }
-
   const parseStrictCoord = (raw: unknown): number => {
     if (typeof raw !== 'string' || raw.trim() === '') return Number.NaN;
     return Number(raw.trim());
@@ -57,7 +132,24 @@ export async function handleGridCapacityRequest(
 
   const lng = parseStrictCoord(req.query?.lng);
   const lat = parseStrictCoord(req.query?.lat);
-  const sg26 = typeof req.query?.sg26 === 'string' && req.query.sg26.trim() !== '' ? req.query.sg26.trim() : null;
+  const sg26 =
+    typeof req.query?.sg26 === 'string' && req.query.sg26.trim() !== ''
+      ? req.query.sg26.trim().slice(0, 64)
+      : null;
+
+  const nowDate = (deps.now ?? (() => new Date()))();
+  const cacheKey =
+    Number.isFinite(lng) && Number.isFinite(lat)
+      ? `${lng.toFixed(4)},${lat.toFixed(4)}`
+      : null;
+
+  if (cacheKey) {
+    const cached = gridSummaryCache.get(cacheKey);
+    if (cached && cached.expiresAt > nowDate.getTime()) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.status(200).json({ data: cached.summary });
+    }
+  }
 
   try {
     const result = await queryGridCapacity(
@@ -70,33 +162,79 @@ export async function handleGridCapacityRequest(
       return res.status(status).json({
         code: result.unavailableReason === 'timeout' ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
         message: 'The municipal electrical grid capacity register is currently unavailable.',
-        data: result,
       });
     }
 
-    return res.status(200).json({ data: result });
+    const summary = redactGridCapacitySummary(result);
+    if (cacheKey) {
+      evictGridSummaryCacheIfFull();
+      gridSummaryCache.set(cacheKey, {
+        expiresAt: nowDate.getTime() + SUMMARY_CACHE_TTL_MS,
+        summary,
+      });
+    }
+
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.status(200).json({ data: summary });
   } catch (error) {
     if (error instanceof GridCapacityInputError) {
       return res.status(400).json({ code: error.code, message: error.message });
     }
     return res.status(500).json({
-      code: 'GRID_CAPACITY_ERROR',
-      message: 'Grid capacity could not be resolved.',
+      code: 'GRID_CAPACITY_SUMMARY_ERROR',
+      message: 'Grid capacity summary could not be resolved.',
     });
   }
+}
+
+export async function handleGridCapacityRequest(
+  req: Request,
+  res: Response,
+  deps: GridCapacityDependencies = {},
+): Promise<Response> {
+  return handleMunicipalArcgisRequest(req, res, {
+    parseQuery: (request) => {
+      const parseStrictCoord = (raw: unknown): number => {
+        if (typeof raw !== 'string' || raw.trim() === '') return Number.NaN;
+        return Number(raw.trim());
+      };
+
+      const lng = parseStrictCoord(request.query?.lng);
+      const lat = parseStrictCoord(request.query?.lat);
+      const sg26 =
+        typeof request.query?.sg26 === 'string' && request.query.sg26.trim() !== ''
+          ? request.query.sg26.trim()
+          : null;
+
+      return { coordinates: [lng, lat] as [number, number], parcelSg26: sg26 };
+    },
+    execute: (query) => queryGridCapacity(query, deps),
+    isInputError: (error): error is GridCapacityInputError =>
+      error instanceof GridCapacityInputError,
+    upstreamUnavailableMessage:
+      'The municipal electrical grid capacity register is currently unavailable.',
+    unexpectedErrorCode: 'GRID_CAPACITY_ERROR',
+    unexpectedErrorMessage: 'Grid capacity could not be resolved.',
+  });
 }
 
 export function createGridCapacityRouter(
   requireAuthMiddleware: (req: Request, res: Response, next: () => void) => unknown,
   deps: GridCapacityDependencies = {},
+  summaryLimiter?: RequestHandler,
 ): Router {
-  const router = Router();
-  router.get(
+  const router = createMunicipalArcgisRouter(
     '/api/infrastructure/grid-capacity',
     requireAuthMiddleware,
-    (req, res) => {
-      void handleGridCapacityRequest(req, res, deps);
-    },
+    (req, res) => handleGridCapacityRequest(req, res, deps),
   );
+  const summaryHandler: RequestHandler = (req, res) => {
+    void handleGridCapacitySummaryRequest(req, res, deps);
+  };
+  if (summaryLimiter) {
+    router.get('/api/infrastructure/grid-capacity/summary', summaryLimiter, summaryHandler);
+  } else {
+    router.get('/api/infrastructure/grid-capacity/summary', summaryHandler);
+  }
   return router;
 }

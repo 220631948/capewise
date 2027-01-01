@@ -35,6 +35,8 @@
  *     Typed immutable payloads passed to PDF generator and verification endpoints
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added per-field provenance contracts (cadastral | user_override)
+ *     for DossierEvaluationPayload, DossierMetadata, and CryptographicVerificationCertificate.
  *   - Initialized 2026-09-04 for CapeWise Suitability Studio & Cryptographic Dossier wave.
  *   - Enforces EPSG:4326 coordinates and CoCT statutory municipal schemas.
  *   - SHA-256 hash guarantees zero tamper risk across client and third-party audits.
@@ -50,6 +52,19 @@ import type { Wgs84Coord, LngLatTuple } from './spatial';
 import type { HousingSuitabilityScore, HousingSuitabilityWeights } from './planning';
 
 export type DossierVerificationStatus = 'valid' | 'tampered' | 'unregistered';
+
+export type DossierFieldProvenance = 'cadastral' | 'user_override';
+
+export type DossierOverridableField = 'zoningCode' | 'extentM2' | 'valuationZar';
+
+export interface DossierFieldProvenanceMap {
+  erfNumber: 'cadastral';
+  suburb: 'cadastral';
+  coordinates: 'cadastral';
+  zoningCode: DossierFieldProvenance;
+  extentM2: DossierFieldProvenance;
+  valuationZar: DossierFieldProvenance;
+}
 
 export interface DossierMetadata {
   dossierId: string;
@@ -68,6 +83,9 @@ export interface DossierMetadata {
   suitabilityTier: string;
   estimatedHousingYieldUnits?: number;
   coordinates: LngLatTuple | Wgs84Coord;
+  provenance?: DossierFieldProvenanceMap;
+  hasUserOverrides?: boolean;
+  overriddenFields?: DossierOverridableField[];
   generatedAt: string;
   tenantId: string;
   issuer: string;
@@ -82,6 +100,9 @@ export interface CryptographicVerificationCertificate {
   verifiedAt: string;
   payloadFingerprint: string;
   attestationText: string;
+  hasUserOverrides?: boolean;
+  overriddenFields?: DossierOverridableField[];
+  provenance?: DossierFieldProvenanceMap;
   metadata?: DossierMetadata;
 }
 
@@ -93,6 +114,7 @@ export interface DossierEvaluationPayload {
   zoningCode?: string;
   valuationZar?: number;
   coordinates?: LngLatTuple | { lng: number; lat: number };
+  provenance?: Partial<Record<keyof DossierFieldProvenanceMap, DossierFieldProvenance>>;
   weights?: Partial<HousingSuitabilityWeights>;
   tenantId?: string;
 }

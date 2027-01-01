@@ -23,12 +23,45 @@
  * ============================================================
  */
 
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
+import { useInRouterContext, useLocation, useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 import { MassingSimulator } from '@/components/3d/MassingSimulator';
 import { calculateStatutoryBulk, getDmsZoningParams } from '@/services/ZoningEnvelopeMassingService';
-import { CadDxfExportCard } from '@/components/planning/CadDxfExportCard';
+import { CadDxfExportCard, type CadDxfExportCardProps } from '@/components/planning/CadDxfExportCard';
 import { Building2, Box, ShieldAlert, ArrowUpRight, CheckCircle2 } from 'lucide-react';
+
+const RouterBoundCadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
+  onSignIn,
+  onSignUp,
+  ...props
+}) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const handleSignIn = useCallback(() => {
+    if (onSignIn) {
+      onSignIn();
+      return;
+    }
+    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location, source: 'cad_dxf_massing' }), {
+      state: { from: location },
+    });
+  }, [location, navigate, onSignIn]);
+
+  const handleSignUp = useCallback(() => {
+    if (onSignUp) {
+      onSignUp();
+      return;
+    }
+    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location, source: 'cad_dxf_massing' }), {
+      state: { from: location },
+    });
+  }, [location, navigate, onSignUp]);
+
+  return <CadDxfExportCard {...props} onSignIn={handleSignIn} onSignUp={handleSignUp} />;
+};
 
 export interface Planning3DMassingViewProps {
   feature: ErfRecord;
@@ -36,6 +69,9 @@ export interface Planning3DMassingViewProps {
   proposedGfaM2?: number;
   onNavigateToDepartures?: () => void;
   onNavigateToDossier?: () => void;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
 }
 
 export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
@@ -44,10 +80,26 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
   proposedGfaM2,
   onNavigateToDepartures,
   onNavigateToDossier,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
 }) => {
+  const inRouterContext = useInRouterContext();
   const parcelAreaM2 = useMemo(() => {
-    const raw = Number(feature.areaSqm) || Number((feature.properties as any)?.['SHAPE.STArea()']) || 540;
-    return raw > 0 ? raw : 540;
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    const featAny = feature as unknown as Record<string, unknown>;
+    const raw = Number(
+      feature.areaSqm ||
+      props['SHAPE.STArea()'] ||
+      props.SHAPE_Area ||
+      props.Shape_Area ||
+      props.AREA_SQM ||
+      props.areaSqm ||
+      featAny.extentSqm ||
+      featAny.extentM2 ||
+      500
+    );
+    return Number.isFinite(raw) && raw > 0 ? raw : 500;
   }, [feature]);
 
   const zoningCode = feature.zoning || 'SR1';
@@ -155,7 +207,23 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       </div>
 
       {/* Architect 4-layer CAD / DXF Export */}
-      <CadDxfExportCard feature={feature} proposedHeightM={proposedHeightM} />
+      {inRouterContext ? (
+        <RouterBoundCadDxfExportCard
+          feature={feature}
+          proposedHeightM={proposedHeightM}
+          onSignIn={onSignIn}
+          onSignUp={onSignUp}
+          onExportDossier={onExportDossier}
+        />
+      ) : (
+        <CadDxfExportCard
+          feature={feature}
+          proposedHeightM={proposedHeightM}
+          onSignIn={onSignIn}
+          onSignUp={onSignUp}
+          onExportDossier={onExportDossier}
+        />
+      )}
 
       {/* Action Row */}
       <div className="flex items-center gap-2 pt-2">

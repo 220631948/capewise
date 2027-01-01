@@ -52,6 +52,12 @@
  *     and structured agent rates summary cards.
  *   - 2026-12-30: Unified agricultural gating, RangeError validation, 32mm
  *     meter support, and full disclaimer/utility assertions in Tier-0 evidence.
+ *   - 2026-12-30: Enforced fail-closed CoCT DMS zoning gating via classifyCoctZoning()
+ *     for both explicit categories and zoningCode inference (AG/RU, CO1/CO2, OS,
+ *     TR, UT, and unrecognized codes).
+ *   - 2027-01-01: Included gated categories (agricultural, community, pbo) in
+ *     inputSchema.properties.category.enum so AgentEngine runtime schema validation
+ *     routes explicit farm/community queries to the handler's statutory tariff gate.
  *
  * AI AGENT NOTES:
  *   - Never import @turf/* here; keep Turf-free for lazy chunk boundaries.
@@ -70,6 +76,7 @@ import type {
 } from '../types';
 import {
   checkValuationSanityZar,
+  classifyCoctZoning,
   classifyCoctZoningToCategory,
   coctFY2025,
   computeCoctRates,
@@ -80,6 +87,7 @@ import {
   type ValuationSanityCheck,
 } from '../../services/municipalRatesService';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '../../config/complianceFlags';
+import { formatSignedZar, formatZar } from '../../utils/formatters';
 
 export interface CoctMunicipalRatesInput {
   marketValueZar?: number | null;
@@ -136,15 +144,13 @@ function normalizeZoningCode(
 ): string | null {
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
-    if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
-    return trimmed;
+    return trimmed || null;
   }
   if (raw && typeof raw === 'object') {
     const candidate = raw.zoneCode ?? raw.CODE ?? raw.ZONING_CODE;
     if (typeof candidate === 'string') {
       const trimmed = candidate.trim();
-      if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
-      return trimmed;
+      return trimmed || null;
     }
   }
   return null;
@@ -159,18 +165,7 @@ function zoningLabelForFy2025(category: CoctRatesCategory, zoningCode: string | 
   return 'Single Residential 1';
 }
 
-function formatWholeZar(amount: number): string {
-  const abs = Math.abs(Math.round(amount)).toLocaleString('en-US');
-  return amount < 0 ? `-R ${abs}` : `R ${abs}`;
-}
-
-function formatSignedZar(delta: number): string {
-  const rounded = Math.round(delta);
-  const abs = Math.abs(rounded).toLocaleString('en-US');
-  if (rounded > 0) return `+R ${abs}`;
-  if (rounded < 0) return `-R ${abs}`;
-  return 'R 0';
-}
+const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 
 export function isCoctMunicipalRatesPayload(
   value: unknown
@@ -206,9 +201,9 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
         },
         category: {
           type: 'string',
-          enum: ['residential', 'commercial', 'industrial'],
+          enum: ['residential', 'commercial', 'industrial', 'agricultural', 'community', 'pbo'],
           description:
-            'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural is gated pending tariff verification).',
+            'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural, community, and pbo are gated pending statutory/tariff verification).',
         },
         zoningCode: {
           type: 'string',
@@ -248,7 +243,12 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
             : String(input.category);
         if (normalizedCategory === 'agricultural') {
           throw new Error(
-            'Agricultural rating category is gated pending tariff verification.'
+            'Agricultural rating category is gated pending tariff verification. Agricultural tariffs require manual verification against the MPRA 1:0.25 cap and local municipal roll.'
+          );
+        }
+        if (normalizedCategory === 'community' || normalizedCategory === 'pbo') {
+          throw new Error(
+            'Community rating category is gated pending statutory verification: places of worship are exempt under MPRA s17(1)(i) and Public Benefit Organisations (PBOs) face a 1:0.25 cap under MPRA s19(1)(b). Please confirm the statutory rating category.'
           );
         }
         if (!VALID_CATEGORIES.has(normalizedCategory as CoctRatesCategory)) {
@@ -259,7 +259,24 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
         category = normalizedCategory as CoctRatesCategory;
         categorySource = 'explicit';
       } else if (zoningCode) {
-        category = classifyCoctZoningToCategory(zoningCode);
+        const zoningClassification = classifyCoctZoning(zoningCode);
+        if (zoningClassification.status === 'gated' || !zoningClassification.category) {
+          if (zoningClassification.classification === 'agricultural') {
+            throw new Error(
+              `Agricultural rating category is gated pending tariff verification (zoning ${zoningCode}). Agricultural tariffs require manual verification against the MPRA 1:0.25 cap and local municipal roll.`
+            );
+          }
+          if (zoningClassification.classification === 'community') {
+            throw new Error(
+              `Community zone "${zoningCode}" is gated pending statutory verification: places of worship are exempt under MPRA s17(1)(i) and Public Benefit Organisations (PBOs) face a 1:0.25 cap under MPRA s19(1)(b). Please confirm the statutory rating category.`
+            );
+          }
+          throw new Error(
+            zoningClassification.gateReason ??
+              `Zoning code "${zoningCode}" is gated pending statutory verification. Please confirm an explicit rating category (residential, commercial, or industrial).`
+          );
+        }
+        category = zoningClassification.category;
         categorySource = 'zoning_inferred';
       }
 
@@ -408,19 +425,19 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
 
       const sanityWarning = sanityCheck.suspicious
         ? sanityCheck.suggestedZar !== null
-          ? `Valuation sanity warning (${sanityCheck.reason}): did you mean ${formatWholeZar(sanityCheck.suggestedZar)}?`
+          ? `Valuation sanity warning (${sanityCheck.reason}): did you mean ${formatZar(sanityCheck.suggestedZar, WHOLE_ZAR_OPTIONS)}?`
           : `Valuation sanity warning (${sanityCheck.reason}): unusually low ZAR valuation`
         : null;
 
       const assertions: string[] = [
-        `Market Value: ${formatWholeZar(marketValueZar)} (${category}${zoningCode ? `, zoning ${zoningCode}` : ''})`,
-        `FY2026/27 Post-SAPOA Rates: ${formatWholeZar(fy2026PostSapoa.monthlyRatesZar)}/mo (${formatWholeZar(fy2026PostSapoa.annualRatesZar)}/yr)`,
-        `Exemption Applied: ${formatWholeZar(fy2026PostSapoa.exemptValueZar)}`,
+        `Market Value: ${formatZar(marketValueZar, WHOLE_ZAR_OPTIONS)} (${category}${zoningCode ? `, zoning ${zoningCode}` : ''})`,
+        `FY2026/27 Post-SAPOA Rates: ${formatZar(fy2026PostSapoa.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo (${formatZar(fy2026PostSapoa.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr)`,
+        `Exemption Applied: ${formatZar(fy2026PostSapoa.exemptValueZar, WHOLE_ZAR_OPTIONS)}`,
         `Utilities Status: ${fy2026PostSapoa.utilitiesStatus}`,
       ];
       if (fy2025 && monthlyDeltaZar !== null && annualDeltaZar !== null) {
         assertions.push(
-          `FY2025 Baseline Rates: ${formatWholeZar(fy2025.monthlyRatesZar)}/mo (${formatWholeZar(fy2025.annualRatesZar)}/yr); Delta: ${formatSignedZar(monthlyDeltaZar)}/mo (${formatSignedZar(annualDeltaZar)}/yr)`
+          `FY2025 Baseline Rates: ${formatZar(fy2025.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/mo (${formatZar(fy2025.annualRatesZar, WHOLE_ZAR_OPTIONS)}/yr); Delta: ${formatSignedZar(monthlyDeltaZar)}/mo (${formatSignedZar(annualDeltaZar)}/yr)`
         );
       }
       if (fy2026PostSapoa.rebateCapExceeded) {
@@ -446,12 +463,12 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
       ];
 
       const summaryLines = [
-        `CoCT Municipal Rates Estimate (${category}${zoningCode ? ` via ${zoningCode}` : ''}, ${formatWholeZar(marketValueZar)}):`,
-        `• FY2026/27 Post-SAPOA: ${formatWholeZar(fy2026PostSapoa.monthlyRatesZar)}/month (${formatWholeZar(fy2026PostSapoa.annualRatesZar)}/year), exemption ${formatWholeZar(fy2026PostSapoa.exemptValueZar)}`,
+        `CoCT Municipal Rates Estimate (${category}${zoningCode ? ` via ${zoningCode}` : ''}, ${formatZar(marketValueZar, WHOLE_ZAR_OPTIONS)}):`,
+        `• FY2026/27 Post-SAPOA: ${formatZar(fy2026PostSapoa.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/month (${formatZar(fy2026PostSapoa.annualRatesZar, WHOLE_ZAR_OPTIONS)}/year), exemption ${formatZar(fy2026PostSapoa.exemptValueZar, WHOLE_ZAR_OPTIONS)}`,
       ];
       if (fy2025 && monthlyDeltaZar !== null && annualDeltaZar !== null) {
         summaryLines.push(
-          `• FY2025 Baseline: ${formatWholeZar(fy2025.monthlyRatesZar)}/month (${formatWholeZar(fy2025.annualRatesZar)}/year)`,
+          `• FY2025 Baseline: ${formatZar(fy2025.monthlyRatesZar, WHOLE_ZAR_OPTIONS)}/month (${formatZar(fy2025.annualRatesZar, WHOLE_ZAR_OPTIONS)}/year)`,
           `• Change (FY2025 → FY2026/27): ${formatSignedZar(monthlyDeltaZar)}/month (${formatSignedZar(annualDeltaZar)}/year)`
         );
       }

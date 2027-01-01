@@ -586,18 +586,16 @@ export const HeritagePage: React.FC = () => {
         </div>
       </form>
 
-      {/* Guest Sign-in or Sealed Dossier Prompt for PDF Export */}
+      {/* Guest Sign-in / Sealed Dossier Prompt for Branded PDF Export */}
       {isGuest && guestExportPromptOpen && result && (
         <div
           role="status"
           className="p-4 rounded-xl border border-primary-500/30 bg-primary-500/10 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
         >
           <div className="space-y-0.5 text-xs text-fg-primary">
-            <span className="font-bold block">
-              Sign in or order a sealed dossier to export PDF
-            </span>
+            <span className="font-bold block">Sign in to export the branded PDF summary</span>
             <p className="text-fg-secondary">
-              Full branded PDF export for Erf {result.erfNumber} ({result.suburb}) requires a free signed-in workspace account, or order a cryptographically sealed PermitWise Feasibility Dossier (R{tier2Spec.priceZar}) with no subscription required.
+              Full branded PDF exports require a signed-in workspace account, or you can order a one-time cryptographically sealed PermitWise dossier for Erf {result.erfNumber} ({result.suburb}) without signing in.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -845,7 +843,7 @@ export const HeritagePage: React.FC = () => {
             </div>
           </div>
 
-          {/* PermitWise R450 Dossier Conversion Card (Rendered for all completed screenings) */}
+          {/* PermitWise Tier 2 Sealed Dossier Conversion Card (Always rendered for completed screenings) */}
           <section
             aria-labelledby="heritage-dossier-cta-heading"
             className="p-5 rounded-2xl border border-primary-500/30 bg-elevated shadow-xs space-y-4"
@@ -853,51 +851,59 @@ export const HeritagePage: React.FC = () => {
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-2 flex-1">
                 {hasRenovationRiskWarning ? (
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-state-warning/15 px-2.5 py-1 text-xs font-semibold text-state-warning">
-                    <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Renovation &amp; Permit Deal-Killer Check</span>
-                  </div>
+                  <>
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-state-warning/15 px-2.5 py-1 text-xs font-semibold text-state-warning">
+                      <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Renovation &amp; Permit Deal-Killer Check</span>
+                    </div>
+                    <h3
+                      id="heritage-dossier-cta-heading"
+                      className="text-base font-bold text-fg-primary"
+                    >
+                      Flagged Heritage Risk on Erf {result.erfNumber} ({result.suburb}) — Verify Full Permit Blockers Before Renovating
+                    </h3>
+                    <p className="text-xs text-fg-secondary">
+                      {tier2Spec.title} combines HPOZ overlays, DMS 2015 zoning envelopes, environmental hazards, Section 42 departure deltas, and hard-blocker checks in a cryptographically sealed PDF report.
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-fg-secondary pt-1">
+                      {renovationRiskSignals.map((signal, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{signal}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
                 ) : (
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-primary-500/15 px-2.5 py-1 text-xs font-semibold text-primary-700 dark:text-primary-300">
-                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Full Permit &amp; Zoning Due-Diligence Check</span>
-                  </div>
-                )}
-                <h3
-                  id="heritage-dossier-cta-heading"
-                  className="text-base font-bold text-fg-primary"
-                >
-                  {hasRenovationRiskWarning
-                    ? `Flagged Heritage Risk on Erf ${result.erfNumber} (${result.suburb}) — Verify Full Permit Blockers Before Renovating`
-                    : `Outside Mapped HPOZ on Erf ${result.erfNumber} (${result.suburb}) — Confirm Full Permit & Zoning Due Diligence`}
-                </h3>
-                <p className="text-xs text-fg-secondary">
-                  {tier2Spec.title} combines HPOZ overlays, DMS 2015 zoning envelopes, environmental hazards, Section 42 departure deltas, and hard-blocker checks in a cryptographically sealed PDF report.
-                </p>
-                {renovationRiskSignals.length > 0 ? (
-                  <ul className="space-y-1.5 text-xs text-fg-secondary pt-1">
-                    {renovationRiskSignals.map((signal, idx) => (
-                      <li key={idx} className="flex items-start gap-2">
-                        <AlertTriangle className="w-3.5 h-3.5 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
-                        <span>{signal}</span>
+                  <>
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-primary-500/15 px-2.5 py-1 text-xs font-semibold text-primary-700 dark:text-primary-300">
+                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Pre-Renovation Statutory Due Diligence</span>
+                    </div>
+                    <h3
+                      id="heritage-dossier-cta-heading"
+                      className="text-base font-bold text-fg-primary"
+                    >
+                      Verify Full Permit &amp; Zoning Constraints for Erf {result.erfNumber} ({result.suburb})
+                    </h3>
+                    <p className="text-xs text-fg-secondary">
+                      Outside mapped HPOZ boundaries does not clear a parcel of zoning, environmental, or permit constraints. {tier2Spec.title} combines DMS 2015 zoning envelopes, environmental hazards, Section 42 departure deltas, and hard-blocker checks in a cryptographically sealed PDF report.
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-fg-secondary pt-1">
+                      <li className="flex items-start gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>Verify DMS 2015 setbacks, coverage, floor factor, and secondary dwelling rights before submitting plans.</span>
                       </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <ul className="space-y-1.5 text-xs text-fg-secondary pt-1">
-                    <li className="flex items-start gap-2">
-                      <Info className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
-                      <span>
-                        Outside mapped HPOZ boundaries does not guarantee permit-free renovations — confirm DMS 2015 zoning envelopes, building lines, and environmental constraints.
-                      </span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <ShieldCheck className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
-                      <span>
-                        Order a sealed due-diligence dossier covering statutory hard blockers, departure deltas, and verifiable provenance before submitting building plans.
-                      </span>
-                    </li>
-                  </ul>
+                      <li className="flex items-start gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>Screen floodlines, coastal setbacks, wildfire exposure, and statutory departure triggers in one dossier.</span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>Receive a cryptographically sealed verification record documenting live HPOZ and NHRA Section 34 screening status.</span>
+                      </li>
+                    </ul>
+                  </>
                 )}
               </div>
 
