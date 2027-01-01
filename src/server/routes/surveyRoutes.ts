@@ -8,8 +8,9 @@
  *
  * RESPONSIBILITIES:
  *   - POST /api/survey/import-package: Authenticated package ingestion
- *     with SHA-256 validation, SQLite schema extraction, magic-byte + EXIF-stripping
- *     photo sanitization, tenant-scoped Azure Blob Storage upload, and ACID insertion
+ *     with async SHA-256 validation, bounded-concurrency photo processing,
+ *     SQLite schema extraction, magic-byte + EXIF-stripping photo sanitization,
+ *     tenant-scoped Azure Blob Storage upload, and ACID insertion
  *   - GET /api/survey/inspections/:parcelId: Parcel inspection history
  *   - POST /api/survey/inspections/:id/qa-review: QA approval state machine
  *   - DELETE /api/survey/inspections/:id: Admin-gated POPIA erasure of Azure blobs,
@@ -86,6 +87,7 @@ const execFileAsync = promisify(execFile);
 const EXTRACTOR_TIMEOUT_MS = 30_000;
 const EXTRACTOR_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
 const MAX_PHOTO_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
+const PHOTO_PROCESSING_CONCURRENCY = 4;
 
 const ROOT_DIR = process.cwd();
 const EXTRACTOR_SCRIPT = path.join(ROOT_DIR, 'scripts', 'field', 'extract_survey_gpkg.py');
@@ -125,6 +127,11 @@ function readZipEntryAsync(entry: AdmZip.IZipEntry): Promise<Buffer> {
       reject(err instanceof Error ? err : new Error(String(err)));
     }
   });
+}
+
+async function sha256HexAsync(data: Buffer): Promise<string> {
+  const digest = await crypto.webcrypto.subtle.digest('SHA-256', data);
+  return Buffer.from(digest).toString('hex');
 }
 
 const SURVEY_TENANT_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
@@ -305,7 +312,7 @@ export function createSurveyRouter(
       const gpkgData = await readZipEntryAsync(gpkgEntry);
 
       // D. Verify SHA-256 Checksum against manifest
-      const computedGpkgSha = crypto.createHash('sha256').update(gpkgData).digest('hex');
+      const computedGpkgSha = await sha256HexAsync(gpkgData);
       const expectedGpkgSha = manifest.checksums?.['survey_data.gpkg'];
 
       if (expectedGpkgSha && expectedGpkgSha !== computedGpkgSha) {
@@ -431,6 +438,15 @@ export function createSurveyRouter(
         }
       }
 
+      interface PreparedPhotoJob {
+        index: number;
+        photo: Record<string, unknown>;
+        resolvedInspectionId: string;
+        rawFilePath: string;
+        photoEntry: AdmZip.IZipEntry | null;
+        serverPhotoId: string;
+      }
+
       interface PreparedPhotoUpload {
         serverPhotoId: string;
         resolvedInspectionId: string;
@@ -441,11 +457,9 @@ export function createSurveyRouter(
         sha256Hash: string;
       }
 
-      // First pass: validate size, magic bytes, and strip EXIF/GPS metadata for every
-      // photo entry before writing anything to Azure Blob Storage.
-      const preparedPhotos: PreparedPhotoUpload[] = [];
-      let requiresBlobUpload = false;
-
+      // First pass: pre-validate photo ZIP entry header sizes upfront before
+      // starting concurrent decompression, EXIF sanitization, or blob uploads.
+      const photoJobs: PreparedPhotoJob[] = [];
       for (let i = 0; i < rawPhotos.length; i++) {
         const photo = rawPhotos[i];
         const resolvedInspectionId = resolvedPhotoInspectionIds[i];
@@ -464,46 +478,119 @@ export function createSurveyRouter(
             zip.getEntry(`field_pilot/DCIM/${path.basename(rawFilePath)}`);
         }
 
-        const serverPhotoId = crypto.randomUUID();
-        let photoSha = photo.sha256_hash || '';
-        let sanitizedBuffer: Buffer | null = null;
-
-        if (photoEntry) {
-          if (photoEntry.header.size > MAX_PHOTO_UNCOMPRESSED_BYTES) {
-            return res.status(400).json({
-              error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
-            });
-          }
-
-          const photoBytes = await readZipEntryAsync(photoEntry);
-          if (photoBytes.length > MAX_PHOTO_UNCOMPRESSED_BYTES) {
-            return res.status(400).json({
-              error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
-            });
-          }
-
-          try {
-            const sanitized = await sanitizeSurveyPhoto(photoBytes);
-            sanitizedBuffer = sanitized.buffer;
-            photoSha = sanitized.sha256Hash;
-            requiresBlobUpload = true;
-          } catch (sanitizeErr: unknown) {
-            if (sanitizeErr instanceof SurveyPhotoValidationError) {
-              return res.status(400).json({ error: sanitizeErr.message });
-            }
-            throw sanitizeErr;
-          }
+        if (photoEntry && photoEntry.header.size > MAX_PHOTO_UNCOMPRESSED_BYTES) {
+          return res.status(400).json({
+            error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
+          });
         }
 
-        preparedPhotos.push({
-          serverPhotoId,
+        photoJobs.push({
+          index: i,
+          photo,
           resolvedInspectionId,
           rawFilePath,
-          caption: photo.caption || '',
-          compassHeadingDeg: photo.compass_heading_deg || photo.compassHeadingDeg || '0.0',
-          sanitizedBuffer,
-          sha256Hash: photoSha,
+          photoEntry,
+          serverPhotoId: crypto.randomUUID(),
         });
+      }
+
+      // Start hashing the full archive off the event loop before photo processing begins
+      const archiveSha256Promise = sha256HexAsync(zipBuffer);
+      archiveSha256Promise.catch(() => undefined);
+
+      // Second pass: decompress, enforce post-decompression size cap, validate magic bytes,
+      // and strip EXIF/GPS metadata concurrently with a bounded worker pool before uploading
+      // any blobs to Azure Blob Storage.
+      const preparedPhotos: PreparedPhotoUpload[] = new Array(photoJobs.length);
+      let requiresBlobUpload = false;
+      let nextPhotoIndex = 0;
+      let firstFailure:
+        | { kind: 'client'; status: number; body: Record<string, unknown> }
+        | { kind: 'server'; error: unknown }
+        | null = null;
+
+      const sanitizeWorkerCount = Math.min(PHOTO_PROCESSING_CONCURRENCY, photoJobs.length);
+      const sanitizeWorkers = Array.from({ length: sanitizeWorkerCount }, async () => {
+        while (firstFailure === null) {
+          const currentIndex = nextPhotoIndex++;
+          if (currentIndex >= photoJobs.length) {
+            break;
+          }
+
+          const item = photoJobs[currentIndex];
+          try {
+            let photoSha =
+              typeof item.photo.sha256_hash === 'string' ? item.photo.sha256_hash : '';
+            let sanitizedBuffer: Buffer | null = null;
+
+            if (item.photoEntry) {
+              const photoBytes = await readZipEntryAsync(item.photoEntry);
+              if (photoBytes.length > MAX_PHOTO_UNCOMPRESSED_BYTES) {
+                if (firstFailure === null) {
+                  firstFailure = {
+                    kind: 'client',
+                    status: 400,
+                    body: {
+                      error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
+                    },
+                  };
+                }
+                break;
+              }
+
+              if (firstFailure !== null) {
+                break;
+              }
+
+              try {
+                const sanitized = await sanitizeSurveyPhoto(photoBytes);
+                sanitizedBuffer = sanitized.buffer;
+                photoSha = sanitized.sha256Hash;
+                requiresBlobUpload = true;
+              } catch (sanitizeErr: unknown) {
+                if (sanitizeErr instanceof SurveyPhotoValidationError) {
+                  if (firstFailure === null) {
+                    firstFailure = {
+                      kind: 'client',
+                      status: 400,
+                      body: { error: sanitizeErr.message },
+                    };
+                  }
+                  break;
+                }
+                throw sanitizeErr;
+              }
+            }
+
+            const caption = typeof item.photo.caption === 'string' ? item.photo.caption : '';
+            const heading =
+              item.photo.compass_heading_deg ?? item.photo.compassHeadingDeg ?? '0.0';
+
+            preparedPhotos[item.index] = {
+              serverPhotoId: item.serverPhotoId,
+              resolvedInspectionId: item.resolvedInspectionId,
+              rawFilePath: item.rawFilePath,
+              caption,
+              compassHeadingDeg: String(heading || '0.0'),
+              sanitizedBuffer,
+              sha256Hash: photoSha,
+            };
+          } catch (workerErr) {
+            if (firstFailure === null) {
+              firstFailure = { kind: 'server', error: workerErr };
+            }
+            break;
+          }
+        }
+      });
+
+      await Promise.allSettled(sanitizeWorkers);
+
+      if (firstFailure !== null) {
+        if (firstFailure.kind === 'client') {
+          return res.status(firstFailure.status).json(firstFailure.body);
+        }
+        throw firstFailure.error;
       }
 
       if (requiresBlobUpload && !photoBlobStore) {
@@ -512,34 +599,63 @@ export function createSurveyRouter(
         });
       }
 
-      const validatedPhotos: InspectionPhotoInput[] = [];
-      for (const prepared of preparedPhotos) {
-        let blobPath = prepared.rawFilePath;
-        if (prepared.sanitizedBuffer && photoBlobStore) {
-          blobPath = await photoBlobStore.uploadPhoto(
-            tenantId,
-            prepared.serverPhotoId,
-            prepared.sanitizedBuffer,
-            {
-              sha256Hash: prepared.sha256Hash,
-              inspectionId: prepared.resolvedInspectionId,
-            }
-          );
-          uploadedBlobPaths.push(blobPath);
-        }
+      // Third pass: upload sanitized photos to tenant-scoped Azure Blob Storage with
+      // bounded concurrency while preserving deterministic insertion order and race-free rollback.
+      const validatedPhotos: InspectionPhotoInput[] = new Array(preparedPhotos.length);
+      let nextUploadIndex = 0;
+      let hasUploadError = false;
+      let firstUploadError: unknown = null;
 
-        validatedPhotos.push({
-          id: prepared.serverPhotoId,
-          inspectionId: prepared.resolvedInspectionId,
-          blobPath,
-          caption: prepared.caption,
-          compassHeadingDeg: prepared.compassHeadingDeg,
-          sha256Hash: prepared.sha256Hash,
-        });
+      const uploadWorkerCount = Math.min(PHOTO_PROCESSING_CONCURRENCY, preparedPhotos.length);
+      const uploadWorkers = Array.from({ length: uploadWorkerCount }, async () => {
+        while (!hasUploadError) {
+          const currentIndex = nextUploadIndex++;
+          if (currentIndex >= preparedPhotos.length) {
+            break;
+          }
+
+          const prepared = preparedPhotos[currentIndex];
+          try {
+            let blobPath = prepared.rawFilePath;
+            if (prepared.sanitizedBuffer && photoBlobStore) {
+              blobPath = await photoBlobStore.uploadPhoto(
+                tenantId,
+                prepared.serverPhotoId,
+                prepared.sanitizedBuffer,
+                {
+                  sha256Hash: prepared.sha256Hash,
+                  inspectionId: prepared.resolvedInspectionId,
+                }
+              );
+              uploadedBlobPaths.push(blobPath);
+            }
+
+            validatedPhotos[currentIndex] = {
+              id: prepared.serverPhotoId,
+              inspectionId: prepared.resolvedInspectionId,
+              blobPath,
+              caption: prepared.caption,
+              compassHeadingDeg: prepared.compassHeadingDeg,
+              sha256Hash: prepared.sha256Hash,
+            };
+          } catch (uploadErr) {
+            if (!hasUploadError) {
+              hasUploadError = true;
+              firstUploadError = uploadErr;
+            }
+            break;
+          }
+        }
+      });
+
+      await Promise.allSettled(uploadWorkers);
+
+      if (hasUploadError) {
+        throw firstUploadError;
       }
 
       // I. Persist Batch, Inspections, and Photos Transactionally
-      const archiveSha256 = crypto.createHash('sha256').update(zipBuffer).digest('hex');
+      const archiveSha256 = await archiveSha256Promise;
 
       await dbOps.createFieldImportBatch({
         id: batchId,
