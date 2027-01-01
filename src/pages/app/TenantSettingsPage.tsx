@@ -36,6 +36,7 @@
  *     updateTenant Firestore writes; settings UI
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added autoComplete="organization" to the organization name input (#tenant-org-name) for WCAG 2.2 SC 1.3.5.
  *   - 2026-12-24: Hydrated all 11 tenant settings and logoUrl from Firestore,
  *     replaced mock logo upload with PNG/200KB validation + Firebase Storage
  *     upload on save, and wired authenticated GET/POST/DELETE /api/keys with a
@@ -246,6 +247,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [currency, setCurrency] = useState(DEFAULT_TENANT_SETTINGS.currency);
   const [language, setLanguage] = useState(DEFAULT_TENANT_SETTINGS.language);
   const [timezone, setTimezone] = useState(DEFAULT_TENANT_SETTINGS.timezone);
+  const [billingLegalName, setBillingLegalName] = useState(DEFAULT_TENANT_SETTINGS.billingLegalName);
+  const [billingVatNumber, setBillingVatNumber] = useState(DEFAULT_TENANT_SETTINGS.billingVatNumber);
+  const [billingAddress, setBillingAddress] = useState(DEFAULT_TENANT_SETTINGS.billingAddress);
 
   // Security Sub-states
   const [mfaEnabled, setMfaEnabled] = useState(DEFAULT_TENANT_SETTINGS.mfaEnabled);
@@ -335,6 +339,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setCurrency(resolved.currency);
       setLanguage(resolved.language);
       setTimezone(resolved.timezone);
+      setBillingLegalName(resolved.billingLegalName);
+      setBillingVatNumber(resolved.billingVatNumber);
+      setBillingAddress(resolved.billingAddress);
       setMfaEnabled(resolved.mfaEnabled);
       setPasswordExpiration(resolved.passwordExpiration);
       setSessionTimeout(resolved.sessionTimeout);
@@ -558,6 +565,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       scrollToTopSafely();
       return;
     }
+
+    const normalizedVatNumber = billingVatNumber.replace(/\s+/g, '').trim();
+    if (normalizedVatNumber && !/^\d{10}$/.test(normalizedVatNumber)) {
+      setErrorMsg('South African VAT Registration Number must be exactly 10 digits.');
+      scrollToTopSafely();
+      return;
+    }
     
     setSaving(true);
     clearSuccessNotice();
@@ -566,6 +580,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     try {
       const trimmedName = orgName.trim();
       const trimmedDisclaimer = customDisclaimer.trim();
+      const trimmedBillingLegalName = billingLegalName.trim();
+      const trimmedBillingAddress = billingAddress.trim();
       let effectiveLogoUrl = persistedLogoUrl;
 
       if (pendingLogoFile) {
@@ -596,6 +612,15 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         defaultZoom,
         ...(effectiveLogoUrl || tenant?.logoUrl || logoRemoved ? { logoUrl: effectiveLogoUrl } : {}),
         ...(trimmedDisclaimer || tenant?.customDisclaimer ? { customDisclaimer: trimmedDisclaimer } : {}),
+        ...(trimmedBillingLegalName || tenant?.billingLegalName
+          ? { billingLegalName: trimmedBillingLegalName }
+          : {}),
+        ...(normalizedVatNumber || tenant?.billingVatNumber
+          ? { billingVatNumber: normalizedVatNumber }
+          : {}),
+        ...(trimmedBillingAddress || tenant?.billingAddress
+          ? { billingAddress: trimmedBillingAddress }
+          : {}),
       };
 
       await saveTenant(profile.tenantId, settingsPatch);
@@ -634,6 +659,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setPendingLogoFile(null);
       setLogoRemoved(false);
       setLogoError(null);
+      setBillingLegalName(trimmedBillingLegalName);
+      setBillingVatNumber(normalizedVatNumber);
+      setBillingAddress(trimmedBillingAddress);
       invalidateTenantBrandingCache();
       setTenant((prev) => (prev ? { ...prev, ...settingsPatch } : prev));
       showSuccessNotice('Workspace configurations saved successfully.', 5000);
@@ -1284,6 +1312,73 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       <option value="UTC+0 (GMT)">GMT (UTC+00:00) London</option>
                       <option value="UTC-5 (EST)">EST (UTC-05:00) New York</option>
                     </select>
+                  </div>
+                </div>
+
+                <div className="border-t border-border-subtle pt-5 space-y-4" data-testid="billing-profile-section">
+                  <div>
+                    <SectionHeading className="text-sm font-bold text-fg-primary flex items-center gap-2">
+                      <CreditCard aria-hidden="true" className="w-4 h-4 text-primary-600" />
+                      Billing Profile (Tax Invoices)
+                    </SectionHeading>
+                    <p className="text-xs text-fg-secondary mt-1">
+                      Registered legal details printed on your downloadable South African PDF tax invoices for input VAT claims.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div className="space-y-1.5">
+                      <label htmlFor="tenant-billing-legal-name" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
+                        Legal Entity Name
+                      </label>
+                      <input
+                        id="tenant-billing-legal-name"
+                        name="tenantBillingLegalName"
+                        type="text"
+                        value={billingLegalName}
+                        onChange={(e) => setBillingLegalName(e.target.value)}
+                        placeholder="e.g. Table Bay Property Advisory (Pty) Ltd"
+                        aria-label="Legal Entity Name"
+                        className="w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="tenant-billing-vat-number" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
+                        VAT Registration Number (10 digits)
+                      </label>
+                      <input
+                        id="tenant-billing-vat-number"
+                        name="tenantBillingVatNumber"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={14}
+                        value={billingVatNumber}
+                        onChange={(e) => setBillingVatNumber(e.target.value)}
+                        placeholder="e.g. 4123456789"
+                        aria-label="VAT Registration Number"
+                        className="w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm font-mono focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors"
+                      />
+                      <span className="text-[11px] text-fg-secondary block">
+                        Optional. Enter your 10-digit South African VAT number to include it on subscription tax invoices.
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="tenant-billing-address" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
+                      Billing Physical / Postal Address
+                    </label>
+                    <textarea
+                      id="tenant-billing-address"
+                      name="tenantBillingAddress"
+                      rows={3}
+                      value={billingAddress}
+                      onChange={(e) => setBillingAddress(e.target.value)}
+                      placeholder="e.g. 14 Long Street, Cape Town City Centre, 8001, South Africa"
+                      aria-label="Billing Address"
+                      className="w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors resize-y"
+                    />
                   </div>
                 </div>
 

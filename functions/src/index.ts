@@ -56,6 +56,8 @@
  * KEY ELEMENTS:
  *   - onPropertyCreated, onPropertyUpdated       (from ./watchlistAlerts)
  *   - scheduledSpatialMonitoringAgent            (from ./spatialMonitoringAgent)
+ *   - processSpatialMonitoringWatchlist          (from ./spatialMonitoringAgent)
+ *   - syncWatchlistMonitorState                  (from ./spatialMonitoringAgent)
  *   - gisAgent                                   (from ./gisAgent)
  *   - validateInviteCode                         (from ./invite)
  *
@@ -67,9 +69,12 @@
  *     N/A (barrel module; no runtime logic)
  *   Output:
  *     Re-exports used by the Functions runtime to register triggers
- *     (Firestore events, Cloud Scheduler onSchedule, HTTPS, and onCall endpoints).
+ *     (Firestore events, Cloud Scheduler onSchedule, Cloud Tasks onTaskDispatched,
+ *     HTTPS, and onCall endpoints).
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Exported `processSpatialMonitoringWatchlist` (`onTaskDispatched`)
+ *     and `syncWatchlistMonitorState` (`onDocumentWritten`).
  *   - 2026-12-29: Exported `scheduledSpatialMonitoringAgent` (`onSchedule`).
  *   - Adding a new Cloud Function file requires a new export line here
  *     for it to be deployed.
@@ -80,6 +85,10 @@
  * ============================================================
  */
 export { onPropertyCreated, onPropertyUpdated } from './watchlistAlerts';
-export { scheduledSpatialMonitoringAgent } from './spatialMonitoringAgent';
+export {
+  scheduledSpatialMonitoringAgent,
+  processSpatialMonitoringWatchlist,
+  syncWatchlistMonitorState,
+} from './spatialMonitoringAgent';
 export { gisAgent } from './gisAgent';
 export { validateInviteCode } from './invite';
