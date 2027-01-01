@@ -19,7 +19,7 @@
  *
  * DEPENDENCIES:
  *   - @/contexts/AuthContext (useAuth.logout), react-router (useNavigate).
- *   - @/components/ui (Button), lucide-react (LogOut).
+ *   - @/components/ui/Button (Button), lucide-react (LogOut).
  *
  * DATA FLOW:
  *   Input:
@@ -28,6 +28,9 @@
  *     Button click triggers logout + navigation.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Imported Button directly from @/components/ui/Button instead
+ *     of the @/components/ui barrel to keep motion/react components out of
+ *     CollapsibleSidebar and AppRouteShell.
  *   - 2026-12-30: Clear pending auth return-context snapshot on explicit sign-out
  *     and switch redirect target from legacy /signin alias to canonical /sign-in.
  *   - 2026-11-12: "Sign Out Session"→"Sign out" (aria-label, title, visible text).
@@ -41,7 +44,7 @@
 import React from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate } from 'react-router';
-import { Button } from '@/components/ui';
+import { Button } from '@/components/ui/Button';
 import { LogOut } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearAuthReturnContext } from '@/utils/authReturnContext';

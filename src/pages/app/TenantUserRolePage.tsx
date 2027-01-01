@@ -71,6 +71,7 @@ import {
   type UpdateMemberRoleCustomOptions,
 } from '@/lib/tenancy';
 import { PermissionToggle } from '@/components/ui/PermissionToggle';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Table, TableHead } from '@/components/ui/Table';
@@ -269,6 +270,7 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
   }
 
   return (
+    <MotionConfigBridge>
     <div className="p-8 max-w-4xl mx-auto space-y-8 font-sans">
       <div>
         <button 
@@ -574,5 +576,6 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
         variant="destructive"
       />
     </div>
+    </MotionConfigBridge>
   );
 };

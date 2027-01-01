@@ -50,6 +50,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useDrawings, Drawing, DrawingStyle } from '@/hooks/useDrawings';
 import { useProjects } from '@/hooks/useProjects';
 import { EditDrawingDialog } from '@/components/drawings/EditDrawingDialog';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { SortableDrawingCard } from '@/components/drawings/SortableDrawingCard';
 import { EmptyState, Skeleton, Button, CollectionStateView } from '@/components/ui';
 import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
@@ -192,6 +193,7 @@ export const DrawingsPage = ({
   );
 
   return (
+    <MotionConfigBridge>
     <div className="p-6 md:p-8 max-w-7xl mx-auto w-full flex flex-col min-h-full">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
@@ -286,5 +288,6 @@ export const DrawingsPage = ({
          onSave={handleEditDrawingSave}
       />
     </div>
+    </MotionConfigBridge>
   );
 };

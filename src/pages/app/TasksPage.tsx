@@ -50,6 +50,7 @@ import { Button, Card, IconButton, Input, Textarea, Badge, CollectionStateView, 
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import {
   DndContext,
   closestCenter,
@@ -677,6 +678,7 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
   };
 
   return (
+    <MotionConfigBridge>
     <div className="p-6 md:p-8 max-w-4xl mx-auto w-full flex flex-col min-h-full">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
         <div>
@@ -944,5 +946,6 @@ export const TasksPage = ({ tasksHook = useTasks }: TasksPageProps = {}) => {
         </CollectionStateView>
       </div>
     </div>
+    </MotionConfigBridge>
   );
 };

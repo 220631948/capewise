@@ -683,6 +683,7 @@ import { useMapViewportState, INITIAL_VIEW_STATE } from './map/useMapViewportSta
 import { resolveMapGlyphsUrl } from '@/utils/mapGlyphsConfig';
 import type { MapResilienceSnapshot } from '@/hooks/useMapResilience';
 import type { MapResilienceHandle } from '@/components/map/MapResilienceShell';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 
 export {
   peekPlanningOverlayServices,
@@ -6328,6 +6329,7 @@ export const MapPage = () => {
   }
 
   return (
+    <MotionConfigBridge>
     <MapWorkspaceProvider
       hudOverlayPortalRef={hudOverlayPortalRef}
       hudOverlayPortalElement={hudOverlayPortalElement}
@@ -9168,5 +9170,6 @@ export const MapPage = () => {
       </Suspense>
       </div>
     </MapWorkspaceProvider>
+    </MotionConfigBridge>
   );
 };
