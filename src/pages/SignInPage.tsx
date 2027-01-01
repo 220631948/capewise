@@ -33,6 +33,7 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added autoComplete="email" to the password recovery email input (#recovery-email) for WCAG 2.2 SC 1.3.5.
  *   - 2026-12-31: Consume sessionStorage auth return context (with fallback to
  *     location.state.from, ?returnTo=, ?plan=, and /app/map) and forward restored
  *     routeState (e.g. selectedErf) on post-auth navigation.
