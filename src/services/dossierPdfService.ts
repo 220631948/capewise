@@ -41,6 +41,10 @@
  *     unzoned parcels still render Page 2 with an explicit amber verification-required
  *     callout, Section 42 departures/hard blockers, opportunity scoring, data-driven
  *     environmental hazard disclosures, and Appendix A after Page 2 feasibility sections.
+ *   - 2026-12-30: Structured Provincial Farm footer verificationText with compact
+ *     SG21 provenance label so full verification URL and SHA-256 digest fit
+ *     inside finalizeFooters leftMaxWidth while keeping full
+ *     PROVINCIAL_FARM_CADASTRAL_SOURCE attribution in the body disclaimer banner.
  *   - 2026-12-30: Passed dynamically imported pdf-lib clipOperators into PdfDocumentEngine
  *     and enabled aspect-preserving `cover` fit mode in `drawMapFrame`.
  *   - 2026-12-29: Added optional Tier 2 SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE APPENDIX
@@ -1636,7 +1640,7 @@ export async function buildProvincialFarmDossierPdf(
 
   // Western Cape Statutory Disclaimer Banner (Zero CoCT DMS 2015 / UDZ leakage)
   engine.drawAlertBanner({
-    body: `${PROVINCIAL_FARM_STATUTORY_DISCLAIMER} ${PROVINCIAL_FARM_PROVENANCE_DISCLAIMER} ${PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION}`,
+    body: `${PROVINCIAL_FARM_STATUTORY_DISCLAIMER} ${PROVINCIAL_FARM_PROVENANCE_DISCLAIMER} ${PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION} Cadastral source: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}.`,
     backgroundColor: palette.alertAmberBg,
     borderColor: palette.dividerColor,
     titleColor: palette.alertAmberText,
@@ -1664,12 +1668,12 @@ export async function buildProvincialFarmDossierPdf(
     verificationText: isPreviewOnly
       ? 'WATERMARKED PREVIEW - NOT CERTIFIED OR SEALED  |  Order full R199 / R450 sealed dossier at capewise.io'
       : isSealed
-        ? `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`
+        ? `VERIFY: https://capewise.io/verify/${shortCode} | SG21: CSG/WCG | DIGEST: ${digestHex}`
         : `UNVERIFIED DRAFT — NOT REGISTERED ON VERIFICATION LEDGER  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,
-    verificationSize: 6.2,
+    verificationSize: 5.8,
   });
 
   if (input.advisoryWatermark || isPreviewOnly) {
