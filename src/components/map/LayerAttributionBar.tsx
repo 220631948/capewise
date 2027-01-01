@@ -234,9 +234,12 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                   isFailed
                     ? 'bg-state-error/10 border-state-error/50 text-state-error'
                     : isSelected
-                      ? 'bg-muted border-primary-500/60 text-fg-primary'
-                      : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40',
-                  isHidden && 'opacity-60'
+                      ? isHidden
+                        ? 'bg-muted border-primary-500/60 text-fg-primary opacity-60'
+                        : 'bg-muted border-primary-500/60 text-fg-primary'
+                      : isHidden
+                        ? 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40 opacity-60'
+                        : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40'
                 )}
               >
                 <button
