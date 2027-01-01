@@ -132,7 +132,7 @@ export interface MapToolsZoneProps {
   onOpenSpreadsheet?: (parcels: readonly unknown[]) => void;
   onCreateDeal?: (dealData: any) => Promise<void> | void;
   /** Returns the current vector feature snapshot for attribute/location queries. */
-  getSelectionFeatures?: () => GeoJSON.Feature[];
+  getSelectionFeatures?: () => GeoJSON.Feature[] | Promise<GeoJSON.Feature[]>;
   /** Copies a shareable map link for the current viewport and active layers. */
   onShareLinkClick?: () => void;
   /** Top-left orientation telemetry, live traffic, and geographic scope slot. */
@@ -421,7 +421,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
               }}
               onPickOnMap={() => setIsBufferPicking((v) => !v)}
               isPicking={isBufferPicking}
-              onGenerateWithFeatures={() => {
+              onGenerateWithFeatures={async () => {
                 let centerToUse: [number, number] | null =
                   parametricBuffer.center ?? selectedParcelCenter;
                 if (!centerToUse && selectedParcelCenter) {
@@ -438,7 +438,7 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                   return;
                 }
                 try {
-                  const result = parametricBuffer.generate({
+                  const result = await parametricBuffer.generate({
                     center: centerToUse,
                     distance: parametricBuffer.distance,
                     unit: parametricBuffer.unit,

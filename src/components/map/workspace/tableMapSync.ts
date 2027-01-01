@@ -52,7 +52,7 @@
  * ============================================================
  */
 
-import { collectAllVectorFeatures } from '@/services/spatialAnalysisBus';
+import { loadSpatialAnalysisBus } from '@/services/spatialAnalysisBusLoader';
 
 /** Minimal parcel row shape needed for fallback feature synthesis. */
 export interface TableParcelRow {
@@ -175,12 +175,13 @@ export interface ResolveTableSyncOpts {
  * Resolves table checkbox ids to seam features. Falls back to parcel-row
  * synthesis only for ids missing from the live seam index.
  */
-export function resolveTableIdsToFeatures(
+export async function resolveTableIdsToFeatures(
   ids: Set<string> | string[],
   opts: ResolveTableSyncOpts = {}
-): GeoJSON.Feature[] {
+): Promise<GeoJSON.Feature[]> {
   const idList = Array.isArray(ids) ? ids.map(String) : Array.from(ids, String);
   if (idList.length === 0) return [];
+  const { collectAllVectorFeatures } = await loadSpatialAnalysisBus();
   const seam = collectAllVectorFeatures({
     importedLayers: opts.importedLayers,
     drawings: opts.drawings,
