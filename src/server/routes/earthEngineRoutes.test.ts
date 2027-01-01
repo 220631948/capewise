@@ -38,6 +38,10 @@
  *   - ../../services/geospatialProviders/EarthEngineProvider.ts
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added regression tests for complete STAC outages returning
+ *     HTTP 503 with Cache-Control: no-store, negative-cache expiry recovery,
+ *     degraded no-store headers, and EarthEngineProvider.checkHealth() handling
+ *     HTTP 503 JSON and non-JSON proxy error responses.
  *   - 2026-12-31: Integrated cache/coalescing test coverage with the
  *     provider-agnostic STAC adapter chain and failover contract.
  *   - 2026-12-30: Added offline unit and regression tests for byte-bounded
@@ -60,6 +64,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import http from 'node:http';
 import {
+  OPEN_STAC_STATUS_UNAVAILABLE_TTL_MS,
   OPEN_STAC_TILE_CACHE_CONTROL,
   OPEN_STAC_TILE_CACHE_MAX_ENTRIES,
   OPEN_STAC_TILE_CACHE_MAX_ENTRY_BYTES,
@@ -415,6 +420,102 @@ test('status never leaks legacy GEE credential values if set in env', async () =
   assert.ok(!raw.includes('service@project.iam.gserviceaccount.com'));
 });
 
+test('status returns HTTP 503 with Cache-Control: no-store on total outage and recovers after negative-cache expiry', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_FALLBACK_URL = 'disabled';
+  assert.equal(OPEN_STAC_STATUS_UNAVAILABLE_TTL_MS, 5_000);
+
+  await start(undefined, { probeCacheTtlMs: 60_000, unavailableCacheTtlMs: 60 });
+  const outageCalls = stubStacFetch({ status: 503, ok: false });
+
+  const firstRes = await client('/api/earth-engine/status');
+  assert.equal(firstRes.status, 503);
+  assert.equal(firstRes.headers.get('cache-control'), 'no-store');
+  const firstBody = (await firstRes.json()) as {
+    configured: boolean;
+    status: string;
+    availableLayerCount: number;
+    totalLayerCount: number;
+  };
+  assert.equal(firstBody.configured, false);
+  assert.equal(firstBody.status, 'unavailable');
+  assert.equal(firstBody.availableLayerCount, 0);
+  assert.equal(firstBody.totalLayerCount, 4);
+
+  const callsAfterOutage = outageCalls.length;
+  assert.ok(callsAfterOutage > 0, 'expected upstream probes during initial outage');
+
+  // Within the short negative-cache TTL window, repeated callers get the cached 503 + no-store
+  // without hammering the failing upstream.
+  const cachedOutageRes = await client('/api/earth-engine/status');
+  assert.equal(cachedOutageRes.status, 503);
+  assert.equal(cachedOutageRes.headers.get('cache-control'), 'no-store');
+  assert.equal(outageCalls.length, callsAfterOutage, 'outage response should use short negative cache');
+
+  // Upstream recovers; once the short negative-cache TTL expires, status recovers automatically
+  // without waiting for the 60s healthy probeCacheTtlMs.
+  stubStacFetch({ bytes: [137, 80, 78, 71] });
+  await new Promise((r) => setTimeout(r, 90));
+
+  const recoveredRes = await client('/api/earth-engine/status');
+  assert.equal(recoveredRes.status, 200);
+  assert.notEqual(recoveredRes.headers.get('cache-control'), 'no-store');
+  const recoveredBody = (await recoveredRes.json()) as {
+    configured: boolean;
+    status: string;
+    availableLayerCount: number;
+  };
+  assert.equal(recoveredBody.configured, true);
+  assert.equal(recoveredBody.status, 'configured');
+  assert.equal(recoveredBody.availableLayerCount, 4);
+});
+
+test('status skips negative caching when unavailableCacheTtlMs is 0', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_FALLBACK_URL = 'disabled';
+  await start(undefined, { probeCacheTtlMs: 60_000, unavailableCacheTtlMs: 0 });
+
+  stubStacFetch({ status: 503, ok: false });
+  const outageRes = await client('/api/earth-engine/status');
+  assert.equal(outageRes.status, 503);
+  assert.equal(outageRes.headers.get('cache-control'), 'no-store');
+
+  // Immediately recover with 0 wait because negative caching is disabled.
+  stubStacFetch({ bytes: [137, 80, 78, 71] });
+  const recoveredRes = await client('/api/earth-engine/status');
+  assert.equal(recoveredRes.status, 200);
+  const body = (await recoveredRes.json()) as { status: string; availableLayerCount: number };
+  assert.equal(body.status, 'configured');
+  assert.equal(body.availableLayerCount, 4);
+});
+
+test('status returns HTTP 200 with Cache-Control: no-store on degraded partial outages (fresh and cached)', async () => {
+  clearEnv();
+  process.env.OPEN_STAC_TILE_FALLBACK_URL = 'disabled';
+  await start(undefined, { probeCacheTtlMs: 60_000 });
+  const calls = stubStacFetch({ failLayers: ['esa-worldcover'] });
+
+  const firstRes = await client('/api/earth-engine/status');
+  assert.equal(firstRes.status, 200);
+  assert.equal(firstRes.headers.get('cache-control'), 'no-store');
+  const firstBody = (await firstRes.json()) as {
+    configured: boolean;
+    status: string;
+    availableLayerCount: number;
+    totalLayerCount: number;
+  };
+  assert.equal(firstBody.configured, true);
+  assert.equal(firstBody.status, 'degraded');
+  assert.equal(firstBody.availableLayerCount, 3);
+  assert.equal(firstBody.totalLayerCount, 4);
+
+  const callsAfterFirst = calls.length;
+  const cachedRes = await client('/api/earth-engine/status');
+  assert.equal(cachedRes.status, 200);
+  assert.equal(cachedRes.headers.get('cache-control'), 'no-store');
+  assert.equal(calls.length, callsAfterFirst, 'degraded probe result should still respect probe cache');
+});
+
 // ---------------------------------------------------------------------------
 // Catalog
 // ---------------------------------------------------------------------------
@@ -646,6 +747,80 @@ test('EarthEngineProvider exposes per-layer live readiness and matching tile URL
     provider.getTileUrlTemplate('dynamic-world'),
     '/api/earth-engine/tiles/dynamic-world-landcover/{z}/{x}/{y}',
   );
+});
+
+test('EarthEngineProvider maps HTTP 503 JSON unavailable payloads to offline with layer details', async () => {
+  globalThis.fetch = (async () => ({
+    ok: false,
+    status: 503,
+    json: async () => ({
+      configured: false,
+      status: 'unavailable',
+      providerHost: 'planetarycomputer.microsoft.com',
+      message: 'Open STAC & COG tile service unavailable: all 4 layer probes failed.',
+      layers: {
+        'sentinel2-ndvi': {
+          layerId: 'sentinel2-ndvi',
+          available: false,
+          status: 'unavailable',
+          error: 'Upstream 503',
+        },
+        'dynamic-world-landcover': {
+          layerId: 'dynamic-world-landcover',
+          available: false,
+          status: 'unavailable',
+          error: 'Upstream 503',
+        },
+        'srtm-elevation': {
+          layerId: 'srtm-elevation',
+          available: false,
+          status: 'unavailable',
+          error: 'Upstream 503',
+        },
+        'landsat-annual': {
+          layerId: 'landsat-annual',
+          available: false,
+          status: 'unavailable',
+          error: 'Upstream 503',
+        },
+      },
+    }),
+  })) as unknown as typeof fetch;
+
+  const provider = new EarthEngineProvider();
+  const health = await provider.checkHealth();
+  assert.equal(health.status, 'offline');
+  assert.match(health.message, /all 4 layer probes failed/i);
+  assert.equal(provider.getLayerReadiness('sentinel2-ndvi')?.available, false);
+  assert.equal(provider.getLayerReadiness('sentinel2-ndvi')?.error, 'Upstream 503');
+
+  const detailsLayers = health.details?.layers as Record<string, { available: boolean; error?: string }>;
+  assert.equal(detailsLayers['sentinel2-ndvi']?.available, false);
+
+  const layers = await provider.discoverLayers();
+  assert.equal(layers.length, 4);
+  for (const layer of layers) {
+    assert.equal(layer.isConfigured, false);
+    assert.equal(layer.unconfiguredReason, 'Upstream 503');
+  }
+});
+
+test('EarthEngineProvider handles non-JSON 502 and 503 proxy error responses safely', async () => {
+  for (const status of [502, 503]) {
+    globalThis.fetch = (async () => ({
+      ok: false,
+      status,
+      json: async () => {
+        throw new SyntaxError('Unexpected token < in JSON at position 0');
+      },
+    })) as unknown as typeof fetch;
+
+    const provider = new EarthEngineProvider();
+    const health = await provider.checkHealth();
+    assert.equal(health.status, 'degraded');
+    assert.match(health.message, new RegExp(`HTTP ${status}`));
+    assert.equal(provider.getLayerReadiness('sentinel2-ndvi'), null);
+  }
 });
 
 // ---------------------------------------------------------------------------

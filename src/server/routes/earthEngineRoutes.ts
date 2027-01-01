@@ -54,6 +54,11 @@
  *   or a structured 400/502/503 error.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Shortened negative caching for complete STAC outages to 5s
+ *     (OPEN_STAC_STATUS_UNAVAILABLE_TTL_MS / unavailableCacheTtlMs) and added
+ *     sendStatusResponse() so /api/earth-engine/status returns HTTP 503 on
+ *     unavailable payloads and Cache-Control: no-store on degraded,
+ *     unavailable, and unconfigured payloads.
  *   - 2026-12-31: Integrated byte-bounded ProxyLruCache and
  *     SingleFlightProxyCoordinator with StacTileFailoverCoordinator while
  *     preserving X-Tile-Provider / X-Tile-Adapter headers and abort propagation.
@@ -98,6 +103,7 @@ import type { RequestHandler, Response as ExpressResponse } from 'express';
 
 export const OPEN_STAC_TILE_TIMEOUT_MS = 10_000;
 export const OPEN_STAC_STATUS_PROBE_TTL_MS = 60_000;
+export const OPEN_STAC_STATUS_UNAVAILABLE_TTL_MS = 5_000;
 export const OPEN_STAC_TILE_CACHE_CONTROL = 'public, max-age=86400, stale-while-revalidate=604800';
 export const OPEN_STAC_TILE_CACHE_MAX_TOTAL_BYTES = 64 * 1024 * 1024; // 64 MiB
 export const OPEN_STAC_TILE_CACHE_MAX_ENTRIES = 1000;
@@ -145,6 +151,7 @@ export type OpenStacTileFetchOutcome =
 export interface EarthEngineStatusHandlerOptions {
   timeoutMs?: number;
   probeCacheTtlMs?: number;
+  unavailableCacheTtlMs?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -226,6 +233,22 @@ interface CachedStatusPayload {
   payload: Record<string, unknown>;
 }
 
+function sendStatusResponse(
+  res: ExpressResponse,
+  payload: Record<string, unknown>,
+): ExpressResponse {
+  const status = typeof payload.status === 'string' ? payload.status : undefined;
+  if (
+    status === 'degraded' ||
+    status === 'unavailable' ||
+    status === 'unconfigured' ||
+    status === 'disabled'
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
+  return res.status(status === 'unavailable' ? 503 : 200).json(payload);
+}
+
 /**
  * GET /api/earth-engine/status — open STAC tile backend readiness with cached
  * live per-layer probes and automatic provider failover reporting.
@@ -235,6 +258,8 @@ export function createEarthEngineStatusHandler(
 ): RequestHandler {
   const timeoutMs = options.timeoutMs ?? OPEN_STAC_TILE_TIMEOUT_MS;
   const probeCacheTtlMs = options.probeCacheTtlMs ?? OPEN_STAC_STATUS_PROBE_TTL_MS;
+  const unavailableCacheTtlMs =
+    options.unavailableCacheTtlMs ?? OPEN_STAC_STATUS_UNAVAILABLE_TTL_MS;
 
   let cachedStatus: CachedStatusPayload | null = null;
   let inFlightProbe: Promise<Record<string, unknown>> | null = null;
@@ -276,7 +301,7 @@ export function createEarthEngineStatusHandler(
     const now = Date.now();
 
     if (!forceRefresh && cachedStatus && cachedStatus.cacheKey === cacheKey && cachedStatus.expiresAt > now) {
-      return res.json(cachedStatus.payload);
+      return sendStatusResponse(res, cachedStatus.payload);
     }
 
     const runProbes = async (): Promise<Record<string, unknown>> => {
@@ -366,11 +391,17 @@ export function createEarthEngineStatusHandler(
         setupGuide: 'https://planetarycomputer.microsoft.com/docs/overview/about',
       };
 
-      cachedStatus = {
-        cacheKey,
-        expiresAt: Date.now() + probeCacheTtlMs,
-        payload,
-      };
+      const cacheTtlMs =
+        overallStatus === 'unavailable' ? unavailableCacheTtlMs : probeCacheTtlMs;
+      if (cacheTtlMs > 0) {
+        cachedStatus = {
+          cacheKey,
+          expiresAt: Date.now() + cacheTtlMs,
+          payload,
+        };
+      } else {
+        cachedStatus = null;
+      }
       return payload;
     };
 
@@ -381,7 +412,7 @@ export function createEarthEngineStatusHandler(
         });
       }
       const payload = await inFlightProbe;
-      return res.json(payload);
+      return sendStatusResponse(res, payload);
     } catch (err: unknown) {
       console.error('Open STAC status probe error:', err);
       res.setHeader('Cache-Control', 'no-store');
