@@ -32,6 +32,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { ApiErrorBanner } from '../ApiErrorBanner';
 import { ApiError, useApiErrorStore } from '@/lib/apiError';
@@ -184,6 +185,62 @@ describe('ApiErrorBanner hook order (React #310 / CAPEWISE-D regression)', () =>
         `hooks-order regression: ${thrown instanceof Error ? thrown.message : thrown}`
       );
       assert.strictEqual(thrown, null, `unexpected error: ${thrown instanceof Error ? thrown.message : thrown}`);
+    });
+  });
+
+  it('navigates via SPA to /sign-in with ?returnTo= and state.from when Sign in is clicked inside a Router', async () => {
+    await withDom(async ({ container, mount }) => {
+      let capturedState: unknown = null;
+      const SignInProbe = () => {
+        const loc = useLocation();
+        capturedState = loc.state;
+        return React.createElement('div', { 'data-testid': 'signin-probe' }, `${loc.pathname}${loc.search}`);
+      };
+
+      useApiErrorStore.getState().setApiError(new ApiError('Session expired', 401));
+
+      await mount(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/app/planning?erf=123&suburb=Gardens'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, {
+              path: '/app/planning',
+              element: React.createElement(ApiErrorBanner),
+            }),
+            React.createElement(Route, {
+              path: '/sign-in',
+              element: React.createElement(SignInProbe),
+            })
+          )
+        )
+      );
+
+      const signInBtn = Array.from(container.querySelectorAll('button')).find(
+        (btn) => btn.textContent?.trim() === 'Sign in'
+      );
+      assert.ok(signInBtn, 'expected Sign in button in 401 banner');
+
+      await act(async () => {
+        signInBtn.click();
+      });
+
+      const probe = container.querySelector('[data-testid="signin-probe"]');
+      assert.strictEqual(
+        probe?.textContent,
+        '/sign-in?returnTo=%2Fapp%2Fplanning%3Ferf%3D123%26suburb%3DGardens'
+      );
+      assert.strictEqual(
+        (capturedState as { from?: { pathname?: string; search?: string } } | null)?.from?.pathname,
+        '/app/planning'
+      );
+      assert.strictEqual(
+        (capturedState as { from?: { pathname?: string; search?: string } } | null)?.from?.search,
+        '?erf=123&suburb=Gardens'
+      );
+      assert.strictEqual(useApiErrorStore.getState().error, null, 'clicking Sign in should clear the banner');
     });
   });
 });
