@@ -168,8 +168,7 @@ module.exports = {
     schema: [],
   },
   create(context) {
-    const filename =
-      context.filename || (typeof context.getFilename === 'function' ? context.getFilename() : '');
+    const filename = context.filename || '';
     const isUiPrimitive = /(?:^|[\\/])src[\\/]components[\\/]ui[\\/]/.test(filename);
 
     return {
