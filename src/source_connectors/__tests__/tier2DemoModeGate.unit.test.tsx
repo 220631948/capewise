@@ -12,9 +12,10 @@
  *   - Verify production mode (`isSyntheticSeedHydrationAllowed() === false`)
  *     bypasses `findTier2ParcelByQuery` and `findTier2ParcelByCoords` and queries
  *     live CoCT FeatureServer endpoints instead.
- *   - Verify demo mode (`isSyntheticSeedHydrationAllowed() === true`) returns
- *     Tier-2 fixtures with `recordProvenance: SYNTHETIC_SEED` and
- *     `dataProvenance: DEMO_FIXTURE_CADASTRE` from `searchCCTParcels`.
+ *   - Verify demo mode (`isSyntheticSeedHydrationAllowed() === true`) still keeps
+ *     `searchCCTParcels` and `getLiveErfRecord` live-only (no Tier-2 fixture
+ *     short-circuits), while `resolveParcelByErf` only resolves demo fixtures
+ *     with `DEMO_FIXTURE_CADASTRE` provenance when explicitly injected.
  *   - Verify `useErfSearch.searchSuggestions` excludes synthetic/demo features
  *     from `hydrateLiveCadastreRecords` and assigns `status: 'demo'`.
  *
@@ -41,6 +42,9 @@
  *           status, and offlineCadastreService contents
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Updated demo-mode connector test after removing Tier-2 fixture
+ *     short-circuits from `cctOpenDataClient.ts` and extracting `CADASTRE_PARCELS_STORE`
+ *     to `src/fixtures/cadastreDemoFixtures.ts`.
  *   - 2026-12-30: Created unit tests for Tier-2 demo-mode gating and
  *     useErfSearch synthetic hydration exclusion.
  * ============================================================
@@ -275,50 +279,46 @@ test('getLiveErfRecord bypasses Tier-2 coordinate box in production mode and que
   }
 });
 
-test('searchCCTParcels and getLiveErfRecord return provenance-tagged Tier-2 fixtures as fallback when demo mode is enabled', async () => {
+test('searchCCTParcels and getLiveErfRecord stay live-only even in demo mode; explicit tier2Store injection tags DEMO_FIXTURE_CADASTRE', async () => {
   process.env.CAPEWISE_DEMO_MODE = 'true';
   assert.equal(isSyntheticSeedHydrationAllowed(), true);
 
   const { cleanup } = setupDom();
   const originalFetch = globalThis.fetch;
-  let fetchCalls = 0;
+  const requestedUrls: string[] = [];
 
-  globalThis.fetch = (async () => {
-    fetchCalls += 1;
-    return new Response(
-      JSON.stringify({ type: 'FeatureCollection', features: [] }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } },
-    );
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    requestedUrls.push(String(input));
+    return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }) as typeof fetch;
 
   try {
-    const {
-      searchCCTParcels,
-      getLiveErfRecord,
-      CADASTRE_PARCELS_STORE_PROVENANCE,
-      clearCctConnectorCaches,
-    } = await import('@/source_connectors/cctOpenDataClient');
+    const [
+      { searchCCTParcels, getLiveErfRecord, resolveParcelByErf, clearCctConnectorCaches },
+      { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE },
+    ] = await Promise.all([
+      import('@/source_connectors/cctOpenDataClient'),
+      import('@/fixtures/cadastreDemoFixtures'),
+    ]);
     clearCctConnectorCaches();
 
-    const searchResult = await searchCCTParcels('Claremont');
-    assert.ok(fetchCalls >= 1, 'Demo mode searchCCTParcels must still query live endpoint first before falling back');
-    assert.equal(searchResult.features.length, 1);
-    assert.equal(searchResult.features[0].properties.OBJECTID, 5890);
-    assert.equal(
-      searchResult.features[0].properties.recordProvenance,
-      OfflineCadastreRecordProvenance.SYNTHETIC_SEED,
-    );
-    assert.equal(
-      searchResult.features[0].properties.dataProvenance,
-      CADASTRE_PARCELS_STORE_PROVENANCE,
-    );
+    const searchResult = await searchCCTParcels('Claremont Demo Check');
+    assert.ok(requestedUrls.length >= 1, 'Demo mode searchCCTParcels must still query live endpoint rather than short-circuiting');
+    assert.deepEqual(searchResult.features, []);
 
-    const callsBeforeCoords = fetchCalls;
-    const coordResult = await getLiveErfRecord(18.4201, -33.9251);
-    assert.ok(fetchCalls > callsBeforeCoords, 'Demo mode getLiveErfRecord must still query live endpoints first before falling back');
-    assert.ok(coordResult);
-    assert.equal(coordResult.status, 'demo');
-    assert.equal(coordResult.id, 'wcgp-6721');
+    const coordResult = await getLiveErfRecord(18.4202, -33.9252);
+    assert.equal(coordResult, null, 'Demo mode getLiveErfRecord must not hijack coordinates with Tier-2 fixtures');
+
+    const explicitDemo = await resolveParcelByErf('5890', {
+      tier2Store: CADASTRE_PARCELS_STORE,
+      searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+    });
+    assert.ok(explicitDemo, 'Explicit tier2Store injection should resolve demo fixture');
+    assert.equal(explicitDemo.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
+    assert.equal(explicitDemo.isDemoFixture, true);
   } finally {
     globalThis.fetch = originalFetch;
     cleanup();
@@ -349,7 +349,7 @@ test('useErfSearch excludes demo-tagged searchCCTParcels features from hydrateLi
     const statsBefore = await getOfflineCadastreStats();
 
     await act(async () => {
-      await hook.getCurrent().searchSuggestions('Claremont');
+      await hook.getCurrent().searchSuggestions('5890');
     });
 
     const results = hook.getCurrent().results;

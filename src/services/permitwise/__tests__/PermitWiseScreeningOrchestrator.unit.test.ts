@@ -67,7 +67,7 @@ import {
   DepartureDeltaService,
   handleDepartureEvaluationRequest,
 } from '../DepartureDeltaService';
-import { CADASTRE_PARCELS_STORE } from '../../../source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '../../../fixtures/cadastreDemoFixtures';
 import type { HeritageStatusResult } from '../../planning/HeritageService';
 import type { EnvironmentalHazardResult } from '../../../types/environmentalHazard';
 
