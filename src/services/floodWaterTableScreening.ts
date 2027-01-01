@@ -1,51 +1,46 @@
 /**
  * ============================================================
- * FILE: src/services/floodCatchmentRiskCore.ts
+ * FILE: src/services/floodWaterTableScreening.ts
  * PURPOSE:
- *   Pure, Turf-free, MapLibre-free flood catchment, Cape Flats water-table,
- *   and drought water-stress guidance evaluators shared by public lazy-loaded
- *   screeners (e.g., WaterResilienceScreenerPage) and spatial risk services
- *   without pulling EnvironmentalHazardService or @turf/* into public chunks.
+ *   Pure, Turf-free Cape Flats catchment, shallow water-table, and provincial
+ *   flood-risk screening module. Evaluates suburb/catchment vulnerability,
+ *   water-table depth estimates, statutory warnings, and engineering
+ *   recommendations without statically importing EnvironmentalHazardService
+ *   or @turf/* spatial libraries.
  *
  * RESPONSIBILITIES:
- *   - Export canonical CAPE_FLATS_LOW_LYING_SUBURBS and
- *     isCapeFlatsLowLyingCatchment() helper for stormwater catchment detection
- *   - Export evaluateFloodAndWaterTableRiskCore() for deterministic, Turf-free
- *     flood/water-table/provincial catchment risk evaluation (optionally
- *     accepting a pre-computed EnvironmentalHazardResult)
- *   - Export DROUGHT_WATER_STRESS_GUIDANCE constant shared by
- *     ClimateResilienceService and waterResilienceScreenerService
+ *   - Maintain canonical CAPE_FLATS_LOW_LYING_SUBURBS list and
+ *     isCapeFlatsLowLyingCatchment() evaluator
+ *   - Provide evaluateFloodAndWaterTableScreening() for callers without
+ *     client-side spatial polygon evaluation (or with a pre-computed
+ *     EnvironmentalHazardResult)
+ *   - Export shared FloodAndWaterTableRiskOptions and
+ *     FloodAndWaterTableRiskResult types
  *
  * ARCHITECTURE ROLE:
- *   Pure domain utility module with zero spatial-engine or DOM dependencies.
- *   Consumed directly by waterResilienceScreenerService.ts and re-exported by
- *   riskService.ts and ClimateResilienceService.ts for backwards compatibility.
+ *   Lightweight pure domain module consumed by waterResilienceScreenerService
+ *   (preserving public lazy chunk boundaries) and delegated to by
+ *   riskService.ts (which layers spatial coordinate evaluation on top).
  *
  * KEY ELEMENTS:
  *   - CAPE_FLATS_LOW_LYING_SUBURBS
  *   - isCapeFlatsLowLyingCatchment(suburbOrAddress, elevationM, floodHazardArea)
+ *   - evaluateFloodAndWaterTableScreening(suburbOrAddress, elevationM, floodHazardArea, options)
  *   - FloodAndWaterTableRiskOptions / FloodAndWaterTableRiskResult
- *   - evaluateFloodAndWaterTableRiskCore(suburbOrAddress, elevationM, floodHazardArea, options)
- *   - DROUGHT_WATER_STRESS_GUIDANCE
  *
  * DEPENDENCIES:
  *   - ../types/environmentalHazard (type-only: EnvironmentalHazardResult, EnvironmentalHazardVerdict)
- *   - ../types/planning (type-only: HazardRiskFactor)
- *
- * DATA FLOW:
- *   Input:  Suburb/address string, elevation (m), explicit flood flag, optional
- *           provincial/municipality metadata and pre-computed hazardAssessment
- *   Output: Deterministic FloodAndWaterTableRiskResult or boolean catchment flag
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted from src/services/riskService.ts and
- *     src/services/planning/ClimateResilienceService.ts to keep
- *     WaterResilienceScreenerPage free of static EnvironmentalHazardService /
- *     vendor-turf imports.
+ *   - 2027-01-01: Extracted from src/services/riskService.ts so
+ *     waterResilienceScreenerService and WaterResilienceScreenerPage remain
+ *     decoupled from EnvironmentalHazardService and vendor-turf.
  *
  * AI AGENT NOTES:
- *   - Never import @turf/*, EnvironmentalHazardService, SpatialComputationService,
- *     or maplibre-gl in this module. Keep all external imports type-only.
+ *   - Never import EnvironmentalHazardService, SpatialComputationService,
+ *     @turf/*, or maplibre-gl in this file.
+ *   - Fail closed to 'Unverified' / 'UNKNOWN' when no pre-computed spatial
+ *     hazard assessment is supplied and no explicit flood flag is set.
  * ============================================================
  */
 
@@ -53,20 +48,6 @@ import type {
   EnvironmentalHazardResult,
   EnvironmentalHazardVerdict,
 } from '../types/environmentalHazard';
-import type { HazardRiskFactor } from '../types/planning';
-
-/**
- * Canonical drought & bulk water stress guidance factor shared by
- * ClimateResilienceService and the public /water-resilience screener.
- */
-export const DROUGHT_WATER_STRESS_GUIDANCE: Readonly<HazardRiskFactor> = Object.freeze({
-  hazard: 'drought_water_stress',
-  exposureRating: 'Moderate',
-  vulnerabilityScore: 50,
-  regulatoryConstraintNote: 'Water Strategy Resilience Tariff Framework.',
-  mitigationRequirement:
-    'Mandatory dual-plumbing readiness for greywater re-use and low-flow sanitary fixtures.',
-});
 
 /**
  * Verified low-lying stormwater retention basin catchments across the Cape Flats
@@ -88,7 +69,7 @@ export const CAPE_FLATS_LOW_LYING_SUBURBS = [
   'nyanga',
 ] as const;
 
-// ⚡ Bolt Optimization: Pre-compiled static RegExp patterns for O(1) multi-keyword string matching.
+// Pre-compiled static RegExp patterns for O(1) multi-keyword string matching.
 // Eliminates repetitive .toLowerCase() string allocations and Array.some(s.includes()) iterations.
 const CAPE_FLATS_LOW_LYING_REGEX = new RegExp(CAPE_FLATS_LOW_LYING_SUBURBS.join('|'), 'i');
 const CAPE_TOWN_RETREAT_CAFDA_REGEX = /cape town|retreat|cafda/i;
@@ -102,7 +83,7 @@ const SALT_RIVER_BASIN_REGEX = /woodstock|salt river|maitland/i;
 // high-frequency map feature mousemove hover frames, and detail drawer re-renders.
 const CACHE_LIMIT = 500;
 const isLowLyingCache = new Map<string, boolean>();
-const floodRiskCoreCache = new Map<string, FloodAndWaterTableRiskResult>();
+const screeningEvalCache = new Map<string, FloodAndWaterTableRiskResult>();
 
 /**
  * Unified evaluator for low-lying stormwater catchment hazard detection.
@@ -175,13 +156,11 @@ export interface FloodAndWaterTableRiskResult {
 }
 
 /**
- * Pure, Turf-free evaluator for Cape Flats stormwater catchment vulnerability,
- * seasonal shallow water table depth, and provincial Western Cape catchment
- * screening. When no pre-computed `options.hazardAssessment` is supplied for a
- * City of Cape Town parcel, spatial floodline verification fails closed to
- * `UNKNOWN` / `Unverified` unless an explicit `floodHazardArea` flag is true.
+ * Pure, Turf-free flood and water-table screening evaluator.
+ * Uses a pre-computed EnvironmentalHazardResult when provided, and fails closed
+ * to 'UNKNOWN' / 'Unverified' when no spatial hazard assessment is available.
  */
-export function evaluateFloodAndWaterTableRiskCore(
+export function evaluateFloodAndWaterTableScreening(
   suburbOrAddress?: string | null,
   elevationM?: number | null,
   floodHazardArea?: boolean | null,
@@ -198,7 +177,7 @@ export function evaluateFloodAndWaterTableRiskCore(
   const key = `${suburbOrAddress ?? ''}|${elevationM ?? ''}|${floodHazardArea ? 1 : 0}|${isProvincial ? 1 : 0}|${municipality}|${district}`;
 
   if (!precomputedHazard) {
-    const cached = floodRiskCoreCache.get(key);
+    const cached = screeningEvalCache.get(key);
     if (cached) {
       return {
         ...cached,
@@ -210,8 +189,7 @@ export function evaluateFloodAndWaterTableRiskCore(
   const explicitFloodFlag = floodHazardArea === true;
 
   if (isProvincial) {
-    const regionLabel =
-      municipality || district || (suburbOrAddress ?? '').trim() || 'Western Cape';
+    const regionLabel = municipality || district || (suburbOrAddress ?? '').trim() || 'Western Cape';
     const result: FloodAndWaterTableRiskResult = {
       isFloodHazardArea: explicitFloodFlag,
       isLowLyingCatchment: false,
@@ -236,10 +214,10 @@ export function evaluateFloodAndWaterTableRiskCore(
     };
 
     if (!precomputedHazard) {
-      if (floodRiskCoreCache.size >= CACHE_LIMIT) {
-        floodRiskCoreCache.clear();
+      if (screeningEvalCache.size >= CACHE_LIMIT) {
+        screeningEvalCache.clear();
       }
-      floodRiskCoreCache.set(key, result);
+      screeningEvalCache.set(key, result);
     }
     return {
       ...result,
@@ -247,14 +225,13 @@ export function evaluateFloodAndWaterTableRiskCore(
     };
   }
 
-  // Use pre-computed spatial verdict when supplied; otherwise fail closed to UNKNOWN
-  const rawVerdict: EnvironmentalHazardVerdict = precomputedHazard?.verdict ?? 'UNKNOWN';
+  const assessedVerdict: EnvironmentalHazardVerdict = precomputedHazard?.verdict ?? 'UNKNOWN';
   const hazardVerdict: EnvironmentalHazardVerdict = explicitFloodFlag
     ? 'HAZARD_INTERSECTS'
-    : rawVerdict;
-  const isFloodHazardArea = explicitFloodFlag || rawVerdict === 'HAZARD_INTERSECTS';
-  const isBufferProximity = !isFloodHazardArea && rawVerdict === 'BUFFER_PROXIMITY';
-  const isUnverified = !isFloodHazardArea && rawVerdict === 'UNKNOWN';
+    : assessedVerdict;
+  const isFloodHazardArea = explicitFloodFlag || assessedVerdict === 'HAZARD_INTERSECTS';
+  const isBufferProximity = !isFloodHazardArea && assessedVerdict === 'BUFFER_PROXIMITY';
+  const isUnverified = !isFloodHazardArea && assessedVerdict === 'UNKNOWN';
 
   const isLowLying = isCapeFlatsLowLyingCatchment(suburbOrAddress, elevationM, isFloodHazardArea);
 
@@ -274,10 +251,8 @@ export function evaluateFloodAndWaterTableRiskCore(
   }
 
   // Water table estimate
-  let waterTableDepthEstimate:
-    | '< 1.5m (Shallow)'
-    | '1.5m - 3.0m (Moderate)'
-    | '> 3.0m (Deep)' = '> 3.0m (Deep)';
+  let waterTableDepthEstimate: '< 1.5m (Shallow)' | '1.5m - 3.0m (Moderate)' | '> 3.0m (Deep)' =
+    '> 3.0m (Deep)';
   let waterTableDepthM = 4.5;
   if (isFloodHazardArea || isLowLying) {
     waterTableDepthEstimate = '< 1.5m (Shallow)';
@@ -377,10 +352,10 @@ export function evaluateFloodAndWaterTableRiskCore(
   };
 
   if (!precomputedHazard) {
-    if (floodRiskCoreCache.size >= CACHE_LIMIT) {
-      floodRiskCoreCache.clear();
+    if (screeningEvalCache.size >= CACHE_LIMIT) {
+      screeningEvalCache.clear();
     }
-    floodRiskCoreCache.set(key, result);
+    screeningEvalCache.set(key, result);
   }
 
   return {
