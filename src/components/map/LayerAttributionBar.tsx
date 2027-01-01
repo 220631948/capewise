@@ -40,6 +40,8 @@
  *     Visual attribution tags and layer management events
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Replaced opacity-60 with border-dashed for hidden layer chips so semantic
+ *     state-error text is never opacity-dimmed below WCAG AA contrast (ui:tokens gate).
  *   - 2026-12-27: Migrated container, header, chips, provenance button, and metadata drawer
  *     to semantic tokens (bg-elevated/95, bg-muted, text-fg-primary, text-fg-secondary,
  *     border-border-default), fixing 1.05:1 light-mode contrast on header/drawer copy.
@@ -236,7 +238,7 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
                     : isSelected
                       ? 'bg-muted border-primary-500/60 text-fg-primary'
                       : 'bg-muted/60 border-border-default text-fg-secondary hover:border-primary-500/40',
-                  isHidden && 'opacity-60'
+                  isHidden && 'border-dashed'
                 )}
               >
                 <button
