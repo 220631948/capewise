@@ -87,6 +87,7 @@ import type { ParcelRecord } from '@/types/domain';
 import { auth } from '@/lib/firebase';
 import { firebaseAi } from '@/lib/firebaseAi';
 import type { AiProvider } from '@/lib/firebaseAi';
+import { formatZarCompact } from '@/utils/formatters';
 import { isAbortError } from '@/utils/apiConfig';
 import {
   formatParcelCitation,
@@ -204,6 +205,14 @@ export interface SpatialQueryFilters {
   keyword?: string;
   withinProject?: boolean;
 }
+
+const GEMINI_COMPACT_ZAR_OPTIONS = {
+  fallback: 'N/A',
+  millionDecimals: 2,
+  trimTrailingZeros: false,
+  compactThousands: false,
+  spaceAfterSymbol: true,
+} as const;
 
 export interface ParcelInsightsContext {
   valuationResult?: unknown;
@@ -623,14 +632,6 @@ export function buildBoundedParcelInsightsPrompt(
   return prompt.slice(0, hardLimit);
 }
 
-function formatZarCompact(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return 'N/A';
-  if (value >= 1_000_000) {
-    return `R ${(value / 1_000_000).toFixed(2)}M`;
-  }
-  return `R ${Math.round(value).toLocaleString('en-ZA')}`;
-}
-
 function buildCitedParcelChips(features: Record<string, unknown>[], limit = 3): string[] {
   const chips: string[] = [];
   const seen = new Set<string>();
@@ -911,8 +912,8 @@ export const geminiService = {
       if (valuationSummary.count > 0) {
         lines.push(
           `- **Valued parcels:** ${valuationSummary.count} of ${parcelCount}`,
-          `- **Range:** ${formatZarCompact(valuationSummary.minZar)} – ${formatZarCompact(valuationSummary.maxZar)}`,
-          `- **Median valuation:** ${formatZarCompact(valuationSummary.medianZar)}`
+          `- **Range:** ${formatZarCompact(valuationSummary.minZar, GEMINI_COMPACT_ZAR_OPTIONS)} – ${formatZarCompact(valuationSummary.maxZar, GEMINI_COMPACT_ZAR_OPTIONS)}`,
+          `- **Median valuation:** ${formatZarCompact(valuationSummary.medianZar, GEMINI_COMPACT_ZAR_OPTIONS)}`
         );
       } else {
         lines.push(
@@ -1016,7 +1017,7 @@ export const geminiService = {
       }
       if (valuationSummary.count > 0) {
         lines.push(
-          `- **Viewport median valuation:** ${formatZarCompact(valuationSummary.medianZar)}`
+          `- **Viewport median valuation:** ${formatZarCompact(valuationSummary.medianZar, GEMINI_COMPACT_ZAR_OPTIONS)}`
         );
       }
       if (parcelChips.length > 0) {
@@ -1032,7 +1033,7 @@ export const geminiService = {
     ];
     if (valuationSummary.count > 0) {
       overviewLines.push(
-        `- **Valuations (${valuationSummary.count} valued):** Min ${formatZarCompact(valuationSummary.minZar)} | Median ${formatZarCompact(valuationSummary.medianZar)} | Max ${formatZarCompact(valuationSummary.maxZar)}`
+        `- **Valuations (${valuationSummary.count} valued):** Min ${formatZarCompact(valuationSummary.minZar, GEMINI_COMPACT_ZAR_OPTIONS)} | Median ${formatZarCompact(valuationSummary.medianZar, GEMINI_COMPACT_ZAR_OPTIONS)} | Max ${formatZarCompact(valuationSummary.maxZar, GEMINI_COMPACT_ZAR_OPTIONS)}`
       );
     }
     if (topZoningCategories.length > 0) {
