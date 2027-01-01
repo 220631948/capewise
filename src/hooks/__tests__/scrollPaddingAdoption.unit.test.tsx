@@ -22,12 +22,6 @@
  *
  * ARCHITECTURE ROLE:
  *   Executed via `npx tsx --test` and `npm run test:discover`.
- *
- * CHANGE NOTES:
- *   - 2026-12-31: Dynamically import CompareTray and SuburbTable inside their
- *     tests so @radix-ui/utils evaluates canUseDOM after withDom() installs
- *     globalThis.window/document (fixes Radix getOwnerWindow/getOwnerDocument
- *     errors in NonModalDrawer and FeatureAttributeTable tests).
  * ============================================================
  */
 
@@ -39,7 +33,6 @@ import React, { act, useRef } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { CompareProvider, COMPARE_STORAGE_KEY } from '@/contexts/CompareContext';
 import { AppScrollContainerContext } from '@/hooks/useAppScrollContainer';
 import { DEFAULT_SCROLL_PADDING_BUFFER_PX } from '@/hooks/useScrollPaddingOffset';
 
@@ -192,6 +185,9 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
 describe('scroll-padding adoption across overlays and panels (WCAG 2.2 SC 2.4.11)', () => {
   it('CompareTray sets data-fixed-bottom-bar="true" and dynamically syncs --scroll-padding-bottom on AppScrollContainerContext', async () => {
     await withDom(async ({ dom, container, mount }) => {
+      // Import UI components after JSDOM globals are installed so @radix-ui/utils
+      // evaluates canUseDOM === true at module load time.
+      const { CompareProvider, COMPARE_STORAGE_KEY } = await import('@/contexts/CompareContext');
       const { CompareTray } = await import('@/components/compare/CompareTray');
       dom.window.localStorage.setItem(
         COMPARE_STORAGE_KEY,
