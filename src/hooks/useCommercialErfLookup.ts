@@ -1,0 +1,190 @@
+/**
+ * ============================================================
+ * FILE: src/hooks/useCommercialErfLookup.ts
+ * PURPOSE:
+ *   Shared React hook managing commercial Erf lookup state, monotonic
+ *   stale-request cancellation, and HTTP status branching for public
+ *   calculator views (RatesCalculatorPanel and StrScreenerPage).
+ *
+ * RESPONSIBILITIES:
+ *   - Manage isLookingUpErf, erfLookupError, ambiguousSuburbs, and resolvedParcel
+ *   - Guard against out-of-order responses with a monotonic lookupRequestIdRef
+ *   - Expose isCurrentRequest(requestId) so callers can synchronize follow-up
+ *     requests (such as suburb median fetches) with the same request counter
+ *   - Delegate HTTP execution and payload parsing to commercialErfLookupClient
+ *
+ * ARCHITECTURE ROLE:
+ *   Shared stateful lookup hook consumed by RatesCalculatorPanel and
+ *   StrScreenerPage.
+ *
+ * KEY ELEMENTS:
+ *   - CommercialErfLookupMessages
+ *   - UseCommercialErfLookupOptions
+ *   - UseCommercialErfLookupResult
+ *   - useCommercialErfLookup()
+ *
+ * DEPENDENCIES:
+ *   - react (useCallback, useRef, useState)
+ *   - @/services/commercial/commercialErfLookupClient
+ *
+ * DATA FLOW:
+ *   Input: erfInput, suburbInput, caller-specific messages, optional
+ *          onLookupStart / onResolved callbacks
+ *   Output: lookup state, handleErfLookup trigger, and isCurrentRequest guard
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-30: Extracted shared useCommercialErfLookup hook from
+ *     RatesCalculatorPanel and StrScreenerPage.
+ * ============================================================
+ */
+
+import { useCallback, useRef, useState } from 'react';
+import {
+  lookupCommercialErf,
+  type NormalizedCommercialErfParcel,
+} from '@/services/commercial/commercialErfLookupClient';
+
+export type { NormalizedCommercialErfParcel };
+
+export interface CommercialErfLookupMessages {
+  missingErf: string;
+  fetchUnavailable: string;
+  ambiguousFallback: string;
+  notFound: (erfQuery: string, suburbQuery: string) => string;
+  serviceUnavailable: string;
+  networkError: string;
+}
+
+export interface UseCommercialErfLookupOptions {
+  erfInput: string;
+  suburbInput: string;
+  messages: CommercialErfLookupMessages;
+  onLookupStart?: (requestId: number) => void;
+  onResolved?: (parcel: NormalizedCommercialErfParcel, requestId: number) => void;
+  useResolvedApiUrl?: boolean;
+}
+
+export interface UseCommercialErfLookupResult {
+  isLookingUpErf: boolean;
+  erfLookupError: string | null;
+  ambiguousSuburbs: string[];
+  resolvedParcel: NormalizedCommercialErfParcel | null;
+  handleErfLookup: (overrideErf?: string, overrideSuburb?: string) => Promise<void>;
+  isCurrentRequest: (requestId: number) => boolean;
+}
+
+export function useCommercialErfLookup({
+  erfInput,
+  suburbInput,
+  messages,
+  onLookupStart,
+  onResolved,
+  useResolvedApiUrl = false,
+}: UseCommercialErfLookupOptions): UseCommercialErfLookupResult {
+  const [isLookingUpErf, setIsLookingUpErf] = useState<boolean>(false);
+  const [erfLookupError, setErfLookupError] = useState<string | null>(null);
+  const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
+  const [resolvedParcel, setResolvedParcel] = useState<NormalizedCommercialErfParcel | null>(null);
+
+  const lookupRequestIdRef = useRef<number>(0);
+  const messagesRef = useRef<CommercialErfLookupMessages>(messages);
+  messagesRef.current = messages;
+  const onLookupStartRef = useRef(onLookupStart);
+  onLookupStartRef.current = onLookupStart;
+  const onResolvedRef = useRef(onResolved);
+  onResolvedRef.current = onResolved;
+
+  const isCurrentRequest = useCallback(
+    (requestId: number) => lookupRequestIdRef.current === requestId,
+    []
+  );
+
+  const handleErfLookup = useCallback(
+    async (overrideErf?: string, overrideSuburb?: string) => {
+      const erfQuery = (overrideErf ?? erfInput).trim();
+      const suburbQuery = (overrideSuburb ?? suburbInput).trim();
+
+      if (!erfQuery) {
+        setErfLookupError(messagesRef.current.missingErf);
+        setAmbiguousSuburbs([]);
+        return;
+      }
+
+      if (typeof fetch !== 'function') {
+        setErfLookupError(messagesRef.current.fetchUnavailable);
+        return;
+      }
+
+      const requestId = lookupRequestIdRef.current + 1;
+      lookupRequestIdRef.current = requestId;
+
+      setIsLookingUpErf(true);
+      setErfLookupError(null);
+      setAmbiguousSuburbs([]);
+      onLookupStartRef.current?.(requestId);
+
+      try {
+        const result = await lookupCommercialErf({
+          erfNumber: erfQuery,
+          suburb: suburbQuery,
+          useResolvedApiUrl,
+        });
+
+        if (lookupRequestIdRef.current !== requestId) return;
+
+        if (result.kind === 'fetch_unavailable') {
+          setErfLookupError(messagesRef.current.fetchUnavailable);
+          return;
+        }
+
+        if (result.kind === 'ambiguous') {
+          if (result.suburbs.length > 0) {
+            setAmbiguousSuburbs(result.suburbs);
+          } else {
+            setErfLookupError(messagesRef.current.ambiguousFallback);
+          }
+          return;
+        }
+
+        if (result.kind === 'not_found') {
+          setResolvedParcel(null);
+          setErfLookupError(messagesRef.current.notFound(erfQuery, suburbQuery));
+          return;
+        }
+
+        if (result.kind === 'unavailable') {
+          setResolvedParcel(null);
+          setErfLookupError(messagesRef.current.serviceUnavailable);
+          return;
+        }
+
+        if (result.kind === 'network_error') {
+          setResolvedParcel(null);
+          setErfLookupError(messagesRef.current.networkError);
+          return;
+        }
+
+        setResolvedParcel(result.parcel);
+        onResolvedRef.current?.(result.parcel, requestId);
+      } catch {
+        if (lookupRequestIdRef.current !== requestId) return;
+        setResolvedParcel(null);
+        setErfLookupError(messagesRef.current.networkError);
+      } finally {
+        if (lookupRequestIdRef.current === requestId) {
+          setIsLookingUpErf(false);
+        }
+      }
+    },
+    [erfInput, suburbInput, useResolvedApiUrl]
+  );
+
+  return {
+    isLookingUpErf,
+    erfLookupError,
+    ambiguousSuburbs,
+    resolvedParcel,
+    handleErfLookup,
+    isCurrentRequest,
+  };
+}

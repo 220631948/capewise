@@ -31,6 +31,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-031).
+ *   - 2026-12-31: Added optional `truncated` provenance flag for bounded pagination.
  *
  * AI AGENT NOTES:
  *   - Coordinates are strictly EPSG:4326 [longitude, latitude].
@@ -79,6 +80,7 @@ export interface DevelopmentPipelineProvenance {
   retrievedAt: string;
   sourcesQueried: string[];
   partialWarning?: string;
+  truncated?: boolean;
 }
 
 export interface DevelopmentPipelineResult {
@@ -93,4 +95,24 @@ export interface DevelopmentPipelineResult {
   statutoryNotice: string;
   provenance: DevelopmentPipelineProvenance;
   unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
+}
+
+export type DevelopmentPipelineParcelBand = 'none' | '1-2' | '3-5' | '6+';
+
+export type DevelopmentPipelineNearbyBand = 'none' | '1-3' | '4-10' | '11+';
+
+/**
+ * Coarse, anonymized, non-PII public teaser summary returned to unauthenticated
+ * guests. Never includes case keys, exact case types/statuses, coordinates,
+ * applicant details, or gated commercial ODP fields.
+ */
+export interface DevelopmentPipelineTeaserSummary {
+  evidenceTier: DevelopmentPipelineEvidenceTier;
+  hasParcelCases: boolean;
+  parcelActivityBand: DevelopmentPipelineParcelBand;
+  nearbyActivityBand: DevelopmentPipelineNearbyBand;
+  hasInCirculationCases: boolean;
+  radiusMeters: number;
+  commercialClearanceApproved: boolean;
+  statutoryNotice: string;
 }
