@@ -44,6 +44,8 @@
  *     with live COCT_AGOL_SERVICES_CATALOG_URL discovery, deterministic tie-breaking,
  *     24-hour positive cache, 5-minute negative cache, single-flight coalescing, and
  *     structured fallback warnings.
+ *   - 2026-12-30: Hardened CoCT catalog resolution in resolveCoctHubServiceUrl with
+ *     redirect: 'manual' and 3xx/opaqueredirect fallback to staticFallbackUrl.
  *   - 2026-12-29: Created to consolidate drifted CoCT /agsext/ and WCG /server2/
  *     endpoints into a single registry and eliminate retired /arcgis/Hosted/ and
  *     /server/ paths.
@@ -63,6 +65,12 @@ export interface ArcGisLayerEndpoint {
   readonly serviceUrl: string;
   readonly layerId: number;
   readonly url: string;
+}
+
+export interface ArcGisMapServerExportEndpoint {
+  readonly serviceUrl: string;
+  readonly layerIds: readonly number[];
+  readonly exportUrlTemplate: string;
 }
 
 /** City of Cape Town ArcGIS Online organization FeatureServer base. */
@@ -587,6 +595,11 @@ function compareCatalogCandidates(
   if (a.name === b.name) return 0;
   return a.name > b.name ? -1 : 1;
 }
+/** Alias for resetCoctCatalogCache kept for backwards compatibility with tests. */
+export function resetCoctHubUrlCache(): void {
+  resetCoctCatalogCache();
+}
+
 /**
  * Deterministically selects the canonical FeatureServer for each of the 6
  * date-stamped CoCT AGOL datasets from a raw catalog `services` list.
@@ -657,7 +670,17 @@ async function fetchAndParseCoctCatalog(
     const res = await fetchImpl(COCT_AGOL_SERVICES_CATALOG_URL, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
+      redirect: 'manual',
     });
+    if (
+      (res.status >= 300 && res.status < 400) ||
+      res.type === 'opaqueredirect'
+    ) {
+      void res.body?.cancel().catch(() => {});
+      return makeErrorState(
+        res.type === 'opaqueredirect' ? 'opaqueredirect' : `redirect_${res.status}`,
+      );
+    }
     if (!res.ok) {
       return makeErrorState(`http_${res.status}`);
     }
@@ -801,6 +824,18 @@ function makeLayerEndpoint(serviceUrl: string, layerId: number): ArcGisLayerEndp
   });
 }
 
+function makeMapServerExportEndpoint(
+  serviceUrl: string,
+  layerIds: readonly number[],
+): ArcGisMapServerExportEndpoint {
+  const frozenIds = Object.freeze([...layerIds]);
+  return Object.freeze({
+    serviceUrl,
+    layerIds: frozenIds,
+    exportUrlTemplate: `${serviceUrl}/export?bbox={bbox-epsg-3857}&bboxSR=3857&layers=show:${frozenIds.join(',')}&size=256,256&format=png32&transparent=true&f=image`,
+  });
+}
+
 /** Canonical CoCT ArcGIS Online FeatureServer roots. */
 export const COCT_AGOL_SERVICES = Object.freeze({
   property: coctAgolFeatureServer('Property'),
@@ -870,6 +905,13 @@ export const COCT_ODP_LAYERS = Object.freeze({
   schools: makeLayerEndpoint(coctThemeMapServer('Community_Services'), 6),
 });
 
+const WCG_ADMIN_BOUNDARIES_MAP_SERVER = wcgMapServer(
+  'SpatialDataWarehouse/AfriGIS_MainAdminBoundaries',
+);
+const WCG_PROVINCIAL_SDF_MAP_SERVER = wcgMapServer(
+  'DEADP/WC_Provincial_Spatial_Development_Frameworks',
+);
+
 /** Canonical Western Cape Government /server2/ endpoints. */
 export const WCG_SERVICES = Object.freeze({
   root: WCG_SERVER2_BASE,
@@ -878,10 +920,14 @@ export const WCG_SERVICES = Object.freeze({
     wcgMapServer('SpatialDataWarehouse/SG_PlanningCadastre'),
     2,
   ),
-  adminBoundariesMapServer: wcgMapServer(
-    'SpatialDataWarehouse/AfriGIS_MainAdminBoundaries',
+  adminBoundariesMapServer: WCG_ADMIN_BOUNDARIES_MAP_SERVER,
+  provincialSpatialDevelopmentFrameworksMapServer: WCG_PROVINCIAL_SDF_MAP_SERVER,
+  adminBoundaries: makeMapServerExportEndpoint(
+    WCG_ADMIN_BOUNDARIES_MAP_SERVER,
+    [16, 18],
   ),
-  provincialSpatialDevelopmentFrameworksMapServer: wcgMapServer(
-    'DEADP/WC_Provincial_Spatial_Development_Frameworks',
+  provincialSpatialDevelopmentFrameworks: makeMapServerExportEndpoint(
+    WCG_PROVINCIAL_SDF_MAP_SERVER,
+    [24, 26, 28, 32, 33, 34],
   ),
 });

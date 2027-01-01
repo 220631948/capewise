@@ -52,6 +52,9 @@
  *   - 2026-12-24: Migrated all 6 spatial tools from deprecated tool() API to server.registerTool()
  *   - 2026-12-29: Removed hardcoded demo parcel defaults from get_property_dossier and added
  *     coordinate-based live cadastre resolution with nullable unverified fallback.
+ *   - 2026-12-30: Hardened MCP egress by injecting resolveHost into engineDeps, guarding
+ *     c3_service_velocity with createToolEgressFetch, making enforceMcpResponseBudget UTF-8
+ *     byte-exact via binary search, and applying it across all MCP tool responses.
  *   - 2026-12-30: Enforced CAPEWISE_MCP_TIER=core allowlist across tool registration, routed
  *     c3_service_velocity outbound fetches through createToolEgressFetch SSRF guard, and
  *     replaced suburb_stress_profile null stub with live getSuburbList() + C3 aggregation.
@@ -199,18 +202,89 @@ export function makeZeroInventionEnvelope<T>(
   };
 }
 
+const MCP_TRUNCATION_NOTICE =
+  'Response truncated to stay within the 8k-token MCP budget. Narrow your query or add a suburb/limit filter.';
+
+function sliceWithoutSplittingSurrogate(str: string, end: number): string {
+  if (end <= 0) return '';
+  if (end >= str.length) return str;
+  const lastCode = str.charCodeAt(end - 1);
+  const nextCode = str.charCodeAt(end);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff && nextCode >= 0xdc00 && nextCode <= 0xdfff) {
+    return str.slice(0, end - 1);
+  }
+  return str.slice(0, end);
+}
+
+function binarySearchBudgetEnvelope(
+  payload: string,
+  maxBytes: number,
+  buildEnvelope: (preview: string) => string,
+): string | null {
+  const emptyEnvelope = buildEnvelope('');
+  if (Buffer.byteLength(emptyEnvelope, 'utf8') > maxBytes) {
+    return null;
+  }
+
+  let lo = 0;
+  let hi = Math.min(payload.length, maxBytes);
+  let best = emptyEnvelope;
+
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const candidatePreview = sliceWithoutSplittingSurrogate(payload, mid);
+    const candidate = buildEnvelope(candidatePreview);
+    if (Buffer.byteLength(candidate, 'utf8') <= maxBytes) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  return best;
+}
+
 export function enforceMcpResponseBudget(payload: string, maxBytes = MCP_MAX_RESPONSE_BYTES): string {
-  if (Buffer.byteLength(payload, 'utf8') <= maxBytes) return payload;
-  return JSON.stringify(
-    {
-      _truncated: true,
-      _maxBytes: maxBytes,
-      _notice: 'Response truncated to stay within the 8k-token MCP budget. Narrow your query or add a suburb/limit filter.',
-      preview: payload.slice(0, Math.max(256, maxBytes - 512)),
-    },
-    null,
-    2,
+  const limit = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : MCP_MAX_RESPONSE_BYTES;
+  if (Buffer.byteLength(payload, 'utf8') <= limit) return payload;
+
+  const prettyResult = binarySearchBudgetEnvelope(payload, limit, (preview) =>
+    JSON.stringify(
+      {
+        _truncated: true,
+        _maxBytes: limit,
+        _notice: MCP_TRUNCATION_NOTICE,
+        preview,
+      },
+      null,
+      2,
+    ),
   );
+  if (prettyResult !== null) return prettyResult;
+
+  const compactResult = binarySearchBudgetEnvelope(payload, limit, (preview) =>
+    JSON.stringify({
+      _truncated: true,
+      _maxBytes: limit,
+      _notice: 'Truncated',
+      preview,
+    }),
+  );
+  if (compactResult !== null) return compactResult;
+
+  const minimalWithKeys = JSON.stringify({
+    _truncated: true,
+    _maxBytes: limit,
+    _notice: '',
+    preview: '',
+  });
+  if (Buffer.byteLength(minimalWithKeys, 'utf8') <= limit) return minimalWithKeys;
+
+  const minimalFlag = JSON.stringify({ _truncated: true });
+  if (Buffer.byteLength(minimalFlag, 'utf8') <= limit) return minimalFlag;
+
+  return '{}';
 }
 
 export interface C3ServiceVelocityResult extends ZeroInventionValue<number> {
@@ -285,12 +359,18 @@ export async function queryC3ServiceVelocity(
       ),
     };
   } catch (err) {
+    const reason =
+      err instanceof EgressPolicyError
+        ? 'egress_blocked'
+        : isTimeoutOrAbortError(err)
+          ? 'timeout'
+          : 'upstream_error';
     return {
       suburb,
       ...makeZeroInventionEnvelope(
         null,
         'coct-c3-service-requests',
-        isTimeoutOrAbortError(err) ? 'timeout' : 'upstream_error',
+        reason,
         retrievedAt,
       ),
     };
@@ -835,7 +915,8 @@ export function createCapewiseMcpServerWithDeps(
   let sessionBudgetRemainingCent = DEFAULT_MCP_BUDGET_CAP_CENT;
 
   const engineDeps: AgentEngineDeps = {
-    fetch: globalThis.fetch.bind(globalThis),
+    fetch: baseFetch,
+    resolveHost,
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(),
@@ -975,17 +1056,19 @@ export function createCapewiseMcpServerWithDeps(
         content: [
           {
             type: 'text',
-            text: JSON.stringify(
-              {
-                success: true,
-                query: cleanQuery,
-                actor: actorLabel,
-                lookupDurationMs: durationMs,
-                matchCount: scrubbedMatches.length,
-                parcels: scrubbedMatches,
-              },
-              null,
-              2
+            text: enforceMcpResponseBudget(
+              JSON.stringify(
+                {
+                  success: true,
+                  query: cleanQuery,
+                  actor: actorLabel,
+                  lookupDurationMs: durationMs,
+                  matchCount: scrubbedMatches.length,
+                  parcels: scrubbedMatches,
+                },
+                null,
+                2
+              )
             ),
           },
         ],
@@ -1090,10 +1173,12 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                { success: true, actor: actorLabel, dossier: scrubbedDossier },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  { success: true, actor: actorLabel, dossier: scrubbedDossier },
+                  null,
+                  2
+                )
               ),
             },
           ],
@@ -1168,7 +1253,9 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ success: true, actor: actorLabel, zoningEnvelope: envelopeData }, null, 2),
+              text: enforceMcpResponseBudget(
+                JSON.stringify({ success: true, actor: actorLabel, zoningEnvelope: envelopeData }, null, 2)
+              ),
             },
           ],
         };
@@ -1235,34 +1322,36 @@ export function createCapewiseMcpServerWithDeps(
         content: [
           {
             type: 'text',
-            text: JSON.stringify(
-              {
-                success: true,
-                rates: {
-                  valuationZar: rates.valuationZar,
-                  taxableValueZar: rates.taxableValueZar,
-                  exemptValueZar: rates.exemptValueZar,
-                  monthlyPropertyRatesZar: Number(finalMonthlyRates.toFixed(2)),
-                  pensionerRebateApplied: pensionerRebate,
-                  pensionerRebateZar,
-                  monthlyWaterBaseZar: rates.monthlyWaterBaseZar,
-                  monthlyElectricityBaseZar: rates.monthlyElectricityBaseZar,
-                  monthlyRefuseBaseZar: rates.monthlyRefuseBaseZar,
-                  totalMonthlyUtilityEstimateZar: Number(totalEstimate.toFixed(2)),
-                  isCommercial: rates.isCommercial,
-                  rateFactorApplied: rates.isCommercial
-                    ? rates.band.commercialRateFactor
-                    : rates.band.residentialRateFactor,
-                  valuationBand: rates.band.name,
-                  valuationTier: rates.band.tier,
-                  fiscalYear,
-                  statutoryDisclaimer:
-                    'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
+            text: enforceMcpResponseBudget(
+              JSON.stringify(
+                {
+                  success: true,
+                  rates: {
+                    valuationZar: rates.valuationZar,
+                    taxableValueZar: rates.taxableValueZar,
+                    exemptValueZar: rates.exemptValueZar,
+                    monthlyPropertyRatesZar: Number(finalMonthlyRates.toFixed(2)),
+                    pensionerRebateApplied: pensionerRebate,
+                    pensionerRebateZar,
+                    monthlyWaterBaseZar: rates.monthlyWaterBaseZar,
+                    monthlyElectricityBaseZar: rates.monthlyElectricityBaseZar,
+                    monthlyRefuseBaseZar: rates.monthlyRefuseBaseZar,
+                    totalMonthlyUtilityEstimateZar: Number(totalEstimate.toFixed(2)),
+                    isCommercial: rates.isCommercial,
+                    rateFactorApplied: rates.isCommercial
+                      ? rates.band.commercialRateFactor
+                      : rates.band.residentialRateFactor,
+                    valuationBand: rates.band.name,
+                    valuationTier: rates.band.tier,
+                    fiscalYear,
+                    statutoryDisclaimer:
+                      'City of Cape Town statutory rates advisory notice: Figures are simulated in accordance with the City of Cape Town Municipal Property Rates Act (MPRA) tariffs for FY2025/2026. Official municipal levies are confirmed on monthly municipal billing statements.',
+                  },
+                  actor: actorLabel,
                 },
-                actor: actorLabel,
-              },
-              null,
-              2
+                null,
+                2
+              )
             ),
           },
         ],
@@ -1300,16 +1389,18 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                {
-                  success: true,
-                  actor: actorLabel,
-                  transitSummary: res.data,
-                  lifecycleState: res.state,
-                  attribution: res.sourceAttribution || res.data?.attribution,
-                },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  {
+                    success: true,
+                    actor: actorLabel,
+                    transitSummary: res.data,
+                    lifecycleState: res.state,
+                    attribution: res.sourceAttribution || res.data?.attribution,
+                  },
+                  null,
+                  2
+                )
               ),
             },
           ],
@@ -1363,16 +1454,18 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                {
-                  success: true,
-                  actor: actorLabel,
-                  earthObservation: result.data,
-                  lifecycleState: result.state,
-                  attribution: result.data?.attribution ?? null,
-                },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  {
+                    success: true,
+                    actor: actorLabel,
+                    earthObservation: result.data,
+                    lifecycleState: result.state,
+                    attribution: result.data?.attribution ?? null,
+                  },
+                  null,
+                  2
+                )
               ),
             },
           ],
@@ -1494,25 +1587,27 @@ export function createCapewiseMcpServerWithDeps(
               content: [
                 {
                   type: 'text',
-                  text: JSON.stringify(
-                    {
-                      success: true,
-                      tool: tool.name,
-                      traceId: ctx.traceId,
-                      actor: actorLabel,
-                      tier: tool.tier,
-                      synthesisMode: 'mcp-server-side',
-                      center: [lon, lat],
-                      erfNumber: erfNumber || localParcel?.erfNumber || null,
-                      parcelRef: typeof args.parcelRef === 'string' ? args.parcelRef : null,
-                      include: Array.isArray(args.include) ? args.include : null,
-                      dossier: dossierSummary,
-                      evidence,
-                      statutoryDisclaimer:
-                        'AI-generated area synthesis is indicative and advisory only. Official zoning, municipal rates, heritage, and flood determinations must be verified with the City of Cape Town.',
-                    },
-                    null,
-                    2
+                  text: enforceMcpResponseBudget(
+                    JSON.stringify(
+                      {
+                        success: true,
+                        tool: tool.name,
+                        traceId: ctx.traceId,
+                        actor: actorLabel,
+                        tier: tool.tier,
+                        synthesisMode: 'mcp-server-side',
+                        center: [lon, lat],
+                        erfNumber: erfNumber || localParcel?.erfNumber || null,
+                        parcelRef: typeof args.parcelRef === 'string' ? args.parcelRef : null,
+                        include: Array.isArray(args.include) ? args.include : null,
+                        dossier: dossierSummary,
+                        evidence,
+                        statutoryDisclaimer:
+                          'AI-generated area synthesis is indicative and advisory only. Official zoning, municipal rates, heritage, and flood determinations must be verified with the City of Cape Town.',
+                      },
+                      null,
+                      2
+                    )
                   ),
                 },
               ],
@@ -1546,7 +1641,7 @@ export function createCapewiseMcpServerWithDeps(
             content: [
               {
                 type: 'text',
-                text: JSON.stringify(payload, null, 2),
+                text: enforceMcpResponseBudget(JSON.stringify(payload, null, 2)),
               },
             ],
           };
@@ -1668,22 +1763,24 @@ export function createCapewiseMcpServerWithDeps(
           content: [
             {
               type: 'text',
-              text: JSON.stringify(
-                {
-                  success: true,
-                  actor: actorLabel,
-                  traceId: runResult.traceId,
-                  plan: runResult.plan,
-                  answer: runResult.answer,
-                  evidence: runResult.evidence,
-                  totalCostCent: runResult.totalCostCent,
-                  converged: runResult.converged,
-                  badges: runResult.badges,
-                  maxSteps: MAX_STEPS,
-                  budgetRemainingCent: sessionBudgetRemainingCent,
-                },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  {
+                    success: true,
+                    actor: actorLabel,
+                    traceId: runResult.traceId,
+                    plan: runResult.plan,
+                    answer: runResult.answer,
+                    evidence: runResult.evidence,
+                    totalCostCent: runResult.totalCostCent,
+                    converged: runResult.converged,
+                    badges: runResult.badges,
+                    maxSteps: MAX_STEPS,
+                    budgetRemainingCent: sessionBudgetRemainingCent,
+                  },
+                  null,
+                  2
+                )
               ),
             },
           ],
