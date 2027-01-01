@@ -174,6 +174,9 @@ const MicroDeveloperScreenerPage = lazy(() =>
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
+const GridCapacityScreenerPage = lazy(() =>
+  import('@/pages/GridCapacityScreenerPage').then(m => ({ default: m.GridCapacityScreenerPage }))
+);
 const DevelopersPage = lazy(() =>
   import('@/pages/DevelopersPage').then(m => ({ default: m.DevelopersPage }))
 );
@@ -185,6 +188,9 @@ const SellReadyPage = lazy(() =>
 );
 const HospitalityScreenerPage = lazy(() =>
   import('@/pages/HospitalityScreenerPage').then(m => ({ default: m.HospitalityScreenerPage }))
+);
+const LiquorScreenerPage = lazy(() =>
+  import('@/pages/LiquorScreenerPage').then(m => ({ default: m.LiquorScreenerPage }))
 );
 const WaterResilienceScreenerPage = lazy(() =>
   import('@/pages/WaterResilienceScreenerPage').then(m => ({
@@ -271,6 +277,7 @@ const PUBLIC_TOOL_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   'micro-developer': MicroDeveloperScreenerPage,
   'str-screener': StrScreenerPage,
   'hospitality-screener': HospitalityScreenerPage,
+  'liquor-screener': LiquorScreenerPage,
   'water-resilience': WaterResilienceScreenerPage,
   'semigration-screener': SemigrationScreenerPage,
   'cad-preview': CadPreviewPage,
@@ -474,6 +481,7 @@ export default function App() {
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
                     </Route>
                     <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
+                    <Route path="/grid-capacity" element={<GridCapacityScreenerPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />

@@ -87,6 +87,7 @@ const ALL_PUBLIC_TOOLS = [
   '/micro-developer',
   '/str-screener',
   '/hospitality-screener',
+  '/liquor-screener',
   '/water-resilience',
   '/semigration-screener',
   '/cad-preview',
@@ -420,6 +421,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(searchManifestRoutes('micro-developer', access)[0]?.fullPath, '/micro-developer');
       assert.strictEqual(searchManifestRoutes('str', access)[0]?.fullPath, '/str-screener');
       assert.strictEqual(searchManifestRoutes('hospitality', access)[0]?.fullPath, '/hospitality-screener');
+      assert.strictEqual(searchManifestRoutes('liquor', access)[0]?.fullPath, '/liquor-screener');
       assert.strictEqual(searchManifestRoutes('water resilience', access)[0]?.fullPath, '/water-resilience');
       assert.strictEqual(searchManifestRoutes('semigration', access)[0]?.fullPath, '/semigration-screener');
       assert.strictEqual(searchManifestRoutes('cad', access)[0]?.fullPath, '/cad-preview');
@@ -494,6 +496,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/developers',
         '/hospitality-screener',
         '/inclusionary-housing',
+        '/liquor-screener',
         '/micro-developer',
         '/rates',
         '/second-dwelling',
@@ -504,7 +507,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/water-resilience',
         '/wayleave-screener',
       ],
-      'Guest Cmd+K search must expose public-first spatial, municipal service, and all thirteen public tool routes while hiding unready arrears',
+      'Guest Cmd+K search must expose public-first spatial, municipal service, and all fourteen public tool routes while hiding unready arrears',
     );
     const guestServicesGroup = getSidebarGroups({ isAuthenticated: false }, 'general').find(
       (g) => g.key === 'services',
@@ -672,6 +675,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(searchManifestRoutes('Airbnb', { isAuthenticated: false })[0]?.fullPath, '/str-screener');
     assert.strictEqual(searchManifestRoutes('MPBL 35', { isAuthenticated: false })[0]?.fullPath, '/second-dwelling');
     assert.strictEqual(searchManifestRoutes('SSRU', { isAuthenticated: false })[0]?.fullPath, '/micro-developer');
+    assert.strictEqual(searchManifestRoutes('WCLA', { isAuthenticated: false })[0]?.fullPath, '/liquor-screener');
     assert.strictEqual(searchManifestRoutes('borehole', { isAuthenticated: false })[0]?.fullPath, '/water-resilience');
     assert.strictEqual(searchManifestRoutes('DXF', { isAuthenticated: false })[0]?.fullPath, '/cad-preview');
     assert.strictEqual(searchManifestRoutes('Section 118', { isAuthenticated: false })[0]?.fullPath, '/sell-ready');
@@ -728,8 +732,8 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     const navCatalogEntries = PUBLIC_TOOL_CATALOG.filter((entry) => entry.disposition === 'nav');
     assert.strictEqual(
       navCatalogEntries.length,
-      13,
-      `Expected 13 interactive public tools in PUBLIC_TOOL_CATALOG, found ${navCatalogEntries.length}`,
+      14,
+      `Expected 14 interactive public tools in PUBLIC_TOOL_CATALOG, found ${navCatalogEntries.length}`,
     );
     assert.deepStrictEqual(
       PUBLIC_TOOL_ROUTES.map((r) => r.fullPath),

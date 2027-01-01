@@ -126,6 +126,7 @@ import {
   Users,
   UtensilsCrossed,
   Wand2,
+  Wine,
   Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -1150,6 +1151,7 @@ const PUBLIC_TOOL_ICON_MAP: Readonly<Record<PublicToolIconName, LucideIcon>> = {
   Blocks,
   BedDouble,
   UtensilsCrossed,
+  Wine,
   Droplets,
   Compass,
   DraftingCompass,

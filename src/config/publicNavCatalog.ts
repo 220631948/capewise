@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Export the five public /app/* municipal and suburb explorer routes
- *   - Export the single declarative PUBLIC_TOOL_CATALOG covering all thirteen
+ *   - Export the single declarative PUBLIC_TOOL_CATALOG covering all fourteen
  *     public interactive tools plus /verify/:sealId
  *   - Derive PUBLIC_TOOL_ROUTES directly from PUBLIC_TOOL_CATALOG
  *   - Stay strictly dependency-free so importing this module from
@@ -67,6 +67,7 @@ export type PublicToolIconName =
   | 'Blocks'
   | 'BedDouble'
   | 'UtensilsCrossed'
+  | 'Wine'
   | 'Droplets'
   | 'Compass'
   | 'DraftingCompass'
@@ -187,7 +188,7 @@ export function getReadyPublicExplorerRoutes(
 }
 
 /**
- * Single declarative catalog for all thirteen interactive public tools plus the
+ * Single declarative catalog for all fourteen interactive public tools plus the
  * /verify/:sealId seal detail subroute. Drives PUBLIC_TOOL_ROUTES,
  * PUBLIC_TOOL_ROUTE_TABLE, PUBLIC_TOOL_MANIFEST, App.tsx mounting,
  * PublicLayout menus, CollapsibleSidebar, and OmniSearchPalette.
@@ -251,6 +252,18 @@ export const PUBLIC_TOOL_CATALOG: readonly PublicToolCatalogEntry[] = [
     description: 'Screen commercial retail, restaurant, and liquor hospitality zoning, 500m proximity, and parking',
     keywords: ['hospitality', 'hospitality-screener', 'restaurant', 'liquor', 'retail', 'proximity', 'parking', 'zoning'],
     iconName: 'UtensilsCrossed',
+    publicNavPlacement: 'tools-menu',
+  },
+  {
+    path: 'liquor-screener',
+    fullPath: '/liquor-screener',
+    canonicalTarget: '/liquor-screener',
+    disposition: 'nav',
+    label: 'WCLA Liquor Screener',
+    shortLabel: 'Liquor Screener',
+    description: 'Screen Cape Town liquor-licence zoning rights, CoCT 2013 trading hours, and 500m sensitive-site counts',
+    keywords: ['liquor', 'liquor-screener', 'wcla', 'trading hours', '500m', 'sensitive sites', 'bar', 'restaurant', 'bottle store'],
+    iconName: 'Wine',
     publicNavPlacement: 'tools-menu',
   },
   {

@@ -28,6 +28,7 @@ const PUBLIC_TOOL_PATHS = [
   '/micro-developer',
   '/str-screener',
   '/hospitality-screener',
+  '/liquor-screener',
   '/water-resilience',
   '/semigration-screener',
   '/cad-preview',
@@ -39,7 +40,7 @@ const PUBLIC_TOOL_PATHS = [
 ] as const;
 
 describe('Unified interactive tools shell and public navigation contracts', () => {
-  it('mounts all thirteen public interactive tools under AppRouteShell without forcing auth hydration', () => {
+  it('mounts all fourteen public interactive tools under AppRouteShell without forcing auth hydration', () => {
     const appSource = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
     const publicNavCatalogSource = fs.readFileSync(
       path.join(REPO_ROOT, 'src/config/publicNavCatalog.ts'),
