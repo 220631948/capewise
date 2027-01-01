@@ -706,6 +706,7 @@ import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
 import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
+import { screenLiquorSensitiveSites } from './src/services/permitwise/LiquorSensitiveSiteScreener.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
@@ -7096,7 +7097,11 @@ async function startServer() {
     const rawToken = req.headers['x-capewise-entitlement-token'] ?? req.body?.entitlementToken;
     const token = typeof rawToken === 'string' ? rawToken.trim() : '';
     const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
-    const requestedProfile = (req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile;
+    const requestedProfile = (
+      req.body?.profile ||
+      req.body?.dossierProfile ||
+      (req.body?.reportType === 'liquor_siting_dossier' ? 'TIER_3_LIQUOR_SITING' : 'TIER_1_FACTUAL')
+    ) as DossierProfile;
 
     const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
@@ -8194,18 +8199,85 @@ async function startServer() {
     }
   });
 
-  // 4b. Commercial checkout session — creates payment session for Profile A or B.
+  // 4a-iv. Public WCLA 500m sensitive-site teaser screening (rate-limited via planningLimiter).
+  // Returns aggregate sensitive-site counts, ward boundary, and explicit per-layer attestations
+  // without exposing bulk spatial feature tables or raw site lists.
+  app.get('/api/commercial/liquor/sensitive-sites', planningLimiter, async (req, res) => {
+    try {
+      const rawLng = req.query.lng ?? req.query.lon;
+      const rawLat = req.query.lat;
+      const lng = typeof rawLng === 'string' && rawLng.trim() !== '' ? Number(rawLng) : Number.NaN;
+      const lat = typeof rawLat === 'string' && rawLat.trim() !== '' ? Number(rawLat) : Number.NaN;
+
+      if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E4)) {
+        return res.status(400).json({
+          error: 'Valid EPSG:4326 longitude and latitude coordinates are required.',
+          code: 'INVALID_COORDINATES',
+        });
+      }
+
+      const result = await screenLiquorSensitiveSites([lng, lat], {
+        radiusMeters: 500,
+        timeoutMs: 5000,
+      });
+
+      return res.json({
+        coordinates: result.coordinates,
+        radiusMeters: result.radiusMeters,
+        completenessStatus: result.completenessStatus,
+        clearApprovalBlocked: result.clearApprovalBlocked,
+        blockedReason: result.blockedReason,
+        wardBoundary: result.wardBoundary,
+        layers: result.layers,
+        summaryCounts: result.summaryCounts,
+        screenedAt: result.screenedAt,
+      });
+    } catch (err) {
+      planningError(res, err);
+    }
+  });
+
+  // 4b. Commercial checkout session — creates payment session for Tier 1, Tier 2, or Tier 3 WCLA Liquor.
   app.post('/api/commercial/checkout/snapshot', planningLimiter, async (req, res) => {
     try {
-      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, privacyMode } = req.body || {};
+      const { profile, erfNumber, suburb, buyerEmail, returnUrl, cancelUrl, sg26, privacyMode, metadata } = req.body || {};
       if (!profile || !erfNumber || !suburb || !buyerEmail || !returnUrl || !cancelUrl) {
         return res.status(400).json({
           error: 'Missing required checkout fields',
           code: 'MISSING_CHECKOUT_FIELDS',
         });
       }
+      const allowedProfiles: readonly DossierProfile[] = [
+        'TIER_1_FACTUAL',
+        'TIER_2_FEASIBILITY',
+        'TIER_3_LIQUOR_SITING',
+      ];
+      if (!allowedProfiles.includes(profile as DossierProfile)) {
+        return res.status(400).json({
+          error: 'Invalid dossier profile',
+          code: 'INVALID_DOSSIER_PROFILE',
+        });
+      }
       const normalizedPrivacyMode: 'no_pi' | 'standard' =
         privacyMode === 'standard' ? 'standard' : 'no_pi';
+
+      const sanitizedMetadata =
+        metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+          ? {
+              ...(metadata.licenceType === 'on_consumption' || metadata.licenceType === 'off_consumption'
+                ? { licenceType: metadata.licenceType }
+                : {}),
+              ...(typeof metadata.venueSubtype === 'string' && metadata.venueSubtype.trim().length > 0
+                ? { venueSubtype: metadata.venueSubtype.trim().slice(0, 64) }
+                : {}),
+              ...(typeof metadata.closingHour24 === 'number' && Number.isFinite(metadata.closingHour24)
+                ? { closingHour24: Math.max(0, Math.min(28, Math.round(metadata.closingHour24))) }
+                : {}),
+              ...(typeof metadata.sundayTradingRequested === 'boolean'
+                ? { sundayTradingRequested: metadata.sundayTradingRequested }
+                : {}),
+            }
+          : undefined;
 
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
       const validatedReturnUrl = validateCheckoutRedirectUrl(returnUrl, checkoutUrlConfig);
@@ -8231,7 +8303,7 @@ async function startServer() {
       const notifyUrl = resolveCheckoutNotifyUrl('/api/commercial/webhook/payment', checkoutUrlConfig);
 
       const session = await gateway.createCheckoutSession({
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+        profile: profile as DossierProfile,
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         buyerEmail: String(buyerEmail),
@@ -8240,6 +8312,9 @@ async function startServer() {
         notifyUrl,
         sg26: sg26 ? String(sg26) : undefined,
         privacyMode: normalizedPrivacyMode,
+        ...(sanitizedMetadata && Object.keys(sanitizedMetadata).length > 0
+          ? { metadata: sanitizedMetadata }
+          : {}),
       });
 
       res.json(session);
@@ -8389,7 +8464,7 @@ async function startServer() {
         {
           erfNumber: matchedParcel?.erfNumber || String(erfNumber),
           suburb: matchedParcel?.suburb || String(suburb),
-          profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+          profile: profile as DossierProfile,
           sg26Code: matchedParcel?.sg26Code,
           extentM2: matchedParcel?.extentM2,
           zoningCode: matchedParcel?.zoning,
@@ -8406,7 +8481,7 @@ async function startServer() {
         buyerEmail: String(buyerEmail),
         erfNumber: fulfilled.sealRecord.erfNumber,
         suburb: fulfilled.sealRecord.allotmentArea,
-        profile: profile as 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY',
+        profile: profile as DossierProfile,
         reason: String(reason),
         sg26: fulfilled.sealRecord.parcelId,
         sealId: fulfilled.sealRecord.id,

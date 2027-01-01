@@ -1425,3 +1425,249 @@ test('provincial farm dossier fails closed with HTTP 503 when Firestore quota tr
     await srv.close();
   }
 });
+
+test('liquor_siting_dossier consumes prepaid credit_pack reservation without deducting subscription quota', async () => {
+  let subscriptionReadCalled = false;
+  const store = new Map<string, any>([
+    [
+      'credit_balances/tenant_credit',
+      {
+        tenantId: 'tenant_credit',
+        balance: 15,
+        reserved: 0,
+        lifetimeGranted: 15,
+        lifetimeConsumed: 0,
+      },
+    ],
+  ]);
+
+  const mockDb = {
+    collection: (name: string) => ({
+      doc: (id: string) => ({
+        _key: `${name}/${id}`,
+        get: async () => {
+          if (name === 'subscriptions') subscriptionReadCalled = true;
+          const val = store.get(`${name}/${id}`);
+          return { exists: val !== undefined, data: () => val };
+        },
+        set: async (data: any, opts?: { merge?: boolean }) => {
+          const key = `${name}/${id}`;
+          store.set(key, opts?.merge && store.has(key) ? { ...store.get(key), ...data } : data);
+        },
+      }),
+    }),
+    runTransaction: async <T>(fn: (tx: any) => Promise<T>) =>
+      fn({
+        get: async (ref: any) => ref.get(),
+        set: async (ref: any, data: any, opts?: { merge?: boolean }) => ref.set(data, opts),
+      }),
+  };
+
+  const localLedger = new Map<string, any>();
+  const app = express();
+  app.use(express.json());
+  app.use((req: any, _res, next) => {
+    req.auth = { identity: { uid: 'uid_credit_user', tenantId: 'tenant_credit', role: 'standard_user' } };
+    req.entitlementSource = 'credit_pack';
+    next();
+  });
+  app.post(
+    '/api/planning/dossier/generate',
+    createPlanningDossierHandler({
+      getDb: () => mockDb,
+      sanitizeAgentText,
+      clampInt: (v, def, min, max) => {
+        const n = v === undefined ? def : Number(v);
+        if (!Number.isFinite(n)) return def;
+        return Math.min(max, Math.max(min, Math.floor(n)));
+      },
+      planningError: (res, err) => {
+        res.status(err?.status || 500).json({
+          success: false,
+          error: err?.message || 'Planning request failed',
+          code: err?.code || 'PLANNING_ERROR',
+        });
+      },
+      resolvePlanningTenant: async () => ({ tenantId: 'tenant_credit' }),
+      verificationLedger: localLedger,
+    }),
+  );
+
+  const localServer = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const address = localServer.address();
+  if (!address || typeof address === 'string') throw new Error('no port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${address.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        reportType: 'liquor_siting_dossier',
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        zoningCode: 'GB1',
+        licenceType: 'on_consumption',
+        venueSubtype: 'restaurant_bar',
+        closingHour24: 23,
+        sundayTradingRequested: false,
+        coordinates: [18.3892, -33.9178],
+        sensitiveScreening: {
+          radiusMeters: 500,
+          summaryCounts: {
+            total: 0,
+            schools: 0,
+            healthFacilities: 0,
+            placesOfWorship: 0,
+            agedCare: 0,
+            rehabilitationCentres: 0,
+          },
+          sites: [],
+          wardBoundary: { wardNumber: '54', subcouncil: '16' },
+          layers: {
+            schools: { attested: true, source: 'CoCT', featureCount: 0 },
+            health: { attested: true, source: 'CoCT', featureCount: 0 },
+            suburbWards: { attested: true, source: 'CoCT', featureCount: 1 },
+            overpassSensitiveSites: { attested: true, source: 'OSM', featureCount: 0 },
+          },
+          completenessStatus: 'complete',
+          clearApprovalBlocked: false,
+        },
+      }),
+    });
+
+    assert.equal(res.status, 200);
+    const json: any = await res.json();
+    assert.equal(json.success, true);
+    assert.equal(subscriptionReadCalled, false, 'subscription quota must not be double-charged');
+    const bal = store.get('credit_balances/tenant_credit');
+    assert.equal(bal.balance, 14, '1 prepaid credit must be consumed');
+    assert.equal(bal.reserved, 0, 'reservation must be finalized to 0');
+    assert.equal(bal.lifetimeConsumed, 1, 'lifetimeConsumed must increment by 1');
+  } finally {
+    await new Promise<void>((resolve) => localServer.close(() => resolve()));
+  }
+});
+
+test('liquor_siting_dossier reverses prepaid credit_pack reservation and returns 503 when seal persistence fails', async () => {
+  const store = new Map<string, any>([
+    [
+      'credit_balances/tenant_credit_fail',
+      {
+        tenantId: 'tenant_credit_fail',
+        balance: 15,
+        reserved: 0,
+        lifetimeGranted: 15,
+        lifetimeConsumed: 0,
+      },
+    ],
+  ]);
+
+  const mockDb = {
+    collection: (name: string) => ({
+      doc: (id: string) => ({
+        _key: `${name}/${id}`,
+        get: async () => {
+          const val = store.get(`${name}/${id}`);
+          return { exists: val !== undefined, data: () => val };
+        },
+        set: async (data: any, opts?: { merge?: boolean }) => {
+          if (name === 'report_seals') {
+            throw new Error('Simulated report_seals write failure');
+          }
+          const key = `${name}/${id}`;
+          store.set(key, opts?.merge && store.has(key) ? { ...store.get(key), ...data } : data);
+        },
+      }),
+    }),
+    runTransaction: async <T>(fn: (tx: any) => Promise<T>) =>
+      fn({
+        get: async (ref: any) => ref.get(),
+        set: async (ref: any, data: any, opts?: { merge?: boolean }) => ref.set(data, opts),
+      }),
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.use((req: any, _res, next) => {
+    req.auth = { identity: { uid: 'uid_credit_user', tenantId: 'tenant_credit_fail', role: 'standard_user' } };
+    req.entitlementSource = 'credit_pack';
+    next();
+  });
+  app.post(
+    '/api/planning/dossier/generate',
+    createPlanningDossierHandler({
+      getDb: () => mockDb,
+      sanitizeAgentText,
+      clampInt: (v, def, min, max) => {
+        const n = v === undefined ? def : Number(v);
+        if (!Number.isFinite(n)) return def;
+        return Math.min(max, Math.max(min, Math.floor(n)));
+      },
+      planningError: (res, err) => {
+        res.status(err?.status || 500).json({
+          success: false,
+          error: err?.message || 'Planning request failed',
+          code: err?.code || 'PLANNING_ERROR',
+        });
+      },
+      resolvePlanningTenant: async () => ({ tenantId: 'tenant_credit_fail' }),
+      verificationLedger: new Map(),
+    }),
+  );
+
+  const localServer = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const address = localServer.address();
+  if (!address || typeof address === 'string') throw new Error('no port');
+
+  try {
+    const res = await realFetch(`http://127.0.0.1:${address.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        reportType: 'liquor_siting_dossier',
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        zoningCode: 'GB1',
+        licenceType: 'on_consumption',
+        venueSubtype: 'restaurant_bar',
+        closingHour24: 23,
+        coordinates: [18.3892, -33.9178],
+        sensitiveScreening: {
+          radiusMeters: 500,
+          summaryCounts: {
+            total: 0,
+            schools: 0,
+            healthFacilities: 0,
+            placesOfWorship: 0,
+            agedCare: 0,
+            rehabilitationCentres: 0,
+          },
+          sites: [],
+          wardBoundary: { wardNumber: '54', subcouncil: '16' },
+          layers: {
+            schools: { attested: true, source: 'CoCT', featureCount: 0 },
+            health: { attested: true, source: 'CoCT', featureCount: 0 },
+            suburbWards: { attested: true, source: 'CoCT', featureCount: 1 },
+            overpassSensitiveSites: { attested: true, source: 'OSM', featureCount: 0 },
+          },
+          completenessStatus: 'complete',
+          clearApprovalBlocked: false,
+        },
+      }),
+    });
+
+    assert.equal(res.status, 503);
+    const json: any = await res.json();
+    assert.equal(json.code, 'SEAL_PERSISTENCE_UNAVAILABLE');
+    const bal = store.get('credit_balances/tenant_credit_fail');
+    assert.equal(bal.balance, 15, 'credit reservation must be fully refunded on seal failure');
+    assert.equal(bal.reserved, 0, 'reserved must return to 0');
+    assert.equal(bal.lifetimeConsumed, 0, 'lifetimeConsumed must remain 0');
+  } finally {
+    await new Promise<void>((resolve) => localServer.close(() => resolve()));
+  }
+});

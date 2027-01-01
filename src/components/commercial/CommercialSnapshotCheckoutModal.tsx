@@ -88,6 +88,7 @@ import {
   type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
+import { LIQUOR_STATUTORY_DISCLAIMER } from '@/services/permitwise/LiquorComplianceService';
 import {
   X,
   Check,
@@ -163,6 +164,9 @@ export function buildPilotFallbackHref(erfNumber: string, suburb?: string): stri
 
 export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
   const tier = DOSSIER_TIERS[profile];
+  if (profile === 'TIER_3_LIQUOR_SITING') {
+    return `I acknowledge that ${tier.title} (${tier.shortLabel}) is indicative regulatory intelligence only and does not replace an official City of Cape Town zoning certificate, a South African Police Service Designated Liquor Officer (DLO) report, or formal adjudication by the Western Cape Liquor Authority (WCLA) Liquor Licensing Tribunal.`;
+  }
   if (profile === 'TIER_2_FEASIBILITY') {
     return `I acknowledge that ${tier.title} (${tier.shortLabel}) is a mathematical pre-feasibility screening based on indicative municipal data and requires independent verification by a registered town planner, architect, or conveyancer before relying on it for development or investment decisions.`;
   }
@@ -717,6 +721,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   if (error) clearError();
                 }}
               />
+
+              {/* WCLA Statutory Disclaimer when Tier 3 Liquor Siting Dossier is selected */}
+              {selectedProfile === 'TIER_3_LIQUOR_SITING' && (
+                <div
+                  role="note"
+                  data-testid="checkout-wcla-disclaimer"
+                  className="p-3 rounded-lg border border-state-warning-border bg-state-warning-bg text-xs text-fg-primary leading-relaxed"
+                >
+                  <p className="font-semibold text-state-warning mb-1">WCLA Statutory Advisory Notice</p>
+                  <p className="text-fg-secondary">{LIQUOR_STATUTORY_DISCLAIMER}</p>
+                </div>
+              )}
 
               {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
               <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-muted/60">

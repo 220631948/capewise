@@ -788,15 +788,98 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
 
         const db = getDb();
         if (db) {
+          if (!isSuperAdminRequester && !authReq.isTokenEntitled && !activeCreditReservation) {
+            let usage: Awaited<ReturnType<SubscriptionStore['recordExportUsage']>>;
+            try {
+              const subStore = new SubscriptionStore({ db });
+              usage = await subStore.recordExportUsage(tenantId);
+            } catch (quotaErr) {
+              console.error('[QUOTA] Failed to deduct liquor siting export quota in Firestore:', quotaErr);
+              return res.status(503).json({
+                success: false,
+                error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+                code: 'QUOTA_STORE_UNAVAILABLE',
+              });
+            }
+            if (!usage.allowed) {
+              if (typeof db.runTransaction === 'function') {
+                const creditStore = new CreditBalanceStore({ db });
+                const fallbackOpId = `dossier_${tenantId}_${crypto.randomUUID()}`;
+                let reserveRes: Awaited<ReturnType<CreditBalanceStore['reserveCredit']>>;
+                try {
+                  reserveRes = await creditStore.reserveCredit({
+                    tenantId,
+                    operationId: fallbackOpId,
+                    units: 1,
+                    actorId,
+                    correlationId: fallbackOpId,
+                  });
+                } catch (creditErr) {
+                  console.error('[QUOTA] Failed to verify prepaid credit balance for liquor siting export:', creditErr);
+                  return res.status(503).json({
+                    success: false,
+                    error: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+                    code: 'QUOTA_STORE_UNAVAILABLE',
+                  });
+                }
+                if (reserveRes.reserved) {
+                  activeCreditReservation = {
+                    db,
+                    tenantId,
+                    operationId: fallbackOpId,
+                    actorId,
+                  };
+                } else {
+                  return res.status(402).json({
+                    error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
+                    code: 'QUOTA_EXHAUSTED',
+                    planId: usage.planId,
+                    exportsUsed: usage.exportsUsed,
+                    exportQuota: usage.exportQuota,
+                    creditBalance: reserveRes.remainingBalance,
+                    currentPeriodEnd: usage.currentPeriodEnd,
+                    upgradeUrl: '/app/settings?tab=billing',
+                  });
+                }
+              } else {
+                return res.status(402).json({
+                  error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted. Upgrade your workspace plan or purchase a prepaid credit pack in Billing & Plans.`,
+                  code: 'QUOTA_EXHAUSTED',
+                  planId: usage.planId,
+                  exportsUsed: usage.exportsUsed,
+                  exportQuota: usage.exportQuota,
+                  currentPeriodEnd: usage.currentPeriodEnd,
+                  upgradeUrl: '/app/settings?tab=billing',
+                });
+              }
+            }
+          }
+
           try {
             const sealStore = new ReportSealStore({ db });
             await sealStore.saveSeal(sealed.sealRecord);
-            if (authReq.auth?.identity?.role !== 'super_admin' && !authReq.isTokenEntitled) {
-              const subStore = new SubscriptionStore({ db });
-              await subStore.recordExportUsage(tenantId);
-            }
           } catch (sealErr) {
-            console.warn('[SEAL] Failed to persist liquor siting dossier seal to Firestore:', sealErr);
+            if (activeCreditReservation) {
+              try {
+                const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+                await creditStore.reverseReservation({
+                  tenantId: activeCreditReservation.tenantId,
+                  operationId: activeCreditReservation.operationId,
+                  reason: 'SEAL_PERSISTENCE_UNAVAILABLE',
+                  actorId: activeCreditReservation.actorId,
+                  correlationId: activeCreditReservation.operationId,
+                });
+                activeCreditReservation = null;
+              } catch (revErr) {
+                console.error('[Billing] Failed to reverse reserved credit after liquor siting seal error:', revErr);
+              }
+            }
+            console.error('[SEAL] Failed to persist liquor siting dossier seal to Firestore:', sealErr);
+            return res.status(503).json({
+              success: false,
+              error: 'Cryptographic seal ledger is temporarily unavailable. Export could not be certified.',
+              code: 'SEAL_PERSISTENCE_UNAVAILABLE',
+            });
           }
         }
 
@@ -818,6 +901,17 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           createdAt: timestamp,
           tenantId,
         });
+
+        if (activeCreditReservation) {
+          const creditStore = new CreditBalanceStore({ db: activeCreditReservation.db });
+          await creditStore.consumeReservation({
+            tenantId: activeCreditReservation.tenantId,
+            operationId: activeCreditReservation.operationId,
+            actorId: activeCreditReservation.actorId,
+            correlationId: activeCreditReservation.operationId,
+          });
+          activeCreditReservation = null;
+        }
 
         return res.json({
           success: true,

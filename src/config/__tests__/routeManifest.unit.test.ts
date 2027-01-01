@@ -338,13 +338,14 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(publicTools.label, 'Public Tools');
       assert.deepStrictEqual(
         publicTools.items.map((i) => i.fullPath),
-        ['/rates', '/second-dwelling', '/str-screener', '/hospitality-screener', '/verify'],
+        ['/rates', '/second-dwelling', '/str-screener', '/hospitality-screener', '/liquor-screener', '/verify'],
       );
 
       assert.strictEqual(searchManifestRoutes('rates', access)[0]?.fullPath, '/rates');
       assert.strictEqual(searchManifestRoutes('second dwelling', access)[0]?.fullPath, '/second-dwelling');
       assert.strictEqual(searchManifestRoutes('str', access)[0]?.fullPath, '/str-screener');
       assert.strictEqual(searchManifestRoutes('hospitality', access)[0]?.fullPath, '/hospitality-screener');
+      assert.strictEqual(searchManifestRoutes('liquor', access)[0]?.fullPath, '/liquor-screener');
       assert.strictEqual(searchManifestRoutes('verify', access)[0]?.fullPath, '/verify');
     }
 
@@ -395,6 +396,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/valuations',
         '/app/suburbs',
         '/hospitality-screener',
+        '/liquor-screener',
         '/rates',
         '/second-dwelling',
         '/str-screener',
@@ -560,13 +562,14 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.ok(tools, 'Public Tools group must exist');
     assert.deepStrictEqual(
       tools.items.map((i) => i.fullPath),
-      ['/rates', '/second-dwelling', '/str-screener', '/hospitality-screener', '/verify'],
+      ['/rates', '/second-dwelling', '/str-screener', '/hospitality-screener', '/liquor-screener', '/verify'],
     );
 
     // Keyword search resolves top-level public tools for both guests and signed-in users
     assert.strictEqual(searchManifestRoutes('Rates Calculator', { isAuthenticated: false })[0]?.fullPath, '/rates');
     assert.strictEqual(searchManifestRoutes('Airbnb', { isAuthenticated: false })[0]?.fullPath, '/str-screener');
     assert.strictEqual(searchManifestRoutes('MPBL 35', { isAuthenticated: false })[0]?.fullPath, '/second-dwelling');
+    assert.strictEqual(searchManifestRoutes('WCLA', { isAuthenticated: false })[0]?.fullPath, '/liquor-screener');
     assert.strictEqual(searchManifestRoutes('SHA-256', { isAuthenticated: false })[0]?.fullPath, '/verify');
 
     // Map discovery rail quick jumps adapt to authentication state
