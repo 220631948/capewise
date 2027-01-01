@@ -185,7 +185,7 @@ export const CorridorB2BUpgradeCard: React.FC<CorridorB2BUpgradeCardProps> = ({
         <Link
           to={teamPilotHref}
           className={cn(
-            'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-600 px-3.5 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+            'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill px-3.5 py-2 text-xs font-semibold text-fg-on-primary hover:bg-primary-fill-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
             compact ? 'w-full' : 'sm:w-auto',
           )}
         >
