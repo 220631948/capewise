@@ -37,6 +37,8 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Initial implementation for linear corridor trenching &
  *     wayleave conflict screener.
+ *   - 2026-12-31: Enforced vertex count, trench length, and minimum half-width
+ *     bounds in both inputSchema and handler before Turf.js math runs.
  *   - 2026-12-31: Added backward-compatible centerline alias in input contract,
  *     extractAndValidateLineCoords, and inputSchema.
  *
@@ -98,7 +100,10 @@ export interface SpatialCorridorBufferOutput {
   };
 }
 
-const MAX_CORRIDOR_HALF_WIDTH_METERS = 5_000;
+export const MIN_CORRIDOR_HALF_WIDTH_METERS = 0.5;
+export const MAX_CORRIDOR_HALF_WIDTH_METERS = 5_000;
+export const MAX_CORRIDOR_VERTICES = 500;
+export const MAX_CORRIDOR_LENGTH_METERS = 50_000;
 const WAYLEAVE_ADVISORY_DISCLAIMER =
   'Advisory wayleave corridor buffer only — not an approved City of Cape Town Wayleave Management System permit or Professional Land Surveyor (PLS) certified plan.';
 
@@ -118,6 +123,11 @@ function extractAndValidateLineCoords(input: SpatialCorridorBufferInput): LngLat
   if (!raw || raw.length < 2) {
     throw new Error(
       'spatial_corridor_buffer requires a WGS84 LineString with at least 2 [lng, lat] vertices'
+    );
+  }
+  if (raw.length > MAX_CORRIDOR_VERTICES) {
+    throw new Error(
+      `spatial_corridor_buffer supports at most ${MAX_CORRIDOR_VERTICES} vertices (received ${raw.length})`
     );
   }
 
@@ -153,6 +163,7 @@ export const spatialCorridorBufferTool: CapeWiseTool<SpatialCorridorBufferInput>
       coordinates: {
         type: 'array',
         minItems: 2,
+        maxItems: MAX_CORRIDOR_VERTICES,
         items: {
           type: 'array',
           items: { type: 'number' },
@@ -167,6 +178,7 @@ export const spatialCorridorBufferTool: CapeWiseTool<SpatialCorridorBufferInput>
           coordinates: {
             type: 'array',
             minItems: 2,
+            maxItems: MAX_CORRIDOR_VERTICES,
             items: {
               type: 'array',
               items: { type: 'number' },
@@ -184,6 +196,7 @@ export const spatialCorridorBufferTool: CapeWiseTool<SpatialCorridorBufferInput>
           coordinates: {
             type: 'array',
             minItems: 2,
+            maxItems: MAX_CORRIDOR_VERTICES,
             items: {
               type: 'array',
               items: { type: 'number' },
@@ -194,7 +207,11 @@ export const spatialCorridorBufferTool: CapeWiseTool<SpatialCorridorBufferInput>
         },
         required: ['type', 'coordinates'],
       },
-      halfWidthMeters: { type: 'number', minimum: 0.5, maximum: MAX_CORRIDOR_HALF_WIDTH_METERS },
+      halfWidthMeters: {
+        type: 'number',
+        minimum: MIN_CORRIDOR_HALF_WIDTH_METERS,
+        maximum: MAX_CORRIDOR_HALF_WIDTH_METERS,
+      },
     },
     required: ['halfWidthMeters'],
   },
@@ -207,11 +224,11 @@ export const spatialCorridorBufferTool: CapeWiseTool<SpatialCorridorBufferInput>
     if (
       typeof input.halfWidthMeters !== 'number' ||
       !Number.isFinite(input.halfWidthMeters) ||
-      input.halfWidthMeters <= 0 ||
+      input.halfWidthMeters < MIN_CORRIDOR_HALF_WIDTH_METERS ||
       input.halfWidthMeters > MAX_CORRIDOR_HALF_WIDTH_METERS
     ) {
       throw new Error(
-        `halfWidthMeters must be a positive finite number up to ${MAX_CORRIDOR_HALF_WIDTH_METERS}m`
+        `halfWidthMeters must be a positive finite number between ${MIN_CORRIDOR_HALF_WIDTH_METERS}m and ${MAX_CORRIDOR_HALF_WIDTH_METERS}m`
       );
     }
 
@@ -221,6 +238,11 @@ export const spatialCorridorBufferTool: CapeWiseTool<SpatialCorridorBufferInput>
     const trenchLengthKm = Number(lengthKmRaw.toFixed(4));
     if (!Number.isFinite(trenchLengthMeters) || trenchLengthMeters <= 0) {
       throw new Error('LineString must have a positive geodesic length');
+    }
+    if (trenchLengthMeters > MAX_CORRIDOR_LENGTH_METERS) {
+      throw new Error(
+        `Corridor trench length (${trenchLengthMeters}m) exceeds maximum allowed length of ${MAX_CORRIDOR_LENGTH_METERS}m`
+      );
     }
 
     const buffered = turfBuffer(line, input.halfWidthMeters, { units: 'meters' });

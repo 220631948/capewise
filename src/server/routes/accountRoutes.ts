@@ -2,8 +2,9 @@
  * ============================================================
  * FILE: src/server/routes/accountRoutes.ts
  * PURPOSE:
- *   Self-serve POPIA personal data export (GET /api/account/export) and
- *   immediate re-authenticated account deletion (DELETE /api/account) route
+ *   Self-serve POPIA personal data export (GET /api/account/export),
+ *   account deletion pre-flight checks (GET /api/account/deletion-preflight),
+ *   and immediate re-authenticated account deletion (DELETE /api/account) route
  *   handlers for CapeWise authenticated users.
  *
  * RESPONSIBILITIES:
@@ -11,8 +12,12 @@
  *     user_profiles/{uid}, layer_preferences/{uid}, saved_projects,
  *     bookmarks, watchlists, user-linked support_tickets, and users/{uid}/
  *     Azure Blob metadata inventory
- *   - Enforce recent authentication (auth_time <= 5 minutes) before executing
- *     account deletion
+ *   - Evaluate pre-flight deletion blockers (SOLE_WORKSPACE_ADMIN and
+ *     ACTIVE_PAID_SUBSCRIPTION) for the authenticated user's tenant
+ *   - Enforce recent authentication (auth_time <= 5 minutes) and pre-flight
+ *     blockers (HTTP 409) before executing account deletion
+ *   - Atomically and idempotently remove users/{uid} and decrement
+ *     tenants/{tenantId}.currentUsers (clamped at 0) in a Firestore transaction
  *   - Idempotently purge Firestore user documents, user-owned collections,
  *     Azure Blob users/{uid}/ files, Firebase Storage avatars/{uid}/ objects,
  *     revoke refresh tokens, and delete the Firebase Auth user
@@ -25,19 +30,26 @@
  * KEY ELEMENTS:
  *   - RECENT_AUTH_WINDOW_SECONDS (300)
  *   - createAccountExportHandler(deps)
+ *   - createAccountDeletionPreflightHandler(deps)
  *   - createAccountDeleteHandler(deps)
  *
  * DEPENDENCIES:
  *   - express (type imports only)
  *   - @/server/authGuard (AuthedRequest type)
+ *   - @/services/billing/planCatalog (PLAN_CATALOG)
+ *   - @/services/billing/types (isPlanTier)
  *
  * DATA FLOW:
  *   Input: Authenticated Express request (req.auth.decodedToken)
  *   Output:
  *     GET /api/account/export -> downloadable JSON attachment (Cache-Control: no-store)
- *     DELETE /api/account -> JSON summary of deleted resources or 403/500 structured error
+ *     GET /api/account/deletion-preflight -> JSON pre-flight blocker status (Cache-Control: no-store)
+ *     DELETE /api/account -> JSON summary of deleted resources or 403/409/500 structured error
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added GET /api/account/deletion-preflight, HTTP 409 blocker
+ *     enforcement for SOLE_WORKSPACE_ADMIN and ACTIVE_PAID_SUBSCRIPTION, and
+ *     atomic transactional decrement of tenants/{tenantId}.currentUsers.
  *   - 2026-12-30: Created self-serve POPIA export and re-authenticated account
  *     deletion handlers to align runtime behavior with PrivacyPage.tsx.
  *
@@ -50,10 +62,32 @@
 
 import type { Request, Response } from 'express';
 import type { AuthedRequest } from '../authGuard';
+import { PLAN_CATALOG } from '../../services/billing/planCatalog';
+import { isPlanTier } from '../../services/billing/types';
 
 export type AccountRouteHandler = (req: Request, res: Response) => Promise<Response>;
 
 export const RECENT_AUTH_WINDOW_SECONDS = 5 * 60;
+
+const WORKSPACE_ADMIN_ROLES = new Set(['tenant_admin', 'owner']);
+
+export type AccountDeletionBlockerCode = 'SOLE_WORKSPACE_ADMIN' | 'ACTIVE_PAID_SUBSCRIPTION';
+
+export interface AccountDeletionBlocker {
+  code: AccountDeletionBlockerCode;
+  title: string;
+  message: string;
+  remediationPath: '/app/team' | '/app/services/billing';
+  remediationLabel: string;
+  planId?: string;
+  planName?: string;
+  billingCycle?: string;
+}
+
+export interface AccountDeletionPreflightResult {
+  canDelete: boolean;
+  blockers: AccountDeletionBlocker[];
+}
 
 export interface AccountBlobItem {
   name: string;
@@ -92,16 +126,26 @@ export interface FirestoreQuerySnapLike {
   }>;
 }
 
+export interface FirestoreDocRefLike {
+  get: () => Promise<FirestoreDocSnapLike>;
+  delete: () => Promise<unknown>;
+  update?: (data: Record<string, unknown>) => Promise<unknown>;
+}
+
+export interface FirestoreTransactionLike {
+  get: (docRef: FirestoreDocRefLike) => Promise<FirestoreDocSnapLike>;
+  delete: (docRef: FirestoreDocRefLike) => unknown;
+  update: (docRef: FirestoreDocRefLike, data: Record<string, unknown>) => unknown;
+}
+
 export interface FirestoreDbLike {
   collection: (name: string) => {
-    doc: (id: string) => {
-      get: () => Promise<FirestoreDocSnapLike>;
-      delete: () => Promise<unknown>;
-    };
+    doc: (id: string) => FirestoreDocRefLike;
     where: (field: string, op: '==', value: string) => {
       get: () => Promise<FirestoreQuerySnapLike>;
     };
   };
+  runTransaction: <T>(updateFunction: (transaction: FirestoreTransactionLike) => Promise<T>) => Promise<T>;
 }
 
 export interface AdminAuthLike {
@@ -183,6 +227,166 @@ async function deleteOwnedCollectionDocs(
     deleted += 1;
   }
   return deleted;
+}
+
+function resolvePlanDisplayName(planId: string): string {
+  if (isPlanTier(planId)) {
+    return PLAN_CATALOG[planId].name;
+  }
+  return planId;
+}
+
+export async function evaluateAccountDeletionPreflight(
+  db: FirestoreDbLike,
+  uid: string,
+): Promise<AccountDeletionPreflightResult> {
+  const blockers: AccountDeletionBlocker[] = [];
+  const userSnap = await db.collection('users').doc(uid).get();
+  if (!userSnap || !userSnap.exists) {
+    return { canDelete: true, blockers };
+  }
+
+  const userData = userSnap.data() ?? {};
+  const tenantId = typeof userData.tenantId === 'string' ? userData.tenantId.trim() : '';
+  if (!tenantId) {
+    return { canDelete: true, blockers };
+  }
+
+  const userRole = typeof userData.role === 'string' ? userData.role.trim() : '';
+  const membersSnap = await db.collection('users').where('tenantId', '==', tenantId).get();
+  const otherMembers =
+    membersSnap && !membersSnap.empty && Array.isArray(membersSnap.docs)
+      ? membersSnap.docs.filter((docSnap) => docSnap.id !== uid)
+      : [];
+
+  if (WORKSPACE_ADMIN_ROLES.has(userRole) && otherMembers.length > 0) {
+    const hasAnotherAdmin = otherMembers.some((docSnap) => {
+      const role = docSnap.data()?.role;
+      return typeof role === 'string' && WORKSPACE_ADMIN_ROLES.has(role.trim());
+    });
+
+    if (!hasAnotherAdmin) {
+      blockers.push({
+        code: 'SOLE_WORKSPACE_ADMIN',
+        title: 'Assign another workspace admin first',
+        message:
+          'You are the only workspace administrator for a team with other active members. Promote another teammate to Workspace Admin before deleting your account.',
+        remediationPath: '/app/team',
+        remediationLabel: 'Manage Team Roles',
+      });
+    }
+  }
+
+  if (otherMembers.length === 0) {
+    const subSnap = await db.collection('subscriptions').doc(tenantId).get();
+    if (subSnap && subSnap.exists) {
+      const subData = subSnap.data() ?? {};
+      const planId = typeof subData.planId === 'string' ? subData.planId.trim() : '';
+      const status = typeof subData.status === 'string' ? subData.status.trim() : '';
+      const cancelAtPeriodEnd = subData.cancelAtPeriodEnd === true;
+
+      if (planId && planId !== 'free' && status === 'active' && !cancelAtPeriodEnd) {
+        const planName = resolvePlanDisplayName(planId);
+        const billingCycle =
+          typeof subData.billingCycle === 'string' && subData.billingCycle.trim()
+            ? subData.billingCycle.trim()
+            : undefined;
+        blockers.push({
+          code: 'ACTIVE_PAID_SUBSCRIPTION',
+          title: `Cancel your ${planName} subscription first`,
+          message: `Your workspace is on an active ${planName} plan with recurring PayFast billing. Cancel your subscription in Billing before deleting your account so you are not charged again.`,
+          remediationPath: '/app/services/billing',
+          remediationLabel: 'Go to Billing to Cancel Plan',
+          planId,
+          planName,
+          ...(billingCycle ? { billingCycle } : {}),
+        });
+      }
+    }
+  }
+
+  return {
+    canDelete: blockers.length === 0,
+    blockers,
+  };
+}
+
+async function deleteUserDocAndDecrementTenantSeat(
+  db: FirestoreDbLike,
+  uid: string,
+): Promise<{ userDocDeleted: boolean; tenantSeatDecremented: boolean }> {
+  return db.runTransaction(async (tx) => {
+    const userRef = db.collection('users').doc(uid);
+    const userSnap = await tx.get(userRef);
+    if (!userSnap || !userSnap.exists) {
+      return { userDocDeleted: false, tenantSeatDecremented: false };
+    }
+
+    const userData = userSnap.data() ?? {};
+    const tenantId = typeof userData.tenantId === 'string' ? userData.tenantId.trim() : '';
+    const tenantRef = tenantId ? db.collection('tenants').doc(tenantId) : null;
+    const tenantSnap = tenantRef ? await tx.get(tenantRef) : null;
+
+    tx.delete(userRef);
+
+    let tenantSeatDecremented = false;
+    if (tenantRef && tenantSnap && tenantSnap.exists) {
+      const rawCurrent = tenantSnap.data()?.currentUsers;
+      const currentUsers = typeof rawCurrent === 'number' && Number.isFinite(rawCurrent) ? rawCurrent : 0;
+      const nextUsers = Math.max(0, currentUsers - 1);
+      tx.update(tenantRef, { currentUsers: nextUsers });
+      tenantSeatDecremented = true;
+    }
+
+    return { userDocDeleted: true, tenantSeatDecremented };
+  });
+}
+
+export function createAccountDeletionPreflightHandler(deps: AccountRoutesDeps): AccountRouteHandler {
+  const log = deps.logger ?? console;
+
+  return async (req: Request, res: Response) => {
+    try {
+      const uid = (req as AuthedRequest).auth?.decodedToken?.uid;
+      if (!uid) {
+        return res.status(401).json({
+          success: false,
+          code: 'UNAUTHENTICATED',
+          error: 'Authentication required to check account deletion eligibility.',
+        });
+      }
+
+      const db = deps.getDb();
+      if (!db) {
+        return res.status(503).json({
+          success: false,
+          code: 'ACCOUNT_STORE_UNAVAILABLE',
+          error: 'Account service is temporarily unavailable.',
+        });
+      }
+
+      const preflight = await evaluateAccountDeletionPreflight(db, uid);
+      res.setHeader('Cache-Control', 'no-store');
+
+      // PII discipline: log only non-PII blocker count/codes.
+      log.log(
+        `[ACCOUNT] deletion preflight checked canDelete=${preflight.canDelete} blockers=${preflight.blockers.map((b) => b.code).join(',') || 'none'}`,
+      );
+
+      return res.status(200).json({
+        success: true,
+        canDelete: preflight.canDelete,
+        blockers: preflight.blockers,
+      });
+    } catch (err: unknown) {
+      log.error('[ACCOUNT] deletion preflight failed:', err instanceof Error ? err.message : 'unknown error');
+      return res.status(500).json({
+        success: false,
+        code: 'ACCOUNT_PREFLIGHT_FAILED',
+        error: 'Unable to check billing and workspace eligibility right now. Please try again shortly.',
+      });
+    }
+  };
 }
 
 export function createAccountExportHandler(deps: AccountRoutesDeps): AccountRouteHandler {
@@ -301,9 +505,27 @@ export function createAccountDeleteHandler(deps: AccountRoutesDeps): AccountRout
         });
       }
 
+      // Enforce server-side billing and sole-admin blockers before any destructive cleanup.
+      const preflight = await evaluateAccountDeletionPreflight(db, uid);
+      if (preflight.blockers.length > 0) {
+        const primaryCode =
+          preflight.blockers.length === 1 ? preflight.blockers[0].code : 'ACCOUNT_DELETION_BLOCKED';
+        log.warn(
+          `[ACCOUNT] account deletion blocked blockers=${preflight.blockers.map((b) => b.code).join(',')}`,
+        );
+        return res.status(409).json({
+          success: false,
+          code: primaryCode,
+          error: preflight.blockers[0].message,
+          canDelete: false,
+          blockers: preflight.blockers,
+        });
+      }
+
       const failedSteps: string[] = [];
       const summary = {
         firestoreDocsDeleted: 0,
+        tenantSeatDecremented: false,
         savedProjectsDeleted: 0,
         bookmarksDeleted: 0,
         watchlistsDeleted: 0,
@@ -312,8 +534,18 @@ export function createAccountDeleteHandler(deps: AccountRoutesDeps): AccountRout
         authDeleted: false,
       };
 
-      // Step 1: Remove primary user documents (idempotent).
-      for (const collectionName of ['users', 'user_profiles', 'layer_preferences'] as const) {
+      // Step 1a: Atomically remove users/{uid} and decrement tenants/{tenantId}.currentUsers (clamped at 0).
+      // Idempotent on retry: if users/{uid} was already deleted, currentUsers is not decremented twice.
+      try {
+        const userResult = await deleteUserDocAndDecrementTenantSeat(db, uid);
+        if (userResult.userDocDeleted) summary.firestoreDocsDeleted += 1;
+        summary.tenantSeatDecremented = userResult.tenantSeatDecremented;
+      } catch {
+        failedSteps.push('firestore:users');
+      }
+
+      // Step 1b: Remove remaining primary user documents (idempotent).
+      for (const collectionName of ['user_profiles', 'layer_preferences'] as const) {
         try {
           const removed = await deleteDocIfExists(db, collectionName, uid);
           if (removed) summary.firestoreDocsDeleted += 1;

@@ -144,6 +144,29 @@ export interface UdzCalculationInput {
   coord?: [number, number]; // [lon, lat]
 }
 
+export type UdzPurchaseMode = 'direct_cost' | 'developer_purchase';
+
+export interface UdzComparisonInput {
+  refurbishmentCapexZar: number;
+  newErectionCapexZar?: number;
+  purchaseMode?: UdzPurchaseMode; // default 'direct_cost' (100% vs 30%/55% developer deemed)
+  marginalTaxRatePercent?: number; // default 27% corporate
+  discountRatePercent?: number; // default 10%
+}
+
+export interface UdzRefurbishmentComparisonResult {
+  purchaseMode: UdzPurchaseMode;
+  refurbishment: UdzAmortizationResult;
+  newErection: UdzAmortizationResult;
+  npvDeltaZar: number;
+  totalTaxSavingsDeltaZar: number;
+  paybackAdvantageYears: number;
+  preferredStrategy: 'refurbishment' | 'new_erection' | 'neutral';
+  summary: string;
+  statutoryReference: string;
+  disclaimer: string;
+}
+
 /**
  * Validates EPSG:4326 [longitude, latitude] coordinates with Null-Island rejection.
  */
