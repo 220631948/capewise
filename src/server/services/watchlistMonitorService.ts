@@ -46,6 +46,8 @@
  *           `match_logs` documents, and structured WatchlistMonitorRunSummary
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Removed unused state-hash bounding helper and four obsolete
+ *     timeout/state constants superseded by `spatialMonitoringCore.ts`.
  *   - 2026-12-31: Merged PR #1880 hardening (deterministic `match_logs` IDs,
  *     `FieldPath.documentId()` cursor pagination, bounded-concurrency wall-clock-budgeted
  *     batching, and compacted/size-bounded snapshots) onto the unified core.
@@ -95,14 +97,10 @@ export {
 export type WatchlistRegisterName = MonitoredRegister;
 
 export const WATCHLIST_MONITOR_UPSTREAM_TIMEOUT_MS = 8_000;
-export const WATCHLIST_MONITOR_MIN_UPSTREAM_TIMEOUT_MS = 8_000;
-export const WATCHLIST_MONITOR_MAX_UPSTREAM_TIMEOUT_MS = 12_000;
 export const WATCHLIST_MONITOR_DEFAULT_BATCH_LIMIT = 20;
 export const WATCHLIST_MONITOR_MAX_BATCH_LIMIT = 50;
 export const WATCHLIST_MONITOR_BATCH_CONCURRENCY = 5;
 export const WATCHLIST_MONITOR_DEFAULT_BUDGET_MS = 120_000;
-export const WATCHLIST_MONITOR_MAX_STATE_KEYS = 500;
-export const WATCHLIST_MONITOR_MAX_STATE_BYTES = 256 * 1024;
 
 export class WatchlistMonitorValidationError extends Error {
   public readonly code = 'INVALID_BBOX';
@@ -236,43 +234,6 @@ export interface BatchMonitorRunSummary {
   nextCursor: string | null;
   results: WatchlistCheckResult[];
   errors: Array<{ watchlistId: string; error: string }>;
-}
-
-export function boundMonitorStateHashes(
-  hashes: Record<string, string>,
-  options: { maxKeys?: number; maxBytes?: number } = {},
-): Record<string, string> {
-  const maxKeys = Math.max(1, options.maxKeys ?? WATCHLIST_MONITOR_MAX_STATE_KEYS);
-  const maxBytes = Math.max(1024, options.maxBytes ?? WATCHLIST_MONITOR_MAX_STATE_BYTES);
-  const bounded: Record<string, string> = {};
-  const sortedKeys = Object.keys(hashes).sort();
-  let runningBytes = 2; // '{}'
-  let count = 0;
-
-  for (const key of sortedKeys) {
-    if (count >= maxKeys) {
-      break;
-    }
-    const value = hashes[key];
-    if (typeof value !== 'string' || value.length === 0) {
-      continue;
-    }
-    const entryBytes =
-      Buffer.byteLength(JSON.stringify(key), 'utf8') +
-      1 +
-      Buffer.byteLength(JSON.stringify(value), 'utf8') +
-      (count > 0 ? 1 : 0);
-
-    if (runningBytes + entryBytes > maxBytes) {
-      break;
-    }
-
-    bounded[key] = value;
-    runningBytes += entryBytes;
-    count += 1;
-  }
-
-  return bounded;
 }
 
 function storeToCoreAdapter(store: WatchlistMonitorStore): SpatialMonitoringDbAdapter {
