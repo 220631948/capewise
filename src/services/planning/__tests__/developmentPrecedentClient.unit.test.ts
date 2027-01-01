@@ -42,12 +42,13 @@ test('url requires both erf number and suburb', () => {
 });
 
 test('identity extraction falls back across cadastral property spellings', () => {
+  type ParcelFeatureArg = Parameters<typeof extractParcelIdentity>[0];
   const feature = {
     id: 'fallback-id',
     erfNumber: '20488',
     suburb: 'HUNTERS CREEK',
     properties: {},
-  } as any;
+  } as unknown as ParcelFeatureArg;
   assert.deepEqual(extractParcelIdentity(feature), {
     sg26: 'fallback-id',
     erfNumber: '20488',
@@ -58,7 +59,7 @@ test('identity extraction falls back across cadastral property spellings', () =>
     id: 'x',
     erfNumber: '',
     properties: { SG26_CODE: 'C067', erfNumber: '1293', suburb: 'SCOTTSDENE' },
-  } as any;
+  } as unknown as ParcelFeatureArg;
   assert.deepEqual(extractParcelIdentity(withProps), {
     sg26: 'C067',
     erfNumber: '1293',
@@ -121,8 +122,9 @@ test('missing identity never fires a request', async () => {
 
 test('the Authorization header carries the Firebase ID token', async () => {
   let seenAuth: string | undefined;
-  const spy = (async (_url: any, init: any) => {
-    seenAuth = init?.headers?.Authorization;
+  const spy = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const headers = init?.headers as Record<string, string> | undefined;
+    seenAuth = headers?.Authorization;
     return { status: 200, json: async () => ({ data: { evidenceTier: 'NO_RECORD_ON_REGISTER', records: [] } }) };
   }) as unknown as typeof fetch;
   await fetchDevelopmentPrecedent(

@@ -70,6 +70,8 @@
  *   - 2027-01-01: Added missing static inputSchema entry for
  *     infrastructure_siting_screen in TOOL_INPUT_SCHEMAS to resolve registry
  *     schema drift after PR #1984 / PR #2001 merge.
+ *   - 2027-01-01: Synced coct_municipal_rates static category enum with
+ *     coctMunicipalRates.ts (including gated agricultural/community/pbo).
  *
  * AI AGENT NOTES:
  *   - Every tool that opens an egress channel must declare egress hosts in its
