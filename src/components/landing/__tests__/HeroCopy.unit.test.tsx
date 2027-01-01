@@ -4,13 +4,16 @@
  * PURPOSE:
  *   Unit tests for HeroCopy inline search classification, debounced parallel
  *   GET /api/suburbs?search=... + GET /api/commercial/lookup/address?q=...
- *   suggestions, and inline submit resolution for ERF, suburb, and street queries.
+ *   suggestions, grouped combobox rendering, and inline submit resolution for
+ *   ERF, suburb, and street queries.
  *
  * RESPONSIBILITIES:
  *   - Verify classifyHeroSearchQuery routes ERF numbers to /app/map?erf=...
  *   - Verify classifyHeroSearchQuery routes suburbs to /app/areas/:areaId
  *   - Verify classifyHeroSearchQuery returns null for unresolved street queries
- *   - Verify HeroCopy debounces parallel suburb + street autocomplete (>=300ms)
+ *   - Verify HeroCopy debounces parallel suburb + street autocomplete (>=300ms),
+ *     renders grouped Street addresses / Suburbs headings and Erf/suburb labels,
+ *     and handles partial 503 failures gracefully
  *   - Verify combobox ARIA activedescendant, flat role="option" markup, blur dismissal,
  *     and persistent role="status" live announcements
  *   - Verify inline submit flows: single street match, multi-match disambiguation,
@@ -49,6 +52,8 @@ async function withDom(
     'Element',
     'HTMLElement',
     'HTMLInputElement',
+    'HTMLFormElement',
+    'FormData',
     'SVGElement',
     'Document',
     'getComputedStyle',
@@ -155,7 +160,7 @@ describe('classifyHeroSearchQuery', () => {
 });
 
 describe('HeroCopy inline search form', () => {
-  it('debounces parallel suburb + street suggestions (>=300ms), renders flat role="option" items without nested buttons, and routes street selection to /app/map?erf=...', async () => {
+  it('debounces parallel suburb + street suggestions (>=300ms), renders grouped headings and flat role="option" items without nested buttons, and routes street selection to /app/map?erf=...', async () => {
     const originalFetch = globalThis.fetch;
     const fetchedUrls: string[] = [];
 
@@ -213,6 +218,13 @@ describe('HeroCopy inline search form', () => {
           fetchedUrls.some((u) => u.includes('/api/commercial/lookup/address?q=Clar')),
           `expected /api/commercial/lookup/address?q=Clar in ${JSON.stringify(fetchedUrls)}`,
         );
+
+        const listbox = container.querySelector('[role="listbox"]');
+        assert.ok(listbox, 'must render role="listbox" dropdown');
+        assert.ok(listbox!.textContent?.includes('Street addresses'), 'must render Street addresses group heading');
+        assert.ok(listbox!.textContent?.includes('Suburbs'), 'must render Suburbs group heading');
+        assert.ok(listbox!.textContent?.includes('Erf 54321, CLAREMONT'), 'must label street address suggestions');
+        assert.ok(listbox!.textContent?.includes('Suburb profile'), 'must label suburb suggestions');
 
         const options = Array.from(container.querySelectorAll('[role="option"]')) as HTMLElement[];
         assert.strictEqual(options.length, 3, 'must render 3 flat role="option" elements');
@@ -281,7 +293,9 @@ describe('HeroCopy inline search form', () => {
           assert.ok(option.id.length > 0, 'role="option" must have a unique id');
         }
 
-        const claremontOption = options.find((el) => el.textContent?.includes('CLAREMONT'));
+        const claremontOption = options.find(
+          (el) => el.textContent?.includes('CLAREMONT') && el.textContent?.includes('Suburb profile'),
+        );
         assert.ok(claremontOption, 'must render CLAREMONT suburb suggestion');
 
         // Verify mousedown prevents default (preventing blur cancellation) and selects the suburb
@@ -701,7 +715,6 @@ describe('HeroCopy inline search form', () => {
 
   it('inline submit with zero matches displays accessible status feedback and does not navigate to ?location=', async () => {
     const originalFetch = globalThis.fetch;
-
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ results: [], suburbs: [] }), {
         status: 200,
@@ -713,8 +726,9 @@ describe('HeroCopy inline search form', () => {
         let currentRoute = '/';
         await render(createHeroApp((route) => { currentRoute = route; }));
 
-        const input = container.querySelector('input[type="search"]') as HTMLInputElement;
-        const form = container.querySelector('form[role="search"]') as HTMLFormElement;
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement | null;
+        const form = container.querySelector('form[role="search"]') as HTMLFormElement | null;
+        assert.ok(input && form);
 
         await act(async () => {
           setNativeInputValue(input, '999 Nowhere Lane, Atlantis', dom);
@@ -837,6 +851,53 @@ describe('HeroCopy inline search form', () => {
 
         assert.strictEqual(fetchCalls, 0);
         assert.strictEqual(currentRoute, '/app/map?erf=104958');
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('keeps suburb suggestions visible when /api/commercial/lookup/address returns 503', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.startsWith('/api/commercial/lookup/address')) {
+        return new Response(JSON.stringify({ error: 'Unavailable' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({ suburbs: [{ suburb: 'GARDENS', propertyCount: 820 }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ dom, container, render }) => {
+        await render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/'] },
+            React.createElement(HeroCopy),
+          ),
+        );
+
+        const input = container.querySelector('input[type="search"]') as HTMLInputElement | null;
+        assert.ok(input);
+
+        await act(async () => {
+          input!.focus();
+          setNativeInputValue(input!, 'Gardens', dom);
+        });
+
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 350));
+        });
+
+        const optionText = container.querySelector('[role="listbox"]')?.textContent ?? '';
+        assert.ok(optionText.includes('GARDENS'), 'must still render suburb match on 503');
+        assert.ok(optionText.includes('Suburb profile'));
       });
     } finally {
       globalThis.fetch = originalFetch;
