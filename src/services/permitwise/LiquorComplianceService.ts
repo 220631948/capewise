@@ -66,6 +66,9 @@ import {
   type LiquorVenueSubtypeKey,
 } from './liquorStatutoryRegistry';
 import { getStatutoryCitation } from './statutoryCitationRegistry';
+import { LIQUOR_STATUTORY_DISCLAIMER } from './liquorStatutoryDisclaimer';
+
+export { LIQUOR_STATUTORY_DISCLAIMER };
 
 export type LiquorLicenceType = 'on_consumption' | 'off_consumption';
 
@@ -140,9 +143,6 @@ export interface LiquorComplianceResult {
   readonly advisoryNotes: readonly string[];
   readonly statutoryDisclaimer: string;
 }
-
-export const LIQUOR_STATUTORY_DISCLAIMER =
-  'Indicative regulatory intelligence only. This screening does not replace an official City of Cape Town zoning certificate, a South African Police Service Designated Liquor Officer (DLO) report, or formal adjudication by the Western Cape Liquor Authority (WCLA) Liquor Licensing Tribunal.';
 
 export function defaultVenueSubtypeForLicence(licenceType: LiquorLicenceType): LiquorVenueSubtype {
   return licenceType === 'off_consumption' ? 'liquor_shop' : 'restaurant_bar';
