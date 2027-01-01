@@ -74,7 +74,6 @@ function setupJsdom(url: string) {
   const saved = {
     window: g.window,
     document: g.document,
-    DocumentFragment: g.DocumentFragment,
     HTMLElement: g.HTMLElement,
     HTMLFormElement: g.HTMLFormElement,
     HTMLInputElement: g.HTMLInputElement,
@@ -97,7 +96,6 @@ function setupJsdom(url: string) {
 
   g.window = dom.window;
   g.document = dom.window.document;
-  g.DocumentFragment = dom.window.DocumentFragment;
   g.HTMLElement = dom.window.HTMLElement;
   g.HTMLFormElement = dom.window.HTMLFormElement;
   g.HTMLInputElement = dom.window.HTMLInputElement;
