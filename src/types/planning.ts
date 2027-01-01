@@ -75,6 +75,8 @@ export interface DevelopmentProposalInput {
   estimatedFloorAreaM2: number;
   estimatedUnits?: number;
   proposedHeightM: number;
+  proposedCraneHeightM?: number;
+  groundElevationAmslM?: number | null;
   proposedStoreys?: number;
   parkingBaysProvided?: number;
   hasHeritageStructure?: boolean;
@@ -86,7 +88,14 @@ export interface StatutoryRuleEvaluation {
   ruleId: string;
   ruleName: string;
   ruleVersion: string;
-  category: 'zoning_envelope' | 'parking' | 'heritage' | 'environmental' | 'infrastructure_access' | 'servitude';
+  category:
+    | 'zoning_envelope'
+    | 'parking'
+    | 'heritage'
+    | 'environmental'
+    | 'infrastructure_access'
+    | 'servitude'
+    | 'aviation';
   status: ScreeningStatus;
   thresholdValue: string | number;
   proposedValue: string | number;

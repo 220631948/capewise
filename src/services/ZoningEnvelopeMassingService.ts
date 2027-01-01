@@ -64,6 +64,10 @@ import buffer from '@turf/buffer';
 import area from '@turf/area';
 import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
 import { dmsScheduleRepository } from './permitwise/DmsScheduleRepository';
+import {
+  AviationAirspaceScreeningService,
+  HELIPAD_CONSENT_ZONES,
+} from './planning/AviationAirspaceScreeningService';
 
 // ============================================================================
 // STRUCTURED SPATIAL EXCEPTIONS
@@ -154,6 +158,20 @@ export interface StatutoryBulkEnvelope {
   estimatedStoreys: number;
   setbacks: DmsSetbacks;
   statutoryDisclaimer: string;
+  /** Optional parcel ground elevation in meters AMSL when supplied for aviation OLS capping */
+  groundElevationAmslM?: number | null;
+  /** Governing SACAA Part 139 OLS ceiling in meters AMSL when evaluated */
+  aviationOlsCeilingAmslM?: number | null;
+  /** Tighter of municipal DMS height limit and SACAA OLS AGL cap (when elevation + OLS ceiling available) */
+  effectiveHeightCapMeters?: number;
+  /** True when the SACAA OLS AGL cap is strictly lower than the municipal DMS height limit */
+  isAviationHeightCapped?: boolean;
+  /** Advisory explanation when aviation OLS governs height or elevation is unavailable */
+  aviationHeightConstraintNote?: string | null;
+  /** True for zones listing Helipad or Helistop as consent uses (GB5, GB6, GB7, MU3, CO2) */
+  helipadConsentRequired?: boolean;
+  /** Matched helipad/helistop consent use labels from the DMS zone schedule */
+  helipadConsentUseLabels?: string[];
 }
 
 export interface ZoningEnvelopeFeatureProperties extends StatutoryBulkEnvelope {
@@ -1133,19 +1151,104 @@ export function getDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams {
 
 /**
  * Calculates statutory bulk metrics for a parcel of given land area and zoning code.
+ * Optionally accepts parcel ground elevation AMSL and coordinates (or an explicit
+ * OLS ceiling AMSL) to compute the effective height cap when a SACAA Part 139 OLS
+ * limit is tighter than the municipal DMS height limit, and flags Helipad/Helistop
+ * consent uses in GB5, GB6, GB7, MU3, and CO2.
  */
 export function calculateStatutoryBulk(options: {
   parcelAreaM2: number;
   zoningCode: string;
   heightOption?: 'wallPlate' | 'roof';
+  groundElevationAmslM?: number | null;
+  coordinates?: readonly [number, number] | { lng: number; lat: number } | null;
+  olsCeilingAmslM?: number | null;
 }): StatutoryBulkEnvelope {
-  const { parcelAreaM2, zoningCode, heightOption = 'wallPlate' } = options;
+  const {
+    parcelAreaM2,
+    zoningCode,
+    heightOption = 'wallPlate',
+    groundElevationAmslM,
+    coordinates,
+    olsCeilingAmslM,
+  } = options;
 
   if (typeof parcelAreaM2 !== 'number' || isNaN(parcelAreaM2) || !isFinite(parcelAreaM2) || parcelAreaM2 <= 0) {
     throw new SpatialBoundaryFailure(`SpatialBoundaryFailure: Invalid parcel area: ${parcelAreaM2}`);
   }
 
   const params = getDmsZoningParams(zoningCode);
+
+  const helipadConsentUseLabels = params.consentUses.filter((use) =>
+    /\b(helipad|helistop|heliport)\b/i.test(use),
+  );
+  const helipadConsentRequired =
+    HELIPAD_CONSENT_ZONES.has(params.code) || helipadConsentUseLabels.length > 0;
+
+  const hasValidElevation =
+    typeof groundElevationAmslM === 'number' && Number.isFinite(groundElevationAmslM);
+  const resolvedElevationAmslM = hasValidElevation
+    ? Number(groundElevationAmslM.toFixed(1))
+    : null;
+
+  const resolveAviationHeightCap = (dmsHeightM: number): {
+    groundElevationAmslM: number | null;
+    aviationOlsCeilingAmslM: number | null;
+    effectiveHeightCapMeters: number;
+    isAviationHeightCapped: boolean;
+    aviationHeightConstraintNote: string | null;
+  } => {
+    let resolvedOlsCeilingAmslM: number | null =
+      typeof olsCeilingAmslM === 'number' && Number.isFinite(olsCeilingAmslM)
+        ? Number(olsCeilingAmslM.toFixed(2))
+        : null;
+
+    let governingSurfaceLabel: string | null = null;
+    if (resolvedOlsCeilingAmslM === null && coordinates) {
+      const screening = AviationAirspaceScreeningService.screenParcel({
+        coordinates,
+        groundElevationAmslM: resolvedElevationAmslM,
+        proposedHeightM: dmsHeightM,
+        zoningCode: params.code,
+      });
+      resolvedOlsCeilingAmslM = screening.ols.governingOlsCeilingAmslM;
+      governingSurfaceLabel = screening.ols.governingSurface?.surfaceLabel ?? null;
+    }
+
+    if (resolvedOlsCeilingAmslM !== null && resolvedElevationAmslM !== null) {
+      const olsAglCapM = Math.max(
+        0,
+        Number((resolvedOlsCeilingAmslM - resolvedElevationAmslM).toFixed(2)),
+      );
+      if (olsAglCapM < dmsHeightM) {
+        return {
+          groundElevationAmslM: resolvedElevationAmslM,
+          aviationOlsCeilingAmslM: resolvedOlsCeilingAmslM,
+          effectiveHeightCapMeters: olsAglCapM,
+          isAviationHeightCapped: true,
+          aviationHeightConstraintNote: `Aviation OLS cap (${olsAglCapM}m AGL at ${resolvedOlsCeilingAmslM}m AMSL${governingSurfaceLabel ? ` under ${governingSurfaceLabel}` : ''}) is tighter than municipal DMS limit (${dmsHeightM}m AGL).`,
+        };
+      }
+      return {
+        groundElevationAmslM: resolvedElevationAmslM,
+        aviationOlsCeilingAmslM: resolvedOlsCeilingAmslM,
+        effectiveHeightCapMeters: dmsHeightM,
+        isAviationHeightCapped: false,
+        aviationHeightConstraintNote: `Municipal DMS limit (${dmsHeightM}m AGL) governs below ${governingSurfaceLabel ?? 'SACAA OLS'} ceiling (${resolvedOlsCeilingAmslM}m AMSL / ${olsAglCapM}m AGL).`,
+      };
+    }
+
+    return {
+      groundElevationAmslM: resolvedElevationAmslM,
+      aviationOlsCeilingAmslM: resolvedOlsCeilingAmslM,
+      effectiveHeightCapMeters: dmsHeightM,
+      isAviationHeightCapped: false,
+      aviationHeightConstraintNote:
+        resolvedOlsCeilingAmslM !== null && resolvedElevationAmslM === null
+          ? 'Ground elevation AMSL missing (UNKNOWN_COVERAGE): cannot convert OLS AMSL ceiling to an AGL height cap.'
+          : null,
+    };
+  };
 
   if (params.code === 'SR1') {
     const sr1Bands = dmsScheduleRepository.getSr1AreaBands();
@@ -1164,9 +1267,10 @@ export function calculateStatutoryBulk(options: {
     const maxHeightWallPlate = resolved.maxHeightMeters;
     const maxHeightRoof = Math.max(params.maxPermissibleHeightRoofMeters, maxHeightWallPlate);
     const activeHeight = heightOption === 'roof' ? maxHeightRoof : maxHeightWallPlate;
+    const aviationCap = resolveAviationHeightCap(activeHeight);
     const estimatedStoreys = Math.max(
       1,
-      Math.round(activeHeight / (params.typicalStoreyHeightMeters || 3.3))
+      Math.round(aviationCap.effectiveHeightCapMeters / (params.typicalStoreyHeightMeters || 3.3))
     );
 
     const setbacks: DmsSetbacks = {
@@ -1196,6 +1300,9 @@ export function calculateStatutoryBulk(options: {
       estimatedStoreys,
       setbacks,
       statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
+      ...aviationCap,
+      helipadConsentRequired,
+      helipadConsentUseLabels,
     };
   }
 
@@ -1211,10 +1318,11 @@ export function calculateStatutoryBulk(options: {
   const activeHeight = heightOption === 'roof'
     ? params.maxPermissibleHeightRoofMeters
     : params.maxPermissibleHeightMeters;
+  const aviationCap = resolveAviationHeightCap(activeHeight);
 
   const estimatedStoreys = Math.max(
     1,
-    Math.round(activeHeight / (params.typicalStoreyHeightMeters || 3.3))
+    Math.round(aviationCap.effectiveHeightCapMeters / (params.typicalStoreyHeightMeters || 3.3))
   );
 
   return {
@@ -1235,6 +1343,9 @@ export function calculateStatutoryBulk(options: {
     estimatedStoreys,
     setbacks: params.setbacks,
     statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
+    ...aviationCap,
+    helipadConsentRequired,
+    helipadConsentUseLabels,
   };
 }
 

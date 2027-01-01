@@ -56,6 +56,7 @@ const SiteAssemblyStudio = React.lazy(() =>
 
 export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
   feature,
+  elevation,
   assembledParcels,
   onRemoveAssembledParcel,
   onClearAssembly,
@@ -88,6 +89,7 @@ export const PlanningTab: React.FC<DrawerTabComponentProps> = ({
       {/* Statutory Planning Controls & Scheme Envelopes */}
       <ParcelPlanningTab
         feature={feature}
+        elevation={elevation}
         onOpenCommercialCheckout={onOpenCommercialCheckout}
       />
 

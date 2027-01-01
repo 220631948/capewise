@@ -791,6 +791,7 @@ import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
 import { createIndustrialScorecardHandler } from './src/server/routes/industrialScorecardRoutes.ts';
+import { createAviationAirspaceHandler } from './src/server/routes/aviationAirspaceRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -6861,6 +6862,24 @@ async function startServer() {
         routingProvider: valhallaRoutingProvider,
       },
     }),
+  );
+
+  // SACAA Part 139 OLS & Part 101 RPAS Parcel Screening API
+  const aviationAirspaceHandler = createAviationAirspaceHandler({
+    resolveParcel: (parcelId) => resolvePlanningParcel(parcelId),
+    assertPlanningId,
+  });
+  app.post(
+    '/api/planning/aviation/screen',
+    planningLimiter,
+    requireAuth(),
+    aviationAirspaceHandler,
+  );
+  app.get(
+    '/api/planning/parcel/:id/aviation-airspace',
+    planningLimiter,
+    requireAuth(),
+    aviationAirspaceHandler,
   );
 
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)

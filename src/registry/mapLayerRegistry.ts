@@ -118,6 +118,11 @@ import type { LayerCapabilities } from '../types/LayerCapabilities';
 import type { UnifiedBaseStyle } from '../types/spatial';
 import type { VectorLayerConfig } from '../hooks/useVectorLayer';
 import { COCT_HERITAGE_BOUNDARIES } from '@/data/coctHeritageBoundaries';
+import {
+  AVIATION_OLS_SURFACES_GEOJSON,
+  CAPE_TOWN_AVIATION_CATALOG_VERSION,
+  RPAS_RESTRICTION_ZONES_GEOJSON,
+} from '@/data/capeTownAviationCatalog';
 import { getCanonicalVectorLayer } from './vectorLayerRegistry';
 
 const CANONICAL_PROPERTIES_VECTOR = getCanonicalVectorLayer('properties');
@@ -1463,6 +1468,95 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
       description: 'Keysers River, Diep River & Zandvlei 1:100 year floodlines'
     },
     description: 'Statutory 1:100-year flood lines and stormwater attenuation wetland buffer corridors',
+  },
+  {
+    id: 'aviation_ols_surfaces',
+    aliases: ['sacaa_ols', 'obstacle_limitation_surfaces', 'aviation_ols'],
+    name: 'SACAA Part 139 OLS Surfaces',
+    category: 'risk',
+    sourceType: 'geojson',
+    geometryType: 'Polygon',
+    capabilities: caps('aviation_ols_surfaces', 'Polygon', 'geojson', {
+      supportsEditing: false,
+      supportsFiltering: true,
+    }),
+    defaultOpacity: 0.35,
+    opacity: 0.35,
+    defaultVisible: false,
+    visible: false,
+    style: {
+      color: '#ea580c',
+      fillOpacity: 0.25,
+      lineWidth: 1.5,
+      outlineColor: '#9a3412',
+      icon: 'plane',
+    },
+    data: AVIATION_OLS_SURFACES_GEOJSON,
+    attribution: `SACAA Part 139 / ICAO Annex 14 (${CAPE_TOWN_AVIATION_CATALOG_VERSION})`,
+    legend: {
+      type: 'color',
+      items: [
+        { label: 'Approach Surface (FACT/FAYP/FAWN/FASH)', color: '#dc2626' },
+        { label: 'Inner Horizontal Surface (+45m)', color: '#ea580c' },
+        { label: 'Conical Surface (5% Slope)', color: '#f59e0b' },
+        { label: 'Registered Helipad Obstacle Cone', color: '#7c3aed' },
+      ],
+      description:
+        'Modeled SACAA Part 139 / ICAO Annex 14 Obstacle Limitation Surfaces and registered helipad cones (advisory pre-screening only)',
+    },
+    description:
+      'Deterministic Cape Town SACAA Part 139 aerodrome OLS surfaces (FACT, FAYP, FAWN, FASH) and registered hospital/commercial helipad obstacle cones',
+    sourceId: 'aviation-ols-surfaces-src',
+    metadata: {
+      statute: 'Civil Aviation Act 13 of 2009; SACAR Part 139 & ICAO Annex 14',
+      authority: 'South African Civil Aviation Authority (SACAA) / ATNS',
+      catalogVersion: CAPE_TOWN_AVIATION_CATALOG_VERSION,
+      featureCollection: AVIATION_OLS_SURFACES_GEOJSON,
+    },
+  },
+  {
+    id: 'rpas_restriction_zones',
+    aliases: ['rpas_zones', 'drone_restrictions', 'sacaa_rpas'],
+    name: 'SACAA Part 101 RPAS Zones',
+    category: 'risk',
+    sourceType: 'geojson',
+    geometryType: 'Polygon',
+    capabilities: caps('rpas_restriction_zones', 'Polygon', 'geojson', {
+      supportsEditing: false,
+      supportsFiltering: true,
+    }),
+    defaultOpacity: 0.3,
+    opacity: 0.3,
+    defaultVisible: false,
+    visible: false,
+    style: {
+      color: '#dc2626',
+      fillOpacity: 0.2,
+      lineWidth: 1.5,
+      outlineColor: '#991b1b',
+      icon: 'radar',
+    },
+    data: RPAS_RESTRICTION_ZONES_GEOJSON,
+    attribution: `SACAA Part 101 RPAS (${CAPE_TOWN_AVIATION_CATALOG_VERSION})`,
+    legend: {
+      type: 'color',
+      items: [
+        { label: '10 km Aerodrome Exclusion Buffer', color: '#dc2626' },
+        { label: 'Registered Helipad RPAS Buffer', color: '#d97706' },
+        { label: 'National Park / Key Point No-Drone Zone', color: '#9333ea' },
+      ],
+      description:
+        'Modeled SACAA Part 101 RPAS flight restriction zones and 10 km aerodrome exclusion buffers (advisory pre-screening only)',
+    },
+    description:
+      'Deterministic SACAA Part 101 RPAS 10 km aerodrome exclusion buffers, registered helipad buffers, and restricted no-drone zones in Cape Town',
+    sourceId: 'rpas-restriction-zones-src',
+    metadata: {
+      statute: 'Civil Aviation Act 13 of 2009; SACAR Part 101',
+      authority: 'South African Civil Aviation Authority (SACAA) / ATNS',
+      catalogVersion: CAPE_TOWN_AVIATION_CATALOG_VERSION,
+      featureCollection: RPAS_RESTRICTION_ZONES_GEOJSON,
+    },
   },
   {
     id: 'planning_hotspots',

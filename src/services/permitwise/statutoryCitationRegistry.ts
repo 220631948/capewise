@@ -80,7 +80,10 @@ export type StatutoryCitationKey =
   | 'WCLA_SECTION_34_1_E_V_WORSHIP'
   | 'WCLA_SECTION_36_1_B_ZONING'
   | 'WCLA_SECTION_59_1_TRADING_HOURS'
-  | 'WCLA_REGULATIONS_2011';
+  | 'WCLA_REGULATIONS_2011'
+  | 'SACAA_PART_139_OLS'
+  | 'SACAA_PART_139_HELIPORT'
+  | 'SACAA_PART_101_RPAS';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -734,6 +737,54 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     sourceRef: 'Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941)',
     verificationNote:
       'Primary source: Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941) prescribe DLO proximity reporting, notice forms, and application procedures under the Western Cape Liquor Act 4 of 2008.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  SACAA_PART_139_OLS: {
+    key: 'SACAA_PART_139_OLS',
+    statuteName:
+      'Civil Aviation Act 13 of 2009; South African Civil Aviation Regulations (SACAR) Part 139 & ICAO Annex 14 Volume I',
+    sectionRef: 'SACAR Part 139 / ICAO Annex 14 Vol I (Obstacle Limitation Surfaces)',
+    fullCitation:
+      'Civil Aviation Act 13 of 2009; South African Civil Aviation Regulations (SACAR) Part 139 & ICAO Annex 14 Volume I (Obstacle Limitation Surfaces)',
+    noticePrefix: 'SACAA Part 139 / ICAO Annex 14 OLS',
+    checklistLabel: 'SACAA Part 139 & ATNS Obstacle Limitation Surface Clearance',
+    sourceRef:
+      'Civil Aviation Act 13 of 2009; South African Civil Aviation Regulations (SACAR) Part 139 & ICAO Annex 14 Volume I',
+    verificationNote:
+      'Primary source: Civil Aviation Act 13 of 2009 and SACAR Part 139 incorporate ICAO Annex 14 Volume I obstacle limitation surfaces requiring SACAA and ATNS obstacle evaluation for structures and cranes penetrating inner horizontal, conical, approach, or transitional surfaces.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  SACAA_PART_139_HELIPORT: {
+    key: 'SACAA_PART_139_HELIPORT',
+    statuteName:
+      'Civil Aviation Act 13 of 2009; South African Civil Aviation Regulations (SACAR) Part 139 Subpart 3 & ICAO Annex 14 Volume II',
+    sectionRef: 'SACAR Part 139 Subpart 3 / ICAO Annex 14 Vol II (Heliports)',
+    fullCitation:
+      'Civil Aviation Act 13 of 2009; South African Civil Aviation Regulations (SACAR) Part 139 Subpart 3 & ICAO Annex 14 Volume II (Heliports)',
+    noticePrefix: 'SACAA Part 139 Subpart 3 Heliport',
+    checklistLabel: 'SACAA Part 139 Subpart 3 Helipad Obstacle Cone & Licensing Clearance',
+    sourceRef:
+      'Civil Aviation Act 13 of 2009; South African Civil Aviation Regulations (SACAR) Part 139 Subpart 3 & ICAO Annex 14 Volume II',
+    verificationNote:
+      'Primary source: Civil Aviation Act 13 of 2009 and SACAR Part 139 Subpart 3 govern heliport licensing and ICAO Annex 14 Volume II obstacle protection cones around hospital and commercial helipads.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  SACAA_PART_101_RPAS: {
+    key: 'SACAA_PART_101_RPAS',
+    statuteName:
+      'Civil Aviation Act 13 of 2009; South African Civil Aviation Regulations (SACAR) Part 101',
+    sectionRef: 'SACAR Part 101 (Remotely Piloted Aircraft Systems)',
+    fullCitation:
+      'Civil Aviation Act 13 of 2009; South African Civil Aviation Regulations (SACAR) Part 101 (Remotely Piloted Aircraft Systems)',
+    noticePrefix: 'SACAA Part 101 RPAS',
+    checklistLabel: 'SACAA Part 101 RPAS Airspace & Aerodrome Buffer Authorization',
+    sourceRef:
+      'Civil Aviation Act 13 of 2009; South African Civil Aviation Regulations (SACAR) Part 101',
+    verificationNote:
+      'Primary source: SACAR Part 101 regulates Remotely Piloted Aircraft Systems (RPAS), including the 10 km aerodrome exclusion buffer, helipad buffers, restricted airspace prohibitions, and the 120 m (400 ft) AGL operational ceiling.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },
