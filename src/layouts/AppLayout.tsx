@@ -156,6 +156,7 @@ import { MotionToggle } from '@/components/MotionToggle';
 
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { signOutUser } from '@/lib/firebase';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
@@ -644,17 +645,14 @@ export const AppLayout = () => {
               fallbackRouteLabel="Return to Map"
             >
               <Suspense fallback={
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="absolute inset-0 flex items-center justify-center bg-surface-50"
-                >
-                  <h1 className="sr-only">Loading spatial workspace</h1>
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent" />
-                    <span className="text-xs font-mono text-surface-500">Retrieving spatial workspace...</span>
-                  </div>
-                </div>
+                <PageLoadingState
+                  heading="Loading spatial workspace"
+                  message="Retrieving spatial workspace..."
+                  className="absolute inset-0 bg-surface-50"
+                  contentClassName="gap-3"
+                  spinnerClassName="border-2 border-primary-500 border-t-transparent"
+                  messageClassName="text-xs font-mono text-surface-500 mt-0"
+                />
               }>
                 <Outlet />
               </Suspense>

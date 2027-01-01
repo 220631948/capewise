@@ -120,7 +120,7 @@ import type { VectorLayerConfig } from '../hooks/useVectorLayer';
 import { COCT_HERITAGE_BOUNDARIES } from '@/data/coctHeritageBoundaries';
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
 import { resolveApiUrl } from '@/utils/apiConfig';
-import { COCT_AGOL_LAYERS, COCT_ODP_LAYERS, WCG_SERVICES } from './gisEndpoints';
+import { COCT_AGOL_LAYERS, COCT_ODP_LAYERS, WCG_MIRROR_FALLBACK_BY_PRIMARY_URL, WCG_SERVICES } from './gisEndpoints';
 import { getCanonicalVectorLayer } from './vectorLayerRegistry';
 
 const CANONICAL_PROPERTIES_VECTOR = getCanonicalVectorLayer('properties');
@@ -186,6 +186,8 @@ export interface CanonicalLayerDefinition {
   maxZoom?: number;
   style: RegistryLayerStyle;
   url?: string;
+  /** Optional secondary mirror URL (e.g. WCG SpatialDataWarehouse) used when primary degrades. */
+  fallbackUrl?: string;
   tileUrl?: string;
   attribution?: string;
   /**
@@ -1838,10 +1840,13 @@ export const ALL_LAYERS = MAP_LAYER_REGISTRY;
 
 /** Map a canonical definition to the legacy VectorLayerConfig shape consumed by useVectorLayer. */
 export function toVectorLayerConfig(layer: CanonicalLayerDefinition): VectorLayerConfig {
+  const primaryUrl = layer.url ?? layer.tileUrl ?? '';
+  const fallbackUrl = layer.fallbackUrl ?? (primaryUrl ? WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[primaryUrl] : undefined);
   return {
     id: layer.id,
     name: layer.name,
-    url: layer.url ?? layer.tileUrl ?? '',
+    url: primaryUrl,
+    ...(fallbackUrl ? { fallbackUrl } : {}),
     color: layer.style.color,
     icon: layer.style.icon ?? 'layers',
     fields: '*',
