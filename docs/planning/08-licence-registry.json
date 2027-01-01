@@ -1,7 +1,7 @@
 {
   "registryVersion": 1,
   "lastUpdated": "2026-12-30",
-  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..042 across solar, CoCT ODP, WCG, EO, and OSM Nominatim layers (2024 Household Survey microdata explicitly excluded)",
+  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..043 across solar, CoCT ODP, WCG, EO, OSM Nominatim, and OpenCage geocoding layers (2024 Household Survey microdata explicitly excluded)",
   "datasets": {
     "DATA-013": {
       "id": "DATA-013",
@@ -381,16 +381,29 @@
     },
     "DATA-042": {
       "id": "DATA-042",
-      "provider": "OpenStreetMap Foundation",
-      "dataset": "OpenStreetMap Nominatim Geocoding API (nominatim.openstreetmap.org)",
-      "commercialRights": "OpenStreetMap data is licensed under the Open Database License (ODbL 1.0). Commercial use is permitted with mandatory attribution and compliance with the OSM Foundation Nominatim Usage Policy (SRC-053).",
-      "redistribution": "Permitted under ODbL 1.0 with mandatory attribution ('\u00a9 OpenStreetMap contributors'); public Nominatim host is restricted to interactive fallback lookups (max 1 req/s, caching required, no bulk geocoding, valid identifying User-Agent and Referer headers).",
+      "provider": "OpenStreetMap Contributors (Self-Hosted & Gateway-Governed Nominatim)",
+      "dataset": "OpenStreetMap Nominatim Geocoding Index (GEOCODER_NOMINATIM_BASE_URL / NOMINATIM_BASE_URL, Geofabrik extract)",
+      "commercialRights": "OpenStreetMap data is licensed under the Open Database License (ODbL 1.0), which permits commercial use, bulk geocoding, and internal hosting without the public OSM Foundation Nominatim 1 req/s rate limit; any non-production public Nominatim traffic is governed by the OSM Foundation Nominatim Usage Policy (SRC-053).",
+      "redistribution": "Permitted under ODbL 1.0 with mandatory attribution ('\u00a9 OpenStreetMap contributors'); derived databases subject to share-alike terms if publicly distributed.",
       "status": "open",
       "licence": "open",
       "reviewRequired": false,
       "commercialUse": "permitted-with-attribution",
       "attribution": "Required \u2014 \u00a9 OpenStreetMap contributors (ODbL)",
-      "notes": "Added 2026-12-30 (renumbered DATA-042 after merging Beyond Limits v4 DATA-034..041). Governed by SRC-053 (OSM Foundation Nominatim Usage Policy): all server callers route through the centralized Nominatim gateway (src/services/geocoding/nominatimGateway.ts) with process-wide 1 req/s serialization, HTTP 429 Retry-After backoff, bounded TTL caching with in-flight coalescing, compliant User-Agent/Referer headers, bulk CSV public fallback disabled, and nominatim.openstreetmap.org removed from /api/proxy. Self-hosted Nominatim instances are supported via NOMINATIM_BASE_URL."
+      "notes": "Added 2026-12-30. Public nominatim.openstreetmap.org is prohibited in production by src/server/services/geocodingAdapter.ts and removed from /api/proxy; self-hosted deployment is provided via infra/nominatim/docker-compose.yml. All Nominatim calls route through the centralized gateway (src/services/geocoding/nominatimGateway.ts) enforcing SRC-053 controls (process-wide 1 req/s serialization on the public host, HTTP 429 Retry-After backoff, bounded TTL caching with in-flight coalescing, and compliant User-Agent/Referer headers)."
+    },
+    "DATA-043": {
+      "id": "DATA-043",
+      "provider": "OpenCage GmbH",
+      "dataset": "OpenCage Geocoding API (api.opencagedata.com, server-side OPENCAGE_API_KEY)",
+      "commercialRights": "Commercial geocoding API licensed under OpenCage Terms & Conditions with paid subscription plans permitting commercial production use, caching, and bulk geocoding of open-data-derived results (OSM ODbL and open gazetteers).",
+      "redistribution": "Storage and caching permitted under OpenCage terms; OpenStreetMap ODbL attribution must be preserved in UI, reports, and agent evidence.",
+      "status": "open",
+      "licence": "open",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 \u00a9 OpenStreetMap contributors (ODbL) & OpenCage",
+      "notes": "Added 2026-12-30. Server-only primary geocoding provider consumed by /api/geocode/forward, /api/geocode/reverse, csvEnrichmentService, and osm_geocoder via src/server/services/geocodingAdapter.ts."
     }
   },
   "gateRules": {

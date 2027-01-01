@@ -36,11 +36,12 @@
  *   Output: ordered EnrichedRowResult[] with geometry, zoning, status, provenance
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Disabled public nominatim.openstreetmap.org fallback during
- *     bulk CSV imports (allowed only when a private NOMINATIM_BASE_URL is
- *     configured), removed fake ops@capewise.example contact header and
- *     module-local PacingRateLimiter, and routed private Nominatim lookups
- *     through the shared Nominatim gateway.
+ *   - 2026-12-30: Migrated defaultGeocodeAddress() to shared
+ *     src/server/services/geocodingAdapter.ts (backed by
+ *     src/services/geocoding/nominatimGateway.ts); disabled public
+ *     nominatim.openstreetmap.org fallback for bulk CSV imports, removed fake
+ *     ops@capewise.example contact, and removed the module-local 1 req/s
+ *     PacingRateLimiter bottleneck.
  *   - 2026-12-24: Added chunked HTTP POST batch parcel (PRTY_NMBR IN) and
  *     multipoint zoning lookups, bounded TTL + in-flight coalescing caches,
  *     1 req/s OSM Nominatim rate limiter, and raised default ArcGIS concurrency.
@@ -71,8 +72,11 @@ import {
   clearNominatimGatewayCacheForTesting,
   configureNominatimRateLimitForTesting as configureGatewayRateLimitForTesting,
   hasPrivateNominatimBaseUrl,
-  searchNominatim,
 } from '../../services/geocoding/nominatimGateway.ts';
+import {
+  GeocoderConfigurationError,
+  forwardGeocode,
+} from './geocodingAdapter.ts';
 
 export type CsvRowValue = string | number | boolean | null;
 export type CsvRowRecord = Record<string, CsvRowValue>;
@@ -389,67 +393,35 @@ async function postFormJsonWithTimeout(
   return JSON.parse(text);
 }
 async function defaultGeocodeAddress(query: string, timeoutMs: number): Promise<GeocodeCandidate | null> {
+  // Bulk CSV imports must never hammer the public OSM Nominatim host.
+  if (!getOpenCageKey() && !hasPrivateNominatimBaseUrl()) {
+    return null;
+  }
   const cacheKey = normalizeAddressCacheKey(query);
   return geocodeCache.getOrLoad(cacheKey, async () => {
-    let candidate: GeocodeCandidate | null = null;
-    const openCageKey = getOpenCageKey();
-
-    if (openCageKey) {
-      try {
-        const url = new URL('https://api.opencagedata.com/geocode/v1/json');
-        url.searchParams.set('q', query);
-        url.searchParams.set('key', openCageKey);
-        url.searchParams.set('limit', '1');
-        url.searchParams.set('countrycode', 'za');
-        const data = (await fetchJsonWithTimeout(
-          url.toString(),
-          { Accept: 'application/json', 'User-Agent': 'CapeWise/1.0 (https://capewise-fd-dev.web.app)' },
-          timeoutMs,
-        )) as { results?: Array<{ formatted?: string; geometry?: { lat?: number; lng?: number } }> };
-        const first = data?.results?.[0];
-        const lat = Number(first?.geometry?.lat);
-        const lng = Number(first?.geometry?.lng);
-        if (isValidLngLat([lng, lat])) {
-          candidate = {
-            lng,
-            lat,
-            address: first?.formatted || query,
-            source: 'opencage',
-          };
-        }
-      } catch {
-        // Fall through to Nominatim
+    try {
+      const response = await forwardGeocode({
+        query,
+        limit: 1,
+        countryCode: 'za',
+        timeoutMs,
+      });
+      const first = response.results[0];
+      if (first && isValidLngLat([first.lng, first.lat])) {
+        return {
+          lng: first.lng,
+          lat: first.lat,
+          address: first.address || query,
+          source: first.source,
+        };
       }
-    }
-
-    // Bulk CSV imports must never hammer the public OSM Nominatim host.
-    // Only fall back to Nominatim when a non-public self-hosted NOMINATIM_BASE_URL is configured.
-    if (!candidate && hasPrivateNominatimBaseUrl()) {
-      try {
-        const gatewayResult = await searchNominatim({
-          query,
-          limit: 1,
-          countryCodes: 'za',
-          acceptLanguage: 'en',
-          timeoutMs,
-        });
-        const first = gatewayResult.records[0];
-        const lat = Number(first?.lat);
-        const lng = Number(first?.lon);
-        if (isValidLngLat([lng, lat])) {
-          candidate = {
-            lng,
-            lat,
-            address: first?.display_name || query,
-            source: 'nominatim',
-          };
-        }
-      } catch {
-        candidate = null;
+      return null;
+    } catch (err: unknown) {
+      if (err instanceof GeocoderConfigurationError) {
+        console.error('[CSV_ENRICHMENT] Geocoder configuration error:', err.message);
       }
+      return null;
     }
-
-    return candidate;
   });
 }
 

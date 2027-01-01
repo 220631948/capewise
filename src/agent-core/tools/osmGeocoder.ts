@@ -28,7 +28,7 @@
  * DEPENDENCIES:
  *   - ../types (CapeWiseTool, ToolResult, EvidenceItem, AgentToolContext,
  *     AgentEngineDeps) -- type-only imports
- *   - External service: public Nominatim (nominatim.openstreetmap.org)
+ *   - ../../server/services/geocodingAdapter (shared provider-agnostic geocoder)
  *
  * DATA FLOW:
  *   Input:
@@ -39,11 +39,11 @@
  *     summary, and a Tier-1 EvidenceItem (source 'osm').
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Routed forward and reverse lookups through the centralized
- *     Nominatim gateway (src/services/geocoding/nominatimGateway.ts) with
- *     injected deps.fetch, shared 1 req/s pacing, compliant User-Agent +
- *     Referer headers, shared TTL caching + in-flight coalescing, and
- *     NOMINATIM_BASE_URL support.
+ *   - 2026-12-30: Migrated from hardcoded public nominatim.openstreetmap.org
+ *     to shared provider-agnostic geocodingAdapter.ts (OpenCage / private
+ *     GEOCODER_NOMINATIM_BASE_URL) backed by nominatimGateway.ts (shared
+ *     1 req/s pacing, compliant User-Agent + Referer, TTL caching + in-flight
+ *     coalescing) with dynamic egress host computation.
  *   - 2026-09-06: Initial Nominatim geocoder for Phase 2.2
  *     osint-capability-map.
  *   - Nominatim is OSM ODbL data; the tool always identifies itself with
@@ -70,13 +70,13 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
-import { MAX_RESPONSE_BYTES } from './boundedFetch';
 import {
-  getNominatimEgressHosts,
-  reverseNominatim,
-  searchNominatim,
-  type NominatimPlaceRecord,
-} from '../../services/geocoding/nominatimGateway';
+  forwardGeocode,
+  getConfiguredGeocoderEgressHosts,
+  reverseGeocode,
+  type GeocoderRecord,
+} from '../../server/services/geocodingAdapter';
+import { readBoundedJson } from './boundedFetch';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -109,16 +109,16 @@ function assertValidLngLat(input: LngLatInput): void {
   });
 }
 
-function compactResult(r: NominatimPlaceRecord) {
+function compactResult(r: GeocoderRecord) {
   return {
-    display_name: r.display_name,
-    lat: Number(r.lat),
-    lon: Number(r.lon),
-    osm_type: r.osm_type ?? '',
-    osm_id: r.osm_id ?? 0,
-    category: r.category ?? '',
-    type: r.type ?? '',
-    ...(typeof r.importance === 'number' ? { importance: r.importance } : {}),
+    display_name: r.address,
+    lat: r.lat,
+    lon: r.lng,
+    osm_type: r.osm.osmType,
+    osm_id: r.osm.osmId,
+    category: r.osm.category,
+    type: r.osm.type,
+    ...(typeof r.osm.importance === 'number' ? { importance: r.osm.importance } : {}),
   };
 }
 
@@ -167,45 +167,43 @@ export function createOsmGeocoderTool(
       throw abortErr;
     }
 
-    const gatewayResult =
+    const executionOptions = {
+      fetchImpl: deps.fetch,
+      signal: ctx.signal,
+      timeoutMs: TIMEOUT_MS,
+      referer: 'https://capewise-fd-dev.web.app',
+      readJson: <T>(res: Response, label: string) => readBoundedJson<T>(res, { label }),
+    };
+
+    const response =
       mode === 'forward'
-        ? await searchNominatim({
-            query,
-            limit,
-            fetchImpl: deps.fetch,
-            signal: ctx.signal,
-            timeoutMs: TIMEOUT_MS,
-            maxResponseBytes: MAX_RESPONSE_BYTES,
-          })
-        : await reverseNominatim({
+        ? await forwardGeocode({ query, limit, ...executionOptions })
+        : await reverseGeocode({
             lat: input.lat as number,
             lng: input.lon as number,
-            fetchImpl: deps.fetch,
-            signal: ctx.signal,
-            timeoutMs: TIMEOUT_MS,
-            maxResponseBytes: MAX_RESPONSE_BYTES,
+            ...executionOptions,
           });
 
-    const results =
-      mode === 'forward'
-        ? gatewayResult.records.slice(0, limit)
-        : gatewayResult.records;
+    const results = response.results.slice(0, limit);
 
     if (results.length === 0) {
       throw new Error(
         mode === 'forward'
-          ? `Nominatim found no matches for "${query}"`
-          : `Nominatim could not reverse-geocode [${input.lon}, ${input.lat}]`
+          ? `Geocoder found no matches for "${query}"`
+          : `Geocoder could not reverse-geocode [${input.lon}, ${input.lat}]`
       );
     }
 
     const compact = results.map(compactResult);
     const top = compact[0];
+    const sourceUrl = response.providerBaseUrl.endsWith('/')
+      ? response.providerBaseUrl
+      : `${response.providerBaseUrl}/`;
 
     const evidence: EvidenceItem = {
       id: `${ctx.traceId}:osm_geocoder`,
       source: 'osm',
-      sourceUrl: `${gatewayResult.baseUrl}/`,
+      sourceUrl,
       toolName: 'osm_geocoder',
       capturedAt: new Date().toISOString(),
       geometryType: 'point',
@@ -237,7 +235,7 @@ export function createOsmGeocoderTool(
   return {
     name: 'osm_geocoder',
     description:
-      'Resolve a place name or address (forward) or an EPSG:4326 lng/lat pair (reverse) to OpenStreetMap location rows via Nominatim.',
+      'Resolve a place name or address (forward) or an EPSG:4326 lng/lat pair (reverse) to OpenStreetMap-attributed location rows via the configured geocoding provider.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -250,7 +248,7 @@ export function createOsmGeocoderTool(
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: getNominatimEgressHosts(),
+    egress: getConfiguredGeocoderEgressHosts(),
     handler,
   };
 }

@@ -122,6 +122,12 @@ export interface NominatimLookupOptions {
   acceptLanguage?: string;
   persistentCache?: NominatimPersistentCache | null;
   max429Retries?: number;
+  baseUrl?: string;
+  apiKey?: string | null;
+  env?: NodeJS.ProcessEnv;
+  userAgent?: string;
+  referer?: string;
+  readJson?: <T>(res: Response, label: string) => Promise<T>;
 }
 
 export interface NominatimSearchOptions extends NominatimLookupOptions {
@@ -225,11 +231,11 @@ function isPlaceholderContact(value: string): boolean {
 
 /**
  * Resolves the configured Nominatim base URL.
- * Uses NOMINATIM_BASE_URL when set to a valid http(s) URL, otherwise defaults
- * to the public OSM Nominatim endpoint.
+ * Uses GEOCODER_NOMINATIM_BASE_URL or NOMINATIM_BASE_URL when set to a valid
+ * http(s) URL, otherwise defaults to the public OSM Nominatim endpoint.
  */
-export function getNominatimBaseUrl(): string {
-  const raw = process.env.NOMINATIM_BASE_URL?.trim();
+export function getNominatimBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = env.GEOCODER_NOMINATIM_BASE_URL?.trim() || env.NOMINATIM_BASE_URL?.trim();
   if (!raw) {
     return DEFAULT_NOMINATIM_BASE_URL;
   }
@@ -257,9 +263,9 @@ export function isPublicNominatimHost(baseUrl: string = getNominatimBaseUrl()): 
   }
 }
 
-/** True when an operator configured a non-public self-hosted NOMINATIM_BASE_URL. */
-export function hasPrivateNominatimBaseUrl(): boolean {
-  const raw = process.env.NOMINATIM_BASE_URL?.trim();
+/** True when an operator configured a non-public self-hosted GEOCODER_NOMINATIM_BASE_URL or NOMINATIM_BASE_URL. */
+export function hasPrivateNominatimBaseUrl(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.GEOCODER_NOMINATIM_BASE_URL?.trim() || env.NOMINATIM_BASE_URL?.trim();
   if (!raw) return false;
   try {
     const parsed = new URL(raw);
@@ -293,18 +299,20 @@ export function getNominatimEgressHosts(): string[] {
 
 /**
  * Builds a compliant OSM Nominatim User-Agent header from server environment
- * variables (NOMINATIM_USER_AGENT, NOMINATIM_CONTACT_EMAIL, NOMINATIM_CONTACT).
- * Rejects placeholder contacts (ops@capewise.example) and spoofed browser UAs.
+ * variables (GEOCODER_USER_AGENT, NOMINATIM_USER_AGENT, NOMINATIM_CONTACT_EMAIL,
+ * NOMINATIM_CONTACT). Rejects placeholder contacts (ops@capewise.example) and
+ * spoofed browser UAs.
  */
-export function getNominatimUserAgent(): string {
-  const customUserAgent = process.env.NOMINATIM_USER_AGENT?.trim();
+export function getNominatimUserAgent(env: NodeJS.ProcessEnv = process.env): string {
+  const customUserAgent =
+    env.GEOCODER_USER_AGENT?.trim() || env.NOMINATIM_USER_AGENT?.trim();
   if (customUserAgent && !isDisallowedUserAgent(customUserAgent)) {
     return customUserAgent;
   }
 
   const candidateContacts = [
-    process.env.NOMINATIM_CONTACT_EMAIL?.trim(),
-    process.env.NOMINATIM_CONTACT?.trim(),
+    env.NOMINATIM_CONTACT_EMAIL?.trim(),
+    env.NOMINATIM_CONTACT?.trim(),
   ];
   for (const contact of candidateContacts) {
     if (contact && !isPlaceholderContact(contact)) {
@@ -319,10 +327,10 @@ export function getNominatimUserAgent(): string {
  * Builds the Referer header for Nominatim requests from NOMINATIM_REFERER or
  * APP_URL when valid, defaulting to the CapeWise web app origin.
  */
-export function getNominatimReferer(): string {
+export function getNominatimReferer(env: NodeJS.ProcessEnv = process.env): string {
   const candidates = [
-    process.env.NOMINATIM_REFERER?.trim(),
-    process.env.APP_URL?.trim(),
+    env.NOMINATIM_REFERER?.trim(),
+    env.APP_URL?.trim(),
   ];
   for (const candidate of candidates) {
     if (!candidate) continue;
@@ -342,11 +350,11 @@ export function getNominatimReferer(): string {
 }
 
 /** Returns the complete compliant header set for outbound Nominatim calls. */
-export function getNominatimHeaders(): Record<string, string> {
+export function getNominatimHeaders(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   return {
     Accept: 'application/json',
-    'User-Agent': getNominatimUserAgent(),
-    Referer: getNominatimReferer(),
+    'User-Agent': getNominatimUserAgent(env),
+    Referer: getNominatimReferer(env),
   };
 }
 
@@ -716,9 +724,27 @@ export class NominatimGateway {
         retryAfterMs: number;
         records?: NominatimPlaceRecord[];
       }> => {
+        const env = options.env ?? process.env;
+        const headers = getNominatimHeaders(env);
+        if (options.userAgent && !isDisallowedUserAgent(options.userAgent.trim())) {
+          headers['User-Agent'] = options.userAgent.trim();
+        }
+        if (options.referer) {
+          try {
+            const parsedRef = new URL(options.referer.trim());
+            if (
+              (parsedRef.protocol === 'http:' || parsedRef.protocol === 'https:') &&
+              !isPlaceholderHost(parsedRef.hostname)
+            ) {
+              headers.Referer = options.referer.trim();
+            }
+          } catch {
+            // Keep compliant default Referer.
+          }
+        }
         const res = await fetchImpl(url, {
           method: 'GET',
-          headers: getNominatimHeaders(),
+          headers,
           signal: buildCombinedSignal(timeoutMs, options.signal),
         });
 
@@ -735,10 +761,12 @@ export class NominatimGateway {
           throw new Error(`Nominatim HTTP ${res.status} (${mode} geocode)`);
         }
 
-        const raw = await readBoundedJson<unknown>(res, {
-          maxBytes: maxResponseBytes,
-          label: 'Nominatim response',
-        });
+        const raw = options.readJson
+          ? await options.readJson<unknown>(res, 'Nominatim response')
+          : await readBoundedJson<unknown>(res, {
+              maxBytes: maxResponseBytes,
+              label: 'Nominatim response',
+            });
         return {
           ok: true,
           status: res.status,
@@ -861,10 +889,12 @@ export class NominatimGateway {
 
   async search(options: NominatimSearchOptions): Promise<NominatimGatewayResult> {
     const trimmedQuery = options.query.trim();
-    const limit = Math.min(Math.max(options.limit ?? 5, 1), 5);
+    const limit = Math.min(Math.max(options.limit ?? 5, 1), 10);
     const acceptLanguage = (options.acceptLanguage ?? 'en').trim() || 'en';
     const countryCodes = options.countryCodes?.trim().toLowerCase() ?? '';
-    const baseUrl = getNominatimBaseUrl();
+    const baseUrl = options.baseUrl
+      ? options.baseUrl.trim().replace(/\/+$/, '')
+      : getNominatimBaseUrl(options.env ?? process.env);
 
     const normalizedQuery = trimmedQuery.toLowerCase().replace(/\s+/g, ' ');
     const key = `${baseUrl}|forward:${normalizedQuery}|cc=${countryCodes}|lang=${acceptLanguage}`;
@@ -877,13 +907,18 @@ export class NominatimGateway {
     if (countryCodes) {
       url.searchParams.set('countrycodes', countryCodes);
     }
+    if (options.apiKey) {
+      url.searchParams.set('key', options.apiKey);
+    }
 
     return this.lookup(key, url.toString(), 'forward', limit, baseUrl, options);
   }
 
   async reverse(options: NominatimReverseOptions): Promise<NominatimGatewayResult> {
     const acceptLanguage = (options.acceptLanguage ?? 'en').trim() || 'en';
-    const baseUrl = getNominatimBaseUrl();
+    const baseUrl = options.baseUrl
+      ? options.baseUrl.trim().replace(/\/+$/, '')
+      : getNominatimBaseUrl(options.env ?? process.env);
     const key = `${baseUrl}|reverse:${options.lng.toFixed(6)},${options.lat.toFixed(6)}|lang=${acceptLanguage}`;
 
     const url = new URL(`${baseUrl}/reverse`);
@@ -891,6 +926,9 @@ export class NominatimGateway {
     url.searchParams.set('lon', String(options.lng));
     url.searchParams.set('format', 'jsonv2');
     url.searchParams.set('accept-language', acceptLanguage);
+    if (options.apiKey) {
+      url.searchParams.set('key', options.apiKey);
+    }
 
     return this.lookup(key, url.toString(), 'reverse', 1, baseUrl, options);
   }

@@ -91,9 +91,13 @@ describe('Centralized Nominatim Gateway', () => {
 
     const origOpenCage = process.env.OPENCAGE_API_KEY;
     const origBaseUrl = process.env.NOMINATIM_BASE_URL;
+    const origGeocoderBaseUrl = process.env.GEOCODER_NOMINATIM_BASE_URL;
+    const origNodeEnv = process.env.NODE_ENV;
     const origFetch = globalThis.fetch;
     delete process.env.OPENCAGE_API_KEY;
     delete process.env.NOMINATIM_BASE_URL;
+    process.env.NODE_ENV = 'test';
+    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.openstreetmap.org';
 
     const dispatchTimestamps: number[] = [];
     const seenHeaders: Array<Record<string, string>> = [];
@@ -193,6 +197,10 @@ describe('Centralized Nominatim Gateway', () => {
       else process.env.OPENCAGE_API_KEY = origOpenCage;
       if (origBaseUrl === undefined) delete process.env.NOMINATIM_BASE_URL;
       else process.env.NOMINATIM_BASE_URL = origBaseUrl;
+      if (origGeocoderBaseUrl === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+      else process.env.GEOCODER_NOMINATIM_BASE_URL = origGeocoderBaseUrl;
+      if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = origNodeEnv;
       resetNominatimGatewayForTesting();
     }
   });
@@ -456,6 +464,10 @@ describe('Centralized Nominatim Gateway', () => {
 
   test('osm_geocoder caches repeated queries and coalesces concurrent identical lookups', async () => {
     resetNominatimGatewayForTesting({ minIntervalMs: 0 });
+    const origOpenCage = process.env.OPENCAGE_API_KEY;
+    const origGeocoderBaseUrl = process.env.GEOCODER_NOMINATIM_BASE_URL;
+    delete process.env.OPENCAGE_API_KEY;
+    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
 
     let upstreamCalls = 0;
     let releaseGate!: () => void;
@@ -503,6 +515,10 @@ describe('Centralized Nominatim Gateway', () => {
       assert.equal(upstreamCalls, 1, 'repeated osm_geocoder query must hit shared cache');
       assert.match(r3.evidence[0].assertions[0], /Kloof Street/);
     } finally {
+      if (origOpenCage === undefined) delete process.env.OPENCAGE_API_KEY;
+      else process.env.OPENCAGE_API_KEY = origOpenCage;
+      if (origGeocoderBaseUrl === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+      else process.env.GEOCODER_NOMINATIM_BASE_URL = origGeocoderBaseUrl;
       resetNominatimGatewayForTesting();
     }
   });
