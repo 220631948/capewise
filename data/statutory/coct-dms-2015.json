@@ -219,7 +219,11 @@
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 21(c)",
-          "description": "Cellular antennae and mast equipment."
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130.",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ]
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -293,6 +297,16 @@
           "useName": "Institution",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 26(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 26(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -349,6 +363,16 @@
           "useName": "Flats",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 34(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 34(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -426,6 +450,36 @@
           "useName": "Guest house",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 40(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 40(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 40(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "EV charging station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 40(c)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -508,6 +562,36 @@
           "useName": "Hotel",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 40(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 40(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 40(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "EV charging station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 40(c)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -582,6 +666,36 @@
           "useName": "Institution",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 41(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "EV charging station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -651,6 +765,36 @@
           "useName": "Institution",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 41(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "EV charging station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -720,6 +864,36 @@
           "useName": "Institution",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 41(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "EV charging station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 41(c)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -787,6 +961,15 @@
           "useName": "Sale of alcoholic beverages",
           "sectionReference": "CoCT MPBL Item 59(a)",
           "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -814,7 +997,22 @@
         {
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 59(c)"
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -878,6 +1076,15 @@
           "useName": "Sale of alcoholic beverages",
           "sectionReference": "CoCT MPBL Item 59(a)",
           "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -901,6 +1108,26 @@
           "useName": "Adult entertainment",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 59(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -956,6 +1183,15 @@
           "useName": "Sale of alcoholic beverages",
           "sectionReference": "CoCT MPBL Item 59(a)",
           "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -979,6 +1215,26 @@
           "useName": "Adult entertainment",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 59(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1038,6 +1294,15 @@
           "useName": "Sale of alcoholic beverages",
           "sectionReference": "CoCT MPBL Item 59(a)",
           "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -1066,6 +1331,35 @@
           "useName": "Transport use",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 59(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "Grid-scale battery energy storage system",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
+          ],
+          "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1121,6 +1415,15 @@
           "useName": "Sale of alcoholic beverages",
           "sectionReference": "CoCT MPBL Item 59(a)",
           "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -1144,6 +1447,35 @@
           "useName": "Adult entertainment",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 59(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "Grid-scale battery energy storage system",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
+          ],
+          "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1203,6 +1535,15 @@
           "useName": "Sale of alcoholic beverages",
           "sectionReference": "CoCT MPBL Item 59(a)",
           "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -1226,6 +1567,35 @@
           "useName": "Adult entertainment",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 59(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "Grid-scale battery energy storage system",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
+          ],
+          "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1285,6 +1655,15 @@
           "useName": "Sale of alcoholic beverages",
           "sectionReference": "CoCT MPBL Item 59(a)",
           "description": "On-consumption or off-consumption sale of alcoholic beverages ancillary to or forming part of permitted business, restaurant, or hotel uses."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 59(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -1308,6 +1687,35 @@
           "useName": "Adult entertainment",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 59(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "Grid-scale battery energy storage system",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 59(c)",
+          "conditions": [
+            "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
+          ],
+          "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1362,6 +1770,15 @@
         {
           "useName": "Sale of alcoholic beverages",
           "sectionReference": "CoCT MPBL Item 63(a)"
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -1384,7 +1801,22 @@
         {
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 63(c)"
+          "sectionReference": "CoCT MPBL Item 63(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 63(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1440,6 +1872,15 @@
           "useName": "Sale of alcoholic beverages",
           "sectionReference": "CoCT MPBL Item 63(a)",
           "description": "On-consumption or off-consumption sale of alcoholic beverages permitted within Mixed Use 2 and 3."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -1463,6 +1904,35 @@
           "useName": "Transport use",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 63(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 63(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 63(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "Grid-scale battery energy storage system",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 63(c)",
+          "conditions": [
+            "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
+          ],
+          "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1518,6 +1988,15 @@
           "useName": "Sale of alcoholic beverages",
           "sectionReference": "CoCT MPBL Item 63(a)",
           "description": "On-consumption or off-consumption sale of alcoholic beverages permitted within Mixed Use 2 and 3."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 63(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -1541,6 +2020,35 @@
           "useName": "Helipad",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 63(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 63(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 63(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "Grid-scale battery energy storage system",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 63(c)",
+          "conditions": [
+            "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
+          ],
+          "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1586,6 +2094,32 @@
         {
           "useName": "Open space",
           "sectionReference": "CoCT MPBL Item 67(a)"
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "sectionReference": "CoCT MPBL Item 67(a)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 67(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Grid-scale battery energy storage system",
+          "sectionReference": "CoCT MPBL Item 67(a)",
+          "conditions": [
+            "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
+          ],
+          "description": "Front-of-meter grid-scale battery energy storage system (BESS) and substation switchgear."
         }
       ],
       "additionalUses": [
@@ -1618,7 +2152,12 @@
         {
           "useName": "Rooftop base telecommunication station",
           "applicationType": "Section 42(i) Consent Use",
-          "sectionReference": "CoCT MPBL Item 67(c)"
+          "sectionReference": "CoCT MPBL Item 67(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
         },
         {
           "useName": "Sale of alcoholic beverages",
@@ -1666,6 +2205,32 @@
         {
           "useName": "Motor repair garage",
           "sectionReference": "CoCT MPBL Item 67(a)"
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "sectionReference": "CoCT MPBL Item 67(a)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 67(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
+        },
+        {
+          "useName": "Grid-scale battery energy storage system",
+          "sectionReference": "CoCT MPBL Item 67(a)",
+          "conditions": [
+            "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
+          ],
+          "description": "Front-of-meter grid-scale battery energy storage system (BESS) and substation switchgear."
         }
       ],
       "additionalUses": [
@@ -1700,6 +2265,16 @@
           "sectionReference": "CoCT MPBL Item 67(c)",
           "applicationType": "Section 42(i) Consent Use",
           "description": "On-consumption tasting room, micro-manufacturer taproom, or wholesale liquor sale in General Industrial requiring consent use."
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 67(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1751,6 +2326,15 @@
         {
           "useName": "Bed and breakfast establishment",
           "sectionReference": "CoCT MPBL Item 50(b)"
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 50(b)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Ancillary electric vehicle charging bays within local business premises."
         }
       ],
       "consentUses": [
@@ -1773,6 +2357,26 @@
           "useName": "Guest house",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 50(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 50(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 50(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1814,6 +2418,15 @@
         {
           "useName": "Restaurant",
           "sectionReference": "CoCT MPBL Item 55(a)"
+        },
+        {
+          "useName": "EV charging station",
+          "sectionReference": "CoCT MPBL Item 55(a)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Commercial electric vehicle fast-charging hub and ancillary power conversion equipment."
         }
       ],
       "additionalUses": [
@@ -1858,6 +2471,26 @@
           "sectionReference": "CoCT MPBL Item 55(c)",
           "applicationType": "Section 42(i) Consent Use",
           "description": "Sale of alcoholic beverages requiring municipal consent use in Local Business 2."
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 55(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 55(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1905,6 +2538,16 @@
           "useName": "Utility service",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 83(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 83(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -1957,6 +2600,36 @@
           "useName": "Utility service",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 86(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 86(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 86(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "EV charging station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 86(c)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -2019,6 +2692,45 @@
           "sectionReference": "CoCT MPBL Item 89(c)",
           "applicationType": "Section 42(i) Consent Use",
           "description": "Ancillary sale of alcoholic beverages at a consented restaurant, sports clubhouse, or tourist facility in Open Space."
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 89(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 89(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "EV charging station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 89(c)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
+        },
+        {
+          "useName": "Grid-scale battery energy storage system",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 89(c)",
+          "conditions": [
+            "Front-of-meter / utility-scale battery energy storage system requires formal municipal grid interconnection enquiry, SANS 10400 / NFPA 855 thermal-runaway setback clearance, and environmental/fire-safety sign-off."
+          ],
+          "description": "Grid-scale battery energy storage system (BESS) subject to Section 42(i) consent and fire-safety buffers."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -2079,6 +2791,36 @@
           "useName": "Place of assembly",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 46(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 46(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 46(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "EV charging station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 46(c)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
@@ -2143,6 +2885,36 @@
           "useName": "Helipad",
           "applicationType": "Section 42(i) Consent Use",
           "sectionReference": "CoCT MPBL Item 49(c)"
+        },
+        {
+          "useName": "Rooftop base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 49(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: antennae and support structures shall not project more than 1.5m above the roof parapet without architectural screening or municipal departure.",
+            "Must comply with CoCT Telecommunication Mast Infrastructure Policy (TMIP) visual integration and ICNIRP public exposure standards."
+          ],
+          "description": "Rooftop cellular antennae and telecommunication mast equipment subject to CoCT DMS 2015 Item 130."
+        },
+        {
+          "useName": "Freestanding base telecommunication station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 49(c)",
+          "conditions": [
+            "Subject to CoCT DMS 2015 Item 130: maximum mast height 25m (or zone height if more restrictive without departure) and minimum 5m setback from common boundaries.",
+            "Subject to CoCT TMIP co-location feasibility, sensitive-receptor buffer checks (schools, hospitals, heritage overlays), and public participation where consent is required."
+          ],
+          "description": "Freestanding cellular/5G telecommunication mast and base station subject to CoCT DMS 2015 Item 130 and TMIP buffers."
+        },
+        {
+          "useName": "EV charging station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 49(c)",
+          "conditions": [
+            "Requires verified municipal electricity supply capacity confirmation (CoCT Energy & Climate Change Directorate) and safe vehicular ingress/egress off road centerline.",
+            "Fast-charging bays and transformer enclosures must comply with SANS 10142-1 and municipal stormwater/fire-safety clearances."
+          ],
+          "description": "Electric vehicle charging station subject to Section 42(i) consent and traffic access assessment."
         }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",

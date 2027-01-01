@@ -485,6 +485,7 @@ import {
   createSolarDossierHandler,
   createTariffStalenessHandler,
 } from './src/services/solar/solarReportHandlers.ts';
+import { createEpcCompliancePackHandler } from './src/services/permitwise/epcReportHandlers.ts';
 import { createCadastrePmtilesDescriptorHandler } from './src/services/tiles/pmtilesDescriptor.ts';
 import { createPropertiesTileFallbackHandler } from './src/server/routes/propertiesTileFallbackRoute.ts';
 import { createStaticThumbnailHandler } from './src/server/routes/staticThumbnailRoute.ts';
@@ -710,6 +711,7 @@ import { createEnvironmentalRiskRouter } from './src/server/routes/environmental
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
+import { createInfrastructureSitingRouter } from './src/server/routes/infrastructureSitingRoutes.ts';
 import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
@@ -6092,6 +6094,7 @@ async function startServer() {
   app.use(createDevelopmentPipelineRouter(requireAuth()));
   app.use('/api/infrastructure/grid-capacity', mapsLimiter);
   app.use(createGridCapacityRouter(requireAuth()));
+  app.use(createInfrastructureSitingRouter(requireAuth(), mapsLimiter));
   app.use(
     createCadDxfRouter(requireAuth(), mapsLimiter, {
       massingLimiter: mapsLimiter,
@@ -6159,7 +6162,7 @@ async function startServer() {
   app.use(createNdviRouter());
   registerSuburbRoutes(app);
 
-  app.post('/api/register-tenant', requireAuth(), registerTenantLimiter, async (req, res) => {
+  app.post('/api/register-tenant', registerTenantLimiter, requireAuth(), async (req, res) => {
     const db = getDb();
     if (!getAdminApp() || !db) return res.status(500).json({error: 'Firebase Admin not initialized'});
     const { tenantName } = req.body;
@@ -7772,6 +7775,16 @@ async function startServer() {
   app.post('/api/solar/reports/dossier', planningLimiter, requireAuth({ structuredErrors: true }), solarDossierEntitlementMiddleware, handleSolarDossierRequest);
 
   app.get('/api/solar/tariffs/staleness', planningLimiter, requireAuth({ structuredErrors: true }), handleTariffStalenessRequest);
+
+  // ---------------------------------------------------------------------------
+  // Parcel EPC & SANS 10400-XA Advisory Compliance Pack
+  // ---------------------------------------------------------------------------
+  const handleEpcCompliancePackRequest = createEpcCompliancePackHandler({
+    getSealStoreDb: getDb,
+    errorHandler: planningError,
+  });
+
+  app.post('/api/epc/reports/pack', planningLimiter, requireAuth({ structuredErrors: true }), handleEpcCompliancePackRequest);
 
   // ---------------------------------------------------------------------------
   // PBI-015 / FEAT-PROP-001: Sectional Title Schemes & Unit Disambiguation
