@@ -21,7 +21,8 @@
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, jsdom, react, react-dom/client
  *   - @/components/map/ArcGisSpatialGeoprocessingHUD
- *   - @/source_connectors/cctOpenDataClient
+ *   - @/fixtures/cadastreDemoFixtures
+ *   - @/services/cadastreProvenance
  *
  * DATA FLOW:
  *   Input: synthetic CADASTRE_PARCELS_STORE records and mock callbacks
@@ -43,7 +44,7 @@ import { createRoot } from 'react-dom/client';
 import {
   CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
-} from '@/source_connectors/cctOpenDataClient';
+} from '@/fixtures/cadastreDemoFixtures';
 import { isSyntheticFeatureOrRecord } from '@/services/cadastreProvenance';
 
 interface DomEnv {
