@@ -52,6 +52,32 @@ export type RegulatoryStatus =
   | 'CONSENT_REQUIRED'
   | 'REZONING_REQUIRED';
 
+export type EcdScaleTier =
+  | 'HOME_CHILD_CARE_UP_TO_6'
+  | 'MEDIUM_ECD_7_TO_34'
+  | 'LARGE_ECD_35_PLUS';
+
+export type SocialUseIntentCategory = 'ECD_CRECHE' | 'PRIMARY_CLINIC';
+
+export interface SocialUseScaleParameters {
+  children?: number;
+  consulting_rooms?: number;
+}
+
+/**
+ * Classifies a child-count parameter into the CoCT DMS 2015 / Children's Act
+ * partial care scale tier (<=6 Home child care, 7-34 Medium ECD, 35+ Large ECD).
+ */
+export function classifyEcdChildCountTier(children: number): EcdScaleTier {
+  if (!Number.isFinite(children) || children <= 6) {
+    return 'HOME_CHILD_CARE_UP_TO_6';
+  }
+  if (children <= 34) {
+    return 'MEDIUM_ECD_7_TO_34';
+  }
+  return 'LARGE_ECD_35_PLUS';
+}
+
 export interface LandUseIntentMatch {
   query: string;
   statutoryUseName: string;
@@ -121,7 +147,7 @@ export const SR1_ENVELOPE_BANDS: readonly DmsSr1EnvelopeBand[] = Object.freeze(
 
 const NORMALIZE_ZONING_CACHE_LIMIT = 500;
 const normalizeZoningCache = new Map<string, string>();
-const STANDARD_CODE_PATTERN = /\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|LB[12]|OS[1-3]|CO[12])\b/;
+const STANDARD_CODE_PATTERN = /\b(SR[12]|GR[1-6]|GB[1-7]|MU[1-3]|GI[12]|RI|LB[12]|OS[1-3]|CO[12])\b/;
 
 /**
  * Normalizes arbitrary zoning strings (e.g. "General Business 5", "sr 1", "R1")
@@ -249,7 +275,9 @@ export function normalizeDmsZoningCode(
     }
 
     if (!foundLoopMatch) {
-      if (clean.includes('BUSINESS') || clean.includes('COMMERCIAL') || clean.includes('RETAIL')) {
+      if (clean.includes('RISK INDUSTRY') || clean.includes('RISK-INDUSTRY')) {
+        result = 'RI';
+      } else if (clean.includes('BUSINESS') || clean.includes('COMMERCIAL') || clean.includes('RETAIL')) {
         result = 'GB1';
       } else if (clean.includes('MIXED')) {
         result = 'MU1';
@@ -410,9 +438,16 @@ function createFallbackRules(code: string): DmsZoneRules {
 const INTENT_MAPPINGS: Array<{
   keywords: string[];
   statutoryUseName: string;
+  aliasNote?: string;
 }> = [
   {
     keywords: [
+      'ecd',
+      'ecd centre',
+      'ecd center',
+      'early childhood',
+      'early childhood development',
+      'partial care',
       'daycare',
       'day care',
       'crèche',
@@ -427,6 +462,35 @@ const INTENT_MAPPINGS: Array<{
       'training centre',
     ],
     statutoryUseName: 'Place of instruction',
+  },
+  {
+    keywords: [
+      'medical consulting rooms',
+      'medical consulting room',
+      'consulting rooms',
+      'consulting room',
+      'doctor rooms',
+      'medical practice',
+      'gp practice',
+      'dental practice',
+      'dentist',
+      'physiotherapy',
+      'practitioner rooms',
+    ],
+    statutoryUseName: 'Medical consulting rooms',
+  },
+  {
+    keywords: [
+      'clinic',
+      'primary clinic',
+      'health clinic',
+      'medical clinic',
+      'day clinic',
+      'community clinic',
+      'health centre',
+      'health center',
+    ],
+    statutoryUseName: 'Clinic',
   },
   {
     keywords: [
@@ -516,7 +580,6 @@ const INTENT_MAPPINGS: Array<{
     keywords: [
       'office',
       'business',
-      'consulting rooms',
       'coworking',
       'agency',
       'studio',
@@ -575,7 +638,9 @@ const INTENT_MAPPINGS: Array<{
       'off-sales',
       'off sales',
     ],
-    statutoryUseName: 'Liquor shop',
+    statutoryUseName: 'Business premises',
+    aliasNote:
+      'DMS 2015 does not define a standalone "Liquor shop" land use; off-consumption bottle stores map to canonical DMS "Business premises" (DMS Item 1 includes sale of alcoholic beverages).',
   },
   {
     keywords: [
@@ -600,7 +665,9 @@ const INTENT_MAPPINGS: Array<{
       'house tavern',
       'sports bar',
     ],
-    statutoryUseName: 'Tavern',
+    statutoryUseName: 'Place of entertainment',
+    aliasNote:
+      'DMS 2015 does not define a standalone "Tavern" land use; tavern and shebeen intents map to canonical DMS "Place of entertainment" (and require valid base zoning plus a WCLA licence).',
   },
   {
     keywords: [
@@ -624,7 +691,80 @@ const INTENT_MAPPINGS: Array<{
     ],
     statutoryUseName: 'Sale of alcoholic beverages',
   },
+  {
+    keywords: [
+      '5g mast',
+      '5g tower',
+      'freestanding mast',
+      'freestanding base telecommunication station',
+      'telecom mast',
+      'telecom tower',
+      'cell tower',
+      'cellular mast',
+      'base telecommunication station',
+      'dms item 130',
+      'tmip',
+    ],
+    statutoryUseName: 'Freestanding base telecommunication station',
+  },
+  {
+    keywords: [
+      'rooftop mast',
+      'rooftop 5g',
+      'rooftop antenna',
+      'rooftop telecom',
+      'rooftop cellular',
+      'rooftop base telecommunication station',
+    ],
+    statutoryUseName: 'Rooftop base telecommunication station',
+  },
+  {
+    keywords: [
+      'ev charging',
+      'ev charger',
+      'ev charging station',
+      'ev fast-charging hub',
+      'ev fast charging',
+      'ev hub',
+      'electric vehicle charging',
+      'charge point',
+      'charging station',
+    ],
+    statutoryUseName: 'EV charging station',
+  },
+  {
+    keywords: [
+      'bess',
+      'grid-scale bess',
+      'grid scale bess',
+      'front-of-meter bess',
+      'battery storage',
+      'battery energy storage',
+      'grid-scale battery energy storage system',
+      'utility battery',
+      'energy storage facility',
+    ],
+    statutoryUseName: 'Grid-scale battery energy storage system',
+  },
 ];
+
+/**
+ * Canonical CoCT DMS 2015 Item 130 & Telecommunication Mast Infrastructure
+ * Policy (TMIP) statutory screening criteria for freestanding and rooftop
+ * base telecommunication stations.
+ */
+export const DMS_ITEM_130_CRITERIA = Object.freeze({
+  bylawReference: 'CoCT DMS 2015 Item 130 (Telecommunication Infrastructure)',
+  policyReference: 'CoCT Telecommunication Mast Infrastructure Policy (TMIP)',
+  freestandingMaxHeightM: 25,
+  freestandingMinCommonSetbackM: 5,
+  rooftopMaxProjectionAboveRoofM: 1.5,
+  tmipSchoolBufferM: 50,
+  tmipHealthBufferM: 50,
+  tmipHeritageBufferM: 100,
+  requiresColocationAssessment: true,
+  requiresIcnirpCompliance: true,
+});
 
 /**
  * Resolves a natural language query or statutory use name to its canonical statutory use name.
@@ -682,6 +822,41 @@ export function resolveStatutoryUseName(query: string): string | null {
   return bestMapping ? bestMapping.statutoryUseName : null;
 }
 
+export function resolveStatutoryUseAliasNote(query: string): string | null {
+  if (!query || typeof query !== 'string') {
+    return null;
+  }
+  const queryLower = query.trim().toLowerCase();
+  if (!queryLower) {
+    return null;
+  }
+  const exact = INTENT_MAPPINGS.find((m) => m.keywords.includes(queryLower));
+  if (exact && 'aliasNote' in exact && typeof exact.aliasNote === 'string') {
+    return exact.aliasNote;
+  }
+  let bestMapping: (typeof INTENT_MAPPINGS)[number] | null = null;
+  let bestKeywordLength = -1;
+  for (const m of INTENT_MAPPINGS) {
+    for (const kw of m.keywords) {
+      let matched = false;
+      if (kw.length <= 3) {
+        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        matched = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(queryLower);
+      } else {
+        matched = queryLower.includes(kw) || (queryLower.length >= 4 && kw.includes(queryLower));
+      }
+      if (matched && kw.length > bestKeywordLength) {
+        bestKeywordLength = kw.length;
+        bestMapping = m;
+      }
+    }
+  }
+  if (bestMapping && 'aliasNote' in bestMapping && typeof bestMapping.aliasNote === 'string') {
+    return bestMapping.aliasNote;
+  }
+  return null;
+}
+
 /**
  * Matches a user intent search string to statutory DMS 2015 rights for a given zone.
  */
@@ -698,6 +873,9 @@ export function matchLandUseIntent(
     return null;
   }
 
+  const aliasNote = resolveStatutoryUseAliasNote(intentQuery);
+  const appendAliasNote = (base: string): string => (aliasNote ? `${base} ${aliasNote}` : base);
+
   const rules = getDmsZoningRules(zoneCode);
 
   const primaryMatch = rules.primaryUses.find(
@@ -708,8 +886,11 @@ export function matchLandUseIntent(
       query: intentQuery,
       statutoryUseName: statutoryName,
       regulatoryStatus: 'PRIMARY_RIGHT',
+      conditions: primaryMatch.conditions || [],
       policyReference: primaryMatch.sectionReference || 'DMS 2015 Part 2',
-      explanation: `Permitted as of right under ${rules.code} (${rules.name}) without municipal land use approval.`,
+      explanation: appendAliasNote(
+        `Permitted as of right under ${rules.code} (${rules.name}) without municipal land use approval.`,
+      ),
     };
   }
 
@@ -723,7 +904,9 @@ export function matchLandUseIntent(
       regulatoryStatus: 'ADDITIONAL_USE',
       conditions: additionalMatch.conditions || [],
       policyReference: additionalMatch.sectionReference || 'DMS 2015 Part 2',
-      explanation: `Permitted as an additional statutory right under ${rules.code} subject to compliance conditions.`,
+      explanation: appendAliasNote(
+        `Permitted as an additional statutory right under ${rules.code} subject to compliance conditions.`,
+      ),
     };
   }
 
@@ -736,8 +919,11 @@ export function matchLandUseIntent(
       statutoryUseName: statutoryName,
       regulatoryStatus: 'CONSENT_REQUIRED',
       applicationType: consentMatch.applicationType || 'Section 42(i) Consent Use',
+      conditions: consentMatch.conditions || [],
       policyReference: consentMatch.sectionReference || 'CoCT MPBL §42(i)',
-      explanation: `Requires formal municipal consent application under CoCT MPBL Section 42(i).`,
+      explanation: appendAliasNote(
+        `Requires formal municipal consent application under CoCT MPBL Section 42(i).`,
+      ),
     };
   }
 
@@ -747,7 +933,9 @@ export function matchLandUseIntent(
     regulatoryStatus: 'REZONING_REQUIRED',
     applicationType: 'Section 42(a) Rezoning Application',
     policyReference: 'CoCT MPBL §42(a)',
-    explanation: `Prohibited as of right or consent under ${rules.code}. Requires formal rezoning application under CoCT MPBL §42(a).`,
+    explanation: appendAliasNote(
+      `Prohibited as of right or consent under ${rules.code}. Requires formal rezoning application under CoCT MPBL §42(a).`,
+    ),
   };
 }
 
@@ -777,10 +965,9 @@ export const HOSPITALITY_STATUTORY_USES: readonly string[] = [
 ];
 
 export const LIQUOR_STATUTORY_USES: readonly string[] = [
-  'Sale of alcoholic beverages',
-  'Liquor shop',
+  'Business premises',
   'Place of entertainment',
-  'Tavern',
+  'Sale of alcoholic beverages',
 ];
 
 /**

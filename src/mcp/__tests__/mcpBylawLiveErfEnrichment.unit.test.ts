@@ -429,18 +429,18 @@ describe('MCP live searchCCTParcels fallback & v4 DossierEnrichmentHooks', () =>
     }
   });
 
-  it('rejects non-demo erven with InvalidParams when both local and remote miss or remote lacks Polygon geometry', async () => {
+  it('rejects non-demo erven with InvalidParams when both local and remote miss or remote lacks usable geometry', async () => {
     const { client, close } = await connectTestMcpClient(null, {
       searchParcelsByErf: async (q) => {
-        if (q === 'NO-POLY-1') {
+        if (q === 'NO-GEOM-1') {
           return {
             type: 'FeatureCollection',
             features: [
               {
                 type: 'Feature',
-                id: 'no-poly',
-                geometry: { type: 'Point', coordinates: [18.42, -33.92] },
-                properties: { PRTY_NMBR: 'NO-POLY-1' },
+                id: 'no-geom',
+                geometry: null,
+                properties: { PRTY_NMBR: 'NO-GEOM-1' },
               },
             ],
           };
@@ -457,14 +457,14 @@ describe('MCP live searchCCTParcels fallback & v4 DossierEnrichmentHooks', () =>
       assert.strictEqual(missTool.isError, true);
       assert.ok((missTool.content as Array<{ text: string }>)[0].text.includes('InvalidParams'));
 
-      const noPolyTool = await client.callTool({
+      const noGeomTool = await client.callTool({
         name: 'get_property_dossier',
-        arguments: { erfNumber: 'NO-POLY-1' },
+        arguments: { erfNumber: 'NO-GEOM-1' },
       });
-      assert.strictEqual(noPolyTool.isError, true);
+      assert.strictEqual(noGeomTool.isError, true);
       assert.ok(
-        (noPolyTool.content as Array<{ text: string }>)[0].text.includes('Polygon'),
-        'Should explain missing simple Polygon geometry instead of fabricating coordinates'
+        (noGeomTool.content as Array<{ text: string }>)[0].text.includes('InvalidParams'),
+        'Should reject remote feature lacking usable geometry with InvalidParams instead of fabricating coordinates'
       );
 
       await assert.rejects(
@@ -473,8 +473,8 @@ describe('MCP live searchCCTParcels fallback & v4 DossierEnrichmentHooks', () =>
       );
 
       await assert.rejects(
-        () => client.readResource({ uri: 'capewise://dossiers/NO-POLY-1' }),
-        /Polygon/i
+        () => client.readResource({ uri: 'capewise://dossiers/NO-GEOM-1' }),
+        /not found/i
       );
     } finally {
       await close();

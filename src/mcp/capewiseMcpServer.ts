@@ -34,7 +34,8 @@
  *   - @modelcontextprotocol/sdk/server/mcp.js (McpServer)
  *   - @modelcontextprotocol/sdk/types.js (McpError, ErrorCode)
  *   - zod (z)
- *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE, searchCCTParcels)
+ *   - @/source_connectors/cctOpenDataClient (queryCCTParcelsByCoords, queryCCTZoningByCoords, searchCCTParcels)
+ *   - @/services/liveCadastreResolver (shared live-first cadastre resolution and demo gating)
  *   - @/services/PropertySpatialContextService (PropertySpatialContextService)
  *   - @/services/ZoningEnvelopeMassingService (calculateStatutoryBulk, DMS_STATUTORY_DISCLAIMER)
  *   - @/services/SpatialComputationService (SpatialComputationService)
@@ -65,6 +66,9 @@
  *     replaced suburb_stress_profile null stub with live getSuburbList() + C3 aggregation.
  *   - 2026-12-31: Extracted queryC3ServiceVelocity() with indexed Suburb equality filter,
  *     12s timeout, HTTP 200 ArcGIS json.error reporting, and TimeoutError/AbortError handling.
+ *   - 2026-12-31: Routed createMcpParcelLookup, search_parcels, get_property_dossier,
+ *     gemini_area_summary, and all capewise:// resource templates through the shared
+ *     live-first cadastre resolver with fail-closed demo gating.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -93,12 +97,21 @@ import {
   type HostResolver,
 } from '../agent-core/index.ts';
 import {
-  CADASTRE_PARCELS_STORE,
   queryCCTParcelsByCoords,
   queryCCTZoningByCoords,
   searchCCTParcels,
-  type CadastreParcelRecord,
 } from '../source_connectors/cctOpenDataClient.ts';
+import {
+  DEMO_CADASTRE_PROVENANCE_FIELDS,
+  listGatedDemoParcels,
+  resolveDossierIdentity,
+  resolveParcelByCoords,
+  resolveParcelByErf,
+  resolveSuburbContext,
+  resolveSuburbList,
+  searchCadastreParcels,
+  type LiveCadastreResolverDeps,
+} from '../services/liveCadastreResolver.ts';
 import {
   PropertySpatialContextService,
   type DossierEnrichmentHooks,
@@ -115,6 +128,7 @@ import {
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
+import { createCogReflectanceSampler } from '../services/earthObservation/sentinelCogSampler.ts';
 import { getSuburbList } from '../services/suburbRegistryService.ts';
 import {
   DEFAULT_MIN_SAMPLE_FLOOR,
@@ -511,6 +525,7 @@ function isVerifiedActor(actorContext?: McpActorContext | null): actorContext is
 export interface CapewiseMcpServerDeps {
   queryParcelsByCoords?: typeof queryCCTParcelsByCoords;
   queryZoningByCoords?: typeof queryCCTZoningByCoords;
+  searchParcels?: typeof searchCCTParcels;
   searchParcelsByErf?: typeof searchCCTParcels;
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
   dossierEnrichmentHooks?: DossierEnrichmentHooks;
@@ -520,6 +535,7 @@ export interface CapewiseMcpServerDeps {
   resolveCoctHubServiceUrl?: typeof resolveCoctHubServiceUrl;
   env?: NodeJS.ProcessEnv;
   dossierHooks?: DossierEnrichmentHooks;
+  allowSyntheticSeeds?: boolean | (() => boolean);
 }
 
 /**
@@ -528,80 +544,6 @@ export interface CapewiseMcpServerDeps {
  */
 export function createDefaultDossierEnrichmentHooks(): DossierEnrichmentHooks {
   return createServerDossierEnrichmentHooks();
-}
-
-interface ResolvedLiveCadastreIdentity {
-  erfNumber: string | null;
-  address: string | null;
-  suburb: string | null;
-  zoningCode: string | null;
-  marketValuationZar: number | null;
-}
-
-function normalizeNonEmptyString(value: unknown): string | null {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return String(value);
-  }
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function extractLiveCadastreIdentity(
-  parcelFeature: { properties?: Record<string, unknown> } | undefined,
-  zoningFeature?: { properties?: Record<string, unknown> }
-): ResolvedLiveCadastreIdentity {
-  const props = parcelFeature?.properties ?? {};
-  const zoningProps = zoningFeature?.properties ?? {};
-
-  const erfNumber =
-    normalizeNonEmptyString(props.TAG_VALUE) ||
-    normalizeNonEmptyString(props.ERF_NMBR) ||
-    normalizeNonEmptyString(props.PRTY_NMBR) ||
-    normalizeNonEmptyString(props.erf_number) ||
-    normalizeNonEmptyString(props.erfNumber);
-
-  const suburb =
-    normalizeNonEmptyString(props.OFC_SBRB_NAME) ||
-    normalizeNonEmptyString(props.ADRS_SBRB) ||
-    normalizeNonEmptyString(props.suburb);
-
-  let address: string | null = null;
-  if (props.ADRS_STRT_NAME) {
-    const streetPart = `${props.ADRS_STRT_NO || ''} ${props.ADRS_STRT_NAME}`.replace(/\s+/g, ' ').trim();
-    const suburbPart = normalizeNonEmptyString(props.ADRS_SBRB);
-    address = suburbPart ? `${streetPart}, ${suburbPart}` : streetPart || null;
-  } else if (props.STR_NAME) {
-    const numberPart = `${props.ADR_NO || ''}${props.ADR_NO_SFX || ''}`.trim();
-    const streetPart = `${numberPart} ${props.STR_NAME} ${props.LU_STR_NAME_TYPE || ''}`
-      .replace(/\s+/g, ' ')
-      .trim();
-    const suburbPart = normalizeNonEmptyString(props.OFC_SBRB_NAME);
-    address = suburbPart ? `${streetPart}, ${suburbPart}` : streetPart || null;
-  } else {
-    address = normalizeNonEmptyString(props.FULL_ADR) || normalizeNonEmptyString(props.address);
-  }
-
-  const zoningCode =
-    normalizeNonEmptyString(zoningProps.INT_ZONE_CODE) ||
-    normalizeNonEmptyString(zoningProps.CODE_DESC) ||
-    normalizeNonEmptyString(zoningProps.INT_ZONE_DESC) ||
-    normalizeNonEmptyString(props.INT_ZONE_CODE) ||
-    normalizeNonEmptyString(props.ZONING) ||
-    normalizeNonEmptyString(props.zoning);
-
-  const rawValuation = props.MARKET_VALUATION ?? props.VALUATION ?? props.marketValuationZar;
-  const parsedValuation = typeof rawValuation === 'number' ? rawValuation : Number(rawValuation);
-  const marketValuationZar =
-    Number.isFinite(parsedValuation) && parsedValuation > 0 ? parsedValuation : null;
-
-  return {
-    erfNumber,
-    address,
-    suburb,
-    zoningCode,
-    marketValuationZar,
-  };
 }
 
 /**
@@ -655,100 +597,51 @@ function scrubPayloadDeep<T>(value: T, depth = 0): T {
   return out as T;
 }
 
-function parcelRecordToGeoJsonFeature(record: CadastreParcelRecord): Feature {
-  const [lng, lat] = assertValidCoordinates(record.center.lng, record.center.lat);
-  const hasPolygon =
-    Array.isArray(record.coordinates) &&
-    record.coordinates.length > 0 &&
-    Array.isArray(record.coordinates[0]) &&
-    record.coordinates[0].length >= 4;
-
-  const properties = scrubPayloadDeep({
-    id: record.id,
-    objectId: record.objectId,
-    erfNumber: record.erfNumber,
-    suburb: record.suburb,
-    allotmentArea: record.allotmentArea,
-    municipality: record.municipality,
-    address: record.address,
-    zoningCode: record.zoningCode,
-    zoningDescription: record.zoningDescription,
-    zoningScheme: record.zoningScheme,
-    valuationZar: record.valuationZar,
-    extentM2: record.extentM2 ?? null,
-    center: [lng, lat],
-    provenance: 'cct-cadastre-demonstrator',
-  });
-
-  return {
-    type: 'Feature',
-    id: record.id,
-    geometry: hasPolygon
-      ? { type: 'Polygon', coordinates: record.coordinates }
-      : { type: 'Point', coordinates: [lng, lat] },
-    properties,
-  };
-}
-
-function findLocalParcelByErf(erfNumber: string): CadastreParcelRecord | undefined {
-  const norm = erfNumber.trim().toLowerCase();
-  if (!norm) return undefined;
-  return CADASTRE_PARCELS_STORE.find(
-    (p) => p.erfNumber.toLowerCase() === norm || p.id.toLowerCase() === norm
-  );
-}
-
-function findLocalParcelByCoords(lng: number, lat: number): CadastreParcelRecord | undefined {
-  let best: CadastreParcelRecord | undefined;
-  let bestDistSq = 0.01 * 0.01; // ~1km threshold in degrees
-  for (const p of CADASTRE_PARCELS_STORE) {
-    const dx = p.center.lng - lng;
-    const dy = p.center.lat - lat;
-    const distSq = dx * dx + dy * dy;
-    if (distSq <= bestDistSq) {
-      bestDistSq = distSq;
-      best = p;
-    }
-  }
-  return best;
-}
-
 function createMcpParcelLookup(
-  searchParcelsByErf: typeof searchCCTParcels = searchCCTParcels
+  resolverDeps: LiveCadastreResolverDeps,
 ): NonNullable<AgentEngineDeps['parcelLookup']> {
   return async (input) => {
     if (input.lngLat) {
       const [lng, lat] = assertValidCoordinates(input.lngLat[0], input.lngLat[1]);
-      const localByPoint = findLocalParcelByCoords(lng, lat);
-      if (localByPoint) {
-        return parcelRecordToGeoJsonFeature(localByPoint);
+      const byCoords = await resolveParcelByCoords(lng, lat, resolverDeps);
+      if (byCoords) {
+        const scrubbedProps = scrubPayloadDeep(byCoords.feature.properties);
+        return {
+          type: 'Feature',
+          id: byCoords.feature.id,
+          geometry: byCoords.feature.geometry,
+          properties: byCoords.isDemoFixture
+            ? { ...scrubbedProps, ...DEMO_CADASTRE_PROVENANCE_FIELDS }
+            : { ...scrubbedProps, provenance: byCoords.provenance },
+        } as Feature;
       }
     }
 
     if (input.erfNo && input.erfNo.trim().length > 0) {
       const cleanErf = input.erfNo.trim();
-      const localByErf = findLocalParcelByErf(cleanErf);
-      if (localByErf) {
-        return parcelRecordToGeoJsonFeature(localByErf);
-      }
-
-      try {
-        const remote = await searchParcelsByErf(cleanErf);
-        if (remote?.features && remote.features.length > 0) {
-          const first = remote.features[0];
-          const scrubbedProps = scrubPayloadDeep((first.properties ?? {}) as Record<string, unknown>);
-          return {
-            type: 'Feature',
-            id: first.id,
-            geometry: first.geometry,
-            properties: {
-              ...scrubbedProps,
-              provenance: 'cct-remote-unverified',
-            },
-          } as Feature;
+      const byErf = await resolveParcelByErf(cleanErf, resolverDeps);
+      if (byErf) {
+        if (byErf.coordinates) {
+          assertValidCoordinates(byErf.coordinates[0], byErf.coordinates[1]);
         }
-      } catch {
-        // Fail soft on upstream errors
+        const scrubbedProps = scrubPayloadDeep(byErf.rawProperties);
+        return {
+          type: 'Feature',
+          id: byErf.id,
+          geometry: byErf.geometry,
+          properties: byErf.isDemoFixture
+            ? {
+                ...scrubbedProps,
+                erfNumber: byErf.erfNumber,
+                ...(byErf.coordinates ? { center: byErf.coordinates } : {}),
+                ...DEMO_CADASTRE_PROVENANCE_FIELDS,
+              }
+            : {
+                ...scrubbedProps,
+                erfNumber: byErf.erfNumber,
+                provenance: byErf.provenance,
+              },
+        } as Feature;
       }
     }
 
@@ -770,48 +663,6 @@ function getStatutoryDisclaimerForTool(toolName: string): string | null {
     default:
       return null;
   }
-}
-
-function buildFallbackSuburbList(): Array<{
-  suburb: string;
-  parcelCount: number;
-  medianValuationZar: number | null;
-  medianExtentM2: number | null;
-  zoningCodes: string[];
-  provenance: string;
-}> {
-  const bySuburb = new Map<string, CadastreParcelRecord[]>();
-  for (const parcel of CADASTRE_PARCELS_STORE) {
-    const key = parcel.suburb.trim();
-    if (!key) continue;
-    const list = bySuburb.get(key) ?? [];
-    list.push(parcel);
-    bySuburb.set(key, list);
-  }
-
-  return Array.from(bySuburb.entries()).map(([suburb, records]) => {
-    const valuations = records
-      .map((r) => r.valuationZar)
-      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
-      .sort((a, b) => a - b);
-    const extents = records
-      .map((r) => r.extentM2)
-      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
-      .sort((a, b) => a - b);
-    const medianValuationZar =
-      valuations.length > 0 ? valuations[Math.floor(valuations.length / 2)] : null;
-    const medianExtentM2 =
-      extents.length > 0 ? extents[Math.floor(extents.length / 2)] : null;
-    const zoningCodes = Array.from(new Set(records.map((r) => r.zoningCode).filter(Boolean)));
-    return {
-      suburb,
-      parcelCount: records.length,
-      medianValuationZar,
-      medianExtentM2,
-      zoningCodes,
-      provenance: 'cct-cadastre-demonstrator-fallback',
-    };
-  });
 }
 
 /**
@@ -839,8 +690,17 @@ export function createCapewiseMcpServerWithDeps(
 ): McpServer {
   const queryParcelsByCoords = deps?.queryParcelsByCoords ?? queryCCTParcelsByCoords;
   const queryZoningByCoords = deps?.queryZoningByCoords ?? queryCCTZoningByCoords;
-  const searchParcelsByErf = deps?.searchParcelsByErf ?? searchCCTParcels;
+  const searchParcelsImpl = deps?.searchParcels ?? deps?.searchParcelsByErf ?? searchCCTParcels;
   const getSuburbListImpl = deps?.getSuburbList ?? getSuburbList;
+  const resolverDeps: LiveCadastreResolverDeps = {
+    queryParcelsByCoords,
+    queryZoningByCoords,
+    searchParcels: searchParcelsImpl,
+    getSuburbList: getSuburbListImpl,
+    ...(deps?.allowSyntheticSeeds !== undefined
+      ? { allowSyntheticSeeds: deps.allowSyntheticSeeds }
+      : {}),
+  };
   const baseFetch = deps?.fetch ?? globalThis.fetch.bind(globalThis);
   const resolveHost: HostResolver =
     deps?.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
@@ -862,44 +722,6 @@ export function createCapewiseMcpServerWithDeps(
       workspaceRecords: ragResult.workspaceRecords,
       backend: ragResult.backend,
       latencyMs: ragResult.latencyMs,
-    };
-  };
-  const resolveLiveParcelByErf = async (
-    query: string
-  ): Promise<{
-    coords: [number, number];
-    identity: ResolvedLiveCadastreIdentity;
-  } | null> => {
-    let remote: Awaited<ReturnType<typeof searchCCTParcels>> | null = null;
-    try {
-      remote = await searchParcelsByErf(query);
-    } catch {
-      return null;
-    }
-    const first = remote?.features?.[0];
-    if (!first) return null;
-
-    const rawCoord = extractRemotePolygonCoord(first.geometry);
-    if (!rawCoord) {
-      throw new McpError(
-        ErrorCode.InvalidParams,
-        `InvalidParams: Remote parcel matched for '${query}' lacked simple Polygon geometry; coordinates omitted to avoid fabrication.`
-      );
-    }
-    const validatedCoords = assertValidCoordinates(rawCoord[0], rawCoord[1]);
-    const prelim = extractLiveCadastreIdentity(first);
-    let zoningFeature: { properties?: Record<string, unknown> } | undefined = undefined;
-    if (!prelim.zoningCode) {
-      try {
-        const zoningData = await queryZoningByCoords(validatedCoords[0], validatedCoords[1]);
-        zoningFeature = zoningData?.features?.[0];
-      } catch {
-        // Continue without zoning if upstream zoning query fails
-      }
-    }
-    return {
-      coords: validatedCoords,
-      identity: extractLiveCadastreIdentity(first, zoningFeature),
     };
   };
   const server = new McpServer(
@@ -1025,7 +847,7 @@ export function createCapewiseMcpServerWithDeps(
     resolveHost,
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
-    parcelLookup: createMcpParcelLookup(searchParcelsByErf),
+    parcelLookup: createMcpParcelLookup(resolverDeps),
     bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
   };
 
@@ -1058,103 +880,61 @@ export function createCapewiseMcpServerWithDeps(
         throw new McpError(ErrorCode.InvalidParams, 'Query parameter cannot be empty.');
       }
 
-      const norm = cleanQuery.toLowerCase();
-      const matches: Array<{
-        id: string;
-        objectId: number;
-        erfNumber: string;
-        suburb: string;
-        allotmentArea: string;
-        municipality: string;
-        address: string;
-        zoningCode: string | null;
-        zoningDescription: string | null;
-        valuationZar: number | null;
-        coordinates: [number, number] | null;
-        coordinateProvenance?: ZeroInventionValue<[number, number]>;
-        coordinateWarning?: string;
-        splitZoningDisclosure?: string | null;
-        extentM2: number | null;
-        provenance: 'cct-cadastre-demonstrator' | 'cct-remote-unverified';
-      }> = [];
-
-      for (const p of CADASTRE_PARCELS_STORE) {
-        const erfHit = p.erfNumber.toLowerCase() === norm || p.erfNumber.toLowerCase().includes(norm);
-        const addrHit = p.address.toLowerCase().includes(norm);
-        const subHit = p.suburb.toLowerCase().includes(norm) || norm.includes(p.suburb.toLowerCase());
-        const allotHit = p.allotmentArea ? p.allotmentArea.toLowerCase().includes(norm) : false;
-
-        if (erfHit || addrHit || subHit || allotHit) {
-          matches.push({
-            id: p.id,
-            objectId: p.objectId,
-            erfNumber: p.erfNumber,
-            suburb: p.suburb,
-            allotmentArea: p.allotmentArea,
-            municipality: p.municipality,
-            address: p.address,
-            zoningCode: p.zoningCode || null,
-            zoningDescription: p.zoningDescription || null,
-            valuationZar: typeof p.valuationZar === 'number' ? p.valuationZar : null,
-            coordinates: [p.center.lng, p.center.lat],
-            extentM2: typeof p.extentM2 === 'number' && p.extentM2 > 0 ? p.extentM2 : null,
-            provenance: 'cct-cadastre-demonstrator',
-          });
-          if (matches.length >= limit) break;
+      const resolvedParcels = await searchCadastreParcels(cleanQuery, { limit }, resolverDeps);
+      const matches = resolvedParcels.map((parcel) => {
+        if (parcel.isDemoFixture) {
+          const validatedCoords = parcel.coordinates
+            ? assertValidCoordinates(parcel.coordinates[0], parcel.coordinates[1])
+            : null;
+          return {
+            id: parcel.id,
+            objectId: parcel.objectId,
+            erfNumber: parcel.erfNumber,
+            suburb: parcel.suburb,
+            allotmentArea: parcel.allotmentArea,
+            municipality: parcel.municipality,
+            address: parcel.address,
+            zoningCode: parcel.zoningCode,
+            zoningDescription: parcel.zoningDescription,
+            valuationZar: parcel.valuationZar,
+            coordinates: validatedCoords,
+            extentM2: parcel.extentM2,
+            ...DEMO_CADASTRE_PROVENANCE_FIELDS,
+          };
         }
-      }
 
-      // If no in-memory matches found, query live CCT cadastre search fallback
-      if (matches.length === 0) {
-        try {
-          const cctRes = await searchParcelsByErf(cleanQuery);
-          if (cctRes?.features && Array.isArray(cctRes.features)) {
-            for (const f of cctRes.features) {
-              const props = f.properties || {};
-              const realCoords = extractRemotePolygonCoord(f.geometry);
-              const coordEnvelope = makeZeroInventionEnvelope<[number, number]>(
-                realCoords,
-                'cct-remote-property-featureserver',
-                realCoords ? null : 'missing_polygon_geometry',
-              );
-              const zoning = props.ZONING ? String(props.ZONING) : null;
-              const extent = typeof props.Shape__Area === 'number' && props.Shape__Area > 0
-                ? Number(props.Shape__Area)
-                : null;
-              const valuation = typeof props.VALUATION === 'number' && props.VALUATION > 0
-                ? Number(props.VALUATION)
-                : null;
-              const isSplitZoning = Boolean(props.SPLIT_ZONING || String(zoning ?? '').includes('/'));
-
-              matches.push({
-                id: String(props.OBJECTID || f.id || 'cct-remote'),
-                objectId: Number(props.OBJECTID || 0),
-                erfNumber: String(props.TAG_VALUE || props.PRTY_NMBR || cleanQuery),
-                suburb: String(props.Town_name || props.OFC_SBRB_NAME || 'Cape Town'),
-                allotmentArea: String(props.Town_name || 'Cape Town'),
-                municipality: String(props.MUNICNAME || 'City of Cape Town'),
-                address: String(props.ADRS_STRT_NAME || props.STR_NAME || cleanQuery),
-                zoningCode: zoning,
-                zoningDescription: zoning,
-                valuationZar: valuation,
-                coordinates: coordEnvelope.value,
-                coordinateProvenance: coordEnvelope,
-                coordinateWarning: realCoords
-                  ? 'Representative polygon vertex (verify against street address if snapping <15m).'
-                  : 'Remote feature lacked simple Polygon geometry; coordinates omitted to avoid fabrication.',
-                splitZoningDisclosure: isSplitZoning
-                  ? 'Parcel may carry split zoning under CoCT DMS 2015; verify ODP_SPLIT_4/1 before design.'
-                  : null,
-                extentM2: extent,
-                provenance: 'cct-remote-unverified',
-              });
-              if (matches.length >= limit) break;
-            }
-          }
-        } catch {
-          // Fail soft on upstream errors
-        }
-      }
+        const realCoords = extractRemotePolygonCoord(parcel.geometry);
+        const validatedCoords = realCoords
+          ? assertValidCoordinates(realCoords[0], realCoords[1])
+          : null;
+        const coordEnvelope = makeZeroInventionEnvelope<[number, number]>(
+          validatedCoords,
+          'cct-remote-property-featureserver',
+          validatedCoords ? null : 'missing_polygon_geometry',
+        );
+        return {
+          id: parcel.id,
+          objectId: parcel.objectId,
+          erfNumber: parcel.erfNumber,
+          suburb: parcel.suburb,
+          allotmentArea: parcel.allotmentArea,
+          municipality: parcel.municipality,
+          address: parcel.address,
+          zoningCode: parcel.zoningCode,
+          zoningDescription: parcel.zoningDescription,
+          valuationZar: parcel.valuationZar,
+          coordinates: coordEnvelope.value,
+          coordinateProvenance: coordEnvelope,
+          coordinateWarning: validatedCoords
+            ? 'Representative polygon vertex (verify against street address if snapping <15m).'
+            : 'Remote feature lacked simple Polygon geometry; coordinates omitted to avoid fabrication.',
+          splitZoningDisclosure: parcel.isSplitZoning
+            ? 'Parcel may carry split zoning under CoCT DMS 2015; verify ODP_SPLIT_4/1 before design.'
+            : null,
+          extentM2: parcel.extentM2,
+          provenance: parcel.provenance,
+        };
+      });
 
       const durationMs = Number((performance.now() - startTime).toFixed(2));
       const scrubbedMatches = matches.map((m) => scrubPayloadDeep(m));
@@ -1203,80 +983,45 @@ export function createCapewiseMcpServerWithDeps(
       },
     },
     async (args) => {
-      let coords: [number, number] | null = null;
-      let resolvedParcel: (typeof CADASTRE_PARCELS_STORE)[0] | undefined;
-      let liveCadastreIdentity: ResolvedLiveCadastreIdentity | null = null;
+      const validatedInputCoords = args.coordinates
+        ? assertValidCoordinates(args.coordinates[0], args.coordinates[1])
+        : undefined;
 
-      if (args.coordinates) {
-        coords = assertValidCoordinates(args.coordinates[0], args.coordinates[1]);
+      const resolvedIdentity = await resolveDossierIdentity(
+        {
+          ...(validatedInputCoords ? { coordinates: validatedInputCoords } : {}),
+          ...(args.erfNumber ? { erfNumber: args.erfNumber } : {}),
+          ...(args.address ? { address: args.address } : {}),
+          ...(args.suburb ? { suburb: args.suburb } : {}),
+          ...(args.zoningCode ? { zoningCode: args.zoningCode } : {}),
+          ...(typeof args.marketValuationZar === 'number'
+            ? { marketValuationZar: args.marketValuationZar }
+            : {}),
+        },
+        resolverDeps,
+      );
 
-        if (!args.erfNumber && !args.address) {
-          try {
-            const parcelData = await queryParcelsByCoords(coords[0], coords[1]);
-            const matchedFeature = parcelData?.features?.[0];
-            if (matchedFeature) {
-              let zoningFeature: { properties?: Record<string, unknown> } | undefined = undefined;
-              const prelim = extractLiveCadastreIdentity(matchedFeature);
-              if (!prelim.zoningCode) {
-                try {
-                  const zoningData = await queryZoningByCoords(coords[0], coords[1]);
-                  zoningFeature = zoningData?.features?.[0];
-                } catch {
-                  // Continue without zoning if upstream zoning query fails
-                }
-              }
-              liveCadastreIdentity = extractLiveCadastreIdentity(matchedFeature, zoningFeature);
-            }
-          } catch {
-            liveCadastreIdentity = null;
-          }
-        }
-      } else if (args.erfNumber || args.address) {
-        const rawQuery = (args.erfNumber || args.address || '').trim();
-        const q = rawQuery.toLowerCase();
-        resolvedParcel = CADASTRE_PARCELS_STORE.find(
-          (p) =>
-            p.erfNumber.toLowerCase() === q ||
-            p.address.toLowerCase().includes(q) ||
-            (args.erfNumber && p.erfNumber === args.erfNumber)
-        );
-        if (resolvedParcel) {
-          coords = [resolvedParcel.center.lng, resolvedParcel.center.lat];
-        } else if (rawQuery) {
-          const liveResolved = await resolveLiveParcelByErf(rawQuery);
-          if (liveResolved) {
-            coords = liveResolved.coords;
-            liveCadastreIdentity = liveResolved.identity;
-          }
-        }
-      }
-
-      if (!coords) {
+      if (!resolvedIdentity) {
         throw new McpError(
           ErrorCode.InvalidParams,
           'InvalidParams: Must provide valid coordinates [longitude, latitude] or a resolvable erfNumber / address.'
         );
       }
 
-      const erf = args.erfNumber ?? liveCadastreIdentity?.erfNumber ?? resolvedParcel?.erfNumber ?? null;
-      const addr = args.address ?? liveCadastreIdentity?.address ?? resolvedParcel?.address ?? null;
-      const suburb = args.suburb ?? liveCadastreIdentity?.suburb ?? resolvedParcel?.suburb ?? null;
-      const zoning = args.zoningCode ?? liveCadastreIdentity?.zoningCode ?? resolvedParcel?.zoningCode ?? null;
-      const valuation =
-        args.marketValuationZar ??
-        liveCadastreIdentity?.marketValuationZar ??
-        resolvedParcel?.valuationZar ??
-        null;
+      const coords = assertValidCoordinates(
+        resolvedIdentity.coordinates[0],
+        resolvedIdentity.coordinates[1],
+      );
 
       try {
         const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
           {
-            erfNumber: erf,
+            erfNumber: resolvedIdentity.erfNumber,
             coordinates: coords,
-            address: addr,
-            suburb,
-            zoningCode: zoning,
-            marketValuationZar: valuation,
+            address: resolvedIdentity.address,
+            suburb: resolvedIdentity.suburb,
+            zoningCode: resolvedIdentity.zoningCode,
+            marketValuationZar: resolvedIdentity.marketValuationZar,
           },
           dossierEnrichmentHooks,
         );
@@ -1289,7 +1034,12 @@ export function createCapewiseMcpServerWithDeps(
               type: 'text',
               text: enforceMcpResponseBudget(
                 JSON.stringify(
-                  { success: true, actor: actorLabel, dossier: scrubbedDossier },
+                  {
+                    success: true,
+                    actor: actorLabel,
+                    ...(resolvedIdentity.isDemoFixture ? DEMO_CADASTRE_PROVENANCE_FIELDS : {}),
+                    dossier: scrubbedDossier,
+                  },
                   null,
                   2
                 )
@@ -1562,6 +1312,8 @@ export function createCapewiseMcpServerWithDeps(
         const result = await stacSentinelProvider.getParcelObservation(longitude, latitude, {
           maxCloudCoverPercent,
           maxLookbackDays,
+          customReflectanceSampler:
+            stacSentinelProvider.getDefaultReflectanceSampler() ?? createCogReflectanceSampler(),
         });
 
         return {
@@ -1657,60 +1409,24 @@ export function createCapewiseMcpServerWithDeps(
             const center = args.center as [number, number];
             const [lon, lat] = assertValidCoordinates(center[0], center[1]);
             const erfNumber = typeof args.erfNumber === 'string' ? args.erfNumber.trim() : undefined;
-            const localParcel = erfNumber ? findLocalParcelByErf(erfNumber) : undefined;
-
-            let liveCadastreIdentity: ResolvedLiveCadastreIdentity | null = null;
-            if (!localParcel) {
-              try {
-                let matchedFeature: { properties?: Record<string, unknown> } | undefined = undefined;
-                if (erfNumber) {
-                  try {
-                    const remoteByErf = await searchParcelsByErf(erfNumber);
-                    matchedFeature = remoteByErf?.features?.[0];
-                  } catch {
-                    // Fall back to coordinate lookup
-                  }
-                }
-                if (!matchedFeature) {
-                  const parcelData = await queryParcelsByCoords(lon, lat);
-                  matchedFeature = parcelData?.features?.[0];
-                }
-                if (matchedFeature) {
-                  let zoningFeature: { properties?: Record<string, unknown> } | undefined = undefined;
-                  const prelim = extractLiveCadastreIdentity(matchedFeature);
-                  if (!prelim.zoningCode) {
-                    try {
-                      const zoningData = await queryZoningByCoords(lon, lat);
-                      zoningFeature = zoningData?.features?.[0];
-                    } catch {
-                      // Continue without zoning if upstream zoning query fails
-                    }
-                  }
-                  liveCadastreIdentity = extractLiveCadastreIdentity(matchedFeature, zoningFeature);
-                }
-              } catch {
-                liveCadastreIdentity = null;
-              }
-            }
-
-            const resolvedErf =
-              erfNumber || localParcel?.erfNumber || liveCadastreIdentity?.erfNumber || null;
-            const resolvedAddress = localParcel?.address ?? liveCadastreIdentity?.address ?? null;
-            const resolvedSuburb = localParcel?.suburb ?? liveCadastreIdentity?.suburb ?? null;
-            const resolvedZoning = localParcel?.zoningCode ?? liveCadastreIdentity?.zoningCode ?? null;
-            const resolvedValuation =
-              localParcel?.valuationZar ?? liveCadastreIdentity?.marketValuationZar ?? null;
+            const resolvedIdentity = await resolveDossierIdentity(
+              {
+                coordinates: [lon, lat],
+                ...(erfNumber ? { erfNumber } : {}),
+              },
+              resolverDeps,
+            );
 
             let dossierSummary: unknown = null;
             try {
               const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
                 {
-                  erfNumber: resolvedErf,
+                  erfNumber: erfNumber || resolvedIdentity?.erfNumber || null,
                   coordinates: [lon, lat],
-                  address: resolvedAddress,
-                  suburb: resolvedSuburb,
-                  zoningCode: resolvedZoning,
-                  marketValuationZar: resolvedValuation,
+                  address: resolvedIdentity?.address ?? null,
+                  suburb: resolvedIdentity?.suburb ?? null,
+                  zoningCode: resolvedIdentity?.zoningCode ?? null,
+                  marketValuationZar: resolvedIdentity?.marketValuationZar ?? null,
                 },
                 dossierEnrichmentHooks,
               );
@@ -1751,7 +1467,7 @@ export function createCapewiseMcpServerWithDeps(
                         tier: tool.tier,
                         synthesisMode: 'mcp-server-side',
                         center: [lon, lat],
-                        erfNumber: resolvedErf,
+                        erfNumber: erfNumber || resolvedIdentity?.erfNumber || null,
                         parcelRef: typeof args.parcelRef === 'string' ? args.parcelRef : null,
                         include: Array.isArray(args.include) ? args.include : null,
                         dossier: dossierSummary,
@@ -1960,7 +1676,7 @@ export function createCapewiseMcpServerWithDeps(
     'parcel_record',
     new ResourceTemplate('capewise://parcels/{erfNumber}', {
       list: async () => ({
-        resources: CADASTRE_PARCELS_STORE.map((p) => ({
+        resources: listGatedDemoParcels(resolverDeps).map((p) => ({
           uri: `capewise://parcels/${encodeURIComponent(p.erfNumber)}`,
           name: `Erf ${p.erfNumber} (${p.suburb})`,
           description: `Cadastral record for Erf ${p.erfNumber} — ${p.address}`,
@@ -1975,25 +1691,33 @@ export function createCapewiseMcpServerWithDeps(
     },
     async (uri, variables) => {
       const erfNumber = decodeResourceParam(variables.erfNumber, 'erfNumber');
+      const resolvedParcel = await resolveParcelByErf(erfNumber, resolverDeps);
+      if (!resolvedParcel) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          `Parcel resource not found for erfNumber '${erfNumber}'.`
+        );
+      }
 
-      const localParcel = findLocalParcelByErf(erfNumber);
-      if (localParcel) {
-        const [lng, lat] = assertValidCoordinates(localParcel.center.lng, localParcel.center.lat);
+      if (resolvedParcel.isDemoFixture) {
+        const validatedCoords = resolvedParcel.coordinates
+          ? assertValidCoordinates(resolvedParcel.coordinates[0], resolvedParcel.coordinates[1])
+          : null;
         const scrubbed = scrubPayloadDeep({
-          id: localParcel.id,
-          objectId: localParcel.objectId,
-          erfNumber: localParcel.erfNumber,
-          suburb: localParcel.suburb,
-          allotmentArea: localParcel.allotmentArea,
-          municipality: localParcel.municipality,
-          address: localParcel.address,
-          zoningCode: localParcel.zoningCode,
-          zoningDescription: localParcel.zoningDescription,
-          zoningScheme: localParcel.zoningScheme,
-          valuationZar: localParcel.valuationZar,
-          extentM2: localParcel.extentM2 ?? null,
-          coordinates: [lng, lat],
-          provenance: 'cct-cadastre-demonstrator',
+          id: resolvedParcel.id,
+          objectId: resolvedParcel.objectId,
+          erfNumber: resolvedParcel.erfNumber,
+          suburb: resolvedParcel.suburb,
+          allotmentArea: resolvedParcel.allotmentArea,
+          municipality: resolvedParcel.municipality,
+          address: resolvedParcel.address,
+          zoningCode: resolvedParcel.zoningCode,
+          zoningDescription: resolvedParcel.zoningDescription,
+          zoningScheme: resolvedParcel.zoningScheme,
+          valuationZar: resolvedParcel.valuationZar,
+          extentM2: resolvedParcel.extentM2,
+          coordinates: validatedCoords,
+          ...DEMO_CADASTRE_PROVENANCE_FIELDS,
         });
 
         return {
@@ -2001,72 +1725,62 @@ export function createCapewiseMcpServerWithDeps(
             {
               uri: uri.href,
               mimeType: 'application/json',
-              text: JSON.stringify(
-                {
-                  actor: actorLabel,
-                  parcel: scrubbed,
-                  statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
-                },
-                null,
-                2
+              text: enforceMcpResponseBudget(
+                JSON.stringify(
+                  {
+                    actor: actorLabel,
+                    parcel: scrubbed,
+                    ...DEMO_CADASTRE_PROVENANCE_FIELDS,
+                    statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
+                  },
+                  null,
+                  2
+                )
               ),
             },
           ],
         };
       }
 
-      try {
-        const remote = await searchParcelsByErf(erfNumber);
-        const first = remote?.features?.[0];
-        if (first) {
-          const props = (first.properties ?? {}) as Record<string, unknown>;
-          const realCoords = extractRemotePolygonCoord(first.geometry);
-          const validatedCoords = realCoords
-            ? assertValidCoordinates(realCoords[0], realCoords[1])
-            : null;
-          const coordEnvelope = makeZeroInventionEnvelope<[number, number]>(
-            validatedCoords,
-            'cct-remote-property-featureserver',
-            validatedCoords ? null : 'missing_polygon_geometry',
-          );
-          const scrubbed = scrubPayloadDeep({
-            ...props,
-            erfNumber: String(props.TAG_VALUE || props.PRTY_NMBR || erfNumber),
-            coordinates: coordEnvelope.value,
-            coordinateProvenance: coordEnvelope,
-            coordinateWarning: validatedCoords
-              ? 'Representative polygon vertex (verify against street address if snapping <15m).'
-              : 'Remote feature lacked simple Polygon geometry; coordinates omitted to avoid fabrication.',
-            provenance: 'cct-remote-unverified',
-          });
-          return {
-            contents: [
-              {
-                uri: uri.href,
-                mimeType: 'application/json',
-                text: enforceMcpResponseBudget(
-                  JSON.stringify(
-                    {
-                      actor: actorLabel,
-                      parcel: scrubbed,
-                      statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
-                    },
-                    null,
-                    2,
-                  ),
-                ),
-              },
-            ],
-          };
-        }
-      } catch {
-        // Fall through to structured not-found error
-      }
-
-      throw new McpError(
-        ErrorCode.InvalidParams,
-        `Parcel resource not found for erfNumber '${erfNumber}'.`
+      const realCoords = extractRemotePolygonCoord(resolvedParcel.geometry);
+      const validatedCoords = realCoords
+        ? assertValidCoordinates(realCoords[0], realCoords[1])
+        : null;
+      const coordEnvelope = makeZeroInventionEnvelope<[number, number]>(
+        validatedCoords,
+        'cct-remote-property-featureserver',
+        validatedCoords ? null : 'missing_polygon_geometry',
       );
+      const scrubbed = scrubPayloadDeep({
+        ...resolvedParcel.rawProperties,
+        erfNumber: resolvedParcel.erfNumber,
+        coordinates: coordEnvelope.value,
+        coordinateProvenance: coordEnvelope,
+        coordinateWarning: validatedCoords
+          ? 'Representative polygon vertex (verify against street address if snapping <15m).'
+          : 'Remote feature lacked simple Polygon geometry; coordinates omitted to avoid fabrication.',
+        provenance: resolvedParcel.provenance,
+      });
+
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: 'application/json',
+            text: enforceMcpResponseBudget(
+              JSON.stringify(
+                {
+                  actor: actorLabel,
+                  parcel: scrubbed,
+                  statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
+                },
+                null,
+                2,
+              ),
+            ),
+          },
+        ],
+      };
     }
   );
 
@@ -2074,7 +1788,7 @@ export function createCapewiseMcpServerWithDeps(
     'property_dossier',
     new ResourceTemplate('capewise://dossiers/{erfNumber}', {
       list: async () => ({
-        resources: CADASTRE_PARCELS_STORE.map((p) => ({
+        resources: listGatedDemoParcels(resolverDeps).map((p) => ({
           uri: `capewise://dossiers/${encodeURIComponent(p.erfNumber)}`,
           name: `Property Dossier — Erf ${p.erfNumber}`,
           description: `Assembled spatial intelligence dossier for Erf ${p.erfNumber} (${p.suburb})`,
@@ -2090,47 +1804,27 @@ export function createCapewiseMcpServerWithDeps(
     },
     async (uri, variables) => {
       const erfNumber = decodeResourceParam(variables.erfNumber, 'erfNumber');
-
-      const localParcel = findLocalParcelByErf(erfNumber);
-      let coords: [number, number];
-      let resolvedErf: string | null;
-      let resolvedAddress: string | null;
-      let resolvedSuburb: string | null;
-      let resolvedZoning: string | null;
-      let resolvedValuation: number | null;
-
-      if (localParcel) {
-        coords = assertValidCoordinates(localParcel.center.lng, localParcel.center.lat);
-        resolvedErf = localParcel.erfNumber;
-        resolvedAddress = localParcel.address;
-        resolvedSuburb = localParcel.suburb;
-        resolvedZoning = localParcel.zoningCode;
-        resolvedValuation = localParcel.valuationZar;
-      } else {
-        const liveResolved = await resolveLiveParcelByErf(erfNumber);
-        if (!liveResolved) {
-          throw new McpError(
-            ErrorCode.InvalidParams,
-            `Dossier resource not found for erfNumber '${erfNumber}'.`
-          );
-        }
-        coords = liveResolved.coords;
-        resolvedErf = liveResolved.identity.erfNumber ?? erfNumber;
-        resolvedAddress = liveResolved.identity.address;
-        resolvedSuburb = liveResolved.identity.suburb;
-        resolvedZoning = liveResolved.identity.zoningCode;
-        resolvedValuation = liveResolved.identity.marketValuationZar;
+      const resolvedIdentity = await resolveDossierIdentity({ erfNumber }, resolverDeps);
+      if (!resolvedIdentity) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          `Dossier resource not found for erfNumber '${erfNumber}'.`
+        );
       }
 
+      const coords = assertValidCoordinates(
+        resolvedIdentity.coordinates[0],
+        resolvedIdentity.coordinates[1],
+      );
       try {
         const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
           {
-            erfNumber: resolvedErf,
+            erfNumber: resolvedIdentity.erfNumber ?? erfNumber,
             coordinates: coords,
-            address: resolvedAddress,
-            suburb: resolvedSuburb,
-            zoningCode: resolvedZoning,
-            marketValuationZar: resolvedValuation,
+            address: resolvedIdentity.address,
+            suburb: resolvedIdentity.suburb,
+            zoningCode: resolvedIdentity.zoningCode,
+            marketValuationZar: resolvedIdentity.marketValuationZar,
           },
           dossierEnrichmentHooks,
         );
@@ -2146,6 +1840,7 @@ export function createCapewiseMcpServerWithDeps(
                 JSON.stringify(
                   {
                     actor: actorLabel,
+                    ...(resolvedIdentity.isDemoFixture ? DEMO_CADASTRE_PROVENANCE_FIELDS : {}),
                     dossier: scrubbedDossier,
                     statutoryDisclaimer: RATES_STATUTORY_DISCLAIMER,
                   },
@@ -2170,26 +1865,14 @@ export function createCapewiseMcpServerWithDeps(
     'suburb_context',
     new ResourceTemplate('capewise://suburbs/{suburb}', {
       list: async () => {
-        try {
-          const suburbs = await getSuburbList();
-          if (suburbs.length > 0) {
-            return {
-              resources: suburbs.slice(0, 100).map((s) => ({
-                uri: `capewise://suburbs/${encodeURIComponent(s.suburb)}`,
-                name: s.suburb,
-                description: `City of Cape Town valuation roll metrics for ${s.suburb}`,
-                mimeType: 'application/json',
-              })),
-            };
-          }
-        } catch {
-          // Fall back to local demonstrator suburb index when upstream is unreachable
-        }
+        const resolved = await resolveSuburbList(resolverDeps);
         return {
-          resources: buildFallbackSuburbList().map((s) => ({
+          resources: resolved.suburbs.slice(0, 100).map((s) => ({
             uri: `capewise://suburbs/${encodeURIComponent(s.suburb)}`,
             name: s.suburb,
-            description: `Fallback suburb baseline for ${s.suburb}`,
+            description: resolved.isDemoFixture
+              ? `Demo fixture suburb baseline for ${s.suburb}`
+              : `City of Cape Town valuation roll metrics for ${s.suburb}`,
             mimeType: 'application/json',
           })),
         };
@@ -2202,70 +1885,35 @@ export function createCapewiseMcpServerWithDeps(
     },
     async (uri, variables) => {
       const requested = decodeResourceParam(variables.suburb, 'suburb');
-
-      const norm = requested.toLowerCase();
-
-      try {
-        const liveSuburbs = await getSuburbList();
-        const match =
-          liveSuburbs.find((s) => s.suburb.toLowerCase() === norm) ??
-          liveSuburbs.find((s) => s.suburb.toLowerCase().includes(norm));
-        if (match) {
-          return {
-            contents: [
-              {
-                uri: uri.href,
-                mimeType: 'application/json',
-                text: JSON.stringify(
-                  {
-                    actor: actorLabel,
-                    suburb: scrubPayloadDeep(match),
-                    provenance: 'coct-valuation-roll',
-                    statutoryDisclaimer: RATES_STATUTORY_DISCLAIMER,
-                  },
-                  null,
-                  2
-                ),
-              },
-            ],
-          };
-        }
-      } catch {
-        // Fall through to local fallback index if CoCT upstream is unreachable
+      const resolved = await resolveSuburbContext(requested, resolverDeps);
+      if (!resolved) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          `Suburb resource not found for '${requested}'.`
+        );
       }
 
-      const fallbackSuburbs = buildFallbackSuburbList();
-      const fallbackMatch =
-        fallbackSuburbs.find((s) => s.suburb.toLowerCase() === norm) ??
-        fallbackSuburbs.find(
-          (s) => s.suburb.toLowerCase().includes(norm) || norm.includes(s.suburb.toLowerCase())
-        );
-
-      if (fallbackMatch) {
-        return {
-          contents: [
-            {
-              uri: uri.href,
-              mimeType: 'application/json',
-              text: JSON.stringify(
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: 'application/json',
+            text: enforceMcpResponseBudget(
+              JSON.stringify(
                 {
                   actor: actorLabel,
-                  suburb: scrubPayloadDeep(fallbackMatch),
-                  provenance: fallbackMatch.provenance,
+                  suburb: scrubPayloadDeep(resolved.suburb),
+                  provenance: resolved.provenance,
+                  ...(resolved.isDemoFixture ? DEMO_CADASTRE_PROVENANCE_FIELDS : {}),
                   statutoryDisclaimer: RATES_STATUTORY_DISCLAIMER,
                 },
                 null,
                 2
-              ),
-            },
-          ],
-        };
-      }
-
-      throw new McpError(
-        ErrorCode.InvalidParams,
-        `Suburb resource not found for '${requested}'.`
-      );
+              )
+            ),
+          },
+        ],
+      };
     }
   );
 
