@@ -16,7 +16,7 @@ import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { terminate } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db } from '@/lib/firebase';
@@ -541,7 +541,53 @@ describe('AreaDetailPage Compare handoff, error/retry, and opt-in area summary',
 
     try {
       await withDom('http://localhost/app/areas/claremont', async ({ dom, container, render }) => {
-        await render(await createAreaDetailElement('/app/areas/claremont', undefined, { authenticated: false }));
+        dom.window.localStorage.removeItem(COMPARE_STORAGE_KEY);
+        let compareApi: ReturnType<typeof useCompareState> | null = null;
+        let signInLocationState: unknown = null;
+
+        const CompareSpy = () => {
+          compareApi = useCompareState();
+          return null;
+        };
+
+        const { AreaDetailPage } = await import('../AreaDetailPage');
+        const SignInSpy = () => {
+          const loc = useLocation();
+          signInLocationState = loc.state;
+          return React.createElement('div', { 'data-testid': 'sign-in-page' }, 'Sign In Page');
+        };
+
+        await render(
+          React.createElement(
+            AuthContext.Provider,
+            { value: createMockAuthValue(false) },
+            React.createElement(
+              ConnectionHealthProvider,
+              null,
+              React.createElement(
+                CompareProvider,
+                { autoHydrate: false },
+                React.createElement(CompareSpy),
+                React.createElement(
+                  MemoryRouter,
+                  { initialEntries: ['/app/areas/claremont'] },
+                  React.createElement(
+                    Routes,
+                    null,
+                    React.createElement(Route, {
+                      path: '/app/areas/:areaId',
+                      element: React.createElement(AreaDetailPage),
+                    }),
+                    React.createElement(Route, {
+                      path: '/sign-in',
+                      element: React.createElement(SignInSpy),
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
 
         await act(async () => {
           await new Promise((r) => setTimeout(r, 40));
@@ -555,6 +601,35 @@ describe('AreaDetailPage Compare handoff, error/retry, and opt-in area summary',
           requestedUrls.every((u) => !u.includes('/api/analytics/area-summary') && !u.includes('/api/bookmarks') && !u.includes('/api/projects')),
           `guest load must not call authenticated endpoints; saw ${JSON.stringify(requestedUrls)}`,
         );
+
+        // Clicking Compare as a guest must NOT mutate compare state and must render inline guestPromptAction banner
+        const compareBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Compare',
+        );
+        assert.ok(compareBtn, 'must render Compare button for guests');
+        await act(async () => {
+          compareBtn!.click();
+        });
+
+        assert.strictEqual(
+          compareApi!.compareItems.length,
+          0,
+          'clicking Compare as a guest must not call addToCompare or populate CompareTray',
+        );
+        const statusBanner = container.querySelector('[role="status"]');
+        assert.ok(statusBanner, 'must render inline guestPromptAction status banner on guest Compare click');
+        assert.ok(
+          statusBanner!.textContent?.includes('Sign in to compare this area'),
+          'inline banner must explain that comparing areas requires sign-in',
+        );
+        const bannerSignInLink = Array.from(statusBanner!.querySelectorAll('a')).find(
+          (a) => a.getAttribute('href') === '/sign-in',
+        );
+        const bannerSignUpLink = Array.from(statusBanner!.querySelectorAll('a')).find(
+          (a) => a.getAttribute('href') === '/sign-up',
+        );
+        assert.ok(bannerSignInLink, 'inline guestPromptAction banner must render /sign-in link');
+        assert.ok(bannerSignUpLink, 'inline guestPromptAction banner must render /sign-up link');
 
         // Open Planning & Policy tab — should show sign-in prompt instead of calling POST /api/analytics/area-summary
         const planningTab = Array.from(container.querySelectorAll('[role="tab"]')).find((el) =>
@@ -570,10 +645,17 @@ describe('AreaDetailPage Compare handoff, error/retry, and opt-in area summary',
           container.textContent?.includes('Sign in to generate summary'),
           'guest must see sign-in prompt for AI Spatial Summary',
         );
-        const signInLink = Array.from(container.querySelectorAll('a')).find(
-          (a) => a.getAttribute('href') === '/sign-in',
+
+        // Clicking /sign-in from the inline Compare prompt must preserve return-URL state.from
+        await act(async () => {
+          bannerSignInLink!.click();
+        });
+        assert.ok(container.textContent?.includes('Sign In Page'), 'must navigate to /sign-in');
+        assert.strictEqual(
+          (signInLocationState as { from?: { pathname?: string } } | null)?.from?.pathname,
+          '/app/areas/claremont',
+          'guest Compare sign-in link must preserve state.from return URL',
         );
-        assert.ok(signInLink, 'must render /sign-in link on guest area summary prompt');
       });
     } finally {
       globalThis.fetch = originalFetch;
