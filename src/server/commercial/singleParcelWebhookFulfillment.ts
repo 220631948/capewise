@@ -89,6 +89,7 @@ export interface DispatchReceiptEmailParams {
   erfNumber?: string;
   suburb?: string;
   orderId?: string;
+  orderReference?: string;
   amountZar?: number;
   alreadyProcessed?: boolean;
 }
@@ -323,6 +324,7 @@ export async function fulfillSingleParcelWebhookPayment(
       uid: parsed.uid,
       sg26: persistedSg26,
       sealId: verifiedSealId,
+      shortCode: fulfilled.sealRecord.shortCode,
       metadata: parsed.metadata,
     };
 
@@ -372,6 +374,7 @@ export async function fulfillSingleParcelWebhookPayment(
         erfNumber: persistedErfNumber,
         suburb: persistedSuburb,
         orderId: result.orderId || parsed.pspReference,
+        orderReference: parsed.sessionId || result.orderId || parsed.pspReference,
         amountZar: parsed.amountZar,
         alreadyProcessed: result.alreadyProcessed,
       });

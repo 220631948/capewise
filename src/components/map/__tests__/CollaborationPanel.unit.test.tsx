@@ -597,4 +597,51 @@ describe('CollaborationPanel', () => {
       });
     }
   });
+
+  it('maps auth/user-mismatch and auth/credential-already-in-use to actionable signed-in account guidance', async () => {
+    const mismatchErr = Object.assign(new Error('Firebase: Error (auth/user-mismatch).'), {
+      code: 'auth/user-mismatch',
+    });
+    const collisionErr = Object.assign(
+      new Error('Firebase: Error (auth/credential-already-in-use).'),
+      { code: 'auth/credential-already-in-use' }
+    );
+    let attempt = 0;
+
+    const { container } = await mountPanel({
+      googleAccessToken: null,
+      requestGoogleMeetAccess: async () => {
+        attempt += 1;
+        throw attempt === 1 ? mismatchErr : collisionErr;
+      },
+    });
+
+    const createBtn = findButtonByText(container, 'Create Video Meeting');
+    assert.ok(createBtn);
+
+    await act(async () => {
+      createBtn.click();
+    });
+
+    assert.ok(
+      container.textContent?.includes('planner@capewise.test'),
+      'Mismatch error should guide user to authorize with their signed-in Google account email'
+    );
+    assert.ok(
+      container.textContent?.includes('Selecting a different Google account is not allowed'),
+      'Mismatch error should clearly explain why the account was rejected'
+    );
+
+    const connectBtn = findButtonByText(container, 'Connect Google Meet');
+    assert.ok(connectBtn);
+
+    await act(async () => {
+      connectBtn.click();
+    });
+
+    assert.ok(
+      container.textContent?.includes('already linked to another CapeWise account'),
+      'Credential collision error should explain that the Google account belongs to another account'
+    );
+  });
 });
