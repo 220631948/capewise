@@ -56,6 +56,8 @@
  *   - 2026-12-29: Replaced explicit-any catch clauses with typed unknown
  *     error handling via getErrorMessage helper to stay within ESLint
  *     --max-warnings budget.
+ *   - 2026-12-31: Removed unused legacy Google Keep note creation
+ *     handler; manual Google Keep exports use handlePushExistingNoteToKeep.
  *
  * AI AGENT NOTES:
  *   - The property ID used for relational lookups is
