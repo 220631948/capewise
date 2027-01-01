@@ -13,6 +13,7 @@
  *     contract (point/line/polygon/table), non-empty responses, and EPSG:4326
  *     spatial sanity (no Null-Island [0,0])
  *   - Probe WesternCapeProvider health URL (WCG_SERVICES.healthProbeUrl)
+ *   - Probe non-null COCT_HUB_ITEM_IDS against ArcGIS Online item metadata
  *   - Probe CoCT AGOL services catalog (COCT_AGOL_SERVICES_CATALOG_URL) and
  *     verify all 5 date-stamped dataset matchers resolve expected FeatureServer roots
  *   - Verify every STORY_CHAPTERS deep link resolves to a passing spatial
@@ -32,6 +33,7 @@
  *   - validateConnectorFieldsAgainstMetadata()
  *   - probeConnectorFieldProjection()
  *   - probeWcgHealth()
+ *   - probeCoctHubItems()
  *   - probeCoctCatalogDiscovery()
  *   - verifyStoryChapters()
  *   - runVerification()
@@ -39,7 +41,7 @@
  * DEPENDENCIES:
  *   - ../src/services/openDataCatalogService (CURATED_OPEN_DATASETS)
  *   - ../src/source_connectors/cctOpenDataClient (CCT_CONNECTOR_FIELD_PROJECTIONS)
- *   - ../src/registry/gisEndpoints (WCG_SERVICES, COCT_AGOL_SERVICES_CATALOG_URL, COCT_AGOL_CATALOG_MATCHERS, COCT_AGOL_SERVICES, selectCoctCatalogServices)
+ *   - ../src/registry/gisEndpoints (COCT_HUB_ITEM_IDS, WCG_SERVICES, COCT_AGOL_SERVICES_CATALOG_URL, COCT_AGOL_CATALOG_MATCHERS, COCT_AGOL_SERVICES, selectCoctCatalogServices)
  *   - ../src/components/landing/SpatialStorySection (STORY_CHAPTERS)
  *   - ../src/types/openData (OpenDatasetGeometryType, OpenDatasetItem)
  *
@@ -55,6 +57,8 @@
  *     layer metadata (`?f=json`) and fail when any projected field is missing.
  *   - 2026-12-29: Created to detect upstream GIS URL, title, and geometry-type
  *     drift across all 16 curated datasets, WCG health, and 6 story chapters.
+ *   - 2026-12-31: Added probeCoctHubItems() to verify non-null COCT_HUB_ITEM_IDS
+ *     resolve to valid services6.arcgis.com URLs without json.error.
  *
  * AI AGENT NOTES:
  *   - Run manually via `npx tsx scripts/verify-open-data-catalog.ts`
@@ -73,6 +77,7 @@ import {
   COCT_AGOL_ORG_BASE,
   COCT_AGOL_SERVICES,
   COCT_AGOL_SERVICES_CATALOG_URL,
+  COCT_HUB_ITEM_IDS,
   WCG_SERVICES,
   selectCoctCatalogServices,
   type CoctCatalogDatasetKey,
@@ -117,6 +122,18 @@ export interface StoryChapterCheckResult {
   errors: string[];
 }
 
+export interface CoctHubItemProbeResult {
+  key: string;
+  itemId: string | null;
+  url: string | null;
+  httpStatus: number | null;
+  resolvedServiceUrl: string | null;
+  skipped: boolean;
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
 export interface ConnectorProjectionProbeResult {
   id: string;
   constantName: string;
@@ -159,6 +176,8 @@ export interface DriftVerificationReport {
     connectorProjectionsTotal: number;
     connectorProjectionsPassed: number;
     wcgHealthPassed: boolean;
+    hubItemsTotal: number;
+    hubItemsPassed: number;
     coctCatalogDiscoveryPassed: boolean;
     coctCatalogDatasetsTotal: number;
     coctCatalogDatasetsPassed: number;
@@ -167,6 +186,7 @@ export interface DriftVerificationReport {
     allPassed: boolean;
   };
   wcgHealth: WcgHealthProbeResult;
+  hubItems: CoctHubItemProbeResult[];
   coctCatalogDiscovery: CoctCatalogDiscoveryProbeResult;
   datasets: DatasetProbeResult[];
   connectorProjections: ConnectorProjectionProbeResult[];
@@ -400,6 +420,75 @@ export function verifyStoryChapters(
   });
 }
 
+export async function probeCoctHubItems(timeoutMs: number): Promise<CoctHubItemProbeResult[]> {
+  return Promise.all(
+    Object.entries(COCT_HUB_ITEM_IDS).map(async ([key, itemId]): Promise<CoctHubItemProbeResult> => {
+      if (!itemId) {
+        return {
+          key,
+          itemId: null,
+          url: null,
+          httpStatus: null,
+          resolvedServiceUrl: null,
+          skipped: true,
+          passed: true,
+          errors: [],
+          latencyMs: 0,
+        };
+      }
+
+      const start = Date.now();
+      const url = `https://www.arcgis.com/sharing/rest/content/items/${itemId}?f=json`;
+      const errors: string[] = [];
+      let httpStatus: number | null = null;
+      let resolvedServiceUrl: string | null = null;
+
+      try {
+        const res = await fetchJsonWithTimeout(url, timeoutMs);
+        httpStatus = res.status;
+        if (!res.ok) {
+          errors.push(`Hub item endpoint returned HTTP ${res.status}`);
+        } else if (!res.body || typeof res.body !== 'object') {
+          errors.push('Hub item endpoint returned non-JSON payload');
+        } else {
+          const body = res.body as {
+            url?: unknown;
+            error?: { code?: number | string; messageCode?: string; message?: string };
+          };
+          if (body.error) {
+            errors.push(
+              `Hub item ArcGIS error ${body.error.messageCode ?? body.error.code ?? ''}: ${body.error.message ?? 'unknown'}`,
+            );
+          } else if (
+            typeof body.url !== 'string' ||
+            !/^https:\/\/services6\.arcgis\.com\//i.test(body.url)
+          ) {
+            errors.push(
+              `Hub item returned invalid service URL: ${typeof body.url === 'string' ? body.url : 'missing'}`,
+            );
+          } else {
+            resolvedServiceUrl = body.url.replace(/\/+$/, '');
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+
+      return {
+        key,
+        itemId,
+        url,
+        httpStatus,
+        resolvedServiceUrl,
+        skipped: false,
+        passed: errors.length === 0,
+        errors,
+        latencyMs: Date.now() - start,
+      };
+    }),
+  );
+}
+
 export function validateConnectorFieldsAgainstMetadata(
   spec: ConnectorFieldProjectionSpec,
   metaRes: { status: number | null; ok: boolean; body: unknown },
@@ -578,8 +667,9 @@ export async function probeCoctCatalogDiscovery(
 
 export async function runVerification(timeoutMs = 20000): Promise<DriftVerificationReport> {
   const metadataCache = new Map<string, Promise<{ status: number | null; ok: boolean; body: unknown }>>();
-  const [wcgHealth, coctCatalogDiscovery, datasets, connectorProjections] = await Promise.all([
+  const [wcgHealth, hubItems, coctCatalogDiscovery, datasets, connectorProjections] = await Promise.all([
     probeWcgHealth(timeoutMs),
+    probeCoctHubItems(timeoutMs),
     probeCoctCatalogDiscovery(timeoutMs),
     Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs))),
     Promise.all(
@@ -591,10 +681,12 @@ export async function runVerification(timeoutMs = 20000): Promise<DriftVerificat
 
   const storyChapters = verifyStoryChapters(datasets);
   const datasetsPassed = datasets.filter((d) => d.passed).length;
+  const hubItemsPassed = hubItems.filter((h) => h.passed).length;
   const connectorProjectionsPassed = connectorProjections.filter((p) => p.passed).length;
   const storyChaptersPassed = storyChapters.filter((c) => c.passed).length;
   const allPassed =
     wcgHealth.passed &&
+    hubItemsPassed === hubItems.length &&
     coctCatalogDiscovery.passed &&
     datasetsPassed === datasets.length &&
     connectorProjectionsPassed === connectorProjections.length &&
@@ -608,6 +700,8 @@ export async function runVerification(timeoutMs = 20000): Promise<DriftVerificat
       connectorProjectionsTotal: connectorProjections.length,
       connectorProjectionsPassed,
       wcgHealthPassed: wcgHealth.passed,
+      hubItemsTotal: hubItems.length,
+      hubItemsPassed,
       coctCatalogDiscoveryPassed: coctCatalogDiscovery.passed,
       coctCatalogDatasetsTotal: coctCatalogDiscovery.datasetsTotal,
       coctCatalogDatasetsPassed: coctCatalogDiscovery.datasetsPassed,
@@ -616,6 +710,7 @@ export async function runVerification(timeoutMs = 20000): Promise<DriftVerificat
       allPassed,
     },
     wcgHealth,
+    hubItems,
     coctCatalogDiscovery,
     datasets,
     connectorProjections,
@@ -648,6 +743,21 @@ function formatTextReport(report: DriftVerificationReport): string {
     );
     if (ds.errors.length > 0) {
       lines.push(`         Errors: ${ds.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `CoCT Hub Items (${report.summary.hubItemsPassed}/${report.summary.hubItemsTotal} passed):`,
+  );
+  for (const item of report.hubItems) {
+    const status = item.skipped ? 'SKIP' : item.passed ? 'PASS' : 'FAIL';
+    const detail = item.skipped
+      ? 'itemId=null (static fallback)'
+      : `id=${item.itemId} | HTTP ${item.httpStatus ?? 'ERR'} | url="${item.resolvedServiceUrl ?? 'n/a'}" (${item.latencyMs}ms)`;
+    lines.push(`  [${status}] ${item.key.padEnd(22)} | ${detail}`);
+    if (item.errors.length > 0) {
+      lines.push(`         Errors: ${item.errors.join('; ')}`);
     }
   }
 

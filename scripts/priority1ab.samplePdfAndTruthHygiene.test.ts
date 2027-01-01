@@ -46,8 +46,6 @@ import {
   calculatePropertyRisk,
   evaluateFloodAndWaterTableRisk,
 } from '../src/services/riskService';
-import * as riskPanelModule from '../src/components/risk/PropertyRiskPanel';
-import { CommercialSnapshotCheckoutModal } from '../src/components/commercial/CommercialSnapshotCheckoutModal';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -163,7 +161,10 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
     (globalThis as Record<string, unknown>).Event = dom.window.Event;
     (globalThis as Record<string, unknown>).getComputedStyle = dom.window.getComputedStyle;
 
-    const { createRoot } = await import('react-dom/client');
+    const [{ createRoot }, { CommercialSnapshotCheckoutModal }] = await Promise.all([
+      import('react-dom/client'),
+      import('../src/components/commercial/CommercialSnapshotCheckoutModal'),
+    ]);
     const container = dom.window.document.getElementById('root')!;
     const root = createRoot(container);
 
@@ -367,7 +368,8 @@ describe('Priority 1A + 1B: Static SAMPLE PDF, Tier Clarity & Truth Hygiene', ()
     assert.strictEqual(flood.hasStatutoryWarning, true);
   });
 
-  it('TC-1B-3: formatRiskSubScoreDisplay, PropertyRiskPanel & ParcelDetailPage render Unknown / Not Assessed safely', () => {
+  it('TC-1B-3: formatRiskSubScoreDisplay, PropertyRiskPanel & ParcelDetailPage render Unknown / Not Assessed safely', async () => {
+    const riskPanelModule = await import('../src/components/risk/PropertyRiskPanel');
     const mod = riskPanelModule as Record<string, unknown>;
     assert.strictEqual(typeof mod.formatRiskSubScoreDisplay, 'function');
 
