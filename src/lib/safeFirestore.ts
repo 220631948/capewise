@@ -462,10 +462,16 @@ export type BatchWriteOperation<T extends DocumentData = DocumentData> =
       type: 'update';
       reference: DocumentReference<T>;
       data: UpdateData<T>;
+    }
+  | {
+      type: 'delete';
+      reference: DocumentReference<T>;
     };
 
 export interface CommitBatchOperationsDeps {
-  createBatch?: (firestoreDb: Firestore) => Pick<WriteBatch, 'set' | 'update' | 'commit'>;
+  createBatch?: (
+    firestoreDb: Firestore,
+  ) => Pick<WriteBatch, 'set' | 'update' | 'commit'> & Partial<Pick<WriteBatch, 'delete'>>;
   waitForAuth?: () => Promise<void>;
   getUser?: () => unknown;
 }
@@ -500,15 +506,22 @@ export const commitBatchOperations = async <T extends DocumentData = DocumentDat
     try {
       const batch = createBatch(firestoreDb);
       for (const op of chunk) {
-        const sanitizedData = sanitizeForFirestore(op.data);
-        if (op.type === 'set') {
-          if (op.options) {
-            batch.set(op.reference, sanitizedData as WithFieldValue<T>, op.options);
-          } else {
-            batch.set(op.reference, sanitizedData as WithFieldValue<T>);
+        if (op.type === 'delete') {
+          if (typeof batch.delete !== 'function') {
+            throw new Error(`[SafeFirestore] Batch implementation does not support delete for ${op.reference.path}`);
           }
+          batch.delete(op.reference);
         } else {
-          batch.update(op.reference, sanitizedData as UpdateData<T>);
+          const sanitizedData = sanitizeForFirestore(op.data);
+          if (op.type === 'set') {
+            if (op.options) {
+              batch.set(op.reference, sanitizedData as WithFieldValue<T>, op.options);
+            } else {
+              batch.set(op.reference, sanitizedData as WithFieldValue<T>);
+            }
+          } else {
+            batch.update(op.reference, sanitizedData as UpdateData<T>);
+          }
         }
       }
       await batch.commit();
