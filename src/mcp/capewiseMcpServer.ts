@@ -300,6 +300,30 @@ export function assertValidCoordinates(lon: unknown, lat: unknown): [number, num
   return [lon, lat];
 }
 
+/**
+ * Decodes and trims an MCP resource template parameter, rejecting malformed
+ * percent-encoding (URIError) or empty values with ErrorCode.InvalidParams (-32602).
+ */
+export function decodeResourceParam(raw: unknown, paramName: string): string {
+  const candidate = Array.isArray(raw) ? raw[0] : raw;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(String(candidate ?? '')).trim();
+  } catch (err: unknown) {
+    if (err instanceof URIError) {
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        `Invalid percent-encoding in ${paramName} resource parameter.`
+      );
+    }
+    throw err;
+  }
+  if (!decoded) {
+    throw new McpError(ErrorCode.InvalidParams, `${paramName} resource parameter is required.`);
+  }
+  return decoded;
+}
+
 export const DEFAULT_MCP_BUDGET_CAP_CENT = 200;
 
 const HERITAGE_STATUTORY_DISCLAIMER =
@@ -1659,13 +1683,7 @@ export function createCapewiseMcpServerWithDeps(
       mimeType: 'application/json',
     },
     async (uri, variables) => {
-      const rawErf = Array.isArray(variables.erfNumber)
-        ? variables.erfNumber[0]
-        : variables.erfNumber;
-      const erfNumber = decodeURIComponent(String(rawErf ?? '')).trim();
-      if (!erfNumber) {
-        throw new McpError(ErrorCode.InvalidParams, 'erfNumber resource parameter is required.');
-      }
+      const erfNumber = decodeResourceParam(variables.erfNumber, 'erfNumber');
 
       const localParcel = findLocalParcelByErf(erfNumber);
       if (localParcel) {
@@ -1780,13 +1798,7 @@ export function createCapewiseMcpServerWithDeps(
       mimeType: 'application/json',
     },
     async (uri, variables) => {
-      const rawErf = Array.isArray(variables.erfNumber)
-        ? variables.erfNumber[0]
-        : variables.erfNumber;
-      const erfNumber = decodeURIComponent(String(rawErf ?? '')).trim();
-      if (!erfNumber) {
-        throw new McpError(ErrorCode.InvalidParams, 'erfNumber resource parameter is required.');
-      }
+      const erfNumber = decodeResourceParam(variables.erfNumber, 'erfNumber');
 
       const localParcel = findLocalParcelByErf(erfNumber);
       let coords: [number, number];
@@ -1898,11 +1910,7 @@ export function createCapewiseMcpServerWithDeps(
       mimeType: 'application/json',
     },
     async (uri, variables) => {
-      const rawSuburb = Array.isArray(variables.suburb) ? variables.suburb[0] : variables.suburb;
-      const requested = decodeURIComponent(String(rawSuburb ?? '')).trim();
-      if (!requested) {
-        throw new McpError(ErrorCode.InvalidParams, 'suburb resource parameter is required.');
-      }
+      const requested = decodeResourceParam(variables.suburb, 'suburb');
 
       const norm = requested.toLowerCase();
 
