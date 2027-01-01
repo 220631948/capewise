@@ -842,3 +842,189 @@ test('14. Free Pilot entitlement banner shows remaining quota and enables Downlo
     (auth as any).currentUser = savedUser;
   }
 });
+
+test('15. Prepaid credit_pack banner displays live balance, confirms 1-credit deduction, refreshes after export, and transitions to quota-exhausted at 0 credits', async () => {
+  const { auth } = await import('@/lib/firebase');
+  await auth.authStateReady();
+
+  const dossierPayload = await FeasibilityDossierService.generateDossier(mockFeature, {
+    profile: 'TIER_2_FEASIBILITY',
+    opportunityScore: 84,
+  });
+
+  const origFetch = globalThis.fetch;
+  const mutableAuth = auth as unknown as { currentUser: unknown };
+  const savedUser = auth.currentUser;
+  mutableAuth.currentUser = {
+    uid: 'credit-buyer-1',
+    email: 'buyer@firm.co.za',
+    getIdToken: async () => 'credit-id-token',
+  };
+
+  let remainingCredits = 2;
+  let statusCalls = 0;
+  let sealCalls = 0;
+
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method || 'GET').toUpperCase();
+    if (url.includes('/dossier/compile')) {
+      return Promise.resolve(
+        new Response(JSON.stringify(dossierPayload), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+    }
+    if (url.includes('/api/billing/entitlements/status')) {
+      statusCalls += 1;
+      const body =
+        remainingCredits > 0
+          ? {
+              entitled: true,
+              entitlementSource: 'credit_pack',
+              creditBalance: remainingCredits,
+              planId: 'free',
+              exportsUsed: 5,
+              exportQuota: 5,
+              quotaExhausted: true,
+            }
+          : {
+              entitled: false,
+              entitlementSource: 'subscription',
+              reason: 'QUOTA_EXHAUSTED',
+              planId: 'free',
+              exportsUsed: 5,
+              exportQuota: 5,
+              quotaExhausted: true,
+              creditBalance: 0,
+            };
+      return Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+    }
+    if (method === 'POST' && url.includes('/dossier') && !url.includes('/compile')) {
+      sealCalls += 1;
+      remainingCredits = Math.max(0, remainingCredits - 1);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            shortCode: dossierPayload.legalAndProvenance.shortCode,
+            verificationPath: `/api/reports/verify/${dossierPayload.legalAndProvenance.shortCode}`,
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }
+        )
+      );
+    }
+    return Promise.resolve(
+      new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+  }) as typeof fetch;
+
+  const featureWithSg26: ErfRecord = {
+    ...mockFeature,
+    propertyId: 'C016000000000000102900000',
+  };
+
+  try {
+    await withModalDom(async ({ container, document, window }) => {
+      // Prevent JSDOM "Not implemented: navigation" warning on synthetic anchor download click
+      (window as unknown as { HTMLAnchorElement: typeof HTMLAnchorElement }).HTMLAnchorElement.prototype.click =
+        () => {};
+
+      const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: featureWithSg26,
+              initialProfile: 'TIER_2_FEASIBILITY',
+            })
+          );
+        });
+        await flushMicrotasks(6);
+
+        // Initial state: 2 prepaid credits available, no PayFast paywall
+        const creditBanner = document.querySelector('[data-testid="credit-pack-entitlement-banner"]');
+        assert.ok(creditBanner, 'Prepaid credit banner must render for credit_pack entitlement');
+        assert.ok(
+          (creditBanner.textContent || '').includes('2 credits remaining'),
+          `Expected 2 credits remaining, got: ${creditBanner.textContent}`
+        );
+        assert.ok(
+          (creditBanner.textContent || '').includes('1 prepaid workspace credit'),
+          `Expected 1-credit deduction notice, got: ${creditBanner.textContent}`
+        );
+        assert.equal(
+          findButtonByText(document, 'Unlock PDF with PayFast'),
+          undefined,
+          'PayFast paywall button must not render when credit_pack is active'
+        );
+
+        const downloadBtn = findButtonByText(document, 'Download Official PDF (Uses 1 Credit)');
+        assert.ok(downloadBtn, 'Primary export button must confirm 1-credit deduction');
+        assert.equal(downloadBtn.disabled, false);
+
+        // Click download: registers seal (decrements balance to 1), downloads PDF, and refreshes status
+        const statusCallsBefore = statusCalls;
+        await act(async () => {
+          downloadBtn.click();
+        });
+        await flushMicrotasks(12);
+
+        assert.equal(sealCalls, 1, 'Download must register the official cryptographic seal');
+        assert.ok(statusCalls > statusCallsBefore, 'Download must refresh entitlement status after export');
+        const updatedBanner = document.querySelector('[data-testid="credit-pack-entitlement-banner"]');
+        assert.ok(updatedBanner, 'Prepaid credit banner must remain visible with 1 credit left');
+        assert.ok(
+          (updatedBanner.textContent || '').includes('1 credit remaining'),
+          `Expected singular 1 credit remaining after refresh, got: ${updatedBanner.textContent}`
+        );
+
+        // Simulate final credit spent -> next status refresh transitions to quota-exhausted + PayFast unlock
+        remainingCredits = 0;
+        const downloadBtnAgain = findButtonByText(document, 'Download Official PDF (Uses 1 Credit)');
+        assert.ok(downloadBtnAgain, 'Download button must still be active with 1 credit remaining');
+        await act(async () => {
+          downloadBtnAgain.click();
+        });
+        await flushMicrotasks(12);
+
+        assert.equal(
+          document.querySelector('[data-testid="credit-pack-entitlement-banner"]'),
+          null,
+          'Prepaid credit banner must hide once creditBalance drops to 0'
+        );
+        const exhaustedBanner = document.querySelector('[data-testid="subscription-quota-exhausted-banner"]');
+        assert.ok(exhaustedBanner, 'Quota exhausted banner must render when credits reach 0');
+        assert.ok(
+          document.querySelector('[data-testid="quota-exhausted-billing-link"]'),
+          'Billing & Plans link must be shown when credits reach 0'
+        );
+        assert.ok(
+          findButtonByText(document, 'Unlock PDF with PayFast'),
+          'PayFast unlock button must appear once credits reach 0'
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+    mutableAuth.currentUser = savedUser;
+  }
+});

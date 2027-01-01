@@ -34,6 +34,8 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added prepaid credit pack banner with live balance display,
+ *     1-credit deduction button label, and post-export checkStatus() refresh.
  *   - 2026-12-29: Added optional "Include STR Hospitality Appendix" toggle for
  *     TIER_2_FEASIBILITY dossiers, forwarded to POST /dossier/compile without adding
  *     any runtime service or PDF engine imports.
@@ -95,6 +97,7 @@ import {
   Building2,
   Info,
   CreditCard,
+  Coins,
   Lock,
   CheckCircle2,
 } from 'lucide-react';
@@ -154,9 +157,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     exportsUsed: subscriptionExportsUsed,
     exportQuota: subscriptionExportQuota,
     quotaExhausted: subscriptionQuotaExhausted,
+    creditBalance,
     isLoading: isEntitlementLoading,
     isCheckingOut,
     checkoutError,
+    checkStatus,
     startCheckout,
   } = useDossierEntitlement({
     sg26: sg26Code,
@@ -168,6 +173,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
   const effectiveToken = entitlementToken || guestEntitledToken;
   const isSubscriptionEntitled = isEntitled && entitlementSource === 'subscription';
+  const isCreditPackEntitled =
+    isEntitled && entitlementSource === 'credit_pack' && creditBalance !== null && creditBalance > 0;
   const remainingSubscriptionExports =
     subscriptionExportQuota !== null && subscriptionExportsUsed !== null
       ? Math.max(0, subscriptionExportQuota - subscriptionExportsUsed)
@@ -412,6 +419,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         }
       );
       downloadBlob(blob, filename);
+      if (auth.currentUser) {
+        await checkStatus();
+      }
     } catch (err) {
       console.error('Failed to generate vector PDF:', err);
       setPdfError(err instanceof Error ? err.message : 'Vector PDF generation failed.');
@@ -583,6 +593,26 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     </div>
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
                       UNLOCKED
+                    </span>
+                  </div>
+                ) : isCreditPackEntitled ? (
+                  <div
+                    className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs"
+                    data-testid="credit-pack-entitlement-banner"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Coins className="w-4 h-4 text-state-success shrink-0" aria-hidden="true" />
+                      <div>
+                        <span className="font-bold">
+                          Prepaid Credits Active ({creditBalance} {creditBalance === 1 ? 'credit' : 'credits'} remaining)
+                        </span>
+                        <span className="text-[10px] block text-state-success">
+                          Exporting this official sealed PDF uses 1 prepaid workspace credit.
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
+                      PREPAID CREDITS
                     </span>
                   </div>
                 ) : (
@@ -1060,7 +1090,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 ) : (
                   <>
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download Official PDF</span>
+                    <span>
+                      {isCreditPackEntitled ? 'Download Official PDF (Uses 1 Credit)' : 'Download Official PDF'}
+                    </span>
                   </>
                 )}
               </Button>
