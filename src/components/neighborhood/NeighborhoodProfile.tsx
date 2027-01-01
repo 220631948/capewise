@@ -284,7 +284,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 className={`py-1.5 text-xs font-semibold rounded-lg border transition-all ${
                   selectedRadius === rad
                     ? 'border-primary-500 bg-primary-500 text-white shadow-sm'
-                    : 'border-border-default bg-muted text-fg-secondary hover:border-surface-300'
+                    : 'border-border-control bg-muted text-fg-secondary hover:border-surface-300'
                 }`}
               >
                 {rad >= 1000 ? `${rad / 1000} km` : `${rad} m`}
@@ -356,7 +356,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   Nearby Amenities ({profileResult.totalAmenitiesCount})
                 </h5>
               </div>
-              <span className="text-[11px] text-surface-400 capitalize">
+              <span className="text-[11px] text-fg-secondary capitalize">
                 Source: {profileResult.provider}
               </span>
             </div>
@@ -382,7 +382,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                 className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                   selectedCategoryFilter === 'all'
                     ? 'bg-primary-500 text-white border-primary-500'
-                    : 'bg-muted text-fg-secondary border-border-default hover:border-surface-300'
+                    : 'bg-muted text-fg-secondary border-border-control hover:border-surface-300'
                 }`}
               >
                 All Categories ({profileResult.totalAmenitiesCount})
@@ -396,7 +396,7 @@ export const NeighborhoodProfile: React.FC<NeighborhoodProfileProps> = ({
                   className={`min-h-6 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
                     selectedCategoryFilter === cat.category
                       ? 'bg-primary-500 text-white border-primary-500'
-                      : 'bg-muted text-fg-secondary border-border-default hover:border-surface-300'
+                      : 'bg-muted text-fg-secondary border-border-control hover:border-surface-300'
                   }`}
                 >
                   {cat.label} ({cat.count})

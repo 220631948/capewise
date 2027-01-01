@@ -118,7 +118,7 @@ export const MunicipalitySelector: React.FC = () => {
             onClick={() => {
               clearMunicipality();
             }}
-            className="ml-1 mr-2 rounded-full text-surface-400 hover:text-surface-700 hover:bg-surface-200"
+            className="ml-1 mr-2 rounded-full text-fg-secondary hover:text-surface-700 hover:bg-surface-200"
           />
         )}
       </div>

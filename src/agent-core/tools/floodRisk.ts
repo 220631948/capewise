@@ -2,57 +2,62 @@
  * ============================================================
  * FILE: src/agent-core/tools/floodRisk.ts
  * PURPOSE:
- *   Agent tool that assesses flood and coastal setback risk for a Cape
- *   Town parcel using geographic proximity heuristics. Returns a
+ *   Agent tool that assesses riverine floodline, coastal setback, and
+ *   high-water mark risk for a Cape Town parcel by delegating to
+ *   EnvironmentalHazardService.evaluateCoordinate against promulgated
+ *   local City of Cape Town / WCG / DWS hazard polygons. Returns a
  *   quad-state verdict (HAZARD_INTERSECTS, BUFFER_PROXIMITY,
- *   NO_MAPPED_INTERSECTION, UNKNOWN) plus contributing factors and
- *   plain-language recommendations. All calculations are local (Tier-0
- *   computed); no external egress is required.
+ *   NO_MAPPED_INTERSECTION, UNKNOWN), statutory citations, contributing
+ *   factors, and plain-language recommendations. All calculations run
+ *   locally (Tier-0, zero egress, zero cost).
  *
  * RESPONSIBILITIES:
- *   - Validate center [lng, lat] against [-180,180] x [-90,90] and
- *     reject Null-Island [0,0] before any math runs.
- *   - Compute approximate distance to the Cape Town coastline (Table Bay,
- *     False Bay, Atlantic seaboard) and to low-lying Cape Flats catchment
- *     areas using great-circle-style planar approximation.
- *   - Classify flood vulnerability into a quad-state verdict consistent
- *     with the environmental hazard screener (PBI-016 / FEAT-SPAT-002).
- *   - Tag every result with a Tier-0 EvidenceItem (source: computed).
- *   - Never present the result as an authoritative flood certificate or
- *     municipal determination; it is an indicative pre-screen only.
+ *   - Validate center [lng, lat] against EPSG:4326 [-180,180] x [-90,90]
+ *     and reject Null-Island [0,0] before evaluation.
+ *   - Delegate spatial polygon and 100 m metric buffer screening to
+ *     EnvironmentalHazardService.evaluateCoordinate.
+ *   - Honor includeCoastalSetback (when false, exclude COASTAL_SETBACK
+ *     and HIGH_WATER_MARK features prior to verdict classification).
+ *   - Map EnvironmentalHazardResult into backward-compatible
+ *     FloodRiskOutput with conservative fail-closed UNKNOWN handling.
+ *   - Emit a Tier-0 EvidenceItem recording local://coctEnvironmentalHazards,
+ *     statutory citations, and exact verdict provenance.
+ *   - Never state that a parcel is "clear", "flood-clear", or "climate-safe".
  *
  * ARCHITECTURE ROLE:
  *   Registered as 'flood_risk' in tools/registry. Consumed by the
- *   deterministic planner for flood_risk_assessment-style queries and by
- *   the execution loop as a local (egress-free) Tier-0 first step.
+ *   deterministic planner for flood_risk_check and parcel_due_diligence
+ *   intents and by the MCP bridge as an unauthenticated Tier-0 tool.
  *
  * KEY ELEMENTS:
- *   - FloodRiskInput / FloodRiskOutput
- *   - floodRiskTool: CapeWiseTool implementation
- *   - COASTLINE_POINTS / CAPE_FLATS_CENTROID: geographic reference data
+ *   - FloodRiskInput / FloodRiskOutput / FloodVerdict / FloodVulnerabilityIndex
+ *   - createFloodRiskTool: injectable factory for deterministic testing
+ *   - floodRiskTool: default CapeWiseTool implementation
  *
  * DEPENDENCIES:
  *   - ../types (CapeWiseTool, ToolResult, EvidenceItem, AgentToolContext, LngLat)
+ *   - ../../services/spatial/EnvironmentalHazardService
+ *   - ../../types/environmentalHazard
+ *   - ../../utils/coordinateGuards
  *
  * DATA FLOW:
  *   Input:
  *     center: [lng, lat], includeCoastalSetback (boolean, default true)
  *   Output:
- *     ToolResult with JSON flood risk assessment + Tier-0 EvidenceItem
+ *     ToolResult with JSON FloodRiskOutput + Tier-0 EvidenceItem
  *
  * CHANGE NOTES:
- *   - 2026-11-06: Initial implementation. Fills the agent-core gap for
- *     flood risk assessment; PBI-016 implemented the Express service and
- *     routes but no agent-core tool existed. Reference geography is
- *     approximate (Cape Town coastline / Cape Flats centroid) and is
- *     clearly labeled as indicative.
+ *   - 2026-11-06: Initial implementation using approximate coastal points.
+ *   - 2026-12-30: Replaced hardcoded COASTLINE_POINTS / CAPE_FLATS_CENTROID
+ *     Haversine heuristics with delegation to EnvironmentalHazardService
+ *     against promulgated local CoCT/WCG/DWS polygons; added conservative
+ *     UNKNOWN handling and local://coctEnvironmentalHazards provenance.
  *
  * AI AGENT NOTES:
- *   - Zero-cost (cents): pure local computation, no upstream calls.
- *   - Verdict is indicative pre-screening, not authoritative flood data.
- *   - Distance estimates use a spherical-earth planar approximation
- *     (1 degree ~ 111 km); sufficient for screening, not for surveying.
- *   - No egress hosts declared (computed locally).
+ *   - Zero-cost (cents), unauthenticated (requiresAuth: false), zero egress.
+ *   - Verdict is an indicative pre-screen grounded in promulgated local
+ *     polygons, never an authoritative floodline certificate.
+ *   - Never claim a parcel is "clear", "flood-clear", or "climate-safe".
  * ============================================================
  */
 import type {
@@ -62,83 +67,49 @@ import type {
   LngLat,
   ToolResult,
 } from '../types';
-import { haversineKilometersLngLat } from '../../utils/haversine';
+import { EnvironmentalHazardService } from '../../services/spatial/EnvironmentalHazardService';
+import type {
+  EnvironmentalHazardEvaluationOptions,
+  EnvironmentalHazardResult,
+  EnvironmentalHazardVerdict,
+  HazardCitation,
+  HazardIntersectionDetail,
+} from '../../types/environmentalHazard';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  isNullIsland,
+} from '../../utils/coordinateGuards';
+
+export const FLOOD_RISK_DATASET_SOURCE = 'local://coctEnvironmentalHazards';
 
 export interface FloodRiskInput {
   center: LngLat;
   includeCoastalSetback?: boolean;
 }
 
-export type FloodVerdict =
-  | 'HAZARD_INTERSECTS'
-  | 'BUFFER_PROXIMITY'
-  | 'NO_MAPPED_INTERSECTION'
-  | 'UNKNOWN';
+export type FloodVerdict = EnvironmentalHazardVerdict;
+
+export type FloodVulnerabilityIndex = 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
 
 export interface FloodRiskOutput {
   verdict: FloodVerdict;
-  floodVulnerabilityIndex: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH';
-  distanceToCoastKm: number | null;
-  distanceToCapeFlatsKm: number | null;
+  floodVulnerabilityIndex: FloodVulnerabilityIndex;
+  nearestDistanceMeters: number;
+  primaryHazard: HazardIntersectionDetail | null;
+  allHazards: HazardIntersectionDetail[];
+  statutoryNotice: string;
+  citations: HazardCitation[];
   contributingFactors: string[];
   recommendations: string[];
   advisory: string;
 }
 
-// Approximate Cape Town coastline reference points ([lng, lat]).
-const COASTLINE_POINTS: LngLat[] = [
-  [18.4157, -33.9137], // Table Bay / Woodbridge Island
-  [18.4241, -33.9059], // Table Bay / Durbanville coast
-  [18.4667, -33.9249], // Table Bay / Salt River mouth area
-  [18.4833, -33.9500], // False Bay / Muizenberg
-  [18.4200, -34.0500], // False Bay / Strandfontein
-  [18.3500, -33.9500], // Atlantic / Sea Point
-  [18.3900, -34.0000], // Atlantic / Camps Bay
-  [18.4300, -34.1000], // False Bay / Gordon's Bay area
-];
+export type CoordinateHazardEvaluator = (
+  lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
+  options?: EnvironmentalHazardEvaluationOptions
+) => EnvironmentalHazardResult;
 
-// Approximate Cape Flats low-lying catchment centroid ([lng, lat]).
-const CAPE_FLATS_CENTROID: LngLat = [18.5500, -34.0000];
-
-// Distance thresholds (km) for classification.
-const COASTAL_BUFFER_KM = 2.0; // within 2 km of coast = coastal setback zone
-const CAPE_FLATS_BUFFER_KM = 5.0; // within 5 km of Cape Flats centroid = low-lying
-
-function distanceToNearestCoast(center: LngLat): number {
-  let min = Infinity;
-  for (const p of COASTLINE_POINTS) {
-    const d = haversineKilometersLngLat(center, p);
-    if (d < min) min = d;
-  }
-  return min;
-}
-
-function distanceToCapeFlats(center: LngLat): number {
-  return haversineKilometersLngLat(center, CAPE_FLATS_CENTROID);
-}
-
-function classifyVerdict(
-  distToCoast: number | null,
-  distToFlats: number | null,
-  includeCoastalSetback: boolean
-): FloodVerdict {
-  // Highest severity wins.
-  if (includeCoastalSetback && distToCoast !== null && distToCoast <= COASTAL_BUFFER_KM) {
-    return 'HAZARD_INTERSECTS';
-  }
-  if (distToFlats !== null && distToFlats <= CAPE_FLATS_BUFFER_KM) {
-    return 'BUFFER_PROXIMITY';
-  }
-  if (includeCoastalSetback && distToCoast !== null && distToCoast <= COASTAL_BUFFER_KM * 2) {
-    return 'BUFFER_PROXIMITY';
-  }
-  if (distToFlats !== null && distToFlats <= CAPE_FLATS_BUFFER_KM * 2) {
-    return 'NO_MAPPED_INTERSECTION';
-  }
-  return 'NO_MAPPED_INTERSECTION';
-}
-
-function floodIndexFromVerdict(verdict: FloodVerdict): 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' {
+function floodIndexFromVerdict(verdict: FloodVerdict): FloodVulnerabilityIndex {
   switch (verdict) {
     case 'HAZARD_INTERSECTS':
       return 'HIGH';
@@ -147,148 +118,219 @@ function floodIndexFromVerdict(verdict: FloodVerdict): 'LOW' | 'MODERATE' | 'ELE
     case 'NO_MAPPED_INTERSECTION':
       return 'MODERATE';
     case 'UNKNOWN':
-      return 'LOW';
+      // Fail-closed: degraded evaluations must never appear as low risk.
+      return 'ELEVATED';
   }
 }
 
-export const floodRiskTool: CapeWiseTool<FloodRiskInput> = {
-  name: 'flood_risk',
-  description:
-    'Assess flood and coastal setback risk for a Cape Town parcel using geographic proximity heuristics. Returns a quad-state verdict, contributing factors and recommendations. Indicative pre-screen only — not an authoritative flood certificate.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      center: {
-        type: 'array',
-        items: { type: 'number' },
-        minItems: 2,
-        maxItems: 2,
-        description: '[lon, lat] EPSG:4326 WGS84 center point',
-      },
-      includeCoastalSetback: {
-        type: 'boolean',
-        default: true,
-        description: 'Include coastal setback (within 2 km of coast) in the assessment',
-      },
-    },
-    required: ['center'],
-  },
-  tier: 'spatial',
-  costEstimateCent: 0,
-  requiresAuth: false,
-  egress: [],
-  handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
-    const [lon, lat] = input.center;
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
-      throw new Error('center must contain finite numbers');
-    }
-    if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
-      throw new Error(
-        `center out of range: lng ${lon} ([-180,180]), lat ${lat} ([-90,90])`
+function buildContributingFactors(
+  result: EnvironmentalHazardResult,
+  includeCoastalSetback: boolean
+): string[] {
+  const factors: string[] = [];
+
+  if (result.verdict === 'HAZARD_INTERSECTS') {
+    for (const hazard of result.allHazards) {
+      factors.push(
+        `Intersects ${hazard.watercourseOrReach} (${hazard.hazardType}; ${hazard.citation.statute} — ${hazard.citation.section})`
       );
     }
-    if (lon === 0 && lat === 0) {
-      throw new Error(
-        'Null-Island guardrail: refusing flood assessment centered on [0,0]'
+  } else if (result.verdict === 'BUFFER_PROXIMITY') {
+    for (const hazard of result.allHazards) {
+      factors.push(
+        `Within ${hazard.distanceMeters} m of ${hazard.watercourseOrReach} (${hazard.hazardType}; ${hazard.citation.statute} — ${hazard.citation.section})`
       );
     }
-
-    const center: LngLat = [lon, lat];
-    const includeCoastalSetback = input.includeCoastalSetback ?? true;
-
-    const distToCoastKm = distanceToNearestCoast(center);
-    const distToCapeFlatsKm = distanceToCapeFlats(center);
-
-    const verdict = classifyVerdict(
-      distToCoastKm,
-      distToCapeFlatsKm,
-      includeCoastalSetback
+  } else if (result.verdict === 'NO_MAPPED_INTERSECTION') {
+    factors.push(
+      `Nearest mapped hazard polygon boundary is approximately ${result.nearestDistanceMeters} m away (outside the 100 m screening buffer)`
     );
-    const floodVulnerabilityIndex = floodIndexFromVerdict(verdict);
+  } else {
+    factors.push(
+      'Environmental hazard evaluation degraded to UNKNOWN; treating vulnerability conservatively as ELEVATED until site verification'
+    );
+  }
 
-    const contributingFactors: string[] = [];
-    const recommendations: string[] = [];
+  if (!includeCoastalSetback) {
+    factors.push(
+      'Coastal setback and high-water mark layers excluded by request (includeCoastalSetback: false)'
+    );
+  }
 
-    if (includeCoastalSetback && distToCoastKm !== null) {
-      contributingFactors.push(
-        `Nearest coastline approximately ${distToCoastKm.toFixed(1)} km away`
-      );
-      if (distToCoastKm <= COASTAL_BUFFER_KM) {
-        contributingFactors.push(
-          'Within coastal setback buffer (<= 2 km from coast)'
-        );
-        recommendations.push(
-          'Verify coastal management setback lines before development planning'
-        );
-      }
-    }
+  return factors;
+}
 
-    if (distToCapeFlatsKm !== null) {
-      contributingFactors.push(
-        `Approximately ${distToCapeFlatsKm.toFixed(1)} km from Cape Flats low-lying catchment centroid`
-      );
-      if (distToCapeFlatsKm <= CAPE_FLATS_BUFFER_KM) {
-        contributingFactors.push('Within low-lying Cape Flats catchment influence zone');
-        recommendations.push(
-          'Check municipal floodline and stormwater infrastructure for the parcel'
-        );
-      }
-    }
+function buildRecommendations(result: EnvironmentalHazardResult): string[] {
+  const recommendations: string[] = [];
 
-    if (contributingFactors.length === 0) {
-      contributingFactors.push(
-        'No significant flood or coastal proximity factors detected at screening resolution'
+  if (result.verdict === 'HAZARD_INTERSECTS') {
+    const hasRiverine = result.allHazards.some((h) => h.category === 'RIVERINE_FLOOD');
+    const hasCoastal = result.allHazards.some(
+      (h) => h.category === 'COASTAL_SETBACK' || h.category === 'HIGH_WATER_MARK'
+    );
+    if (hasRiverine) {
+      recommendations.push(
+        'Obtain a registered civil engineering floodline determination and verify finished floor freeboard under NWA Section 144 and CoCT Policy 21142'
       );
     }
-
+    if (hasCoastal) {
+      recommendations.push(
+        'Verify CoCT Coastal Management By-Law 2020 setback restrictions and NEM:ICMA Section 15 authorization requirements before development planning'
+      );
+    }
+  } else if (result.verdict === 'BUFFER_PROXIMITY') {
     recommendations.push(
-      'Confirm with official municipal floodline data and a site-specific survey'
+      'Apply heightened stormwater attenuation controls and verify minimum floor level freeboard under CoCT Stormwater Policy 21142'
     );
+  } else if (result.verdict === 'NO_MAPPED_INTERSECTION') {
     recommendations.push(
-      'This is an indicative pre-screen, not a statutory flood determination'
+      'Check for unmapped minor watercourses, micro-catchments, and localized stormwater ponding with a site-specific survey'
     );
+  } else {
+    recommendations.push(
+      'Do not rely on a degraded UNKNOWN pre-screen; verify coordinates and commission a site-specific hydrological assessment'
+    );
+  }
 
-    const advisory =
-      verdict === 'HAZARD_INTERSECTS'
-        ? 'Indicative pre-screen: parcel is within or adjacent to a coastal setback zone — elevated flood/erosion exposure; not an authoritative flood certificate. Verify with municipal floodline data.'
-        : verdict === 'BUFFER_PROXIMITY'
-        ? 'Indicative pre-screen: parcel is near a low-lying or coastal area — moderate flood exposure; not an authoritative flood certificate. Confirm with official flood data.'
-        : 'Indicative pre-screen: no significant flood or coastal proximity factors detected at screening resolution; not an authoritative flood certificate. Still verify with official municipal floodline data before relying on this result.';
+  recommendations.push(
+    'Confirm with official municipal floodline data and a registered civil engineering hydrological survey'
+  );
+  recommendations.push(
+    'This is an indicative pre-screen, not an authoritative flood certificate'
+  );
 
-    const output: FloodRiskOutput = {
-      verdict,
-      floodVulnerabilityIndex,
-      distanceToCoastKm: distToCoastKm ?? null,
-      distanceToCapeFlatsKm: distToCapeFlatsKm ?? null,
-      contributingFactors,
-      recommendations,
-      advisory,
-    };
+  return recommendations;
+}
 
-    const evidence: EvidenceItem = {
-      id: `${ctx.traceId}:flood_risk`,
-      source: 'computed',
-      sourceUrl: '',
-      toolName: 'flood_risk',
-      capturedAt: new Date().toISOString(),
-      geometryType: 'point',
-      confidence: 'low',
-      tier: 0,
-      assertions: [
-        `Flood pre-screen verdict: ${verdict} (${floodVulnerabilityIndex} vulnerability)`,
-        'Indicative proximity-based assessment only; not an authoritative flood certificate',
-      ],
-    };
+function buildAdvisory(result: EnvironmentalHazardResult): string {
+  if (result.verdict === 'UNKNOWN') {
+    return `Indicative pre-screen degraded (UNKNOWN verdict) — do not treat as low risk; not an authoritative flood certificate. ${result.statutoryNotice}`;
+  }
+  return `Indicative pre-screen — not an authoritative flood certificate. ${result.statutoryNotice}`;
+}
 
-    return {
-      content: [
-        { type: 'json', data: output },
-        {
-          type: 'text',
-          text: `Flood risk assessment: ${verdict} (${floodVulnerabilityIndex} vulnerability). ${advisory}`,
+export function createFloodRiskTool(
+  evaluateCoordinate: CoordinateHazardEvaluator = (lngLat, options) =>
+    EnvironmentalHazardService.evaluateCoordinate(lngLat, options)
+): CapeWiseTool<FloodRiskInput> {
+  return {
+    name: 'flood_risk',
+    description:
+      'Screen a Cape Town parcel coordinate against promulgated City of Cape Town, WCG, and DWS 1:50/1:100 floodlines, 25/100-year coastal setback lines, and 100 m high-water mark buffers. Returns a quad-state verdict, statutory citations, contributing factors, and recommendations. Indicative pre-screen only — not an authoritative flood certificate.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        center: {
+          type: 'array',
+          items: { type: 'number' },
+          minItems: 2,
+          maxItems: 2,
+          description: '[lon, lat] EPSG:4326 WGS84 center point',
         },
-      ],
-      evidence: [evidence],
-    };
-  },
-};
+        includeCoastalSetback: {
+          type: 'boolean',
+          default: true,
+          description:
+            'Include promulgated coastal setback lines and 100 m high-water mark buffers in the assessment',
+        },
+      },
+      required: ['center'],
+    },
+    tier: 'spatial',
+    costEstimateCent: 0,
+    requiresAuth: false,
+    egress: [],
+    handler: async (input, ctx: AgentToolContext): Promise<ToolResult> => {
+      if (!Array.isArray(input?.center) || input.center.length < 2) {
+        throw new Error('center must be a [lon, lat] tuple of finite numbers');
+      }
+
+      const [lon, lat] = input.center;
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+        throw new Error('center must contain finite numbers');
+      }
+      if (lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        throw new Error(
+          `center out of range: lng ${lon} ([-180,180]), lat ${lat} ([-90,90])`
+        );
+      }
+      if (isNullIsland(lon, lat, NULL_ISLAND_EPSILON_1E4)) {
+        throw new Error(
+          'Null-Island guardrail: refusing flood assessment centered on [0,0]'
+        );
+      }
+
+      const center: LngLat = [lon, lat];
+      const includeCoastalSetback = input.includeCoastalSetback ?? true;
+
+      const hazardResult = evaluateCoordinate(center, { includeCoastalSetback });
+      const floodVulnerabilityIndex = floodIndexFromVerdict(hazardResult.verdict);
+      const contributingFactors = buildContributingFactors(
+        hazardResult,
+        includeCoastalSetback
+      );
+      const recommendations = buildRecommendations(hazardResult);
+      const advisory = buildAdvisory(hazardResult);
+
+      const output: FloodRiskOutput = {
+        verdict: hazardResult.verdict,
+        floodVulnerabilityIndex,
+        nearestDistanceMeters: hazardResult.nearestDistanceMeters,
+        primaryHazard: hazardResult.primaryHazard,
+        allHazards: hazardResult.allHazards,
+        statutoryNotice: hazardResult.statutoryNotice,
+        citations: hazardResult.citations,
+        contributingFactors,
+        recommendations,
+        advisory,
+      };
+
+      const assertions: string[] = [
+        `Flood pre-screen verdict: ${hazardResult.verdict} (${floodVulnerabilityIndex} vulnerability; nearestDistanceMeters=${hazardResult.nearestDistanceMeters})`,
+      ];
+      if (hazardResult.primaryHazard) {
+        assertions.push(
+          `Primary hazard: ${hazardResult.primaryHazard.watercourseOrReach} (${hazardResult.primaryHazard.hazardType})`
+        );
+      }
+      if (hazardResult.citations.length > 0) {
+        assertions.push(
+          `Statutory citations: ${hazardResult.citations
+            .map((c) => `${c.statute} (${c.section})`)
+            .join('; ')}`
+        );
+      }
+      assertions.push(
+        `Source dataset: ${FLOOD_RISK_DATASET_SOURCE} (promulgated CoCT/WCG/DWS environmental hazard polygons)`
+      );
+      assertions.push(
+        'Indicative pre-screen only; not an authoritative flood certificate'
+      );
+
+      const evidence: EvidenceItem = {
+        id: `${ctx.traceId}:flood_risk`,
+        source: FLOOD_RISK_DATASET_SOURCE,
+        sourceUrl: FLOOD_RISK_DATASET_SOURCE,
+        toolName: 'flood_risk',
+        capturedAt: hazardResult.evaluatedAt,
+        geometryType: 'point',
+        confidence: hazardResult.verdict === 'UNKNOWN' ? 'low' : 'medium',
+        tier: 0,
+        assertions,
+      };
+
+      return {
+        content: [
+          { type: 'json', data: output },
+          {
+            type: 'text',
+            text: `Flood risk assessment: ${hazardResult.verdict} (${floodVulnerabilityIndex} vulnerability). ${advisory}`,
+          },
+        ],
+        evidence: [evidence],
+      };
+    },
+  };
+}
+
+export const floodRiskTool: CapeWiseTool<FloodRiskInput> = createFloodRiskTool();

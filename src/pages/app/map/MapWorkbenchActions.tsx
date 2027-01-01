@@ -129,7 +129,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
               type="button"
               aria-label="Export map data, image, or parcel table"
               title="Export"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-border-default/70 bg-elevated/90 px-3 py-2 text-xs font-semibold text-fg-primary shadow-lg backdrop-blur-md hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-border-control bg-elevated/90 px-3 py-2 text-xs font-semibold text-fg-primary shadow-lg backdrop-blur-md hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Download className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
               <span className="hidden lg:inline">Export</span>
@@ -209,7 +209,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
                 "inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 isRightRailActive
                   ? "bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/40 ring-1 ring-primary-500/30"
-                  : "bg-elevated/90 text-fg-primary border-border-default/70 hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
+                  : "bg-elevated/90 text-fg-primary border-border-control hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
               )}
             >
               <Bot className="w-4 h-4 text-primary-500 shrink-0" aria-hidden="true" />
@@ -265,7 +265,7 @@ export const MapWorkbenchActions = React.memo<MapWorkbenchActionsProps>(
                 "inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-lg backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                 showCollaborationPanel
                   ? "bg-primary-500/15 text-primary-700 dark:text-primary-300 border-primary-500/40 ring-1 ring-primary-500/30"
-                  : "bg-elevated/90 text-fg-primary border-border-default/70 hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
+                  : "bg-elevated/90 text-fg-primary border-border-control hover:bg-muted hover:text-primary-600 dark:hover:text-primary-400"
               )}
             >
               <MoreHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />

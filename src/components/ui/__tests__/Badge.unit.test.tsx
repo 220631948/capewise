@@ -46,11 +46,69 @@ describe('Badge primitive', () => {
     }
   });
 
-  test('supports default, secondary, and outline variants', () => {
-    for (const variant of ['default', 'secondary', 'outline'] as const) {
-      const html = renderToStaticMarkup(React.createElement(Badge, { variant }, variant));
-      assert.ok(html.includes(`<span`), `Expected span for variant="${variant}"`);
-      assert.ok(html.includes(variant));
+  test('supports default, secondary, and outline variants with resolved semantic token classes', () => {
+    const extractClassTokens = (html: string): Set<string> => {
+      const match = html.match(/class="([^"]*)"/);
+      assert.ok(match, `Expected class attribute in rendered Badge markup, got: ${html}`);
+      return new Set(match[1].split(/\s+/).filter(Boolean));
+    };
+
+    for (const element of [
+      React.createElement(Badge, null, 'default'),
+      React.createElement(Badge, { variant: 'default' }, 'default'),
+    ]) {
+      const html = renderToStaticMarkup(element);
+      assert.ok(html.includes('<span'), `Expected span for default variant, got: ${html}`);
+      assert.ok(html.includes('default'));
+      const classes = extractClassTokens(html);
+      for (const expectedToken of [
+        'bg-inverse',
+        'text-fg-inverse',
+        'hover:bg-inverse/80',
+        'border-transparent',
+        'dark:border-border-default',
+      ]) {
+        assert.ok(
+          classes.has(expectedToken),
+          `Expected default Badge to include "${expectedToken}", got: ${Array.from(classes).join(' ')}`
+        );
+      }
+      for (const forbiddenToken of [
+        'bg-muted',
+        'bg-surface-900',
+        'text-surface-50',
+        'hover:bg-muted',
+        'hover:bg-surface-900/80',
+      ]) {
+        assert.ok(
+          !classes.has(forbiddenToken),
+          `Expected default Badge to exclude "${forbiddenToken}", got: ${Array.from(classes).join(' ')}`
+        );
+      }
     }
+
+    const secondaryHtml = renderToStaticMarkup(React.createElement(Badge, { variant: 'secondary' }, 'secondary'));
+    assert.ok(secondaryHtml.includes('<span'));
+    assert.ok(secondaryHtml.includes('secondary'));
+    const secondaryClasses = extractClassTokens(secondaryHtml);
+    for (const expectedToken of ['bg-muted/90', 'text-fg-primary', 'border-transparent', 'hover:bg-surface-200']) {
+      assert.ok(
+        secondaryClasses.has(expectedToken),
+        `Expected secondary Badge to include "${expectedToken}", got: ${Array.from(secondaryClasses).join(' ')}`
+      );
+    }
+
+    const outlineHtml = renderToStaticMarkup(React.createElement(Badge, { variant: 'outline' }, 'outline'));
+    assert.ok(outlineHtml.includes('<span'));
+    assert.ok(outlineHtml.includes('outline'));
+    const outlineClasses = extractClassTokens(outlineHtml);
+    for (const expectedToken of ['border-border-default', 'text-fg-primary']) {
+      assert.ok(
+        outlineClasses.has(expectedToken),
+        `Expected outline Badge to include "${expectedToken}", got: ${Array.from(outlineClasses).join(' ')}`
+      );
+    }
+    assert.ok(!outlineClasses.has('bg-inverse'), 'Expected outline Badge to exclude "bg-inverse"');
+    assert.ok(!outlineClasses.has('bg-muted'), 'Expected outline Badge to exclude "bg-muted"');
   });
 });

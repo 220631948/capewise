@@ -145,7 +145,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             size="icon"
             onClick={onClose}
             aria-label="Close Add Layer Dialog"
-            className="rounded-full min-h-[44px] min-w-[44px] text-surface-400 hover:text-surface-900 -mr-2 -mt-2"
+            className="rounded-full min-h-[44px] min-w-[44px] text-fg-secondary hover:text-surface-900 -mr-2 -mt-2"
           >
             <X className="h-4 w-4" />
           </Button>
@@ -166,7 +166,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
 
           <TabsContent value="url" className="mt-0 space-y-4">
             <div className="space-y-1.5">
-               <label htmlFor="add-layer-identity-ref" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Identity Reference</label>
+               <label htmlFor="add-layer-identity-ref" className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary ml-1">Identity Reference</label>
                <Input 
                  id="add-layer-identity-ref"
                  value={label} 
@@ -177,7 +177,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             </div>
 
             <div className="space-y-1.5">
-               <label htmlFor="add-layer-source-url" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Source Connection</label>
+               <label htmlFor="add-layer-source-url" className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary ml-1">Source Connection</label>
                <Input 
                  id="add-layer-source-url"
                  value={url} 
@@ -215,7 +215,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             {!uploadFile ? (
               <button
                 type="button"
-                className="w-full border-2 border-dashed border-border-default rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="w-full border-2 border-dashed border-border-control rounded-xl p-8 flex flex-col items-center justify-center text-center cursor-pointer hover:border-primary-400 hover:bg-primary-500/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 onClick={() => fileInputRef.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
@@ -231,17 +231,18 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               >
                 <FolderUp className="w-8 h-8 text-surface-400 mb-3" aria-hidden="true" />
                 <p className="text-xs font-medium text-fg-secondary">Click to browse or drag file here</p>
-                <p className="text-[10px] text-surface-400 mt-1">Supports .geojson, .kml, .kmz, or zipped Shapefile (.zip) up to 25MB</p>
+                <p className="text-[10px] text-fg-secondary mt-1">Supports .geojson, .kml, .kmz, or zipped Shapefile (.zip) up to 25MB</p>
               </button>
             ) : (
               <div className="bg-elevated border border-border-default p-4 rounded-xl relative">
                 <IconButton
                   type="button"
+                  variant="surface"
                   size="compact"
                   icon={X}
                   label="Remove selected file"
                   onClick={() => setUploadFile(null)}
-                  className="absolute top-2 right-2 bg-muted rounded-full text-surface-400 hover:text-state-error shadow-sm border border-border-default"
+                  className="absolute top-2 right-2 rounded-full text-fg-secondary hover:text-state-error shadow-sm"
                 />
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-10 h-10 bg-primary-500/10 text-primary-500 rounded-lg flex items-center justify-center shrink-0">
@@ -254,7 +255,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                 </div>
 
                 <div className="space-y-1.5">
-                   <label htmlFor="add-layer-upload-name" className="text-[10px] font-bold uppercase tracking-widest text-surface-400 ml-1">Layer Name</label>
+                   <label htmlFor="add-layer-upload-name" className="text-[10px] font-bold uppercase tracking-widest text-fg-secondary ml-1">Layer Name</label>
                    <Input 
                      id="add-layer-upload-name"
                      value={uploadName} 
@@ -307,12 +308,12 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                     <strong>{lastUploadResult?.validFeatureCount ?? validationResults.valid}</strong> / {validationResults.total} features normalized to WGS84.
                   </p>
                   {lastUploadResult?.crs?.reprojected && (
-                    <p className="text-[11px] opacity-90">
+                    <p className="text-[11px]">
                       Reprojected from <strong>{lastUploadResult.crs.name}</strong> to EPSG:4326.
                     </p>
                   )}
                   {lastUploadResult?.jobId && (
-                    <p className="text-[11px] opacity-90">
+                    <p className="text-[11px]">
                       Background CoCT enrichment started (Job <code className="font-mono">{lastUploadResult.jobId}</code>).
                     </p>
                   )}
@@ -321,7 +322,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                       <p className="font-semibold text-state-success mb-1 flex items-center gap-1">
                         <AlertTriangle className="w-3 h-3 text-state-warning" aria-hidden="true" /> Missing Properties:
                       </p>
-                      <ul className="list-disc list-inside opacity-90 pl-1 space-y-0.5">
+                      <ul className="list-disc list-inside pl-1 space-y-0.5">
                         {validationResults.missingErfNumber > 0 && <li>{validationResults.missingErfNumber} missing 'erfNumber'</li>}
                         {validationResults.missingMunicipality > 0 && <li>{validationResults.missingMunicipality} missing 'municipality'</li>}
                         {validationResults.missingZoning > 0 && <li>{validationResults.missingZoning} missing 'zoning'</li>}
@@ -354,7 +355,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
         </Tabs>
         
         <div className="mt-6 flex justify-center">
-          <Button variant="ghost" onClick={onClose} className="h-9 text-surface-400 font-bold hover:text-surface-900 hover:bg-transparent text-[10px]">Close</Button>
+          <Button variant="ghost" onClick={onClose} className="h-9 text-fg-secondary font-bold hover:text-surface-900 hover:bg-transparent text-[10px]">Close</Button>
         </div>
       </DialogContent>
     </Dialog>

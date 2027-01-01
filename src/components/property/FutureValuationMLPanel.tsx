@@ -214,7 +214,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-surface-100 pb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="p-1.5 rounded-lg bg-primary-50 text-primary-600 border border-primary-100">
+            <span className="p-1.5 rounded-lg bg-primary-tint text-fg-primary-tint border border-primary-tint">
               <Brain className="w-4 h-4" />
             </span>
             <h3 className="text-lg font-bold text-surface-900 tracking-tight">
@@ -282,7 +282,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               <Sliders className="w-3.5 h-3.5 text-surface-500" />
               Forecast Horizon
             </span>
-            <span className="font-bold text-primary-600 font-mono bg-primary-50 px-2 py-0.5 rounded border border-primary-100">
+            <span className="font-bold text-fg-primary-tint font-mono bg-primary-tint px-2 py-0.5 rounded border border-primary-tint">
               +{horizonYears} Years ({currentYear + horizonYears})
             </span>
           </div>
@@ -320,7 +320,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
                 scenario === 'base'
-                  ? "bg-primary-50 border-primary-300 text-primary-900 font-bold"
+                  ? "bg-primary-tint border-primary-tint text-fg-primary-tint font-bold"
                   : "bg-surface-50 border-surface-200 text-surface-600 hover:bg-surface-100"
               )}
             >
@@ -346,7 +346,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               className={cn(
                 "px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left truncate transition-all",
                 scenario === 'rezoning_uplift'
-                  ? "bg-primary-50 border-primary-300 text-primary-900 font-bold"
+                  ? "bg-primary-tint border-primary-tint text-fg-primary-tint font-bold"
                   : "bg-surface-50 border-surface-200 text-surface-600 hover:bg-surface-100"
               )}
             >
@@ -375,15 +375,15 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
         <div className="p-4 rounded-xl bg-surface-50 border border-surface-200/80">
           <div className="text-[11px] font-semibold text-surface-500 uppercase tracking-wider">Present Value (2026)</div>
           <div className="text-xl font-bold text-surface-900 mt-1">{formatZarCompact(baseVal, ML_VALUATION_COMPACT_OPTIONS)}</div>
-          <div className="text-[10px] text-surface-400 mt-1">CoCT Cadastre Benchmark</div>
+          <div className="text-[10px] text-fg-secondary mt-1">CoCT Cadastre Benchmark</div>
         </div>
 
         {/* Projected Value */}
-        <div className="p-4 rounded-xl bg-primary-50/60 border border-primary-100">
-          <div className="text-[11px] font-semibold text-primary-700 uppercase tracking-wider">
+        <div className="p-4 rounded-xl bg-primary-tint border border-primary-tint">
+          <div className="text-[11px] font-semibold text-fg-primary-tint uppercase tracking-wider">
             Target ({currentYear + horizonYears})
           </div>
-          <div className="text-xl font-bold text-primary-950 mt-1">{formatZarCompact(projectedValue, ML_VALUATION_COMPACT_OPTIONS)}</div>
+          <div className="text-xl font-bold text-fg-primary mt-1">{formatZarCompact(projectedValue, ML_VALUATION_COMPACT_OPTIONS)}</div>
           <div className="flex items-center gap-1 text-[11px] font-bold text-state-success mt-1">
             <TrendingUp className="w-3.5 h-3.5" />
             <span>+{percentageGain}% total</span>
@@ -403,7 +403,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
           <div className="text-xs font-mono font-bold text-surface-800 mt-1.5">
             {formatZarCompact(targetPoint?.lowerBound || projectedValue * 0.9, ML_VALUATION_COMPACT_OPTIONS)} – {formatZarCompact(targetPoint?.upperBound || projectedValue * 1.1, ML_VALUATION_COMPACT_OPTIONS)}
           </div>
-          <div className="text-[10px] text-surface-400 mt-1">85% Confidence Interval</div>
+          <div className="text-[10px] text-fg-secondary mt-1">85% Confidence Interval</div>
         </div>
       </div>
 
@@ -414,7 +414,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             <TrendingUp className="w-4 h-4 text-primary-600" />
             Valuation Curve (2018 Historical Roll to {currentYear + horizonYears} Projection)
           </h4>
-          <span className="text-[10px] text-surface-400 italic">Values expressed in ZAR (Rand)</span>
+          <span className="text-[10px] text-fg-secondary italic">Values expressed in ZAR (Rand)</span>
         </div>
 
         <div className="h-64 w-full min-h-[256px] bg-surface-50/50 p-3 rounded-xl border border-surface-200/70 relative">
@@ -473,13 +473,13 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
                       const data = payload[0].payload as ProjectionDataPoint;
                       const val = data.projectedBase || data.historical || 0;
                       return (
-                        <div className="bg-surface-900 text-white p-3 rounded-xl border border-surface-800 shadow-2xl text-xs space-y-1">
-                          <div className="font-bold text-primary-400">{data.year} ({data.label})</div>
-                          <div className="font-mono font-bold text-sm text-state-success">
+                        <div className="bg-elevated text-fg-primary p-3 rounded-xl border border-border-default shadow-2xl text-xs space-y-1">
+                          <div className="font-bold text-fg-secondary">{data.year} ({data.label})</div>
+                          <div className="font-mono font-bold text-sm text-fg-primary">
                             {formatZarCompact(val, ML_VALUATION_COMPACT_OPTIONS)}
                           </div>
                           {data.upperBound && (
-                            <div className="text-[10px] text-surface-400">
+                            <div className="text-[10px] text-fg-secondary">
                               Range: {formatZarCompact(data.lowerBound || 0, ML_VALUATION_COMPACT_OPTIONS)} – {formatZarCompact(data.upperBound, ML_VALUATION_COMPACT_OPTIONS)}
                             </div>
                           )}

@@ -66,7 +66,7 @@ const ONE_WARD = {
           ],
         ],
       },
-      properties: { OBJECTID: 42, WARD_NAME: 'Ward 42', WARD_CODE: '101' },
+      properties: { OBJECTID: 42, WARD_NAME: 'Ward 42', WARD_YEAR: 2026 },
     },
   ],
 };

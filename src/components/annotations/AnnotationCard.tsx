@@ -111,7 +111,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
                 <div className="p-1 px-1.5 rounded bg-surface-100 border border-surface-200 text-caption font-bold uppercase tracking-wider text-surface-500 flex items-center gap-1">
                    <TargetIcon className="h-2 w-2" /> {annotation.targetType.replace('-', ' ')}
                 </div>
-                <span className="text-[10px] text-surface-400 font-medium flex items-center gap-1">
+                <span className="text-[10px] text-fg-secondary font-medium flex items-center gap-1">
                    <Clock className="h-2.5 w-2.5" />
                    {updatedAtMs !== null ? format(updatedAtMs, 'MMM d, yyyy') : 'Recently'}
                 </span>
@@ -145,7 +145,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
                 Verified: {annotation.sourceRefs.length} Source{annotation.sourceRefs.length !== 1 ? 's' : ''}
              </div>
            ) : (
-             <div className="text-caption text-surface-400 font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-surface-200 bg-surface-50 rounded">
+             <div className="text-caption text-fg-secondary font-bold uppercase tracking-tighter self-center px-1.5 py-0.5 border border-surface-200 bg-surface-50 rounded">
                 Metadata: Not Available
              </div>
            )}
@@ -178,7 +178,7 @@ export const AnnotationCard: React.FC<AnnotationCardProps> = ({
              ref={deleteButtonRef}
              variant="ghost" 
              size="icon" 
-             className="h-7 w-7 ml-auto text-surface-400 hover:text-state-error hover:bg-state-error/15"
+             className="h-7 w-7 ml-auto text-fg-secondary hover:text-state-error hover:bg-state-error/15"
              onClick={() => onDelete(annotation.id)}
              aria-label={`Delete annotation ${annotation.title}`}
              title="Delete annotation"

@@ -174,7 +174,7 @@ export const ImpersonationLogsPage: React.FC = () => {
 
         <button
           onClick={fetchLogs}
-          className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-fg-primary rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          className="p-2 bg-elevated border border-border-control text-fg-secondary hover:text-fg-primary rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
           <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Refresh Audit Vault</span>
@@ -228,26 +228,26 @@ export const ImpersonationLogsPage: React.FC = () => {
             <tbody className="divide-y divide-border-default">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-surface-400">
+                  <td colSpan={7} className="py-8 text-center text-fg-secondary">
                     Querying audit trails...
                   </td>
                 </tr>
               ) : filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-surface-400">
+                  <td colSpan={7} className="py-8 text-center text-fg-secondary">
                     No session actions reported.
                   </td>
                 </tr>
               ) : (
                 filteredLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-muted/10 transition-colors">
-                    <td className="py-4 px-4 font-mono text-[11px] text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 font-mono text-[11px] text-fg-secondary dark:text-surface-500">
                       <div className="flex flex-col">
                         <span className="truncate max-w-[140px]" title={log.sessionId || log.id}>
                           {log.sessionId || log.id}
                         </span>
                         {log.ip && (
-                          <span className="text-[10px] text-surface-400 mt-0.5" title={log.userAgent || undefined}>
+                          <span className="text-[10px] text-fg-secondary mt-0.5" title={log.userAgent || undefined}>
                             IP: {log.ip}
                           </span>
                         )}
@@ -258,7 +258,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                         <span className="font-semibold text-fg-primary">
                           {log.extra?.adminEmail || 'Administrator'}
                         </span>
-                        <span className="text-[10px] text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
+                        <span className="text-[10px] text-fg-secondary dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
                           UID: {log.adminUid}
                         </span>
                       </div>
@@ -268,7 +268,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                         <span className="font-semibold text-fg-primary">
                           {log.extra?.targetEmail || 'Target User'}
                         </span>
-                        <span className="text-[10px] text-surface-400 dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
+                        <span className="text-[10px] text-fg-secondary dark:text-surface-500 font-mono mt-0.5 truncate max-w-[150px]">
                           UID: {log.targetUid}
                         </span>
                       </div>
@@ -301,7 +301,7 @@ export const ImpersonationLogsPage: React.FC = () => {
                     <td className="py-4 px-4 text-right text-[11px] font-mono text-fg-secondary">
                       {formatDurationMs(log.durationMs, log.action)}
                     </td>
-                    <td className="py-4 px-4 text-right text-[11px] font-mono text-surface-400 dark:text-surface-500">
+                    <td className="py-4 px-4 text-right text-[11px] font-mono text-fg-secondary dark:text-surface-500">
                       {formatTimestamp(log.timestamp)}
                     </td>
                   </tr>

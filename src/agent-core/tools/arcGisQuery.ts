@@ -24,7 +24,8 @@
  * KEY ELEMENTS:
  *   - COCT_FEATURE_ENDPOINTS: canonical Property/Zoning layer URLs.
  *   - assertValidCenter(): EPSG:4326 + Null-Island guardrails.
- *   - queryFeatureServer(): generic GET query returning GeoJSON.
+ *   - queryFeatureServerWithMeta(): generic GET query returning GeoJSON + exceededTransferLimit.
+ *   - queryFeatureServer(): backward-compatible GET query returning GeoJSON.
  *
  * DEPENDENCIES:
  *   - geojson types
@@ -37,6 +38,13 @@
  *     Parsed GeoJSON FeatureCollection JSON (raw unknown, typed at call site)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added HTTP 200 ArcGIS error & features-array validation,
+ *     resultOffset/orderByFields pagination parameters, and
+ *     queryFeatureServerWithMeta returning exceededTransferLimit metadata.
+ *   - 2026-12-30: Added optional caller AbortSignal support to FeatureQueryParams
+ *     and queryFeatureServer, composing caller cancellation with the 8-second
+ *     default timeout via AbortSignal.any (with an AbortController + setTimeout
+ *     fallback).
  *   - 2026-09-06: Initial extraction for the agent-core tool skeleton.
  *     Uses direct FeatureServer URLs (public, CORS-open) rather than the
  *     /api/proxy contract, which is not yet documented for agent use.
@@ -98,20 +106,116 @@ function toEsriPolygonGeometry(polygonJson: unknown): string {
   return JSON.stringify({ rings, spatialReference: { wkid: 4326 } });
 }
 
+export interface ArcGisFeatureCollection extends FeatureCollection {
+  exceededTransferLimit?: boolean;
+  properties?: {
+    exceededTransferLimit?: boolean;
+    [key: string]: unknown;
+  };
+}
+
 export interface FeatureQueryParams {
   center?: LngLat;
   polygonJson?: unknown;
   bbox?: Wgs84Bbox;
   outFields?: string[];
   maxFeatures?: number;
+  resultOffset?: number;
+  orderByFields?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
-export async function queryFeatureServer(
+export interface FeatureServerQueryResult {
+  featureCollection: ArcGisFeatureCollection;
+  exceededTransferLimit: boolean;
+}
+
+function createTimeoutError(timeoutMs: number): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException(
+      `FeatureServer query timed out after ${timeoutMs}ms`,
+      'TimeoutError'
+    );
+  }
+  const err = new Error(`FeatureServer query timed out after ${timeoutMs}ms`);
+  err.name = 'TimeoutError';
+  return err;
+}
+
+function composeFeatureQuerySignal(
+  timeoutMs: number,
+  callerSignal?: AbortSignal
+): { signal?: AbortSignal; cleanup: () => void } {
+  const hasTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
+
+  if (!hasTimeout) {
+    return { signal: callerSignal, cleanup: () => {} };
+  }
+
+  if (!callerSignal) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return { signal: AbortSignal.timeout(timeoutMs), cleanup: () => {} };
+    }
+    if (typeof AbortController === 'undefined') {
+      return { cleanup: () => {} };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(createTimeoutError(timeoutMs));
+    }, timeoutMs);
+    return {
+      signal: controller.signal,
+      cleanup: () => clearTimeout(timer),
+    };
+  }
+
+  if (
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.timeout === 'function' &&
+    typeof AbortSignal.any === 'function'
+  ) {
+    return {
+      signal: AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]),
+      cleanup: () => {},
+    };
+  }
+
+  if (typeof AbortController === 'undefined') {
+    return { signal: callerSignal, cleanup: () => {} };
+  }
+
+  const controller = new AbortController();
+  if (callerSignal.aborted) {
+    controller.abort(callerSignal.reason);
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+
+  const onCallerAbort = () => {
+    clearTimeout(timer);
+    controller.abort(callerSignal.reason);
+  };
+  const timer = setTimeout(() => {
+    callerSignal.removeEventListener('abort', onCallerAbort);
+    controller.abort(createTimeoutError(timeoutMs));
+  }, timeoutMs);
+
+  callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    },
+  };
+}
+
+export async function queryFeatureServerWithMeta(
   endpoint: string,
   params: FeatureQueryParams,
   fetcher: typeof fetch
-): Promise<FeatureCollection> {
+): Promise<FeatureServerQueryResult> {
   const query = new URLSearchParams();
   query.set('where', '1=1');
   query.set('f', 'geojson');
@@ -122,6 +226,19 @@ export async function queryFeatureServer(
     'resultRecordCount',
     String(Math.min(params.maxFeatures ?? 50, 200))
   );
+  if (
+    params.resultOffset !== undefined &&
+    Number.isFinite(params.resultOffset) &&
+    params.resultOffset >= 0
+  ) {
+    query.set('resultOffset', String(Math.floor(params.resultOffset)));
+  }
+  if (params.orderByFields) {
+    const trimmedOrder = params.orderByFields.trim();
+    if (trimmedOrder) {
+      query.set('orderByFields', trimmedOrder);
+    }
+  }
 
   if (params.bbox !== undefined) {
     const validation = validateWgs84Bbox(params.bbox);
@@ -146,20 +263,72 @@ export async function queryFeatureServer(
   }
 
   const timeoutMs = params.timeoutMs ?? DEFAULT_FEATURE_QUERY_TIMEOUT_MS;
+  const { signal, cleanup } = composeFeatureQuerySignal(timeoutMs, params.signal);
   const fetchInit: RequestInit = {
     headers: { Accept: 'application/geo+json, application/json' },
+    ...(signal ? { signal } : {}),
   };
-  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
-    fetchInit.signal = AbortSignal.timeout(timeoutMs);
-  }
 
-  const response = await fetcher(`${endpoint}/query?${query.toString()}`, fetchInit);
-  if (!response.ok) {
-    throw new Error(
-      `FeatureServer query failed (${response.status}): ${response.statusText}`
-    );
+  try {
+    const response = await fetcher(`${endpoint}/query?${query.toString()}`, fetchInit);
+    if (!response.ok) {
+      throw new Error(
+        `FeatureServer query failed (${response.status}): ${response.statusText}`
+      );
+    }
+    const payload = (await response.json()) as unknown;
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('FeatureServer query returned invalid JSON payload');
+    }
+    const record = payload as Record<string, unknown>;
+    if (record.error !== undefined && record.error !== null) {
+      const errObj =
+        typeof record.error === 'object'
+          ? (record.error as Record<string, unknown>)
+          : null;
+      const code = errObj?.code !== undefined ? String(errObj.code) : 'unknown';
+      const message =
+        typeof errObj?.message === 'string' && errObj.message.trim()
+          ? errObj.message.trim()
+          : typeof record.error === 'string'
+            ? record.error
+            : 'Unknown ArcGIS error';
+      throw new Error(`FeatureServer ArcGIS error (${code}): ${message}`);
+    }
+    if (!Array.isArray(record.features)) {
+      throw new Error(
+        'FeatureServer query returned malformed payload: features is not an array'
+      );
+    }
+
+    const properties =
+      record.properties && typeof record.properties === 'object'
+        ? (record.properties as Record<string, unknown>)
+        : null;
+    const exceededTransferLimit =
+      record.exceededTransferLimit === true ||
+      properties?.exceededTransferLimit === true;
+
+    return {
+      featureCollection: payload as ArcGisFeatureCollection,
+      exceededTransferLimit,
+    };
+  } finally {
+    cleanup();
   }
-  return (await response.json()) as FeatureCollection;
+}
+
+export async function queryFeatureServer(
+  endpoint: string,
+  params: FeatureQueryParams,
+  fetcher: typeof fetch
+): Promise<ArcGisFeatureCollection> {
+  const { featureCollection } = await queryFeatureServerWithMeta(
+    endpoint,
+    params,
+    fetcher
+  );
+  return featureCollection;
 }
 
 export { assertValidCenter };

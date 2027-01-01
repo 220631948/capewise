@@ -216,7 +216,7 @@ export const OsintDrawer: React.FC<OsintDrawerProps> = ({
                  <Button onClick={onInitiateLocationCorrection} className="w-full text-xs justify-start" variant="primary">
                     <Crosshair className="h-3 w-3 mr-2" /> Correct Location
                  </Button>
-                 <div className="p-2 border border-primary-100 bg-primary-50 rounded text-[10px] text-primary-700 leading-tight mb-1">
+                 <div className="p-2 border border-primary-tint bg-primary-tint rounded text-[10px] text-fg-primary-tint leading-tight mb-1">
                     Click "Correct Location" to open the location correction dialog.
                  </div>
                   <Button className="w-full text-xs justify-start" variant="outline" onClick={() => toast({ title: "Note Functionality", description: "Add Investigation Note functionality initiated.", variant: "info" })}>

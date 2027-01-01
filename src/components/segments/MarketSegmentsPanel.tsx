@@ -50,7 +50,7 @@ export const MarketSegmentsPanel: React.FC<Props> = ({ segmentation, className }
   return (
     <div className={cn("bg-surface-50 p-4 rounded-lg border border-surface-200 mt-4", className)}>
       <div className="flex items-start justify-between mb-3">
-        <span className="text-[10px] uppercase font-bold text-surface-400 tracking-wider flex items-center gap-1.5">
+        <span className="text-[10px] uppercase font-bold text-fg-secondary tracking-wider flex items-center gap-1.5">
           <PieChart className="h-3 w-3" /> Market Segmentation
         </span>
         <ConfidenceScoreBadge 
@@ -85,7 +85,7 @@ export const MarketSegmentsPanel: React.FC<Props> = ({ segmentation, className }
       </div>
       
       <div className="mt-3 pt-2 pl-1 border-t border-surface-200 flex justify-end items-center">
-         <span className="text-caption text-surface-400">{new Date(segmentation.evaluatedAt).toLocaleString()}</span>
+         <span className="text-caption text-fg-secondary">{new Date(segmentation.evaluatedAt).toLocaleString()}</span>
       </div>
     </div>
   );
