@@ -74,7 +74,7 @@ import { cn } from "@/lib/utils";
 const MapLegend = lazy(() => import("@/components/map/MapLegend").then(m => ({ default: m.MapLegend })));
 const UnifiedMapControlStack = lazy(() => import("@/components/map/controls/UnifiedMapControlStack").then(m => ({ default: m.UnifiedMapControlStack })));
 import { MapStatusHUD } from "@/components/map/controls/MapStatusHUD";
-import { LayerAttributionBar } from "@/components/map/LayerAttributionBar";
+const LayerAttributionBar = lazy(() => import("@/components/map/LayerAttributionBar").then(m => ({ default: m.LayerAttributionBar })));
 import { GeographicScopeBar } from "@/components/map/GeographicScopeBar";
 import { GuestMapTip } from "@/components/map/GuestMapTip";
 import { OverviewMiniMap } from "@/components/map/OverviewMiniMap";
@@ -115,6 +115,7 @@ export interface MapStatusZoneProps {
   injectedOpenDataLayers: any[];
   onRemoveInjectedLayer: (id: string) => void;
   onUpdateInjectedLayerOpacity: (id: string, opacity: number) => void;
+  onToggleInjectedLayerVisibility?: (id: string) => void;
   viewportBBox: [number, number, number, number] | null;
   mapTheme: string;
   isDarkSurface?: boolean;
@@ -263,6 +264,7 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
   injectedOpenDataLayers,
   onRemoveInjectedLayer,
   onUpdateInjectedLayerOpacity,
+  onToggleInjectedLayerVisibility,
   viewportBBox,
   mapTheme,
   isDarkSurface,
@@ -319,12 +321,15 @@ export const MapStatusZone: React.FC<MapStatusZoneProps> = ({
 
       {/* Layer Attribution Bar */}
       {injectedOpenDataLayers.length > 0 && (
-        <LayerAttributionBar
-          activeLayers={injectedOpenDataLayers}
-          onRemoveLayer={onRemoveInjectedLayer}
-          onUpdateOpacity={onUpdateInjectedLayerOpacity}
-          className="bottom-[calc(var(--hud-bottom-inset)+2.75rem)] left-[var(--hud-side-inset)] md:left-56 pointer-events-auto max-w-[calc(100vw-1rem)]"
-        />
+        <Suspense fallback={null}>
+          <LayerAttributionBar
+            activeLayers={injectedOpenDataLayers}
+            onRemoveLayer={onRemoveInjectedLayer}
+            onUpdateOpacity={onUpdateInjectedLayerOpacity}
+            onToggleVisibility={onToggleInjectedLayerVisibility}
+            className="bottom-[calc(var(--hud-bottom-inset)+2.75rem)] left-[var(--hud-side-inset)] md:left-56 pointer-events-auto max-w-[calc(100vw-1rem)]"
+          />
+        </Suspense>
       )}
 
       {/* Overview Mini-Map (Bottom-Right, offset horizontally left of control stack
