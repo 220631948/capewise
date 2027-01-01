@@ -31,7 +31,8 @@ export type AmenityCategory =
   | 'groceryRetail'
   | 'publicParks'
   | 'mycitiBusStops'
-  | 'railStations';
+  | 'railStations'
+  | 'universityCampuses';
 
 export interface AccessibilityAmenity {
   id: string;
@@ -80,6 +81,7 @@ export interface AccessibilityAmenityCounts {
   publicParks: number;
   mycitiBusStops: number;
   railStations: number;
+  universityCampuses?: number;
 }
 
 export interface AccessibilityScorecard {
