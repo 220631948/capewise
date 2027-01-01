@@ -99,6 +99,7 @@ import {
   queryCCTZoningByCoords,
   searchCCTParcels,
 } from '../source_connectors/cctOpenDataClient.ts';
+import { createAgentGeocoderAdapter } from '../server/services/geocodingAdapter.ts';
 import {
   DEMO_CADASTRE_PROVENANCE_FIELDS,
   listGatedDemoParcels,
@@ -820,6 +821,7 @@ export function createCapewiseMcpServerWithDeps(
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(resolverDeps),
+    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
   };
 
   // ==========================================================================
@@ -1339,7 +1341,7 @@ export function createCapewiseMcpServerWithDeps(
         inputSchema: zodShape,
         annotations: {
           readOnlyHint: true,
-          openWorldHint: tool.egress.length > 0,
+          openWorldHint: tool.egress.length > 0 || tool.name === 'osm_geocoder',
         },
         _meta: {
           source: 'agent-core',
