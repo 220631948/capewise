@@ -442,4 +442,71 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
     assert.ok(jsonItem && jsonItem.type === 'json');
     assert.equal((jsonItem.data as { provider?: string }).provider, 'fixture');
   });
+
+  it('runs osm_geocoder via injected deps.geocoder with egress: [] even when resolveHost returns private IPs', async () => {
+    let baseCalled = false;
+    const registry = createDefaultRegistry(
+      makeBaseDeps({
+        fetch: (async () => {
+          baseCalled = true;
+          return new Response('{}', { status: 200 });
+        }) as unknown as typeof fetch,
+        resolveHost: async () => [{ address: '10.0.0.15', family: 4 }],
+        geocoder: {
+          forward: async () => ({
+            source: 'nominatim',
+            providerBaseUrl: 'http://nominatim-geocoder:8080',
+            results: [
+              {
+                address: 'Sea Point, Cape Town, South Africa',
+                lat: -33.9168,
+                lng: 18.3879,
+                source: 'nominatim',
+                confidence: 0.88,
+                osm: {
+                  osmType: 'node',
+                  osmId: 777,
+                  category: 'place',
+                  type: 'suburb',
+                  importance: 0.88,
+                },
+              },
+            ],
+          }),
+          reverse: async () => ({
+            source: 'nominatim',
+            providerBaseUrl: 'https://nominatim.internal.capewise.co.za',
+            results: [
+              {
+                address: 'Sea Point, Cape Town, South Africa',
+                lat: -33.9168,
+                lng: 18.3879,
+                source: 'nominatim',
+                confidence: 0.88,
+                osm: {
+                  osmType: 'node',
+                  osmId: 777,
+                  category: 'place',
+                  type: 'suburb',
+                  importance: 0.88,
+                },
+              },
+            ],
+          }),
+        },
+      })
+    );
+
+    const geocoderTool = findTool(registry, 'osm_geocoder');
+    assert.deepEqual(geocoderTool.egress, []);
+
+    const result = await geocoderTool.handler(
+      { query: 'Sea Point, Cape Town' },
+      { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-geo', budgetRemainingCent: 100 }
+    );
+    assert.equal(baseCalled, false, 'osm_geocoder must not call guarded baseFetch directly');
+    assert.equal(result.evidence.length, 1);
+    assert.equal(result.evidence[0].sourceUrl, 'http://nominatim-geocoder:8080/');
+    assert.match(result.evidence[0].assertions[1], /OpenStreetMap contributors \(ODbL\)/);
+  });
 });
