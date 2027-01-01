@@ -19,7 +19,7 @@
  *
  * KEY ELEMENTS:
  *   - SubscriptionPlanDefinition, PLAN_CATALOG, CreditPackDefinition, CREDIT_PACK_CATALOG
- *   - getPlanDefinition, isPaidPlanTier, isBillingCycle, getPlanPriceZar, getAnnualSavingsZar
+ *   - getPlanDefinition, isPaidPlanTier, planIncludes3dDxfMassing, isBillingCycle, getPlanPriceZar, getAnnualSavingsZar
  *   - isCreditPackId, getCreditPackDefinition, listCreditPacks, listPublicPlans, calculateVatBreakdownZar
  *
  * DEPENDENCIES:
@@ -30,6 +30,8 @@
  *   Output: Authoritative plan or credit pack definition or VAT breakdown in ZAR
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Declared explicit cad3dDxfMassing entitlement on paid tiers (pro, team, enterprise)
+ *     while keeping Pilot (free) restricted to 2D CAD setback previews.
  *   - 2026-12-30: Added server-authoritative annual ZAR pricing (25% annual discount) and
  *     canonical prepaid dossier credit packs (5, 15, 50 credits).
  *   - 2026-12-21: Initial canonical ZAR plan catalog aligned with local SA property SaaS tiers.
@@ -62,6 +64,8 @@ export interface SubscriptionPlanDefinition {
   exportQuota: number;
   mcpMonthlyQuota: number;
   mcpToolTier: McpToolTier;
+  /** Whether this tier includes 4-layer 3D Massing DXF exports under the monthly export quota. */
+  cad3dDxfMassing: boolean;
   popular?: boolean;
   features: readonly string[];
 }
@@ -94,10 +98,12 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     exportQuota: 5,
     mcpMonthlyQuota: 100,
     mcpToolTier: 'core',
+    cad3dDxfMassing: false,
     features: [
       'Up to 2 workspace seats',
       '5 monthly parcel dossier exports',
       '100 monthly MCP API calls (core spatial tools)',
+      '2D CAD setback DXF previews',
       'CoCT cadastre, zoning & valuation layers',
       'Public report seal verification',
     ],
@@ -115,9 +121,10 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     exportQuota: 50,
     mcpMonthlyQuota: 2500,
     mcpToolTier: 'all',
+    cad3dDxfMassing: true,
     features: [
       'Up to 5 workspace seats',
-      '50 monthly parcel dossier & CSV exports',
+      '50 monthly parcel dossier, CSV & 4-layer 3D Massing DXF exports',
       '2,500 monthly MCP API calls (all 11 spatial tools)',
       'Saved maps, watchlists & spatial buffers',
       'VAT-ready payment receipts',
@@ -136,10 +143,11 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     exportQuota: 200,
     mcpMonthlyQuota: 10000,
     mcpToolTier: 'all',
+    cad3dDxfMassing: true,
     popular: true,
     features: [
       'Up to 15 workspace seats',
-      '200 monthly parcel dossier & CSV exports',
+      '200 monthly parcel dossier, CSV & 4-layer 3D Massing DXF exports',
       '10,000 monthly MCP API calls (all 11 spatial tools)',
       'Team role permissions & audit log trail',
       'Priority support & VAT-ready invoicing',
@@ -158,9 +166,10 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, SubscriptionPlanDefinition>
     exportQuota: 1000,
     mcpMonthlyQuota: 50000,
     mcpToolTier: 'all',
+    cad3dDxfMassing: true,
     features: [
       'Up to 50 workspace seats',
-      '1,000 monthly parcel dossier & CSV exports',
+      '1,000 monthly parcel dossier, CSV & 4-layer 3D Massing DXF exports',
       '50,000 monthly MCP API calls (all 11 spatial tools)',
       'Custom workspace branding & API access',
       'Dedicated onboarding & VAT invoicing',
@@ -245,6 +254,11 @@ export function getPlanDefinition(planId: unknown): SubscriptionPlanDefinition |
 
 export function isPaidPlanTier(planId: unknown): planId is PaidPlanTier {
   return isPlanTier(planId) && planId !== 'free';
+}
+
+export function planIncludes3dDxfMassing(planId: unknown): boolean {
+  const plan = getPlanDefinition(planId);
+  return plan ? plan.cad3dDxfMassing : false;
 }
 
 export function getPlanPriceZar(planId: PlanTier, billingCycle: BillingCycle = 'monthly'): number {
