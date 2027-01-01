@@ -34,6 +34,12 @@ import {
   getStatutorySchemeVersion,
   type StatutorySchemeVersion,
 } from './statutoryVersions';
+import {
+  DMS_SECONDARY_DWELLING_CITATION,
+  DMS_SECONDARY_DWELLING_FULL_CITATION,
+  MPBL_SECTION_137_ZONING_CERTIFICATE_REF,
+  OFFICIAL_ZONING_CERTIFICATE_LABEL,
+} from '../statutoryCitationConstants';
 
 export type StatutoryCitationKey =
   | 'NHRA_SECTION_27'
@@ -63,8 +69,12 @@ export type StatutoryCitationKey =
   | 'MPBL_SECTION_99_2_CRITERIA'
   | 'MPBL_SECTION_99_3_DEPARTURE'
   | 'MPBL_SECTION_99_MSDF'
+  | 'MPBL_SECTION_137_ZONING_CERTIFICATE'
   | 'DMS_SCHEDULE_3_SDP'
+  | 'DMS_ITEM_21B_53_SECONDARY_DWELLING'
   | 'DMS_ITEM_137_PARKING'
+  | 'SANS_10400_T_FIRE_SAFETY'
+  | 'CHILDRENS_ACT_PARTIAL_CARE'
   | 'MSA_SECTION_118_RATES_CLEARANCE'
   | 'COCT_WATER_BYLAW_SECTION_14_COC'
   | 'OHS_ELECTRICAL_COC'
@@ -254,6 +264,40 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
       'CoCT MPBL Schedule 3 (DMS) Item 126; National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H)',
     verificationNote:
       'Primary source: DMS Item 126 regulates earth banks, retaining structures, and slope modifications; foundation geotechnical engineering falls under the National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-H). Main MPBL has 142 sections.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  SANS_10400_T_FIRE_SAFETY: {
+    key: 'SANS_10400_T_FIRE_SAFETY',
+    statuteName:
+      'National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-T) & City of Cape Town Community Fire Safety By-law',
+    sectionRef:
+      'SANS 10400-T (Fire Protection) & CoCT Community Fire Safety By-law',
+    fullCitation:
+      'National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-T) & City of Cape Town Community Fire Safety By-law',
+    noticePrefix: 'SANS 10400-T / CoCT Community Fire Safety By-law',
+    checklistLabel: 'Fire Protection (SANS 10400-T) & Municipal Fire-Safety Clearance',
+    sourceRef:
+      'National Building Regulations and Building Standards Act 103 of 1977 (SANS 10400-T); City of Cape Town Community Fire Safety By-law',
+    verificationNote:
+      'Primary source: SANS 10400-T governs fire protection, escape routes, and occupancy safety for institutional, educational, and healthcare premises; the City of Cape Town Community Fire Safety By-law requires a municipal Fire Safety Clearance / Population Certificate.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  CHILDRENS_ACT_PARTIAL_CARE: {
+    key: 'CHILDRENS_ACT_PARTIAL_CARE',
+    statuteName:
+      'Children\'s Act 38 of 2005 & City of Cape Town Environmental Health By-law',
+    sectionRef:
+      'Children\'s Act 38 of 2005 (Partial Care & ECD Norms) & City Health Clearance',
+    fullCitation:
+      'Children\'s Act 38 of 2005 (Partial Care & ECD Space Norms) & City of Cape Town Environmental Health Clearance',
+    noticePrefix: 'Children\'s Act 38 of 2005 / City Health Clearance',
+    checklistLabel: 'Children\'s Act Partial Care Space Norms & City Health Certificate',
+    sourceRef:
+      'Children\'s Act 38 of 2005 (Partial Care Norms: 1.5 m2 indoor & 2.0 m2 outdoor per child); City of Cape Town City Health Environmental Health Clearance',
+    verificationNote:
+      'Primary source: Children\'s Act 38 of 2005 requires partial care and ECD facilities to meet minimum indoor (1.5 m2/child) and outdoor (2.0 m2/child) norms and hold a City Health Environmental Health Certificate prior to provincial registration.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },
@@ -487,6 +531,19 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [99],
   },
+  MPBL_SECTION_137_ZONING_CERTIFICATE: {
+    key: 'MPBL_SECTION_137_ZONING_CERTIFICATE',
+    statuteName: 'City of Cape Town Municipal Planning By-Law (2015)',
+    sectionRef: MPBL_SECTION_137_ZONING_CERTIFICATE_REF,
+    fullCitation: `City of Cape Town Municipal Planning By-Law (2015) ${MPBL_SECTION_137_ZONING_CERTIFICATE_REF}`,
+    noticePrefix: MPBL_SECTION_137_ZONING_CERTIFICATE_REF,
+    checklistLabel: OFFICIAL_ZONING_CERTIFICATE_LABEL,
+    sourceRef: `CoCT MPBL 2015 ${MPBL_SECTION_137_ZONING_CERTIFICATE_REF}`,
+    verificationNote:
+      'Primary source: MPBL Section 137 governs official municipal zoning certificates issued by the City of Cape Town (not Section 13, which governs MSDF amendments).',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [137],
+  },
   DMS_SCHEDULE_3_SDP: {
     key: 'DMS_SCHEDULE_3_SDP',
     statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
@@ -497,6 +554,19 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     sourceRef: 'CoCT MPBL Schedule 3 Condition Clause',
     verificationNote:
       'Primary source: Development Management Scheme (Schedule 3 to MPBL) Site Development Plan provisions.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DMS_ITEM_21B_53_SECONDARY_DWELLING: {
+    key: 'DMS_ITEM_21B_53_SECONDARY_DWELLING',
+    statuteName: 'City of Cape Town Municipal Planning By-Law Schedule 3 (DMS)',
+    sectionRef: DMS_SECONDARY_DWELLING_CITATION,
+    fullCitation: DMS_SECONDARY_DWELLING_FULL_CITATION,
+    noticePrefix: DMS_SECONDARY_DWELLING_CITATION,
+    checklistLabel: 'Secondary Dwelling Development Rules',
+    sourceRef: DMS_SECONDARY_DWELLING_FULL_CITATION,
+    verificationNote:
+      'Primary source: DMS Schedule 3 Item 21(b) (additional use rights in SR1) and Item 53 (second dwelling development rules) govern secondary dwellings.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },
