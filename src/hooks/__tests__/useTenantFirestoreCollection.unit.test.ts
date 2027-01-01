@@ -36,6 +36,16 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  collection,
+  limit,
+  orderBy,
+  query,
+  queryEqual,
+  where,
+} from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import {
+  buildTenantCollectionQuery,
   buildTenantFilterClauses,
   formatTenantListenerId,
 } from '../useTenantFirestoreCollection';
@@ -140,5 +150,66 @@ describe('formatTenantListenerId', () => {
       formatTenantListenerId('annotations', 'tenant-3', ['proj-1', 'target-9']),
       'annotations-tenant-3-proj-1-target-9',
     );
+  });
+});
+
+describe('buildTenantCollectionQuery', () => {
+  test('omits orderBy and limit when queryOptions are omitted', () => {
+    const actual = buildTenantCollectionQuery(db, 'site_assemblies', 'tenant-alpha');
+    const expected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+    );
+    assert.equal(queryEqual(actual, expected), true);
+  });
+
+  test('applies orderBy and limit when provided alongside optional equality filters', () => {
+    const actual = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [{ field: 'projectId', value: 'proj-42' }],
+      { orderBy: { field: 'updatedAt', direction: 'desc' }, limit: 25 },
+    );
+    const expected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+      where('projectId', '==', 'proj-42'),
+      orderBy('updatedAt', 'desc'),
+      limit(25),
+    );
+    assert.equal(queryEqual(actual, expected), true);
+  });
+
+  test('defaults orderBy direction to asc and ignores non-positive limits', () => {
+    const actual = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [],
+      { orderBy: { field: 'title' }, limit: 0 },
+    );
+    const expected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+      orderBy('title', 'asc'),
+    );
+    assert.equal(queryEqual(actual, expected), true);
+  });
+
+  test('applies limit alone when orderBy is omitted and floors fractional limits', () => {
+    const actual = buildTenantCollectionQuery(
+      db,
+      'site_assemblies',
+      'tenant-alpha',
+      [],
+      { limit: 12.9 },
+    );
+    const expected = query(
+      collection(db, 'site_assemblies'),
+      where('tenantId', '==', 'tenant-alpha'),
+      limit(12),
+    );
+    assert.equal(queryEqual(actual, expected), true);
   });
 });
