@@ -93,15 +93,15 @@ test('6. server.ts mounts the dossier route authenticated, limiter-gated, and fa
   assert.ok(routeBlock.includes('SG26_MISMATCH'), 'payload/route parcel cross-check required');
 });
 
-test('7. server.ts mounts the dossier compile route guest-accessible and rate-limited', () => {
+test('7. server.ts mounts the dossier compile route authenticated and rate-limited', () => {
   const src = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
   const compileIdx = src.indexOf("'/api/permitwise/parcels/:sg26/dossier/compile'");
   assert.notEqual(compileIdx, -1, 'dossier compile route must be mounted in server.ts');
   const compileBlock = src.slice(Math.max(0, compileIdx - 40), compileIdx + 240);
   assert.ok(compileBlock.includes('planningLimiter'), 'compile route must be protected by planningLimiter');
   assert.ok(
-    !compileBlock.includes('requireAuth('),
-    'compile route must remain guest-accessible for watermarked preview and PayFast checkout'
+    compileBlock.includes('requireAuth({ structuredErrors: true })'),
+    'compile route must require bearer authentication with structured errors'
   );
   assert.ok(
     compileBlock.includes('createPermitwiseDossierCompileHandler'),

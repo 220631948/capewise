@@ -40,6 +40,9 @@
  *   Output: Readonly endpoint descriptors, URL builder helpers, and cached resolved service URLs
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Registered CoCT Scenic Routes (ODP_SPLIT_6/FeatureServer/5)
+ *     and Scenic Drives (ODP_SPLIT_12/FeatureServer/34) in COCT_ODP_LAYERS for
+ *     parcel-level signage Area of Control screening.
  *   - 2026-12-31: Replaced dead ArcGIS Hub item ID lookups in resolveCoctHubServiceUrl
  *     with live COCT_AGOL_SERVICES_CATALOG_URL discovery, deterministic tie-breaking,
  *     24-hour positive cache, 5-minute negative cache, single-flight coalescing, and

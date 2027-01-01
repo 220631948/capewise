@@ -60,7 +60,7 @@ import {
   type McpActorContext,
 } from '@/mcp/capewiseMcpServer';
 import { dataGovernor } from '@/services/DataGovernor';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
 import type { DossierEnrichmentHooks } from '@/services/PropertySpatialContextService';
 
 const ORIGINAL_FETCH = globalThis.fetch;
