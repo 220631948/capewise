@@ -52,6 +52,7 @@ import { ErfRecord } from '@/types/spatial';
 import { HeritageService } from './HeritageService.ts';
 import { AviationAirspaceScreeningService } from './AviationAirspaceScreeningService';
 import { CAPE_TOWN_AVIATION_CATALOG_VERSION } from '../../data/capeTownAviationCatalog';
+import { OFFICIAL_ZONING_CERTIFICATE_LOWER } from '../statutoryCitationConstants';
 import {
   dmsScheduleRepository,
   DMS_SCHEDULE_VERSION,
@@ -125,7 +126,7 @@ export class PlanningScreeningService {
         message: `Cannot evaluate statutory floor space ratio due to ${missingReasons.join(' and ')}.`,
         policyReference: 'CoCT Municipal Planning By-Law (2015) Development Management Scheme',
         recommendedFollowUp:
-          'Obtain verified zoning classification and erf extent from a City of Cape Town Section 13 zoning certificate or Surveyor-General diagram before evaluating floor factor limits.',
+          `Obtain verified zoning classification and erf extent from a City of Cape Town ${OFFICIAL_ZONING_CERTIFICATE_LOWER} or Surveyor-General diagram before evaluating floor factor limits.`,
       });
     } else {
       const proposedFAR = Number((proposal.estimatedFloorAreaM2 / parcelAreaM2).toFixed(2));
@@ -176,7 +177,7 @@ export class PlanningScreeningService {
           : 'Cannot evaluate statutory height ceiling because parcel zoning classification is missing.',
         policyReference: 'CoCT Municipal Planning By-Law (2015) Development Management Scheme',
         recommendedFollowUp:
-          'Confirm official municipal base zone via a City of Cape Town Section 13 zoning certificate to determine maximum height.',
+          `Confirm official municipal base zone via a City of Cape Town ${OFFICIAL_ZONING_CERTIFICATE_LOWER} to determine maximum height.`,
       });
     } else {
       const maxHeightMeters = envelope?.maxHeightMeters ?? zoneRules.maxHeightM ?? 10.0;
