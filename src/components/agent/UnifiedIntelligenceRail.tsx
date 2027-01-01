@@ -55,6 +55,11 @@
  *     propagation via POST /api/agent/stream/cancel.
  *   - 2026-12-31: Forwarded drawn corridorCoordinates and corridorHalfWidthMeters
  *     to /api/agent/stream and surfaced visible planner fallback notices.
+ *   - 2026-12-31: Replaced single MunicipalRatesCard state with typed
+ *     AgentToolCardRegistry cards (underwriting + due-diligence), normalized
+ *     GeoJSON extraction (cct_parcels features and site_assembly_evaluate
+ *     mergedGeometry), safe ReactMarkdown answer rendering, and underwriting
+ *     preset queries.
  *
  * AI AGENT NOTES:
  *   - Always use surface-* tokens (surface-50, surface-200, surface-800, etc.)
@@ -93,12 +98,16 @@ import { cn } from '@/lib/utils';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import type { Feature, FeatureCollection } from 'geojson';
+import ReactMarkdown from 'react-markdown';
+import type { Components } from 'react-markdown';
 import type { AgentPlan, AgentStreamEvent, EvidenceItem } from '@/agent-core/types';
+import { extractGeoJsonFeaturesFromToolData } from '@/components/agent/agentGeoJsonExtractor';
 import {
-  isCoctMunicipalRatesPayload,
-  type CoctMunicipalRatesPayload,
-} from '@/agent-core/tools/coctMunicipalRates';
-import { MunicipalRatesCard } from '@/components/agent/MunicipalRatesCard';
+  AgentToolCardRenderer,
+  extractToolCardsFromContent,
+  mergeToolCards,
+  type AgentToolCardEntry,
+} from '@/components/agent/AgentToolCardRegistry';
 
 interface UnifiedIntelligenceRailProps {
   isOpen: boolean;
@@ -155,7 +164,154 @@ const PRESET_QUERIES = [
   'Heritage HPOZ & Section 34 check at current center',
   '500m buffer around Cape Town Station with land parcels',
   'Comparable parcels and zoning near 18.4241, -33.9249',
+  'Estimate indicative property valuation at current center',
+  'Evaluate site assembly bulk lift for GR4 rezoning here',
+  'Compare nearby parcels with MCDA underwriting ranking',
+  'Simulate SARS Section 13quad UDZ tax savings for R15m refurbishment',
 ];
+
+interface MdastNode {
+  type: string;
+  value?: string;
+  children?: MdastNode[];
+  align?: Array<'left' | 'right' | 'center' | null>;
+}
+
+function collectNodePlainText(node: MdastNode): string {
+  if (typeof node.value === 'string') return node.value;
+  if (Array.isArray(node.children)) {
+    return node.children.map(collectNodePlainText).join('');
+  }
+  return '';
+}
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map((cell) => cell.trim());
+}
+
+function parseTableDelimiterRow(
+  line: string
+): Array<'left' | 'right' | 'center' | null> | null {
+  if (!line.includes('|')) return null;
+  const cells = splitTableRow(line);
+  if (cells.length === 0) return null;
+  const align: Array<'left' | 'right' | 'center' | null> = [];
+  for (const cell of cells) {
+    if (!/^:?-{3,}:?$/.test(cell)) return null;
+    const left = cell.startsWith(':');
+    const right = cell.endsWith(':');
+    if (left && right) align.push('center');
+    else if (right) align.push('right');
+    else if (left) align.push('left');
+    else align.push(null);
+  }
+  return align;
+}
+
+/**
+ * Lightweight, zero-dependency remark plugin that converts GFM pipe-table
+ * paragraphs into standard mdast table nodes without enabling raw HTML.
+ */
+function remarkSafePipeTables() {
+  return (tree: MdastNode) => {
+    if (!Array.isArray(tree.children)) return;
+    tree.children = tree.children.map((node) => {
+      if (node.type !== 'paragraph') return node;
+      const rawText = collectNodePlainText(node);
+      const lines = rawText
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+      if (lines.length < 2) return node;
+      if (!lines[0].includes('|')) return node;
+
+      const align = parseTableDelimiterRow(lines[1]);
+      if (!align) return node;
+
+      const headerCells = splitTableRow(lines[0]);
+      if (headerCells.length !== align.length) return node;
+
+      const bodyLines = lines.slice(2);
+      if (bodyLines.some((line) => !line.includes('|'))) return node;
+
+      const makeRow = (cells: string[]): MdastNode => ({
+        type: 'tableRow',
+        children: align.map((_, idx) => ({
+          type: 'tableCell',
+          children: [{ type: 'text', value: cells[idx] ?? '' }],
+        })),
+      });
+
+      return {
+        type: 'table',
+        align,
+        children: [
+          makeRow(headerCells),
+          ...bodyLines.map((line) => makeRow(splitTableRow(line))),
+        ],
+      };
+    });
+  };
+}
+
+const ANSWER_MARKDOWN_COMPONENTS: Components = {
+  h1: ({ children }) => (
+    <h3 className="text-sm font-bold text-fg-primary mt-2.5 mb-1 first:mt-0">
+      {children}
+    </h3>
+  ),
+  h2: ({ children }) => (
+    <h3 className="text-xs font-bold text-fg-primary mt-2.5 mb-1 first:mt-0">
+      {children}
+    </h3>
+  ),
+  h3: ({ children }) => (
+    <h4 className="text-xs font-semibold text-fg-primary mt-2 mb-1 first:mt-0">
+      {children}
+    </h4>
+  ),
+  p: ({ children }) => <p className="my-1.5 leading-relaxed">{children}</p>,
+  ul: ({ children }) => (
+    <ul className="my-1.5 pl-4 list-disc space-y-1">{children}</ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="my-1.5 pl-4 list-decimal space-y-1">{children}</ol>
+  ),
+  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+  strong: ({ children }) => (
+    <strong className="font-semibold text-fg-primary">{children}</strong>
+  ),
+  code: ({ children }) => (
+    <code className="font-mono text-[11px] px-1 py-0.5 rounded bg-muted border border-border-default">
+      {children}
+    </code>
+  ),
+  table: ({ children }) => (
+    <div className="my-2 overflow-x-auto rounded-lg border border-border-default bg-canvas">
+      <table
+        aria-label="Synthesized analysis table"
+        className="w-full border-collapse text-[11px]"
+      >
+        {children}
+      </table>
+    </div>
+  ),
+  thead: ({ children }) => (
+    <thead className="bg-muted text-fg-secondary border-b border-border-default">
+      {children}
+    </thead>
+  ),
+  tbody: ({ children }) => (
+    <tbody className="divide-y divide-border-default">{children}</tbody>
+  ),
+  th: ({ children }) => (
+    <th scope="col" className="text-left font-semibold px-2 py-1.5">
+      {children}
+    </th>
+  ),
+  td: ({ children }) => <td className="px-2 py-1.5">{children}</td>,
+};
 
 export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = ({
   isOpen,
@@ -171,7 +327,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const [currentPlan, setCurrentPlan] = useState<AgentPlan | null>(null);
   const [steps, setSteps] = useState<UiStep[]>([]);
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
-  const [ratesPayloads, setRatesPayloads] = useState<CoctMunicipalRatesPayload[]>([]);
+  const [toolCards, setToolCards] = useState<AgentToolCardEntry[]>([]);
   const [finalAnswer, setFinalAnswer] = useState<string | null>(null);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   const isRunning = runStatus === 'running';
@@ -319,7 +475,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         setCurrentPlan(null);
         setSteps([]);
         setEvidenceList([]);
-        setRatesPayloads([]);
+        setToolCards([]);
         setFinalAnswer(null);
         clearScratchpad();
         collectedFeaturesRef.current = [];
@@ -439,33 +595,26 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                   )
                 );
 
-                // Extract GeoJSON features and structured municipal rates payloads from tool results
+                // Extract normalized GeoJSON features and typed tool summary cards
                 if (event.result?.content) {
-                  const extractedRates: CoctMunicipalRatesPayload[] = [];
+                  const extractedCards = extractToolCardsFromContent(
+                    event.stepId,
+                    event.toolName,
+                    event.result.content
+                  );
                   for (const c of event.result.content) {
                     if (c.type === 'json' && c.data && typeof c.data === 'object') {
-                      if (isCoctMunicipalRatesPayload(c.data)) {
-                        extractedRates.push(c.data);
-                      }
-                      const data = c.data as Record<string, unknown>;
-                      if (data.type === 'FeatureCollection' && Array.isArray(data.features)) {
-                        collectedFeaturesRef.current.push(...(data.features as Feature[]));
-                      } else if (data.type === 'Feature' && data.geometry) {
-                        collectedFeaturesRef.current.push(data as unknown as Feature);
-                      } else if (data.geometry && typeof data.geometry === 'object') {
-                        collectedFeaturesRef.current.push({
-                          type: 'Feature',
-                          geometry: data.geometry as Feature['geometry'],
-                          properties: {
-                            toolName: event.toolName,
-                            stepId: event.stepId,
-                          },
-                        });
+                      const extractedFeatures = extractGeoJsonFeaturesFromToolData(c.data, {
+                        toolName: event.toolName,
+                        stepId: event.stepId,
+                      });
+                      if (extractedFeatures.length > 0) {
+                        collectedFeaturesRef.current.push(...extractedFeatures);
                       }
                     }
                   }
-                  if (extractedRates.length > 0) {
-                    setRatesPayloads((prev) => [...prev, ...extractedRates]);
+                  if (extractedCards.length > 0) {
+                    setToolCards((prev) => mergeToolCards(prev, extractedCards));
                   }
                   if (collectedFeaturesRef.current.length > 0) {
                     setScratchpadFeatures({
@@ -483,16 +632,18 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 terminalState = 'completed';
                 setFinalAnswer(event.result.answer);
                 if (Array.isArray(event.result.stepResults)) {
-                  const doneRates: CoctMunicipalRatesPayload[] = [];
+                  const doneCards: AgentToolCardEntry[] = [];
                   for (const stepRes of event.result.stepResults) {
-                    for (const c of stepRes.result?.content ?? []) {
-                      if (c.type === 'json' && isCoctMunicipalRatesPayload(c.data)) {
-                        doneRates.push(c.data);
-                      }
-                    }
+                    doneCards.push(
+                      ...extractToolCardsFromContent(
+                        stepRes.stepId,
+                        stepRes.toolName,
+                        stepRes.result?.content
+                      )
+                    );
                   }
-                  if (doneRates.length > 0) {
-                    setRatesPayloads((prev) => (prev.length > 0 ? prev : doneRates));
+                  if (doneCards.length > 0) {
+                    setToolCards((prev) => mergeToolCards(prev, doneCards));
                   }
                 }
                 clearResumeState();
@@ -873,11 +1024,11 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
           </div>
         )}
 
-        {/* Structured Municipal Rates Summary Cards */}
-        {ratesPayloads.length > 0 && (
-          <div className="space-y-3">
-            {ratesPayloads.map((ratesPayload, idx) => (
-              <MunicipalRatesCard key={idx} payload={ratesPayload} />
+        {/* Structured Underwriting & Due-Diligence Tool Cards */}
+        {toolCards.length > 0 && (
+          <div data-testid="agent-tool-cards" className="space-y-3">
+            {toolCards.map((cardEntry) => (
+              <AgentToolCardRenderer key={cardEntry.key} entry={cardEntry} />
             ))}
           </div>
         )}
@@ -900,8 +1051,16 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </button>
 
             {expandedSections.answer && (
-              <div id="intelligence-rail-answer-panel" className="p-3.5 text-surface-800 leading-relaxed whitespace-pre-line text-xs font-sans">
-                {finalAnswer}
+              <div
+                id="intelligence-rail-answer-panel"
+                className="p-3.5 text-fg-primary leading-relaxed text-xs font-sans markdown-body"
+              >
+                <ReactMarkdown
+                  remarkPlugins={[remarkSafePipeTables]}
+                  components={ANSWER_MARKDOWN_COMPONENTS}
+                >
+                  {finalAnswer}
+                </ReactMarkdown>
               </div>
             )}
           </div>
