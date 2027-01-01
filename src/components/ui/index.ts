@@ -36,6 +36,7 @@
  *     ConnectionDashboard.tsx.
  *   - 2026-12-24: Deleted zero-caller primitives (MapFlythrough, ObservedChartContainer,
  *     ScrollScene, progress) from disk and removed their notes from this barrel.
+ *   - 2026-12-31: Added PageLoadingState accessibility primitive.
  *   - 2026-12-27: Added StatusBadge and InlineLink accessibility primitives.
  *   - 2026-12-30: Added FormField accessibility primitive.
  *
@@ -51,7 +52,8 @@ export { Button } from './Button';
 export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardContent } from './Card';
 export { Input } from './Input';
 export { Dialog, DialogTrigger, DialogPortal, DialogClose, DialogOverlay, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from './Dialog';
-export { ErrorState } from './ErrorState';
+export { ErrorState, type ErrorStateProps } from './ErrorState';
+export { PageLoadingState, type PageLoadingStateProps } from './PageLoadingState';
 export { InlineAlert, type InlineAlertProps, type InlineAlertVariant } from './InlineAlert';
 export { InlineLink, type InlineLinkProps, type InlineLinkTone } from './InlineLink';
 export {
@@ -64,7 +66,7 @@ export {
   type HeadingSectionProps,
   type SectionHeadingProps,
 } from './SectionHeading';
-export { CollectionStateView } from './CollectionStateView';
+export { CollectionStateView, type CollectionStateViewProps } from './CollectionStateView';
 export { Badge, type BadgeProps } from './Badge';
 export {
   StatusBadge,
