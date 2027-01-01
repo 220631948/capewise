@@ -7,7 +7,7 @@
  *
  * RESPONSIBILITIES:
  *   - Render deterministic parcel identity, DMS 2015 zoning verdict, WCLA
- *     Section 34(e) / Section 36(1)(b)-(c) / Section 59(1)-(2) screening,
+ *     Section 34(1)(e) / Section 36(1)(b) / Section 59(1) screening,
  *     500m sensitive-site proximity table, per-layer attestation status,
  *     CoCT 2013 Liquor Trading By-law category and Section 6 flags,
  *     cryptographic seal short-code / SHA-256 digest, and statutory disclaimer
@@ -218,7 +218,7 @@ export async function buildLiquorSitingDossierPdf(
   );
   cursor.page.drawText(
     sanitizePdfText(
-      `WCLA Act 4 of 2008 (Sections 34, 36 & 59) | CoCT DMS 2015 | CoCT 2013 Liquor By-law`,
+      `WCLA Act 4 of 2008 (Sections 34(1), 36(1)(b) & 59(1)) | CoCT DMS 2015 | CoCT 2013 Liquor By-law`,
     ),
     {
       x: MARGIN_X,
@@ -268,16 +268,17 @@ export async function buildLiquorSitingDossierPdf(
     input.sealShortCode,
   );
 
-  // Section 2: DMS 2015 Zoning Rights & WCLA Section 36 Prerequisites
-  drawSectionHeading(cursor, '2. CoCT DMS 2015 Zoning & WCLA Section 36 Prerequisites', input.sealShortCode);
+  // Section 2: DMS 2015 Zoning Rights & WCLA Section 36(1)(b) Prerequisites
+  drawSectionHeading(cursor, '2. CoCT DMS 2015 Zoning & WCLA Section 36(1)(b) Prerequisites', input.sealShortCode);
   drawKeyValueRow(cursor, 'DMS 2015 Verdict', input.compliance.status.replace(/_/g, ' '), input.sealShortCode);
   drawKeyValueRow(cursor, 'DMS Item Citation', input.compliance.dmsItemReference, input.sealShortCode);
-  drawKeyValueRow(cursor, 'WCLA Section 36 Requirement', input.compliance.wclaSection36.requiredDocument, input.sealShortCode);
+  drawKeyValueRow(cursor, 'WCLA Section 36(1)(b) Citation', input.compliance.wclaSection36.statutoryCitation, input.sealShortCode);
+  drawKeyValueRow(cursor, 'WCLA Section 36(1)(b) Requirement', input.compliance.wclaSection36.requiredDocument, input.sealShortCode);
   drawKeyValueRow(cursor, 'Planning Application', input.compliance.wclaSection36.municipalApplicationType || 'None required (Primary Right)', input.sealShortCode);
   drawKeyValueRow(cursor, 'Assessment Summary', input.compliance.wclaSection36.summary, input.sealShortCode);
 
-  // Section 3: CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59)
-  drawSectionHeading(cursor, '3. CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59)', input.sealShortCode);
+  // Section 3: CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59(1))
+  drawSectionHeading(cursor, '3. CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59(1))', input.sealShortCode);
   const th = input.compliance.tradingHours;
   drawKeyValueRow(cursor, 'Municipal By-law Category', th.categoryLabel, input.sealShortCode);
   drawKeyValueRow(cursor, 'Standard Trading Days', th.standardTradingDays, input.sealShortCode);
@@ -300,8 +301,8 @@ export async function buildLiquorSitingDossierPdf(
     drawKeyValueRow(cursor, 'Trading-Hours Flag', flag, input.sealShortCode);
   }
 
-  // Section 4: 500m Sensitive-Site Spatial Screening (WCLA Section 34(e) & 2011 Regulations)
-  drawSectionHeading(cursor, '4. 500m Sensitive-Site Spatial Screening (WCLA Section 34(e))', input.sealShortCode);
+  // Section 4: 500m Sensitive-Site Spatial Screening (WCLA Section 34(1)(e) & 2011 Regulations)
+  drawSectionHeading(cursor, '4. 500m Sensitive-Site Spatial Screening (WCLA Section 34(1)(e))', input.sealShortCode);
 
   if (!input.sensitiveScreening) {
     drawKeyValueRow(
@@ -384,7 +385,7 @@ export async function buildLiquorSitingDossierPdf(
       drawKeyValueRow(
         cursor,
         `${site.distanceMeters}m — ${site.categoryLabel}`,
-        `${site.name} [${site.sourceLayer}]`,
+        `${site.name} (${site.wclaClause}) [${site.sourceLayer}]`,
         input.sealShortCode,
       );
     }
