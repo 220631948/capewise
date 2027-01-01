@@ -72,11 +72,11 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
           <motion.div
             ref={hudRef}
             key="resume-pill"
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            transition={{ duration: 0.3 }}
-            className="pointer-events-auto flex items-center gap-3 rounded-full border border-primary-500/50 bg-surface-950/90 px-5 py-2.5 shadow-2xl backdrop-blur-xl"
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+            className="pointer-events-auto flex items-center gap-3 rounded-full border border-primary-500/50 bg-surface-950/90 px-5 py-2 shadow-2xl backdrop-blur-xl"
           >
             <div className="flex items-center gap-2">
               <span className="relative flex h-2.5 w-2.5">
@@ -93,7 +93,7 @@ export const InteractionHUD: React.FC<InteractionHUDProps> = ({
             <button
               type="button"
               onClick={onResumeFilm}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary-600 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition-all hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary-600 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] hover:bg-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Resume Film
