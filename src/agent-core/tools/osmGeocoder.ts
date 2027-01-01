@@ -41,7 +41,9 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Migrated from hardcoded public nominatim.openstreetmap.org
  *     to shared provider-agnostic geocodingAdapter.ts (OpenCage / private
- *     GEOCODER_NOMINATIM_BASE_URL) with dynamic egress host computation.
+ *     GEOCODER_NOMINATIM_BASE_URL) backed by nominatimGateway.ts (shared
+ *     1 req/s pacing, compliant User-Agent + Referer, TTL caching + in-flight
+ *     coalescing) with dynamic egress host computation.
  *   - 2026-09-06: Initial Nominatim geocoder for Phase 2.2
  *     osint-capability-map.
  *   - Nominatim is OSM ODbL data; the tool always identifies itself with
