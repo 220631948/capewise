@@ -63,7 +63,10 @@ import {
   Compass,
   Hexagon,
   Share2,
-  Layers
+  Layers,
+  Undo2,
+  Redo2,
+  Copy
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { IconButton } from '@/components/ui/IconButton';
@@ -86,6 +89,11 @@ interface DrawToolbarProps {
   onDelete?: () => void;
   onProperties?: () => void;
   onAnnotate?: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onDuplicate?: () => void;
   isSelected?: boolean;
   className?: string;
   hasSelectedFeature?: boolean;
@@ -107,6 +115,11 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
   onDelete,
   onProperties,
   onAnnotate,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
+  onDuplicate,
   isSelected,
   className,
   hasSelectedFeature,
@@ -241,24 +254,28 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
         <ToolbarButton 
           icon={MapPin} 
           label="Draw Point" 
+          shortcut="Alt+Shift+P"
           active={activeMode === 'point'} 
           onClick={() => onModeChange('point')} 
         />
         <ToolbarButton 
           icon={Route} 
           label="Draw Line" 
+          shortcut="Alt+Shift+L"
           active={activeMode === 'line'} 
           onClick={() => onModeChange('line')} 
         />
         <ToolbarButton 
           icon={Hexagon} 
           label="Draw Polygon" 
+          shortcut="Alt+Shift+G"
           active={activeMode === 'polygon'} 
           onClick={() => onModeChange('polygon')} 
         />
         <ToolbarButton 
           icon={Square}
           label="Draw Square" 
+          shortcut="Alt+Shift+R"
           active={activeMode === 'square'} 
           onClick={() => onModeChange('square')} 
         />
@@ -283,6 +300,32 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
         )}
       </div>
 
+      {(onUndo || onRedo) && (
+        <>
+          <div className="h-px bg-muted mx-2 my-1" />
+          <div className="flex flex-col gap-1">
+            {onUndo && (
+              <ToolbarButton
+                icon={Undo2}
+                label="Undo"
+                shortcut="Ctrl/Cmd+Z"
+                disabled={!canUndo}
+                onClick={onUndo}
+              />
+            )}
+            {onRedo && (
+              <ToolbarButton
+                icon={Redo2}
+                label="Redo"
+                shortcut="Ctrl/Cmd+Shift+Z"
+                disabled={!canRedo}
+                onClick={onRedo}
+              />
+            )}
+          </div>
+        </>
+      )}
+
       {isSelected && (
         <>
           <div className="h-px bg-surface-100 mx-2 my-1" />
@@ -297,6 +340,14 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
               label="Annotate" 
               onClick={onAnnotate} 
             />
+            {onDuplicate && (
+              <ToolbarButton
+                icon={Copy}
+                label="Duplicate"
+                shortcut="Ctrl/Cmd+D"
+                onClick={onDuplicate}
+              />
+            )}
             <ToolbarButton 
               icon={Trash2} 
               label="Delete" 
@@ -435,6 +486,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
 interface ToolbarButtonProps {
   icon: React.ElementType;
   label: string;
+  shortcut?: string;
   active?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -444,6 +496,7 @@ interface ToolbarButtonProps {
 const ToolbarButton: React.FC<ToolbarButtonProps> = ({ 
   icon: Icon, 
   label, 
+  shortcut,
   active, 
   disabled, 
   onClick,
@@ -472,7 +525,8 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
         </button>
       </TooltipTrigger>
       <TooltipContent side="left" className="font-mono text-[11px]">
-        {label}
+        <span>{label}</span>
+        {shortcut && <span className="ml-2 opacity-75">{shortcut}</span>}
       </TooltipContent>
     </Tooltip>
   );

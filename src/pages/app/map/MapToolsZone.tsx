@@ -99,6 +99,12 @@ export interface MapToolsZoneProps {
   handleSelectionModeChange: (mode: any) => void;
   drawMode: DrawMode;
   setDrawMode: (mode: DrawMode) => void;
+  canUndoDrawing?: boolean;
+  canRedoDrawing?: boolean;
+  canDuplicateDrawing?: boolean;
+  onUndoDrawing?: () => void;
+  onRedoDrawing?: () => void;
+  onDuplicateDrawing?: () => void;
   showBuffer: boolean;
   setShowBuffer: React.Dispatch<React.SetStateAction<boolean>>;
   isMeasuringMode: boolean;
@@ -163,6 +169,12 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   handleSelectionModeChange,
   drawMode,
   setDrawMode,
+  canUndoDrawing,
+  canRedoDrawing,
+  canDuplicateDrawing,
+  onUndoDrawing,
+  onRedoDrawing,
+  onDuplicateDrawing,
   showBuffer,
   setShowBuffer,
   isMeasuringMode,
@@ -259,6 +271,12 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
             }}
             drawMode={drawMode}
             onDrawModeChange={(mode) => setDrawMode(mode as DrawMode)}
+            canUndo={canUndoDrawing}
+            canRedo={canRedoDrawing}
+            canDuplicate={canDuplicateDrawing}
+            onUndo={onUndoDrawing}
+            onRedo={onRedoDrawing}
+            onDuplicate={onDuplicateDrawing}
             isBufferActive={showBuffer}
             onToggleBuffer={() => setShowBuffer((prev) => !prev)}
             isCorridorActive={isCorridorPanelOpen}
