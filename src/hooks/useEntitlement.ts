@@ -27,9 +27,10 @@
  *
  * DATA FLOW:
  *   Input: sg26, featureKey, featureSlug
- *   Output: isEntitled, entitlementToken, expiresAt, startCheckout()
+ *   Output: isEntitled, entitlementSource, entitlementToken, expiresAt, creditBalance, checkStatus(), startCheckout()
  *
  * CHANGE NOTES:
+ *   - Exposed creditBalance from useBillingEntitlementCore for prepaid credit pack UX.
  *   - Created for ENAB-005 (server-side entitlement & quota guard middleware).
  *   - Provides client-side entitlement enforcement to complement server-side
  *     requireEntitlement middleware (defense-in-depth).
@@ -67,6 +68,7 @@ export interface EntitlementState {
   exportsUsed: number | null;
   exportQuota: number | null;
   quotaExhausted: boolean;
+  creditBalance: number | null;
   isLoading: boolean;
   isCheckingOut: boolean;
   checkoutError: string | null;
