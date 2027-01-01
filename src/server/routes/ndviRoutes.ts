@@ -12,6 +12,8 @@
  *   - A tile request must carry an allowlisted STAC asset URL; the handler never
  *     forwards an arbitrary caller-supplied host to the raster worker.
  *   - Successful tiles are publicly cacheable for 7 days; failures are no-store.
+ *   - 2026-12-31: Wired request-scoped AbortController to req close events in
+ *     createSpectralSampleHandler and updated SpectralSampleFn to accept optional SentinelCogDeps.
  * AI AGENT NOTES:  - Keep all upstream hosts bounded by timeout and provenance-labelled.
  * ============================================================
  */
@@ -25,7 +27,10 @@ import {
   validateNdviTileQuery,
   validateSpectralSampleQuery
 } from '@/services/earthObservation/ndviService';
-import { searchAndSampleSentinelCog } from '@/services/earthObservation/sentinelCogSampler';
+import {
+  searchAndSampleSentinelCog,
+  type SentinelCogDeps
+} from '@/services/earthObservation/sentinelCogSampler';
 import type {
   SpectralSampleQueryInput,
   SpectralSampleResult,
@@ -100,7 +105,10 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
   };
 }
 
-export type SpectralSampleFn = (query: SpectralSampleQueryInput) => Promise<SpectralSampleResult>;
+export type SpectralSampleFn = (
+  query: SpectralSampleQueryInput,
+  deps?: SentinelCogDeps
+) => Promise<SpectralSampleResult>;
 
 export function createSpectralSampleHandler(sampleSpectra: SpectralSampleFn = searchAndSampleSentinelCog) {
   return async function handleSample(req: Request, res: Response): Promise<void> {
@@ -116,8 +124,21 @@ export function createSpectralSampleHandler(sampleSpectra: SpectralSampleFn = se
       return;
     }
 
+    const abortController = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    };
+    if (typeof req.on === 'function') {
+      req.on('close', onClose);
+    }
+
     try {
-      const result = await sampleSpectra(query);
+      const result = await sampleSpectra(query, { signal: abortController.signal });
+      if (abortController.signal.aborted || res.writableEnded) {
+        return;
+      }
       if (result.status === 'upstream_unavailable') {
         res.setHeader('Cache-Control', 'no-store');
         const status = result.unavailableReason === 'timeout' ? 504 : 502;
@@ -136,11 +157,20 @@ export function createSpectralSampleHandler(sampleSpectra: SpectralSampleFn = se
       }
       res.status(200).json({ data: result });
     } catch {
+      if (abortController.signal.aborted || res.writableEnded) {
+        return;
+      }
       res.setHeader('Cache-Control', 'no-store');
       res.status(502).json({
         code: 'STAC_UNAVAILABLE',
         message: 'Sentinel-2 spectral sampling failed.'
       });
+    } finally {
+      if (typeof req.off === 'function') {
+        req.off('close', onClose);
+      } else if (typeof req.removeListener === 'function') {
+        req.removeListener('close', onClose);
+      }
     }
   };
 }

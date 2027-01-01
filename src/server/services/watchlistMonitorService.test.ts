@@ -5,14 +5,15 @@
  *   Unit tests for bulk Firestore prefetching (`db.getAll`), bounded
  *   concurrency waves, parallel register polling, chunked `WriteBatch`
  *   commits, error isolation, and single-document fallback behavior in
- *   `watchlistMonitorService.ts`.
+ *   `watchlistMonitorService.ts` on top of the unified spatial monitoring
+ *   core (`watchlist_monitor_snapshots`).
  *
  * RESPONSIBILITIES:
  *   - Verify 50-watchlist batch runs perform at most 2 bulk `db.getAll`
- *     reads (`users` and `watchlist_monitor_state`) before ArcGIS polling.
+ *     reads (`users` and `watchlist_monitor_snapshots`) before ArcGIS polling.
  *   - Verify `commitWatchlistResults` respects the 500-operation Firestore
- *     `WriteBatch` limit, keeps logs + state atomic when <= 500 ops, and
- *     commits logs strictly before state when > 500 ops.
+ *     `WriteBatch` limit, keeps logs + snapshots atomic when <= 500 ops, and
+ *     commits logs strictly before snapshots when > 500 ops.
  *   - Verify bounded concurrency across watchlists, parallel register
  *     polling per watchlist, deterministic ordering, wave flushing, error
  *     isolation, and fallback compatibility for stores without bulk methods.
@@ -31,10 +32,13 @@
  *   - ./watchlistMonitorService.ts
  *
  * DATA FLOW:
- *   Input:  Seeded watchlists, users, monitor states, stubbed fetch
+ *   Input:  Seeded watchlists, users, monitor snapshots, stubbed fetch
  *   Output: Verified RPC counts, WriteBatch operation groupings, and summaries
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated test harness and assertions for unified
+ *     `watchlist_monitor_snapshots` / `coct_property_zoning` schema (#1999)
+ *     and added 499-log + 2-snapshot boundary test.
  *   - 2026-12-30: Initial test suite for bulk prefetch and batched commits.
  * ============================================================
  */
@@ -44,12 +48,13 @@ import assert from 'node:assert/strict';
 import type { Firestore } from 'firebase-admin/firestore';
 import {
   FIRESTORE_BATCH_WRITE_LIMIT,
+  buildSnapshotId,
   createFirestoreWatchlistMonitorStore,
   runBatchWatchlistMonitor,
   runUserWatchlistMonitor,
   type MonitorMatchLogEntry,
   type StoredWatchlist,
-  type WatchlistMonitorStateDoc,
+  type WatchlistMonitorSnapshotDoc,
   type WatchlistMonitorStore,
 } from './watchlistMonitorService.ts';
 
@@ -66,21 +71,21 @@ interface MockFirestoreHarness {
   singleDocGetCalls: Array<{ collection: string; id: string }>;
   committedBatches: MockBatchOp[][];
   matchLogs: MonitorMatchLogEntry[];
-  monitorStates: Map<string, WatchlistMonitorStateDoc>;
+  snapshots: Map<string, WatchlistMonitorSnapshotDoc>;
   setFailOnCommitNumber: (commitNumber: number | null, message?: string) => void;
 }
 
 function createMockFirestore(seed: {
   watchlists: StoredWatchlist[];
   users: Record<string, { tenantId?: string | null }>;
-  monitorStates?: Record<string, WatchlistMonitorStateDoc>;
+  snapshots?: Record<string, WatchlistMonitorSnapshotDoc>;
 }): MockFirestoreHarness {
   const watchlists = new Map<string, StoredWatchlist>(
     seed.watchlists.map((w) => [w.id, w]),
   );
   const users = new Map<string, { tenantId?: string | null }>(Object.entries(seed.users));
-  const monitorStates = new Map<string, WatchlistMonitorStateDoc>(
-    Object.entries(seed.monitorStates ?? {}),
+  const snapshots = new Map<string, WatchlistMonitorSnapshotDoc>(
+    Object.entries(seed.snapshots ?? {}),
   );
   const matchLogs: MonitorMatchLogEntry[] = [];
 
@@ -103,8 +108,8 @@ function createMockFirestore(seed: {
         return readDocSnap(collectionName, id);
       },
       set: async (data: Record<string, unknown>) => {
-        if (collectionName === 'watchlist_monitor_state') {
-          monitorStates.set(id, data as unknown as WatchlistMonitorStateDoc);
+        if (collectionName === 'watchlist_monitor_snapshots') {
+          snapshots.set(id, data as unknown as WatchlistMonitorSnapshotDoc);
         }
       },
     };
@@ -115,8 +120,8 @@ function createMockFirestore(seed: {
       const data = users.get(id);
       return { id, exists: data !== undefined, data: () => data };
     }
-    if (collectionName === 'watchlist_monitor_state') {
-      const data = monitorStates.get(id);
+    if (collectionName === 'watchlist_monitor_snapshots') {
+      const data = snapshots.get(id);
       return { id, exists: data !== undefined, data: () => data };
     }
     if (collectionName === 'watchlists') {
@@ -133,8 +138,29 @@ function createMockFirestore(seed: {
         const makeQuery = (limitCount?: number, startAfterId?: string) => ({
           orderBy: () => makeQuery(limitCount, startAfterId),
           limit: (n: number) => makeQuery(n, startAfterId),
-          startAfter: (snap: { id: string }) => makeQuery(limitCount, snap.id),
+          startAfter: (cursor: unknown) => {
+            const cursorId =
+              typeof cursor === 'string'
+                ? cursor
+                : cursor && typeof cursor === 'object' && 'id' in cursor
+                  ? String((cursor as { id: string }).id)
+                  : undefined;
+            return makeQuery(limitCount, cursorId);
+          },
           get: async () => {
+            if (collectionName === 'match_logs' && field === 'watchlistId') {
+              let matched = matchLogs
+                .filter((m) => m.watchlistId === value)
+                .map((m, idx) => ({ id: `ml_${idx}`, exists: true, data: () => m }));
+              if (startAfterId) {
+                const idx = matched.findIndex((m) => m.id === startAfterId);
+                matched = idx >= 0 ? matched.slice(idx + 1) : matched;
+              }
+              if (typeof limitCount === 'number') {
+                matched = matched.slice(0, limitCount);
+              }
+              return { docs: matched };
+            }
             if (collectionName !== 'watchlists') {
               return { docs: [] };
             }
@@ -189,8 +215,8 @@ function createMockFirestore(seed: {
           for (const op of ops) {
             if (op.collection === 'match_logs') {
               matchLogs.push(op.data as unknown as MonitorMatchLogEntry);
-            } else if (op.collection === 'watchlist_monitor_state') {
-              monitorStates.set(op.id, op.data as unknown as WatchlistMonitorStateDoc);
+            } else if (op.collection === 'watchlist_monitor_snapshots') {
+              snapshots.set(op.id, op.data as unknown as WatchlistMonitorSnapshotDoc);
             }
           }
         },
@@ -204,7 +230,7 @@ function createMockFirestore(seed: {
     singleDocGetCalls,
     committedBatches,
     matchLogs,
-    monitorStates,
+    snapshots,
     setFailOnCommitNumber: (commitNumber, message) => {
       failOnCommitNumber = commitNumber;
       if (message) failMessage = message;
@@ -332,17 +358,35 @@ function makeMatchLogEntry(watchlistId: string, index: number): MonitorMatchLogE
   };
 }
 
-function makeStateDoc(watchlistId: string): WatchlistMonitorStateDoc {
+function makeSnapshotWrite(
+  watchlistId: string,
+  register: 'building_plans' | 'coct_property_zoning' = 'building_plans',
+) {
   return {
-    watchlistId,
-    ownerUid: 'owner-1',
-    lastCheckedAt: '2026-12-30T10:00:00.000Z',
-    recordHashes: { [`building_plans:BP-${watchlistId}`]: 'abc123' },
+    snapshotId: buildSnapshotId(watchlistId, register),
+    snapshot: {
+      watchlistId,
+      ownerUid: 'owner-1',
+      tenantId: 'tenant-1',
+      register,
+      records: {
+        [`bp:BP-${watchlistId}`]: {
+          recordKey: `bp:BP-${watchlistId}`,
+          erfNumber: '1234',
+          allotmentArea: 'CAMPS BAY',
+          fields: { caseId: `BP-${watchlistId}` },
+        },
+      },
+      lastRunAt: '2026-12-30T10:00:00.000Z',
+      lastSuccessAt: '2026-12-30T10:00:00.000Z',
+      lastError: null,
+      status: 'ok' as const,
+    },
   };
 }
 
 describe('Watchlist monitor bulk prefetch & batched commits', () => {
-  it('prefetches 50 distinct owners and monitor states in 2 bulk db.getAll calls and commits in chunked WriteBatches', async () => {
+  it('prefetches 50 distinct owners and monitor snapshots in 2 bulk db.getAll calls and commits in chunked WriteBatches', async () => {
     const watchlists: StoredWatchlist[] = [];
     const users: Record<string, { tenantId: string }> = {};
 
@@ -384,23 +428,22 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
       'Results must preserve deterministic input order',
     );
 
-    // Exactly 2 bulk db.getAll calls (users + watchlist_monitor_state), 0 single-doc gets
+    // Exactly 2 bulk db.getAll calls (users + watchlist_monitor_snapshots), 0 single-doc gets
     assert.equal(harness.singleDocGetCalls.length, 0);
     assert.equal(harness.getAllCalls.length, 2);
-    const collectionsRead = harness.getAllCalls.map((c) => c.collections[0]).sort();
-    assert.deepEqual(collectionsRead, ['users', 'watchlist_monitor_state']);
-    assert.equal(harness.getAllCalls[0].ids.length, 50);
-    assert.equal(harness.getAllCalls[1].ids.length, 50);
+    const byCollection = new Map(harness.getAllCalls.map((c) => [c.collections[0], c.ids.length]));
+    assert.equal(byCollection.get('users'), 50);
+    assert.equal(byCollection.get('watchlist_monitor_snapshots'), 100);
 
-    // 50 watchlists / concurrency 5 = 10 waves = 10 WriteBatch commits (down from 100)
+    // 50 watchlists / concurrency 5 = 10 waves = 10 WriteBatch commits (down from 150)
     assert.equal(harness.committedBatches.length, 10);
     assert.equal(harness.matchLogs.length, 100);
-    assert.equal(harness.monitorStates.size, 50);
+    assert.equal(harness.snapshots.size, 100);
     assert.equal(harness.matchLogs[0].tenantId, 'tenant-00');
     assert.equal(harness.matchLogs[0].sourceRegister, 'building_plans');
-    assert.equal(harness.matchLogs[1].sourceRegister, 'zoning');
+    assert.equal(harness.matchLogs[1].sourceRegister, 'coct_property_zoning');
 
-    // Second run with same store hits tenantCache (only 1 db.getAll for monitor states) and creates 0 duplicates
+    // Second run with same store hits tenantCache (only 1 db.getAll for monitor snapshots) and creates 0 duplicates
     const secondSummary = await runBatchWatchlistMonitor(
       { limit: 50 },
       {
@@ -411,10 +454,10 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
     );
     assert.equal(secondSummary.createdMatchLogs, 0);
     assert.equal(harness.getAllCalls.length, 3);
-    assert.deepEqual(harness.getAllCalls[2].collections, ['watchlist_monitor_state']);
+    assert.deepEqual(harness.getAllCalls[2].collections, ['watchlist_monitor_snapshots']);
   });
 
-  it('prefetches monitor states in bulk for runUserWatchlistMonitor and commits in a single batch', async () => {
+  it('prefetches monitor snapshots in bulk for runUserWatchlistMonitor and commits in a single batch', async () => {
     const watchlists: StoredWatchlist[] = [
       {
         id: 'wl-1',
@@ -466,11 +509,11 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
     );
     assert.equal(harness.getAllCalls.length, 2);
     assert.equal(harness.committedBatches.length, 1);
-    assert.equal(harness.committedBatches[0].length, 6); // 4 match_logs + 2 monitor states
+    assert.equal(harness.committedBatches[0].length, 8); // 4 match_logs + 4 monitor snapshots
   });
 
-  it('keeps logs and state atomic within 500-op WriteBatches and commits logs strictly before state when a watchlist exceeds 500 ops', async () => {
-    // Case A: two watchlists with 300 logs + 1 state each (301 ops each) -> 2 batches of 301 ops
+  it('keeps logs and snapshots atomic within 500-op WriteBatches and commits logs strictly before snapshots when a watchlist exceeds 500 ops', async () => {
+    // Case A: two watchlists with 300 logs + 1 snapshot each (301 ops each) -> 2 batches of 301 ops
     const harnessA = createMockFirestore({ watchlists: [], users: {} });
     const storeA = createFirestoreWatchlistMonitorStore(harnessA.db);
     assert.ok(storeA.commitWatchlistResults);
@@ -478,11 +521,11 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
     await storeA.commitWatchlistResults([
       {
         entries: Array.from({ length: 300 }, (_, i) => makeMatchLogEntry('wl-a', i)),
-        state: makeStateDoc('wl-a'),
+        snapshots: [makeSnapshotWrite('wl-a')],
       },
       {
         entries: Array.from({ length: 300 }, (_, i) => makeMatchLogEntry('wl-b', i)),
-        state: makeStateDoc('wl-b'),
+        snapshots: [makeSnapshotWrite('wl-b')],
       },
     ]);
 
@@ -493,17 +536,17 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
       harnessA.committedBatches[0][0].id.startsWith('ml_'),
       'commitWatchlistResults must write deterministic ml_* match_logs document IDs',
     );
-    assert.equal(harnessA.committedBatches[0][300].collection, 'watchlist_monitor_state');
-    assert.equal(harnessA.committedBatches[0][300].id, 'wl-a');
+    assert.equal(harnessA.committedBatches[0][300].collection, 'watchlist_monitor_snapshots');
+    assert.equal(harnessA.committedBatches[0][300].id, buildSnapshotId('wl-a', 'building_plans'));
     assert.equal(
       harnessA.committedBatches[0][300].options,
       undefined,
-      'commitWatchlistResults must overwrite monitor state without { merge: true }',
+      'commitWatchlistResults must overwrite monitor snapshot without { merge: true }',
     );
-    assert.equal(harnessA.committedBatches[1][300].collection, 'watchlist_monitor_state');
-    assert.equal(harnessA.committedBatches[1][300].id, 'wl-b');
+    assert.equal(harnessA.committedBatches[1][300].collection, 'watchlist_monitor_snapshots');
+    assert.equal(harnessA.committedBatches[1][300].id, buildSnapshotId('wl-b', 'building_plans'));
 
-    // Case B: single watchlist with 650 logs + 1 state (651 ops) -> batch 1: 500 logs, batch 2: 150 logs + 1 state
+    // Case B: single watchlist with 650 logs + 2 snapshots (652 ops) -> batch 1: 500 logs, batch 2: 150 logs + 2 snapshots
     const harnessB = createMockFirestore({ watchlists: [], users: {} });
     const storeB = createFirestoreWatchlistMonitorStore(harnessB.db);
     assert.ok(storeB.commitWatchlistResults);
@@ -511,18 +554,44 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
     await storeB.commitWatchlistResults([
       {
         entries: Array.from({ length: 650 }, (_, i) => makeMatchLogEntry('wl-big', i)),
-        state: makeStateDoc('wl-big'),
+        snapshots: [
+          makeSnapshotWrite('wl-big', 'building_plans'),
+          makeSnapshotWrite('wl-big', 'coct_property_zoning'),
+        ],
       },
     ]);
 
     assert.equal(harnessB.committedBatches.length, 2);
     assert.equal(harnessB.committedBatches[0].length, 500);
     assert.ok(harnessB.committedBatches[0].every((op) => op.collection === 'match_logs'));
-    assert.equal(harnessB.committedBatches[1].length, 151);
-    assert.equal(harnessB.committedBatches[1][150].collection, 'watchlist_monitor_state');
-    assert.equal(harnessB.committedBatches[1][150].id, 'wl-big');
+    assert.equal(harnessB.committedBatches[1].length, 152);
+    assert.equal(harnessB.committedBatches[1][150].collection, 'watchlist_monitor_snapshots');
+    assert.equal(harnessB.committedBatches[1][151].collection, 'watchlist_monitor_snapshots');
 
-    // Case C: log batch failure prevents monitor state from advancing
+    // Case B2: single watchlist with 499 logs + 2 snapshots (501 ops) -> batch 1: 499 logs, batch 2: 2 snapshots
+    const harnessB2 = createMockFirestore({ watchlists: [], users: {} });
+    const storeB2 = createFirestoreWatchlistMonitorStore(harnessB2.db);
+    assert.ok(storeB2.commitWatchlistResults);
+
+    await storeB2.commitWatchlistResults([
+      {
+        entries: Array.from({ length: 499 }, (_, i) => makeMatchLogEntry('wl-edge', i)),
+        snapshots: [
+          makeSnapshotWrite('wl-edge', 'building_plans'),
+          makeSnapshotWrite('wl-edge', 'coct_property_zoning'),
+        ],
+      },
+    ]);
+
+    assert.equal(harnessB2.committedBatches.length, 2);
+    assert.equal(harnessB2.committedBatches[0].length, 499);
+    assert.ok(harnessB2.committedBatches[0].every((op) => op.collection === 'match_logs'));
+    assert.equal(harnessB2.committedBatches[1].length, 2);
+    assert.ok(
+      harnessB2.committedBatches[1].every((op) => op.collection === 'watchlist_monitor_snapshots'),
+    );
+
+    // Case C: log batch failure prevents monitor snapshots from advancing
     const harnessC = createMockFirestore({ watchlists: [], users: {} });
     harnessC.setFailOnCommitNumber(1, 'Log chunk commit failed');
     const storeC = createFirestoreWatchlistMonitorStore(harnessC.db);
@@ -533,15 +602,15 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
         storeC.commitWatchlistResults!([
           {
             entries: Array.from({ length: 500 }, (_, i) => makeMatchLogEntry('wl-fail', i)),
-            state: makeStateDoc('wl-fail'),
+            snapshots: [makeSnapshotWrite('wl-fail')],
           },
         ]),
       /Log chunk commit failed/,
     );
-    assert.equal(harnessC.monitorStates.size, 0, 'State must not be saved when log batch fails');
+    assert.equal(harnessC.snapshots.size, 0, 'Snapshots must not be saved when log batch fails');
   });
 
-  it('bounds watchlist concurrency and runs building_plans and zoning concurrently with deterministic ordering', async () => {
+  it('bounds watchlist concurrency and runs building_plans and coct_property_zoning concurrently with deterministic ordering', async () => {
     const watchlists: StoredWatchlist[] = Array.from({ length: 8 }, (_, i) => ({
       id: `wl-${i}`,
       ownerUid: `owner-${i}`,
@@ -601,16 +670,16 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
     assert.ok(peakInFlightFetches <= 9, `Peak in-flight fetches exceeded bound: ${peakInFlightFetches}`);
     assert.ok(peakInFlightFetches > 3, `Expected concurrent watchlists, peak was ${peakInFlightFetches}`);
 
-    // Verify building_plans always precedes zoning in match_logs per watchlist even though BP was slower
+    // Verify building_plans always precedes coct_property_zoning in match_logs per watchlist even though BP was slower
     for (let i = 0; i < 8; i += 1) {
       const wlLogs = harness.matchLogs.filter((m) => m.watchlistId === `wl-${i}`);
       assert.deepEqual(
         wlLogs.map((m) => m.sourceRegister),
-        ['building_plans', 'zoning'],
+        ['building_plans', 'coct_property_zoning'],
       );
     }
 
-    // Verify deterministic upstreamErrors ordering (building_plans before zoning)
+    // Verify deterministic upstreamErrors ordering (building_plans before coct_property_zoning)
     const errSummary = await runBatchWatchlistMonitor(
       { limit: 1 },
       {
@@ -625,10 +694,10 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
     );
     assert.equal(errSummary.results[0].upstreamErrors.length, 2);
     assert.ok(errSummary.results[0].upstreamErrors[0].startsWith('building_plans:'));
-    assert.ok(errSummary.results[0].upstreamErrors[1].startsWith('zoning:'));
+    assert.ok(errSummary.results[0].upstreamErrors[1].startsWith('coct_property_zoning:'));
   });
 
-  it('flushes completed waves before later waves fail and isolates invalid watchlists in batch mode', async () => {
+  it('flushes completed waves before later waves fail and skips invalid watchlists without blocking valid ones in batch mode', async () => {
     const watchlists: StoredWatchlist[] = [
       {
         id: 'wl-1',
@@ -683,24 +752,31 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
       },
     );
 
-    // Wave 1's valid watchlist committed and survived wave 2's failure
+    // Wave 1's valid watchlist committed and survived wave 2's failure; wl-2-invalid skipped cleanly
     assert.deepEqual(
-      summary.results.map((r) => r.watchlistId),
-      ['wl-1'],
+      summary.results.map((r) => ({
+        id: r.watchlistId,
+        skipped: r.skipped,
+        skipReason: r.skipReason ?? null,
+      })),
+      [
+        { id: 'wl-1', skipped: false, skipReason: null },
+        { id: 'wl-2-invalid', skipped: true, skipReason: 'invalid_aoi' },
+      ],
     );
-    assert.ok(harness.monitorStates.has('wl-1'));
-    assert.ok(!harness.monitorStates.has('wl-3'));
-    assert.ok(!harness.monitorStates.has('wl-4'));
+    assert.ok(harness.snapshots.has(buildSnapshotId('wl-1', 'building_plans')));
+    assert.ok(!harness.snapshots.has(buildSnapshotId('wl-3', 'building_plans')));
+    assert.ok(!harness.snapshots.has(buildSnapshotId('wl-4', 'building_plans')));
 
-    // Errors contain wl-2-invalid first, then wave 2 failures in deterministic order
+    // Wave 2 commit failures recorded in deterministic order
     assert.deepEqual(
       summary.errors.map((e) => e.watchlistId),
-      ['wl-2-invalid', 'wl-3', 'wl-4'],
+      ['wl-3', 'wl-4'],
     );
-    assert.match(summary.errors[1].error, /Wave 2 commit timeout/);
+    assert.match(summary.errors[0].error, /Wave 2 commit timeout/);
   });
 
-  it('falls back cleanly to single-document store methods and does not advance state when commitMatchLogs fails', async () => {
+  it('falls back cleanly to single-document store methods and does not advance snapshots when commitMatchLogs fails', async () => {
     const watchlists: StoredWatchlist[] = [
       {
         id: 'wl-ok',
@@ -718,12 +794,12 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
       },
     ];
 
-    const savedStates = new Map<string, WatchlistMonitorStateDoc>();
+    const savedSnapshots = new Map<string, WatchlistMonitorSnapshotDoc>();
     const savedLogs: MonitorMatchLogEntry[] = [];
     let tenantCalls = 0;
-    let stateCalls = 0;
+    let snapshotCalls = 0;
 
-    // Intentionally omit getUserTenantIds, getMonitorStates, commitWatchlistResults
+    // Intentionally omit getUserTenantIds, getSnapshots, commitWatchlistResults
     const fallbackStore: WatchlistMonitorStore = {
       getWatchlistById: async (id) => watchlists.find((w) => w.id === id) ?? null,
       getWatchlistsByOwner: async (ownerUid) => watchlists.filter((w) => w.ownerUid === ownerUid),
@@ -732,18 +808,18 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
         tenantCalls += 1;
         return ownerUid === 'alice' ? 'tenant-a' : 'tenant-b';
       },
-      getMonitorState: async (watchlistId) => {
-        stateCalls += 1;
-        return savedStates.get(watchlistId) ?? null;
+      getSnapshot: async (snapshotId) => {
+        snapshotCalls += 1;
+        return savedSnapshots.get(snapshotId) ?? null;
+      },
+      saveSnapshot: async (snapshotId, snapshot) => {
+        savedSnapshots.set(snapshotId, snapshot);
       },
       commitMatchLogs: async (entries) => {
         if (entries.some((e) => e.watchlistId === 'wl-log-fail')) {
           throw new Error('Fallback log write failed');
         }
         savedLogs.push(...entries);
-      },
-      saveMonitorState: async (state) => {
-        savedStates.set(state.watchlistId, state);
       },
     };
 
@@ -757,7 +833,7 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
     );
 
     assert.equal(tenantCalls, 2);
-    assert.equal(stateCalls, 2);
+    assert.equal(snapshotCalls, 2);
     assert.deepEqual(
       summary.results.map((r) => r.watchlistId),
       ['wl-ok'],
@@ -767,10 +843,10 @@ describe('Watchlist monitor bulk prefetch & batched commits', () => {
       ['wl-log-fail'],
     );
     assert.equal(savedLogs.length, 1);
-    assert.ok(savedStates.has('wl-ok'));
+    assert.ok(savedSnapshots.has(buildSnapshotId('wl-ok', 'building_plans')));
     assert.ok(
-      !savedStates.has('wl-log-fail'),
-      'Fallback must not save monitor state when commitMatchLogs fails',
+      !savedSnapshots.has(buildSnapshotId('wl-log-fail', 'building_plans')),
+      'Fallback must not save monitor snapshot when commitMatchLogs fails',
     );
   });
 });
