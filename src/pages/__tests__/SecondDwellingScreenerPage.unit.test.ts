@@ -577,7 +577,7 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
       );
       assert.strictEqual(
         mapLink?.getAttribute('href'),
-        '/app/map?erf=1029&suburb=Retreat&sg26=C01600070000102900000&tab=planning'
+        '/app/map?erf=1029&allotmentArea=Retreat&sg26=C01600070000102900000&tab=planning'
       );
 
       const ratesLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
@@ -671,7 +671,7 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
       );
       assert.strictEqual(
         inspectMapLink?.getAttribute('href'),
-        '/app/map?erf=1029&suburb=Retreat&sg26=C01600070000102900000&tab=planning'
+        '/app/map?erf=1029&allotmentArea=Retreat&sg26=C01600070000102900000&tab=planning'
       );
 
       // 503 from address autocomplete renders inline unavailable notice while manual SG26 input remains present
@@ -853,7 +853,7 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
       );
 
       const expectedMapHref =
-        '/app/map?erf=1029&suburb=RETREAT&sg26=C01600070000102900000&tab=planning';
+        '/app/map?erf=1029&allotmentArea=RETREAT&sg26=C01600070000102900000&tab=planning';
       const mapLinks = Array.from<Element>(container.querySelectorAll('a')).filter((a) =>
         (a.getAttribute('href') || '').startsWith('/app/map')
       );
@@ -914,8 +914,8 @@ describe('SecondDwellingScreenerPage SSR & interactive behavior', () => {
     );
     assert.ok(html.includes('Export PDF'), 'Must render Export PDF button beside Copy shareable link');
     assert.ok(
-      html.includes('/app/map?erf=1029&amp;suburb=Retreat&amp;tab=planning'),
-      'Must preserve erf and suburb on /app/map handoff links during SSR'
+      html.includes('/app/map?erf=1029&amp;allotmentArea=Retreat&amp;tab=planning'),
+      'Must preserve erf and allotmentArea on /app/map handoff links during SSR'
     );
 
     const evaluation = DevelopmentRightsService.evaluateDevelopmentRights({

@@ -8,7 +8,7 @@
  *   /rates) and the live planning map (/app/map).
  *
  * RESPONSIBILITIES:
- *   - Compose canonical /app/map planning handoff links carrying erf, suburb,
+ *   - Compose canonical /app/map planning handoff links carrying erf, allotmentArea,
  *     sg26, and tab=planning when parcel context exists, falling back to /app/map
  *   - Compose canonical cross-tool links via existing URL builders in
  *     ratesCalculatorUrl.ts, strScreenerUrl.ts, and secondDwellingScreenerUrl.ts
@@ -35,6 +35,8 @@
  *   Output: canonical internal URL path string
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Normalized /app/map suburb handoff param to canonical `allotmentArea`
+ *     to match PR #2075 (`useMapFilters` / `MapPage` allotmentArea normalization).
  *   - 2026-12-30: Created shared SSR-safe public parcel handoff URL builder module.
  *
  * AI AGENT NOTES:
@@ -72,7 +74,7 @@ function normalizeTrimmed(value?: string | null): string {
 
 /**
  * Builds a canonical `/app/map` planning handoff URL carrying active `erf`,
- * `suburb`, `sg26`, and `tab=planning` when parcel context is active.
+ * `allotmentArea` (from `suburb`), `sg26`, and `tab=planning` when parcel context is active.
  * Falls back to `/app/map` when no parcel context is present unless
  * `alwaysIncludePlanningTab` is true.
  */
@@ -94,7 +96,7 @@ export function buildMapPlanningHandoffPath(
     params.set('erf', erf);
   }
   if (suburb) {
-    params.set('suburb', suburb);
+    params.set('allotmentArea', suburb);
   }
   if (sg26) {
     params.set('sg26', sg26);

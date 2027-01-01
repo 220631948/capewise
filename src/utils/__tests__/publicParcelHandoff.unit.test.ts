@@ -33,22 +33,24 @@ describe('publicParcelHandoff pure URL builders', () => {
     );
   });
 
-  it('buildMapPlanningHandoffPath preserves erf, suburb, uppercased sg26, and tab=planning', () => {
+  it('buildMapPlanningHandoffPath preserves erf, allotmentArea, uppercased sg26, and tab=planning', () => {
+    const fullHref = buildMapPlanningHandoffPath({
+      erf: ' 1029 ',
+      suburb: ' Retreat ',
+      sg26: 'c01600070000102900000',
+    });
     assert.strictEqual(
-      buildMapPlanningHandoffPath({
-        erf: ' 1029 ',
-        suburb: ' Retreat ',
-        sg26: 'c01600070000102900000',
-      }),
-      '/app/map?erf=1029&suburb=Retreat&sg26=C01600070000102900000&tab=planning'
+      fullHref,
+      '/app/map?erf=1029&allotmentArea=Retreat&sg26=C01600070000102900000&tab=planning'
     );
+    assert.ok(!fullHref.includes('suburb='), 'Must not emit legacy suburb param on /app/map handoffs');
 
     assert.strictEqual(
       buildMapPlanningHandoffPath({
         erf: '4567',
         suburb: 'PAARDEN EILAND',
       }),
-      '/app/map?erf=4567&suburb=PAARDEN+EILAND&tab=planning'
+      '/app/map?erf=4567&allotmentArea=PAARDEN+EILAND&tab=planning'
     );
 
     assert.strictEqual(
