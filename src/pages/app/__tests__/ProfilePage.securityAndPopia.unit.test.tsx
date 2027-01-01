@@ -31,6 +31,9 @@
  *   Output: DOM assertions and side-effect verification
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added component tests for account deletion pre-flight blockers
+ *     (active paid subscription, sole workspace admin), pre-flight retry, and
+ *     in-dialog HTTP 409 handling without fallback support tickets.
  *   - 2026-12-30: Created regression suite for Auth security, POPIA export/delete,
  *     and dossier privacy mode selector.
  * ============================================================
@@ -469,10 +472,12 @@ describe('ProfilePage Security, POPIA Export & Self-Serve Account Deletion', () 
           confirmBtn.click();
         });
 
-        assert.strictEqual(calls.length, 1);
-        assert.strictEqual(calls[0].url, '/api/account');
-        assert.strictEqual(calls[0].method, 'DELETE');
-        assert.strictEqual(calls[0].auth, 'Bearer fresh-reauth-token');
+        assert.strictEqual(calls.length, 2);
+        assert.strictEqual(calls[0].url, '/api/account/deletion-preflight');
+        assert.strictEqual(calls[0].method, 'GET');
+        assert.strictEqual(calls[1].url, '/api/account');
+        assert.strictEqual(calls[1].method, 'DELETE');
+        assert.strictEqual(calls[1].auth, 'Bearer fresh-reauth-token');
         assert.strictEqual(loggedOut, true);
       },
       {
@@ -485,12 +490,19 @@ describe('ProfilePage Security, POPIA Export & Self-Serve Account Deletion', () 
           reauthenticate: async () => 'fresh-reauth-token',
         },
         fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
           const headers = new Headers(init?.headers);
           calls.push({
-            url: String(input),
+            url,
             method: init?.method || 'GET',
             auth: headers.get('Authorization'),
           });
+          if (url === '/api/account/deletion-preflight') {
+            return new Response(JSON.stringify({ success: true, canDelete: true, blockers: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
           return new Response(JSON.stringify({ success: true, deleted: true }), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
@@ -525,6 +537,7 @@ describe('ProfilePage Security, POPIA Export & Self-Serve Account Deletion', () 
         });
 
         assert.deepStrictEqual(calls, [
+          { url: '/api/account/deletion-preflight', method: 'GET' },
           { url: '/api/account', method: 'DELETE' },
           { url: '/api/support/tickets', method: 'POST' },
         ]);
@@ -539,6 +552,12 @@ describe('ProfilePage Security, POPIA Export & Self-Serve Account Deletion', () 
         fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = String(input);
           calls.push({ url, method: init?.method || 'GET' });
+          if (url === '/api/account/deletion-preflight') {
+            return new Response(JSON.stringify({ success: true, canDelete: true, blockers: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
           if (url === '/api/account') {
             return new Response(
               JSON.stringify({
@@ -554,6 +573,240 @@ describe('ProfilePage Security, POPIA Export & Self-Serve Account Deletion', () 
             JSON.stringify({ success: true, id: 'TKT-FALLBACK-99', referenceId: 'TKT-FALLBACK-99' }),
             { status: 201, headers: { 'Content-Type': 'application/json' } },
           );
+        }) as typeof fetch,
+      },
+    );
+  });
+
+  it('shows active paid subscription blocker with /app/services/billing link and disables deletion', async () => {
+    await withProfileDom(
+      async ({ dom, container }) => {
+        const openDeleteBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.trim() === 'Delete Account',
+        );
+        await act(async () => {
+          openDeleteBtn!.click();
+        });
+
+        const dialogText = dom.window.document.body.textContent || '';
+        assert.ok(dialogText.includes('Cancel your Enterprise subscription first'));
+        assert.ok(dialogText.includes('Active plan: Enterprise'));
+
+        const billingLink = dom.window.document.querySelector(
+          'a[href="/app/services/billing"]',
+        ) as HTMLAnchorElement | null;
+        assert.ok(billingLink, 'Billing remediation link must render inside delete dialog');
+
+        const confirmBtn = (Array.from(dom.window.document.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+          b.textContent?.includes('Delete Account Permanently'),
+        );
+        assert.ok(confirmBtn);
+        assert.strictEqual(confirmBtn.disabled, true, 'Submit button must be disabled while billing blocker exists');
+        assert.strictEqual(dom.window.document.querySelector('#delete-account-password'), null);
+      },
+      {
+        providerIds: ['password'],
+        securityActionsOverride: {
+          getEnrolledFactors: () => [],
+        },
+        fetchImpl: (async (input: RequestInfo | URL) => {
+          assert.strictEqual(String(input), '/api/account/deletion-preflight');
+          return new Response(
+            JSON.stringify({
+              success: true,
+              canDelete: false,
+              blockers: [
+                {
+                  code: 'ACTIVE_PAID_SUBSCRIPTION',
+                  title: 'Cancel your Enterprise subscription first',
+                  message: 'Your workspace is on an active Enterprise plan with recurring PayFast billing.',
+                  remediationPath: '/app/services/billing',
+                  remediationLabel: 'Go to Billing to Cancel Plan',
+                  planId: 'enterprise',
+                  planName: 'Enterprise',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }) as typeof fetch,
+      },
+    );
+  });
+
+  it('shows sole workspace admin blocker with /app/team link and disables deletion', async () => {
+    await withProfileDom(
+      async ({ dom, container }) => {
+        const openDeleteBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.trim() === 'Delete Account',
+        );
+        await act(async () => {
+          openDeleteBtn!.click();
+        });
+
+        const dialogText = dom.window.document.body.textContent || '';
+        assert.ok(dialogText.includes('Assign another workspace admin first'));
+
+        const teamLink = dom.window.document.querySelector('a[href="/app/team"]') as HTMLAnchorElement | null;
+        assert.ok(teamLink, 'Team remediation link must render inside delete dialog');
+
+        const confirmBtn = (Array.from(dom.window.document.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+          b.textContent?.includes('Delete Account Permanently'),
+        );
+        assert.ok(confirmBtn);
+        assert.strictEqual(confirmBtn.disabled, true, 'Submit button must be disabled while sole admin blocker exists');
+      },
+      {
+        providerIds: ['password'],
+        securityActionsOverride: {
+          getEnrolledFactors: () => [],
+        },
+        fetchImpl: (async () =>
+          new Response(
+            JSON.stringify({
+              success: true,
+              canDelete: false,
+              blockers: [
+                {
+                  code: 'SOLE_WORKSPACE_ADMIN',
+                  title: 'Assign another workspace admin first',
+                  message: 'Promote another teammate to Workspace Admin before deleting your account.',
+                  remediationPath: '/app/team',
+                  remediationLabel: 'Manage Team Roles',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )) as typeof fetch,
+      },
+    );
+  });
+
+  it('handles HTTP 409 blocker from DELETE /api/account inside the dialog without opening a support ticket', async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+
+    await withProfileDom(
+      async ({ dom, container }) => {
+        const openDeleteBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.trim() === 'Delete Account',
+        );
+        await act(async () => {
+          openDeleteBtn!.click();
+        });
+
+        const pwInput = dom.window.document.querySelector('#delete-account-password') as HTMLInputElement;
+        assert.ok(pwInput);
+        await act(async () => {
+          setInputValue(pwInput, 'CurrentPass123!', dom);
+        });
+
+        const confirmBtn = (Array.from(dom.window.document.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+          b.textContent?.includes('Delete Account Permanently'),
+        );
+        await act(async () => {
+          confirmBtn!.click();
+        });
+
+        // Must NOT call /api/support/tickets
+        assert.deepStrictEqual(calls, [
+          { url: '/api/account/deletion-preflight', method: 'GET' },
+          { url: '/api/account', method: 'DELETE' },
+        ]);
+
+        // Dialog must remain open showing the blocker and remediation link
+        const dialogText = dom.window.document.body.textContent || '';
+        assert.ok(dialogText.includes('Delete account permanently?'));
+        assert.ok(dialogText.includes('Cancel your Pro subscription first'));
+        assert.ok(dom.window.document.querySelector('a[href="/app/services/billing"]'));
+        assert.strictEqual(confirmBtn!.disabled, true);
+      },
+      {
+        providerIds: ['password'],
+        securityActionsOverride: {
+          getEnrolledFactors: () => [],
+          reauthenticate: async () => 'fresh-reauth-token',
+        },
+        fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          calls.push({ url, method: init?.method || 'GET' });
+          if (url === '/api/account/deletion-preflight') {
+            return new Response(JSON.stringify({ success: true, canDelete: true, blockers: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return new Response(
+            JSON.stringify({
+              success: false,
+              code: 'ACTIVE_PAID_SUBSCRIPTION',
+              error: 'Your workspace is on an active Pro plan with recurring PayFast billing.',
+              canDelete: false,
+              blockers: [
+                {
+                  code: 'ACTIVE_PAID_SUBSCRIPTION',
+                  title: 'Cancel your Pro subscription first',
+                  message: 'Your workspace is on an active Pro plan with recurring PayFast billing.',
+                  remediationPath: '/app/services/billing',
+                  remediationLabel: 'Go to Billing to Cancel Plan',
+                  planId: 'pro',
+                  planName: 'Pro',
+                },
+              ],
+            }),
+            { status: 409, headers: { 'Content-Type': 'application/json' } },
+          );
+        }) as typeof fetch,
+      },
+    );
+  });
+
+  it('shows pre-flight error with Retry Check button and unlocks deletion when retry succeeds', async () => {
+    let attempts = 0;
+
+    await withProfileDom(
+      async ({ dom, container }) => {
+        const openDeleteBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.trim() === 'Delete Account',
+        );
+        await act(async () => {
+          openDeleteBtn!.click();
+        });
+
+        assert.ok(dom.window.document.body.textContent?.includes('Service unavailable'));
+        const confirmBtn = (Array.from(dom.window.document.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+          b.textContent?.includes('Delete Account Permanently'),
+        );
+        assert.strictEqual(confirmBtn!.disabled, true);
+
+        const retryBtn = (Array.from(dom.window.document.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+          b.textContent?.includes('Retry Check'),
+        );
+        assert.ok(retryBtn, 'Retry Check button must render on pre-flight error');
+        await act(async () => {
+          retryBtn.click();
+        });
+
+        assert.strictEqual(attempts, 2);
+        assert.ok(dom.window.document.querySelector('#delete-account-password'));
+        assert.strictEqual(confirmBtn!.disabled, false);
+      },
+      {
+        providerIds: ['password'],
+        securityActionsOverride: {
+          getEnrolledFactors: () => [],
+        },
+        fetchImpl: (async () => {
+          attempts += 1;
+          if (attempts === 1) {
+            return new Response(JSON.stringify({ success: false, error: 'Service unavailable' }), {
+              status: 503,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return new Response(JSON.stringify({ success: true, canDelete: true, blockers: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
         }) as typeof fetch,
       },
     );

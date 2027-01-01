@@ -174,8 +174,9 @@ export async function saveStatutoryDossier<TPayload = Record<string, unknown>>(
 
 /**
  * Fetches live heritage assessment via GET /api/planning/heritage/:parcelId
- * with explicit EPSG:4326 coordinates, falling back to HeritageService.checkHeritageStatusLive
- * if unauthenticated or if the API endpoint is unreachable.
+ * with explicit EPSG:4326 coordinates for both guests and signed-in users,
+ * attaching Authorization only when a session token is available and falling
+ * back to HeritageService.checkHeritageStatusLive only if the API endpoint is unreachable.
  */
 export async function fetchLiveHeritageScreening(
   parcelId: string,
@@ -187,40 +188,49 @@ export async function fetchLiveHeritageScreening(
   const getToken = deps.getToken ?? defaultGetToken;
   const token = await getToken();
 
+  const params = new URLSearchParams({
+    lng: String(coordinates[0]),
+    lat: String(coordinates[1]),
+  });
+  if (options?.yearBuilt !== undefined && options.yearBuilt !== null && Number.isFinite(options.yearBuilt)) {
+    params.set('yearBuilt', String(options.yearBuilt));
+  }
+  if (
+    options?.structureAgeYears !== undefined &&
+    options.structureAgeYears !== null &&
+    Number.isFinite(options.structureAgeYears)
+  ) {
+    params.set('structureAgeYears', String(options.structureAgeYears));
+  }
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
   if (token) {
-    const params = new URLSearchParams({
-      lng: String(coordinates[0]),
-      lat: String(coordinates[1]),
-    });
-    if (options?.yearBuilt !== undefined && options.yearBuilt !== null && Number.isFinite(options.yearBuilt)) {
-      params.set('yearBuilt', String(options.yearBuilt));
-    }
+    headers.Authorization = `Bearer ${token}`;
+  }
 
-    try {
-      const res = await fetchImpl(
-        buildUrl(
-          `/api/planning/heritage/${encodeURIComponent(parcelId)}?${params.toString()}`,
-          deps.apiBaseUrl
-        ),
-        {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      if (res.ok) {
-        const body = (await res.json()) as { data?: HeritageStatusResult; assessment?: HeritageStatusResult };
-        const assessment = body.data ?? body.assessment;
-        if (assessment && typeof assessment.verdict === 'string') {
-          return assessment;
-        }
+  try {
+    const res = await fetchImpl(
+      buildUrl(
+        `/api/planning/heritage/${encodeURIComponent(parcelId)}?${params.toString()}`,
+        deps.apiBaseUrl
+      ),
+      {
+        method: 'GET',
+        headers,
       }
-    } catch {
-      // Fall through to direct HeritageService.checkHeritageStatusLive evaluation
+    );
+
+    if (res.ok) {
+      const body = (await res.json()) as { data?: HeritageStatusResult; assessment?: HeritageStatusResult };
+      const assessment = body.data ?? body.assessment;
+      if (assessment && typeof assessment.verdict === 'string') {
+        return assessment;
+      }
     }
+  } catch {
+    // Fall through to direct HeritageService.checkHeritageStatusLive evaluation
   }
 
   return HeritageService.checkHeritageStatusLive(coordinates, options, {
