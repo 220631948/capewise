@@ -37,6 +37,7 @@
  *     Normalized DiscoveredGeospatialLayer metadata and EPSG:4326 FeatureCollections
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added resolveLayerById() and on-demand live catalog fallback in fetchGeoJson() for cct-live-* layers
  *   - Integrated into CapeWise Extensible Provider Architecture
  *   - Extracted shared Open Data mapping, health checks, and metadata lookup to OpenDataGeospatialProvider
  *   - Live proxying routes exclusively through /api/proxy to maintain zero-token client security
@@ -52,6 +53,7 @@ import type { DiscoveredGeospatialLayer } from '@/types/geospatialProvider';
 import {
   getOpenDatasetById,
   queryOpenDatasetGeoJson,
+  resolveLiveOpenDatasetById,
   searchLiveArcGisHub
 } from '@/services/openDataCatalogService';
 import type { FeatureCollection } from 'geojson';
@@ -108,6 +110,22 @@ export class CityOfCapeTownProvider extends OpenDataGeospatialProvider<'cct_arcg
     return matchedCurated;
   }
 
+  override async resolveLayerById(layerId: string): Promise<DiscoveredGeospatialLayer | null> {
+    const cached = this.findCachedLayer(layerId);
+    if (cached) {
+      return cached;
+    }
+
+    if (layerId.startsWith('cct-live-')) {
+      const liveItem = await resolveLiveOpenDatasetById(layerId);
+      if (liveItem && liveItem.sourcePortal === this.sourcePortal) {
+        return this.mapOpenDatasetToDiscoveredLayer(liveItem);
+      }
+    }
+
+    return null;
+  }
+
   async fetchGeoJson(
     layerId: string,
     options?: {
@@ -116,8 +134,11 @@ export class CityOfCapeTownProvider extends OpenDataGeospatialProvider<'cct_arcg
       whereClause?: string;
     }
   ): Promise<FeatureCollection> {
-    // ⚡ O(1) Map lookup instead of O(N) array search
-    const item = getOpenDatasetById(layerId);
+    // ⚡ O(1) Map lookup across curated and live-discovered layers, with on-demand fallback for cct-live-* IDs
+    let item = getOpenDatasetById(layerId);
+    if (!item && layerId.startsWith('cct-live-')) {
+      item = await resolveLiveOpenDatasetById(layerId);
+    }
     if (!item) {
       throw new Error(`Layer ${layerId} not found in City of Cape Town catalog`);
     }

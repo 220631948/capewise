@@ -28,6 +28,7 @@
  *   - @/components/landing/SpatialStorySection
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added unit tests for tabular f=json delegation in queryOpenDatasetGeoJson, bounded live-layer cache, and on-demand resolveLiveOpenDatasetById.
  *   - 2026-12-29: Unified test coverage from PR #1752 and PR #1754.
  * ============================================================
  */
@@ -38,8 +39,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   CURATED_OPEN_DATASETS,
+  MAX_LIVE_DATASET_CACHE_SIZE,
+  clearLiveOpenDatasetsCache,
+  getLiveOpenDatasets,
   getOpenDatasetById,
   queryOpenDatasetGeoJson,
+  registerLiveOpenDatasets,
+  resolveLiveOpenDatasetById,
+  searchLiveArcGisHub,
   OpenDataQueryError,
 } from '@/services/openDataCatalogService';
 import { WesternCapeProvider } from '@/services/geospatialProviders/WesternCapeProvider';
@@ -163,6 +170,9 @@ describe('openDataCatalogService & WesternCapeProvider catalog contracts', () =>
           'KALK BAY',
         );
         const decodedUpstream = decodeURIComponent(capturedUrl.replace('/api/proxy?url=', ''));
+        assert.equal(decodedUpstream.includes('f=geojson'), false);
+        assert.equal(decodedUpstream.includes('f=json'), true);
+        assert.equal(decodedUpstream.includes('returnGeometry=false'), true);
         assert.equal(decodedUpstream.includes('esriGeometryEnvelope'), false);
         assert.equal(decodedUpstream.includes('spatialRel='), false);
       },
@@ -367,6 +377,102 @@ describe('openDataCatalogService & WesternCapeProvider catalog contracts', () =>
         ['point', 'line', 'polygon'].includes(dataset.geometryType),
         `Chapter "${chapter.id}" dataset "${chapter.datasetId}" has unexpected geometryType "${dataset.geometryType}"`,
       );
+    }
+  });
+
+  it('caches live-discovered ArcGIS Hub datasets in a bounded registry accessible via getOpenDatasetById', async () => {
+    clearLiveOpenDatasetsCache();
+    try {
+      await withMockFetch(
+        async () =>
+          new Response(
+            JSON.stringify({
+              services: [
+                {
+                  name: 'Urban_Forest_Canopy',
+                  type: 'FeatureServer',
+                  url: 'https://services1.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Urban_Forest_Canopy/FeatureServer',
+                },
+                {
+                  name: 'Ignored_Map_Service',
+                  type: 'MapServer',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        async () => {
+          const hits = await searchLiveArcGisHub('forest');
+          assert.equal(hits.length, 1);
+          assert.equal(hits[0].id, 'cct-live-urban-forest-canopy');
+
+          const resolved = getOpenDatasetById('cct-live-urban-forest-canopy');
+          assert.ok(resolved, 'Expected live-discovered dataset to be indexed by getOpenDatasetById');
+          assert.equal(resolved.title, 'Urban Forest Canopy');
+          assert.equal(resolved.sourcePortal, 'City of Cape Town ODP');
+        },
+      );
+
+      // Verify bounded LRU eviction
+      const overflowCount = MAX_LIVE_DATASET_CACHE_SIZE + 15;
+      const syntheticItems = Array.from({ length: overflowCount }, (_, idx) => ({
+        ...CURATED_OPEN_DATASETS[0],
+        id: `cct-live-synthetic-${idx}`,
+        title: `Synthetic Live ${idx}`,
+      }));
+      registerLiveOpenDatasets(syntheticItems);
+
+      assert.equal(getLiveOpenDatasets().length, MAX_LIVE_DATASET_CACHE_SIZE);
+      assert.equal(getOpenDatasetById('cct-live-synthetic-0'), undefined);
+      assert.ok(getOpenDatasetById(`cct-live-synthetic-${overflowCount - 1}`));
+    } finally {
+      clearLiveOpenDatasetsCache();
+    }
+  });
+
+  it('resolves uncached cct-live-* layer IDs on demand via /api/proxy without fetching for non-live IDs', async () => {
+    clearLiveOpenDatasetsCache();
+    try {
+      let fetchCalls = 0;
+      const mockFetch = (async (input: RequestInfo | URL) => {
+        fetchCalls += 1;
+        const url = String(input);
+        assert.ok(url.startsWith('/api/proxy?url='), 'On-demand lookup must route through /api/proxy');
+        return new Response(
+          JSON.stringify({
+            services: [
+              {
+                name: 'Coastal_Setback_Lines_2025',
+                type: 'FeatureServer',
+                url: 'https://services1.arcgis.com/nyYfO9SxHU2ChQd9/arcgis/rest/services/Coastal_Setback_Lines_2025/FeatureServer',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as typeof fetch;
+
+      const missingNonLive = await resolveLiveOpenDatasetById('not-a-live-layer', {
+        fetchFn: mockFetch,
+      });
+      assert.equal(missingNonLive, undefined);
+      assert.equal(fetchCalls, 0, 'Non-live IDs must not trigger remote catalog fetches');
+
+      const resolved = await resolveLiveOpenDatasetById('cct-live-coastal-setback-lines-2025', {
+        fetchFn: mockFetch,
+      });
+      assert.ok(resolved);
+      assert.equal(resolved.id, 'cct-live-coastal-setback-lines-2025');
+      assert.equal(fetchCalls, 1);
+
+      // Subsequent lookup hits the in-memory live cache without another fetch
+      const cached = await resolveLiveOpenDatasetById('cct-live-coastal-setback-lines-2025', {
+        fetchFn: mockFetch,
+      });
+      assert.equal(cached?.id, resolved.id);
+      assert.equal(fetchCalls, 1);
+    } finally {
+      clearLiveOpenDatasetsCache();
     }
   });
 });
