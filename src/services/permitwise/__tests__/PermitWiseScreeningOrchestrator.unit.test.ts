@@ -618,4 +618,122 @@ describe('DepartureDeltaService fixes & AttestedSpatialEvidence integration', ()
     assert.equal(departureBody.data.departuresRequiredCount, 0);
     assert.equal(screenCalls, 2);
   });
+
+  it('runs WCLA Section 34(e) liquor sensitive-site screening on warm persisted ledger cache hits without re-running core sub-screeners', async () => {
+    let heritageCalls = 0;
+    let envCalls = 0;
+    let liquorCalls = 0;
+
+    const warmSnapshotAdapter: ParcelEvidenceAdapter = {
+      resolveParcel: async (sg26) => ({
+        sg26,
+        zoningCode: 'GB1',
+        areaSqm: 540,
+        coordinates: [18.411, -33.908],
+        provenance: 'SERVER_VERIFIED_SPATIAL',
+        spatialFlags: {},
+        persistedSnapshot: {
+          heritageVerdict: {
+            verdict: 'OUTSIDE_MAPPED_EXTENT',
+            datasetId: 'DATA-022',
+            dataSource: 'cct-odp-split3-live',
+            retrievedAt: '2026-12-30T10:00:00.000Z',
+          },
+          environmentalVerdict: {
+            verdict: 'NO_MAPPED_INTERSECTION',
+            hazardTypes: [],
+            datasetId: 'coct-environmental-hazards',
+            dataSource: 'coct-environmental-hazards',
+            evaluatedAt: '2026-12-30T10:00:00.000Z',
+          },
+          sourceDatasets: {
+            cadastre: 'coct-property-featureserver',
+            heritage: 'DATA-022',
+            environmental: 'coct-environmental-hazards',
+          },
+          verifiedAt: '2026-12-30T10:00:00.000Z',
+          expiresAt: '2026-12-31T10:00:00.000Z',
+        },
+      }),
+    };
+
+    const orchestrator = new PermitWiseScreeningOrchestrator({
+      adapter: warmSnapshotAdapter,
+      screenHeritage: async () => {
+        heritageCalls += 1;
+        return makeCleanHeritageResult();
+      },
+      screenEnvironmental: async () => {
+        envCalls += 1;
+        return makeCleanEnvironmentalResult();
+      },
+      screenLiquorSensitiveSites: async (coords) => {
+        liquorCalls += 1;
+        assert.deepEqual(coords, [18.411, -33.908]);
+        return {
+          layers: {
+            schools: {
+              layer: 'schools',
+              attested: true,
+              status: 'ATTESTED',
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              source: 'coct-schools-live',
+            },
+            health: {
+              layer: 'health',
+              attested: true,
+              status: 'ATTESTED',
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              source: 'coct-health-live',
+            },
+            suburbWards: {
+              layer: 'suburbWards',
+              attested: true,
+              status: 'ATTESTED',
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              source: 'coct-wards-live',
+            },
+            overpassSensitiveSites: {
+              layer: 'overpassSensitiveSites',
+              attested: true,
+              status: 'ATTESTED',
+              provenance: 'SERVER_VERIFIED_SPATIAL',
+              source: 'osm-overpass-live',
+            },
+          },
+        };
+      },
+    });
+
+    const evidence = await orchestrator.screenParcel(VALID_SG26, {
+      includeLiquorSensitiveLayers: true,
+      userSpatialContext: { isStructureAge60Plus: true },
+    });
+
+    assert.equal(evidence.evidenceProvenance, 'SERVER_VERIFIED_SPATIAL');
+    assert.equal(heritageCalls, 0, 'Warm ledger hit must not re-run live heritage screener');
+    assert.equal(envCalls, 0, 'Warm ledger hit must not re-run live environmental screener');
+    assert.equal(liquorCalls, 1, 'Warm ledger hit must still run liquor sensitive-site screening');
+
+    assert.equal(evidence.layers.heritage.status, 'ATTESTED');
+    assert.equal(evidence.layers.coastal.status, 'ATTESTED');
+    assert.equal(evidence.layers.flood.status, 'ATTESTED');
+    assert.equal(evidence.layers.schools?.attested, true);
+    assert.equal(evidence.layers.schools?.status, 'ATTESTED');
+    assert.equal(evidence.layers.health?.attested, true);
+    assert.equal(evidence.layers.health?.status, 'ATTESTED');
+    assert.equal(evidence.layers.suburbWards?.attested, true);
+    assert.equal(evidence.layers.suburbWards?.status, 'ATTESTED');
+    assert.equal(evidence.layers.overpassSensitiveSites?.attested, true);
+    assert.equal(evidence.layers.overpassSensitiveSites?.status, 'ATTESTED');
+
+    // Request-local isStructureAge60Plus flag is preserved on warm ledger hit
+    assert.equal(evidence.spatialContext.isStructureAge60Plus, true);
+    assert.equal(evidence.spatialContext.subScreeners?.heritageScreener?.isStructureAge60Plus, true);
+    const assessment = StatutoryHardBlockerService.evaluate(VALID_SG26, evidence.spatialContext);
+    assert.equal(
+      assessment.findings.find((f) => f.key === 'HERITAGE_STRUCTURE_60YR')?.active,
+      true
+    );
+  });
 });

@@ -37,6 +37,9 @@
  *     HousingSuitabilityScore, CryptographicVerificationCertificate, PDF download triggers
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Removed silent synthetic parcel defaults (Erf 1042, GB1, 750 m2, R3.5M).
+ *     Enforced shared fail-closed parcel validation on both 400 responses and offline
+ *     local evaluation, propagating per-field provenance metadata.
  *   - Initialized 2026-09-04 for CapeWise Suitability Studio & Cryptographic Dossier wave.
  *   - Resilient offline fallback preserves client continuity while transparently noting provenance.
  *   - Coordinates guarded against Null-Island [0,0] failure.
@@ -55,6 +58,12 @@ import type {
 } from '@/types/dossier';
 import type { HousingSuitabilityScore, HousingSuitabilityWeights } from '@/types/planning';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from '@/services/planning/HousingSuitabilityService';
+import {
+  ParcelValidationError,
+  validateParcelSuitabilityInput,
+  type ParcelValidationErrorCode,
+  type RequiredParcelField,
+} from '@/services/planning/parcelInputValidation';
 import { ErfRecord } from '@/types/spatial';
 import { downloadBlob } from '@/utils/blobDownload';
 
@@ -63,10 +72,20 @@ export class SuitabilityDossierService {
 
   /**
    * Evaluates parcel suitability via server geoprocessing with local fallback.
+   * Never substitutes synthetic parcel defaults when required attributes are absent.
    */
   public static async evaluateSuitability(
     payload: DossierEvaluationPayload
   ): Promise<{ score: HousingSuitabilityScore; metadata: Partial<DossierMetadata> }> {
+    const localValidation = validateParcelSuitabilityInput(payload);
+    if (localValidation.ok === false) {
+      throw new ParcelValidationError(
+        localValidation.code,
+        localValidation.error,
+        localValidation.missingFields
+      );
+    }
+
     try {
       const response = await fetch(`${this.API_BASE}/suitability/evaluate`, {
         method: 'POST',
@@ -81,28 +100,48 @@ export class SuitabilityDossierService {
         if (data.success && data.score) {
           return { score: data.score, metadata: data.metadata || {} };
         }
+      } else if (response.status === 400) {
+        let errBody: { code?: string; error?: string; missingFields?: RequiredParcelField[] } = {};
+        try {
+          errBody = await response.json();
+        } catch {
+          // ignore malformed error JSON
+        }
+        const code: ParcelValidationErrorCode =
+          errBody.code === 'NULL_ISLAND' || errBody.code === 'INVALID_PROVENANCE'
+            ? errBody.code
+            : 'MISSING_PARCEL_ATTRIBUTES';
+        throw new ParcelValidationError(
+          code,
+          errBody.error || 'Required parcel attributes are missing or invalid.',
+          Array.isArray(errBody.missingFields) ? errBody.missingFields : []
+        );
       }
     } catch (err) {
+      if (err instanceof ParcelValidationError) {
+        throw err;
+      }
       console.warn('[SuitabilityDossierService] Server evaluation failed, using deterministic local engine:', err);
     }
 
-    const valuationZar = payload.valuationZar || 3500000;
-    const mockRecord: ErfRecord = {
-      id: payload.parcelId || `erf-${payload.erfNumber || 'unknown'}`,
-      erfNumber: payload.erfNumber || '1042',
-      suburb: payload.suburb || 'Cape Town',
-      allotmentArea: payload.suburb || 'Cape Town Metro',
-      address: `${payload.erfNumber || '1042'} ${payload.suburb || 'Main Road'}`,
-      areaSqm: payload.extentM2 || 750,
-      zoning: payload.zoningCode || 'GB1',
-      zoningCategory: payload.zoningCode || 'GB1',
-      lastValuation: valuationZar,
+    const validated = localValidation.value;
+    const verifiedRecord: ErfRecord = {
+      id: validated.parcelId,
+      erfNumber: validated.erfNumber,
+      suburb: validated.suburb,
+      allotmentArea: validated.suburb,
+      address: `${validated.erfNumber} ${validated.suburb}`,
+      areaSqm: validated.extentM2,
+      zoning: validated.zoningCode,
+      zoningCategory: validated.zoningCode,
+      lastValuation: validated.valuationZar,
       properties: {
-        currentValuationZar: valuationZar,
+        currentValuationZar: validated.valuationZar,
       },
-      center: Array.isArray(payload.coordinates)
-        ? { lng: payload.coordinates[0], lat: payload.coordinates[1] }
-        : payload.coordinates || { lng: 18.4241, lat: -33.9249 },
+      center: {
+        lng: validated.coordinates[0],
+        lat: validated.coordinates[1],
+      },
     };
 
     const mergedWeights: HousingSuitabilityWeights = {
@@ -111,19 +150,23 @@ export class SuitabilityDossierService {
     };
 
     const localScore = HousingSuitabilityService.evaluateParcelSuitability(
-      mockRecord,
+      verifiedRecord,
       mergedWeights
     );
 
     return {
       score: localScore,
       metadata: {
-        parcelId: mockRecord.id,
-        erfNumber: mockRecord.erfNumber,
-        suburb: mockRecord.suburb,
-        extentM2: mockRecord.areaSqm,
-        zoningCode: mockRecord.zoning,
-        valuationZar: valuationZar,
+        parcelId: validated.parcelId,
+        erfNumber: validated.erfNumber,
+        suburb: validated.suburb,
+        extentM2: validated.extentM2,
+        zoningCode: validated.zoningCode,
+        valuationZar: validated.valuationZar,
+        coordinates: validated.coordinates,
+        provenance: validated.provenance,
+        hasUserOverrides: validated.hasUserOverrides,
+        overriddenFields: validated.overriddenFields,
         suitabilityScore: localScore.compositeScore,
         suitabilityTier: localScore.tier,
       },
