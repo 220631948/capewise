@@ -46,7 +46,7 @@
 
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Download, Eye, Lock, Compass, AlertTriangle, Sparkles, LogIn, ShoppingBag } from 'lucide-react';
+import { Download, Eye, Lock, Compass, AlertTriangle, Sparkles, LogIn, ShoppingBag, Loader2 } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import {
   ProgressiveAuthGateCard,
@@ -209,6 +209,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   const [status, setStatus] = useState<
     'idle' | 'loading' | 'error' | 'auth_required' | 'upgrade_required' | 'forbidden'
   >('idle');
+  const [activeAction, setActiveAction] = useState<'preview2d' | 'download2d' | '3d' | null>(null);
   const [gateState, setGateState] = useState<MassingGateState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const previewAbortRef = useRef<AbortController | null>(null);
@@ -241,6 +242,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     setGateState(null);
     setStatus('idle');
     setErrorMsg(null);
+    setActiveAction(null);
   }, [mode, lo19AxisOrientation, ringKey, proposedHeightM, resolvedZoningCode, rawZoning, feature.id, feature.erfNumber]);
 
   // Abort any in-flight preview request on unmount
@@ -266,13 +268,14 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     [feature.erfNumber, feature.suburb, lo19AxisOrientation, mode, proposedHeightM, resolvedZoningCode, ring, sg26Code],
   );
 
-  const fetchPreview2D = useCallback(async (): Promise<PreviewPayload | null> => {
+  const fetchPreview2D = useCallback(async (action: 'preview2d' | 'download2d' = 'preview2d'): Promise<PreviewPayload | null> => {
     if (!ring || !resolvedZoningCode) return null;
     previewAbortRef.current?.abort();
     const controller = new AbortController();
     previewAbortRef.current = controller;
     const requestId = ++previewRequestIdRef.current;
     setStatus('loading');
+    setActiveAction(action);
     setErrorMsg(null);
     setGateState(null);
     try {
@@ -289,11 +292,13 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       }
       if (!res.ok || !json.data) {
         setStatus('error');
+        setActiveAction(null);
         setErrorMsg(json.message ?? 'DXF preview could not be generated.');
         return null;
       }
       setPreview(json.data);
       setStatus('idle');
+      setActiveAction(null);
       return json.data;
     } catch (err) {
       if (
@@ -304,13 +309,14 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         return null;
       }
       setStatus('error');
+      setActiveAction(null);
       setErrorMsg('Network error while generating 2D DXF preview.');
       return null;
     }
   }, [requestBody, resolvedZoningCode, ring]);
 
   const handlePreview2D = useCallback(async () => {
-    await fetchPreview2D();
+    await fetchPreview2D('preview2d');
   }, [fetchPreview2D]);
 
   const handleDownload2D = useCallback(async () => {
@@ -319,7 +325,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       triggerDxfDownload(preview.dxf, `capewise-erf-${erfSlug}-${activeMode.slug}-2d-preview.dxf`);
       return;
     }
-    const data = await fetchPreview2D();
+    const data = await fetchPreview2D('download2d');
     if (data) {
       triggerDxfDownload(data.dxf, `capewise-erf-${erfSlug}-${activeMode.slug}-2d-preview.dxf`);
     }
@@ -343,6 +349,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       }
 
       setStatus('loading');
+      setActiveAction('3d');
       try {
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
@@ -439,6 +446,8 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
       } catch {
         setStatus('error');
         setErrorMsg('Network error while exporting 3D massing DXF.');
+      } finally {
+        setActiveAction(null);
       }
     },
     [activeMode.slug, erfSlug, requestBody, resolvedZoningCode, ring],
@@ -775,33 +784,63 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           variant="outline"
           size="sm"
           disabled={actionsDisabled}
+          aria-busy={activeAction === 'preview2d'}
           onClick={handlePreview2D}
-          className="min-h-[40px] text-[11px] font-semibold cursor-pointer"
+          className="min-h-[40px] text-[11px] font-semibold cursor-pointer active:scale-[0.97] transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
         >
-          <Eye className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-          Preview 2D
+          {activeAction === 'preview2d' ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+              Generating…
+            </>
+          ) : (
+            <>
+              <Eye className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              Preview 2D
+            </>
+          )}
         </Button>
         <Button
           type="button"
           variant="outline"
           size="sm"
           disabled={actionsDisabled}
+          aria-busy={activeAction === 'download2d'}
           onClick={handleDownload2D}
-          className="min-h-[40px] text-[11px] font-semibold cursor-pointer"
+          className="min-h-[40px] text-[11px] font-semibold cursor-pointer active:scale-[0.97] transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
         >
-          <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-          Download 2D DXF
+          {activeAction === 'download2d' ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+              Generating…
+            </>
+          ) : (
+            <>
+              <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              Download 2D DXF
+            </>
+          )}
         </Button>
         <Button
           type="button"
           variant="default"
           size="sm"
           disabled={actionsDisabled}
+          aria-busy={activeAction === '3d'}
           onClick={handleExport3D}
-          className="col-span-2 min-h-[40px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
+          className="col-span-2 min-h-[40px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover active:scale-[0.97] transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
         >
-          <Lock className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-          3D Massing DXF
+          {activeAction === '3d' ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+              Generating…
+            </>
+          ) : (
+            <>
+              <Lock className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              3D Massing DXF
+            </>
+          )}
         </Button>
       </div>
 

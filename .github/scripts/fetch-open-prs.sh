@@ -29,6 +29,9 @@
 # CHANGE NOTES:
 #   - 2026-12-31: created to replace unpaginated `gh pr list --limit 100`
 #     queries that triggered GitHub GraphQL 502 Bad Gateway failures.
+#   - 2026-12-31: included normalized `author` (`is_bot`, `login`) metadata
+#     matching `gh pr view --json author` so sweep workflows can identify
+#     verified Dependabot pull requests.
 # ============================================================
 
 set -euo pipefail
@@ -126,6 +129,10 @@ query($owner: String!, $name: String!, $pageSize: Int!, $cursor: String, $baseRe
         mergeable
         mergeStateStatus
         changedFiles
+        author {
+          __typename
+          login
+        }
         autoMergeRequest {
           enabledAt
           mergeMethod
@@ -211,6 +218,12 @@ while (( PAGE_NUM < MAX_PAGES )); do
       mergeable: (.mergeable // "UNKNOWN"),
       mergeStateStatus: (.mergeStateStatus // "UNKNOWN"),
       changedFiles: (.changedFiles // 0),
+      author: (
+        if .author == null then null
+        elif .author.__typename == "Bot" then { is_bot: true, login: ("app/" + (.author.login // "")) }
+        else { is_bot: false, login: (.author.login // "") }
+        end
+      ),
       autoMergeRequest,
       labels: (.labels.nodes // [])
     }
