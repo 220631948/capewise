@@ -97,8 +97,8 @@ function makeMockFetch(opts: {
 }
 
 describe('DMS 2015 telecom, EV, and BESS statutory schedule coverage', () => {
-  it('resolves 5G freestanding mast, rooftop mast, EV charging, and BESS rules across all 27 zones', () => {
-    assert.equal(dmsScheduleRepository.zoneCodes.length, 27);
+  it('resolves 5G freestanding mast, rooftop mast, EV charging, and BESS rules across all required DMS zones', () => {
+    assert.equal(dmsScheduleRepository.zoneCodes.length, REQUIRED_DMS_ZONE_CODES.length);
     const queries = [
       '5g mast',
       'rooftop mast',
