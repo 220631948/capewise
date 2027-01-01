@@ -25,8 +25,9 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { inflateSync } from 'node:zlib';
 
-import { COCT_ODP_LAYERS } from '../src/registry/gisEndpoints';
+import { COCT_ODP_LAYERS, resetCoctFailoverState } from '../src/registry/gisEndpoints';
 import { getLayer } from '../src/registry/mapLayerRegistry';
 import { CCT_OPEN_DATA_CONFIG } from '../src/config/cctOpenDataConfig';
 import {
@@ -43,11 +44,13 @@ import {
   ODP_SPLIT_1_HOSTS,
   calculateWheelingTariffSavings,
   clearSupplyAuthorityCache,
+  deriveSubstationCapacityStatus,
   extractSupplyAuthorityAttribute,
   querySupplyAuthority,
   rankSuburbLoadClusters,
   screenEnergyWheeling,
 } from '../src/services/infrastructure/energyWheelingService';
+import { evaluateWheelingEligibility } from '../src/services/infrastructure/wheelingEligibilityService';
 import { clearGridCapacityCache } from '../src/services/infrastructure/gridCapacityService';
 import { buildWheelingQualificationDossierPdf } from '../src/services/dossierPdfService';
 import {
@@ -125,6 +128,10 @@ function makeDualFetch(opts: {
           },
         ],
       });
+    }
+
+    if (url.includes('ODP_SPLIT_1/FeatureServer/0')) {
+      return makeJsonResponse({ features: [] });
     }
 
     if (url.includes('ODP_SPLIT_12/FeatureServer/37')) {
@@ -210,6 +217,7 @@ describe('querySupplyAuthority', () => {
   beforeEach(() => {
     clearSupplyAuthorityCache();
     clearGridCapacityCache();
+    resetCoctFailoverState();
   });
 
   it('resolves CCT and Eskom SUPPLY_AUTHORITY attributes accurately', () => {
@@ -308,6 +316,7 @@ describe('screenEnergyWheeling', () => {
   beforeEach(() => {
     clearSupplyAuthorityCache();
     clearGridCapacityCache();
+    resetCoctFailoverState();
   });
 
   it('marks Eskom direct supply polygons as INELIGIBLE for CoCT municipal wheeling', async () => {
@@ -322,10 +331,11 @@ describe('screenEnergyWheeling', () => {
     assert.equal(result.recommendedTariffPlan, null);
   });
 
-  it('marks CCT parcel with substation headroom, demand >= 100 kVA, and AMI meter as PASS', async () => {
+  it('marks CCT parcel with spare capacity, demand >= 500 kVA, and AMI meter as PASS with single ODP_SPLIT_1/3 fetch', async () => {
+    const calls: string[] = [];
     const result = await screenEnergyWheeling(
       { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 750, hasAmiMeter: true },
-      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT', calls }) },
     );
 
     assert.equal(result.eligibilityStatus, 'PASS');
@@ -333,19 +343,228 @@ describe('screenEnergyWheeling', () => {
     assert.equal(result.recommendedVoltageLevel, 'MV');
     assert.equal(result.recommendedTariffPlan?.id, COCT_LARGE_USER_MV_TOU.id);
     assert.equal(result.substationHeadroom.nearestSubstationName, 'PAARDEN EILAND MAIN');
-    assert.ok((result.substationHeadroom.estimatedHeadroomMva ?? 0) > 0);
+    assert.equal(result.substationHeadroom.installedMva, 120);
+    assert.equal(result.substationHeadroom.firmMva, 80);
+    assert.equal(result.substationHeadroom.spareBreakers, 4);
+    assert.equal(result.substationHeadroom.capacityStatus, 'SPARE_INDICATED');
+    assert.equal(
+      calls.filter((u) => u.includes('ODP_SPLIT_1/FeatureServer/3')).length,
+      1,
+      'screenEnergyWheeling must issue at most one ODP_SPLIT_1/FeatureServer/3 lookup',
+    );
   });
 
-  it('marks CCT parcel without confirmed AMI meter as CONDITIONAL', async () => {
+  it('fails over through shared coctOdpQueryClient during screenEnergyWheeling', async () => {
+    const calls: string[] = [];
     const result = await screenEnergyWheeling(
-      { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 250, hasAmiMeter: false },
-      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+      { coordinates: [18.482, -33.908], notifiedMaxDemandKva: 750, hasAmiMeter: true },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT', failPrimarySupply: true, calls }) },
     );
 
-    assert.equal(result.eligibilityStatus, 'CONDITIONAL');
-    assert.equal(result.recommendedVoltageLevel, 'LV');
-    const amiItem = result.amiChecklist.find((item) => item.id === 'ami-smart-meter');
+    assert.equal(result.eligibilityStatus, 'PASS');
+    assert.equal(result.supplyAuthority.provenance.hostUsed, ODP_SPLIT_1_HOSTS[1]);
+    const saCalls = calls.filter((u) => u.includes('ODP_SPLIT_1/FeatureServer/3'));
+    assert.equal(saCalls.length, 2, 'should attempt primary then failover host once via queryGridCapacity');
+  });
+
+  it('never returns PASS when hasAmiMeter is omitted or null, and returns CONDITIONAL when hasAmiMeter is false for MV/HV', async () => {
+    const omittedAmi = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 750 },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+    );
+    assert.equal(omittedAmi.eligibilityStatus, 'CONDITIONAL');
+
+    clearGridCapacityCache();
+    const nullAmi = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 750, hasAmiMeter: null },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+    );
+    assert.equal(nullAmi.eligibilityStatus, 'CONDITIONAL');
+
+    clearGridCapacityCache();
+    const falseAmi = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 750, hasAmiMeter: false },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+    );
+    assert.equal(falseAmi.eligibilityStatus, 'CONDITIONAL');
+    assert.equal(falseAmi.recommendedVoltageLevel, 'MV');
+    const amiItem = falseAmi.amiChecklist.find((item) => item.id === 'ami-smart-meter');
     assert.equal(amiItem?.status, 'action_required');
+  });
+
+  it('marks LV accounts (notifiedMaxDemandKva < 500) and residential zoning as INELIGIBLE', async () => {
+    const lvResult = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 250, hasAmiMeter: true },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+    );
+    assert.equal(lvResult.eligibilityStatus, 'INELIGIBLE');
+    assert.equal(lvResult.recommendedVoltageLevel, 'LV');
+    assert.equal(lvResult.recommendedTariffPlan, null);
+
+    clearGridCapacityCache();
+    const resResult = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], zoning: 'SR1' },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+    );
+    assert.equal(resResult.eligibilityStatus, 'INELIGIBLE');
+    assert.equal(resResult.recommendedTariffPlan, null);
+  });
+
+  it('downgrades spareCapacityFlag === 0 (even with spareBreakers === null) and spareBreakers === 0 to CONDITIONAL / CONSTRAINED', async () => {
+    const zeroSpareFlag = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 750, hasAmiMeter: true },
+      {
+        fetchImpl: makeDualFetch({
+          supplyAuthority: 'CCT',
+          dxFeatures: [
+            {
+              attributes: {
+                OBJECTID: 101,
+                MAINSUBSTATION: 'CONSTRAINED MAIN',
+                VOLTAGE: '132/11 kV',
+                Instld_MVA: 120,
+                Firm_MVA: 80,
+                NumSpreBkr: null,
+                Spare: 0,
+                Year: 2025,
+              },
+            },
+          ],
+          hvFeatures: [],
+        }),
+      },
+    );
+    assert.equal(zeroSpareFlag.eligibilityStatus, 'CONDITIONAL');
+    assert.equal(zeroSpareFlag.substationHeadroom.capacityStatus, 'CONSTRAINED');
+
+    clearGridCapacityCache();
+    const zeroBreakers = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 750, hasAmiMeter: true },
+      {
+        fetchImpl: makeDualFetch({
+          supplyAuthority: 'CCT',
+          dxFeatures: [
+            {
+              attributes: {
+                OBJECTID: 102,
+                MAINSUBSTATION: 'ZERO BREAKER MAIN',
+                VOLTAGE: '66/11 kV',
+                Instld_MVA: 60,
+                Firm_MVA: 40,
+                NumSpreBkr: 0,
+                Spare: 1,
+                Year: 2025,
+              },
+            },
+          ],
+          hvFeatures: [],
+        }),
+      },
+    );
+    assert.equal(zeroBreakers.eligibilityStatus, 'CONDITIONAL');
+    assert.equal(zeroBreakers.substationHeadroom.capacityStatus, 'CONSTRAINED');
+
+    assert.equal(deriveSubstationCapacityStatus(1, 2), 'SPARE_INDICATED');
+    assert.equal(deriveSubstationCapacityStatus(0, null), 'CONSTRAINED');
+    assert.equal(deriveSubstationCapacityStatus(null, 0), 'CONSTRAINED');
+    assert.equal(deriveSubstationCapacityStatus(null, null), 'UNRECORDED');
+  });
+
+  it('matches evaluateWheelingEligibility (GridCapacityCard) across Eskom, residential, LV commercial, unverified AMI, and constrained substation cases', async () => {
+    const mapCardStatus = (s: 'ELIGIBLE' | 'CONDITIONAL' | 'INELIGIBLE') =>
+      s === 'ELIGIBLE' ? 'PASS' : s;
+
+    // 1. Eskom
+    const eskomScreen = await screenEnergyWheeling(
+      { coordinates: [18.631, -33.891], zoning: 'GI1' },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'ESKOM' }) },
+    );
+    const eskomCard = evaluateWheelingEligibility({
+      supplyAuthority: 'ESKOM',
+      zoning: 'GI1',
+      transmissionZones: eskomScreen.gridCapacity.transmissionZones,
+      distributionZones: eskomScreen.gridCapacity.distributionZones,
+    });
+    assert.equal(eskomScreen.eligibilityStatus, mapCardStatus(eskomCard.status));
+
+    // 2. Residential
+    clearGridCapacityCache();
+    const resScreen = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], zoning: 'SR1' },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+    );
+    const resCard = evaluateWheelingEligibility({
+      supplyAuthority: 'CCT',
+      zoning: 'SR1',
+      transmissionZones: resScreen.gridCapacity.transmissionZones,
+      distributionZones: resScreen.gridCapacity.distributionZones,
+    });
+    assert.equal(resScreen.eligibilityStatus, mapCardStatus(resCard.status));
+
+    // 3. LV Commercial
+    clearGridCapacityCache();
+    const lvScreen = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 250, hasAmiMeter: true },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+    );
+    const lvCard = evaluateWheelingEligibility({
+      supplyAuthority: 'CCT',
+      customerClass: 'LV_COMMERCIAL',
+      hasAmiMeter: true,
+      transmissionZones: lvScreen.gridCapacity.transmissionZones,
+      distributionZones: lvScreen.gridCapacity.distributionZones,
+    });
+    assert.equal(lvScreen.eligibilityStatus, mapCardStatus(lvCard.status));
+
+    // 4. Unverified AMI on commercial parcel
+    clearGridCapacityCache();
+    const unverifiedScreen = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], zoning: 'GB5' },
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+    );
+    const unverifiedCard = evaluateWheelingEligibility({
+      supplyAuthority: 'CCT',
+      zoning: 'GB5',
+      transmissionZones: unverifiedScreen.gridCapacity.transmissionZones,
+      distributionZones: unverifiedScreen.gridCapacity.distributionZones,
+    });
+    assert.equal(unverifiedScreen.eligibilityStatus, mapCardStatus(unverifiedCard.status));
+    assert.equal(unverifiedScreen.eligibilityStatus, 'CONDITIONAL');
+
+    // 5. Constrained substation
+    clearGridCapacityCache();
+    const constrainedScreen = await screenEnergyWheeling(
+      { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 750, hasAmiMeter: true },
+      {
+        fetchImpl: makeDualFetch({
+          supplyAuthority: 'CCT',
+          dxFeatures: [
+            {
+              attributes: {
+                OBJECTID: 103,
+                MAINSUBSTATION: 'FULL SUB',
+                VOLTAGE: '132/11 kV',
+                Instld_MVA: 100,
+                Firm_MVA: 80,
+                NumSpreBkr: null,
+                Spare: 0,
+                Year: 2025,
+              },
+            },
+          ],
+          hvFeatures: [],
+        }),
+      },
+    );
+    const constrainedCard = evaluateWheelingEligibility({
+      supplyAuthority: 'CCT',
+      customerClass: 'MV_TOU',
+      hasAmiMeter: true,
+      transmissionZones: constrainedScreen.gridCapacity.transmissionZones,
+      distributionZones: constrainedScreen.gridCapacity.distributionZones,
+    });
+    assert.equal(constrainedScreen.eligibilityStatus, mapCardStatus(constrainedCard.status));
+    assert.equal(constrainedScreen.eligibilityStatus, 'CONDITIONAL');
   });
 
   it('degrades cleanly to UNAVAILABLE when supply-authority upstream fails', async () => {
@@ -421,7 +640,7 @@ describe('COMMERCIAL_LARGE Large User TOU Plans & Wheeling Calculator', () => {
 // ---------------------------------------------------------------------------
 
 describe('rankSuburbLoadClusters', () => {
-  it('ranks CoCT suburbs by kWh demand & headroom, excludes Eskom, and degrades unavailable billing', () => {
+  it('ranks CoCT suburbs by kWh demand, qualitative capacityStatus, and spareBreakers, excludes Eskom, and degrades unavailable billing', () => {
     const ranked = rankSuburbLoadClusters([
       {
         suburb: 'Bellville South (Eskom)',
@@ -431,7 +650,7 @@ describe('rankSuburbLoadClusters', () => {
         billingAvailable: true,
         supplyAuthority: 'ESKOM',
         nearestSubstationName: 'STIKLAND',
-        estimatedHeadroomMva: 40,
+        capacityStatus: 'SPARE_INDICATED',
         spareBreakers: 3,
       },
       {
@@ -442,7 +661,7 @@ describe('rankSuburbLoadClusters', () => {
         billingAvailable: true,
         supplyAuthority: 'CCT',
         nearestSubstationName: 'PAARDEN EILAND MAIN',
-        estimatedHeadroomMva: 32,
+        capacityStatus: 'SPARE_INDICATED',
         spareBreakers: 4,
       },
       {
@@ -453,8 +672,19 @@ describe('rankSuburbLoadClusters', () => {
         billingAvailable: true,
         supplyAuthority: 'CCT',
         nearestSubstationName: 'MONTAGUE MAIN',
-        estimatedHeadroomMva: 18,
+        capacityStatus: 'SPARE_INDICATED',
         spareBreakers: 2,
+      },
+      {
+        suburb: 'Epping Industrial (Constrained)',
+        annualisedKwh: 85_000_000,
+        annualisedBilledZar: 205_000_000,
+        monthsAvailable: 12,
+        billingAvailable: true,
+        supplyAuthority: 'CCT',
+        nearestSubstationName: 'EPPING MAIN',
+        capacityStatus: 'CONSTRAINED',
+        spareBreakers: 0,
       },
       {
         suburb: 'Unbilled Industrial Node',
@@ -464,7 +694,7 @@ describe('rankSuburbLoadClusters', () => {
         billingAvailable: false,
         supplyAuthority: 'CCT',
         nearestSubstationName: null,
-        estimatedHeadroomMva: null,
+        capacityStatus: 'UNRECORDED',
         spareBreakers: null,
       },
     ]);
@@ -475,6 +705,11 @@ describe('rankSuburbLoadClusters', () => {
 
     assert.equal(ranked[1].suburb, 'Paarden Eiland');
     assert.equal(ranked[1].rank, 2);
+    assert.equal(ranked[1].wheelingFitTier, 'HIGH_PRIORITY');
+
+    const constrainedRow = ranked.find((r) => r.suburb === 'Epping Industrial (Constrained)');
+    assert.equal(constrainedRow?.wheelingFitTier, 'QUALIFYING');
+    assert.equal(constrainedRow?.rank, 3);
 
     const eskomRow = ranked.find((r) => r.suburb === 'Bellville South (Eskom)');
     assert.equal(eskomRow?.wheelingFitTier, 'ESKOM_EXCLUDED');
@@ -490,10 +725,42 @@ describe('rankSuburbLoadClusters', () => {
 // 6. Sealed Wheeling Qualification Dossier PDF & Verification Ledger
 // ---------------------------------------------------------------------------
 
+function extractPdfTextStreams(pdfBytes: Uint8Array): string {
+  const buf = Buffer.from(pdfBytes);
+  const parts: string[] = [buf.toString('latin1')];
+  let offset = 0;
+  const startMarker = Buffer.from('stream');
+  const endMarker = Buffer.from('endstream');
+  while (offset < buf.length) {
+    const sIdx = buf.indexOf(startMarker, offset);
+    if (sIdx === -1) break;
+    let dataStart = sIdx + startMarker.length;
+    if (buf[dataStart] === 0x0d && buf[dataStart + 1] === 0x0a) dataStart += 2;
+    else if (buf[dataStart] === 0x0a) dataStart += 1;
+    const eIdx = buf.indexOf(endMarker, dataStart);
+    if (eIdx === -1) break;
+    const slice = buf.subarray(dataStart, eIdx);
+    try {
+      const inflated = inflateSync(slice).toString('latin1');
+      parts.push(inflated);
+      // pdf-lib encodes WinAnsi text as hex strings <494E...> inside Tj/TJ operators
+      const decodedHex = inflated.replace(/<([0-9A-Fa-f]{2,})>/g, (_m, hex: string) =>
+        Buffer.from(hex, 'hex').toString('latin1'),
+      );
+      parts.push(decodedHex);
+    } catch {
+      // Not a FlateDecode stream
+    }
+    offset = eIdx + endMarker.length;
+  }
+  return parts.join('\n');
+}
+
 describe('Sealed Wheeling Qualification Dossier PDF & Verification Ledger', () => {
-  it('generates a valid PDF and records a verifiable digest + shortCode in DossierVerificationLedger', async () => {
+  it('generates a valid PDF with published MVA, SPARE CAPACITY STATUS, SPARE BREAKERS, and no INDICATIVE HEADROOM', async () => {
     clearSupplyAuthorityCache();
     clearGridCapacityCache();
+    resetCoctFailoverState();
 
     const screening = await screenEnergyWheeling(
       { coordinates: [18.481, -33.909], notifiedMaxDemandKva: 750, hasAmiMeter: true },
@@ -545,6 +812,12 @@ describe('Sealed Wheeling Qualification Dossier PDF & Verification Ledger', () =
     assert.ok(pdfBytes.byteLength > 1500, 'PDF must contain non-trivial document bytes');
     const header = new TextDecoder().decode(pdfBytes.slice(0, 5));
     assert.equal(header, '%PDF-');
+
+    const extracted = extractPdfTextStreams(pdfBytes);
+    assert.ok(extracted.includes('INSTALLED / FIRM MVA'), 'PDF must include INSTALLED / FIRM MVA');
+    assert.ok(extracted.includes('SPARE CAPACITY STATUS'), 'PDF must include SPARE CAPACITY STATUS');
+    assert.ok(extracted.includes('SPARE BREAKERS'), 'PDF must include SPARE BREAKERS');
+    assert.ok(!extracted.includes('INDICATIVE HEADROOM'), 'PDF must not include fabricated INDICATIVE HEADROOM');
   });
 });
 
@@ -556,6 +829,7 @@ describe('energyWheelingRoutes handlers', () => {
   beforeEach(() => {
     clearSupplyAuthorityCache();
     clearGridCapacityCache();
+    resetCoctFailoverState();
   });
 
   it('rejects unauthenticated requests with 401 and Null Island with 400', async () => {
@@ -592,6 +866,8 @@ describe('energyWheelingRoutes handlers', () => {
     assert.equal(body.data.eligibilityStatus, 'PASS');
 
     clearSupplyAuthorityCache();
+    clearGridCapacityCache();
+    resetCoctFailoverState();
     const resDown = makeMockExpressRes();
     await handleEnergyWheelingRequest(
       {
@@ -602,6 +878,22 @@ describe('energyWheelingRoutes handlers', () => {
       { fetchImpl: makeDualFetch({ supplyStatus: 503 }) },
     );
     assert.equal(resDown.getStatus(), 502);
+
+    clearSupplyAuthorityCache();
+    clearGridCapacityCache();
+    resetCoctFailoverState();
+    const resZoning = makeMockExpressRes();
+    await handleEnergyWheelingRequest(
+      {
+        auth: { tenantId: 'tenant-1' },
+        query: { lng: '18.481', lat: '-33.909', zoning: 'SR1' },
+      } as unknown as ExpressRequest,
+      resZoning,
+      { fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }) },
+    );
+    assert.equal(resZoning.getStatus(), 200);
+    const zoningBody = resZoning.getPayload() as { data: { eligibilityStatus: string } };
+    assert.equal(zoningBody.data.eligibilityStatus, 'INELIGIBLE');
   });
 
   it('exports a sealed PDF dossier via POST handler and records it in the verification ledger', async () => {

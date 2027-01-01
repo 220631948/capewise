@@ -75,6 +75,7 @@ export interface CoctOdpQueryResult<TFeature = Record<string, unknown>> {
   features: TFeature[];
   truncated: boolean;
   pagesFetched: number;
+  hostUsed?: string | null;
   reason?: CoctOdpFailureReason;
   errorMessage?: string;
 }
@@ -90,6 +91,7 @@ interface SinglePageOutcome<TFeature> {
   ok: boolean;
   features: TFeature[];
   exceededTransferLimit: boolean;
+  hostUsed?: string | null;
   reason?: CoctOdpFailureReason;
   errorMessage?: string;
 }
@@ -178,6 +180,7 @@ async function fetchSinglePageWithFailover<TFeature>(
         ok: true,
         features: payload.features as TFeature[],
         exceededTransferLimit: hasExceededTransferLimit(payload),
+        hostUsed: normalizedHost,
       };
     } catch (err) {
       const isAbort = err instanceof Error && err.name === 'AbortError';
@@ -193,6 +196,7 @@ async function fetchSinglePageWithFailover<TFeature>(
     ok: false,
     features: [],
     exceededTransferLimit: false,
+    hostUsed: null,
     reason: lastReason,
     errorMessage: lastMessage,
   };
@@ -213,6 +217,7 @@ export async function queryCoctOdpLayer<TFeature = Record<string, unknown>>(
 
   const allFeatures: TFeature[] = [];
   let pagesFetched = 0;
+  let lastHostUsed: string | null = null;
 
   for (let page = 0; page < maxPages; page += 1) {
     const pageParams = new URLSearchParams(options.params);
@@ -237,6 +242,7 @@ export async function queryCoctOdpLayer<TFeature = Record<string, unknown>>(
           features: [],
           truncated: false,
           pagesFetched: 0,
+          hostUsed: null,
           reason: pageOutcome.reason,
           errorMessage: pageOutcome.errorMessage,
         };
@@ -247,12 +253,14 @@ export async function queryCoctOdpLayer<TFeature = Record<string, unknown>>(
         features: allFeatures,
         truncated: true,
         pagesFetched,
+        hostUsed: lastHostUsed,
         reason: pageOutcome.reason,
         errorMessage: pageOutcome.errorMessage,
       };
     }
 
     pagesFetched += 1;
+    lastHostUsed = pageOutcome.hostUsed ?? lastHostUsed;
     allFeatures.push(...pageOutcome.features);
 
     if (!pageOutcome.exceededTransferLimit || pageOutcome.features.length === 0) {
@@ -261,6 +269,7 @@ export async function queryCoctOdpLayer<TFeature = Record<string, unknown>>(
         features: allFeatures,
         truncated: false,
         pagesFetched,
+        hostUsed: lastHostUsed,
       };
     }
 
@@ -270,6 +279,7 @@ export async function queryCoctOdpLayer<TFeature = Record<string, unknown>>(
         features: allFeatures,
         truncated: true,
         pagesFetched,
+        hostUsed: lastHostUsed,
       };
     }
   }
@@ -279,6 +289,7 @@ export async function queryCoctOdpLayer<TFeature = Record<string, unknown>>(
     features: allFeatures,
     truncated: true,
     pagesFetched,
+    hostUsed: lastHostUsed,
   };
 }
 

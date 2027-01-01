@@ -1681,15 +1681,22 @@ export async function buildWheelingQualificationDossierPdf(
     ],
   });
 
-  // Section 1: Substation Headroom & Grid Capacity
+  // Section 1: Substation Capacity & Grid Screen
   engine.drawSectionHeading({
-    text: '1. SUBSTATION HEADROOM & GRID CAPACITY SCREEN',
+    text: '1. SUBSTATION CAPACITY & GRID SCREEN',
     color: palette.primaryDark,
     dividerColor: palette.dividerColor,
     size: 9.5,
     keepWithNextHeight: 32,
     bottomGap: 8,
   });
+
+  const capacityStatusLabel =
+    headroom.capacityStatus === 'SPARE_INDICATED'
+      ? 'Spare indicated'
+      : headroom.capacityStatus === 'CONSTRAINED'
+        ? 'Constrained'
+        : 'Unrecorded';
 
   engine.drawKeyValueRows({
     rows: [
@@ -1702,8 +1709,8 @@ export async function buildWheelingQualificationDossierPdf(
         }`,
       },
       {
-        label: 'INDICATIVE HEADROOM',
-        value: headroom.estimatedHeadroomMva !== null ? `${headroom.estimatedHeadroomMva} MVA` : 'Not recorded',
+        label: 'SPARE CAPACITY STATUS',
+        value: capacityStatusLabel,
       },
       {
         label: 'SPARE BREAKERS',

@@ -77,6 +77,9 @@ export interface WheelingEligibilityInput {
   hasAmiMeter?: boolean | null;
   transmissionZones?: readonly TransmissionCapacityZone[];
   distributionZones?: readonly DistributionCapacityZone[];
+  zoneCount?: number;
+  spareCapacityFlag?: number | null;
+  spareBreakers?: number | null;
 }
 
 export interface RawSubstationFeature {
@@ -280,8 +283,8 @@ export function evaluateWheelingEligibility(
     criteria.push({
       id: 'ami_meter',
       label: 'AMI interval meter',
-      status: 'unmet',
-      detail: 'AMI bidirectional interval meter is not installed and is required before wheeling activation.',
+      status: 'pending',
+      detail: 'AMI bidirectional interval meter is not yet installed and must be commissioned before wheeling activation.',
     });
   } else {
     criteria.push({
@@ -290,6 +293,61 @@ export function evaluateWheelingEligibility(
       status: 'pending',
       detail: WHEELING_AMI_PREREQUISITE_NOTE,
     });
+  }
+
+  // 4. Optional substation capacity constraints (evaluated when zone/capacity metadata is provided)
+  const hasCapacityContext =
+    input.zoneCount !== undefined ||
+    input.spareCapacityFlag !== undefined ||
+    input.spareBreakers !== undefined ||
+    input.transmissionZones !== undefined ||
+    input.distributionZones !== undefined;
+
+  if (hasCapacityContext) {
+    const primaryDx = input.distributionZones?.[0] ?? null;
+    const primaryTx = input.transmissionZones?.[0] ?? null;
+    const effectiveZoneCount =
+      input.zoneCount ??
+      (input.distributionZones?.length ?? 0) + (input.transmissionZones?.length ?? 0);
+    const effectiveSpareCapacityFlag =
+      input.spareCapacityFlag !== undefined
+        ? input.spareCapacityFlag
+        : (primaryDx?.spareCapacityFlag ?? null);
+    const effectiveSpareBreakers =
+      input.spareBreakers !== undefined
+        ? input.spareBreakers
+        : (primaryDx?.spareBreakers ?? primaryTx?.spareBreakers ?? null);
+
+    if (effectiveZoneCount <= 0) {
+      criteria.push({
+        id: 'substation_capacity',
+        label: 'Substation capacity',
+        status: 'pending',
+        detail:
+          'No mapped City of Cape Town switching-station or main substation capacity zone intersected; formal engineering enquiry required.',
+      });
+    } else if (
+      effectiveSpareCapacityFlag === 0 ||
+      (effectiveSpareBreakers !== null && effectiveSpareBreakers <= 0)
+    ) {
+      criteria.push({
+        id: 'substation_capacity',
+        label: 'Substation capacity',
+        status: 'pending',
+        detail:
+          effectiveSpareBreakers !== null && effectiveSpareBreakers <= 0
+            ? 'Mapped substation records 0 spare breakers; confirm feeder allocation or network upgrades with City of Cape Town.'
+            : 'Mapped substation indicates constrained spare capacity; confirm feeder allocation or network upgrades with City of Cape Town.',
+      });
+    } else {
+      criteria.push({
+        id: 'substation_capacity',
+        label: 'Substation capacity',
+        status: 'met',
+        detail:
+          'Mapped City of Cape Town substation capacity zone intersected with no recorded spare-capacity constraint (confirm feeder allocation via engineering enquiry).',
+      });
+    }
   }
 
   const hasUnmet = criteria.some((c) => c.status === 'unmet');
@@ -310,9 +368,14 @@ export function evaluateWheelingEligibility(
       'Meets core CoCT municipal wheeling screening prerequisites (subject to formal City engineering application).';
   } else {
     status = 'CONDITIONAL';
+    const capacityPending = criteria.some(
+      (c) => c.id === 'substation_capacity' && c.status === 'pending',
+    );
     summary =
       input.supplyAuthority === 'CCT'
-        ? 'Inside CoCT supply area — confirm Large User HV/MV TOU tariff class and AMI meter installation.'
+        ? capacityPending
+          ? 'Inside CoCT supply area — confirm substation capacity, Large User HV/MV TOU tariff class, and AMI meter installation.'
+          : 'Inside CoCT supply area — confirm Large User HV/MV TOU tariff class and AMI meter installation.'
         : 'Conditional — verify CoCT supply authority, HV/MV TOU tariff class, and AMI meter readiness.';
   }
 

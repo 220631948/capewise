@@ -91,13 +91,18 @@ export interface AmiMeterChecklistItem {
   detail: string;
 }
 
+export type SubstationCapacityStatus =
+  | 'SPARE_INDICATED'
+  | 'CONSTRAINED'
+  | 'UNRECORDED';
+
 export interface SubstationHeadroomSummary {
   nearestSubstationName: string | null;
   voltageLabel: string | null;
   voltageKv: number | null;
   installedMva: number | null;
   firmMva: number | null;
-  estimatedHeadroomMva: number | null;
+  capacityStatus: SubstationCapacityStatus;
   spareBreakers: number | null;
   spareCapacityFlag: number | null;
   assessmentYear: number | null;
@@ -183,7 +188,7 @@ export interface SuburbLoadClusterInput {
   billingAvailable: boolean;
   supplyAuthority: SupplyAuthorityCode;
   nearestSubstationName: string | null;
-  estimatedHeadroomMva: number | null;
+  capacityStatus: SubstationCapacityStatus;
   spareBreakers: number | null;
 }
 

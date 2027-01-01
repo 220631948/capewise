@@ -43,6 +43,10 @@
  *     and ranked suburb load clusters
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Unified wheeling eligibility under wheelingEligibilityService,
+ *                 replaced fabricated MVA headroom with qualitative capacityStatus,
+ *                 reused queryGridCapacity supplyAuthority, and routed standalone
+ *                 querySupplyAuthority through coctOdpQueryClient.
  *   - 2026-12-31: Created for Municipal Energy Wheeling & IPP Offtaker Workbench.
  *
  * AI AGENT NOTES:
@@ -57,9 +61,19 @@ import {
   extractValidLngLat,
 } from '../../utils/coordinateGuards';
 import {
+  ODP_SPLIT_1_HOSTS,
   queryGridCapacity,
   type GridCapacityDependencies,
 } from './gridCapacityService';
+import {
+  DEGRADED_CACHE_TTL_MS,
+  createTwoTierTtlCache,
+  queryCoctOdpLayer,
+} from '../coctOdpQueryClient';
+import {
+  evaluateWheelingEligibility,
+  type WheelingCustomerClass,
+} from './wheelingEligibilityService';
 import {
   getCoctLargeUserTouPlan,
   reconcileTariffVat,
@@ -73,6 +87,7 @@ import type {
 import type {
   AmiMeterChecklistItem,
   EnergyWheelingScreeningResult,
+  SubstationCapacityStatus,
   SubstationHeadroomSummary,
   SuburbLoadClusterInput,
   SuburbLoadClusterRecord,
@@ -83,12 +98,10 @@ import type {
   WheelingTariffCalculationResult,
 } from '../../types/energyWheeling';
 
-export const ODP_SPLIT_1_HOSTS = [
-  'https://citymaps.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer',
-  'https://esapqa.capetown.gov.za/agsext/rest/services/Theme_Based/ODP_SPLIT_1/FeatureServer',
-] as const;
+export { ODP_SPLIT_1_HOSTS };
 
 const SUPPLY_AUTHORITY_LAYER_ID = 3;
+const SUPPLY_AUTHORITY_SOURCE_ID = 'ODP_SPLIT_1/FeatureServer/3';
 const SUPPLY_AUTHORITY_OUT_FIELDS = 'OBJECTID,SUPPLY_AUTHORITY';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -134,19 +147,17 @@ export interface SupplyAuthorityQuery {
 export interface EnergyWheelingQuery extends SupplyAuthorityQuery {
   notifiedMaxDemandKva?: number | null;
   hasAmiMeter?: boolean | null;
+  zoning?: string | null;
 }
 
-interface CacheEntry {
-  expiresAt: number;
-  value: SupplyAuthorityResult;
-}
-
-const supplyCache = new Map<string, CacheEntry>();
-const supplyInFlight = new Map<string, Promise<SupplyAuthorityResult>>();
+const supplyAuthorityCache = createTwoTierTtlCache<SupplyAuthorityResult>({
+  healthyTtlMs: CACHE_TTL_MS,
+  degradedTtlMs: DEGRADED_CACHE_TTL_MS,
+  maxEntries: CACHE_MAX_ENTRIES,
+});
 
 export function clearSupplyAuthorityCache(): void {
-  supplyCache.clear();
-  supplyInFlight.clear();
+  supplyAuthorityCache.clear();
 }
 
 function toFiniteNumber(value: unknown): number | null {
@@ -235,94 +246,42 @@ interface RawEsriFeature {
   attributes?: Record<string, unknown>;
 }
 
-interface SupplyLayerOutcome {
-  ok: boolean;
-  features: RawEsriFeature[];
-  hostUsed: string | null;
-  reason?: 'timeout' | 'upstream_error' | 'invalid_response';
-}
-
-async function querySupplyAuthorityLayerWithFailover(
-  coords: [number, number],
-  deps: Required<Pick<SupplyAuthorityDependencies, 'fetchImpl' | 'timeoutMs' | 'hosts'>>,
-): Promise<SupplyLayerOutcome> {
-  const params = new URLSearchParams({
-    where: '1=1',
-    geometry: `${coords[0]},${coords[1]}`,
-    geometryType: 'esriGeometryPoint',
-    inSR: '4326',
-    spatialRel: 'esriSpatialRelIntersects',
-    returnGeometry: 'false',
-    outFields: SUPPLY_AUTHORITY_OUT_FIELDS,
-    f: 'json',
-  });
-
-  let lastReason: 'timeout' | 'upstream_error' | 'invalid_response' = 'upstream_error';
-  for (const host of deps.hosts) {
-    const url = `${host}/${SUPPLY_AUTHORITY_LAYER_ID}/query?${params.toString()}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), deps.timeoutMs);
-    try {
-      const res = await deps.fetchImpl(url, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        lastReason = 'upstream_error';
-        continue;
-      }
-      const text = await res.text();
-      if (text.length > MAX_RESPONSE_BYTES) {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      let json: unknown;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      if (!json || typeof json !== 'object') {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      const payload = json as { error?: unknown; features?: unknown };
-      if (payload.error) {
-        lastReason = 'upstream_error';
-        continue;
-      }
-      if (!Array.isArray(payload.features)) {
-        lastReason = 'invalid_response';
-        continue;
-      }
-      return {
-        ok: true,
-        features: payload.features as RawEsriFeature[],
-        hostUsed: host,
-      };
-    } catch (err) {
-      lastReason =
-        err instanceof Error && err.name === 'AbortError'
-          ? 'timeout'
-          : 'upstream_error';
-    } finally {
-      clearTimeout(timer);
-    }
+/**
+ * Derives a qualitative substation spare-capacity status strictly from
+ * published spareCapacityFlag and spareBreakers attributes without fabricating
+ * load utilization or MVA headroom.
+ */
+export function deriveSubstationCapacityStatus(
+  spareCapacityFlag: number | null,
+  spareBreakers: number | null,
+): SubstationCapacityStatus {
+  if (spareCapacityFlag === 0 || (spareBreakers !== null && spareBreakers <= 0)) {
+    return 'CONSTRAINED';
   }
-  return { ok: false, features: [], hostUsed: null, reason: lastReason };
+  if (
+    (spareCapacityFlag !== null && spareCapacityFlag > 0) ||
+    (spareBreakers !== null && spareBreakers > 0)
+  ) {
+    return 'SPARE_INDICATED';
+  }
+  return 'UNRECORDED';
 }
 
-function evictSupplyCacheIfFull(): void {
-  if (supplyCache.size < CACHE_MAX_ENTRIES) return;
-  const oldest = supplyCache.keys().next().value;
-  if (oldest !== undefined) supplyCache.delete(oldest);
+export function formatSubstationCapacityStatus(status: SubstationCapacityStatus): string {
+  switch (status) {
+    case 'SPARE_INDICATED':
+      return 'Spare indicated';
+    case 'CONSTRAINED':
+      return 'Constrained';
+    default:
+      return 'Unrecorded';
+  }
 }
 
 /**
  * Queries City of Cape Town Electricity Supply Authority polygons
- * (ODP_SPLIT_1/FeatureServer/3) for an EPSG:4326 [lng, lat] point.
+ * (ODP_SPLIT_1/FeatureServer/3) for an EPSG:4326 [lng, lat] point via the
+ * shared coctOdpQueryClient.
  */
 export async function querySupplyAuthority(
   query: SupplyAuthorityQuery,
@@ -341,26 +300,41 @@ export async function querySupplyAuthority(
       : null;
 
   const nowDate = (deps.now ?? (() => new Date()))();
+  const nowMs = nowDate.getTime();
   const key = `${coords[0].toFixed(4)},${coords[1].toFixed(4)}`;
-  const cached = supplyCache.get(key);
-  if (cached && cached.expiresAt > nowDate.getTime()) {
-    return { ...cached.value, parcelSg26 };
+  const cached = supplyAuthorityCache.get(key, nowMs);
+  if (cached) {
+    return { ...cached, parcelSg26 };
   }
 
-  const existing = supplyInFlight.get(key);
+  const existing = supplyAuthorityCache.getInFlight(key);
   if (existing) {
     const shared = await existing;
     return { ...shared, parcelSg26 };
   }
 
-  const resolvedDeps = {
-    fetchImpl: deps.fetchImpl ?? fetch,
-    timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    hosts: deps.hosts ?? ODP_SPLIT_1_HOSTS,
-  };
+  const params = new URLSearchParams({
+    where: '1=1',
+    geometry: `${coords[0]},${coords[1]}`,
+    geometryType: 'esriGeometryPoint',
+    inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects',
+    returnGeometry: 'false',
+    outFields: SUPPLY_AUTHORITY_OUT_FIELDS,
+    f: 'json',
+  });
 
   const task = (async (): Promise<SupplyAuthorityResult> => {
-    const outcome = await querySupplyAuthorityLayerWithFailover(coords, resolvedDeps);
+    const outcome = await queryCoctOdpLayer<RawEsriFeature>({
+      hosts: deps.hosts ?? ODP_SPLIT_1_HOSTS,
+      layerId: SUPPLY_AUTHORITY_LAYER_ID,
+      params,
+      fetchImpl: deps.fetchImpl ?? fetch,
+      timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      maxResponseBytes: MAX_RESPONSE_BYTES,
+      maxPages: 1,
+      nowMs,
+    });
     const retrievedAt = nowDate.toISOString();
     const baseProvenance = {
       dataset: 'Electricity Supply Authority Polygons',
@@ -368,8 +342,8 @@ export async function querySupplyAuthority(
       attribution: 'City of Cape Town Open Data Portal (Energy & Climate Change Directorate)',
       licence: 'City of Cape Town Open Data Terms of Use',
       retrievedAt,
-      sourceLayer: 'ODP_SPLIT_1/FeatureServer/3',
-      hostUsed: outcome.hostUsed,
+      sourceLayer: SUPPLY_AUTHORITY_SOURCE_ID,
+      hostUsed: outcome.hostUsed ?? null,
     };
 
     if (!outcome.ok) {
@@ -397,11 +371,7 @@ export async function querySupplyAuthority(
         objectId: null,
         provenance: baseProvenance,
       };
-      evictSupplyCacheIfFull();
-      supplyCache.set(key, {
-        expiresAt: nowDate.getTime() + CACHE_TTL_MS,
-        value: unmappedResult,
-      });
+      supplyAuthorityCache.set(key, unmappedResult, nowMs, { degraded: false });
       return unmappedResult;
     }
 
@@ -417,20 +387,83 @@ export async function querySupplyAuthority(
       provenance: baseProvenance,
     };
 
-    evictSupplyCacheIfFull();
-    supplyCache.set(key, {
-      expiresAt: nowDate.getTime() + CACHE_TTL_MS,
-      value: result,
-    });
+    supplyAuthorityCache.set(key, result, nowMs, { degraded: outcome.truncated });
     return result;
   })();
 
-  supplyInFlight.set(key, task);
+  supplyAuthorityCache.setInFlight(key, task);
   try {
     return await task;
   } finally {
-    supplyInFlight.delete(key);
+    supplyAuthorityCache.deleteInFlight(key);
   }
+}
+
+function buildSupplyAuthorityFromGridCapacity(
+  grid: GridCapacityResult,
+  coords: [number, number],
+  parcelSg26: string | null,
+  retrievedAt: string,
+): SupplyAuthorityResult {
+  const saFailed =
+    grid.provenance.failedSources?.includes(SUPPLY_AUTHORITY_SOURCE_ID) ?? false;
+  const baseProvenance = {
+    dataset: 'Electricity Supply Authority Polygons',
+    datasetId: 'DATA-044' as const,
+    attribution: 'City of Cape Town Open Data Portal (Energy & Climate Change Directorate)',
+    licence: 'City of Cape Town Open Data Terms of Use',
+    retrievedAt: grid.provenance.retrievedAt ?? retrievedAt,
+    sourceLayer: SUPPLY_AUTHORITY_SOURCE_ID,
+    hostUsed: grid.supplyAuthorityHostUsed ?? null,
+  };
+
+  if (saFailed) {
+    return {
+      evidenceTier: 'UPSTREAM_UNAVAILABLE',
+      coordinates: coords,
+      parcelSg26,
+      supplyAuthority: 'UNKNOWN',
+      rawSupplyAuthority: null,
+      applicableDistributor: null,
+      objectId: null,
+      provenance: baseProvenance,
+      unavailableReason: grid.supplyAuthorityUnavailableReason ?? 'upstream_error',
+    };
+  }
+
+  const authority: SupplyAuthorityCode = grid.supplyAuthority ?? 'UNKNOWN';
+  const raw = grid.supplyAuthorityRaw ?? null;
+
+  if (authority === 'UNKNOWN' && !raw) {
+    return {
+      evidenceTier: 'NO_MAPPED_SUPPLY_POLYGON',
+      coordinates: coords,
+      parcelSg26,
+      supplyAuthority: 'UNKNOWN',
+      rawSupplyAuthority: null,
+      applicableDistributor: null,
+      objectId: null,
+      provenance: baseProvenance,
+    };
+  }
+
+  const applicableDistributor: DistributorBranch | null =
+    authority === 'CCT'
+      ? 'CITY_OF_CAPE_TOWN'
+      : authority === 'ESKOM'
+        ? 'ESKOM_DIRECT'
+        : null;
+
+  return {
+    evidenceTier: 'TIER_1_OFFICIAL_SUPPLY_AUTHORITY',
+    coordinates: coords,
+    parcelSg26,
+    supplyAuthority: authority,
+    rawSupplyAuthority: raw,
+    applicableDistributor,
+    objectId: grid.supplyAuthorityObjectId ?? null,
+    provenance: baseProvenance,
+  };
 }
 
 function summarizeSubstationHeadroom(grid: GridCapacityResult): SubstationHeadroomSummary {
@@ -440,10 +473,8 @@ function summarizeSubstationHeadroom(grid: GridCapacityResult): SubstationHeadro
   if (dx) {
     const installedMva = dx.installedMva;
     const firmMva = dx.firmMva ?? dx.firmNumeric;
-    const estimatedHeadroomMva =
-      installedMva !== null && firmMva !== null
-        ? Math.max(0, Math.round((installedMva - firmMva) * 10) / 10)
-        : firmMva;
+    const spareBreakers = dx.spareBreakers ?? tx?.spareBreakers ?? null;
+    const spareCapacityFlag = dx.spareCapacityFlag;
 
     return {
       nearestSubstationName: dx.mainSubstation ?? tx?.substation ?? null,
@@ -451,9 +482,9 @@ function summarizeSubstationHeadroom(grid: GridCapacityResult): SubstationHeadro
       voltageKv: dx.voltageKv ?? tx?.voltageKv ?? null,
       installedMva,
       firmMva,
-      estimatedHeadroomMva,
-      spareBreakers: dx.spareBreakers ?? tx?.spareBreakers ?? null,
-      spareCapacityFlag: dx.spareCapacityFlag,
+      capacityStatus: deriveSubstationCapacityStatus(spareCapacityFlag, spareBreakers),
+      spareBreakers,
+      spareCapacityFlag,
       assessmentYear: dx.assessmentYear ?? tx?.assessmentYear ?? null,
       zoneCount: grid.distributionZones.length + grid.transmissionZones.length,
     };
@@ -466,7 +497,7 @@ function summarizeSubstationHeadroom(grid: GridCapacityResult): SubstationHeadro
       voltageKv: tx.voltageKv,
       installedMva: tx.installedMva,
       firmMva: null,
-      estimatedHeadroomMva: tx.installedMva,
+      capacityStatus: deriveSubstationCapacityStatus(null, tx.spareBreakers),
       spareBreakers: tx.spareBreakers,
       spareCapacityFlag: null,
       assessmentYear: tx.assessmentYear,
@@ -480,12 +511,23 @@ function summarizeSubstationHeadroom(grid: GridCapacityResult): SubstationHeadro
     voltageKv: null,
     installedMva: null,
     firmMva: null,
-    estimatedHeadroomMva: null,
+    capacityStatus: 'UNRECORDED',
     spareBreakers: null,
     spareCapacityFlag: null,
     assessmentYear: null,
     zoneCount: 0,
   };
+}
+
+function resolveCustomerClassFromDemand(
+  notifiedMaxDemandKva?: number | null,
+): WheelingCustomerClass {
+  if (typeof notifiedMaxDemandKva === 'number' && Number.isFinite(notifiedMaxDemandKva)) {
+    if (notifiedMaxDemandKva >= 2000) return 'HV_TOU';
+    if (notifiedMaxDemandKva >= 500) return 'MV_TOU';
+    return 'LV_COMMERCIAL';
+  }
+  return 'UNKNOWN';
 }
 
 function resolveRecommendedVoltageLevel(
@@ -555,20 +597,21 @@ function buildAmiChecklist(
       status: isEskom
         ? 'blocked'
         : substationHeadroom.zoneCount > 0 &&
-            (substationHeadroom.spareBreakers === null || substationHeadroom.spareBreakers > 0)
+            substationHeadroom.capacityStatus === 'SPARE_INDICATED'
           ? 'met'
           : 'action_required',
       detail:
         substationHeadroom.nearestSubstationName !== null
-          ? `Mapped to ${substationHeadroom.nearestSubstationName} (${substationHeadroom.voltageLabel ?? 'voltage unrecorded'}). Confirm feeder allocation via engineering enquiry.`
+          ? `Mapped to ${substationHeadroom.nearestSubstationName} (${substationHeadroom.voltageLabel ?? 'voltage unrecorded'}) — ${formatSubstationCapacityStatus(substationHeadroom.capacityStatus)}. Confirm feeder allocation via engineering enquiry.`
           : 'No mapped City substation capacity zone intersected; submit a formal network enquiry.',
     },
   ];
 }
 
 /**
- * Joins Supply Authority lookup with Electrical Grid Capacity to produce a full
- * municipal wheeling eligibility screen.
+ * Joins Supply Authority lookup with Electrical Grid Capacity via a single
+ * queryGridCapacity call and delegates eligibility evaluation to
+ * wheelingEligibilityService.
  */
 export async function screenEnergyWheeling(
   query: EnergyWheelingQuery,
@@ -581,27 +624,34 @@ export async function screenEnergyWheeling(
     );
   }
 
+  const parcelSg26 =
+    typeof query.parcelSg26 === 'string' && query.parcelSg26.trim() !== ''
+      ? query.parcelSg26.trim()
+      : null;
+
   const nowFn = deps.now ?? (() => new Date());
-  const supplyDeps: SupplyAuthorityDependencies = {
-    fetchImpl: deps.supplyAuthorityDeps?.fetchImpl ?? deps.fetchImpl,
-    now: deps.supplyAuthorityDeps?.now ?? nowFn,
-    timeoutMs: deps.supplyAuthorityDeps?.timeoutMs ?? deps.timeoutMs,
-    hosts: deps.supplyAuthorityDeps?.hosts,
-  };
   const gridDeps: GridCapacityDependencies = {
-    fetchImpl: deps.gridCapacityDeps?.fetchImpl ?? deps.fetchImpl,
-    now: deps.gridCapacityDeps?.now ?? nowFn,
-    timeoutMs: deps.gridCapacityDeps?.timeoutMs ?? deps.timeoutMs,
+    fetchImpl: deps.gridCapacityDeps?.fetchImpl ?? deps.supplyAuthorityDeps?.fetchImpl ?? deps.fetchImpl,
+    now: deps.gridCapacityDeps?.now ?? deps.supplyAuthorityDeps?.now ?? nowFn,
+    timeoutMs: deps.gridCapacityDeps?.timeoutMs ?? deps.supplyAuthorityDeps?.timeoutMs ?? deps.timeoutMs,
     hosts: deps.gridCapacityDeps?.hosts,
+    supplyAuthorityHosts:
+      deps.gridCapacityDeps?.supplyAuthorityHosts ?? deps.supplyAuthorityDeps?.hosts,
   };
 
-  const [supplyAuthority, gridCapacity] = await Promise.all([
-    querySupplyAuthority({ coordinates: coords, parcelSg26: query.parcelSg26 }, supplyDeps),
-    queryGridCapacity({ coordinates: coords, parcelSg26: query.parcelSg26 }, gridDeps),
-  ]);
+  const gridCapacity = await queryGridCapacity(
+    { coordinates: coords, parcelSg26 },
+    gridDeps,
+  );
 
-  const substationHeadroom = summarizeSubstationHeadroom(gridCapacity);
   const evaluatedAt = nowFn().toISOString();
+  const supplyAuthority = buildSupplyAuthorityFromGridCapacity(
+    gridCapacity,
+    coords,
+    parcelSg26,
+    evaluatedAt,
+  );
+  const substationHeadroom = summarizeSubstationHeadroom(gridCapacity);
 
   // Fail-closed on upstream unavailability of supply authority
   if (supplyAuthority.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
@@ -646,7 +696,7 @@ export async function screenEnergyWheeling(
     };
   }
 
-  // Unmapped supply polygon -> fail-closed conditional/unavailable
+  // Unmapped supply polygon -> fail-closed unavailable
   if (supplyAuthority.supplyAuthority !== 'CCT') {
     return {
       coordinates: coords,
@@ -667,12 +717,36 @@ export async function screenEnergyWheeling(
     };
   }
 
-  // Verified City of Cape Town supply area
+  // Verified City of Cape Town supply area — delegate eligibility rules to wheelingEligibilityService
   const recommendedVoltageLevel = resolveRecommendedVoltageLevel(
     substationHeadroom,
     query.notifiedMaxDemandKva,
   );
-  const recommendedTariffPlan = getCoctLargeUserTouPlan(recommendedVoltageLevel);
+  const customerClass = resolveCustomerClassFromDemand(query.notifiedMaxDemandKva);
+  const assessment = evaluateWheelingEligibility({
+    supplyAuthority: 'CCT',
+    zoning: query.zoning ?? null,
+    customerClass,
+    hasAmiMeter: query.hasAmiMeter,
+    transmissionZones: gridCapacity.transmissionZones,
+    distributionZones: gridCapacity.distributionZones,
+    zoneCount: substationHeadroom.zoneCount,
+    spareCapacityFlag: substationHeadroom.spareCapacityFlag,
+    spareBreakers: substationHeadroom.spareBreakers,
+  });
+
+  const eligibilityStatus: WheelingEligibilityStatus =
+    assessment.status === 'ELIGIBLE'
+      ? 'PASS'
+      : assessment.status === 'INELIGIBLE'
+        ? 'INELIGIBLE'
+        : 'CONDITIONAL';
+
+  const recommendedTariffPlan =
+    eligibilityStatus === 'INELIGIBLE'
+      ? null
+      : getCoctLargeUserTouPlan(recommendedVoltageLevel);
+
   const amiChecklist = buildAmiChecklist(
     'CCT',
     query.hasAmiMeter,
@@ -680,41 +754,30 @@ export async function screenEnergyWheeling(
     substationHeadroom,
   );
 
-  const reasons: string[] = [
-    'Verified inside City of Cape Town municipal electricity distribution boundaries.',
-    `Recommended tariff schedule: ${recommendedTariffPlan.tariffName} (${recommendedTariffPlan.effectiveFiscalYear}).`,
-  ];
-
-  let eligibilityStatus: WheelingEligibilityStatus = 'PASS';
-  let eligibilityHeadline = 'Eligible for City of Cape Town municipal wheeling screening';
-
-  if (gridCapacity.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
-    eligibilityStatus = 'CONDITIONAL';
-    eligibilityHeadline = 'Conditional — CoCT supply confirmed; substation capacity register unavailable';
-    reasons.push('Electrical grid capacity layers could not be reached; confirm substation headroom separately.');
-  } else if (substationHeadroom.zoneCount === 0) {
-    eligibilityStatus = 'CONDITIONAL';
-    eligibilityHeadline = 'Conditional — CoCT supply confirmed; no mapped substation capacity zone';
-    reasons.push('No mapped switching-station or main substation polygon intersected; formal engineering enquiry required.');
-  } else if (substationHeadroom.spareBreakers !== null && substationHeadroom.spareBreakers <= 0) {
-    eligibilityStatus = 'CONDITIONAL';
-    eligibilityHeadline = 'Conditional — CoCT supply confirmed; zero spare substation breakers recorded';
+  const reasons: string[] = assessment.criteria.map((criterion) => criterion.detail);
+  if (recommendedTariffPlan) {
     reasons.push(
-      `${substationHeadroom.nearestSubstationName ?? 'Mapped substation'} shows 0 spare breakers; confirm network upgrades with City of Cape Town.`,
-    );
-  } else if (query.hasAmiMeter === false) {
-    eligibilityStatus = 'CONDITIONAL';
-    eligibilityHeadline = 'Conditional — AMI smart meter upgrade required';
-    reasons.push('Bi-directional half-hourly AMI interval metering must be commissioned before wheeling commences.');
-  } else {
-    reasons.push(
-      `Mapped to ${substationHeadroom.nearestSubstationName ?? 'City substation'} with ${
-        substationHeadroom.estimatedHeadroomMva !== null
-          ? `${substationHeadroom.estimatedHeadroomMva} MVA indicative headroom`
-          : 'published zone coverage'
-      }.`,
+      `Recommended tariff schedule: ${recommendedTariffPlan.tariffName} (${recommendedTariffPlan.effectiveFiscalYear}).`,
     );
   }
+  if (gridCapacity.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+    reasons.push(
+      'Electrical grid capacity layers could not be reached; confirm substation capacity separately.',
+    );
+  } else if (substationHeadroom.nearestSubstationName) {
+    reasons.push(
+      `Mapped to ${substationHeadroom.nearestSubstationName} (${formatSubstationCapacityStatus(substationHeadroom.capacityStatus)}).`,
+    );
+  }
+
+  const eligibilityHeadline =
+    eligibilityStatus === 'PASS'
+      ? 'Eligible for City of Cape Town municipal wheeling screening'
+      : eligibilityStatus === 'INELIGIBLE'
+        ? assessment.summary
+        : gridCapacity.evidenceTier === 'UPSTREAM_UNAVAILABLE'
+          ? 'Conditional — CoCT supply confirmed; substation capacity register unavailable'
+          : assessment.summary;
 
   return {
     coordinates: coords,
@@ -875,7 +938,8 @@ export function calculateWheelingTariffSavings(
 
 /**
  * Ranks Cape Town suburbs by historical electricity kWh demand alongside
- * verified supply authority and substation MVA headroom.
+ * verified supply authority, qualitative substation capacity status, and
+ * spare breaker counts.
  */
 export function rankSuburbLoadClusters(
   inputs: readonly SuburbLoadClusterInput[],
@@ -899,16 +963,16 @@ export function rankSuburbLoadClusters(
       };
     }
 
-    const hasHeadroom =
-      item.estimatedHeadroomMva !== null && item.estimatedHeadroomMva > 0;
+    const hasSpareIndicated = item.capacityStatus === 'SPARE_INDICATED';
     const isHighLoad = item.annualisedKwh >= 5_000_000;
 
-    if (item.supplyAuthority === 'CCT' && isHighLoad && hasHeadroom) {
+    if (item.supplyAuthority === 'CCT' && isHighLoad && hasSpareIndicated) {
       return {
         ...item,
         rank: null,
         wheelingFitTier: 'HIGH_PRIORITY',
-        fitReason: 'High commercial/industrial load inside CoCT supply area with mapped substation headroom.',
+        fitReason:
+          'High commercial/industrial load inside CoCT supply area with spare substation capacity indicated.',
       };
     }
 
@@ -918,7 +982,9 @@ export function rankSuburbLoadClusters(
       wheelingFitTier: 'QUALIFYING',
       fitReason:
         item.supplyAuthority === 'CCT'
-          ? 'Inside CoCT supply area; confirm substation feeder availability.'
+          ? item.capacityStatus === 'CONSTRAINED'
+            ? 'Inside CoCT supply area; mapped substation capacity is constrained — confirm feeder upgrades.'
+            : 'Inside CoCT supply area; confirm substation feeder availability.'
           : 'Billing load recorded; verify municipal supply-authority polygon at parcel level.',
     };
   });
@@ -930,15 +996,23 @@ export function rankSuburbLoadClusters(
     ESKOM_EXCLUDED: 3,
   };
 
+  const capacityOrder: Record<SubstationCapacityStatus, number> = {
+    SPARE_INDICATED: 0,
+    UNRECORDED: 1,
+    CONSTRAINED: 2,
+  };
+
   classified.sort((a, b) => {
     const tierDiff = tierOrder[a.wheelingFitTier] - tierOrder[b.wheelingFitTier];
     if (tierDiff !== 0) return tierDiff;
     const loadA = a.annualisedKwh ?? -1;
     const loadB = b.annualisedKwh ?? -1;
     if (loadB !== loadA) return loadB - loadA;
-    const headroomA = a.estimatedHeadroomMva ?? -1;
-    const headroomB = b.estimatedHeadroomMva ?? -1;
-    if (headroomB !== headroomA) return headroomB - headroomA;
+    const capacityDiff = capacityOrder[a.capacityStatus] - capacityOrder[b.capacityStatus];
+    if (capacityDiff !== 0) return capacityDiff;
+    const breakersA = a.spareBreakers ?? -1;
+    const breakersB = b.spareBreakers ?? -1;
+    if (breakersB !== breakersA) return breakersB - breakersA;
     return a.suburb.localeCompare(b.suburb);
   });
 

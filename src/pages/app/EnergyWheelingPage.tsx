@@ -97,6 +97,7 @@ import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
   calculateWheelingTariffSavings,
   ENERGY_WHEELING_STATUTORY_NOTICE,
+  formatSubstationCapacityStatus,
   rankSuburbLoadClusters,
 } from '@/services/infrastructure/energyWheelingService';
 import {
@@ -369,8 +370,8 @@ export function EnergyWheelingPage() {
             supplyAuthority: liveScreening?.supplyAuthority.supplyAuthority ?? 'UNKNOWN',
             nearestSubstationName:
               liveScreening?.substationHeadroom.nearestSubstationName ?? preset.defaultSubstation,
-            estimatedHeadroomMva:
-              liveScreening?.substationHeadroom.estimatedHeadroomMva ?? null,
+            capacityStatus:
+              liveScreening?.substationHeadroom.capacityStatus ?? 'UNRECORDED',
             spareBreakers: liveScreening?.substationHeadroom.spareBreakers ?? null,
           };
         }),
@@ -736,17 +737,23 @@ export function EnergyWheelingPage() {
                       </div>
 
                       <div className="rounded-lg border border-border-subtle bg-muted p-4">
-                        <p className="text-xs font-medium text-fg-secondary">Nearest Substation Headroom</p>
-                        <p className="mt-1 text-lg font-bold font-mono tabular-nums text-fg-primary">
-                          {screeningOutcome.result.substationHeadroom.estimatedHeadroomMva !== null
-                            ? `${screeningOutcome.result.substationHeadroom.estimatedHeadroomMva} MVA`
-                            : 'Not recorded'}
+                        <p className="text-xs font-medium text-fg-secondary">Spare Capacity Status</p>
+                        <p className="mt-1 text-lg font-bold text-fg-primary">
+                          {formatSubstationCapacityStatus(
+                            screeningOutcome.result.substationHeadroom.capacityStatus,
+                          )}
                         </p>
                         <p className="mt-1 text-xs text-fg-secondary">
                           {screeningOutcome.result.substationHeadroom.nearestSubstationName ??
-                            'No mapped substation zone'}{' '}
+                            'No mapped substation zone'}
+                          {screeningOutcome.result.substationHeadroom.installedMva !== null
+                            ? ` · ${screeningOutcome.result.substationHeadroom.installedMva} MVA installed`
+                            : ''}
+                          {screeningOutcome.result.substationHeadroom.firmMva !== null
+                            ? ` / ${screeningOutcome.result.substationHeadroom.firmMva} MVA firm`
+                            : ''}
                           {screeningOutcome.result.substationHeadroom.spareBreakers !== null
-                            ? `· ${screeningOutcome.result.substationHeadroom.spareBreakers} spare breakers`
+                            ? ` · ${screeningOutcome.result.substationHeadroom.spareBreakers} spare breakers`
                             : ''}
                         </p>
                       </div>
@@ -773,11 +780,15 @@ export function EnergyWheelingPage() {
                           aria-hidden="true"
                         />
                         <div>
-                          <p className="font-semibold">Eskom Direct-Supply Exclusion</p>
+                          <p className="font-semibold">
+                            {screeningOutcome.result.supplyAuthority.supplyAuthority === 'ESKOM'
+                              ? 'Eskom Direct-Supply Exclusion'
+                              : 'Municipal Wheeling Ineligible'}
+                          </p>
                           <p className="text-xs text-fg-secondary mt-1">
-                            This parcel falls inside an Eskom direct-supply area. City of Cape Town
-                            municipal wheeling tariffs and municipal bilateral wheeling agreements do
-                            not apply here.
+                            {screeningOutcome.result.supplyAuthority.supplyAuthority === 'ESKOM'
+                              ? 'This parcel falls inside an Eskom direct-supply area. City of Cape Town municipal wheeling tariffs and municipal bilateral wheeling agreements do not apply here.'
+                              : screeningOutcome.result.eligibilityHeadline}
                           </p>
                         </div>
                       </div>
@@ -1124,7 +1135,7 @@ export function EnergyWheelingPage() {
                         <TableHead>Suburb</TableHead>
                         <TableHead>Supply Authority</TableHead>
                         <TableHead className="text-right">Annualised Demand (kWh)</TableHead>
-                        <TableHead>Substation Headroom</TableHead>
+                        <TableHead>Substation Capacity</TableHead>
                         <TableHead>Fit</TableHead>
                         <TableHead className="text-right">Portfolio</TableHead>
                       </TableRow>
@@ -1150,8 +1161,10 @@ export function EnergyWheelingPage() {
                           </TableCell>
                           <TableCell className="text-xs text-fg-secondary">
                             {cluster.nearestSubstationName ?? 'Unmapped'}
-                            {cluster.estimatedHeadroomMva !== null
-                              ? ` (${cluster.estimatedHeadroomMva} MVA)`
+                            {' · '}
+                            {formatSubstationCapacityStatus(cluster.capacityStatus)}
+                            {cluster.spareBreakers !== null
+                              ? ` · ${cluster.spareBreakers} spare breakers`
                               : ''}
                           </TableCell>
                           <TableCell className="text-xs text-fg-secondary">

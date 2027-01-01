@@ -1471,6 +1471,12 @@ const ParcelDetailPageContent = () => {
                 erfNumber={parcelData?.erfNumber ?? null}
                 suburb={parcelData?.allotmentArea ?? null}
                 parcelSg26={parcelData?.id ?? null}
+                zoning={
+                  parcelData?.zoning ??
+                  (typeof parcelData?.properties?.zoning === 'string'
+                    ? parcelData.properties.zoning
+                    : null)
+                }
               />
             </Suspense>
           </TabsContent>

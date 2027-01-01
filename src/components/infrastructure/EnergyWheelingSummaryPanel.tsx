@@ -55,6 +55,7 @@ import {
   fetchEnergyWheelingScreening,
   type EnergyWheelingFetchOutcome,
 } from '@/services/infrastructure/energyWheelingClient';
+import { formatSubstationCapacityStatus } from '@/services/infrastructure/energyWheelingService';
 import type { EnergyWheelingScreeningResult } from '@/types/energyWheeling';
 import { cn } from '@/lib/utils';
 
@@ -63,6 +64,7 @@ export interface EnergyWheelingSummaryPanelProps {
   erfNumber?: string | null;
   suburb?: string | null;
   parcelSg26?: string | null;
+  zoning?: string | null;
   className?: string;
 }
 
@@ -86,6 +88,7 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
   erfNumber,
   suburb,
   parcelSg26,
+  zoning,
   className = '',
 }) => {
   const effectiveCoords = coordinates ?? DEFAULT_CAPE_TOWN_COMMERCIAL_COORDS;
@@ -104,6 +107,7 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
         {
           coordinates: [effectiveLng, effectiveLat],
           parcelSg26: parcelSg26 ?? null,
+          zoning: zoning ?? null,
         },
         { signal },
       );
@@ -112,7 +116,7 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
         setLoading(false);
       }
     },
-    [effectiveLng, effectiveLat, parcelSg26],
+    [effectiveLng, effectiveLat, parcelSg26, zoning],
   );
 
   useEffect(() => {
@@ -215,7 +219,7 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
           <div className="space-y-1">
             <p className="font-semibold text-fg-primary">Municipal supply-authority register unavailable</p>
             <p className="text-xs text-fg-secondary">
-              {outcome.message} No supply authority, substation headroom, or tariff figures were fabricated.
+              {outcome.message} No supply authority, substation capacity, or tariff figures were fabricated.
             </p>
           </div>
         </div>
@@ -248,15 +252,22 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
             </div>
 
             <div className="rounded-lg border border-border-subtle bg-muted p-3">
-              <p className="text-xs text-fg-secondary">Nearest Substation Headroom</p>
-              <p className="mt-1 text-sm font-semibold font-mono tabular-nums text-fg-primary">
+              <p className="text-xs text-fg-secondary">Nearest Substation Capacity</p>
+              <p className="mt-1 text-sm font-semibold text-fg-primary">
                 {outcome.result.substationHeadroom.nearestSubstationName
-                  ? `${outcome.result.substationHeadroom.nearestSubstationName}${
-                      outcome.result.substationHeadroom.estimatedHeadroomMva !== null
-                        ? ` (${outcome.result.substationHeadroom.estimatedHeadroomMva} MVA)`
-                        : ''
-                    }`
+                  ? `${outcome.result.substationHeadroom.nearestSubstationName} · ${formatSubstationCapacityStatus(outcome.result.substationHeadroom.capacityStatus)}`
                   : 'No mapped zone'}
+              </p>
+              <p className="mt-0.5 text-xs font-mono tabular-nums text-fg-secondary">
+                {outcome.result.substationHeadroom.installedMva !== null
+                  ? `${outcome.result.substationHeadroom.installedMva} MVA installed`
+                  : 'Installed MVA n/r'}
+                {outcome.result.substationHeadroom.firmMva !== null
+                  ? ` · ${outcome.result.substationHeadroom.firmMva} MVA firm`
+                  : ''}
+                {outcome.result.substationHeadroom.spareBreakers !== null
+                  ? ` · ${outcome.result.substationHeadroom.spareBreakers} spare breakers`
+                  : ''}
               </p>
             </div>
 
@@ -274,7 +285,9 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
             <div className="rounded-lg border border-state-error/30 bg-state-error/10 p-3 text-xs text-fg-primary flex items-start gap-2">
               <ShieldAlert className="h-4 w-4 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
               <span>
-                This parcel sits inside an Eskom direct-supply pocket and is excluded from City of Cape Town municipal wheeling tariffs.
+                {outcome.result.supplyAuthority.supplyAuthority === 'ESKOM'
+                  ? 'This parcel sits inside an Eskom direct-supply pocket and is excluded from City of Cape Town municipal wheeling tariffs.'
+                  : outcome.result.eligibilityHeadline}
               </span>
             </div>
           )}

@@ -59,7 +59,7 @@ export type WheelingEligibilityStatus = 'ELIGIBLE' | 'CONDITIONAL' | 'INELIGIBLE
 export type WheelingCriterionStatus = 'met' | 'unmet' | 'pending';
 
 export interface WheelingEligibilityCriterion {
-  id: 'supply_authority' | 'tariff_class' | 'ami_meter';
+  id: 'supply_authority' | 'tariff_class' | 'ami_meter' | 'substation_capacity';
   label: string;
   status: WheelingCriterionStatus;
   detail: string;
@@ -117,6 +117,9 @@ export interface GridCapacityResult {
   parcelSg26: string | null;
   supplyAuthority?: SupplyAuthority;
   supplyAuthorityRaw?: string | null;
+  supplyAuthorityObjectId?: number | null;
+  supplyAuthorityHostUsed?: string | null;
+  supplyAuthorityUnavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
   nearestSubstation?: NearestSubstationInfo | null;
   transmissionZones: TransmissionCapacityZone[];
   distributionZones: DistributionCapacityZone[];
