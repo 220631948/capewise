@@ -7,10 +7,10 @@
  *   PlanningPage (/app/planning Studio 13).
  *
  * RESPONSIBILITIES:
- *   - Evaluate deterministic CoCT DMS 2015 zoning rights, WCLA Section 36
- *     prerequisites, and CoCT 2013 Liquor By-law Category 1-4 / Section 6
+ *   - Evaluate deterministic CoCT DMS 2015 zoning rights, WCLA Section 36(1)(b)
+ *     prerequisites, and CoCT 2013 Liquor By-law Category 1-6 / Section 6
  *     trading hours via LiquorComplianceService (fail-closed on missing zoning)
- *   - Execute 500m WCLA Section 34(e) sensitive-site spatial buffer screening
+ *   - Execute 500m WCLA Section 34(1)(e) sensitive-site spatial buffer screening
  *     across CoCT ODP schools, health, suburbWards, and bounded Overpass QL
  *     religious/aged-care/rehabilitation layers via LiquorSensitiveSiteScreener
  *   - Surface explicit per-layer attestation badges (ATTESTED, UNVERIFIED,
@@ -94,29 +94,29 @@ export interface LiquorSitingWorkbenchProps {
 }
 
 const ON_CONSUMPTION_SUBTYPES: ReadonlyArray<{ value: LiquorVenueSubtype; label: string }> = [
-  { value: 'restaurant_bar', label: 'Restaurant / Bar (Sale of alcoholic beverages)' },
-  { value: 'hotel_lounge', label: 'Hotel / Guest Lounge (Sale of alcoholic beverages)' },
-  { value: 'place_of_entertainment', label: 'Place of Entertainment / Nightclub' },
-  { value: 'tavern', label: 'Tavern / House Tavern' },
-  { value: 'micro_manufacturer_taproom', label: 'Micro-Manufacturer / Taproom' },
+  { value: 'restaurant_bar', label: 'Restaurant / Bar (DMS: Business premises)' },
+  { value: 'hotel_lounge', label: 'Hotel / Guest Lounge (DMS: Hotel / Sale of alcoholic beverages)' },
+  { value: 'place_of_entertainment', label: 'Place of Entertainment / Nightclub (DMS: Place of entertainment)' },
+  { value: 'tavern', label: 'Tavern / Shebeen (DMS: Place of entertainment)' },
+  { value: 'micro_manufacturer_taproom', label: 'Micro-Manufacturer / Taproom (DMS: Sale of alcoholic beverages)' },
 ];
 
 const OFF_CONSUMPTION_SUBTYPES: ReadonlyArray<{ value: LiquorVenueSubtype; label: string }> = [
-  { value: 'liquor_shop', label: 'Liquor Shop / Bottle Store (Off-Consumption)' },
-  { value: 'micro_manufacturer_taproom', label: 'Micro-Manufacturer Off-Sales Outlet' },
+  { value: 'liquor_shop', label: 'Bottle Store / Off-Consumption Retail (DMS: Business premises)' },
+  { value: 'micro_manufacturer_taproom', label: 'Micro-Manufacturer Off-Sales Outlet (DMS: Sale of alcoholic beverages)' },
 ];
 
 const ON_CLOSING_HOUR_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
   { value: 22, label: '22:00 (Early evening)' },
   { value: 23, label: '23:00 (Category 1 ceiling)' },
-  { value: 24, label: '00:00 Midnight (Category 2 standard)' },
-  { value: 26, label: '02:00 (Category 3/4 standard; Cat 2 Section 6)' },
+  { value: 24, label: '00:00 Midnight (Category 2 standard ceiling)' },
+  { value: 26, label: '02:00 (Category 3/4 standard; Hotel in Cat 1/2)' },
   { value: 28, label: '04:00 (Category 3/4 Section 6 extended)' },
 ];
 
 const OFF_CLOSING_HOUR_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
-  { value: 18, label: '18:00 (Standard Mon-Sat limit)' },
-  { value: 20, label: '20:00 (Section 6 extended Mon-Sat)' },
+  { value: 18, label: '18:00 (Standard Mon-Sat limit, Section 5)' },
+  { value: 20, label: '20:00 (Section 6(6)(b) extended Mon-Sat)' },
   { value: 21, label: '21:00 (Exceeds CoCT 2013 By-law ceiling)' },
 ];
 
@@ -354,7 +354,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
             <p className="text-xs text-fg-secondary">
               Pre-application siting due diligence for Erf {erfNumber || parcelId || 'Unselected'}{' '}
               {suburb ? `(${suburb})` : ''} under CoCT DMS 2015, Western Cape Liquor Act 4 of 2008
-              (Sections 34, 36 &amp; 59), and CoCT 2013 Liquor Trading By-law.
+              (Sections 34(1), 36(1)(b) &amp; 59(1)), and CoCT 2013 Liquor Trading By-law.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -508,7 +508,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
               <dd className="text-fg-primary font-semibold mt-0.5">{compliance.dmsItemReference}</dd>
             </div>
             <div className="p-3 rounded-lg bg-surface-50 border border-border-default sm:col-span-2">
-              <dt className="text-fg-secondary font-medium">WCLA Section 36(1)(b)-(c) Prerequisite</dt>
+              <dt className="text-fg-secondary font-medium">{compliance.wclaSection36.statutoryCitation} Prerequisite</dt>
               <dd className="text-fg-primary font-semibold mt-0.5">{compliance.wclaSection36.requiredDocument}</dd>
               <p className="text-fg-secondary mt-1 leading-relaxed">{compliance.wclaSection36.summary}</p>
             </div>
@@ -524,12 +524,12 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
           </div>
         </section>
 
-        {/* Card 2: CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59) */}
+        {/* Card 2: CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59(1)) */}
         <section className="bg-elevated rounded-xl border border-border-default p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
               <Clock className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-              <span>CoCT 2013 By-law Trading Hours (WCLA Section 59)</span>
+              <span>CoCT 2013 By-law Trading Hours (WCLA Section 59(1))</span>
             </h3>
             <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-surface-100 text-fg-primary border border-border-default">
               {compliance.tradingHours.bylawCategory.replace('_', ' ')}
@@ -588,7 +588,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
           <div>
             <h3 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
               <MapPin className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-              <span>500m Sensitive-Site Buffer &amp; Municipal Ward Notice (WCLA Section 34(e))</span>
+              <span>500m Sensitive-Site Buffer &amp; Municipal Ward Notice (WCLA Section 34(1)(e))</span>
             </h3>
             <p className="text-xs text-fg-secondary mt-0.5">
               Queries CoCT ODP schools, health facilities, ward boundaries, and OpenStreetMap places of worship, aged-care, and rehabilitation centres.
@@ -711,7 +711,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
             <div className="overflow-x-auto rounded-lg border border-border-default">
               <table className="w-full text-left border-collapse text-xs">
                 <caption className="sr-only">
-                  Sensitive institutions within 500 meters for WCLA Section 34(e) screening
+                  Sensitive institutions within 500 meters for WCLA Section 34(1)(e) screening
                 </caption>
                 <thead className="bg-surface-100 border-b border-border-default text-fg-secondary">
                   <tr>
