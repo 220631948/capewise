@@ -70,6 +70,8 @@
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
  *   - 2026-12-30: Passed deterministic parcelSimulatorKey to DepartureDeltaSimulator
  *     so fallback empty keys cannot leak simulator state across unrelated parcels.
+ *   - 2026-12-31: Gated authenticated GET /api/planning/parcel/:id/potential fetch behind
+ *     resolved Firebase auth with a Bearer token so guest users trigger zero HTTP 401s.
  *
  * AI AGENT NOTES:
  *   - Must maintain advisory disclaimer: pre-screening aid, NOT municipal approval.
@@ -166,6 +168,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   const { redirectToSignIn, redirectToSignUp } = useAuthRedirect();
   const authContext = useContext(AuthContext);
   const user = authContext?.user ?? null;
+  const authLoading = Boolean(authContext?.loading);
 
   const handleSignIn = useCallback(() => {
     redirectToSignIn();
@@ -214,7 +217,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
   // Potential Profile State
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
-  const [isLoadingPotential, setIsLoadingPotential] = useState(true);
+  const [isLoadingPotential, setIsLoadingPotential] = useState(false);
   const [potentialError, setPotentialError] = useState<string | null>(null);
 
   // Environmental Hazard Assessment (PBI-016 / QDR-088)
@@ -237,11 +240,25 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   const [potentialRetryTick, setPotentialRetryTick] = useState(0);
   const parcelPotentialId = String(feature.id || feature.erfNumber || '').trim();
 
-  // Fetch server-computed parcel potential profile (backed by shared cached accessibility facade)
+  // Fetch server-computed parcel potential profile (backed by shared cached accessibility facade).
+  // GET /api/planning/parcel/:id/potential requires authentication; skip firing for guests to avoid HTTP 401s.
   useEffect(() => {
     if (!parcelPotentialId) {
       setPotentialProfile(null);
       setPotentialError('Parcel identifier unavailable for potential evaluation.');
+      setIsLoadingPotential(false);
+      return;
+    }
+
+    if (authLoading) {
+      setIsLoadingPotential(true);
+      setPotentialError(null);
+      return;
+    }
+
+    if (!user) {
+      setPotentialProfile(null);
+      setPotentialError(null);
       setIsLoadingPotential(false);
       return;
     }
@@ -253,16 +270,23 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
 
     (async () => {
       try {
+        const token =
+          typeof user.getIdToken === 'function'
+            ? await user.getIdToken().catch(() => null)
+            : null;
+        if (controller.signal.aborted || !isMounted) return;
+
+        if (!token) {
+          setPotentialProfile(null);
+          setPotentialError(null);
+          setIsLoadingPotential(false);
+          return;
+        }
+
         const headers: Record<string, string> = {
           Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
         };
-        if (user && typeof user.getIdToken === 'function') {
-          const token = await user.getIdToken().catch(() => null);
-          if (token) {
-            headers.Authorization = `Bearer ${token}`;
-          }
-        }
-        if (controller.signal.aborted || !isMounted) return;
 
         const response = await fetch(
           `/api/planning/parcel/${encodeURIComponent(parcelPotentialId)}/potential`,
@@ -313,7 +337,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       isMounted = false;
       controller.abort();
     };
-  }, [parcelPotentialId, user, potentialRetryTick]);
+  }, [parcelPotentialId, user, authLoading, potentialRetryTick]);
 
   const handleRetryPotential = useCallback(() => {
     setPotentialRetryTick((tick) => tick + 1);
@@ -572,7 +596,15 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                 </Button>
               </div>
             )}
-            {!potentialProfile && !isLoadingPotential && !potentialError && (
+            {!potentialProfile && !isLoadingPotential && !potentialError && !user && (
+              <div role="status" className="mt-4 p-3 rounded-lg border border-dashed border-border-default text-[11px] text-fg-secondary space-y-2">
+                <p>Sign in to view server-evaluated development potential scores for this parcel.</p>
+                <Button size="sm" variant="secondary" onClick={handleSignIn} className="min-h-[44px] text-xs font-semibold cursor-pointer">
+                  Sign in to evaluate
+                </Button>
+              </div>
+            )}
+            {!potentialProfile && !isLoadingPotential && !potentialError && user && (
               <p role="status" className="mt-4 p-3 rounded-lg border border-dashed border-border-default text-[11px] text-surface-500">
                 [missing] Insufficient verified data to score this parcel. Scores are modeled estimates, not municipal determinations.
               </p>
