@@ -32,6 +32,7 @@
  *     Deterministic state view following loading -> error -> empty -> ready
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Forwarded optional headingLevel to ErrorState and ensured custom loadingFallback renders inside a role="status" live region.
  *   - 2026-12-24: Made onRetry required on CollectionStateViewProps to enforce retry contracts.
  *   - 2026-12-21: Created shared wrapper over ErrorState with strict state order.
  *
@@ -41,6 +42,8 @@
  */
 import React from 'react';
 import { ErrorState } from './ErrorState';
+import { PageLoadingState } from './PageLoadingState';
+import { type HeadingLevel } from './SectionHeading';
 import { Skeleton } from './Skeleton';
 import { cn } from '@/lib/utils';
 
@@ -51,10 +54,18 @@ export interface CollectionStateViewProps {
   onRetry: () => void;
   errorTitle?: string;
   errorDescription?: string;
+  headingLevel?: HeadingLevel;
   loadingFallback?: React.ReactNode;
   emptyFallback?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
+}
+
+function hasStatusRegion(node: React.ReactNode): boolean {
+  if (!React.isValidElement(node)) return false;
+  if (node.type === PageLoadingState) return true;
+  const props = node.props as { role?: string } | null;
+  return props?.role === 'status';
 }
 
 export function CollectionStateView({
@@ -64,6 +75,7 @@ export function CollectionStateView({
   onRetry,
   errorTitle = 'Unable to load data',
   errorDescription,
+  headingLevel,
   loadingFallback,
   emptyFallback,
   className,
@@ -71,11 +83,19 @@ export function CollectionStateView({
 }: CollectionStateViewProps) {
   if (isLoading) {
     if (loadingFallback !== undefined) {
-      return <>{loadingFallback}</>;
+      if (hasStatusRegion(loadingFallback)) {
+        return <>{loadingFallback}</>;
+      }
+      return (
+        <div role="status" aria-live="polite">
+          {loadingFallback}
+        </div>
+      );
     }
     return (
       <div
         role="status"
+        aria-live="polite"
         aria-label="Loading"
         className={cn('space-y-3', className)}
       >
@@ -92,6 +112,7 @@ export function CollectionStateView({
         description={errorDescription}
         error={error}
         onRetry={onRetry}
+        headingLevel={headingLevel}
         className={className}
       />
     );

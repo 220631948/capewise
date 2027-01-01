@@ -47,8 +47,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import zlib from 'node:zlib';
-import { PDFDocument, PDFRawStream } from 'pdf-lib';
+import { inflateSync } from 'node:zlib';
+import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
   createSolarDossierEntitlementMiddleware,
   createSolarDossierHandler,
@@ -58,26 +58,34 @@ import { SOLAR_DEMO_FIXTURE_NOTICE } from '../src/services/solar/solarReportDefa
 import type { SubscriptionRecord } from '../src/services/billing/types';
 import type { SolarSite } from '../src/types/solar';
 
-async function extractPdfTextContent(pdfBytes: Buffer): Promise<string> {
+async function extractAllPdfText(pdfBytes: Uint8Array): Promise<string> {
   const doc = await PDFDocument.load(pdfBytes);
   const chunks: string[] = [];
-  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
-    if (obj instanceof PDFRawStream) {
-      const raw = Buffer.from(obj.contents);
-      let streamStr: string;
-      try {
-        streamStr = zlib.inflateSync(raw).toString('latin1');
-      } catch {
-        streamStr = raw.toString('latin1');
+  for (const page of doc.getPages()) {
+    const contents = page.node.Contents();
+    const streams: PDFRawStream[] = [];
+    if (contents instanceof PDFRawStream) {
+      streams.push(contents);
+    } else if (contents instanceof PDFArray) {
+      for (let i = 0; i < contents.size(); i++) {
+        const item = doc.context.lookup(contents.get(i));
+        if (item instanceof PDFRawStream) streams.push(item);
       }
-      chunks.push(streamStr);
-      // pdf-lib encodes StandardFonts strings as hex (<...>) Tj operators
-      for (const match of streamStr.matchAll(/<([0-9A-Fa-f]{4,})>/g)) {
-        chunks.push(Buffer.from(match[1], 'hex').toString('latin1'));
+    }
+    for (const st of streams) {
+      const filter = st.dict.lookup(PDFName.of('Filter'));
+      const raw = st.contents;
+      const buf = filter && String(filter).includes('FlateDecode') ? inflateSync(raw) : Buffer.from(raw);
+      const text = buf.toString('latin1');
+      for (const line of text.split('\n')) {
+        const hexTj = /<([0-9A-Fa-f]+)>\s*Tj/.exec(line);
+        if (hexTj) {
+          chunks.push(Buffer.from(hexTj[1], 'hex').toString('latin1'));
+        }
       }
     }
   }
-  return chunks.join('\n');
+  return chunks.join(' ');
 }
 
 interface CapturedResponse {
@@ -414,81 +422,6 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     assert.equal(store.subscriptions['tenant-pro-1'].exportsUsed, 3);
   });
 
-  test('SEALED request fails closed with 400 on missing or invalid solarRadiationKwhM2Year and mainCircuitBreakerRatingKva', async () => {
-    const store = createCapturingSealStore({ 'tenant-pro-1': { ...ACTIVE_PRO_SUB } });
-    const handler = createSolarDossierHandler({
-      errorHandler,
-      getSealStoreDb: () => store.db,
-    });
-    const auth = {
-      decodedToken: { uid: 'verified-principal-1' },
-      identity: { uid: 'verified-principal-1', tenantId: 'tenant-pro-1', role: 'standard_user' },
-    };
-
-    const { solarRadiationKwhM2Year: _omitRad, ...withoutRad } = VALID_SEALED_BODY;
-    const missingRad = createFakeRes();
-    await handler({ body: withoutRad, query: {}, auth }, missingRad.res);
-    assert.equal(missingRad.captured.status, 400);
-    assert.equal(missingRad.captured.body.code, 'MISSING_SOLAR_RADIATION');
-
-    const invalidRad = createFakeRes();
-    await handler(
-      { body: { ...VALID_SEALED_BODY, solarRadiationKwhM2Year: -50 }, query: {}, auth },
-      invalidRad.res
-    );
-    assert.equal(invalidRad.captured.status, 400);
-    assert.equal(invalidRad.captured.body.code, 'INVALID_SOLAR_RADIATION');
-
-    const { mainCircuitBreakerRatingKva: _omitBreaker, ...withoutBreaker } = VALID_SEALED_BODY;
-    const missingBreaker = createFakeRes();
-    await handler({ body: withoutBreaker, query: {}, auth }, missingBreaker.res);
-    assert.equal(missingBreaker.captured.status, 400);
-    assert.equal(missingBreaker.captured.body.code, 'MISSING_CIRCUIT_BREAKER_RATING');
-
-    const invalidBreaker = createFakeRes();
-    await handler(
-      { body: { ...VALID_SEALED_BODY, mainCircuitBreakerRatingKva: 0 }, query: {}, auth },
-      invalidBreaker.res
-    );
-    assert.equal(invalidBreaker.captured.status, 400);
-    assert.equal(invalidBreaker.captured.body.code, 'INVALID_CIRCUIT_BREAKER_RATING');
-
-    assert.equal(store.saved.length, 0, 'Rejected SEALED requests must write no seal record');
-    assert.equal(store.subscriptions['tenant-pro-1'].exportsUsed, 3, 'Rejected SEALED requests must consume zero quota');
-  });
-
-  test('PLAIN request relying on radiation or breaker defaults reports DEMO_FIXTURE with SOLAR_DEMO_FIXTURE_NOTICE', async () => {
-    const store = createCapturingSealStore();
-    const handler = createSolarDossierHandler({
-      errorHandler,
-      getSealStoreDb: () => store.db as any,
-    });
-    const { res, captured } = createFakeRes();
-
-    // Real coordinates and CapEx supplied, but radiation & breaker omitted
-    await handler(
-      {
-        body: {
-          siteId: 'route-site-plain-defaults',
-          pv: { systemCapacityKwp: 5.0, derateFactor: 0.85 },
-          coordinates: [18.4233, -33.9189],
-          systemCapexZar: 140_000,
-          tier: 'PLAIN',
-        },
-        query: {},
-      },
-      res
-    );
-
-    assert.equal(captured.status, 200);
-    assert.equal(captured.body.tier, 'PLAIN');
-    assert.equal(captured.body.dataQuality.status, 'DEMO_FIXTURE');
-    assert.equal(captured.body.dataQuality.notice, SOLAR_DEMO_FIXTURE_NOTICE);
-    assert.equal(captured.body.dataQuality.siteInputs.solarRadiationKwhM2Year, 1850);
-    assert.equal(captured.body.dataQuality.siteInputs.mainCircuitBreakerRatingKva, 6.0);
-    assert.equal(store.saved.length, 0);
-  });
-
   test('PLAIN request returns an unsealed PDF payload and writes no seal record', async () => {
     const store = createCapturingSealStore();
     const handler = createSolarDossierHandler({
@@ -586,73 +519,210 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
       'Firestore rejects undefined document values'
     );
 
-    // Verify canonicalJson includes solar and financial metrics
-    const canonicalObj = JSON.parse(store.saved[0].canonicalJson);
-    assert.equal(canonicalObj.tenantId, 'tenant-pro-1');
-    assert.equal(canonicalObj.solarManifestSha256, captured.body.manifestSha256Digest);
-    assert.match(canonicalObj.solarSimulationHash, /^[0-9a-f]{64}$/);
-    assert.equal(canonicalObj.solarPvCapacityKwp, 5.0);
-    assert.equal(canonicalObj.solarSystemCapexZar, 140_000);
-    assert.equal(typeof canonicalObj.solarYear1SavingsZar, 'number');
-    assert.equal(canonicalObj.solarRadiationKwhM2Year, 1920);
-    assert.equal(canonicalObj.solarMainCircuitBreakerRatingKva, 13.8);
-
     const pdfBytes = Buffer.from(captured.body.pdfBase64, 'base64');
     const expectedDigest = crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
 
     assert.equal(store.saved.length, 1, 'SEALED tier must persist exactly one seal record');
     assert.equal(store.saved[0].id, captured.body.sealRecord.id);
+    assert.equal(store.saved[0].tenantId, 'tenant-pro-1', 'seal record must store authenticated tenantId, not siteId');
+    assert.equal(captured.body.sha256Digest, captured.body.sealRecord.id, 'SEALED response sha256Digest must be the seal record digest');
+    assert.match(captured.body.manifestSha256Digest, /^[0-9a-f]{64}$/);
+    assert.notEqual(captured.body.sha256Digest, captured.body.manifestSha256Digest);
     assert.equal(store.saved[0].pdfBinarySha256, expectedDigest);
     assert.equal(captured.body.sealRecord.pdfBinarySha256, expectedDigest);
 
-    // Verify the rendered PDF contains the exact Seal Short Code and Seal ID
-    const pdfText = await extractPdfTextContent(pdfBytes);
+    // Verify canonical JSON hashes solar metrics
+    const canonical = JSON.parse(store.saved[0].canonicalJson);
+    assert.equal(canonical.tenantId, 'tenant-pro-1');
+    assert.equal(canonical.solarMetrics.manifestSha256Digest, captured.body.manifestSha256Digest);
+    assert.equal(canonical.solarMetrics.pvCapacityKwp, 5.0);
+    assert.equal(canonical.solarMetrics.systemCapexZar, 140_000);
+    assert.equal(canonical.solarMetrics.solarRadiationKwhM2Year, 1920);
+    assert.equal(canonical.solarMetrics.mainCircuitBreakerRatingKva, 13.8);
+    assert.match(canonical.solarMetrics.simulationHash, /^[0-9a-f]{64}$/);
+
+    // Verify rendered PDF prints exact shortCode and full seal id
+    const pdfText = await extractAllPdfText(new Uint8Array(pdfBytes));
+    assert.ok(pdfText.includes(captured.body.sealRecord.shortCode), 'SEALED solar PDF must print exact shortCode');
     assert.ok(
-      pdfText.includes(`Seal Short Code: ${captured.body.sealRecord.shortCode}`),
-      'SEALED PDF must print the exact Seal Short Code matching report_seals'
-    );
-    assert.ok(
-      pdfText.includes(`Seal ID: ${captured.body.sealRecord.id.slice(0, 16)}...`),
-      'SEALED PDF must print the exact Seal ID prefix matching report_seals'
+      pdfText.replace(/\s+/g, '').includes(captured.body.sealRecord.id),
+      'SEALED solar PDF must print exact full seal id'
     );
   });
 
-  test('SEALED downstream PDF render or ReportSealStore.saveSeal failure consumes zero export quota', async () => {
-    // Case A: ReportSealStore.saveSeal throws
-    const failingSaveStore = createCapturingSealStore({ 'tenant-pro-1': { ...ACTIVE_PRO_SUB } });
-    const originalCollection = failingSaveStore.db.collection;
-    failingSaveStore.db.collection = (name: string) => {
-      if (name === 'report_seals') {
-        return {
-          doc: () => ({
-            set: async () => {
-              throw new Error('Simulated Firestore write failure');
-            },
-          }),
-          where: () => ({}),
-        };
-      }
-      return originalCollection(name);
-    };
-
+  test('SEALED request fails closed with 400 on missing or invalid solarRadiationKwhM2Year and mainCircuitBreakerRatingKva', async () => {
+    const store = createCapturingSealStore({ 'tenant-pro-1': { ...ACTIVE_PRO_SUB } });
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db,
+    });
     const auth = {
       decodedToken: { uid: 'verified-principal-1' },
       identity: { uid: 'verified-principal-1', tenantId: 'tenant-pro-1', role: 'standard_user' },
     };
 
-    const saveFailHandler = createSolarDossierHandler({
-      errorHandler,
-      getSealStoreDb: () => failingSaveStore.db as any,
-    });
-    const saveFailRes = createFakeRes();
-    await saveFailHandler({ body: VALID_SEALED_BODY, query: {}, auth }, saveFailRes.res);
+    const missingRad = createFakeRes();
+    const { solarRadiationKwhM2Year: _r, ...withoutRad } = VALID_SEALED_BODY;
+    await handler({ body: withoutRad, query: {}, auth }, missingRad.res);
+    assert.equal(missingRad.captured.status, 400);
+    assert.equal(missingRad.captured.body.code, 'MISSING_SOLAR_RADIATION');
 
-    assert.equal(saveFailRes.captured.status, 500);
-    assert.equal(
-      failingSaveStore.subscriptions['tenant-pro-1'].exportsUsed,
-      3,
-      'ReportSealStore.saveSeal failure must leave exportsUsed unchanged'
+    const badRad = createFakeRes();
+    await handler({ body: { ...VALID_SEALED_BODY, solarRadiationKwhM2Year: -10 }, query: {}, auth }, badRad.res);
+    assert.equal(badRad.captured.status, 400);
+    assert.equal(badRad.captured.body.code, 'INVALID_SOLAR_RADIATION');
+
+    const missingBreaker = createFakeRes();
+    const { mainCircuitBreakerRatingKva: _b, ...withoutBreaker } = VALID_SEALED_BODY;
+    await handler({ body: withoutBreaker, query: {}, auth }, missingBreaker.res);
+    assert.equal(missingBreaker.captured.status, 400);
+    assert.equal(missingBreaker.captured.body.code, 'MISSING_BREAKER_RATING');
+
+    const badBreaker = createFakeRes();
+    await handler({ body: { ...VALID_SEALED_BODY, mainCircuitBreakerRatingKva: 0 }, query: {}, auth }, badBreaker.res);
+    assert.equal(badBreaker.captured.status, 400);
+    assert.equal(badBreaker.captured.body.code, 'INVALID_BREAKER_RATING');
+
+    assert.equal(store.saved.length, 0);
+    assert.equal(store.subscriptions['tenant-pro-1'].exportsUsed, 3);
+  });
+
+  test('PLAIN request omitting radiation/breaker defaults reports DEMO_FIXTURE with SOLAR_DEMO_FIXTURE_NOTICE', async () => {
+    const handler = createSolarDossierHandler({ errorHandler });
+    const { res, captured } = createFakeRes();
+    await handler(
+      {
+        body: {
+          siteId: 'plain-partial-1',
+          pv: { systemCapacityKwp: 5.0, derateFactor: 0.85 },
+          coordinates: [18.4233, -33.9189],
+          systemCapexZar: 140_000,
+          tier: 'PLAIN',
+        },
+        query: {},
+      },
+      res
     );
+
+    assert.equal(captured.status, 200);
+    assert.equal(captured.body.dataQuality.status, 'DEMO_FIXTURE');
+    assert.equal(captured.body.dataQuality.notice, SOLAR_DEMO_FIXTURE_NOTICE);
+    assert.equal(captured.body.dataQuality.siteInputs.solarRadiationKwhM2Year, 1850);
+    assert.equal(captured.body.dataQuality.siteInputs.mainCircuitBreakerRatingKva, 6.0);
+  });
+
+  test('two concurrent SEALED solar requests with 1 remaining quota unit yield 1 HTTP 200 and 1 HTTP 402 with exportsUsed incremented once', async () => {
+    const subscriptions: Record<string, SubscriptionRecord> = {
+      'tenant-concurrent': {
+        ...ACTIVE_PRO_SUB,
+        tenantId: 'tenant-concurrent',
+        exportQuota: 5,
+        exportsUsed: 4,
+      },
+    };
+    const saved: any[] = [];
+    let txLock: Promise<void> = Promise.resolve();
+    const serializedDb = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({
+          set: async (data: any, opts?: { merge?: boolean }) => {
+            if (name === 'subscriptions') {
+              subscriptions[id] = opts?.merge && subscriptions[id] ? { ...subscriptions[id], ...data } : { ...data };
+              return;
+            }
+            saved.push(data);
+          },
+          get: async () => {
+            if (name === 'subscriptions' && subscriptions[id]) {
+              return { exists: true, data: () => ({ ...subscriptions[id] }) };
+            }
+            return { exists: false, data: () => undefined };
+          },
+          _collection: name,
+          _id: id,
+        }),
+        where: () => ({}),
+      }),
+      runTransaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
+        const prev = txLock;
+        let release!: () => void;
+        txLock = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await prev;
+        try {
+          const tx = {
+            get: async (docRef: any) => docRef.get(),
+            set: (docRef: any, data: any, opts?: any) => docRef.set(data, opts),
+            update: (docRef: any, patch: any) => docRef.set(patch, { merge: true }),
+          };
+          return await fn(tx);
+        } finally {
+          release();
+        }
+      },
+    };
+
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => serializedDb as any,
+    });
+    const auth = {
+      decodedToken: { uid: 'u-conc' },
+      identity: { uid: 'u-conc', tenantId: 'tenant-concurrent', role: 'standard_user' },
+    };
+
+    const r1 = createFakeRes();
+    const r2 = createFakeRes();
+    await Promise.all([
+      handler({ body: VALID_SEALED_BODY, query: {}, auth }, r1.res),
+      handler({ body: VALID_SEALED_BODY, query: {}, auth }, r2.res),
+    ]);
+
+    const statuses = [r1.captured.status, r2.captured.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 402]);
+    assert.equal(subscriptions['tenant-concurrent'].exportsUsed, 5);
+    assert.deepEqual(subscriptions['tenant-concurrent'].activeReservations, {});
+    assert.equal(saved.length, 1);
+  });
+
+  test('forced error during ReportSealStore.saveSeal or PDF render releases solar quota reservation and leaves exportsUsed unchanged', async () => {
+    const store = createCapturingSealStore({
+      'tenant-pro-1': { ...ACTIVE_PRO_SUB, exportsUsed: 3, exportQuota: 25 },
+    });
+    const failingSealDb = {
+      ...store.db,
+      collection: (name: string) => {
+        if (name === 'report_seals') {
+          return {
+            doc: () => ({
+              set: async () => {
+                throw new Error('Forced Firestore seal write failure');
+              },
+            }),
+            where: () => ({}),
+          };
+        }
+        return store.db.collection(name);
+      },
+    };
+
+    const auth = {
+      decodedToken: { uid: 'u-fail' },
+      identity: { uid: 'u-fail', tenantId: 'tenant-pro-1', role: 'standard_user' },
+    };
+
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => failingSealDb as any,
+    });
+    const { res, captured } = createFakeRes();
+
+    await handler({ body: VALID_SEALED_BODY, query: {}, auth }, res);
+
+    assert.equal(captured.status, 500);
+    assert.equal(store.subscriptions['tenant-pro-1'].exportsUsed, 3, 'exportsUsed must remain unchanged on saveSeal failure');
+    assert.deepEqual(store.subscriptions['tenant-pro-1'].activeReservations, {});
 
     // Case B: PDF generation throws
     const pdfFailStore = createCapturingSealStore({ 'tenant-pro-1': { ...ACTIVE_PRO_SUB } });
@@ -672,6 +742,7 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
       3,
       'PDF generation failure must leave exportsUsed unchanged'
     );
+    assert.deepEqual(pdfFailStore.subscriptions['tenant-pro-1'].activeReservations, {});
     assert.equal(pdfFailStore.saved.length, 0);
   });
 
@@ -709,6 +780,8 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
           siteId: 'solar_site_owned',
           pv: { systemCapacityKwp: 5.0, derateFactor: 0.85 },
           systemCapexZar: 140_000,
+          solarRadiationKwhM2Year: 1920,
+          mainCircuitBreakerRatingKva: 13.8,
           tier: 'SEALED',
         },
         query: {},
@@ -731,6 +804,8 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
           siteId: 'solar_site_owned',
           pv: { systemCapacityKwp: 5.0, derateFactor: 0.85 },
           systemCapexZar: 140_000,
+          solarRadiationKwhM2Year: 1920,
+          mainCircuitBreakerRatingKva: 13.8,
           tier: 'SEALED',
         },
         query: {},

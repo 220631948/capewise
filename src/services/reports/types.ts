@@ -11,9 +11,8 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Added optional solar dossier fields to CanonicalSealPayload
- *     so sealed solar dossiers hash manifest, simulation, PV, capex, savings,
- *     radiation, and breaker metrics without affecting non-solar seals.
+ *   - 2026-12-30: Added optional domain payload extensions (solarMetrics,
+ *     planningMetrics) to CanonicalSealPayload without modifying canonicalization.
  *   - 2026-12-29: Added optional strAppendixIncluded and strApplicableUseCategory
  *     fields to CanonicalSealPayload for sealed Tier 2 STR hospitality appendices.
  *   - 2026-10-24 (PBI-032): Added 'feasibility_dossier' to reportType union.
@@ -26,7 +25,27 @@ export type ReportType =
   | 'site_assembly_memo'
   | 'feasibility_dossier'
   | 'solar_insights_report'
+  | 'epc_energy_compliance_pack'
   | 'liquor_siting_dossier';
+
+export type ReportSealType = ReportType;
+
+export interface CanonicalSolarSealMetrics {
+  manifestSha256Digest: string;
+  simulationHash: string;
+  pvCapacityKwp: number;
+  systemCapexZar: number;
+  year1SavingsZar: number;
+  solarRadiationKwhM2Year: number;
+  mainCircuitBreakerRatingKva: number;
+}
+
+export interface CanonicalPlanningSealMetrics {
+  dossierId: string;
+  extentM2: number;
+  suitabilityScore: number;
+  suitabilityTier: string;
+}
 
 export interface CanonicalEoNdviSummary {
   sceneId: string | null;
@@ -71,6 +90,17 @@ export interface CanonicalSealPayload {
   /** Optional Tier 2 STR hospitality appendix attestation metadata (omitted when not included). */
   strAppendixIncluded?: boolean;
   strApplicableUseCategory?: string;
+  /** Optional solar screening dossier domain metrics (omitted for non-solar dossiers). */
+  solarMetrics?: CanonicalSolarSealMetrics;
+  /** Optional urban planning dossier domain metrics (omitted for non-planning dossiers). */
+  planningMetrics?: CanonicalPlanningSealMetrics;
+  /** Optional advisory EPC & SANS 10400-XA screening metadata (indicative only, not a SANAS EPC). */
+  epcAdvisoryIncluded?: boolean;
+  epcOccupancyClass?: 'A1' | 'A2' | 'A3' | 'G1';
+  epcOwnershipType?: 'public' | 'private';
+  epcIndicativeBand?: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+  epcMandatoryTriggered?: boolean;
+  epcEnergyIntensityKwhM2Yr?: number;
   /** Optional Solar Screening Dossier canonical fields (omitted for non-solar seals). */
   solarManifestSha256?: string;
   solarSimulationHash?: string;

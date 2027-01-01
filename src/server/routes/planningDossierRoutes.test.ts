@@ -913,6 +913,155 @@ test('provincial farm dossier enforces atomic pre-flight quota, propagates store
   }
 });
 
+test('dossier generate prints exact shortCode and id persisted in report_seals with matching pdfBinarySha256, and releases quota on saveSeal failure', async () => {
+  const crypto = await import('node:crypto');
+  type DocData = Record<string, unknown>;
+  const store = new Map<string, DocData>();
+  store.set('subscriptions/plan-seal-tenant', {
+    tenantId: 'plan-seal-tenant',
+    planId: 'pro',
+    status: 'active',
+    currentPeriodStart: '2026-12-01T00:00:00.000Z',
+    currentPeriodEnd: '2099-01-01T00:00:00.000Z',
+    exportQuota: 10,
+    exportsUsed: 2,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  });
+  let failSealSave = false;
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: DocData, options?: { merge?: boolean }) => {
+        if (col === 'report_seals' && failSealSave) {
+          throw new Error('Forced planning saveSeal failure');
+        }
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  type MockDocRef = ReturnType<typeof makeDocRef>;
+  type MockTx = {
+    get: (ref: MockDocRef) => ReturnType<MockDocRef['get']>;
+    set: (ref: MockDocRef, data: DocData, options?: { merge?: boolean }) => Promise<void>;
+    update: (ref: MockDocRef, data: DocData) => Promise<void>;
+  };
+
+  const db = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: MockTx) => Promise<T>): Promise<T> => {
+      const tx: MockTx = {
+        get: async (ref) => ref.get(),
+        set: (ref, data, options) => ref.set(data, options),
+        update: (ref, data) => ref.set(data, { merge: true }),
+      };
+      return updateFn(tx);
+    },
+  };
+
+  const app = express();
+  app.use(express.json());
+  app.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => db,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: 'plan-seal-tenant' }),
+    verificationLedger: new Map<string, Record<string, unknown>>(),
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    // 1. Happy path: verify shortCode & id appear in PDF and pdfBinarySha256 matches delivered bytes
+    const res = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        erfNumber: '7777',
+        suburb: 'Claremont',
+        zoningCode: 'SR1',
+        valuationZar: 4_800_000,
+      }),
+    });
+    assert.equal(res.status, 200);
+    const json = (await res.json()) as {
+      pdfBase64: string;
+      sha256Digest: string;
+      shortCode: string;
+      pdfBinarySha256: string;
+    };
+    const pdfBytes = new Uint8Array(Buffer.from(json.pdfBase64, 'base64'));
+    const computedPdfSha = crypto.createHash('sha256').update(pdfBytes).digest('hex').toLowerCase();
+
+    const persistedSeal = store.get(`report_seals/${json.sha256Digest}`);
+    assert.ok(persistedSeal, 'planning seal must be persisted in report_seals');
+    assert.equal(persistedSeal.id, json.sha256Digest);
+    assert.equal(persistedSeal.shortCode, json.shortCode);
+    assert.equal(persistedSeal.tenantId, 'plan-seal-tenant');
+    assert.equal(persistedSeal.pdfBinarySha256, computedPdfSha);
+    assert.equal(json.pdfBinarySha256, computedPdfSha);
+
+    const pagesOps = await extractPdfPageTextOps(pdfBytes);
+    const allText = pagesOps.flat().map((o) => o.text).join(' ');
+    assert.ok(allText.includes(String(persistedSeal.shortCode)), 'planning PDF must print exact shortCode');
+    assert.ok(allText.includes(String(persistedSeal.id)), 'planning PDF must print exact seal id');
+    assert.equal(store.get('subscriptions/plan-seal-tenant')?.exportsUsed, 3);
+
+    // 2. Forced saveSeal failure: reservation must be released and exportsUsed unchanged
+    failSealSave = true;
+    const failRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        erfNumber: '7778',
+        suburb: 'Claremont',
+        zoningCode: 'SR1',
+        valuationZar: 4_800_000,
+      }),
+    });
+    assert.equal(failRes.status, 500);
+    assert.equal(
+      store.get('subscriptions/plan-seal-tenant')?.exportsUsed,
+      3,
+      'exportsUsed must remain unchanged after planning saveSeal failure'
+    );
+    assert.deepEqual(store.get('subscriptions/plan-seal-tenant')?.activeReservations, {});
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
 test('provincial farm dossier generate validates ndvi/wildfire payloads, renders telemetry, and registers seal in ledger', async () => {
   // Unit validation checks for type safety and length limits
   assert.equal(sanitizeProvincialFarmNdviInput(null), null);

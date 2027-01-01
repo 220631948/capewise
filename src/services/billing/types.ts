@@ -104,6 +104,12 @@ export function isSubscriptionEntitledForPeriod(
   return false;
 }
 
+export interface ExportQuotaReservation {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export interface SubscriptionRecord {
   tenantId: string;
   planId: PlanTier;
@@ -124,6 +130,8 @@ export interface SubscriptionRecord {
   pendingBillingCycle?: BillingCycle | null;
   previousGatewaySubscriptionToken?: string | null;
   requiresManualReconciliation?: boolean;
+  /** Active in-flight export quota reservations awaiting commit or release. */
+  activeReservations?: Record<string, ExportQuotaReservation>;
 }
 
 export interface PaymentTransactionRecord {
