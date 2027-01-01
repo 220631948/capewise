@@ -43,9 +43,14 @@ function createMemoryDb() {
         },
       };
     },
-    async runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+    async runTransaction<T>(
+      fn: (tx: {
+        get: (ref: { get: () => Promise<unknown> }) => Promise<unknown>;
+        set: (ref: { set: (val: Record<string, unknown>) => Promise<void> }, val: Record<string, unknown>) => Promise<void>;
+      }) => Promise<T>
+    ): Promise<T> {
       const tx = {
-        async get(ref: { get: () => Promise<any> }) {
+        async get(ref: { get: () => Promise<unknown> }) {
           return ref.get();
         },
         async set(ref: { set: (val: Record<string, unknown>) => Promise<void> }, val: Record<string, unknown>) {
