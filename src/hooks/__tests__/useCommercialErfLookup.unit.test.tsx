@@ -30,6 +30,8 @@
  *   Output: assertions on hook state, callbacks, and isCurrentRequest()
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added tests for optional ambiguousWithSuburbs and
+ *     function-based serviceUnavailable message builders.
  *   - 2026-12-30: Created unit tests for useCommercialErfLookup.
  * ============================================================
  */
@@ -262,6 +264,99 @@ describe('useCommercialErfLookup', () => {
       });
       assert.strictEqual(latest.erfLookupError, 'Network error.');
       assert.strictEqual(latest.isLookingUpErf, false);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      cleanup();
+    }
+  });
+
+  it('supports optional ambiguousWithSuburbs and function-based serviceUnavailable message builders', async () => {
+    const { container, cleanup } = setupDom();
+    const root = createRoot(container);
+
+    let mode: '409_suburbs' | '409_empty' | '503_with_msg' | '503_no_msg' = '409_suburbs';
+    globalThis.fetch = (async () => {
+      if (mode === '409_suburbs') {
+        return new Response(JSON.stringify({ suburbs: ['GARDENS', 'WOODSTOCK'] }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (mode === '409_empty') {
+        return new Response(JSON.stringify({ suburbs: [] }), {
+          status: 409,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (mode === '503_with_msg') {
+        return new Response(JSON.stringify({ error: 'Upstream ArcGIS maintenance window' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({}), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const customMessages: CommercialErfLookupMessages = {
+      ...TEST_MESSAGES,
+      ambiguousWithSuburbs: (erf, suburbs) =>
+        `Erf ${erf} matched ${suburbs.length} suburbs. Select one below.`,
+      serviceUnavailable: (errorMessage) =>
+        errorMessage || 'Default cadastre unavailable fallback.',
+    };
+
+    let latest!: UseCommercialErfLookupResult;
+
+    function Harness() {
+      latest = useCommercialErfLookup({
+        erfInput: '4242',
+        suburbInput: '',
+        messages: customMessages,
+      });
+      return React.createElement('div', null, latest.erfLookupError ?? 'ok');
+    }
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(Harness));
+      });
+
+      // 409 with suburbs populates both ambiguousSuburbs and erfLookupError
+      await act(async () => {
+        await latest.handleErfLookup('4242', '');
+      });
+      assert.deepStrictEqual(latest.ambiguousSuburbs, ['GARDENS', 'WOODSTOCK']);
+      assert.strictEqual(
+        latest.erfLookupError,
+        'Erf 4242 matched 2 suburbs. Select one below.'
+      );
+
+      // 409 with empty suburbs falls back to ambiguousFallback
+      mode = '409_empty';
+      await act(async () => {
+        await latest.handleErfLookup('4242', '');
+      });
+      assert.deepStrictEqual(latest.ambiguousSuburbs, []);
+      assert.strictEqual(latest.erfLookupError, TEST_MESSAGES.ambiguousFallback);
+
+      // 503 with server error passes errorMessage to serviceUnavailable builder
+      mode = '503_with_msg';
+      await act(async () => {
+        await latest.handleErfLookup('4242', '');
+      });
+      assert.strictEqual(latest.erfLookupError, 'Upstream ArcGIS maintenance window');
+
+      // 503 without server error passes null to serviceUnavailable builder
+      mode = '503_no_msg';
+      await act(async () => {
+        await latest.handleErfLookup('4242', '');
+      });
+      assert.strictEqual(latest.erfLookupError, 'Default cadastre unavailable fallback.');
     } finally {
       await act(async () => {
         root.unmount();
