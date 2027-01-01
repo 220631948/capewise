@@ -24,7 +24,8 @@
  * KEY ELEMENTS:
  *   - COCT_FEATURE_ENDPOINTS: canonical Property/Zoning layer URLs.
  *   - assertValidCenter(): EPSG:4326 + Null-Island guardrails.
- *   - queryFeatureServer(): generic GET query returning GeoJSON.
+ *   - queryFeatureServerWithMeta(): generic GET query returning GeoJSON + exceededTransferLimit.
+ *   - queryFeatureServer(): backward-compatible GET query returning GeoJSON.
  *
  * DEPENDENCIES:
  *   - geojson types
@@ -37,9 +38,9 @@
  *     Parsed GeoJSON FeatureCollection JSON (raw unknown, typed at call site)
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Added optional orderByFields support to FeatureQueryParams
- *     and queryFeatureServer, and validated HTTP 200 JSON responses so ArcGIS
- *     { error } payloads and missing features arrays throw immediately.
+ *   - 2026-12-31: Added HTTP 200 ArcGIS error & features-array validation,
+ *     resultOffset/orderByFields pagination parameters, and
+ *     queryFeatureServerWithMeta returning exceededTransferLimit metadata.
  *   - 2026-12-30: Added optional caller AbortSignal support to FeatureQueryParams
  *     and queryFeatureServer, composing caller cancellation with the 8-second
  *     default timeout via AbortSignal.any (with an AbortController + setTimeout
@@ -118,10 +119,16 @@ export interface FeatureQueryParams {
   polygonJson?: unknown;
   bbox?: Wgs84Bbox;
   outFields?: string[];
-  orderByFields?: string;
   maxFeatures?: number;
+  resultOffset?: number;
+  orderByFields?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
+}
+
+export interface FeatureServerQueryResult {
+  featureCollection: ArcGisFeatureCollection;
+  exceededTransferLimit: boolean;
 }
 
 function createTimeoutError(timeoutMs: number): Error {
@@ -204,24 +211,34 @@ function composeFeatureQuerySignal(
   };
 }
 
-export async function queryFeatureServer(
+export async function queryFeatureServerWithMeta(
   endpoint: string,
   params: FeatureQueryParams,
   fetcher: typeof fetch
-): Promise<ArcGisFeatureCollection> {
+): Promise<FeatureServerQueryResult> {
   const query = new URLSearchParams();
   query.set('where', '1=1');
   query.set('f', 'geojson');
   query.set('outSR', '4326');
   query.set('inSR', '4326');
   query.set('outFields', params.outFields?.join(',') ?? '*');
-  if (params.orderByFields && params.orderByFields.trim()) {
-    query.set('orderByFields', params.orderByFields.trim());
-  }
   query.set(
     'resultRecordCount',
     String(Math.min(params.maxFeatures ?? 50, 200))
   );
+  if (
+    params.resultOffset !== undefined &&
+    Number.isFinite(params.resultOffset) &&
+    params.resultOffset >= 0
+  ) {
+    query.set('resultOffset', String(Math.floor(params.resultOffset)));
+  }
+  if (params.orderByFields) {
+    const trimmedOrder = params.orderByFields.trim();
+    if (trimmedOrder) {
+      query.set('orderByFields', trimmedOrder);
+    }
+  }
 
   if (params.bbox !== undefined) {
     const validation = validateWgs84Bbox(params.bbox);
@@ -259,32 +276,59 @@ export async function queryFeatureServer(
         `FeatureServer query failed (${response.status}): ${response.statusText}`
       );
     }
-    const raw = (await response.json()) as unknown;
-    if (!raw || typeof raw !== 'object') {
-      throw new Error('FeatureServer query returned an invalid JSON payload');
+    const payload = (await response.json()) as unknown;
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('FeatureServer query returned invalid JSON payload');
     }
-    const payload = raw as {
-      error?: { code?: unknown; message?: unknown };
-      features?: unknown;
+    const record = payload as Record<string, unknown>;
+    if (record.error !== undefined && record.error !== null) {
+      const errObj =
+        typeof record.error === 'object'
+          ? (record.error as Record<string, unknown>)
+          : null;
+      const code = errObj?.code !== undefined ? String(errObj.code) : 'unknown';
+      const message =
+        typeof errObj?.message === 'string' && errObj.message.trim()
+          ? errObj.message.trim()
+          : typeof record.error === 'string'
+            ? record.error
+            : 'Unknown ArcGIS error';
+      throw new Error(`FeatureServer ArcGIS error (${code}): ${message}`);
+    }
+    if (!Array.isArray(record.features)) {
+      throw new Error(
+        'FeatureServer query returned malformed payload: features is not an array'
+      );
+    }
+
+    const properties =
+      record.properties && typeof record.properties === 'object'
+        ? (record.properties as Record<string, unknown>)
+        : null;
+    const exceededTransferLimit =
+      record.exceededTransferLimit === true ||
+      properties?.exceededTransferLimit === true;
+
+    return {
+      featureCollection: payload as ArcGisFeatureCollection,
+      exceededTransferLimit,
     };
-    if (payload.error) {
-      const errCode =
-        payload.error.code !== undefined && payload.error.code !== null
-          ? String(payload.error.code)
-          : 'unknown';
-      const errMsg =
-        typeof payload.error.message === 'string' && payload.error.message.trim()
-          ? payload.error.message.trim()
-          : 'Unknown ArcGIS FeatureServer error';
-      throw new Error(`FeatureServer query error (${errCode}): ${errMsg}`);
-    }
-    if (!Array.isArray(payload.features)) {
-      throw new Error('FeatureServer query response missing features array');
-    }
-    return payload as ArcGisFeatureCollection;
   } finally {
     cleanup();
   }
+}
+
+export async function queryFeatureServer(
+  endpoint: string,
+  params: FeatureQueryParams,
+  fetcher: typeof fetch
+): Promise<ArcGisFeatureCollection> {
+  const { featureCollection } = await queryFeatureServerWithMeta(
+    endpoint,
+    params,
+    fetcher
+  );
+  return featureCollection;
 }
 
 export { assertValidCenter };

@@ -127,3 +127,22 @@ export interface DevelopmentPrecedentResult {
   /** Mandatory notice. Present on every result, including empty ones. */
   statutoryNotice: string;
 }
+
+export type DevelopmentPrecedentCountBand = 'none' | '1-2' | '3-5' | '6+';
+
+export type DevelopmentPrecedentActivityWindow = 'recent' | 'historical' | 'none';
+
+/**
+ * Coarse, anonymized, non-PII public teaser summary returned to unauthenticated
+ * guests. Never includes case identifiers, dates, building values, floor areas,
+ * district office metadata, applicant details, or gated commercial ODP fields.
+ */
+export interface DevelopmentPrecedentTeaserSummary {
+  evidenceTier: DevelopmentPrecedentEvidenceTier;
+  hasRecords: boolean;
+  recordCountBand: DevelopmentPrecedentCountBand;
+  hasCompletedWorks: boolean;
+  latestActivityWindow: DevelopmentPrecedentActivityWindow;
+  commercialClearanceApproved: boolean;
+  statutoryNotice: string;
+}
