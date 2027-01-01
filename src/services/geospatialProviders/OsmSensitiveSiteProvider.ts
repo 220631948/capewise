@@ -3,7 +3,7 @@
  * FILE: src/services/geospatialProviders/OsmSensitiveSiteProvider.ts
  * PURPOSE:
  *   Bounded multi-mirror Overpass QL geospatial provider for Western Cape
- *   Liquor Act (WCLA) Section 34(e) and Western Cape Liquor Regulations 2011
+ *   Liquor Act (WCLA) Section 34(1)(e) and Western Cape Liquor Regulations 2011
  *   sensitive-institution proximity screening (places of worship, aged-care
  *   facilities, and drug/alcohol rehabilitation centres).
  *
@@ -90,7 +90,7 @@ export const DEFAULT_OVERPASS_TIMEOUT_MS = 6_000;
 export const OSM_SENSITIVE_SITE_ATTRIBUTION = '© OpenStreetMap contributors (Overpass API)';
 
 /**
- * Classifies OSM element tags into WCLA Section 34(e) sensitive-institution categories.
+ * Classifies OSM element tags into WCLA Section 34(1)(e) sensitive-institution categories.
  * Returns null if the element does not match a place of worship, aged-care facility,
  * or drug/alcohol rehabilitation centre.
  */

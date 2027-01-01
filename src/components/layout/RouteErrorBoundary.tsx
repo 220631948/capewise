@@ -37,6 +37,12 @@
  *     children on healthy render, or branded recovery card on caught error
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Migrated the Incident ID badge from legacy surface-* utilities to
+ *     semantic theme tokens (border-border-default, bg-muted, text-fg-secondary,
+ *     text-fg-primary) so light, dark, and .public-editorial themes stay compliant
+ *     with the ui:tokens legacy surface-* ceiling.
+ *   - 2026-12-30: Stored returned Sentry eventId in state to surface incident
+ *     reference IDs and added Contact Support (prefilled) and Recover a Report links.
  *   - 2026-12-21: Initial implementation to isolate route crashes inside layout shells,
  *     wire Sentry reporting, and preserve stale-chunk reload guidance.
  *
@@ -49,10 +55,11 @@
  */
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
-import { AlertTriangle, RefreshCw, Compass, Home, WifiOff } from 'lucide-react';
+import { AlertTriangle, RefreshCw, Compass, Home, WifiOff, LifeBuoy, FileSearch } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { captureException } from '@/lib/sentry';
 import { isChunkLoadError, hasAttemptedChunkReload } from '@/lib/chunkErrorRecovery';
+import { buildSupportUrl } from '@/lib/supportTickets';
 
 export interface RouteErrorBoundaryProps {
   children: ReactNode;
@@ -77,6 +84,7 @@ interface RouteErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
   componentStack: string | null;
+  eventId: string | null;
 }
 
 const isProdEnvironment = (): boolean =>
@@ -90,6 +98,7 @@ class RouteErrorBoundaryInner extends Component<
     hasError: false,
     error: null,
     componentStack: null,
+    eventId: null,
   };
 
   static getDerivedStateFromError(error: Error): Partial<RouteErrorBoundaryState> {
@@ -106,7 +115,7 @@ class RouteErrorBoundaryInner extends Component<
     );
 
     const reporter = this.props.reportError ?? captureException;
-    reporter(error, {
+    const rawEventId = reporter(error, {
       tags: {
         boundary: 'route',
         shell: this.props.shellName || 'unknown',
@@ -117,6 +126,13 @@ class RouteErrorBoundaryInner extends Component<
         componentStack,
       },
     });
+    const eventId =
+      typeof rawEventId === 'string' && rawEventId.trim().length > 0
+        ? rawEventId.trim()
+        : null;
+    if (eventId) {
+      this.setState({ eventId });
+    }
   }
 
   componentDidUpdate(prevProps: RouteErrorBoundaryInnerProps) {
@@ -124,12 +140,12 @@ class RouteErrorBoundaryInner extends Component<
       this.state.hasError &&
       prevProps.effectiveResetKey !== this.props.effectiveResetKey
     ) {
-      this.setState({ hasError: false, error: null, componentStack: null });
+      this.setState({ hasError: false, error: null, componentStack: null, eventId: null });
     }
   }
 
   handleRetry = () => {
-    this.setState({ hasError: false, error: null, componentStack: null });
+    this.setState({ hasError: false, error: null, componentStack: null, eventId: null });
     this.props.onRetry?.();
   };
 
@@ -187,6 +203,11 @@ class RouteErrorBoundaryInner extends Component<
       ? 'min-h-[44px] cursor-pointer border-surface-700 bg-transparent text-surface-200 hover:bg-surface-800 hover:text-surface-50'
       : 'min-h-[44px] cursor-pointer';
 
+    const supportUrl = buildSupportUrl({
+      route: this.props.routePath,
+      ref: this.state.eventId,
+    });
+
     return (
       <div
         role="alert"
@@ -214,6 +235,20 @@ class RouteErrorBoundaryInner extends Component<
               </p>
             </div>
           </div>
+
+          {this.state.eventId && (
+            <div
+              data-testid="error-incident-id"
+              className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-border-default bg-muted px-3 py-2 text-xs text-fg-secondary"
+            >
+              <span className="font-semibold uppercase tracking-wider text-[11px]">
+                Incident ID
+              </span>
+              <code className="font-mono font-semibold text-fg-primary break-all">
+                {this.state.eventId}
+              </code>
+            </div>
+          )}
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <Button
@@ -249,6 +284,28 @@ class RouteErrorBoundaryInner extends Component<
                   <Compass className="h-4 w-4" aria-hidden="true" />
                 )}
                 <span>{fallbackRouteLabel}</span>
+              </Link>
+            </Button>
+
+            <Button
+              variant="outline"
+              asChild
+              className={outlineBtnClass}
+            >
+              <Link to={supportUrl} onClick={this.handleRetry}>
+                <LifeBuoy className="h-4 w-4" aria-hidden="true" />
+                <span>Contact Support</span>
+              </Link>
+            </Button>
+
+            <Button
+              variant="outline"
+              asChild
+              className={outlineBtnClass}
+            >
+              <Link to="/support/report-recovery" onClick={this.handleRetry}>
+                <FileSearch className="h-4 w-4" aria-hidden="true" />
+                <span>Recover a Report</span>
               </Link>
             </Button>
           </div>
