@@ -39,6 +39,11 @@
  *     Watchlist CRUD and read-marking writes; map navigation; toasts
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Unified spatial monitoring editor into a single AOI selector
+ *     (none, bounding box, radius, polygon) and canonical 4-register checklist;
+ *     upgrades legacy `filters.bbox` / `filters.externalRegisters` on edit;
+ *     updated `handleCheckNow` to surface explicit skip reasons, upstream
+ *     errors, and baseline initialization messages.
  *   - 2026-12-29: Added WGS84 bounding-box AOI inputs with coordinateGuards
  *     validation, external register selection (Building Plans / Zoning),
  *     per-watchlist "Check Now" manual monitoring action via
@@ -72,14 +77,17 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
 import {
   useWatchlists,
+  CANONICAL_MONITORED_REGISTERS,
   MONITORED_REGISTER_LABELS,
   MONITORING_CADENCE_LABELS,
+  formatMonitoredRegisterLabel,
+  normalizeWatchlistMonitoredRegisters,
+  normalizeWatchlistSpatialAoi,
   validateSpatialAoiInput,
   type MonitoredRegister,
   type MonitoringCadence,
   type SpatialAoi,
   type Watchlist,
-  type WatchlistExternalRegister,
   type WatchlistFilters,
 } from '@/hooks/useWatchlists';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
@@ -100,7 +108,6 @@ import { useActionLabelIds } from '@/hooks/useActionLabelIds';
 import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '@/utils/capeTownMunicipalSearch';
 import { COCT_DMS_ZONING_OPTIONS } from '@/utils/zoningLookup';
-import { validateWgs84Bbox } from '@/utils/coordinateGuards';
 
 const SUBURB_FETCH_TIMEOUT_MS = 4000;
 
@@ -117,14 +124,7 @@ const STATIC_CAPE_TOWN_SUBURBS: readonly string[] = Array.from(
 
 const STANDARD_ZONING_CODES = new Set(COCT_DMS_ZONING_OPTIONS.map((opt) => opt.code));
 
-const ALL_MONITORED_REGISTERS: readonly MonitoredRegister[] = [
-  'building_plans',
-  'hpoz_gazette',
-  'coct_property_zoning',
-  'erf_valuations',
-] as const;
-
-type AoiMode = 'none' | 'radius' | 'polygon';
+type AoiMode = 'none' | 'bbox' | 'radius' | 'polygon';
 
 interface WatchlistFormState {
   name: string;
@@ -134,17 +134,16 @@ interface WatchlistFormState {
   zoning: string;
   alertsEnabled: boolean;
   aoiMode: AoiMode;
+  minLng: string;
+  minLat: string;
+  maxLng: string;
+  maxLat: string;
   aoiCenterLng: string;
   aoiCenterLat: string;
   aoiRadiusMeters: string;
   aoiPolygonCoords: string;
   monitoredRegisters: MonitoredRegister[];
   monitoringCadence: MonitoringCadence;
-  minLng: string;
-  minLat: string;
-  maxLng: string;
-  maxLat: string;
-  externalRegisters: WatchlistExternalRegister[];
 }
 
 const EMPTY_WATCHLIST_FORM: WatchlistFormState = {
@@ -155,22 +154,16 @@ const EMPTY_WATCHLIST_FORM: WatchlistFormState = {
   zoning: '',
   alertsEnabled: true,
   aoiMode: 'none',
+  minLng: '',
+  minLat: '',
+  maxLng: '',
+  maxLat: '',
   aoiCenterLng: '',
   aoiCenterLat: '',
   aoiRadiusMeters: '500',
   aoiPolygonCoords: '',
   monitoredRegisters: [],
   monitoringCadence: 'paused',
-  minLng: '',
-  minLat: '',
-  maxLng: '',
-  maxLat: '',
-  externalRegisters: ['building_plans', 'zoning'],
-};
-
-const REGISTER_LABELS: Record<WatchlistExternalRegister, string> = {
-  building_plans: 'Building Plans',
-  zoning: 'Zoning',
 };
 
 function parsePolygonCoordsText(raw: string): Array<[number, number]> | null {
@@ -201,6 +194,33 @@ function parseSpatialAoiFromForm(form: WatchlistFormState): {
 } {
   if (form.aoiMode === 'none') {
     return {};
+  }
+  if (form.aoiMode === 'bbox') {
+    const rawValues = [
+      form.minLng.trim(),
+      form.minLat.trim(),
+      form.maxLng.trim(),
+      form.maxLat.trim(),
+    ];
+    if (rawValues.some((v) => v.length === 0)) {
+      return {
+        error: 'Enter all four bounding-box coordinates (West Lon, South Lat, East Lon, North Lat).',
+      };
+    }
+    const aoi: SpatialAoi = {
+      type: 'bbox',
+      bbox: [
+        Number(rawValues[0]),
+        Number(rawValues[1]),
+        Number(rawValues[2]),
+        Number(rawValues[3]),
+      ],
+    };
+    const check = validateSpatialAoiInput(aoi);
+    if (!check.valid) {
+      return { error: check.error };
+    }
+    return { aoi };
   }
   if (form.aoiMode === 'radius') {
     if (!form.aoiCenterLng.trim() || !form.aoiCenterLat.trim() || !form.aoiRadiusMeters.trim()) {
@@ -233,15 +253,41 @@ function parseSpatialAoiFromForm(form: WatchlistFormState): {
 }
 
 function getRegisterLabel(register?: string): string {
-  if (!register) return '';
-  if (register === 'building_plans') return 'Building Plans';
-  if (register === 'zoning') return 'Zoning';
-  return MONITORED_REGISTER_LABELS[register as MonitoredRegister] ?? register;
+  return formatMonitoredRegisterLabel(register) ?? '';
+}
+
+function describeSkipReason(skipReason: string | undefined, watchlistName: string): string {
+  switch (skipReason) {
+    case 'no_spatial_area':
+    case 'no_bbox':
+      return `Add a bounding box, radius, or polygon area to "${watchlistName}" before running a spatial check.`;
+    case 'no_registers':
+      return `Select at least one municipal register for "${watchlistName}" before running a spatial check.`;
+    case 'invalid_aoi':
+      return `The spatial area configured for "${watchlistName}" is invalid. Edit the watchlist with valid WGS84 coordinates.`;
+    case 'paused':
+      return `Spatial monitoring for "${watchlistName}" is currently paused.`;
+    case 'alerts_disabled':
+      return `Alerts are disabled for "${watchlistName}".`;
+    default:
+      return `Skipped spatial check for "${watchlistName}"${skipReason ? ` (${skipReason})` : ''}.`;
+  }
+}
+
+export interface WatchlistMonitorCheckResult {
+  watchlistId: string;
+  skipped: boolean;
+  skipReason?: string;
+  baselineInitialized?: boolean;
+  registersChecked?: MonitoredRegister[];
+  createdMatchLogs: number;
+  upstreamErrors?: string[];
 }
 
 export interface WatchlistMonitorRunResponse {
   checkedWatchlists: number;
   createdMatchLogs: number;
+  results?: WatchlistMonitorCheckResult[];
 }
 
 async function defaultRunWatchlistMonitor(watchlistId: string): Promise<WatchlistMonitorRunResponse> {
@@ -271,6 +317,7 @@ async function defaultRunWatchlistMonitor(watchlistId: string): Promise<Watchlis
     error?: string;
     checkedWatchlists?: number;
     createdMatchLogs?: number;
+    results?: WatchlistMonitorCheckResult[];
   };
 
   if (!response.ok) {
@@ -280,6 +327,7 @@ async function defaultRunWatchlistMonitor(watchlistId: string): Promise<Watchlis
   return {
     checkedWatchlists: payload.checkedWatchlists ?? 0,
     createdMatchLogs: payload.createdMatchLogs ?? 0,
+    results: Array.isArray(payload.results) ? payload.results : undefined,
   };
 }
 
@@ -390,7 +438,6 @@ export const WatchlistsPage = ({
   const [editingWatchlist, setEditingWatchlist] = useState<Watchlist | null>(null);
   const [newWatchlist, setNewWatchlist] = useState<WatchlistFormState>(EMPTY_WATCHLIST_FORM);
   const [aoiError, setAoiError] = useState<string | null>(null);
-  const [bboxError, setBboxError] = useState<string | null>(null);
   const [checkingWatchlistId, setCheckingWatchlistId] = useState<string | null>(null);
   const [liveSuburbs, setLiveSuburbs] = useState<string[]>([]);
   const navigate = useNavigate();
@@ -469,29 +516,8 @@ export const WatchlistsPage = ({
     return STANDARD_ZONING_CODES.has(trimmed) ? null : trimmed;
   }, [newWatchlist.zoning]);
 
-  const parseFormBbox = (form: WatchlistFormState): { bbox: [number, number, number, number] | null; error: string | null } => {
-    const rawValues = [form.minLng.trim(), form.minLat.trim(), form.maxLng.trim(), form.maxLat.trim()];
-    const hasAny = rawValues.some((v) => v.length > 0);
-    if (!hasAny) {
-      return { bbox: null, error: null };
-    }
-    if (rawValues.some((v) => v.length === 0)) {
-      return {
-        bbox: null,
-        error: 'Enter all four bounding-box coordinates (West Lon, South Lat, East Lon, North Lat) or leave all blank.',
-      };
-    }
-    const parsed = rawValues.map((v) => Number(v));
-    const validation = validateWgs84Bbox(parsed);
-    if (!validation.valid) {
-      return { bbox: null, error: validation.reason };
-    }
-    return { bbox: validation.bbox, error: null };
-  };
-
   const buildFiltersFromForm = (
     form: WatchlistFormState,
-    validatedBbox: [number, number, number, number] | null,
     existing?: WatchlistFilters,
     parsedAoi?: SpatialAoi
   ): WatchlistFilters => {
@@ -505,12 +531,6 @@ export const WatchlistsPage = ({
     }
     if (form.zoning.trim()) {
       next.zoning = form.zoning.trim();
-    }
-    if (validatedBbox) {
-      next.bbox = validatedBbox;
-      if (form.externalRegisters.length > 0) {
-        next.externalRegisters = [...form.externalRegisters];
-      }
     }
     if (existing?.municipalities && existing.municipalities.length > 0) {
       next.municipalities = existing.municipalities;
@@ -535,17 +555,15 @@ export const WatchlistsPage = ({
     setEditingWatchlist(null);
     setNewWatchlist(EMPTY_WATCHLIST_FORM);
     setAoiError(null);
-    setBboxError(null);
   };
 
   const handleStartEdit = (wl: Watchlist) => {
-    const existingAoi = wl.spatialAoi ?? wl.filters.spatialAoi;
-    const existingRegisters = wl.monitoredRegisters ?? wl.filters.monitoredRegisters ?? [];
+    const existingAoi = normalizeWatchlistSpatialAoi(wl);
+    const existingRegisters = normalizeWatchlistMonitoredRegisters(wl);
     const existingCadence = wl.monitoringCadence ?? wl.filters.monitoringCadence ?? 'paused';
 
     setEditingWatchlist(wl);
     setAoiError(null);
-    const savedBbox = wl.filters.bbox;
     setNewWatchlist({
       name: wl.name,
       minPrice: wl.filters.minPrice != null ? String(wl.filters.minPrice) : '',
@@ -554,45 +572,71 @@ export const WatchlistsPage = ({
       zoning: wl.filters.zoning || wl.filters.zonings?.[0] || '',
       alertsEnabled: wl.alertsEnabled,
       aoiMode: existingAoi ? existingAoi.type : 'none',
+      minLng: existingAoi?.type === 'bbox' ? String(existingAoi.bbox[0]) : '',
+      minLat: existingAoi?.type === 'bbox' ? String(existingAoi.bbox[1]) : '',
+      maxLng: existingAoi?.type === 'bbox' ? String(existingAoi.bbox[2]) : '',
+      maxLat: existingAoi?.type === 'bbox' ? String(existingAoi.bbox[3]) : '',
       aoiCenterLng: existingAoi?.type === 'radius' ? String(existingAoi.center[0]) : '',
       aoiCenterLat: existingAoi?.type === 'radius' ? String(existingAoi.center[1]) : '',
       aoiRadiusMeters: existingAoi?.type === 'radius' ? String(existingAoi.radiusMeters) : '500',
       aoiPolygonCoords: existingAoi?.type === 'polygon' ? formatPolygonCoordsText(existingAoi.rings) : '',
       monitoredRegisters: [...existingRegisters],
       monitoringCadence: existingCadence,
-      minLng: savedBbox ? String(savedBbox[0]) : '',
-      minLat: savedBbox ? String(savedBbox[1]) : '',
-      maxLng: savedBbox ? String(savedBbox[2]) : '',
-      maxLat: savedBbox ? String(savedBbox[3]) : '',
-      externalRegisters:
-        wl.filters.externalRegisters && wl.filters.externalRegisters.length > 0
-          ? [...wl.filters.externalRegisters]
-          : ['building_plans', 'zoning'],
     });
-    setBboxError(null);
     setIsCreating(true);
-  };
-
-  const handleToggleRegister = (register: WatchlistExternalRegister) => {
-    setNewWatchlist((prev) => {
-      const exists = prev.externalRegisters.includes(register);
-      const next = exists
-        ? prev.externalRegisters.filter((r) => r !== register)
-        : [...prev.externalRegisters, register];
-      return { ...prev, externalRegisters: next };
-    });
   };
 
   const handleCheckNow = async (wl: Watchlist) => {
     setCheckingWatchlistId(wl.id);
     try {
       const summary = await monitorRunner(wl.id);
+      const result = summary.results?.find((r) => r.watchlistId === wl.id) ?? summary.results?.[0];
+
+      if (result?.skipped) {
+        toast({
+          title: 'Watchlist check skipped',
+          description: describeSkipReason(result.skipReason, wl.name),
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const upstreamErrors = result?.upstreamErrors ?? [];
+      if (upstreamErrors.length > 0) {
+        const errorDetail = upstreamErrors.join('; ');
+        toast({
+          title:
+            summary.createdMatchLogs > 0
+              ? 'Watchlist check completed with upstream errors'
+              : 'Watchlist check encountered upstream errors',
+          description:
+            summary.createdMatchLogs > 0
+              ? `Found ${summary.createdMatchLogs} new ${summary.createdMatchLogs === 1 ? 'alert' : 'alerts'} for "${wl.name}", but some registers failed: ${errorDetail}`
+              : `Could not poll all registers for "${wl.name}" (prior baseline preserved): ${errorDetail}`,
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      if (summary.createdMatchLogs > 0) {
+        toast({
+          title: 'Watchlist check complete',
+          description: `Found ${summary.createdMatchLogs} new ${summary.createdMatchLogs === 1 ? 'alert' : 'alerts'} for "${wl.name}".`,
+        });
+        return;
+      }
+
+      if (result?.baselineInitialized) {
+        toast({
+          title: 'Monitoring baseline initialized',
+          description: `Saved initial spatial baseline for "${wl.name}". Future checks will alert on new register changes.`,
+        });
+        return;
+      }
+
       toast({
         title: 'Watchlist check complete',
-        description:
-          summary.createdMatchLogs > 0
-            ? `Found ${summary.createdMatchLogs} new ${summary.createdMatchLogs === 1 ? 'alert' : 'alerts'} for "${wl.name}".`
-            : `No new register changes detected for "${wl.name}".`,
+        description: `No new register changes detected for "${wl.name}".`,
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to run watchlist check.';
@@ -628,13 +672,6 @@ export const WatchlistsPage = ({
       }
       setAoiError(null);
 
-      const { bbox, error: parsedBboxError } = parseFormBbox(newWatchlist);
-      if (parsedBboxError) {
-        setBboxError(parsedBboxError);
-        return;
-      }
-      setBboxError(null);
-
       const hasMonitoringConfig =
         Boolean(parsedAoiResult.aoi) ||
         newWatchlist.monitoredRegisters.length > 0 ||
@@ -643,7 +680,6 @@ export const WatchlistsPage = ({
       if (editingWatchlist) {
         const updatedFilters = buildFiltersFromForm(
           newWatchlist,
-          bbox,
           editingWatchlist.filters,
           parsedAoiResult.aoi
         );
@@ -664,7 +700,7 @@ export const WatchlistsPage = ({
         await updateWatchlist(editingWatchlist.id, updatePayload);
         toast({ title: 'Watchlist updated', description: `"${trimmedName}" criteria have been saved.` });
       } else {
-        const filters = buildFiltersFromForm(newWatchlist, bbox, undefined, parsedAoiResult.aoi);
+        const filters = buildFiltersFromForm(newWatchlist, undefined, parsedAoiResult.aoi);
         if (hasMonitoringConfig) {
           await createWatchlist(trimmedName, filters, newWatchlist.alertsEnabled, {
             ...(parsedAoiResult.aoi ? { spatialAoi: parsedAoiResult.aoi } : {}),
@@ -837,119 +873,16 @@ export const WatchlistsPage = ({
                  <Switch checked={newWatchlist.alertsEnabled} onCheckedChange={checked => setNewWatchlist({...newWatchlist, alertsEnabled: checked})} />
                  <span className="ml-2 text-sm text-surface-600">Enable alerts for this watchlist</span>
                </div>
-               <div className="md:col-span-2 pt-2 border-t border-surface-200 space-y-3">
-                 <div>
-                   <p className="text-xs font-semibold text-surface-700 uppercase tracking-wider">
-                     Map Area Bounding Box (Optional, WGS84)
-                   </p>
-                   <p className="text-xs text-surface-500 mt-0.5">
-                     Enter longitude and latitude bounds to monitor City of Cape Town building plans and zoning changes inside this extent.
-                   </p>
-                 </div>
-                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                   <div>
-                     <label htmlFor="watchlist-min-lng" className="text-xs font-medium text-surface-600 mb-1 block">West Lon</label>
-                     <Input
-                       id="watchlist-min-lng"
-                       name="watchlistMinLng"
-                       type="number"
-                       step="any"
-                       placeholder="18.36"
-                       value={newWatchlist.minLng}
-                       aria-label="West Longitude"
-                       onChange={(e) => {
-                         setBboxError(null);
-                         setNewWatchlist({ ...newWatchlist, minLng: e.target.value });
-                       }}
-                     />
-                   </div>
-                   <div>
-                     <label htmlFor="watchlist-min-lat" className="text-xs font-medium text-surface-600 mb-1 block">South Lat</label>
-                     <Input
-                       id="watchlist-min-lat"
-                       name="watchlistMinLat"
-                       type="number"
-                       step="any"
-                       placeholder="-33.96"
-                       value={newWatchlist.minLat}
-                       aria-label="South Latitude"
-                       onChange={(e) => {
-                         setBboxError(null);
-                         setNewWatchlist({ ...newWatchlist, minLat: e.target.value });
-                       }}
-                     />
-                   </div>
-                   <div>
-                     <label htmlFor="watchlist-max-lng" className="text-xs font-medium text-surface-600 mb-1 block">East Lon</label>
-                     <Input
-                       id="watchlist-max-lng"
-                       name="watchlistMaxLng"
-                       type="number"
-                       step="any"
-                       placeholder="18.42"
-                       value={newWatchlist.maxLng}
-                       aria-label="East Longitude"
-                       onChange={(e) => {
-                         setBboxError(null);
-                         setNewWatchlist({ ...newWatchlist, maxLng: e.target.value });
-                       }}
-                     />
-                   </div>
-                   <div>
-                     <label htmlFor="watchlist-max-lat" className="text-xs font-medium text-surface-600 mb-1 block">North Lat</label>
-                     <Input
-                       id="watchlist-max-lat"
-                       name="watchlistMaxLat"
-                       type="number"
-                       step="any"
-                       placeholder="-33.91"
-                       value={newWatchlist.maxLat}
-                       aria-label="North Latitude"
-                       onChange={(e) => {
-                         setBboxError(null);
-                         setNewWatchlist({ ...newWatchlist, maxLat: e.target.value });
-                       }}
-                     />
-                   </div>
-                 </div>
-                 {bboxError && (
-                   <p role="alert" className="text-xs text-state-error font-medium">
-                     {bboxError}
-                   </p>
-                 )}
-                 <div className="flex flex-wrap items-center gap-4 pt-1">
-                   <span className="text-xs font-medium text-surface-600">Registers to monitor:</span>
-                   {(['building_plans', 'zoning'] as const).map((reg) => {
-                     const checkboxId = `watchlist-ext-register-${reg}`;
-                     return (
-                       <label
-                         key={reg}
-                         htmlFor={checkboxId}
-                         className="inline-flex min-h-[44px] items-center gap-2 text-xs text-surface-700 cursor-pointer"
-                       >
-                         <input
-                           id={checkboxId}
-                           type="checkbox"
-                           checked={newWatchlist.externalRegisters.includes(reg)}
-                           onChange={() => handleToggleRegister(reg)}
-                           className="h-5 w-5 shrink-0 rounded border border-border-control accent-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
-                         />
-                         <span>{REGISTER_LABELS[reg]}</span>
-                       </label>
-                     );
-                   })}
-                 </div>
-               </div>
             </div>
 
-            {/* Autonomous Spatial Monitoring Configuration */}
+            {/* Unified Spatial Monitoring Configuration */}
             <div className="mt-6 pt-5 border-t border-surface-200 space-y-4">
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-surface-700">
-                  Scheduled Spatial Monitoring
+                  Spatial Monitoring
                 </h3>
                 <p className="text-xs text-surface-500 mt-0.5">
-                  Monitor municipal registers automatically for a geographic area of interest in WGS84 coordinates (longitude, latitude).
+                  Configure one geographic area (WGS84 longitude, latitude), municipal registers, and schedule shared across Check Now and scheduled runs.
                 </p>
               </div>
 
@@ -970,6 +903,7 @@ export const WatchlistsPage = ({
                     className="flex h-10 w-full rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   >
                     <option value="none">No spatial boundary (attribute filters only)</option>
+                    <option value="bbox">Bounding box (WGS84 West/South/East/North)</option>
                     <option value="radius">Center point &amp; radius (meters)</option>
                     <option value="polygon">Polygon boundary (WGS84 rings)</option>
                   </select>
@@ -998,6 +932,75 @@ export const WatchlistsPage = ({
                   </select>
                 </div>
               </div>
+
+              {newWatchlist.aoiMode === 'bbox' && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label htmlFor="watchlist-min-lng" className="text-xs font-medium text-surface-600 mb-1 block">West Lon</label>
+                    <Input
+                      id="watchlist-min-lng"
+                      name="watchlistMinLng"
+                      type="number"
+                      step="any"
+                      placeholder="18.36"
+                      value={newWatchlist.minLng}
+                      aria-label="West Longitude"
+                      onChange={(e) => {
+                        setAoiError(null);
+                        setNewWatchlist({ ...newWatchlist, minLng: e.target.value });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="watchlist-min-lat" className="text-xs font-medium text-surface-600 mb-1 block">South Lat</label>
+                    <Input
+                      id="watchlist-min-lat"
+                      name="watchlistMinLat"
+                      type="number"
+                      step="any"
+                      placeholder="-33.96"
+                      value={newWatchlist.minLat}
+                      aria-label="South Latitude"
+                      onChange={(e) => {
+                        setAoiError(null);
+                        setNewWatchlist({ ...newWatchlist, minLat: e.target.value });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="watchlist-max-lng" className="text-xs font-medium text-surface-600 mb-1 block">East Lon</label>
+                    <Input
+                      id="watchlist-max-lng"
+                      name="watchlistMaxLng"
+                      type="number"
+                      step="any"
+                      placeholder="18.42"
+                      value={newWatchlist.maxLng}
+                      aria-label="East Longitude"
+                      onChange={(e) => {
+                        setAoiError(null);
+                        setNewWatchlist({ ...newWatchlist, maxLng: e.target.value });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="watchlist-max-lat" className="text-xs font-medium text-surface-600 mb-1 block">North Lat</label>
+                    <Input
+                      id="watchlist-max-lat"
+                      name="watchlistMaxLat"
+                      type="number"
+                      step="any"
+                      placeholder="-33.91"
+                      value={newWatchlist.maxLat}
+                      aria-label="North Latitude"
+                      onChange={(e) => {
+                        setAoiError(null);
+                        setNewWatchlist({ ...newWatchlist, maxLat: e.target.value });
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {newWatchlist.aoiMode === 'radius' && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1091,7 +1094,7 @@ export const WatchlistsPage = ({
                   Monitored Municipal Registers
                 </legend>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {ALL_MONITORED_REGISTERS.map((register) => {
+                  {CANONICAL_MONITORED_REGISTERS.map((register) => {
                     const checked = newWatchlist.monitoredRegisters.includes(register);
                     return (
                       <label
@@ -1157,7 +1160,6 @@ export const WatchlistsPage = ({
                         onClick={() => {
                           setEditingWatchlist(null);
                           setAoiError(null);
-                          setBboxError(null);
                           setNewWatchlist({ ...EMPTY_WATCHLIST_FORM, ...template.values });
                           setIsCreating(true);
                         }}
@@ -1233,39 +1235,35 @@ export const WatchlistsPage = ({
                             <span className="font-medium">Price:</span> R {wl.filters.minPrice?.toLocaleString() || '0'} - {wl.filters.maxPrice ? `R ${wl.filters.maxPrice.toLocaleString()}` : 'Any'}
                           </div>
                         )}
-                        {wl.filters.bbox && wl.filters.bbox.length === 4 && (
-                          <div className="font-mono">
-                            <span className="font-sans font-medium">Area Bounds:</span>{' '}
-                            {wl.filters.bbox.map((v) => v.toFixed(4)).join(', ')}
-                          </div>
-                        )}
-                        {wl.filters.externalRegisters && wl.filters.externalRegisters.length > 0 && (
-                          <div>
-                            <span className="font-medium">Registers:</span>{' '}
-                            {wl.filters.externalRegisters.map((r) => REGISTER_LABELS[r] || r).join(', ')}
-                          </div>
-                        )}
                         <div><span className="font-medium">Alerts:</span> {wl.alertsEnabled ? 'Enabled' : 'Disabled'}</div>
                         {(() => {
-                          const aoi = wl.spatialAoi ?? wl.filters.spatialAoi;
+                          const aoi = normalizeWatchlistSpatialAoi(wl);
                           if (!aoi) return null;
                           return (
                             <div>
                               <span className="font-medium">Spatial AOI:</span>{' '}
-                              {aoi.type === 'radius'
-                                ? `${aoi.radiusMeters}m radius`
-                                : `Polygon (${aoi.rings[0]?.length ?? 0} vertices)`}
+                              {aoi.type === 'bbox' ? (
+                                <span className="font-mono">
+                                  Bbox ({aoi.bbox.map((v) => v.toFixed(4)).join(', ')})
+                                </span>
+                              ) : aoi.type === 'radius' ? (
+                                `${aoi.radiusMeters}m radius`
+                              ) : (
+                                `Polygon (${aoi.rings[0]?.length ?? 0} vertices)`
+                              )}
                             </div>
                           );
                         })()}
-                        {(wl.monitoredRegisters?.length || wl.filters.monitoredRegisters?.length) ? (
-                          <div>
-                            <span className="font-medium">Registers:</span>{' '}
-                            {(wl.monitoredRegisters ?? wl.filters.monitoredRegisters ?? [])
-                              .map((r) => getRegisterLabel(r))
-                              .join(', ')}
-                          </div>
-                        ) : null}
+                        {(() => {
+                          const regs = normalizeWatchlistMonitoredRegisters(wl);
+                          if (regs.length === 0) return null;
+                          return (
+                            <div>
+                              <span className="font-medium">Registers:</span>{' '}
+                              {regs.map((r) => getRegisterLabel(r)).join(', ')}
+                            </div>
+                          );
+                        })()}
                         {(wl.monitoringCadence ?? wl.filters.monitoringCadence) && (
                           <div>
                             <span className="font-medium">Schedule:</span>{' '}
