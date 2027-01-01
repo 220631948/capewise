@@ -701,7 +701,7 @@ import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRo
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
-import { createServerDossierEnrichmentHooks } from './src/server/services/dossierEnrichmentHooks.ts';
+import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
@@ -727,6 +727,8 @@ import {
   createSeismicHandler,
   createEarthObservationGetHandler,
   createEarthObservationPostHandler,
+  createNearestFireStationHandler,
+  createSeasonalSpectralDeltaHandler,
   type ContextRouteDependencies
 } from './src/server/routes/contextRoutes.ts';
 import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
@@ -4219,17 +4221,14 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier(
-        {
-          erfNumber: erfNumber ? String(erfNumber) : null,
-          coordinates: [numLon, numLat],
-          address: address ?? null,
-          suburb: suburb ?? null,
-          zoningCode: zoningCode ?? null,
-          marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
-        },
-        createServerDossierEnrichmentHooks(),
-      );
+      const dossier = await propertySpatialContextService.assemblePropertyDossier({
+        erfNumber: erfNumber ? String(erfNumber) : null,
+        coordinates: [numLon, numLat],
+        address: address ?? null,
+        suburb: suburb ?? null,
+        zoningCode: zoningCode ?? null,
+        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
+      });
 
       res.setHeader('content-type', 'application/json');
       res.setHeader('x-capewise-provenance', 'verified-multi-provider');
@@ -4240,12 +4239,21 @@ async function startServer() {
     }
   });
 
+  // Register server-only geospatial providers (CoCT Fire Stations + Sentinel-2 Seasonal Spectral Delta)
+  // so every dossier caller and public context proxy shares the same registry-managed adapters.
+  const {
+    nearestFireStationProvider,
+    seasonalSpectralDeltaProvider,
+  } = registerServerGeospatialProviders();
+
   // Environmental + geospatial context family (public, unauthenticated).
   // Handlers live in src/server/routes/contextRoutes.ts; registration stays inline here
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: stacSentinelProvider,
+    fireStationProvider: nearestFireStationProvider,
+    spectralDeltaProvider: seasonalSpectralDeltaProvider,
   };
 
   app.get('/api/context/weather', createWeatherHandler());
@@ -4259,6 +4267,18 @@ async function startServer() {
   app.get('/api/context/earth-observation', createEarthObservationGetHandler(contextRouteDeps));
 
   app.post('/api/context/earth-observation', createEarthObservationPostHandler(contextRouteDeps));
+
+  app.get(
+    '/api/context/nearest-fire-station',
+    proxyLimiter,
+    createNearestFireStationHandler(contextRouteDeps),
+  );
+
+  app.get(
+    '/api/context/seasonal-spectral-delta',
+    proxyLimiter,
+    createSeasonalSpectralDeltaHandler(contextRouteDeps),
+  );
 
   app.get('/api/map/style-config', (req, res) => {
     const tenantId = req.query.tenantId as string;
@@ -9980,14 +10000,16 @@ async function startServer() {
     // dist/index.html or 404 without synchronous disk I/O.
     registerProductionMapSsrRoute(app, { distPath, cachedIndexHtml, renderMapShell });
 
-    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json) with dotfiles
-    // allowed while keeping arbitrary root dotfiles ignored below.
+    // Middleware 3: Serve /.well-known/* (ard.json, ai-catalog.json, mcp.json, api-catalog)
+    // with dotfiles allowed while keeping arbitrary root dotfiles ignored below.
     app.use('/.well-known', express.static(path.join(distPath, '.well-known'), {
       dotfiles: 'allow',
       index: false,
       fallthrough: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.json')) {
+        if (path.basename(filePath) === 'api-catalog') {
+          res.setHeader('Content-Type', 'application/linkset+json; charset=utf-8');
+        } else if (filePath.endsWith('.json')) {
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
         }
       },

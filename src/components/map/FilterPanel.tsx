@@ -70,6 +70,7 @@ import {
 } from 'lucide-react';
 import { useMapFilters } from '@/hooks/useMapFilters';
 import { cn } from '@/lib/utils';
+import { formatZarCompact } from '@/utils/formatters';
 import { Button } from '@/components/ui/Button';
 import {
   mapFilterStore,
@@ -143,17 +144,6 @@ function parseNumericInput(raw: string): number | null {
   if (!trimmed) return null;
   const parsed = Number(trimmed);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-}
-
-function formatZarCompact(value: number): string {
-  if (value >= 1_000_000) {
-    const millions = value / 1_000_000;
-    return `R ${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`;
-  }
-  if (value >= 1_000) {
-    return `R ${Math.round(value / 1_000)}k`;
-  }
-  return `R ${value.toLocaleString()}`;
 }
 
 const MAX_AREA_SLIDER_M2 = 1_000_000;
