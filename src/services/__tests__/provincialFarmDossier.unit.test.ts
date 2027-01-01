@@ -345,46 +345,158 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
     assert.equal(sealed.model.jurisdictionMode, 'provincial_farm');
     assert.equal(sealed.model.omitUrbanSections, true);
 
-    // Direct unsealed PDF builder prints explicit unverified draft notice and never a VERIFY URL
-    const unsealedRecords: Array<{ text?: string }> = [];
+    // Direct PDF builder without server seal inputs renders unsealed draft notice and no verify link
+    const unsealedRecords: Array<{ text: string }> = [];
     const directBytes = await buildProvincialFarmDossierPdf({
       properties: farmProps,
       coordinates: farmCoords,
       generatedAt: '2026-09-15T08:00:00Z',
       onLayoutAudit: (records) => {
-        for (const r of records) unsealedRecords.push(r as { text?: string });
+        for (const rec of records) unsealedRecords.push({ text: rec.text });
       },
     });
     assert.equal(Buffer.from(directBytes.slice(0, 5)).toString('ascii'), '%PDF-');
-    const unsealedText = unsealedRecords.map((r) => r.text ?? '').join('\n');
-    assert.ok(
-      !unsealedText.includes('VERIFY:'),
-      'Unsealed provincial farm PDF must never print a VERIFY URL in the footer',
-    );
-    const unsealedUrls = (unsealedText.match(/https?:\/\/[^\s|]+/g) ?? []).map((rawUrl) => new URL(rawUrl));
-    assert.equal(
-      unsealedUrls.some((url) => url.hostname === 'capewise.io' && url.pathname.startsWith('/verify/')),
-      false,
-      'Unsealed provincial farm PDF must never print an unregistered verification link',
-    );
-    assert.ok(
-      unsealedText.includes('UNVERIFIED DRAFT'),
-      'Unsealed provincial farm PDF must print an explicit UNVERIFIED DRAFT notice',
-    );
+    const extractParsedUrls = (text: string): URL[] => {
+      const urls: URL[] = [];
+      for (const token of text.split(/\s+/)) {
+        if (!token.startsWith('https://') && !token.startsWith('http://')) continue;
+        try {
+          urls.push(new URL(token));
+        } catch {
+          // Ignore non-URL tokens
+        }
+      }
+      return urls;
+    };
 
-    // Partial seal inputs (shortCode without digestHex) also stay unverified draft
-    const partialRecords: Array<{ text?: string }> = [];
+    const allUnsealedText = unsealedRecords.map((r) => r.text).join('\n');
+    assert.match(allUnsealedText, /UNSEALED DRAFT/i, 'Unsealed PDF must print explicit unsealed draft marker');
+    assert.ok(!allUnsealedText.includes('SEAL CODE:'), 'Unsealed PDF must omit SEAL CODE');
+    assert.ok(!allUnsealedText.includes('VERIFY:'), 'Unsealed PDF must omit VERIFY prefix');
+    const unsealedVerifyUrls = extractParsedUrls(allUnsealedText).filter(
+      (u) => u.hostname === 'capewise.io' && u.pathname.startsWith('/verify/'),
+    );
+    assert.equal(unsealedVerifyUrls.length, 0, 'Unsealed PDF must omit verify URL');
+
+    // Partial seal inputs (shortCode without digestHex) also stay unsealed draft
+    const partialRecords: Array<{ text: string }> = [];
     await buildProvincialFarmDossierPdf({
       properties: farmProps,
       coordinates: farmCoords,
       generatedAt: '2026-09-15T08:00:00Z',
       sealShortCode: 'CW-12345678',
       onLayoutAudit: (records) => {
-        for (const r of records) partialRecords.push(r as { text?: string });
+        for (const rec of records) partialRecords.push({ text: rec.text });
       },
     });
-    const partialText = partialRecords.map((r) => r.text ?? '').join('\n');
+    const partialText = partialRecords.map((r) => r.text).join('\n');
     assert.ok(!partialText.includes('VERIFY:'), 'Partial seal inputs must not print a VERIFY URL');
-    assert.ok(partialText.includes('UNVERIFIED DRAFT'));
+    assert.match(partialText, /UNSEALED DRAFT/i, 'Partial seal inputs must print explicit unsealed draft marker');
+
+    // Direct PDF builder with server seal inputs includes SEAL CODE and verify link
+    const sealedRecords: Array<{ text: string }> = [];
+    await buildProvincialFarmDossierPdf({
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      sealShortCode: sealed.sealRecord.shortCode,
+      sealDigestHex: sealed.sealRecord.id,
+      onLayoutAudit: (records) => {
+        for (const rec of records) sealedRecords.push({ text: rec.text });
+      },
+    });
+    const allSealedText = sealedRecords.map((r) => r.text).join('\n');
+    assert.ok(allSealedText.includes('SEAL CODE:'));
+    const sealedVerifyUrls = extractParsedUrls(allSealedText).filter(
+      (u) =>
+        u.protocol === 'https:' &&
+        u.hostname === 'capewise.io' &&
+        u.pathname === `/verify/${sealed.sealRecord.shortCode}`,
+    );
+    assert.ok(sealedVerifyUrls.length >= 1, 'Sealed PDF must include exact verify URL');
+  });
+
+  it('includes client-submitted EO summaries and SALA/WARMS status in canonical digest so changes alter digest and shortCode', async () => {
+    const baseInput = {
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      ndvi: {
+        ndviScore: 0.64,
+        acquisitionDate: '2026-09-14',
+        cloudCoverPercent: 4.2,
+        sceneId: 'S2A_34HBH_20260914_0_L2A',
+        previousAcquisitionDate: '2026-08-15',
+        sceneCount: 2,
+        retrievedAt: '2026-09-15T08:00:00Z',
+      },
+      wildfire: {
+        riskTier: 'MODERATE',
+        activeFiresWithin10km: 2,
+        nearestFireDistanceMeters: 11_400,
+        historicalFiresWithin5km: 3,
+        wuiDistanceMeters: null,
+        queriedAt: '2026-09-15T08:00:00Z',
+      },
+    };
+    const opts = { tenantId: 'tenant-rural-test', generatedByUserId: 'user-rural-test' };
+
+    const baseline = await buildAndSealProvincialFarmDossier(baseInput, opts);
+    const parsedCanonical = JSON.parse(baseline.sealRecord.canonicalJson);
+    assert.equal(parsedCanonical.eoSource, 'client_submitted');
+    assert.equal(parsedCanonical.eoNdviSummary.cloudCoverPercent, 4.2);
+    assert.equal(parsedCanonical.eoWildfireSummary.riskTier, 'MODERATE');
+    assert.equal(parsedCanonical.salaComplianceStatus.status, 'ministerial_consent_likely_required');
+    assert.equal(parsedCanonical.warmsComplianceStatus.overallStatus, 'unverified_manual_confirmation_required');
+
+    // Mutating NDVI alters digest and shortCode
+    const changedNdvi = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        ndvi: { ...baseInput.ndvi, cloudCoverPercent: 18.5 },
+      },
+      opts
+    );
+    assert.notEqual(changedNdvi.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedNdvi.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    // Mutating wildfire alters digest and shortCode
+    const changedWildfire = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        wildfire: { ...baseInput.wildfire, riskTier: 'HIGH', activeFiresWithin10km: 5 },
+      },
+      opts
+    );
+    assert.notEqual(changedWildfire.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedWildfire.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    // Mutating SALA compliance (verified exclusion notice) alters digest and shortCode
+    const changedSala = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        properties: {
+          ...farmProps,
+          verifiedSalaExclusionNotice: 'DALRRD-EX-2026-991',
+        },
+      },
+      opts
+    );
+    assert.notEqual(changedSala.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedSala.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    // Mutating DWS WARMS compliance (verified registration number) alters digest and shortCode
+    const changedWarms = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        properties: {
+          ...farmProps,
+          verifiedWarmsRegistrationNo: 'WARMS-WC-2026-441',
+        },
+      },
+      opts
+    );
+    assert.notEqual(changedWarms.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedWarms.sealRecord.shortCode, baseline.sealRecord.shortCode);
   });
 });
