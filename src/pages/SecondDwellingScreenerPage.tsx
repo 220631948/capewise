@@ -30,7 +30,9 @@
  *   Output: Rendered .public-editorial second-dwelling screener with URL sync
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Tracked active erf/suburb from panel state sync and forwarded them to /rates.
+ *   - 2026-12-30: Wired PublicParcelContext with strict URL-over-storage precedence,
+ *     tracked active erf/suburb/sg26 from panel state sync, and updated footer /rates
+ *     link via PublicParcelContext and publicParcelHandoff.
  *   - 2026-12-28: Created for public /second-dwelling MPBL §35 screener launch.
  *
  * AI AGENT NOTES:
@@ -39,7 +41,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Home, Link as LinkIcon } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -55,6 +57,10 @@ import {
   parseScreenerZoning,
 } from '@/utils/secondDwellingScreenerUrl';
 import { buildRatesHandoffPath } from '@/utils/publicParcelHandoff';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 
 export const SecondDwellingScreenerPage: React.FC = () => {
   useRouteMeta({
@@ -64,22 +70,68 @@ export const SecondDwellingScreenerPage: React.FC = () => {
   });
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const publicParcel = useOptionalPublicParcel();
 
-  const initialZone = parseScreenerZoning(searchParams.get('zone'));
-  const initialErfAreaSqm = parseScreenerErfArea(searchParams.get('area'));
+  const urlZone = parseScreenerZoning(searchParams.get('zone'));
+  const urlErfAreaSqm = parseScreenerErfArea(searchParams.get('area'));
   const initialExistingGfaSqm = parseScreenerExistingGfa(searchParams.get('gfa'));
   const initialParkingZone = parseScreenerParkingZone(searchParams.get('parking'));
-  const initialSg26 = searchParams.get('sg26')?.trim().toUpperCase() || undefined;
-  const initialErf = searchParams.get('erf')?.trim() || undefined;
-  const initialSuburb = searchParams.get('suburb')?.trim() || undefined;
+  const urlSg26 = searchParams.get('sg26')?.trim().toUpperCase() || undefined;
+  const urlErf = searchParams.get('erf')?.trim() || undefined;
+  const urlSuburb = searchParams.get('suburb')?.trim() || undefined;
 
-  const [activeErf, setActiveErf] = useState<string | undefined>(initialErf);
-  const [activeSuburb, setActiveSuburb] = useState<string | undefined>(initialSuburb);
+  const initialResolutionRef = useRef<ReturnType<typeof resolveInitialPublicParcel> | null>(null);
+  if (initialResolutionRef.current === null) {
+    initialResolutionRef.current = resolveInitialPublicParcel(
+      {
+        erf: urlErf ?? null,
+        suburb: urlSuburb ?? null,
+        sg26: urlSg26 ?? null,
+        zoning: urlZone ?? null,
+        extentM2: urlErfAreaSqm ?? null,
+      },
+      publicParcel?.parcel
+    );
+  }
+  const initialResolved = initialResolutionRef.current;
+
+  const initialZone = initialResolved.parcel.zoning ?? undefined;
+  const initialErfAreaSqm = initialResolved.parcel.extentM2 ?? undefined;
+  const initialSg26 = initialResolved.parcel.sg26 ?? undefined;
+  const initialErf = initialResolved.parcel.erf ?? undefined;
+  const initialSuburb = initialResolved.parcel.suburb ?? undefined;
+
+  const [activeParcelMeta, setActiveParcelMeta] = useState<{
+    erf?: string;
+    suburb?: string;
+    sg26?: string;
+  }>({
+    erf: initialErf,
+    suburb: initialSuburb,
+    sg26: initialSg26,
+  });
+
+  const hasSyncedInitialUrlRef = useRef(false);
+  useEffect(() => {
+    if (hasSyncedInitialUrlRef.current || !publicParcel) return;
+    hasSyncedInitialUrlRef.current = true;
+    if (initialResolved.hasExplicitParcelIdentityInUrl) {
+      publicParcel.replaceParcel(initialResolved.parcel);
+    } else if (initialResolved.usedUrlOverride) {
+      publicParcel.setParcel({
+        zoning: initialResolved.parcel.zoning,
+        extentM2: initialResolved.parcel.extentM2,
+      });
+    }
+  }, [publicParcel, initialResolved]);
 
   const handleStateChange = useCallback(
     (state: SecondDwellingStateSnapshot) => {
-      setActiveErf(state.erf?.trim() || undefined);
-      setActiveSuburb(state.suburb?.trim() || undefined);
+      setActiveParcelMeta({
+        erf: state.erf?.trim() || undefined,
+        suburb: state.suburb?.trim() || undefined,
+        sg26: state.sg26?.trim().toUpperCase() || undefined,
+      });
       const nextParams = buildSecondDwellingSearchParams({
         zone: state.zone || null,
         area: state.area,
@@ -102,14 +154,23 @@ export const SecondDwellingScreenerPage: React.FC = () => {
     [setSearchParams]
   );
 
-  const ratesCalculatorHref = useMemo(
-    () =>
-      buildRatesHandoffPath({
-        erf: activeErf ?? null,
-        suburb: activeSuburb ?? null,
-      }),
-    [activeErf, activeSuburb]
-  );
+  const ratesHref = useMemo(() => {
+    const erf = publicParcel ? publicParcel.parcel.erf : (activeParcelMeta.erf ?? null);
+    const suburb = publicParcel ? publicParcel.parcel.suburb : (activeParcelMeta.suburb ?? null);
+    const sg26 = publicParcel ? publicParcel.parcel.sg26 : (activeParcelMeta.sg26 ?? null);
+    if (publicParcel) {
+      return publicParcel.buildRatesLink({
+        erf,
+        suburb,
+        sg26,
+      });
+    }
+    return buildRatesHandoffPath({
+      erf,
+      suburb,
+      sg26,
+    });
+  }, [publicParcel, activeParcelMeta]);
 
   return (
     <div className="min-h-screen bg-canvas text-fg-primary py-10 px-4 sm:px-6 lg:px-8">
@@ -161,7 +222,7 @@ export const SecondDwellingScreenerPage: React.FC = () => {
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <Link
-              to={ratesCalculatorHref}
+              to={ratesHref}
               className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               Rates Calculator

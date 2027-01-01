@@ -109,7 +109,7 @@ export function buildMapPlanningHandoffPath(
  * Builds a canonical `/rates` handoff path preserving valuation and parcel context.
  */
 export function buildRatesHandoffPath(
-  context: PublicParcelContext & Omit<RatesCalculatorQueryInput, 'erf' | 'suburb' | 'val'> = {}
+  context: PublicParcelContext & Omit<RatesCalculatorQueryInput, 'erf' | 'suburb' | 'sg26' | 'val'> = {}
 ): string {
   return buildRatesCalculatorPath({
     val: context.val,
@@ -117,6 +117,7 @@ export function buildRatesHandoffPath(
     meter: context.meter,
     erf: context.erf,
     suburb: context.suburb,
+    sg26: context.sg26,
   });
 }
 
@@ -124,7 +125,7 @@ export function buildRatesHandoffPath(
  * Builds a canonical `/str-screener` handoff path preserving valuation and parcel context.
  */
 export function buildStrScreenerHandoffPath(
-  context: PublicParcelContext & Omit<StrScreenerQueryInput, 'erf' | 'suburb' | 'val'> = {}
+  context: PublicParcelContext & Omit<StrScreenerQueryInput, 'erf' | 'suburb' | 'sg26' | 'val'> = {}
 ): string {
   return buildStrScreenerPath({
     val: context.val,
@@ -133,6 +134,7 @@ export function buildStrScreenerHandoffPath(
     zone: context.zone,
     erf: context.erf,
     suburb: context.suburb,
+    sg26: context.sg26,
   });
 }
 
