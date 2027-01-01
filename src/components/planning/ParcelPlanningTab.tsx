@@ -64,8 +64,9 @@
  *   - 2026-12-26: Lazy-loaded non-default PermitWise sub-tabs (DepartureDeltaSimulator,
  *     OpportunityScoreCard, Planning3DMassingView) via React.lazy + Suspense with
  *     SkeletonBlock fallback so initial PlanningTab open only loads PermitRightsMatrixView.
- *   - 2026-12-30: Updated StatutoryBlockerSection sign-in trigger to navigate to canonical
- *     /sign-in with state.from and a validated returnTo query parameter.
+ *   - 2026-12-30: Wired auth redirect handlers (handleSignIn/handleSignUp) to
+ *     useAuthRedirect() so parcel context is preserved across sign-in/sign-up via
+ *     sessionStorage, state.from, and validated returnTo query parameter.
  *   - 2026-12-11: Mounted StatutoryBlockerSection (StatutoryBlockerAlertCard) wired to
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
  *   - 2026-12-30: Passed deterministic parcelSimulatorKey to DepartureDeltaSimulator
@@ -89,6 +90,7 @@ import { DevelopmentRightsCard } from './DevelopmentRightsCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
+import { IndustrialScorecardSection } from './IndustrialScorecardSection';
 import { StatutoryBlockerSection } from './permitwise/StatutoryBlockerSection';
 import type { StatutoryBlockerClientDeps } from '@/services/permitwise/statutoryBlockerClient';
 import type { DossierProfile } from '@/components/commercial/DossierTierComparisonTable';
@@ -128,6 +130,18 @@ const Planning3DMassingView = lazy(() =>
 const FeasibilityDossierExportModal = lazy(() =>
   import('./permitwise/FeasibilityDossierExportModal').then((m) => ({
     default: m.FeasibilityDossierExportModal,
+  }))
+);
+
+const AdaptiveReuseWorkbench = lazy(() =>
+  import('./AdaptiveReuseWorkbench').then((m) => ({
+    default: m.AdaptiveReuseWorkbench,
+  }))
+);
+
+const InfrastructureSitingPanel = lazy(() =>
+  import('@/components/infrastructure/InfrastructureSitingPanel').then((m) => ({
+    default: m.InfrastructureSitingPanel,
   }))
 );
 
@@ -177,8 +191,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
     [onOpenCommercialCheckout],
   );
 
-  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029)
-  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'>('rights_matrix');
+  // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029 / Adaptive Reuse / Infrastructure Siting)
+  const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'infrastructure_siting' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Construction Year state for Section 34 NHRA Screener
@@ -341,6 +355,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         onExportDossier={handleExportDossier}
       />
 
+      {/* Industrial & Data-Centre Parcel Siting Scorecard */}
+      <IndustrialScorecardSection feature={feature} />
+
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection
         feature={feature}
@@ -355,7 +372,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         value={activeSubView}
         onValueChange={(value) =>
           setActiveSubView(
-            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'feasibility_dossier'
+            value as 'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'infrastructure_siting' | 'feasibility_dossier'
           )
         }
         className="space-y-4"
@@ -363,7 +380,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         <TabsList
           variant="segmented"
           aria-label="Planning intelligence sub-views"
-          className="w-full"
+          className="w-full flex-wrap"
         >
           <TabsTrigger
             variant="segmented"
@@ -392,6 +409,20 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-surface-50 data-[state=active]:border-primary-500"
           >
             3D Massing
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="adaptive_reuse"
+            className="px-1 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-inverse data-[state=active]:border-primary-500"
+          >
+            Adaptive Reuse
+          </TabsTrigger>
+          <TabsTrigger
+            variant="segmented"
+            value="infrastructure_siting"
+            className="px-1.5 text-xs font-bold data-[state=active]:bg-primary-500 data-[state=active]:text-fg-inverse data-[state=active]:border-primary-500"
+          >
+            Infrastructure Siting
           </TabsTrigger>
           <TabsTrigger
             variant="segmented"
@@ -435,6 +466,25 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               onSignUp={handleSignUp}
               onExportDossier={handleExportDossier}
             />
+          </Suspense>
+        </TabsContent>
+
+        {/* Sub-View 5: Adaptive Reuse Feasibility Workbench */}
+        <TabsContent value="adaptive_reuse" className="mt-0">
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <AdaptiveReuseWorkbench
+              feature={feature}
+              onNavigateMapZone={() =>
+                navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })
+              }
+            />
+          </Suspense>
+        </TabsContent>
+
+        {/* Sub-View 5b: Infrastructure Siting (5G Mast, EV Charging Hub, Grid-Scale BESS) */}
+        <TabsContent value="infrastructure_siting" className="mt-0">
+          <Suspense fallback={<SubViewLoadingFallback />}>
+            <InfrastructureSitingPanel feature={feature} />
           </Suspense>
         </TabsContent>
 
@@ -545,17 +595,20 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
                 size="sm"
                 variant="outline"
                 onClick={() => {
+                  const extentValue = Number(feature.areaSqm || (feature.properties as any)?.['SHAPE.STArea()'] || 0);
+                  const valuationValue = Number(feature.lastValuation || (feature.properties as any)?.currentValuationZar || 0);
+                  const zoningValue = feature.zoning || feature.zoningCategory;
                   window.dispatchEvent(new CustomEvent('capewise:open-suitability-studio', {
                     detail: {
                       selectedParcel: {
-                        erfNumber: feature.erfNumber || feature.id,
-                        suburb: feature.suburb || feature.allotmentArea || 'Cape Town Metro',
-                        zoningCode: feature.zoning || 'GB1',
-                        extentM2: Number(feature.areaSqm || 1250),
-                        valuationZar: Number(feature.lastValuation || (feature.properties as any)?.currentValuationZar || 4200000),
-                        address: feature.address
+                        erfNumber: feature.erfNumber || feature.id || '',
+                        suburb: feature.suburb || feature.allotmentArea || '',
+                        ...(zoningValue ? { zoningCode: zoningValue } : {}),
+                        ...(Number.isFinite(extentValue) && extentValue > 0 ? { extentM2: extentValue } : {}),
+                        ...(Number.isFinite(valuationValue) && valuationValue > 0 ? { valuationZar: valuationValue } : {}),
+                        address: feature.address,
                       },
-                      coordinates: feature.center ? [feature.center.lng, feature.center.lat] : null
+                      coordinates: feature.center ? [feature.center.lng, feature.center.lat] : null,
                     }
                   }));
                 }}

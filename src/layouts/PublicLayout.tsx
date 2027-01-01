@@ -32,12 +32,18 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-31: Added /cad-preview navigation links across desktop nav, mobile drawer, and grouped footer Public Tools column using semantic tokens.
- *   - 2026-12-31: Wired buildAuthRouteUrl and state.from into desktop Sign In, Get Started,
- *     and mobile Sign In links on non-root/non-auth public routes, omitting returnTo on bare /,
- *     and preserving existing location.search/location.state on auth routes.
+ *   - 2026-12-31: Wired buildAuthRouteUrl, state.from, and useAuthRedirect().captureReturnContext
+ *     into desktop Sign In, Get Started, and mobile Sign In links on non-root/non-auth public
+ *     routes, omitting returnTo on bare /, preserving existing location.search/location.state
+ *     on auth routes, and clearing pending return context on sign-out.
+ *   - 2026-12-30: Mounted PublicParcelProvider around the public shell and wired
+ *     desktop/mobile/footer links to /app/map, /rates, /second-dwelling, and
+ *     /str-screener via context-aware link builders so active parcel context
+ *     persists across public tools.
  *   - 2026-12-30: Wired shared PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from
  *     src/config/publicNavCatalog.ts into a desktop Explorers menu (Escape-to-close),
- *     grouped mobile drawer section, and grouped footer columns.
+ *     grouped mobile drawer section, and grouped footer columns (covering /app/suburbs,
+ *     /app/heritage, /second-dwelling, /str-screener, and municipal service explorers).
  *   - 2026-12-26: Added relative z-30 to PublicLayout footer so fixed z-20 landing HUD overlays never obscure focused footer links (WCAG 2.2 SC 2.4.11).
  *   - 2026-12-21: Restored visible compact CapeWise wordmark beside the icon on mobile (<sm) and replaced the two-row wrapped mobile nav strip with a single-row compact header and collapsible 44x44px mobile navigation menu.
  *   - Upgraded header and footer contrast for WCAG 2.2 AA (5.85:1)
@@ -73,19 +79,29 @@ import { ChevronDown, MapPin, Menu, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { MotionToggle } from '@/components/MotionToggle';
 import { useAuth } from '@/contexts/AuthContext';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
+import { clearAuthReturnContext } from '@/utils/authReturnContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
 import { useScrollPaddingOffset } from '@/hooks/useScrollPaddingOffset';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
 import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
+import { PublicParcelProvider, usePublicParcel } from '@/contexts/PublicParcelContext';
 import {
   PUBLIC_EXPLORER_ROUTES,
   PUBLIC_TOOL_ROUTES,
 } from '@/config/publicNavCatalog';
 import { buildAuthRouteUrl, isExcludedReturnPath } from '@/utils/returnPath';
 
-export const PublicLayout: React.FC = () => {
+const PublicLayoutShell: React.FC = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const { captureReturnContext } = useAuthRedirect();
+  const {
+    buildMapLink,
+    buildRatesLink,
+    buildSecondDwellingLink,
+    buildStrScreenerLink,
+  } = usePublicParcel();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'explorers' | 'tools' | null>(null);
   // A11Y-002 / OPT-011: return focus to <main> after each client-side navigation.
@@ -169,6 +185,7 @@ export const PublicLayout: React.FC = () => {
 
   const isAuthRoute = isExcludedReturnPath(location.pathname);
   const isBareLandingRoute = location.pathname === '/';
+  const shouldCapturePublicReturn = !isAuthRoute && !isBareLandingRoute;
   const signInLinkTo = isAuthRoute
     ? `/sign-in${location.search}`
     : isBareLandingRoute
@@ -191,6 +208,23 @@ export const PublicLayout: React.FC = () => {
           '--hud-top-inset': `calc(env(safe-area-inset-top, 0px) + ${headerChromeHeight}px)`,
         } as React.CSSProperties)
       : undefined;
+
+  const liveMapHref = buildMapLink();
+  const ratesHref = buildRatesLink();
+  const secondDwellingHref = buildSecondDwellingLink();
+  const strScreenerHref = buildStrScreenerLink();
+  const resolveToolHref = (canonicalTarget: string): string => {
+    switch (canonicalTarget) {
+      case '/rates':
+        return ratesHref;
+      case '/second-dwelling':
+        return secondDwellingHref;
+      case '/str-screener':
+        return strScreenerHref;
+      default:
+        return canonicalTarget;
+    }
+  };
 
   return (
     <PortalContainerProvider value={portalContainer}>
@@ -221,7 +255,7 @@ export const PublicLayout: React.FC = () => {
           </Link>
           <nav ref={desktopNavRef} aria-label="Primary" className="hidden lg:flex items-center gap-3 xl:gap-5 text-[11px] xl:text-xs font-bold text-fg-primary uppercase tracking-wide font-mono min-w-0">
             {/* min-h-[44px] satisfies WCAG 2.2 touch target sizing */}
-            <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
+            <Link to={liveMapHref} className="inline-flex min-h-[44px] py-1.5 px-2 items-center whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] hover:text-primary-400 transition-colors">Live Map</Link>
             <div className="relative">
               <button
                 ref={explorersTriggerRef}
@@ -296,7 +330,7 @@ export const PublicLayout: React.FC = () => {
                     {PUBLIC_TOOL_ROUTES.map((tool) => (
                       <Link
                         key={tool.fullPath}
-                        to={tool.canonicalTarget}
+                        to={resolveToolHref(tool.canonicalTarget)}
                         onClick={() => setOpenMenu(null)}
                         className="flex min-h-[44px] flex-col justify-center rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                       >
@@ -349,6 +383,7 @@ export const PublicLayout: React.FC = () => {
                 <Button 
                   onClick={async () => {
                     try {
+                      clearAuthReturnContext();
                       await logout();
                     } catch (err) {
                       console.error("Logout failed:", err);
@@ -363,10 +398,30 @@ export const PublicLayout: React.FC = () => {
             ) : (
               <>
                 <Button variant="ghost" asChild className="hidden sm:inline-flex min-h-[44px] text-surface-200 hover:text-white hover:bg-surface-800 font-semibold text-xs">
-                  <Link to={signInLinkTo} state={authLinkState}>Sign In</Link>
+                  <Link
+                    to={signInLinkTo}
+                    state={authLinkState}
+                    onClick={() => {
+                      if (shouldCapturePublicReturn) {
+                        captureReturnContext(location);
+                      }
+                    }}
+                  >
+                    Sign In
+                  </Link>
                 </Button>
                 <Button asChild className="min-h-[44px] bg-primary-600 hover:bg-primary-700 dark:bg-primary-600 dark:hover:bg-primary-700 text-white font-bold rounded-full px-3 sm:px-6 shadow-lg shadow-primary-600/20 border-0 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-                  <Link to={signUpLinkTo} state={authLinkState}>Get Started</Link>
+                  <Link
+                    to={signUpLinkTo}
+                    state={authLinkState}
+                    onClick={() => {
+                      if (shouldCapturePublicReturn) {
+                        captureReturnContext(location);
+                      }
+                    }}
+                  >
+                    Get Started
+                  </Link>
                 </Button>
               </>
             )}
@@ -397,7 +452,7 @@ export const PublicLayout: React.FC = () => {
           >
             <div className="max-w-7xl mx-auto px-4 py-3 flex flex-col gap-1 text-xs font-bold text-fg-primary uppercase tracking-wider font-mono">
               <Link
-                to="/app/map"
+                to={liveMapHref}
                 onClick={() => setMobileNavOpen(false)}
                 className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
@@ -425,7 +480,7 @@ export const PublicLayout: React.FC = () => {
                 {PUBLIC_TOOL_ROUTES.map((tool) => (
                   <Link
                     key={tool.fullPath}
-                    to={tool.canonicalTarget}
+                    to={resolveToolHref(tool.canonicalTarget)}
                     onClick={() => setMobileNavOpen(false)}
                     className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
@@ -466,7 +521,12 @@ export const PublicLayout: React.FC = () => {
                   <Link
                     to={signInLinkTo}
                     state={authLinkState}
-                    onClick={() => setMobileNavOpen(false)}
+                    onClick={() => {
+                      if (shouldCapturePublicReturn) {
+                        captureReturnContext(location);
+                      }
+                      setMobileNavOpen(false);
+                    }}
                     className="min-h-[44px] inline-flex items-center px-3 rounded-lg hover:bg-muted hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     Sign In
@@ -477,6 +537,7 @@ export const PublicLayout: React.FC = () => {
                     onClick={async () => {
                       setMobileNavOpen(false);
                       try {
+                        clearAuthReturnContext();
                         await logout();
                       } catch (err) {
                         console.error("Logout failed:", err);
@@ -524,7 +585,7 @@ export const PublicLayout: React.FC = () => {
               <span className="px-2.5 pb-1 text-[11px] text-fg-secondary tracking-widest">
                 Explorers
               </span>
-              <Link to="/app/map" className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
+              <Link to={liveMapHref} className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">Live Map</Link>
               {PUBLIC_EXPLORER_ROUTES.map((explorer) => (
                 <Link
                   key={explorer.fullPath}
@@ -542,7 +603,7 @@ export const PublicLayout: React.FC = () => {
               {PUBLIC_TOOL_ROUTES.map((tool) => (
                 <Link
                   key={tool.fullPath}
-                  to={tool.canonicalTarget}
+                  to={resolveToolHref(tool.canonicalTarget)}
                   className="inline-flex min-h-[44px] py-1.5 px-2.5 items-center rounded hover:text-primary-400 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   {tool.label}
@@ -570,3 +631,9 @@ export const PublicLayout: React.FC = () => {
     </PortalContainerProvider>
   );
 };
+
+export const PublicLayout: React.FC = () => (
+  <PublicParcelProvider>
+    <PublicLayoutShell />
+  </PublicParcelProvider>
+);

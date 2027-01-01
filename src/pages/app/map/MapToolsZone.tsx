@@ -37,6 +37,8 @@
  *   Output: Dispatches geometric actions, measurements, and buffer results
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added geoprocessingDataProvenance (defaulting to 'live-cadastre')
+ *     and onGeoprocessingProvenanceChange props forwarded to ArcGisSpatialGeoprocessingHUD.
  *   - 2026-12-29: Updated SiteMeasurementHUD onClear to delete drawn features from
  *     DrawControl (via onClearMeasurement) and reset liveMeasurement, and onClose to
  *     clear isMeasuringMode + liveMeasurement while returning to select mode.
@@ -87,6 +89,7 @@ const SiteMeasurementHUD = lazy(() => import("@/components/map/SiteMeasurementHU
 const ArcGisSpatialGeoprocessingHUD = lazy(() => import("@/components/map/ArcGisSpatialGeoprocessingHUD").then(m => ({ default: m.ArcGisSpatialGeoprocessingHUD })));
 const CorridorWayleavePanel = lazy(() => import("@/components/map/corridor/CorridorWayleavePanel").then(m => ({ default: m.CorridorWayleavePanel })));
 import type { CorridorLngLat, CorridorWayleaveScreeningResult } from "@/services/corridor/corridorWayleaveService";
+import type { StatutoryParcelProvenance } from "@/source_connectors/cctOpenDataClient";
 import { useOverlayRegistry } from "@/store/overlayRegistryStore";
 import { useOptionalMapWorkspace } from "./MapWorkspaceContext";
 import type { DrawMode } from "@/components/map/DrawToolbar";
@@ -127,6 +130,8 @@ export interface MapToolsZoneProps {
   setShowGeoprocessing: (show: boolean) => void;
   centerCoordinate?: [number, number];
   onSelectParcelsFromGeoprocessing?: (parcels: any[]) => void;
+  geoprocessingDataProvenance?: StatutoryParcelProvenance;
+  onGeoprocessingProvenanceChange?: (provenance: StatutoryParcelProvenance) => void;
   activePolygon?: any;
   onBufferGenerated?: (buffer: any) => void;
   onOpenSpreadsheet?: (parcels: readonly unknown[]) => void;
@@ -188,6 +193,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
   setShowGeoprocessing,
   centerCoordinate,
   onSelectParcelsFromGeoprocessing,
+  geoprocessingDataProvenance = 'live-cadastre',
+  onGeoprocessingProvenanceChange,
   activePolygon,
   onBufferGenerated,
   onOpenSpreadsheet,
@@ -605,6 +612,8 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                 : [18.4241, -33.9249])
             }
             activePolygon={activePolygon}
+            dataProvenance={geoprocessingDataProvenance}
+            onProvenanceChange={onGeoprocessingProvenanceChange}
             onSelectParcels={onSelectParcelsFromGeoprocessing}
             onBufferGenerated={onBufferGenerated}
             onOpenSpreadsheet={onOpenSpreadsheet}
