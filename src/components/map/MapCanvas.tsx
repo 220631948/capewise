@@ -397,7 +397,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
             next[id] = {
               ...status,
               loading: false,
-              error: 'Layer load timed out. Tiles may be blocked by CSP or the source is unreachable.',
+              error: 'Layer request timed out while contacting the municipal GIS server.',
             };
             delete loadStartTimes.current[id];
           }
@@ -489,7 +489,7 @@ export const MapCanvasStatusOverlay = React.memo<MapCanvasStatusOverlayProps>(({
             <p className="text-xs font-semibold leading-tight text-fg-primary">
               Layer failed to load
             </p>
-            <p className="truncate text-[11px] leading-tight text-fg-secondary">
+            <p className="line-clamp-2 text-[11px] leading-snug text-fg-secondary">
               {activeError[0]}: {activeError[1].error}
             </p>
           </div>
