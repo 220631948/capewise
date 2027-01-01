@@ -271,12 +271,16 @@ describe('Municipal services connectors, registry, and pages', () => {
     assert.ok(servicesPaths.includes('/app/services/billing'));
     assert.ok(servicesPaths.includes('/app/services/valuations'));
 
+    const arrearsEntry = APP_ROUTE_MANIFEST_BY_PATH['services/arrears'];
+    assert.strictEqual(arrearsEntry?.disposition, 'redirect');
+    assert.strictEqual(arrearsEntry?.redirectTo, '/app/services/billing');
+
     const readyGroups = getSidebarGroups(
       { isAuthenticated: false, municipalArrearsReady: true },
       'general',
     );
     const readyPaths = readyGroups.find((g) => g.key === 'services')?.items.map((i) => i.fullPath) ?? [];
-    assert.ok(readyPaths.includes('/app/services/arrears'));
+    assert.ok(!readyPaths.includes('/app/services/arrears'));
 
     const billingEntry = APP_ROUTE_MANIFEST_BY_PATH['services/billing'];
     assert.ok(billingEntry?.description.includes('kL'));
@@ -1216,6 +1220,31 @@ describe('Municipal services connectors, registry, and pages', () => {
     await flushMicrotasks(4);
 
     assertNoLeakedSymbols(env.container.textContent ?? '', 'ArrearsPrepaidPage');
+
+    const recoveryLinks = Array.from(env.container.querySelectorAll('a')).map((anchor) => ({
+      href: anchor.getAttribute('href'),
+      text: anchor.textContent?.trim(),
+      className: anchor.getAttribute('class') ?? '',
+    }));
+    const expectedRecoveryLinks = [
+      { href: '/app/services/billing', text: 'Municipal Billing' },
+      { href: '/app/services/valuations', text: 'Valuation Services' },
+      { href: '/app/suburbs', text: 'Suburbs & Areas' },
+      { href: '/sources', text: 'Source Catalog' },
+    ];
+    for (const expected of expectedRecoveryLinks) {
+      const match = recoveryLinks.find(
+        (link) => link.href === expected.href && link.text === expected.text,
+      );
+      assert.ok(
+        match,
+        `Expected RightsWithheldPanel recovery link "${expected.text}" pointing to ${expected.href}`,
+      );
+      assert.ok(
+        match.className.includes('min-h-[44px]'),
+        `Expected recovery link "${expected.text}" to maintain >=44px touch target height`,
+      );
+    }
 
     // Exercise live ArrearsPanel and PrepaidPanel Chart/Table toggles + CSV export
     await act(async () => {
