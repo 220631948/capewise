@@ -30,8 +30,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Wired PublicParcelContext with strict URL-over-storage precedence,
- *     tracked live valuation and sg26, and updated /str-screener and /app/map links
- *     to forward live val, erf, suburb, and sg26 parameters.
+ *     tracked live activeValuationZar and sg26, and updated /str-screener and /app/map
+ *     links via PublicParcelContext and publicParcelHandoff builders.
  *   - 2026-12-28: Added zoning & consent-use screening cross-link card forwarding erf/suburb
  *     to /app/map and lazy-loaded R450 TIER_2_FEASIBILITY checkout modal when an erf is present.
  *   - 2026-12-28: Wired lazy CommercialSnapshotCheckoutModal via useOptionalAuth and
@@ -58,13 +58,15 @@ import {
   type RatesCalculatorStateSnapshot,
 } from '@/components/rates/RatesCalculatorPanel';
 import {
-  buildMapParcelPath,
   buildRatesCalculatorSearchParams,
   parseRatesCategory,
   parseRatesMeterSize,
   parseRatesValuation,
 } from '@/utils/ratesCalculatorUrl';
-import { buildStrScreenerPath } from '@/utils/strScreenerUrl';
+import {
+  buildMapPlanningHandoffPath,
+  buildStrScreenerHandoffPath,
+} from '@/utils/publicParcelHandoff';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -149,10 +151,16 @@ export const RatesCalculatorPage: React.FC = () => {
 
   const handleStateChange = useCallback(
     (state: RatesCalculatorStateSnapshot) => {
+      setActiveValuationZar(
+        typeof state.marketValueZar === 'number' &&
+          Number.isFinite(state.marketValueZar) &&
+          state.marketValueZar >= 0
+          ? state.marketValueZar
+          : undefined
+      );
       setActiveErf((state.erfNumber ?? '').trim());
       setActiveSuburb((state.suburb ?? '').trim());
       setActiveSg26((state.sg26 ?? '').trim().toUpperCase());
-      setActiveValuationZar(state.marketValueZar);
       const nextParams = buildRatesCalculatorSearchParams({
         val: state.marketValueZar,
         cat: state.category,
@@ -200,11 +208,14 @@ export const RatesCalculatorPage: React.FC = () => {
         tab: 'planning',
       });
     }
-    return buildMapParcelPath(activeErf || null, {
-      suburb: activeSuburb || null,
-      sg26: activeSg26 || null,
-      tab: 'planning',
-    });
+    return buildMapPlanningHandoffPath(
+      {
+        erf: activeErf || null,
+        suburb: activeSuburb || null,
+        sg26: activeSg26 || null,
+      },
+      { alwaysIncludePlanningTab: true }
+    );
   }, [publicParcel, activeErf, activeSuburb, activeSg26]);
 
   const strScreenerHref = useMemo(() => {
@@ -217,7 +228,7 @@ export const RatesCalculatorPage: React.FC = () => {
         sg26: activeSg26 || null,
       });
     }
-    return buildStrScreenerPath({
+    return buildStrScreenerHandoffPath({
       val,
       erf: activeErf || null,
       suburb: activeSuburb || null,
