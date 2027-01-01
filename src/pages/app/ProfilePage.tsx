@@ -41,6 +41,9 @@
  *     Auth profile updates; Firestore user doc writes; Storage uploads; UI state
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added self-serve email verification resend and status refresh
+ *     controls beside the Unverified badge in the profile header and synced
+ *     refreshed verification status with AccountSecurityCard.
  *   - 2026-12-30: Added AccountSecurityCard (password rotation & MFA), self-serve
  *     POPIA Export My Data (GET /api/account/export), and re-authenticated
  *     DELETE /api/account flow with fallback support ticket only on partial failure.
@@ -71,7 +74,14 @@ import { useProfile } from '@/contexts/useProfile';
 import { useLayerPreferences, type LayerPreferences } from '@/contexts/useLayerPreferences';
 import { doc, serverTimestamp } from 'firebase/firestore';
 import { updateDoc } from '@/lib/safeFirestore';
-import { storage, db, isPasswordAuthUser, reauthenticateCurrentUser } from '@/lib/firebase';
+import {
+  storage,
+  db,
+  isPasswordAuthUser,
+  reauthenticateCurrentUser,
+  sendCurrentUserVerificationEmail,
+  reloadCurrentUserVerification,
+} from '@/lib/firebase';
 import { AccountSecurityCard, type AccountSecurityActions } from '@/components/profile/AccountSecurityCard';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
@@ -89,6 +99,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Download,
+  Mail,
+  RefreshCw,
 } from 'lucide-react';
 import { VERIFIED_SOURCES } from '@/hooks/useSourceCatalog';
 import {
@@ -160,9 +172,77 @@ export const ProfilePage = ({
   const [deletionTicketId, setDeletionTicketId] = useState<string | null>(null);
   const [deletionError, setDeletionError] = useState('');
 
+  const [isEmailVerified, setIsEmailVerified] = useState<boolean>(() => Boolean(user?.emailVerified));
+  const [isSendingVerification, setIsSendingVerification] = useState(false);
+  const [isRefreshingVerification, setIsRefreshingVerification] = useState(false);
+  const [verificationError, setVerificationError] = useState('');
+  const [verificationInfo, setVerificationInfo] = useState('');
+  const [verificationSuccess, setVerificationSuccess] = useState('');
+
+  useEffect(() => {
+    setIsEmailVerified(Boolean(user?.emailVerified));
+  }, [user, user?.emailVerified]);
+
   const hasPasswordProvider = isPasswordAuthUser(user);
   const reauthFn = securityActionsOverride?.reauthenticate ?? reauthenticateCurrentUser;
+  const sendVerificationFn = securityActionsOverride?.sendVerificationEmail ?? sendCurrentUserVerificationEmail;
+  const reloadVerificationFn = securityActionsOverride?.reloadVerificationStatus ?? reloadCurrentUserVerification;
+  const isVerificationBusy = isSendingVerification || isRefreshingVerification;
   const triggerBlobDownload = downloadBlobOverride ?? downloadBlob;
+
+  const formatVerificationError = (err: unknown, fallback: string): string => {
+    const code = typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+    if (code === 'auth/too-many-requests') {
+      return 'Too many verification requests were sent recently. Please wait a few minutes and try again.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Could not reach the authentication service. Check your connection and try again.';
+    }
+    return err instanceof Error && err.message.trim() ? err.message : fallback;
+  };
+
+  const handleSendVerificationEmail = async () => {
+    if (!user) return;
+    setVerificationError('');
+    setVerificationInfo('');
+    setVerificationSuccess('');
+    setIsSendingVerification(true);
+    try {
+      await sendVerificationFn(user);
+      setVerificationSuccess('Verification email sent. Check your inbox and then click Refresh status.');
+    } catch (err: unknown) {
+      setVerificationError(
+        formatVerificationError(err, 'Could not send a verification email right now. Please try again shortly.'),
+      );
+    } finally {
+      setIsSendingVerification(false);
+    }
+  };
+
+  const handleRefreshVerificationStatus = async () => {
+    if (!user) return;
+    setVerificationError('');
+    setVerificationInfo('');
+    setVerificationSuccess('');
+    setIsRefreshingVerification(true);
+    try {
+      const verified = await reloadVerificationFn(user);
+      setIsEmailVerified(verified);
+      if (verified) {
+        setVerificationSuccess('Your email address is now verified.');
+      } else {
+        setVerificationInfo('Your email is still unverified. Open the link in your inbox, then refresh again.');
+      }
+    } catch (err: unknown) {
+      setVerificationError(
+        formatVerificationError(err, 'Could not refresh your verification status. Please try again.'),
+      );
+    } finally {
+      setIsRefreshingVerification(false);
+    }
+  };
 
   const handleExportMyData = async () => {
     if (!user) return;
@@ -552,9 +632,35 @@ export const ProfilePage = ({
               )}
               
               <div className="flex items-center gap-2 pt-2 border-t border-surface-200 flex-wrap">
-                <Badge variant={user?.emailVerified ? 'success' : 'secondary'}>
-                   {user?.emailVerified ? 'Email Verified' : 'Unverified'}
+                <Badge variant={isEmailVerified ? 'success' : 'secondary'}>
+                   {isEmailVerified ? 'Email Verified' : 'Unverified'}
                 </Badge>
+                {user && !isEmailVerified && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isVerificationBusy}
+                      onClick={() => void handleSendVerificationEmail()}
+                      className="min-h-[44px] cursor-pointer"
+                    >
+                      <Mail className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                      {isSendingVerification ? 'Sending…' : 'Send verification email'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isVerificationBusy}
+                      onClick={() => void handleRefreshVerificationStatus()}
+                      className="min-h-[44px] cursor-pointer"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                      {isRefreshingVerification ? 'Refreshing…' : 'Refresh status'}
+                    </Button>
+                  </>
+                )}
                 {profile?.role && (
                   <Badge variant="outline" className="bg-primary-tint text-fg-primary-tint border-primary-tint text-xs font-semibold">
                     {formatRoleLabel(profile.role)}
@@ -566,6 +672,21 @@ export const ProfilePage = ({
                   </Badge>
                 )}
               </div>
+              {verificationError && (
+                <InlineAlert variant="error" className="text-xs rounded-md">
+                  {verificationError}
+                </InlineAlert>
+              )}
+              {verificationInfo && (
+                <InlineAlert variant="info" className="text-xs rounded-md">
+                  {verificationInfo}
+                </InlineAlert>
+              )}
+              {verificationSuccess && (
+                <InlineAlert variant="success" className="text-xs rounded-md">
+                  {verificationSuccess}
+                </InlineAlert>
+              )}
               {(profile?.tenantId || user?.uid) && (
                 <details className="mt-2 rounded-lg border border-surface-200 bg-surface-100/70 px-3 py-2 text-xs text-surface-600">
                   <summary className="cursor-pointer font-medium text-surface-700 select-none">
@@ -592,7 +713,12 @@ export const ProfilePage = ({
         </CardContent>
       </Card>
 
-      <AccountSecurityCard user={user} actionsOverride={securityActionsOverride} />
+      <AccountSecurityCard
+        user={user}
+        actionsOverride={securityActionsOverride}
+        emailVerified={isEmailVerified}
+        onEmailVerifiedChange={setIsEmailVerified}
+      />
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4 border-b border-surface-100">

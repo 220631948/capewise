@@ -31,6 +31,9 @@
  *   Output: DOM assertions and side-effect verification
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Made emailVerified configurable in withProfileDom and added
+ *     tests for email verification resend, refresh, rate-limit error handling,
+ *     and unlocking TOTP MFA setup once verified.
  *   - 2026-12-30: Created regression suite for Auth security, POPIA export/delete,
  *     and dossier privacy mode selector.
  * ============================================================
@@ -39,12 +42,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
+import type { TotpSecret, User } from 'firebase/auth';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { AuthContext } from '@/contexts/AuthContext';
 import { ProfileContext, type ProfileContextValue } from '@/contexts/useProfile';
 import type { AccountSecurityActions } from '@/components/profile/AccountSecurityCard';
-import { MfaUnavailableError } from '@/lib/firebase';
+import { MfaUnavailableError, reloadCurrentUserVerification } from '@/lib/firebase';
 import {
   DossierTierComparisonTable,
   getPopiaWarrantyNotice,
@@ -53,6 +57,7 @@ import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
 
 interface DomHarnessOptions {
   providerIds?: string[];
+  emailVerified?: boolean;
   securityActionsOverride?: AccountSecurityActions;
   downloadBlobOverride?: (blob: Blob, filename: string) => void;
   logout?: () => Promise<void>;
@@ -186,7 +191,7 @@ async function withProfileDom(
                 uid: 'user-1',
                 displayName: 'Ada Planner',
                 email: 'ada@example.com',
-                emailVerified: true,
+                emailVerified: options.emailVerified ?? true,
                 providerData: providers,
                 getIdToken: async () => 'mock-id-token',
               },
@@ -398,6 +403,202 @@ describe('ProfilePage Security, POPIA Export & Self-Serve Account Deletion', () 
         },
       },
     );
+  });
+
+  it('guides unverified users to resend verification email, handles rate limits, refreshes status, and unlocks TOTP MFA setup', async () => {
+    let sendCalls = 0;
+    let reloadCalls = 0;
+    let serverVerified = false;
+    let totpStarted = false;
+
+    await withProfileDom(
+      async ({ dom, container }) => {
+        // Unverified badge and recovery controls appear in both header and MFA card
+        assert.ok(container.textContent?.includes('Unverified'));
+        assert.ok(
+          container.textContent?.includes('Verify your email address before enrolling multi-factor authentication'),
+        );
+
+        const sendButtons = Array.from(container.querySelectorAll('button')).filter((b) =>
+          b.textContent?.includes('Send verification email'),
+        ) as HTMLButtonElement[];
+        const refreshButtons = Array.from(container.querySelectorAll('button')).filter((b) =>
+          b.textContent?.includes('Refresh status'),
+        ) as HTMLButtonElement[];
+        assert.strictEqual(sendButtons.length, 2, 'Send verification email must appear in header and MFA section');
+        assert.strictEqual(refreshButtons.length, 2, 'Refresh status must appear in header and MFA section');
+
+        const setupBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Set Up Authenticator App'),
+        ) as HTMLButtonElement | undefined;
+        assert.ok(setupBtn, 'TOTP setup button must render');
+        assert.strictEqual(setupBtn.disabled, true, 'TOTP setup button must be disabled while email is unverified');
+
+        // 1. Send verification email from profile header
+        await act(async () => {
+          sendButtons[0].click();
+        });
+        assert.strictEqual(sendCalls, 1);
+        assert.ok(container.textContent?.includes('Verification email sent. Check your inbox'));
+
+        // 2. Second send hits auth/too-many-requests rate limit -> surfaces clear retry message
+        await act(async () => {
+          sendButtons[1].click();
+        });
+        assert.strictEqual(sendCalls, 2);
+        assert.ok(container.textContent?.includes('Too many verification requests were sent recently'));
+
+        // 3. Refresh while still unverified -> stays unverified and keeps MFA locked
+        await act(async () => {
+          refreshButtons[0].click();
+        });
+        assert.strictEqual(reloadCalls, 1);
+        assert.ok(container.textContent?.includes('Your email is still unverified'));
+        assert.strictEqual(setupBtn.disabled, true);
+
+        // 4. User verifies email externally and clicks Refresh status in MFA card -> badge updates and MFA unlocks
+        serverVerified = true;
+        await act(async () => {
+          refreshButtons[1].click();
+        });
+        assert.strictEqual(reloadCalls, 2);
+        assert.ok(container.textContent?.includes('Email Verified'));
+        assert.strictEqual(
+          Array.from(container.querySelectorAll('button')).filter((b) =>
+            b.textContent?.includes('Send verification email'),
+          ).length,
+          0,
+          'Unverified resend buttons must disappear once verified',
+        );
+        assert.strictEqual(setupBtn.disabled, false, 'TOTP setup button must unlock after verification refresh');
+
+        // 5. Unlocked TOTP setup proceeds normally
+        const reauthInput = container.querySelector('#security-mfa-reauth-password') as HTMLInputElement;
+        assert.strictEqual(reauthInput.disabled, false);
+        await act(async () => {
+          setInputValue(reauthInput, 'MyPass123!', dom);
+        });
+        await act(async () => {
+          setupBtn.click();
+        });
+        assert.strictEqual(totpStarted, true);
+        assert.ok(container.textContent?.includes('JBSWY3DPEHPK3PXP'));
+      },
+      {
+        providerIds: ['password'],
+        emailVerified: false,
+        securityActionsOverride: {
+          getEnrolledFactors: () => [],
+          sendVerificationEmail: async () => {
+            sendCalls += 1;
+            if (sendCalls === 2) {
+              const rateLimitErr = Object.assign(new Error('Too many requests'), {
+                code: 'auth/too-many-requests',
+              });
+              throw rateLimitErr;
+            }
+          },
+          reloadVerificationStatus: async () => {
+            reloadCalls += 1;
+            return serverVerified;
+          },
+          reauthenticate: async () => 'fresh-token',
+          startTotpEnrollment: async () => {
+            totpStarted = true;
+            return {
+              secret: {} as unknown as TotpSecret,
+              secretKey: 'JBSWY3DPEHPK3PXP',
+              qrCodeUrl: 'otpauth://totp/CapeWise:ada@example.com?secret=JBSWY3DPEHPK3PXP',
+            };
+          },
+        },
+      },
+    );
+  });
+
+  it('does not render email verification recovery controls when the user is already verified', async () => {
+    await withProfileDom(
+      async ({ container }) => {
+        assert.ok(container.textContent?.includes('Email Verified'));
+        assert.strictEqual(
+          Array.from(container.querySelectorAll('button')).some((b) =>
+            b.textContent?.includes('Send verification email'),
+          ),
+          false,
+        );
+        assert.strictEqual(
+          Array.from(container.querySelectorAll('button')).some((b) =>
+            b.textContent?.includes('Refresh status'),
+          ),
+          false,
+        );
+      },
+      {
+        providerIds: ['password'],
+        emailVerified: true,
+        securityActionsOverride: {
+          getEnrolledFactors: () => [],
+        },
+      },
+    );
+  });
+
+  it('disables verification buttons while a request is in flight and reloadCurrentUserVerification reloads user and refreshes ID token', async () => {
+    let resolveSend: (() => void) | null = null;
+    await withProfileDom(
+      async ({ container }) => {
+        const sendButtons = Array.from(container.querySelectorAll('button')).filter((b) =>
+          b.textContent?.includes('Send verification email'),
+        ) as HTMLButtonElement[];
+        const refreshButtons = Array.from(container.querySelectorAll('button')).filter((b) =>
+          b.textContent?.includes('Refresh status'),
+        ) as HTMLButtonElement[];
+
+        await act(async () => {
+          sendButtons[0].click();
+        });
+
+        // Header send and refresh buttons are both disabled while send is in flight
+        assert.strictEqual(sendButtons[0].disabled, true);
+        assert.strictEqual(refreshButtons[0].disabled, true);
+
+        await act(async () => {
+          resolveSend?.();
+        });
+
+        assert.strictEqual(sendButtons[0].disabled, false);
+        assert.strictEqual(refreshButtons[0].disabled, false);
+      },
+      {
+        providerIds: ['password'],
+        emailVerified: false,
+        securityActionsOverride: {
+          getEnrolledFactors: () => [],
+          sendVerificationEmail: () =>
+            new Promise<void>((resolve) => {
+              resolveSend = resolve;
+            }),
+        },
+      },
+    );
+
+    // Directly test reloadCurrentUserVerification sequence: reload() -> getIdToken(true) -> emailVerified
+    const callOrder: string[] = [];
+    const mockUser = {
+      uid: 'user-reload-1',
+      emailVerified: false,
+      reload: async () => {
+        callOrder.push('reload');
+        mockUser.emailVerified = true;
+      },
+      getIdToken: async (forceRefresh?: boolean) => {
+        callOrder.push(`getIdToken:${String(forceRefresh)}`);
+        return 'refreshed-token';
+      },
+    };
+    const verified = await reloadCurrentUserVerification(mockUser as unknown as User);
+    assert.strictEqual(verified, true);
+    assert.deepStrictEqual(callOrder, ['reload', 'getIdToken:true']);
   });
 
   it('downloads a POPIA JSON archive when clicking Export My Data', async () => {
