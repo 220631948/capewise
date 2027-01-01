@@ -55,6 +55,9 @@
  *   - 2026-12-30: Enforced fail-closed CoCT DMS zoning gating via classifyCoctZoning()
  *     for both explicit categories and zoningCode inference (AG/RU, CO1/CO2, OS,
  *     TR, UT, and unrecognized codes).
+ *   - 2027-01-01: Included 'agricultural' in inputSchema.properties.category.enum
+ *     so planner-emitted agricultural queries reach the handler's fail-closed
+ *     statutory MPRA 1:0.25 tariff gate instead of failing generic schema validation.
  *
  * AI AGENT NOTES:
  *   - Never import @turf/* here; keep Turf-free for lazy chunk boundaries.
@@ -198,7 +201,7 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
         },
         category: {
           type: 'string',
-          enum: ['residential', 'commercial', 'industrial'],
+          enum: ['residential', 'commercial', 'industrial', 'agricultural'],
           description:
             'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural is gated pending tariff verification).',
         },
