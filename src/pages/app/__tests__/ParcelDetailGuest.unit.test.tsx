@@ -250,13 +250,20 @@ describe('ParcelDetailPage guest preview & commercial dossier checkout', () => {
         assert.ok(r199Btn, 'R199 Snapshot Dossier must render as a button');
         assert.ok(r450Btn, 'R450 Feasibility Dossier must render as a button');
 
-        assert.ok(
-          container.textContent?.includes('Order Dossier'),
-          'must render Order Dossier as primary header action for guests',
+        // Guests must NOT see ungated workspace PDF export controls
+        assert.strictEqual(
+          container.textContent?.includes('Download Feasibility Dossier'),
+          false,
+          'guests must not see ungated Download Feasibility Dossier button',
+        );
+        assert.strictEqual(
+          container.textContent?.includes('Print Parcel Report'),
+          false,
+          'guests must not see ungated Print Parcel Report action',
         );
         assert.ok(
-          !container.textContent?.includes('Download Feasibility Dossier'),
-          'must not expose ungated Download Feasibility Dossier primary CTA to guests',
+          container.textContent?.includes('Order Dossier'),
+          'guests must see paid Order Dossier control in the header',
         );
 
         // Must NOT call authenticated endpoints on guest load
@@ -271,28 +278,28 @@ describe('ParcelDetailPage guest preview & commercial dossier checkout', () => {
           r199Btn!.click();
           await new Promise((r) => setTimeout(r, 80));
         });
-        assert.ok(
-          !container.textContent?.includes('Sign In Page'),
+        assert.strictEqual(
+          container.textContent?.includes('Sign In Page'),
+          false,
           'clicking R199 Snapshot Dossier must not navigate to /sign-in',
         );
-        let dialog = dom.window.document.body.querySelector('[role="dialog"]');
-        assert.ok(dialog, 'clicking R199 Snapshot Dossier must open CommercialSnapshotCheckoutModal');
+        const modalAfterR199 = dom.window.document.body.querySelector('[role="dialog"]');
+        assert.ok(modalAfterR199, 'clicking R199 Snapshot Dossier must open CommercialSnapshotCheckoutModal');
         assert.ok(
-          dialog!.textContent?.includes('104958') && dialog!.textContent?.includes('CLAREMONT'),
+          modalAfterR199!.textContent?.includes('104958') && modalAfterR199!.textContent?.includes('CLAREMONT'),
           'checkout modal must pre-fill ERF 104958 and CLAREMONT',
         );
+        const r199SelectedTier = modalAfterR199!.querySelector('[data-testid="checkout-selected-tier-price"]');
         assert.ok(
-          dialog!.textContent?.includes('R199'),
-          'R199 CTA must select TIER_1_FACTUAL (R199) in checkout modal',
+          r199SelectedTier?.textContent?.includes('R199'),
+          `R199 CTA must select TIER_1_FACTUAL (R199) in checkout modal; got: ${r199SelectedTier?.textContent}`,
         );
 
         // Close modal
-        const closeBtn1 = (Array.from(dialog!.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
-          b.getAttribute('aria-label')?.toLowerCase().includes('close'),
-        );
-        assert.ok(closeBtn1, 'checkout modal must have a close button');
+        const closeR199Btn = modalAfterR199!.querySelector('button[aria-label="Close checkout modal"]') as HTMLButtonElement | null;
+        assert.ok(closeR199Btn, 'checkout modal must have a Close checkout modal button');
         await act(async () => {
-          closeBtn1!.click();
+          closeR199Btn!.click();
           await new Promise((r) => setTimeout(r, 30));
         });
         assert.strictEqual(
@@ -306,22 +313,22 @@ describe('ParcelDetailPage guest preview & commercial dossier checkout', () => {
           r450Btn!.click();
           await new Promise((r) => setTimeout(r, 80));
         });
-        dialog = dom.window.document.body.querySelector('[role="dialog"]');
-        assert.ok(dialog, 'clicking R450 Feasibility Dossier must open CommercialSnapshotCheckoutModal');
+        const modalAfterR450 = dom.window.document.body.querySelector('[role="dialog"]');
+        assert.ok(modalAfterR450, 'clicking R450 Feasibility Dossier must open CommercialSnapshotCheckoutModal');
         assert.ok(
-          dialog!.textContent?.includes('104958') && dialog!.textContent?.includes('CLAREMONT'),
+          modalAfterR450!.textContent?.includes('104958') && modalAfterR450!.textContent?.includes('CLAREMONT'),
           'R450 checkout modal must pre-fill ERF 104958 and CLAREMONT',
         );
+        const r450SelectedTier = modalAfterR450!.querySelector('[data-testid="checkout-selected-tier-price"]');
         assert.ok(
-          dialog!.textContent?.includes('R450'),
-          'R450 CTA must select TIER_2_FEASIBILITY (R450) in checkout modal',
+          r450SelectedTier?.textContent?.includes('R450'),
+          `R450 CTA must select TIER_2_FEASIBILITY (R450) in checkout modal; got: ${r450SelectedTier?.textContent}`,
         );
 
-        const closeBtn2 = (Array.from(dialog!.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
-          b.getAttribute('aria-label')?.toLowerCase().includes('close'),
-        );
+        const closeR450Btn = modalAfterR450!.querySelector('button[aria-label="Close checkout modal"]') as HTMLButtonElement | null;
+        assert.ok(closeR450Btn, 'R450 checkout modal must have a Close checkout modal button');
         await act(async () => {
-          closeBtn2!.click();
+          closeR450Btn!.click();
           await new Promise((r) => setTimeout(r, 30));
         });
 
@@ -363,7 +370,7 @@ describe('ParcelDetailPage guest preview & commercial dossier checkout', () => {
     }
   });
 
-  it('renders persistent Order Sealed Dossier CTA alongside Download Feasibility Dossier, pre-fills buyer email, and lets signed-in users toggle Compare normally', async () => {
+  it('shows persistent Order Dossier header CTA for signed-in users with prefilled email alongside workspace PDF export and lets signed-in users toggle Compare normally', async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ places: [] }), {
@@ -413,33 +420,39 @@ describe('ParcelDetailPage guest preview & commercial dossier checkout', () => {
         );
 
         await act(async () => {
-          await new Promise((r) => setTimeout(r, 40));
+          await new Promise((r) => setTimeout(r, 60));
         });
 
+        assert.strictEqual(
+          container.textContent?.includes('Guest Preview'),
+          false,
+          'guest banner must unmount for signed-in users',
+        );
         assert.ok(
           container.textContent?.includes('Download Feasibility Dossier'),
-          'signed-in header must preserve Download Feasibility Dossier CTA',
+          'signed-in users must retain authenticated workspace PDF export button',
         );
 
-        // Signed-in user sees persistent Order Sealed Dossier header action and opens checkout with pre-filled email
-        const sealedDossierBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-          b.textContent?.includes('Order Sealed Dossier'),
+        const orderBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Order Dossier'),
         );
-        assert.ok(sealedDossierBtn, 'signed-in header must include persistent Order Sealed Dossier CTA');
+        assert.ok(orderBtn, 'signed-in header must show persistent Order Dossier button');
 
         await act(async () => {
-          sealedDossierBtn!.click();
+          orderBtn!.click();
+        });
+        await act(async () => {
           await new Promise((r) => setTimeout(r, 80));
         });
 
         const dialog = dom.window.document.body.querySelector('[role="dialog"]');
-        assert.ok(dialog, 'clicking Order Sealed Dossier must open CommercialSnapshotCheckoutModal');
+        assert.ok(dialog, 'clicking Order Dossier as signed-in user must open CommercialSnapshotCheckoutModal');
         const emailInput = dialog!.querySelector('input[type="email"]') as HTMLInputElement | null;
         assert.ok(emailInput, 'checkout modal must render buyer email input');
         assert.strictEqual(
           emailInput!.value,
           'buyer@capewise.co.za',
-          'checkout modal must pre-fill signed-in account email',
+          'checkout modal must prefill signed-in user email',
         );
 
         // Close modal

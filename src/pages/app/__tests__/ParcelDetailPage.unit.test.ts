@@ -349,27 +349,38 @@ async function runTests() {
       'Expected dossierPdfService to be dynamically imported inside handleDownloadFeasibilityDossier'
     );
 
-    // Print report controller should be lazy-loaded and mounted conditionally
+    // Print report controller and checkout modal should be lazy-loaded and mounted conditionally
     assert.ok(
       source.includes("import('@/components/report/ParcelPrintReportController')"),
       'Expected ParcelPrintReportController to be lazy-loaded on demand'
+    );
+    assert.ok(
+      source.includes("import('@/components/commercial/CommercialSnapshotCheckoutModal')"),
+      'Expected CommercialSnapshotCheckoutModal to be lazy-loaded on demand'
+    );
+    assert.strictEqual(
+      staticValueImportLines.find((line) =>
+        /from\s+['"]@\/components\/commercial\/CommercialSnapshotCheckoutModal['"]/.test(line)
+      ),
+      undefined,
+      'ParcelDetailPage.tsx must not statically import CommercialSnapshotCheckoutModal'
     );
     assert.ok(
       !source.includes('<PropertyPDFReport'),
       'ParcelDetailPage.tsx must not mount PropertyPDFReport directly'
     );
 
-    // CommercialSnapshotCheckoutModal should be lazy-loaded, never statically value-imported
+    // SignageEligibilityCard must be lazy-loaded in the Zoning tab (never statically imported)
+    assert.ok(
+      source.includes("import('@/components/planning/SignageEligibilityCard')"),
+      'Expected SignageEligibilityCard to be lazy-loaded on demand'
+    );
     assert.strictEqual(
       staticValueImportLines.find((line) =>
-        /from\s+['"]@\/components\/commercial\/CommercialSnapshotCheckoutModal['"]/.test(line)
+        /from\s+['"]@\/components\/planning\/SignageEligibilityCard['"]/.test(line)
       ),
       undefined,
-      'ParcelDetailPage.tsx must not statically value-import CommercialSnapshotCheckoutModal'
-    );
-    assert.ok(
-      source.includes("import('@/components/commercial/CommercialSnapshotCheckoutModal')"),
-      'Expected CommercialSnapshotCheckoutModal to be lazy-loaded on demand'
+      'ParcelDetailPage.tsx must not statically import SignageEligibilityCard'
     );
 
     console.log('PASS: Static contract — 14 deferred modules excluded from ParcelDetailPage static imports');
