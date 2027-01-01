@@ -64,6 +64,13 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  *   Output: GeoJSON features, Vector Tile Protobufs, AI analyses, Auth tokens
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (billing webhook sealed dossier fulfillment): added idempotency fast-path,
+ *     Azure Blob availability guard (503 ARTIFACT_STORAGE_UNAVAILABLE), optional live CoCT
+ *     enrichment, fulfillAndStoreSealedDossier, and corrected PayFast custom_str1..5 parsing
+ *     in POST /api/billing/webhook, plus ReportSealStore.getSealById existence guards in
+ *     dispatchCommercialReceiptEmailSafely and POST /api/commercial/recovery/request.
+ *     NOTE: POST /api/billing/webhook and POST /api/commercial/webhook/payment remain separate
+ *     single-parcel webhook handlers and require follow-up consolidation to avoid future parity drift.
  *   - 2026-12-30 (Nominatim gateway): removed nominatim.openstreetmap.org from /api/proxy
  *     allowedDomains and wired Firestore persistent cache backing into the shared Nominatim gateway.
  *   - 2026-12-30 (self-serve POPIA export & account deletion): mounted
@@ -314,6 +321,10 @@ if (typeof __filename !== 'undefined' && String(__filename).endsWith('.cjs')) {
  */
 
 import { safeErrorMessage, sendSafeError, isBodyParserError } from './src/server/http/sendSafeError.ts';
+import {
+  createGlobalJsonParser,
+  createArtifactVerifyBodyParsers,
+} from './src/server/http/artifactVerifyBodyParsers.ts';
 import { contentSecurityPolicyForMode } from './src/server/contentSecurityPolicy';
 import { validateSupportTicketPayload } from './src/lib/supportTickets.ts';
 import {
@@ -504,16 +515,18 @@ import { CommunityMappingService } from './src/services/planning/CommunityMappin
 import { UrbanObservatoryService } from './src/services/planning/UrbanObservatoryService.ts';
 import { PlanningAgentRuntime } from './src/services/planning/PlanningAgentRuntime.ts';
 import { HousingSuitabilityService, DEFAULT_HOUSING_WEIGHTS } from './src/services/planning/HousingSuitabilityService.ts';
+import { validateParcelSuitabilityInput } from './src/services/planning/parcelInputValidation.ts';
 import { CADASTRE_PARCELS_STORE, CADASTRE_PARCELS_STORE_PROVENANCE, type CadastreParcelRecord, getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.ts';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import { createEngine } from './src/agent-core/index.ts';
+import { createEngine, parseCorridorInput } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
-import { ReportSealStore } from "./src/services/reports/ReportSealStore.ts";
+import { ReportSealStore, type ReportSealStoreDeps } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
 import {
   SubscriptionStore,
+  countActiveTenantUsers,
   isFreePlanPeriodExpired,
   sanitizeSubscriptionForClient,
 } from "./src/services/billing/SubscriptionStore.ts";
@@ -581,7 +594,7 @@ import {
 } from './src/services/commercial/CommercialRecoveryEmailService.ts';
 
 async function dispatchCommercialReceiptEmailSafely(params: {
-  db: CommercialRecoveryEmailServiceDeps['db'];
+  db: CommercialRecoveryEmailServiceDeps['db'] & ReportSealStoreDeps['db'];
   transactionId: string;
   buyerEmail: string;
   sealId: string;
@@ -593,9 +606,31 @@ async function dispatchCommercialReceiptEmailSafely(params: {
   amountZar?: number;
   alreadyProcessed?: boolean;
 }): Promise<void> {
-  if (params.alreadyProcessed || !params.entitlementToken || !params.sealId) {
+  if (params.alreadyProcessed || !params.entitlementToken || !params.sealId || !params.db) {
     return;
   }
+
+  let verifiedSealShortCode: string | undefined;
+  try {
+    const sealStore = new ReportSealStore({ db: params.db });
+    const existingSeal = await sealStore.getSealById(params.sealId);
+    if (!existingSeal) {
+      const safeSealId = String(params.sealId).replace(/[\r\n]/g, '');
+      console.warn(
+        `[Commercial Receipt] Skipping receipt email for missing seal=${safeSealId}`
+      );
+      return;
+    }
+    verifiedSealShortCode = existingSeal.shortCode;
+  } catch (sealErr: unknown) {
+    const msg = sealErr instanceof Error ? sealErr.message : String(sealErr);
+    const safeSealId = String(params.sealId).replace(/[\r\n]/g, '');
+    console.error(
+      `[Commercial Receipt] Seal verification failed for seal=${safeSealId}: ${msg}`
+    );
+    return;
+  }
+
   const apiBaseUrl = (
     process.env.API_BASE_URL ||
     process.env.APP_BASE_URL ||
@@ -607,7 +642,9 @@ async function dispatchCommercialReceiptEmailSafely(params: {
     'https://capewise.co.za'
   ).replace(/\/$/, '');
   const shortCode =
-    params.shortCode || `CW-${params.sealId.slice(0, 8).toUpperCase()}`;
+    params.shortCode ||
+    verifiedSealShortCode ||
+    `CW-${params.sealId.slice(0, 8).toUpperCase()}`;
   const downloadUrl = `${apiBaseUrl}/api/commercial/artifacts/${encodeURIComponent(params.sealId)}/download?token=${encodeURIComponent(params.entitlementToken)}`;
   const verificationUrl = `${appBaseUrl}/verify/${encodeURIComponent(params.sealId)}`;
 
@@ -716,15 +753,22 @@ import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRo
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
+import {
+  PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+  createPropertyDossierEnrichmentHooks,
+  resolveDossierProvenanceHeader,
+} from './src/server/routes/propertyDossierEnrichment.ts';
 import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
+import { createCogReflectanceSampler } from './src/services/earthObservation/sentinelCogSampler.ts';
 import { createWatchlistMonitorRouter } from './src/server/routes/watchlistMonitorRoutes.ts';
 import { createFirestoreWatchlistMonitorStore } from './src/server/services/watchlistMonitorService.ts';
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
+import { createIndustrialScorecardHandler } from './src/server/routes/industrialScorecardRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -1349,7 +1393,7 @@ async function startServer() {
       res.status(204).end();
     },
   );
-  app.use(express.json());
+  app.use(createGlobalJsonParser());
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
   // Exact-host allowlist (no wildcard suffix matching)
@@ -3455,6 +3499,36 @@ async function startServer() {
     }
   });
 
+  // Shared helper: construct and reuse Azure Blob artifact store for commercial sealed dossiers
+  let cachedCommercialBlobStore: {
+    connectionString: string;
+    container: string;
+    store: AzureArtifactBlobStore;
+  } | null = null;
+
+  const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
+    const cfg = getAzureStorageConfig();
+    if (!cfg) {
+      cachedCommercialBlobStore = null;
+      return null;
+    }
+    if (
+      !cachedCommercialBlobStore ||
+      cachedCommercialBlobStore.connectionString !== cfg.connectionString ||
+      cachedCommercialBlobStore.container !== cfg.container
+    ) {
+      cachedCommercialBlobStore = {
+        connectionString: cfg.connectionString,
+        container: cfg.container,
+        store: new AzureArtifactBlobStore({
+          connectionString: cfg.connectionString,
+          container: cfg.container,
+        }),
+      };
+    }
+    return cachedCommercialBlobStore.store;
+  };
+
   // 2. Incoming PSP Webhook (PayFast ITN: recurring subscriptions & single-parcel dossiers)
   app.post("/api/billing/webhook", async (req, res) => {
     const db = getDb();
@@ -3580,7 +3654,7 @@ async function startServer() {
           received: true,
           success: subResult.success,
           alreadyProcessed: subResult.alreadyProcessed,
-          subscription: subResult.subscription,
+          subscription: sanitizeSubscriptionForClient(subResult.subscription),
           invoiceNumber: subResult.transaction?.invoiceNumber,
         });
       }
@@ -4050,9 +4124,9 @@ async function startServer() {
 
       try {
         const subStore = new SubscriptionStore({ db });
-        const [existing, tenantSnap] = await Promise.all([
+        const [existing, currentUsers] = await Promise.all([
           subStore.getSubscription(tenantId),
-          db.collection('tenants').doc(tenantId).get(),
+          countActiveTenantUsers(db, tenantId),
         ]);
 
         const currentPlanId = existing?.planId && isPlanTier(existing.planId) ? existing.planId : 'free';
@@ -4077,9 +4151,7 @@ async function startServer() {
         const direction: 'upgrade' | 'downgrade' =
           targetPlan.monthlyPriceZar < currentPlan.monthlyPriceZar ? 'downgrade' : 'upgrade';
 
-        // Enforce active workspace seat limit before downgrading
-        const tenantData = tenantSnap.exists ? (tenantSnap.data() || {}) : {};
-        const currentUsers = Number(tenantData.currentUsers ?? 1);
+        // Enforce authoritative active workspace seat limit from users collection before downgrading
         if (currentUsers > targetPlan.maxUsers) {
           const seatsToFree = currentUsers - targetPlan.maxUsers;
           return res.status(409).json({
@@ -4378,17 +4450,51 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier({
-        erfNumber: erfNumber ? String(erfNumber) : null,
-        coordinates: [numLon, numLat],
-        address: address ?? null,
-        suburb: suburb ?? null,
-        zoningCode: zoningCode ?? null,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
-      });
+      const enrichmentController = new AbortController();
+      const budgetTimer = setTimeout(() => {
+        const timeoutErr = new Error(
+          `Property dossier enrichment exceeded ${PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS}ms budget`,
+        );
+        timeoutErr.name = 'AbortError';
+        enrichmentController.abort(timeoutErr);
+      }, PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS);
+
+      const onResponseClose = () => {
+        if (!res.writableEnded) {
+          const disconnectErr = new Error('Client disconnected before property dossier completed');
+          disconnectErr.name = 'AbortError';
+          enrichmentController.abort(disconnectErr);
+        }
+      };
+      res.on('close', onResponseClose);
+
+      let dossier;
+      try {
+        dossier = await propertySpatialContextService.assemblePropertyDossier(
+          {
+            erfNumber: erfNumber ? String(erfNumber) : null,
+            coordinates: [numLon, numLat],
+            address: address ?? null,
+            suburb: suburb ?? null,
+            zoningCode: zoningCode ?? null,
+            marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
+          },
+          createPropertyDossierEnrichmentHooks({
+            signal: enrichmentController.signal,
+            budgetMs: PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+          }),
+        );
+      } finally {
+        clearTimeout(budgetTimer);
+        res.off('close', onResponseClose);
+      }
+
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
 
       res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'verified-multi-provider');
+      res.setHeader('x-capewise-provenance', resolveDossierProvenanceHeader(dossier.provenanceTrail));
       return res.json(dossier);
     } catch (err) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
@@ -4407,6 +4513,11 @@ async function startServer() {
   // Handlers live in src/server/routes/contextRoutes.ts; registration stays inline here
   // so middleware/registration order is unchanged and route-auth-parity.test.ts can keep
   // asserting these paths remain public against real source text.
+  // Wire in-process Sentinel-2 L2A COG pixel reflectance sampler onto the shared
+  // STAC provider so /api/context/earth-observation and PropertySpatialContextService
+  // return live measured NDVI without bundling geotiff into client chunks.
+  stacSentinelProvider.setDefaultReflectanceSampler(createCogReflectanceSampler());
+
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: stacSentinelProvider,
     fireStationProvider: nearestFireStationProvider,
@@ -4489,7 +4600,7 @@ async function startServer() {
       (req as AuthedRequest).auth?.decodedToken?.uid ||
       (req as AuthedRequest).auth?.identity?.uid ||
       'authenticated';
-    const authedTenant = (req as any).auth?.identity?.tenantId || authedUid;
+    const authedTenant = (req as AuthedRequest).auth?.identity?.tenantId || authedUid;
     const cacheKey = `${authedTenant}_${mapType}_${language}_${region}_${mapId || ''}`;
     const cached = googleMapsSessionCache[cacheKey];
     if (cached && cached.expires > Date.now()) {
@@ -5434,6 +5545,11 @@ async function startServer() {
         }
       }
 
+      const parsedCorridor = parseCorridorInput(body as Record<string, unknown>);
+      if (parsedCorridor.error) {
+        return res.status(400).json({ error: parsedCorridor.error, code: 'INVALID_CORRIDOR' });
+      }
+
       const verifiedUserId = decodedToken.uid;
       const verifiedTenantId = decodedToken.tenantId || decodedToken.uid;
       const isSuperAdmin =
@@ -5473,8 +5589,11 @@ async function startServer() {
             typeof body.radiusMeters === 'number' && body.radiusMeters > 0
               ? body.radiusMeters
               : undefined,
-            erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
-            suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
+          erfNo: typeof body.erfNo === 'string' ? body.erfNo.slice(0, 64) : undefined,
+          suburb: typeof body.suburb === 'string' ? body.suburb.slice(0, 64) : undefined,
+          corridorCoordinates: parsedCorridor.corridorCoordinates,
+          corridorLineString: parsedCorridor.corridorLineString,
+          corridorHalfWidthMeters: parsedCorridor.corridorHalfWidthMeters,
         },
         {
           userId: verifiedUserId,
@@ -6216,7 +6335,10 @@ async function startServer() {
       requireAuthMiddleware: requireAuth(),
     }),
   );
-  const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();
+  const {
+    service: accessibilityScorecardService,
+    routingProvider: valhallaRoutingProvider,
+  } = createConfiguredAccessibilityScorecardService();
   app.use('/api/accessibility/scorecard', mapsLimiter);
   app.use('/api/accessibility/public-summary', mapsLimiter);
   app.use(createAccessibilityRouter(accessibilityScorecardService, requireAuth()));
@@ -6684,6 +6806,20 @@ async function startServer() {
     }
   });
 
+  // Industrial & Data-Centre Parcel Siting Scorecard API
+  app.get(
+    '/api/planning/parcel/:id/industrial-scorecard',
+    planningLimiter,
+    requireAuth(),
+    createIndustrialScorecardHandler({
+      resolveParcel: (parcelId) => resolvePlanningParcel(parcelId),
+      assertPlanningId,
+      scorecardDeps: {
+        routingProvider: valhallaRoutingProvider,
+      },
+    }),
+  );
+
   // Heritage Protection Overlay (HPOZ) & Section 34 Screener API (PBI-013)
   app.get('/api/planning/heritage/:parcelId', planningLimiter, requireAuth({ allowApiKey: true }), async (req, res) => {
     await handleHeritageRequest(req, res, { parcelsStore: CADASTRE_PARCELS_STORE });
@@ -6776,7 +6912,7 @@ async function startServer() {
   // POST /api/spatial/buffer — compute a radial buffer polygon around a center point
   app.post('/api/spatial/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { identity } = (req as any).auth;
+      const { identity } = (req as AuthedRequest).auth;
       const callerTenant = identity.tenantId || null;
       const { center, radiusMeters, steps } = req.body || {};
       const [lng, lat] = assertSpatialCoord(center, 'center');
@@ -6807,7 +6943,7 @@ async function startServer() {
   // POST /api/spatial/intersect — true geometry intersection between two features
   app.post('/api/spatial/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { identity } = (req as any).auth;
+      const { identity } = (req as AuthedRequest).auth;
       const callerTenant = identity.tenantId || null;
       const { feature1, feature2 } = req.body || {};
       if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
@@ -6845,7 +6981,7 @@ async function startServer() {
   // POST /api/spatial/distance — distance between two [lng, lat] points in meters
   app.post('/api/spatial/distance', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { identity } = (req as any).auth;
+      const { identity } = (req as AuthedRequest).auth;
       const callerTenant = identity.tenantId || null;
       const { point1, point2 } = req.body || {};
       const [lng1, lat1] = assertSpatialCoord(point1, 'point1');
@@ -6877,9 +7013,9 @@ async function startServer() {
   // POST /api/spatial/jobs/buffer — enqueue async buffer job
   app.post('/api/spatial/jobs/buffer', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { identity } = (req as any).auth;
+      const { identity, decodedToken } = (req as AuthedRequest).auth;
       const tenantId = identity.tenantId || null;
-      const userId = (req as any).auth.decodedToken.uid;
+      const userId = decodedToken.uid;
       const { center, radiusMeters, steps, force } = req.body || {};
       if (!center || !Array.isArray(center) || center.length !== 2) {
         return res.status(400).json({ error: 'center [longitude, latitude] is required', code: 'MISSING_CENTER' });
@@ -6914,9 +7050,9 @@ async function startServer() {
   // POST /api/spatial/jobs/intersect — enqueue async intersect job
   app.post('/api/spatial/jobs/intersect', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
     try {
-      const { identity } = (req as any).auth;
+      const { identity, decodedToken } = (req as AuthedRequest).auth;
       const tenantId = identity.tenantId || null;
-      const userId = (req as any).auth.decodedToken.uid;
+      const userId = decodedToken.uid;
       const { feature1, feature2, force } = req.body || {};
       if (!feature1 || !feature1.geometry || !feature2 || !feature2.geometry) {
         return res.status(400).json({ error: 'Both feature1 and feature2 with geometry are required', code: 'INVALID_FEATURES' });
@@ -7138,25 +7274,32 @@ async function startServer() {
     try {
       const { tenantId } = await resolvePlanningTenant(req);
       const raw = req.body || {};
-      const erfNumber = String(raw.erfNumber || raw.parcelId || '1042').replace(/^erf\s*/i, '').trim();
-      const suburb = sanitizeAgentText(raw.suburb || 'Cape Town Metro', 80);
-      const zoningCode = String(raw.zoningCode || 'GB1').toUpperCase();
-      const extentM2 = clampInt(raw.extentM2, 750, 10, 5000000);
-      const valuationZar = clampInt(raw.valuationZar, 3500000, 10000, 1000000000);
-      
-      let coordLng = 18.4241;
-      let coordLat = -33.9249;
-      if (Array.isArray(raw.coordinates) && raw.coordinates.length === 2) {
-        coordLng = Number(raw.coordinates[0]);
-        coordLat = Number(raw.coordinates[1]);
-      } else if (raw.coordinates && typeof raw.coordinates === 'object') {
-        coordLng = Number(raw.coordinates.lng ?? raw.coordinates.lon ?? 18.4241);
-        coordLat = Number(raw.coordinates.lat ?? -33.9249);
+
+      const validation = validateParcelSuitabilityInput(raw, {
+        sanitizeSuburb: sanitizeAgentText,
+      });
+      if (validation.ok === false) {
+        return res.status(400).json({
+          success: false,
+          error: validation.error,
+          code: validation.code,
+          missingFields: validation.missingFields,
+        });
       }
 
-      if (coordLng === 0 && coordLat === 0) {
-        return res.status(400).json({ success: false, error: 'Spatial operations cannot be anchored on Null Island [0,0]', code: 'NULL_ISLAND' });
-      }
+      const {
+        parcelId,
+        erfNumber,
+        suburb,
+        zoningCode,
+        extentM2,
+        valuationZar,
+        coordinates,
+        provenance,
+        overriddenFields,
+        hasUserOverrides,
+      } = validation.value;
+      const [coordLng, coordLat] = coordinates;
 
       const mergedWeights = {
         ...DEFAULT_HOUSING_WEIGHTS,
@@ -7164,7 +7307,7 @@ async function startServer() {
       };
 
       const parcelRecord = {
-        id: raw.parcelId || `erf-${erfNumber}`,
+        id: parcelId,
         erfNumber,
         suburb,
         allotmentArea: suburb,
@@ -7196,6 +7339,9 @@ async function startServer() {
           suitabilityScore: score.compositeScore,
           suitabilityTier: score.tier,
           coordinates: [coordLng, coordLat],
+          provenance,
+          hasUserOverrides,
+          overriddenFields,
           tenantId
         }
       });
@@ -7214,7 +7360,7 @@ async function startServer() {
       });
     }
 
-    const identity = (req as any).auth?.identity;
+    const identity = (req as AuthedRequest).auth?.identity;
     if (!identity) {
       return next();
     }
@@ -7413,13 +7559,15 @@ async function startServer() {
     await handleReportVerification(req, res, reportSealVerificationDeps);
   });
 
+  const artifactVerifyBodyParsers = createArtifactVerifyBodyParsers();
+
   // 13A. Public Direct PDF Digest Lookup API
-  app.post("/api/reports/verify/artifact", planningLimiter, async (req, res) => {
+  app.post("/api/reports/verify/artifact", planningLimiter, ...artifactVerifyBodyParsers, async (req, res) => {
     await handleArtifactLookup(req, res, reportSealVerificationDeps);
   });
 
   // 13B. Public Cryptographic Artifact Byte Verification API (PBI-033 / FEAT-PERM-004)
-  app.post("/api/reports/verify/:sealId/artifact", planningLimiter, async (req, res) => {
+  app.post("/api/reports/verify/:sealId/artifact", planningLimiter, ...artifactVerifyBodyParsers, async (req, res) => {
     await handleArtifactVerification(req, res, reportSealVerificationDeps);
   });
 
@@ -7448,13 +7596,23 @@ async function startServer() {
         });
       }
 
+      const matchMeta = match.metadata as Record<string, any> | undefined;
+      const hasUserOverrides = Boolean(matchMeta?.hasUserOverrides);
+      const overriddenFields = Array.isArray(matchMeta?.overriddenFields)
+        ? matchMeta.overriddenFields
+        : [];
+      const attestationText = hasUserOverrides
+        ? `Cryptographically verified against immutable ledger (contains user-supplied assumptions: ${overriddenFields.join(', ')})`
+        : 'Cryptographically verified against immutable ledger';
+
       res.json({
         status: 'valid',
         sha256Digest: match.sha256Digest,
         dossierId: match.dossierId,
         verifiedAt: new Date().toISOString(),
         payloadFingerprint: match.sha256Digest.slice(0, 16),
-        attestationText: 'Cryptographically verified against immutable ledger',
+        attestationText,
+        ...(hasUserOverrides ? { hasUserOverrides: true, overriddenFields, provenance: matchMeta?.provenance } : {}),
         metadata: match.metadata
       });
     } catch (err) {
@@ -7697,7 +7855,7 @@ async function startServer() {
       const sealRecord = createReportSealRecord(mapped.canonical, {
         parcelId: sg26,
         reportType: 'due_diligence_dossier',
-        generatedByUserId: (req as any).auth?.identity?.uid,
+        generatedByUserId: (req as AuthedRequest).auth?.identity?.uid,
         expiresAt: null,
       });
       const sealStore = new ReportSealStore({ db });
@@ -7881,7 +8039,7 @@ async function startServer() {
         }
       }
 
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
       const summary = await sectionalTitleService.getSchemeByParentErf(
@@ -8012,7 +8170,7 @@ async function startServer() {
   app.get('/api/schemes/:schemeId', planningLimiter, requireAuth({ structuredErrors: true, allowApiKey: true }), async (req, res) => {
     try {
       const schemeId = String(req.params.schemeId);
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
       const scheme = await sectionalTitleService.getSchemeById(
@@ -8107,7 +8265,7 @@ async function startServer() {
         return res.status(400).json({ error: 'Invalid ingestion payload', code: 'INVALID_PAYLOAD' });
       }
 
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
 
@@ -8123,7 +8281,8 @@ async function startServer() {
 
       const result = await sectionalTitleIngestService.ingestScheme(payload);
       res.status(201).json(result);
-    } catch (err: any) {
+    } catch (rawErr: unknown) {
+      const err = rawErr as { code?: string; message?: string; pqSum?: number };
       if (err?.code === 'PQ_SUM_INTEGRITY_VIOLATION') {
         return res.status(400).json({
           error: err.message,
@@ -8163,7 +8322,7 @@ async function startServer() {
         });
       }
 
-      const auth = (req as any).auth;
+      const auth = (req as AuthedRequest).auth;
       const userTenant = auth?.identity?.tenantId;
       const isSuperAdmin = Boolean(auth?.identity?.role === 'super_admin' || auth?.identity?.isSuperAdmin);
 
@@ -8183,7 +8342,8 @@ async function startServer() {
         coctRollRecords: Array.isArray(body.coctRollRecords) ? body.coctRollRecords : [],
       });
       res.status(201).json(result);
-    } catch (err: any) {
+    } catch (rawErr: unknown) {
+      const err = rawErr as { code?: string; message?: string };
       if (err?.code === 'TENANT_MISMATCH') {
         return res.status(403).json({ error: err.message, code: err.code });
       }
@@ -8205,35 +8365,8 @@ async function startServer() {
   // Profile B: R450 Feasibility + 3D Massing (mathematical pre-feasibility)
   // ---------------------------------------------------------------------------
 
-  // Helper: construct and reuse Azure Blob artifact store for commercial sealed dossiers
-  let cachedCommercialBlobStore: {
-    connectionString: string;
-    container: string;
-    store: AzureArtifactBlobStore;
-  } | null = null;
-
-  const getCommercialBlobStore = (): AzureArtifactBlobStore | null => {
-    const cfg = getAzureStorageConfig();
-    if (!cfg) {
-      cachedCommercialBlobStore = null;
-      return null;
-    }
-    if (
-      !cachedCommercialBlobStore ||
-      cachedCommercialBlobStore.connectionString !== cfg.connectionString ||
-      cachedCommercialBlobStore.container !== cfg.container
-    ) {
-      cachedCommercialBlobStore = {
-        connectionString: cfg.connectionString,
-        container: cfg.container,
-        store: new AzureArtifactBlobStore({
-          connectionString: cfg.connectionString,
-          container: cfg.container,
-        }),
-      };
-    }
-    return cachedCommercialBlobStore.store;
-  };
+  // getCommercialBlobStore is defined above POST /api/billing/webhook so both
+  // billing and commercial fulfillment routes share the same Azure Blob store helper.
 
   // 4a. Pre-payment erf lookup — live City of Cape Town ArcGIS cadastre query.
   // Fails closed with 409 when multiple suburbs share the same erf number, and
@@ -8823,6 +8956,11 @@ async function startServer() {
           }
         }
 
+        const candidateTxs: Array<Record<string, unknown>> = [];
+        if (matchedTx) {
+          candidateTxs.push(matchedTx);
+        }
+
         if (!matchedTx && erfQuery) {
           const normalizedErf = erfQuery.replace(/^erf\s*/i, '').trim();
           if (normalizedErf) {
@@ -8837,25 +8975,33 @@ async function startServer() {
               .sort((a: Record<string, unknown>, b: Record<string, unknown>) =>
                 String(b.paidAt || '').localeCompare(String(a.paidAt || ''))
               );
-            matchedTx = erfMatches[0];
+            candidateTxs.push(...erfMatches);
           }
         }
 
-        if (matchedTx && typeof matchedTx.sealId === 'string') {
-          const candidateSealId = matchedTx.sealId.trim();
-          const seal = candidateSealId ? await sealStore.getSealById(candidateSealId) : null;
-          if (seal) {
-            resolvedSealId = seal.id;
-            resolvedShortCode =
-              seal.shortCode || `CW-${seal.id.slice(0, 8).toUpperCase()}`;
-            resolvedParcelId =
-              seal.parcelId ||
-              (typeof matchedTx.sg26 === 'string' && matchedTx.sg26.trim() ? matchedTx.sg26.trim() : undefined);
-          } else {
+        matchedTx = undefined;
+        for (const candidateTx of candidateTxs) {
+          if (typeof candidateTx.sealId !== 'string') continue;
+          const candidateSealId = candidateTx.sealId.trim();
+          if (!candidateSealId) continue;
+          const seal = await sealStore.getSealById(candidateSealId);
+          if (!seal) {
+            const safeSealId = String(candidateSealId).replace(/[\r\n]/g, '');
             console.warn(
-              `[Commercial Recovery] Skipping recovery link for tx=${String(matchedTx.pspReference || 'unknown')}: backing seal ${candidateSealId || 'missing'} not found in /report_seals`
+              `[Commercial Recovery] Skipping transaction with missing seal=${safeSealId}`
             );
+            continue;
           }
+          matchedTx = candidateTx;
+          resolvedSealId = seal.id || candidateSealId;
+          resolvedShortCode =
+            seal.shortCode || `CW-${resolvedSealId.slice(0, 8).toUpperCase()}`;
+          resolvedParcelId =
+            seal.parcelId ||
+            (typeof candidateTx.sg26 === 'string' && candidateTx.sg26.trim()
+              ? candidateTx.sg26.trim()
+              : undefined);
+          break;
         }
       }
 
