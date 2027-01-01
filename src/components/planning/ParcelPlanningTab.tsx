@@ -105,6 +105,7 @@ import type { DossierProfile } from '@/components/commercial/DossierTierComparis
 import { PermitRightsMatrixView } from './permitwise/PermitRightsMatrixView';
 import { getParcelSimulatorIdentityKey } from './permitwise/parcelSimulatorKey';
 import { EnvironmentalHazardCard } from './EnvironmentalHazardCard';
+import { AviationAirspaceCard } from './AviationAirspaceCard';
 import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import {
   Clock,
@@ -168,6 +169,7 @@ const SubViewLoadingFallback: React.FC = () => (
 
 export interface ParcelPlanningTabProps {
   feature: ErfRecord;
+  elevation?: number | null;
   constructionYear?: number | null;
   onConstructionYearChange?: (year: number | null) => void;
   blockerClientDeps?: StatutoryBlockerClientDeps;
@@ -177,6 +179,7 @@ export interface ParcelPlanningTabProps {
 
 export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   feature,
+  elevation,
   constructionYear: propConstructionYear,
   onConstructionYearChange,
   blockerClientDeps,
@@ -781,6 +784,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
               parcelSg26={typeof feature.id === 'string' ? feature.id : undefined}
             />
           )}
+
+          {/* 4c. SACAA Part 139 OLS, Helipad Cone & Part 101 RPAS Airspace Screener */}
+          <AviationAirspaceCard
+            feature={feature}
+            elevationAmslM={elevation}
+          />
 
           {/* 5. 1-Click Navigation to Full District Planning Studio */}
           <div className="pt-2">

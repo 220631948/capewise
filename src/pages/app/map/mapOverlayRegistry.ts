@@ -21,6 +21,10 @@
 
 import { point } from "@turf/helpers";
 import buffer from "@turf/buffer";
+export {
+  AVIATION_OLS_SURFACES_GEOJSON as aviationOlsSurfacesGeoJson,
+  RPAS_RESTRICTION_ZONES_GEOJSON as rpasRestrictionZonesGeoJson,
+} from '@/data/capeTownAviationCatalog';
 
 export interface ZoneFeatureProperties {
   zone: string;

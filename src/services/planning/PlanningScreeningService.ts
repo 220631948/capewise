@@ -50,6 +50,8 @@
 import { DevelopmentProposalInput, ScreeningAssessment, StatutoryRuleEvaluation, ScreeningStatus } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
 import { HeritageService } from './HeritageService.ts';
+import { AviationAirspaceScreeningService } from './AviationAirspaceScreeningService';
+import { CAPE_TOWN_AVIATION_CATALOG_VERSION } from '../../data/capeTownAviationCatalog';
 import { OFFICIAL_ZONING_CERTIFICATE_LOWER } from '../statutoryCitationConstants';
 import {
   dmsScheduleRepository,
@@ -346,6 +348,191 @@ export class PlanningScreeningService {
       });
     }
 
+    // Rule 5 & 6: SACAA Part 139 OLS & Registered Helipad Obstacle Cone Screening
+    const rawElevation =
+      proposal.groundElevationAmslM ??
+      pAny.elevationAmslM ??
+      pAny.elevation ??
+      (parcel.properties as Record<string, unknown> | undefined)?.elevationAmslM ??
+      (parcel.properties as Record<string, unknown> | undefined)?.elevation ??
+      null;
+    const parsedElevationAmslM =
+      typeof rawElevation === 'number' && Number.isFinite(rawElevation)
+        ? rawElevation
+        : typeof rawElevation === 'string' && rawElevation.trim() !== '' && Number.isFinite(Number(rawElevation))
+          ? Number(rawElevation)
+          : null;
+
+    const parcelGeometry =
+      pAny.geometry &&
+      (pAny.geometry.type === 'Polygon' || pAny.geometry.type === 'MultiPolygon')
+        ? pAny.geometry
+        : null;
+
+    const aviationScreening = AviationAirspaceScreeningService.screenParcel({
+      coordinates: parcelCoord,
+      geometry: parcelGeometry,
+      groundElevationAmslM: parsedElevationAmslM,
+      proposedHeightM: proposal.proposedHeightM,
+      proposedCraneHeightM: proposal.proposedCraneHeightM,
+      zoningCode: zoneRules?.code ?? null,
+    });
+
+    const isOutOfCoverageOrInvalidCoords =
+      aviationScreening.coordinates === null ||
+      aviationScreening.rpas.zoneClass === 'UNKNOWN_COVERAGE';
+    const isLowRiseOutsideModeledOls =
+      !isOutOfCoverageOrInvalidCoords &&
+      parsedElevationAmslM === null &&
+      proposal.groundElevationAmslM === undefined &&
+      aviationScreening.ols.governingSurface === null &&
+      aviationScreening.governingProposedHeightM < 45;
+    const isLowRiseOutsideModeledHelipad =
+      !isOutOfCoverageOrInvalidCoords &&
+      parsedElevationAmslM === null &&
+      proposal.groundElevationAmslM === undefined &&
+      aviationScreening.helipad.governingHelipad === null &&
+      aviationScreening.governingProposedHeightM < 45;
+
+    // Rule 5: SACAA-OLS-05 (Obstacle Limitation Surfaces)
+    if (aviationScreening.ols.verdict === 'UNKNOWN_COVERAGE' && !isLowRiseOutsideModeledOls) {
+      ruleEvaluations.push({
+        ruleId: 'SACAA-OLS-05',
+        ruleName: 'SACAA Part 139 Obstacle Limitation Surface (OLS) Ceiling',
+        ruleVersion: '2026.1',
+        category: 'aviation',
+        status: 'insufficient_data',
+        thresholdValue: 'UNKNOWN_COVERAGE (ground elevation AMSL and in-coverage coordinates required)',
+        proposedValue: `${aviationScreening.governingProposedHeightM}m AGL (elevation AMSL unverified)`,
+        message: aviationScreening.ols.reason,
+        policyReference: 'Civil Aviation Act 13 of 2009; SACAR Part 139 & ICAO Annex 14 Volume I',
+        recommendedFollowUp: aviationScreening.ols.recommendedFollowUp,
+      });
+    } else if (aviationScreening.ols.verdict === 'OLS_BREACH') {
+      ruleEvaluations.push({
+        ruleId: 'SACAA-OLS-05',
+        ruleName: 'SACAA Part 139 Obstacle Limitation Surface (OLS) Ceiling',
+        ruleVersion: '2026.1',
+        category: 'aviation',
+        status: 'constraint_identified',
+        thresholdValue: `${aviationScreening.ols.governingOlsCeilingAmslM}m AMSL (effective ${aviationScreening.ols.effectiveAglCapM}m AGL)`,
+        proposedValue: `${aviationScreening.ols.proposedTopAmslM}m AMSL (${aviationScreening.groundElevationAmslM}m + ${aviationScreening.governingProposedHeightM}m)`,
+        message: aviationScreening.ols.reason,
+        policyReference: 'Civil Aviation Act 13 of 2009; SACAR Part 139 & ICAO Annex 14 Volume I',
+        recommendedFollowUp: aviationScreening.ols.recommendedFollowUp,
+      });
+    } else if (aviationScreening.ols.verdict === 'OLS_APPROACH_REVIEW') {
+      ruleEvaluations.push({
+        ruleId: 'SACAA-OLS-05',
+        ruleName: 'SACAA Part 139 Obstacle Limitation Surface (OLS) Ceiling',
+        ruleVersion: '2026.1',
+        category: 'aviation',
+        status: 'review_required',
+        thresholdValue: `${aviationScreening.ols.governingOlsCeilingAmslM}m AMSL (effective ${aviationScreening.ols.effectiveAglCapM}m AGL)`,
+        proposedValue: `${aviationScreening.ols.proposedTopAmslM}m AMSL`,
+        message: aviationScreening.ols.reason,
+        policyReference: 'Civil Aviation Act 13 of 2009; SACAR Part 139 & ICAO Annex 14 Volume I',
+        recommendedFollowUp: aviationScreening.ols.recommendedFollowUp,
+      });
+    } else {
+      ruleEvaluations.push({
+        ruleId: 'SACAA-OLS-05',
+        ruleName: 'SACAA Part 139 Obstacle Limitation Surface (OLS) Ceiling',
+        ruleVersion: '2026.1',
+        category: 'aviation',
+        status: 'clear',
+        thresholdValue:
+          aviationScreening.ols.governingOlsCeilingAmslM !== null
+            ? `${aviationScreening.ols.governingOlsCeilingAmslM}m AMSL (effective ${aviationScreening.ols.effectiveAglCapM}m AGL)`
+            : 'Outside modeled aerodrome OLS surfaces',
+        proposedValue:
+          aviationScreening.ols.proposedTopAmslM !== null
+            ? `${aviationScreening.ols.proposedTopAmslM}m AMSL`
+            : `${aviationScreening.governingProposedHeightM}m AGL`,
+        message: isLowRiseOutsideModeledOls
+          ? `Outside modeled SACAA Part 139 OLS surfaces for FACT, FAYP, FAWN, and FASH. Note: ground elevation AMSL was not supplied; structures exceeding 45m AGL or inside OLS zones require verified AMSL elevation.`
+          : aviationScreening.ols.reason,
+        policyReference: 'Civil Aviation Act 13 of 2009; SACAR Part 139 & ICAO Annex 14 Volume I',
+        recommendedFollowUp: aviationScreening.ols.recommendedFollowUp,
+      });
+    }
+
+    // Rule 6: SACAA-HELIPAD-06 (Registered Helipad Obstacle Cone & Helipad Consent Review)
+    const proposesHelipadUse = /\b(helipad|helistop|heliport)\b/i.test(
+      `${proposal.proposedLandUse ?? ''} ${proposal.notes ?? ''}`,
+    );
+    if (
+      aviationScreening.helipad.verdict === 'UNKNOWN_COVERAGE' &&
+      !isLowRiseOutsideModeledHelipad
+    ) {
+      ruleEvaluations.push({
+        ruleId: 'SACAA-HELIPAD-06',
+        ruleName: 'SACAA Part 139 Registered Helipad Obstacle Cone & Consent Review',
+        ruleVersion: '2026.1',
+        category: 'aviation',
+        status: 'insufficient_data',
+        thresholdValue: 'UNKNOWN_COVERAGE (ground elevation AMSL and in-coverage coordinates required)',
+        proposedValue: `${aviationScreening.governingProposedHeightM}m AGL`,
+        message: aviationScreening.helipad.reason,
+        policyReference: 'Civil Aviation Act 13 of 2009; SACAR Part 139 Subpart 3 & ICAO Annex 14 Volume II',
+        recommendedFollowUp: aviationScreening.helipad.recommendedFollowUp,
+      });
+    } else if (aviationScreening.helipad.verdict === 'HELIPAD_CONE_BREACH') {
+      ruleEvaluations.push({
+        ruleId: 'SACAA-HELIPAD-06',
+        ruleName: 'SACAA Part 139 Registered Helipad Obstacle Cone & Consent Review',
+        ruleVersion: '2026.1',
+        category: 'aviation',
+        status: 'constraint_identified',
+        thresholdValue: `${aviationScreening.helipad.governingHelipad?.coneCeilingAmslM}m AMSL (${aviationScreening.helipad.governingHelipad?.name})`,
+        proposedValue: `${aviationScreening.ols.proposedTopAmslM}m AMSL`,
+        message: aviationScreening.helipad.reason,
+        policyReference: 'Civil Aviation Act 13 of 2009; SACAR Part 139 Subpart 3 & ICAO Annex 14 Volume II',
+        recommendedFollowUp: aviationScreening.helipad.recommendedFollowUp,
+      });
+    } else if (
+      aviationScreening.helipad.verdict === 'HELIPAD_PROXIMITY_REVIEW' ||
+      (proposesHelipadUse && aviationScreening.helipad.zoningAllowsHelipadConsent)
+    ) {
+      ruleEvaluations.push({
+        ruleId: 'SACAA-HELIPAD-06',
+        ruleName: 'SACAA Part 139 Registered Helipad Obstacle Cone & Consent Review',
+        ruleVersion: '2026.1',
+        category: 'aviation',
+        status: 'review_required',
+        thresholdValue: aviationScreening.helipad.governingHelipad
+          ? `${aviationScreening.helipad.governingHelipad.coneCeilingAmslM}m AMSL (${aviationScreening.helipad.governingHelipad.distanceM}m from ${aviationScreening.helipad.governingHelipad.name})`
+          : `Municipal Helipad/Helistop Consent Use (${zoneRules?.code ?? 'DMS'})`,
+        proposedValue:
+          aviationScreening.ols.proposedTopAmslM !== null
+            ? `${aviationScreening.ols.proposedTopAmslM}m AMSL`
+            : `${aviationScreening.governingProposedHeightM}m AGL`,
+        message: proposesHelipadUse
+          ? `Proposed Helipad/Helistop use in ${zoneRules?.code ?? 'DMS'} requires both CoCT MPBL consent use approval and SACAA Part 139 Subpart 3 heliport licensing.`
+          : aviationScreening.helipad.reason,
+        policyReference: 'Civil Aviation Act 13 of 2009; SACAR Part 139 Subpart 3 & ICAO Annex 14 Volume II',
+        recommendedFollowUp: aviationScreening.helipad.recommendedFollowUp,
+      });
+    } else {
+      ruleEvaluations.push({
+        ruleId: 'SACAA-HELIPAD-06',
+        ruleName: 'SACAA Part 139 Registered Helipad Obstacle Cone & Consent Review',
+        ruleVersion: '2026.1',
+        category: 'aviation',
+        status: 'clear',
+        thresholdValue: 'Outside modeled registered helipad obstacle cones',
+        proposedValue:
+          aviationScreening.ols.proposedTopAmslM !== null
+            ? `${aviationScreening.ols.proposedTopAmslM}m AMSL`
+            : `${aviationScreening.governingProposedHeightM}m AGL`,
+        message: isLowRiseOutsideModeledHelipad
+          ? 'Outside modeled obstacle cones of registered Cape Town hospital and commercial helipads. Note: verify ground elevation AMSL for tall structures or cranes.'
+          : aviationScreening.helipad.reason,
+        policyReference: 'Civil Aviation Act 13 of 2009; SACAR Part 139 Subpart 3 & ICAO Annex 14 Volume II',
+        recommendedFollowUp: aviationScreening.helipad.recommendedFollowUp,
+      });
+    }
+
     // Overall Status Determination (fail closed on insufficient_data rather than emitting clear)
     let overallStatus: ScreeningStatus = 'clear';
     if (ruleEvaluations.some(r => r.status === 'constraint_identified')) {
@@ -373,7 +560,8 @@ export class PlanningScreeningService {
         dms_schedule: DMS_SCHEDULE_VERSION,
         dms_schedule_version: DMS_SCHEDULE_VERSION,
         cadastre: 'CoCT-Cadastre-2024.3',
-        heritage: 'CoCT-HPOZ-2023.4'
+        heritage: 'CoCT-HPOZ-2023.4',
+        aviation_catalog: CAPE_TOWN_AVIATION_CATALOG_VERSION,
       },
       tenantId
     };

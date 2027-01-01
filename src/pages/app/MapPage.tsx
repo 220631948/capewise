@@ -704,6 +704,8 @@ import {
   zonationOverlayGeoJson,
   heritageOverlayGeoJson,
   d3ZoningIntensityGeoJson,
+  aviationOlsSurfacesGeoJson,
+  rpasRestrictionZonesGeoJson,
 } from './map/mapOverlayRegistry';
 import { MapWorkspaceProvider } from './map/MapWorkspaceContext';
 import { MapSearchZone } from './map/MapSearchZone';
@@ -7551,6 +7553,49 @@ export const MapPage = () => {
                 'fill-color': ['get', 'color'],
                 'fill-opacity': 0.35,
                 'fill-outline-color': '#166534'
+              }}
+            />
+          </Source>
+        )}
+
+        {activeLayers.includes('aviation_ols_surfaces') && (
+          <Source id="aviation-ols-surfaces-src" type="geojson" data={aviationOlsSurfacesGeoJson}>
+            <Layer
+              id="aviation-ols-surfaces-fill"
+              type="fill"
+              paint={{
+                'fill-color': ['get', 'color'],
+                'fill-opacity': (layerOpacities['aviation_ols_surfaces'] ?? 0.35) * 0.65,
+              }}
+            />
+            <Layer
+              id="aviation-ols-surfaces-line"
+              type="line"
+              paint={{
+                'line-color': ['get', 'outlineColor'],
+                'line-width': 1.5,
+                'line-dasharray': [3, 2],
+              }}
+            />
+          </Source>
+        )}
+
+        {activeLayers.includes('rpas_restriction_zones') && (
+          <Source id="rpas-restriction-zones-src" type="geojson" data={rpasRestrictionZonesGeoJson}>
+            <Layer
+              id="rpas-restriction-zones-fill"
+              type="fill"
+              paint={{
+                'fill-color': ['get', 'color'],
+                'fill-opacity': (layerOpacities['rpas_restriction_zones'] ?? 0.3) * 0.55,
+              }}
+            />
+            <Layer
+              id="rpas-restriction-zones-line"
+              type="line"
+              paint={{
+                'line-color': ['get', 'outlineColor'],
+                'line-width': 1.5,
               }}
             />
           </Source>

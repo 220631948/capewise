@@ -75,6 +75,21 @@ export interface SubScreenerAdapters {
     requiredApplicationType?: 'REZONING' | 'CONSENT_USE' | 'DEPARTURE' | 'PRIMARY_RIGHT';
     hasFatalRestriction?: boolean;
   };
+  aviationScreener?: {
+    verdict?:
+      | 'OLS_BREACH'
+      | 'OLS_APPROACH_REVIEW'
+      | 'HELIPAD_CONE_BREACH'
+      | 'HELIPAD_PROXIMITY_REVIEW'
+      | 'WITHIN_LIMITS'
+      | 'UNKNOWN_COVERAGE';
+    governingSurface?: string | null;
+    governingFacilityCode?: string | null;
+    olsCeilingAmslM?: number | null;
+    proposedTopAmslM?: number | null;
+    helipadConeBreach?: boolean;
+    rpasZoneClass?: string | null;
+  };
 }
 
 export interface StatutoryHardBlockerFinding {
@@ -150,6 +165,7 @@ export class StatutoryHardBlockerService {
     // raw boolean flags, so the gate works before those layers are ingested.
     const heritageScreener = context?.subScreeners?.heritageScreener;
     const environmentalScreener = context?.subScreeners?.environmentalScreener;
+    const aviationScreener = context?.subScreeners?.aviationScreener;
     const isDeclaredGrade = (grade?: string) =>
       grade === 'Grade 1' || grade === 'Grade 2' || grade === '1' || grade === '2';
     const screenerHazardTypes = environmentalScreener?.hazardTypes ?? [];
@@ -394,6 +410,65 @@ export class StatutoryHardBlockerService {
       ),
     });
 
+    // 10. Civil Aviation: SACAA Part 139 OLS / Helipad Obstacle Cone Breach (FATAL_BLOCKER)
+    const isAviationHelipadBreach = Boolean(
+      aviationScreener?.verdict === 'HELIPAD_CONE_BREACH' ||
+        aviationScreener?.helipadConeBreach === true
+    );
+    const isAviationOlsFatal = Boolean(
+      aviationScreener?.verdict === 'OLS_BREACH' || isAviationHelipadBreach
+    );
+    const aviationFatalCitationKey = isAviationHelipadBreach
+      ? 'SACAA_PART_139_HELIPORT'
+      : 'SACAA_PART_139_OLS';
+
+    findings.push({
+      key: 'AVIATION_OLS_BREACH',
+      name: isAviationHelipadBreach
+        ? 'SACAA Part 139 Registered Helipad Obstacle Cone Penetration'
+        : 'SACAA Part 139 Obstacle Limitation Surface (OLS) Penetration',
+      statute: getStatutoryCitation(aviationFatalCitationKey).fullCitation,
+      severity: 'FATAL_BLOCKER',
+      reason:
+        aviationScreener?.governingSurface &&
+        aviationScreener.olsCeilingAmslM != null &&
+        aviationScreener.proposedTopAmslM != null
+          ? `Proposed top elevation (${aviationScreener.proposedTopAmslM}m AMSL) penetrates ${aviationScreener.governingSurface} (${aviationScreener.olsCeilingAmslM}m AMSL). Construction or crane erection is prohibited without formal SACAA and ATNS obstacle clearance.`
+          : 'Proposed building or crane elevation penetrates a protected SACAA Part 139 aerodrome obstacle limitation surface or registered helipad cone.',
+      active: isAviationOlsFatal,
+      scoreDeduction: 0,
+      statutoryNotice: formatStatutoryNotice(
+        aviationFatalCitationKey,
+        'Obstacle limitation surface penetration requires mandatory SACAA obstacle evaluation and ATNS aeronautical study prior to construction or crane erection.'
+      ),
+    });
+
+    // 11. Civil Aviation: SACAA Part 139 Approach / Helipad Proximity Review (CONDITIONAL_GATE)
+    const isAviationConditional = Boolean(
+      !isAviationOlsFatal &&
+        (aviationScreener?.verdict === 'OLS_APPROACH_REVIEW' ||
+          aviationScreener?.verdict === 'HELIPAD_PROXIMITY_REVIEW')
+    );
+    const aviationConditionalCitationKey =
+      aviationScreener?.verdict === 'HELIPAD_PROXIMITY_REVIEW'
+        ? 'SACAA_PART_139_HELIPORT'
+        : 'SACAA_PART_139_OLS';
+
+    findings.push({
+      key: 'AVIATION_AIRSPACE_CLEARANCE',
+      name: 'SACAA / ATNS Airspace Obstacle Clearance Gate',
+      statute: getStatutoryCitation(aviationConditionalCitationKey).fullCitation,
+      severity: 'CONDITIONAL_GATE',
+      reason:
+        'Erf lies beneath an active aerodrome approach/transitional surface or within a registered helipad obstacle cone. Formal SACAA and ATNS notification is required before plan approval or tower crane erection.',
+      active: isAviationConditional,
+      scoreDeduction: 15,
+      statutoryNotice: formatStatutoryNotice(
+        aviationConditionalCitationKey,
+        'Site lies within a modeled aviation obstacle surface or helipad buffer; submit AMSL structure and crane heights to SACAA and ATNS for confirmation.'
+      ),
+    });
+
     // Compute Totals & Verdict
     const activeFatalBlockers = findings.filter((f) => f.active && f.severity === 'FATAL_BLOCKER');
     const activeConditionalGates = findings.filter(
@@ -456,8 +531,11 @@ export class StatutoryHardBlockerService {
       context?.isFloodLineHazard !== undefined || environmentalSubScreenerAttested;
     const hasCoreLayerEvidence =
       hasHeritageAttested && hasCoastalAttested && hasFloodAttested;
+    const aviationUnknownCoverage = aviationScreener?.verdict === 'UNKNOWN_COVERAGE';
     const hasVerifiedCoreLayerEvidence =
-      evidenceStatus === 'SERVER_VERIFIED_SPATIAL' && hasCoreLayerEvidence;
+      evidenceStatus === 'SERVER_VERIFIED_SPATIAL' &&
+      hasCoreLayerEvidence &&
+      !aviationUnknownCoverage;
 
     if (hasFatalBlocker) {
       scoreCap = 25;
