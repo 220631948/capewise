@@ -729,3 +729,216 @@ test('dossier generate enforces atomic Free Pilot 5-export cap across concurrent
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('provincial farm dossier generate rejects invalid EO payloads with HTTP 400 before sealing', async () => {
+  const baseFarmPayload = {
+    jurisdictionMode: 'provincial_farm',
+    isProvincialFarm: true,
+    PRCL_KEY: 'W053C009000000000162000440',
+    FARM_NAME: 'BEAUFORT WEST Farm',
+    PORTION_NO: '44/162',
+    RD_name: 'BEAUFORT WEST',
+    DISTRICT: 'Central Karoo',
+    MUNICNAME: 'Beaufort West',
+    coordinates: [22.5829, -32.3567],
+  };
+
+  const invalidCases: Array<{ label: string; body: Record<string, unknown> }> = [
+    {
+      label: 'cloudCoverPercent > 100',
+      body: { ...baseFarmPayload, ndvi: { acquisitionDate: '2026-09-14', cloudCoverPercent: 105 } },
+    },
+    {
+      label: 'cloudCoverPercent < 0',
+      body: { ...baseFarmPayload, ndvi: { acquisitionDate: '2026-09-14', cloudCoverPercent: -2 } },
+    },
+    {
+      label: 'invalid calendar ISO date',
+      body: { ...baseFarmPayload, ndvi: { acquisitionDate: '2026-02-31', cloudCoverPercent: 12 } },
+    },
+    {
+      label: 'non-ISO acquisitionDate',
+      body: { ...baseFarmPayload, ndvi: { acquisitionDate: 'not-a-date', cloudCoverPercent: 12 } },
+    },
+    {
+      label: 'unknown wildfire riskTier',
+      body: { ...baseFarmPayload, wildfire: { riskTier: 'CRITICAL', activeFiresWithin10km: 1 } },
+    },
+    {
+      label: 'negative activeFiresWithin10km',
+      body: { ...baseFarmPayload, wildfire: { riskTier: 'MODERATE', activeFiresWithin10km: -1 } },
+    },
+    {
+      label: 'negative historicalFiresWithin5km',
+      body: { ...baseFarmPayload, wildfire: { riskTier: 'LOW', historicalFiresWithin5km: -3 } },
+    },
+    {
+      label: 'invalid wildfire queriedAt',
+      body: { ...baseFarmPayload, wildfire: { riskTier: 'LOW', queriedAt: 'yesterday' } },
+    },
+  ];
+
+  const ledgerBefore = ledger.size;
+  for (const tc of invalidCases) {
+    const res = await post(tc.body);
+    assert.equal(res.status, 400, `Expected HTTP 400 for ${tc.label}`);
+    const body = (await res.json()) as any;
+    assert.equal(body.success, false, `Expected success=false for ${tc.label}`);
+    assert.equal(body.code, 'INVALID_EO_PAYLOAD', `Expected INVALID_EO_PAYLOAD for ${tc.label}`);
+  }
+  assert.equal(ledger.size, ledgerBefore, 'Invalid EO payloads must not write to verificationLedger');
+});
+
+test('provincial farm dossier generate enforces quota before persisting seals and returns HTTP 402 QUOTA_EXHAUSTED', async () => {
+  const store = new Map<string, any>();
+  const savedSeals: any[] = [];
+  const farmLedger = new Map<string, any>();
+  let txLock: Promise<void> = Promise.resolve();
+
+  // Pre-seed exhausted Free Pilot subscription (5/5 used)
+  store.set('subscriptions/farm-exhausted-tenant', {
+    tenantId: 'farm-exhausted-tenant',
+    planId: 'free',
+    status: 'active',
+    exportsUsed: 5,
+    exportQuota: 5,
+    currentPeriodEnd: '2027-01-31T00:00:00Z',
+  });
+
+  const makeDocRef = (col: string, id: string) => {
+    const key = `${col}/${id}`;
+    return {
+      get: async () => ({
+        exists: store.has(key),
+        data: () => (store.has(key) ? { ...store.get(key) } : undefined),
+      }),
+      set: async (data: any, options?: { merge?: boolean }) => {
+        if (col === 'report_seals') {
+          savedSeals.push({ id, ...data });
+        }
+        if (options?.merge && store.has(key)) {
+          store.set(key, { ...store.get(key), ...data });
+        } else {
+          store.set(key, { ...data });
+        }
+      },
+      collection: () => ({
+        doc: () => ({
+          get: async () => ({ exists: false, data: () => undefined }),
+        }),
+      }),
+    };
+  };
+
+  const transactionalDb = {
+    collection: (col: string) => ({
+      doc: (id: string) => makeDocRef(col, id),
+    }),
+    runTransaction: async <T>(updateFn: (tx: any) => Promise<T>): Promise<T> => {
+      const prev = txLock;
+      let release!: () => void;
+      txLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
+      try {
+        const tx = {
+          get: async (ref: any) => ref.get(),
+          set: (ref: any, data: any, options?: any) => ref.set(data, options),
+          update: (ref: any, data: any) => ref.set(data, { merge: true }),
+        };
+        return await updateFn(tx);
+      } finally {
+        release();
+      }
+    },
+  };
+
+  let activeTenant = 'farm-exhausted-tenant';
+  const farmApp = express();
+  farmApp.use(express.json());
+  farmApp.post('/api/planning/dossier/generate', createPlanningDossierHandler({
+    getDb: () => transactionalDb,
+    sanitizeAgentText,
+    clampInt: (v, def, min, max) => {
+      const n = v === undefined ? def : Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, Math.floor(n)));
+    },
+    planningError: (res, err) => {
+      res.status(err?.status || 500).json({
+        success: false,
+        error: err?.message || 'Planning request failed',
+        code: err?.code || 'PLANNING_ERROR',
+      });
+    },
+    resolvePlanningTenant: async () => ({ tenantId: activeTenant }),
+    verificationLedger: farmLedger,
+  }));
+
+  const srv = await new Promise<Server>((resolve) => {
+    const s = farmApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = srv.address();
+  if (!addr || typeof addr === 'string') throw new Error('no ephemeral port');
+
+  try {
+    const validFarmBody = {
+      jurisdictionMode: 'provincial_farm',
+      isProvincialFarm: true,
+      PRCL_KEY: 'W053C009000000000162000440',
+      FARM_NAME: 'BEAUFORT WEST Farm',
+      PORTION_NO: '44/162',
+      RD_name: 'BEAUFORT WEST',
+      DISTRICT: 'Central Karoo',
+      MUNICNAME: 'Beaufort West',
+      coordinates: [22.5829, -32.3567],
+      ndvi: {
+        sceneId: 'S2A_34HBH_20260914_0_L2A',
+        acquisitionDate: '2026-09-14',
+        cloudCoverPercent: 6.5,
+        sceneCount: 3,
+      },
+      wildfire: {
+        riskTier: 'MODERATE',
+        activeFiresWithin10km: 1,
+        historicalFiresWithin5km: 2,
+        queriedAt: '2026-09-15T08:00:00Z',
+      },
+    };
+
+    // 1. Exhausted tenant gets HTTP 402 QUOTA_EXHAUSTED with zero seals persisted
+    const exhaustedRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(validFarmBody),
+    });
+    assert.equal(exhaustedRes.status, 402);
+    const exhaustedJson = (await exhaustedRes.json()) as any;
+    assert.equal(exhaustedJson.code, 'QUOTA_EXHAUSTED');
+    assert.equal(exhaustedJson.upgradeUrl, '/app/settings?tab=billing');
+    assert.equal(savedSeals.length, 0, 'Exhausted tenant must not persist any seal to ReportSealStore');
+    assert.equal(farmLedger.size, 0, 'Exhausted tenant must not write to verificationLedger');
+
+    // 2. Non-exhausted tenant succeeds, persists seal & ledger entry with client-submitted EO provenance
+    activeTenant = 'farm-active-tenant';
+    const okRes = await realFetch(`http://127.0.0.1:${addr.port}/api/planning/dossier/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(validFarmBody),
+    });
+    assert.equal(okRes.status, 200);
+    const okJson = (await okRes.json()) as any;
+    assert.equal(okJson.success, true);
+    assert.equal(okJson.jurisdictionMode, 'provincial_farm');
+    assert.match(okJson.shortCode, /^CW-[A-F0-9]{8}$/);
+    assert.equal(savedSeals.length, 1, 'Successful provincial farm export must persist seal');
+    assert.equal(farmLedger.size, 1, 'Successful provincial farm export must record ledger entry');
+    const canonical = JSON.parse(savedSeals[0].canonicalJson);
+    assert.equal(canonical.eoSource, 'client_submitted');
+    assert.equal(canonical.eoNdviSummary.cloudCoverPercent, 6.5);
+    assert.equal(canonical.eoWildfireSummary.riskTier, 'MODERATE');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
