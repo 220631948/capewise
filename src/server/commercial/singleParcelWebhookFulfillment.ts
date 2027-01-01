@@ -64,9 +64,11 @@ import type {
   LiquorVenueSubtype,
 } from '../../services/permitwise/LiquorComplianceService.ts';
 import { lookupLiveCoctErf } from './coctErfLookupService.ts';
-import type {
-  DossierProfile,
-  PaymentGatewayService,
+import {
+  decodeUnitCustomStr5,
+  normalizeOptionalUnitField,
+  type DossierProfile,
+  type PaymentGatewayService,
 } from '../../services/commercial/PaymentGatewayService.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { TransactionLedger } from '../../services/billing/TransactionLedger.ts';
@@ -82,6 +84,8 @@ export interface ParsedSingleParcelWebhook {
   profile: DossierProfile;
   sg26?: string;
   uid?: string;
+  schemeNumber?: string;
+  sectionNumber?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -157,7 +161,16 @@ export function parseSingleParcelWebhookPayload(
         : 'TIER_1_FACTUAL';
   const rawSg26 = String(rawBody.custom_str4 ?? rawBody.sg26 ?? '').trim();
   const sg26 = rawSg26 || undefined;
-  const rawUid = String(rawBody.custom_str5 ?? rawBody.uid ?? '').trim();
+  const rawCustomStr5 = String(rawBody.custom_str5 ?? '').trim();
+  const decodedUnitMeta = decodeUnitCustomStr5(rawCustomStr5);
+  const hasEncodedUnitMeta = Boolean(decodedUnitMeta.schemeNumber || decodedUnitMeta.sectionNumber);
+  const schemeNumber =
+    normalizeOptionalUnitField(rawBody.schemeNumber, 64) ?? decodedUnitMeta.schemeNumber;
+  const sectionNumber =
+    normalizeOptionalUnitField(rawBody.sectionNumber, 32) ?? decodedUnitMeta.sectionNumber;
+  const rawUid = String(
+    rawBody.uid ?? (hasEncodedUnitMeta ? (decodedUnitMeta.uid ?? '') : rawCustomStr5)
+  ).trim();
   const uid = rawUid || undefined;
   const metadata =
     rawBody.metadata && typeof rawBody.metadata === 'object' && !Array.isArray(rawBody.metadata)
@@ -175,6 +188,8 @@ export function parseSingleParcelWebhookPayload(
     profile,
     sg26,
     uid,
+    schemeNumber,
+    sectionNumber,
     metadata,
   };
 }
@@ -390,6 +405,8 @@ export async function fulfillSingleParcelWebhookPayment(
       profile: parsed.profile,
       uid: parsed.uid,
       sg26: persistedSg26,
+      schemeNumber: parsed.schemeNumber,
+      sectionNumber: parsed.sectionNumber,
       sealId: verifiedSealId,
       shortCode: fulfilled.sealRecord.shortCode,
       metadata: parsed.metadata,

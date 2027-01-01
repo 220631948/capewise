@@ -143,6 +143,38 @@ export interface SectionalSchemeSummaryResponse {
   scheme?: SectionalSchemeRecord;
 }
 
+/**
+ * Sanitized, scheme-level summary safe for unauthenticated guest screening.
+ * Intentionally excludes raw Deeds unit rosters, door lists, EUA arrays,
+ * tenant identifiers, and arbitrary metadata.
+ */
+export interface PublicSectionalSchemePreview {
+  schemeNumber: string;
+  name: string;
+  parentErfId: string;
+  status: SchemeStatus;
+  registrationDate: string;
+  totalSections: number;
+  totalFloorAreaSqm: number;
+  staS32_4AlteredQuota: boolean;
+  pqSum: number;
+  pqIntegrityStatus: PqIntegrityStatus;
+}
+
+export interface PublicSectionalSchemePreviewResponse {
+  hasSectionalScheme: boolean;
+  scheme: PublicSectionalSchemePreview | null;
+  euaDisclaimer: string;
+  rosterAccessNotice: string;
+  ratesEstimate?: {
+    valuationZar: number | null;
+    monthlyRatesZar: number | null;
+    statutoryExemptionZar: number | null;
+    ratesProvenance: RatesProvenance;
+    ratesEstimate: SectionalUnitRecord['ratesEstimate'];
+  } | null;
+}
+
 export interface SectionalTitleIngestPayload {
   schemeNumber: string;
   parentErfId: string;

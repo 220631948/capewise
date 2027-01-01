@@ -48,8 +48,8 @@ import {
   type SectionalUnitRecord,
   type SectionalSchemeDetailResponse,
   type SectionalSchemeSummaryResponse,
+  type PublicSectionalSchemePreviewResponse,
   type PqIntegrityStatus,
-  type RatesProvenance,
   STSMA_EUA_DISCLAIMER,
   STATUTORY_PQ_SUM_MIN,
   STATUTORY_PQ_SUM_MAX,
@@ -59,9 +59,23 @@ import {
   type TenantQueryOptions,
   sectionalTitleRepository,
 } from '@/db/sectionalTitleRepository';
-import { SpatialComputationService } from '@/services/SpatialComputationService';
+import {
+  calculateSectionalUnitRates,
+  type UnitRatesResult,
+} from '@/services/property/sectionalUnitRates';
 
 export { STSMA_EUA_DISCLAIMER };
+export type { UnitRatesResult };
+
+export const PUBLIC_ROSTER_ACCESS_NOTICE =
+  'Full Deeds Office sectional title unit rosters, individual door lists, and exclusive use schedules are tenant-scoped for Pro and Team subscribers and are not publicly redistributed. Purchase a single-unit commercial dossier or upgrade to a Pro/Team workspace for full roster access.';
+
+export interface PublicSchemePreviewQuery {
+  parentErfId?: string;
+  schemeNumber?: string;
+  unitValuationZar?: number | null;
+  zoning?: string;
+}
 
 export interface GetUnitsOptions {
   zoning?: string;
@@ -69,14 +83,6 @@ export interface GetUnitsOptions {
   allowSuperAdmin?: boolean;
   limit?: number;
   offset?: number;
-}
-
-export interface UnitRatesResult {
-  valuationZar: number | null;
-  monthlyRatesZar: number | null;
-  statutoryExemptionZar: number | null;
-  ratesProvenance: RatesProvenance;
-  ratesEstimate: SectionalUnitRecord['ratesEstimate'];
 }
 
 export class SectionalTitleService {
@@ -187,6 +193,92 @@ export class SectionalTitleService {
   }
 
   /**
+   * Computes statutory PQ sum and integrity status in [0.9999, 1.0001].
+   */
+  private computePqIntegrity(rawUnits: ReadonlyArray<{ participationQuota?: number | null }>): {
+    pqSum: number;
+    pqIntegrityStatus: PqIntegrityStatus;
+  } {
+    const pqSumRaw = rawUnits.reduce((acc, u) => acc + (u.participationQuota || 0), 0);
+    const pqSum = Number(pqSumRaw.toFixed(6));
+
+    let pqIntegrityStatus: PqIntegrityStatus = 'BALANCED';
+    if (pqSum < STATUTORY_PQ_SUM_MIN || pqSum > STATUTORY_PQ_SUM_MAX) {
+      pqIntegrityStatus = 'PQ_SUM_INTEGRITY_VIOLATION';
+    } else if (Math.abs(pqSum - 1.0) > 0.00005) {
+      pqIntegrityStatus = 'PQ_ROUNDING_DISCREPANCY';
+    }
+
+    return { pqSum, pqIntegrityStatus };
+  }
+
+  /**
+   * Public, unauthenticated scheme integrity preview.
+   * Returns ONLY sanitized scheme-level summary metadata, statutory PQ integrity status,
+   * STSMA EUA disclaimer, and optional independent per-unit GV2025 rates estimate.
+   * Never returns raw Deeds Office unit roster rows, door numbers, EUA arrays, tenant IDs, or PII.
+   */
+  public async getPublicSchemePreview(
+    query: PublicSchemePreviewQuery,
+  ): Promise<PublicSectionalSchemePreviewResponse> {
+    const cleanParentErf = (query.parentErfId ?? '').trim();
+    const cleanSchemeNumber = (query.schemeNumber ?? '').trim();
+
+    let scheme: SectionalSchemeRecord | null = null;
+    if (cleanParentErf) {
+      scheme = await this.repository.getSchemeByParentErf(cleanParentErf, undefined, {
+        allowSuperAdmin: true,
+      });
+    }
+    if (!scheme && cleanSchemeNumber) {
+      scheme = await this.repository.getSchemeByNumber(cleanSchemeNumber, undefined, {
+        allowSuperAdmin: true,
+      });
+    }
+
+    const ratesEstimate =
+      query.unitValuationZar !== undefined && query.unitValuationZar !== null
+        ? this.calculateUnitRates(query.unitValuationZar, query.zoning)
+        : null;
+
+    if (!scheme) {
+      return {
+        hasSectionalScheme: false,
+        scheme: null,
+        euaDisclaimer: STSMA_EUA_DISCLAIMER,
+        rosterAccessNotice: PUBLIC_ROSTER_ACCESS_NOTICE,
+        ratesEstimate,
+      };
+    }
+
+    const rawUnits = await this.repository.getSectionsBySchemeId(
+      scheme.id,
+      scheme.tenantId,
+      { allowSuperAdmin: true },
+    );
+    const { pqSum, pqIntegrityStatus } = this.computePqIntegrity(rawUnits);
+
+    return {
+      hasSectionalScheme: true,
+      scheme: {
+        schemeNumber: scheme.schemeNumber,
+        name: scheme.name,
+        parentErfId: scheme.parentErfId,
+        status: scheme.status,
+        registrationDate: scheme.registrationDate,
+        totalSections: scheme.totalSections,
+        totalFloorAreaSqm: scheme.totalFloorAreaSqm,
+        staS32_4AlteredQuota: Boolean(scheme.staS32_4AlteredQuota),
+        pqSum,
+        pqIntegrityStatus,
+      },
+      euaDisclaimer: STSMA_EUA_DISCLAIMER,
+      rosterAccessNotice: PUBLIC_ROSTER_ACCESS_NOTICE,
+      ratesEstimate,
+    };
+  }
+
+  /**
    * Standalone per-unit statutory rate calculation delegating to canonical `coctFY2025()`.
    * Under MPRA Act 6 of 2004 s10(1) and s46, rates are computed ONLY from an independent
    * per-unit municipal roll valuation. Unmatched units return `PENDING` with null rates.
@@ -195,35 +287,7 @@ export class SectionalTitleService {
     unitValuationZar: number | null | undefined,
     zoning: string = 'Single Residential 1',
   ): UnitRatesResult {
-    const hasVerifiedValuation =
-      unitValuationZar !== null &&
-      unitValuationZar !== undefined &&
-      Number.isFinite(unitValuationZar) &&
-      unitValuationZar > 0;
-
-    if (!hasVerifiedValuation) {
-      return {
-        valuationZar: null,
-        monthlyRatesZar: null,
-        statutoryExemptionZar: null,
-        ratesProvenance: 'PENDING',
-        ratesEstimate: null,
-      };
-    }
-
-    const matrix = SpatialComputationService.coctFY2025(unitValuationZar, zoning);
-    return {
-      valuationZar: unitValuationZar,
-      monthlyRatesZar: matrix.monthlyPropertyRatesZar,
-      statutoryExemptionZar: matrix.exemptValueZar,
-      ratesProvenance: 'PROVENANCE_MUNICIPAL_ROLL',
-      ratesEstimate: {
-        monthlyRatesZar: matrix.monthlyPropertyRatesZar,
-        statutoryExemptionZar: matrix.exemptValueZar,
-        formula: 'computed from the City of Cape Town GV2025 statutory sliding-tier bands',
-        advisory: 'Advisory calculation based on verified CoCT municipal roll valuation',
-      },
-    };
+    return calculateSectionalUnitRates(unitValuationZar, zoning);
   }
 }
 

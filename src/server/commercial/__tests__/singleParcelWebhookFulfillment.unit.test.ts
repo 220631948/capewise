@@ -322,6 +322,36 @@ describe('singleParcelWebhookFulfillment', () => {
     assert.equal(timeoutResult.body.code, 'SEAL_STORE_UNAVAILABLE');
   });
 
+  test('parseSingleParcelWebhookPayload decodes sectional title unit metadata from custom_str5 with and without uid', () => {
+    const guestUnit = parseSingleParcelWebhookPayload({
+      payment_status: 'COMPLETE',
+      pf_payment_id: '9000456',
+      amount_gross: '199.00',
+      email_address: 'guest@example.com',
+      custom_str1: '1029',
+      custom_str2: 'Sea Point',
+      custom_str3: 'TIER_1_FACTUAL',
+      custom_str5: 'scheme=SS+124%2F2018&section=12',
+    });
+    assert.equal(guestUnit.schemeNumber, 'SS 124/2018');
+    assert.equal(guestUnit.sectionNumber, '12');
+    assert.equal(guestUnit.uid, undefined);
+
+    const signedInUnit = parseSingleParcelWebhookPayload({
+      payment_status: 'COMPLETE',
+      pf_payment_id: '9000457',
+      amount_gross: '450.00',
+      email_address: 'pro@example.com',
+      custom_str1: '1029',
+      custom_str2: 'Sea Point',
+      custom_str3: 'TIER_2_FEASIBILITY',
+      custom_str5: 'scheme=SS+124%2F2018&section=12&uid=uid_unit_buyer_7',
+    });
+    assert.equal(signedInUnit.schemeNumber, 'SS 124/2018');
+    assert.equal(signedInUnit.sectionNumber, '12');
+    assert.equal(signedInUnit.uid, 'uid_unit_buyer_7');
+  });
+
   test('fulfills TIER_3_LIQUOR_SITING webhook payment using stored session liquor metadata and persists liquor_siting_dossier seal', async () => {
     const db = makeInMemoryDb();
     const blobStore = makeInMemoryBlobStore();
