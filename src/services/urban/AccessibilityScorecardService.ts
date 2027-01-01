@@ -45,14 +45,32 @@ import type {
 } from '../../types/accessibilityScorecard';
 
 const MINUTES: readonly AccessibilityMinutes[] = [5, 10, 15];
-const DEFAULT_TIMEOUT_MS = 250;
+export const DEFAULT_TIMEOUT_MS = 2500;
 const DEFAULT_NETWORK_VERSION = DEFAULT_WESTERN_CAPE_NETWORK_VERSION;
+
+export class UpstreamContourError extends Error {
+  public readonly code: string;
+
+  public constructor(message: string, code = 'invalid-contour', options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'UpstreamContourError';
+    this.code = code;
+  }
+}
+
+export interface RoutingTimeoutEvent {
+  timeoutMs: number;
+  networkVersion: string;
+  reason: string;
+  timestampMs: number;
+}
 
 export class DeterministicNetworkProviderAdapter implements AccessibilityNetworkProvider {
   public constructor(
     private readonly provider?: AccessibilityNetworkProvider,
     private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
-    private readonly networkVersion: string = DEFAULT_NETWORK_VERSION
+    private readonly networkVersion: string = DEFAULT_NETWORK_VERSION,
+    private readonly onRoutingTimeout?: (event: RoutingTimeoutEvent) => void
   ) {}
 
   public async getContours(request: AccessibilityNetworkRequest): Promise<NetworkContourResult> {
@@ -77,6 +95,18 @@ export class DeterministicNetworkProviderAdapter implements AccessibilityNetwork
           }), boundedRequest.timeoutMs);
         })
       ]);
+      if (result.status === 'timeout') {
+        try {
+          this.onRoutingTimeout?.({
+            timeoutMs: boundedRequest.timeoutMs,
+            networkVersion: result.networkVersion ?? this.networkVersion,
+            reason: result.reason,
+            timestampMs: Date.now()
+          });
+        } catch {
+          // Telemetry callbacks must never break routing responses.
+        }
+      }
       return result;
     } finally {
       if (timer) clearTimeout(timer);
@@ -90,7 +120,10 @@ export interface AccessibilityScorecardOptions {
   transportProvider?: OsmTransportProvider;
   amenityCatalog?: LocalAmenityCatalog;
   networkVersion?: string;
+  onRoutingTimeout?: (event: RoutingTimeoutEvent) => void;
 }
+
+export type AccessibilityScorecardRunner = Pick<AccessibilityScorecardService, 'computeScorecard'>;
 
 export class AccessibilityScorecardService {
   private readonly networkProvider: AccessibilityNetworkProvider;
@@ -104,11 +137,50 @@ export class AccessibilityScorecardService {
     this.networkProvider = new DeterministicNetworkProviderAdapter(
       options.networkProvider,
       this.timeoutMs,
-      this.networkVersion
+      this.networkVersion,
+      options.onRoutingTimeout
     );
     this.amenityCatalog =
       options.amenityCatalog ??
       new LocalAmenityCatalog({ transportProvider: options.transportProvider });
+  }
+
+  public getNetworkVersion(): string {
+    return this.networkVersion;
+  }
+
+  public async scoreFromContours(
+    parcelSg26: string,
+    rawContours: NetworkContourSet,
+    amenities?: readonly AccessibilityAmenity[]
+  ): Promise<AccessibilityScorecard> {
+    if (!parcelSg26 || typeof parcelSg26 !== 'string') {
+      throw new ValidationError('parcelSg26 is required.', 'invalid-parcel');
+    }
+
+    const contours = validateContourSet(rawContours);
+    const resolvedAmenities =
+      amenities !== undefined
+        ? amenities
+        : await this.amenityCatalog.queryByContour(contours.minutes15);
+    const counts = countAmenitiesWithinContour(resolvedAmenities, contours.minutes15);
+    const total = Object.values(counts).reduce((sum, count) => sum + (count ?? 0), 0);
+
+    return {
+      parcelSg26,
+      status: 'available',
+      walkScore15Min: Math.min(100, total * 10),
+      transitScore15Min: Math.min(
+        100,
+        counts.mycitiBusStops * 20 + counts.railStations * 30
+      ),
+      amenitiesWithin15MinWalk: counts,
+      isochroneContours: contours,
+      provenance: {
+        networkVersion: contours.networkVersion,
+        evidenceTier: 'Tier 0'
+      }
+    };
   }
 
   public async computeScorecard(
@@ -144,29 +216,7 @@ export class AccessibilityScorecardService {
       };
     }
 
-    const contours = validateContourSet(result.contours);
-    const resolvedAmenities =
-      amenities !== undefined
-        ? amenities
-        : await this.amenityCatalog.queryByContour(contours.minutes15);
-    const counts = countAmenitiesWithinContour(resolvedAmenities, contours.minutes15);
-    const total = Object.values(counts).reduce((sum, count) => sum + (count ?? 0), 0);
-
-    return {
-      parcelSg26,
-      status: 'available',
-      walkScore15Min: Math.min(100, total * 10),
-      transitScore15Min: Math.min(
-        100,
-        counts.mycitiBusStops * 20 + counts.railStations * 30
-      ),
-      amenitiesWithin15MinWalk: counts,
-      isochroneContours: contours,
-      provenance: {
-        networkVersion: contours.networkVersion,
-        evidenceTier: 'Tier 0'
-      }
-    };
+    return this.scoreFromContours(parcelSg26, result.contours, amenities);
   }
 }
 
@@ -260,12 +310,17 @@ function validateContourSet(contours: NetworkContourSet): NetworkContourSet {
   for (const field of fields) {
     const feature = contours[field];
     if (!feature || feature.type !== 'Feature' || feature.geometry?.type !== 'Polygon') {
-      throw new ValidationError(`${field} must be a GeoJSON Polygon Feature.`, 'invalid-contour');
+      throw new UpstreamContourError(`${field} must be a GeoJSON Polygon Feature.`, 'invalid-contour');
     }
-    validateAndSanitizeFeature(feature as unknown as Parameters<typeof validateAndSanitizeFeature>[0]);
+    try {
+      validateAndSanitizeFeature(feature as unknown as Parameters<typeof validateAndSanitizeFeature>[0]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : `${field} contains invalid GeoJSON.`;
+      throw new UpstreamContourError(detail, 'invalid-contour', { cause: error });
+    }
   }
   if (!contours.networkVersion) {
-    throw new ValidationError('networkVersion is required.', 'invalid-network-version');
+    throw new UpstreamContourError('networkVersion is required.', 'invalid-network-version');
   }
   return contours;
 }
