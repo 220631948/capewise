@@ -56,9 +56,13 @@ import type {
   ProviderHealthStatus
 } from '@/types/geospatialProvider';
 import { dataGovernor } from '@/services/DataGovernor';
-import { resolveBrowserProxyUrl } from '@/utils/apiConfig';
+import { resolveApiUrl } from '@/utils/apiConfig';
 import { haversineMeters } from '@/utils/haversine';
 import { findDiscoveredLayerMetadata } from './providerLayerHelpers';
+import {
+  checkOverpassHealth,
+  queryOverpass,
+} from '../overpass/overpassGateway';
 
 export interface TransitAmenityRecord {
   id: string;
@@ -107,73 +111,54 @@ export class OsmTransportProvider implements GeospatialDataProvider {
   public readonly description = 'Multi-mirror Overpass transit stop, road infrastructure, and pedestrian accessibility analysis.';
   public readonly defaultAttribution = '© OpenStreetMap contributors (ODbL 1.0)';
 
-  private readonly OVERPASS_MIRRORS = [
-    'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter'
-  ];
-
   public async checkHealth(): Promise<ProviderHealthStatus> {
     const startMs = Date.now();
-    const probeQuery = '[out:json][timeout:5];out count;';
     const isBrowser = typeof window !== 'undefined';
-    const results = await Promise.allSettled(
-      this.OVERPASS_MIRRORS.map(async (mirror) => {
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/x-www-form-urlencoded'
-        };
-        if (!isBrowser) {
-          headers['User-Agent'] = 'CapeWise-GIS/2.0';
-        }
-        const res = await fetch(resolveBrowserProxyUrl(mirror), {
-          method: 'POST',
-          headers,
-          body: `data=${encodeURIComponent(probeQuery)}`,
-          signal: AbortSignal.timeout(4000)
+
+    if (isBrowser) {
+      const url = resolveApiUrl('/api/context/transit/health');
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(4000),
         });
+        const latencyMs = Date.now() - startMs;
         if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+          return {
+            status: 'offline',
+            message: `Transit health endpoint returned HTTP ${res.status}`,
+            lastChecked: new Date().toISOString(),
+            latencyMs,
+          };
         }
-        return mirror;
-      })
-    );
-
-    const latencyMs = Date.now() - startMs;
-    const healthyCount = results.filter((r) => r.status === 'fulfilled').length;
-    const totalCount = this.OVERPASS_MIRRORS.length;
-    const lastChecked = new Date().toISOString();
-
-    if (healthyCount === totalCount) {
-      return {
-        status: 'ready',
-        message: `All ${totalCount} Overpass mirrors operational`,
-        lastChecked,
-        latencyMs
-      };
+        const payload = (await res.json()) as Partial<ProviderHealthStatus>;
+        return {
+          status:
+            payload.status === 'ready' || payload.status === 'degraded' || payload.status === 'offline'
+              ? payload.status
+              : 'offline',
+          message: payload.message || 'Overpass transit gateway health checked',
+          lastChecked: payload.lastChecked || new Date().toISOString(),
+          latencyMs: typeof payload.latencyMs === 'number' ? payload.latencyMs : latencyMs,
+        };
+      } catch (err: unknown) {
+        const detail = err instanceof Error ? err.message : String(err);
+        return {
+          status: 'offline',
+          message: `Transit health endpoint unreachable (${detail})`,
+          lastChecked: new Date().toISOString(),
+          latencyMs: Date.now() - startMs,
+        };
+      }
     }
 
-    if (healthyCount > 0) {
-      return {
-        status: 'degraded',
-        message: `${healthyCount}/${totalCount} Overpass mirrors operational`,
-        lastChecked,
-        latencyMs
-      };
-    }
-
-    const failureDetails = results
-      .map((r, idx) =>
-        r.status === 'rejected'
-          ? `${this.OVERPASS_MIRRORS[idx]}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`
-          : null
-      )
-      .filter(Boolean)
-      .join('; ');
-
+    const health = await checkOverpassHealth({ timeoutMs: 4000 });
     return {
-      status: 'offline',
-      message: `All Overpass mirrors unreachable (${failureDetails})`,
-      lastChecked,
-      latencyMs
+      status: health.status,
+      message: health.message,
+      lastChecked: health.lastChecked,
+      latencyMs: health.latencyMs,
     };
   }
 
@@ -236,6 +221,27 @@ export class OsmTransportProvider implements GeospatialDataProvider {
     return dataGovernor.executeGovernedQuery<PropertyTransitSummary>(
       cacheKey,
       async () => {
+        if (typeof window !== 'undefined') {
+          const params = new URLSearchParams({
+            lon: String(lon),
+            lat: String(lat),
+            radiusMeters: String(radiusMeters),
+          });
+          const res = await fetch(resolveApiUrl(`/api/context/transit?${params.toString()}`), {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!res.ok) {
+            throw new Error(`Overpass transit query failed: HTTP ${res.status}`);
+          }
+          const summary = (await res.json()) as PropertyTransitSummary;
+          return {
+            ...summary,
+            attribution: summary.attribution || this.defaultAttribution,
+          };
+        }
+
         const amenities = await this.queryNearbyTransitNodes(lon, lat, radiusMeters);
 
         // Sort amenities by distance
@@ -315,68 +321,57 @@ export class OsmTransportProvider implements GeospatialDataProvider {
       out body 40;
     `.trim();
 
-    const errors: string[] = [];
-    const isBrowser = typeof window !== 'undefined';
-
-    for (const mirror of this.OVERPASS_MIRRORS) {
-      try {
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/x-www-form-urlencoded'
-        };
-        if (!isBrowser) {
-          headers['User-Agent'] = 'CapeWise-GIS/2.0';
-        }
-        const res = await fetch(resolveBrowserProxyUrl(mirror), {
-          method: 'POST',
-          headers,
-          body: `data=${encodeURIComponent(qlQuery)}`,
-          signal: AbortSignal.timeout(6000)
-        });
-
-        if (!res.ok) {
-          errors.push(`${mirror}: HTTP ${res.status}`);
-          continue;
-        }
-
-        const data = await res.json();
-        if (!Array.isArray(data.elements)) {
-          errors.push(`${mirror}: malformed Overpass response`);
-          continue;
-        }
-
-        const records: TransitAmenityRecord[] = [];
-        for (const el of data.elements) {
-          const kind = classifyTransitOsmTags(el?.tags);
-          if (!kind) continue;
-
-          const elLon = el.lon;
-          const elLat = el.lat;
-          if (!Number.isFinite(elLon) || !Number.isFinite(elLat)) continue;
-
-          const dist = Math.round(haversineMeters(lat, lon, elLat, elLon));
-          const defaultName =
-            kind === 'bus_stop'
-              ? 'Bus Stop'
-              : kind === 'train_station'
-                ? 'Train Station'
-                : 'Taxi Rank';
-          const name = el.tags?.name || defaultName;
-
-          records.push({
-            id: `osm_${el.id}`,
-            name,
-            type: kind,
-            coordinates: [elLon, elLat] as [number, number],
-            distanceMeters: dist
-          });
-        }
-        return records;
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        errors.push(`${mirror}: ${detail}`);
-      }
+    let gatewayResult;
+    try {
+      gatewayResult = await queryOverpass<{
+        elements?: Array<{
+          id?: number | string;
+          lon?: number;
+          lat?: number;
+          tags?: Record<string, string | undefined>;
+        }>;
+      }>({
+        query: qlQuery,
+        timeoutMs: 6000,
+      });
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(`Overpass transit query failed (${detail})`);
     }
 
-    throw new Error(`Overpass transit query failed across all mirrors (${errors.join('; ')})`);
+    const data = gatewayResult.data;
+    if (!Array.isArray(data?.elements)) {
+      throw new Error(
+        `Overpass transit query failed (${gatewayResult.endpointUsed}: malformed Overpass response)`,
+      );
+    }
+
+    const records: TransitAmenityRecord[] = [];
+    for (const el of data.elements) {
+      const kind = classifyTransitOsmTags(el?.tags);
+      if (!kind) continue;
+
+      const elLon = el.lon;
+      const elLat = el.lat;
+      if (!Number.isFinite(elLon) || !Number.isFinite(elLat)) continue;
+
+      const dist = Math.round(haversineMeters(lat, lon, elLat as number, elLon as number));
+      const defaultName =
+        kind === 'bus_stop'
+          ? 'Bus Stop'
+          : kind === 'train_station'
+            ? 'Train Station'
+            : 'Taxi Rank';
+      const name = el.tags?.name || defaultName;
+
+      records.push({
+        id: `osm_${el.id}`,
+        name,
+        type: kind,
+        coordinates: [elLon as number, elLat as number] as [number, number],
+        distanceMeters: dist,
+      });
+    }
+    return records;
   }
 }

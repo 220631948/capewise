@@ -128,6 +128,8 @@ import {
 import { SpatialComputationService } from '../services/SpatialComputationService.ts';
 import { OsmTransportProvider } from '../services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from '../services/geospatialProviders/StacSentinelProvider.ts';
+
+const sharedMcpOsmTransportProvider = new OsmTransportProvider();
 import { createCogReflectanceSampler } from '../services/earthObservation/sentinelCogSampler.ts';
 import { getSuburbList } from '../services/suburbRegistryService.ts';
 import {
@@ -1217,8 +1219,11 @@ export function createCapewiseMcpServerWithDeps(
       assertValidCoordinates(longitude, latitude);
 
       try {
-        const provider = new OsmTransportProvider();
-        const res = await provider.getPropertyTransitSummary(longitude, latitude, radiusMeters);
+        const res = await sharedMcpOsmTransportProvider.getPropertyTransitSummary(
+          longitude,
+          latitude,
+          radiusMeters,
+        );
 
         return {
           content: [

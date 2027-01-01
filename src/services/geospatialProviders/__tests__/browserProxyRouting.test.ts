@@ -211,8 +211,8 @@ describe('hpozLiveAdapter — browser /api/proxy routing vs Node direct fetch', 
   });
 });
 
-describe('OsmTransportProvider — browser /api/proxy POST routing without User-Agent', () => {
-  it('routes checkHealth() and transit queries through /api/proxy in browsers without User-Agent', async () => {
+describe('OsmTransportProvider — browser server-side transit routes vs Node Overpass gateway', () => {
+  it('routes checkHealth() and transit queries to server /api/context/transit* routes in browsers', async () => {
     installSimulatedBrowserWindow('https://capewise-fd-dev.web.app/app/map');
     const calls: Array<{ url: string; method?: string; headers: Record<string, string>; body?: string }> = [];
 
@@ -222,17 +222,41 @@ describe('OsmTransportProvider — browser /api/proxy POST routing without User-
       headers.forEach((v, k) => {
         headerRecord[k.toLowerCase()] = v;
       });
+      const url = String(input);
       calls.push({
-        url: String(input),
+        url,
         method: init?.method,
         headers: headerRecord,
         body: typeof init?.body === 'string' ? init.body : undefined,
       });
+      if (url.includes('/api/context/transit/health')) {
+        return new Response(
+          JSON.stringify({
+            status: 'ready',
+            message: 'Overpass endpoint operational',
+            lastChecked: new Date().toISOString(),
+            latencyMs: 12,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
       return new Response(
         JSON.stringify({
-          elements: [
-            { id: 101, lon: 18.4242, lat: -33.9248, tags: { highway: 'bus_stop', name: 'Civic Centre' } },
-          ],
+          transitScore: 65,
+          nearestTransitStop: {
+            id: 'osm_101',
+            name: 'Civic Centre',
+            type: 'bus_stop',
+            coordinates: [18.4242, -33.9248],
+            distanceMeters: 15,
+          },
+          busStopsCount500m: 1,
+          railStationsCount1000m: 0,
+          taxiRanksCount1000m: 0,
+          walkabilityAssessment: 'GOOD',
+          amenities: [],
+          retrievedAt: new Date().toISOString(),
+          attribution: '© OpenStreetMap contributors (ODbL 1.0)',
         }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
@@ -241,34 +265,24 @@ describe('OsmTransportProvider — browser /api/proxy POST routing without User-
     const provider = new OsmTransportProvider();
     const health = await provider.checkHealth();
     assert.strictEqual(health.status, 'ready');
-    assert.strictEqual(calls.length, 2);
-
-    const proxiedTargets = calls.map((c) => new URL(c.url).searchParams.get('url'));
-    assert.deepEqual(proxiedTargets, [
-      'https://overpass-api.de/api/interpreter',
-      'https://overpass.kumi.systems/api/interpreter',
-    ]);
-    for (const call of calls) {
-      assert.strictEqual(new URL(call.url).pathname, '/api/proxy');
-      assert.strictEqual(call.method, 'POST');
-      assert.strictEqual(call.headers['content-type'], 'application/x-www-form-urlencoded');
-      assert.strictEqual(call.headers['user-agent'], undefined, 'Browser requests must not send User-Agent');
-      assert.ok(call.body?.startsWith('data='));
-    }
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(new URL(calls[0].url).pathname, '/api/context/transit/health');
+    assert.strictEqual(calls[0].method, 'GET');
+    assert.strictEqual(calls[0].headers['user-agent'], undefined, 'Browser requests must not send User-Agent');
 
     calls.length = 0;
     const transit = await provider.getPropertyTransitSummary(18.4241, -33.9249, 800);
     assert.strictEqual(transit.state, 'LIVE');
     assert.strictEqual(calls.length, 1);
-    assert.strictEqual(new URL(calls[0].url).pathname, '/api/proxy');
-    assert.strictEqual(
-      new URL(calls[0].url).searchParams.get('url'),
-      'https://overpass-api.de/api/interpreter',
-    );
+    const transitUrl = new URL(calls[0].url);
+    assert.strictEqual(transitUrl.pathname, '/api/context/transit');
+    assert.strictEqual(transitUrl.searchParams.get('lon'), '18.4241');
+    assert.strictEqual(transitUrl.searchParams.get('lat'), '-33.9249');
+    assert.strictEqual(transitUrl.searchParams.get('radiusMeters'), '800');
     assert.strictEqual(calls[0].headers['user-agent'], undefined);
   });
 
-  it('keeps direct upstream URLs and User-Agent header in Node contexts', async () => {
+  it('uses a single gateway-governed health check with compliant contact User-Agent in Node contexts', async () => {
     const calls: Array<{ url: string; headers: Record<string, string> }> = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
@@ -282,11 +296,10 @@ describe('OsmTransportProvider — browser /api/proxy POST routing without User-
 
     const provider = new OsmTransportProvider();
     await provider.checkHealth();
-    assert.deepEqual(
-      calls.map((c) => c.url),
-      ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'],
-    );
-    assert.strictEqual(calls[0].headers['user-agent'], 'CapeWise-GIS/2.0');
+    assert.strictEqual(calls.length, 1, 'checkHealth must probe only the single active Overpass endpoint');
+    assert.strictEqual(calls[0].url, 'https://overpass-api.de/api/interpreter');
+    assert.notStrictEqual(calls[0].headers['user-agent'], 'CapeWise-GIS/2.0');
+    assert.match(calls[0].headers['user-agent'] ?? '', /^CapeWise\/1\.0 \(.+\)$/);
   });
 });
 

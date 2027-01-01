@@ -53,6 +53,7 @@ import {
   createSpatialAnalyzeHandler,
   type GeminiRouteDependencies,
 } from './geminiRoutes.ts';
+import { resetOverpassGatewayForTesting } from '../../services/overpass/overpassGateway.ts';
 
 const realFetch = globalThis.fetch;
 const originalKey = process.env.GEMINI_API_KEY;
@@ -574,6 +575,7 @@ async function withCustomAreaSummaryServer(
     }),
   };
 
+  resetOverpassGatewayForTesting({ minIntervalMs: 0 });
   globalThis.fetch = (async (input: any, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input?.url ?? '';
     return opts.fetchImpl(url, init);
@@ -606,6 +608,7 @@ async function withCustomAreaSummaryServer(
   try {
     await run(`http://127.0.0.1:${addr.port}/api/gemini`);
   } finally {
+    resetOverpassGatewayForTesting();
     localServer.close();
     globalThis.fetch = prevFetch;
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
@@ -735,7 +738,8 @@ test('areaSummary cache hit returns cache: true with 0 upstream and 0 Gemini cal
       assert.equal(tenant2Res.status, 200);
       const tenant2Json = await tenant2Res.json();
       assert.equal(tenant2Json.cache, undefined);
-      assert.equal(upstreamCalls, 10);
+      // 4 fresh non-Overpass upstreams + 1 shared OverpassGateway LRU cache hit for identical public OSM coords.
+      assert.equal(upstreamCalls, 9);
       assert.equal(geminiCalls, 2);
       assert.ok(store.getCollection('areaSummaries').has(`tenant-2_${expectedHash}`));
     },

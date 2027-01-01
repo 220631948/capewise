@@ -76,6 +76,7 @@ import { App } from 'firebase-admin/app';
 import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
 import { resolveSolarProviderKey, buildSolarInsightsUrl } from '../../services/solar/solarProviderKey.ts';
+import { queryOverpass } from '../../services/overpass/overpassGateway.ts';
 import { resolveWardDemographics } from '../../data/wardDemographics.ts';
 import { sendSafeError } from '../http/sendSafeError.ts';
 import {
@@ -620,26 +621,21 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
 
         const fetchOsmAmenities = async (): Promise<unknown[]> => {
           const overpassQuery = `[out:json][timeout:15];(node["amenity"](around:500,${lat},${lon});way["amenity"](around:500,${lat},${lon}););out:body 200;`;
-          const osmRes = await fetch('https://overpass-api.de/api/interpreter', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: `data=${encodeURIComponent(overpassQuery)}`,
-            signal: AbortSignal.timeout(AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.overpass),
+          const gatewayResult = await queryOverpass<{ elements?: unknown[] }>({
+            query: overpassQuery,
+            timeoutMs: AREA_SUMMARY_UPSTREAM_TIMEOUTS_MS.overpass,
+            fetchImpl: fetch,
           });
-          if (osmRes.ok) {
-            const osmJson = await osmRes.json();
-            return (osmJson?.elements ?? [])
-              .filter((e: any) => e.tags?.amenity)
-              .map((e: any) => ({
-                amenity: e.tags.amenity,
-                name: e.tags.name,
-                lat: e.lat ?? e.center?.lat,
-                lon: e.lon ?? e.center?.lon,
-                tags: e.tags,
-              }))
-              .slice(0, 50);
-          }
-          return [];
+          return (gatewayResult.data?.elements ?? [])
+            .filter((e: any) => e.tags?.amenity)
+            .map((e: any) => ({
+              amenity: e.tags.amenity,
+              name: e.tags.name,
+              lat: e.lat ?? e.center?.lat,
+              lon: e.lon ?? e.center?.lon,
+              tags: e.tags,
+            }))
+            .slice(0, 50);
         };
 
         const fetchGoogleSolar = async (): Promise<any> => {

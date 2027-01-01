@@ -67,7 +67,11 @@ import type {
   EvidenceItem,
   ToolResult,
 } from '../types';
-import { buildCombinedSignal, readBoundedJson } from './boundedFetch';
+import { readBoundedJson } from './boundedFetch';
+import {
+  getConfiguredOverpassEgressHosts,
+  queryOverpass,
+} from '../../services/overpass/overpassGateway';
 
 export interface OsmQueryInput {
   query: string;
@@ -90,11 +94,6 @@ interface OverpassResponse {
   remark?: string;
   elements?: OverpassElement[];
 }
-
-const OVERPASS_ENDPOINTS: readonly string[] = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-];
 
 const DEFAULT_TIMEOUT_SECONDS = 30;
 const MAX_TIMEOUT_SECONDS = 60;
@@ -199,31 +198,6 @@ function assertBoundedCapeTownOverpassQuery(query: string): void {
   }
 }
 
-async function overpassFetch(
-  fetcher: typeof fetch,
-  endpoint: string,
-  query: string,
-  timeoutMs: number,
-  parentSignal?: AbortSignal
-): Promise<OverpassResponse> {
-  const res = await fetcher(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json',
-      'User-Agent': 'CapeWiseAgent/0.1 (urban-intelligence-agent)',
-    },
-    body: new URLSearchParams({ data: query }).toString(),
-    signal: buildCombinedSignal(timeoutMs, parentSignal),
-  });
-  if (!res.ok) {
-    throw new Error(`Overpass HTTP ${res.status} from ${endpoint}`);
-  }
-  return readBoundedJson<OverpassResponse>(res, {
-    label: 'Overpass response',
-  });
-}
-
 export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQueryInput> {
   const handler = async (
     input: OsmQueryInput,
@@ -252,37 +226,15 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
     );
     const timeoutMs = timeoutSeconds * 1000;
 
-    let payload: OverpassResponse | undefined;
-    let sourceUrl = '';
-    let lastError: Error | undefined;
-
-    for (const endpoint of OVERPASS_ENDPOINTS) {
-      if (ctx.signal?.aborted) {
-        const abortErr = new Error('osm_query aborted');
-        abortErr.name = 'AbortError';
-        throw abortErr;
-      }
-      try {
-        payload = await overpassFetch(
-          deps.fetch,
-          endpoint,
-          query,
-          timeoutMs,
-          ctx.signal
-        );
-        sourceUrl = endpoint;
-        break;
-      } catch (err) {
-        if (ctx.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
-          throw err;
-        }
-        lastError = err instanceof Error ? err : new Error(String(err));
-      }
-    }
-
-    if (!payload) {
-      throw lastError ?? new Error('Overpass query failed with no diagnostics');
-    }
+    const gatewayResult = await queryOverpass<OverpassResponse>({
+      query,
+      fetchImpl: deps.fetch,
+      signal: ctx.signal,
+      timeoutMs,
+      readJson: <T>(res: Response, label: string) => readBoundedJson<T>(res, { label }),
+    });
+    const payload = gatewayResult.data;
+    const sourceUrl = gatewayResult.endpointUsed;
 
     if (typeof payload.remark === 'string' && !Array.isArray(payload.elements)) {
       throw new Error(`Overpass runtime remark: ${payload.remark}`);
@@ -350,7 +302,7 @@ export function createOsmQueryTool(deps: AgentEngineDeps): CapeWiseTool<OsmQuery
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: ['overpass-api.de', 'overpass.kumi.systems'],
+    egress: getConfiguredOverpassEgressHosts(),
     handler,
   };
 }

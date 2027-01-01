@@ -90,10 +90,30 @@ export interface SeasonalSpectralDeltaContextProvider {
   getSeasonalSpectralDelta(lon: number, lat: number): Promise<unknown>;
 }
 
+export interface TransitContextProvider {
+  getPropertyTransitSummary(
+    lon: number,
+    lat: number,
+    radiusMeters?: number,
+  ): Promise<{
+    data: unknown;
+    state: string;
+    error?: string;
+    sourceAttribution?: string;
+  }>;
+  checkHealth(): Promise<{
+    status: 'ready' | 'degraded' | 'offline' | 'unconfigured';
+    message: string;
+    lastChecked: string;
+    latencyMs?: number;
+  }>;
+}
+
 export interface ContextRouteDependencies {
   stacProvider: StacObservationProvider;
   fireStationProvider?: NearestFireStationContextProvider;
   spectralDeltaProvider?: SeasonalSpectralDeltaContextProvider;
+  transitProvider?: TransitContextProvider;
 }
 
 /** GET /api/context/weather — Open-Meteo current conditions for a coordinate. */
@@ -553,6 +573,86 @@ export function createSeasonalSpectralDeltaHandler(
       return res.json(delta);
     } catch (err: unknown) {
       return sendSafeError(res, err, { message: "Failed to compute seasonal spectral delta" });
+    }
+  };
+}
+
+/** GET /api/context/transit?lat=&lon=&radiusMeters= — Gateway-governed OSM transit summary. */
+export function createTransitContextHandler(
+  deps: Pick<ContextRouteDependencies, 'transitProvider'>,
+): RequestHandler {
+  return async (req, res) => {
+    try {
+      const lat = parseFloat(req.query.lat as string);
+      const lon = parseFloat(req.query.lon as string);
+
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+        return res.status(400).json({
+          error: "SpatialBoundaryFailure: Missing or invalid geographic lat/lon parameters. Latitude [-90, 90], Longitude [-180, 180]."
+        });
+      }
+
+      if (Math.abs(lon) < 0.001 && Math.abs(lat) < 0.001) {
+        return res.status(400).json({
+          error: "SpatialThresholdFailure: Null-Island coordinates [0,0] strictly rejected."
+        });
+      }
+
+      const rawRadius = req.query.radiusMeters !== undefined ? Number(req.query.radiusMeters) : 800;
+      const radiusMeters = Number.isFinite(rawRadius)
+        ? Math.min(Math.max(Math.round(rawRadius), 50), 5000)
+        : 800;
+
+      if (!deps.transitProvider) {
+        return res.status(503).json({
+          status: 'unavailable',
+          error: 'Transit context provider is not configured.',
+          attribution: '© OpenStreetMap contributors (ODbL 1.0)',
+          retrievedAt: new Date().toISOString(),
+        });
+      }
+
+      const governed = await deps.transitProvider.getPropertyTransitSummary(lon, lat, radiusMeters);
+      if (!governed || governed.state === 'UNAVAILABLE' || !governed.data) {
+        return res.status(503).json({
+          status: 'unavailable',
+          error: governed?.error || 'Overpass transit service is currently unavailable.',
+          attribution: governed?.sourceAttribution || '© OpenStreetMap contributors (ODbL 1.0)',
+          retrievedAt: new Date().toISOString(),
+        });
+      }
+
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'public, max-age=300');
+      res.setHeader('x-capewise-provenance', 'osm-overpass-gateway');
+      return res.json(governed.data);
+    } catch (err: unknown) {
+      return sendSafeError(res, err, { message: "Failed to resolve transit context" });
+    }
+  };
+}
+
+/** GET /api/context/transit/health — Gateway-governed active Overpass endpoint health probe. */
+export function createTransitHealthHandler(
+  deps: Pick<ContextRouteDependencies, 'transitProvider'>,
+): RequestHandler {
+  return async (_req, res) => {
+    try {
+      if (!deps.transitProvider) {
+        return res.status(503).json({
+          status: 'offline',
+          message: 'Transit context provider is not configured.',
+          lastChecked: new Date().toISOString(),
+        });
+      }
+
+      const health = await deps.transitProvider.checkHealth();
+      res.setHeader('content-type', 'application/json');
+      res.setHeader('cache-control', 'no-store');
+      res.setHeader('x-capewise-provenance', 'osm-overpass-gateway');
+      return res.status(200).json(health);
+    } catch (err: unknown) {
+      return sendSafeError(res, err, { message: "Failed to check transit provider health" });
     }
   };
 }
