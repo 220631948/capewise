@@ -18,8 +18,9 @@
  *   'capewise:open-commercial-checkout' without importing router or role state.
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Preserved erf, source, inferred plan, and billing returnTo when
- *     routing unauthenticated guests to /sign-up via buildCommercialCheckoutSignUpUrl.
+ *   - 2026-12-30: Record the computed billing target URL via redirectToAuth while
+ *     preserving erf, source, inferred plan, and billing returnTo on /sign-up via
+ *     buildCommercialCheckoutSignUpUrl.
  *   - 2026-12-24: Routed in-app upgrade events to /app/settings?tab=billing for
  *     billing admins, added non-admin toast fallback to avoid RequireRole denial,
  *     and routed guests to /sign-up.
@@ -28,6 +29,7 @@
 
 import { useEffect } from 'react';
 import type { NavigateFunction } from 'react-router';
+import { redirectToAuth } from '@/hooks/useAuthRedirect';
 import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
 import {
   buildAuthRouteUrl,
@@ -120,9 +122,13 @@ export function useCommercialCheckoutRouting(
     if (typeof window === 'undefined') return;
     const handleOpenCommercialCheckout = (event: Event) => {
       const detail = (event as CustomEvent<unknown>).detail;
+      const target = buildCommercialCheckoutBillingUrl(detail);
 
       if (!isAuthenticated) {
-        navigate(buildCommercialCheckoutSignUpUrl(detail));
+        const signUpUrl = buildCommercialCheckoutSignUpUrl(detail);
+        const queryIdx = signUpUrl.indexOf('?');
+        const search = queryIdx >= 0 ? signUpUrl.slice(queryIdx) : undefined;
+        redirectToAuth(navigate, '/sign-up', { returnTo: target, search });
         return;
       }
 
@@ -135,7 +141,6 @@ export function useCommercialCheckoutRouting(
         return;
       }
 
-      const target = buildCommercialCheckoutBillingUrl(detail);
       navigate(target);
     };
     window.addEventListener(COMMERCIAL_CHECKOUT_EVENT, handleOpenCommercialCheckout);

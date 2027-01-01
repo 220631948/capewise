@@ -2056,7 +2056,7 @@ export const ImportPage = ({
                   </div>
                 )}
 
-                <div className="overflow-x-auto max-h-96 border border-surface-200 rounded bg-canvas">
+                <div className="overflow-x-auto max-h-96 border border-surface-200 rounded bg-canvas scroll-pad-sticky-header">
                   <Table disableWrapper caption="Import parcel resolution results" className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-surface-100 border-b border-surface-300">
                       <tr>

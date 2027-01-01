@@ -174,7 +174,7 @@ export const ImpersonationLogsPage: React.FC = () => {
 
         <button
           onClick={fetchLogs}
-          className="p-2 bg-elevated border border-border-default text-fg-secondary hover:text-fg-primary rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          className="p-2 bg-elevated border border-border-control text-fg-secondary hover:text-fg-primary rounded-lg cursor-pointer flex items-center gap-1.5 text-xs font-semibold shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
           <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Refresh Audit Vault</span>

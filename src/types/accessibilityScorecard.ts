@@ -22,6 +22,8 @@
 import type { Wgs84Coord } from './spatial';
 
 export type AccessibilityMinutes = 5 | 10 | 15;
+export type FreightMinutes = 15 | 30 | 45;
+export type ValhallaCosting = 'pedestrian' | 'truck' | 'auto';
 export type AccessibilityStatus = 'available' | 'unavailable' | 'timeout';
 export type AccessibilityEvidenceTier = 'Tier 0' | 'unavailable';
 
@@ -31,7 +33,8 @@ export type AmenityCategory =
   | 'groceryRetail'
   | 'publicParks'
   | 'mycitiBusStops'
-  | 'railStations';
+  | 'railStations'
+  | 'universityCampuses';
 
 export interface AccessibilityAmenity {
   id: string;
@@ -44,8 +47,59 @@ export interface AccessibilityNetworkRequest {
   origin: Wgs84Coord;
   minutes: readonly AccessibilityMinutes[];
   mode: 'walking';
+  costing?: ValhallaCosting;
   timeoutMs: number;
 }
+
+export interface FreightNetworkRequest {
+  origin: Wgs84Coord;
+  minutes?: readonly FreightMinutes[];
+  costing: 'truck' | 'auto';
+  timeoutMs: number;
+}
+
+export interface FreightContourSet {
+  minutes15: GeoJSON.Feature<GeoJSON.Polygon>;
+  minutes30: GeoJSON.Feature<GeoJSON.Polygon>;
+  minutes45: GeoJSON.Feature<GeoJSON.Polygon>;
+  costing: 'truck' | 'auto';
+  networkVersion: string;
+}
+
+export interface AvailableFreightContourResult {
+  status: 'available';
+  contours: FreightContourSet;
+}
+
+export type FreightContourResult =
+  | AvailableFreightContourResult
+  | UnavailableNetworkContourResult;
+
+export interface ValhallaMatrixRequest {
+  origin: Wgs84Coord;
+  targets: ReadonlyArray<{ id: string; coordinates: Wgs84Coord }>;
+  costing: 'truck' | 'auto';
+  timeoutMs: number;
+}
+
+export interface ValhallaMatrixEntry {
+  targetId: string;
+  durationMinutes: number | null;
+  distanceKm: number | null;
+}
+
+export type ValhallaMatrixResult =
+  | {
+      status: 'available';
+      costing: 'truck' | 'auto';
+      networkVersion: string;
+      entries: ValhallaMatrixEntry[];
+    }
+  | {
+      status: 'unavailable' | 'timeout';
+      reason: string;
+      networkVersion?: string;
+    };
 
 export interface NetworkContourSet {
   minutes5: GeoJSON.Feature<GeoJSON.Polygon>;
@@ -80,6 +134,7 @@ export interface AccessibilityAmenityCounts {
   publicParks: number;
   mycitiBusStops: number;
   railStations: number;
+  universityCampuses?: number;
 }
 
 export interface AccessibilityScorecard {
@@ -92,6 +147,27 @@ export interface AccessibilityScorecard {
   provenance: {
     networkVersion: string;
     evidenceTier: AccessibilityEvidenceTier;
+  };
+  unavailableReason?: string;
+}
+
+export interface PublicAccessibilityAmenityCounts {
+  schools: number;
+  healthcare: number;
+  groceryRetail: number;
+  publicParks: number;
+  mycitiBusStops: number;
+  railStations: number;
+}
+
+export interface PublicAccessibilitySummary {
+  parcelSg26: string;
+  status: AccessibilityStatus;
+  walkScore15Min: number | null;
+  transitScore15Min: number | null;
+  amenitiesWithin15MinWalk: PublicAccessibilityAmenityCounts;
+  provenance: {
+    networkVersion: string;
   };
   unavailableReason?: string;
 }

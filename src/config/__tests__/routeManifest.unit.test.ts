@@ -31,6 +31,9 @@
  *   Output: TAP test assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated redirect, readiness-helper, and guest search assertions
+ *     after converting /app/services/arrears into a hidden redirect alias targeting
+ *     /app/services/billing.
  *   - 2026-12-25: Updated navigation assertions to verify /app/solar is hidden
  *     from default sidebar and OmniSearch and surfaces only when solarPreviewEnabled
  *     is active, while keeping /app/solar mounted and its icon unique.
@@ -45,15 +48,23 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP_ROUTE_TABLE } from '../appRouteTable';
+import { APP_ROUTE_TABLE, PUBLIC_TOOL_ROUTE_TABLE } from '../appRouteTable';
 import {
   APP_ROUTE_MANIFEST,
   APP_ROUTE_MANIFEST_BY_PATH,
   BOTTOM_UTILITY_NAV_ITEMS,
-  PUBLIC_TOOL_MANIFEST_ENTRIES,
+  PUBLIC_TOOL_MANIFEST,
+  UNIFIED_ROUTE_MANIFEST,
+  getMapRailQuickJumps,
   getSidebarGroups,
+  isArrearsDatasetReady,
+  isMunicipalArrearsServiceReady,
   searchManifestRoutes,
 } from '../routeManifest';
+import { getReadyPublicExplorerRoutes } from '../publicNavCatalog';
+import { getPublicNavReadiness, isPublicMunicipalArrearsReady } from '../publicNavReadiness';
+import { CCT_OPEN_DATA_CONFIG } from '../cctOpenDataConfig';
+import { layerDataRights } from '@/registry/mapLayerRegistry';
 
 const REPO_ROOT = path.resolve(process.cwd());
 
@@ -253,16 +264,64 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(areasAlias.showInSidebar, false);
     assert.strictEqual(areasAlias.searchable, false);
 
+    const arrearsAlias = APP_ROUTE_MANIFEST_BY_PATH['services/arrears'];
+    assert.ok(arrearsAlias, 'services/arrears alias must exist in manifest');
+    assert.strictEqual(arrearsAlias.disposition, 'redirect');
+    assert.strictEqual(arrearsAlias.canonicalTarget, '/app/services/billing');
+    assert.strictEqual(arrearsAlias.redirectTo, '/app/services/billing');
+    assert.strictEqual(arrearsAlias.guard, 'public');
+    assert.strictEqual(arrearsAlias.showInSidebar, false);
+    assert.strictEqual(arrearsAlias.searchable, false);
+
     const standardAccess = {
       isAuthenticated: true,
       claims: { role: 'standard_user' },
       isSuperAdmin: false,
       isTenantAdmin: false,
     };
+    const allRoleContexts = [
+      { isAuthenticated: false },
+      standardAccess,
+      {
+        isAuthenticated: true,
+        claims: { role: 'tenant_admin' },
+        isSuperAdmin: false,
+        isTenantAdmin: true,
+      },
+      {
+        isAuthenticated: true,
+        claims: { role: 'super_admin' },
+        isSuperAdmin: true,
+        isTenantAdmin: false,
+      },
+    ];
+    for (const ctx of allRoleContexts) {
+      const sidebarPaths = getSidebarGroups(ctx, 'general').flatMap((g) => g.items.map((i) => i.fullPath));
+      assert.ok(
+        !sidebarPaths.includes('/app/services/arrears'),
+        'sidebar must exclude /app/services/arrears for all roles',
+      );
+      const searchPaths = searchManifestRoutes('', ctx).map((r) => r.fullPath);
+      assert.ok(
+        !searchPaths.includes('/app/services/arrears'),
+        'command search must exclude /app/services/arrears for all roles',
+      );
+      assert.ok(
+        !searchManifestRoutes('arrears', ctx).some((r) => r.fullPath === '/app/services/arrears'),
+        'arrears query must not return /app/services/arrears for any role',
+      );
+    }
+
     const spatialGroup = getSidebarGroups(standardAccess, 'general').find((g) => g.key === 'spatial');
     const spatialPaths = spatialGroup?.items.map((i) => i.fullPath) ?? [];
+    const servicesGroup = getSidebarGroups(standardAccess, 'general').find((g) => g.key === 'services');
+    const servicesPaths = servicesGroup?.items.map((i) => i.fullPath) ?? [];
     assert.ok(spatialPaths.includes('/app/suburbs'), 'spatial sidebar group must include /app/suburbs');
+    assert.ok(servicesPaths.includes('/app/services/billing'), 'services sidebar group must include /app/services/billing');
+    assert.ok(servicesPaths.includes('/app/services/valuations'), 'services sidebar group must include /app/services/valuations');
     assert.ok(!spatialPaths.includes('/app/areas'), 'spatial sidebar group must not include /app/areas');
+    assert.ok(!spatialPaths.includes('/app/services/arrears'), 'spatial sidebar group must not include /app/services/arrears');
+    assert.ok(!servicesPaths.includes('/app/services/arrears'), 'services sidebar group must not include /app/services/arrears');
     assert.strictEqual(searchManifestRoutes('areas', standardAccess)[0]?.fullPath, '/app/suburbs');
     assert.strictEqual(searchManifestRoutes('precincts', standardAccess)[0]?.fullPath, '/app/suburbs');
   });
@@ -270,7 +329,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
   it('guarantees every sidebar item and bottom utility link uses a unique icon', () => {
     const seen = new Map<string, string>();
 
-    for (const entry of APP_ROUTE_MANIFEST) {
+    for (const entry of UNIFIED_ROUTE_MANIFEST) {
       if (!entry.showInSidebar && !entry.previewFlag) continue;
       const existing = seen.get(entry.iconName);
       assert.strictEqual(
@@ -289,16 +348,6 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         `Duplicate bottom utility icon "${util.iconName}" shared by ${existing} and ${util.to}`,
       );
       seen.set(util.iconName, util.to);
-    }
-
-    for (const tool of PUBLIC_TOOL_MANIFEST_ENTRIES) {
-      const existing = seen.get(tool.iconName);
-      assert.strictEqual(
-        existing,
-        undefined,
-        `Duplicate public tool icon "${tool.iconName}" shared by ${existing} and ${tool.fullPath}`,
-      );
-      seen.set(tool.iconName, tool.fullPath);
     }
   });
 
@@ -336,19 +385,34 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       ).find((g) => g.key === 'services');
       assert.deepStrictEqual(
         readyServices?.items.map((i) => i.fullPath),
-        ['/app/services/billing', '/app/services/arrears', '/app/services/valuations'],
+        ['/app/services/billing', '/app/services/valuations'],
       );
 
       assert.ok(publicTools, 'Public Tools group must be present');
       assert.strictEqual(publicTools.label, 'Public Tools');
       assert.deepStrictEqual(
         publicTools.items.map((i) => i.fullPath),
-        ['/rates', '/second-dwelling', '/str-screener', '/verify'],
+        [
+          '/rates',
+          '/second-dwelling',
+          '/str-screener',
+          '/hospitality-screener',
+          '/liquor-screener',
+          '/semigration-screener',
+          '/wayleave-screener',
+          '/inclusionary-housing',
+          '/verify',
+        ],
       );
 
       assert.strictEqual(searchManifestRoutes('rates', access)[0]?.fullPath, '/rates');
       assert.strictEqual(searchManifestRoutes('second dwelling', access)[0]?.fullPath, '/second-dwelling');
       assert.strictEqual(searchManifestRoutes('str', access)[0]?.fullPath, '/str-screener');
+      assert.strictEqual(searchManifestRoutes('hospitality', access)[0]?.fullPath, '/hospitality-screener');
+      assert.strictEqual(searchManifestRoutes('liquor', access)[0]?.fullPath, '/liquor-screener');
+      assert.strictEqual(searchManifestRoutes('semigration', access)[0]?.fullPath, '/semigration-screener');
+      assert.strictEqual(searchManifestRoutes('wayleave', access)[0]?.fullPath, '/wayleave-screener');
+      assert.strictEqual(searchManifestRoutes('inclusionary', access)[0]?.fullPath, '/inclusionary-housing');
       assert.strictEqual(searchManifestRoutes('verify', access)[0]?.fullPath, '/verify');
     }
 
@@ -398,10 +462,15 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/billing',
         '/app/services/valuations',
         '/app/suburbs',
+        '/hospitality-screener',
+        '/inclusionary-housing',
+        '/liquor-screener',
         '/rates',
         '/second-dwelling',
+        '/semigration-screener',
         '/str-screener',
         '/verify',
+        '/wayleave-screener',
       ],
       'Guest Cmd+K search must expose public-first spatial, municipal service, and public tool routes while hiding unready arrears',
     );
@@ -410,20 +479,193 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     );
     assert.ok(
       !guestServicesGroup?.items.some((item) => item.fullPath === '/app/services/arrears'),
-      'Guest Municipal Services sidebar group must hide /app/services/arrears while datasets are unverified/unconfigured',
+      'Guest Municipal Services sidebar group must hide /app/services/arrears while it redirects to /app/services/billing',
     );
     const readyGuestServicesGroup = getSidebarGroups(
       { isAuthenticated: false, municipalArrearsReady: true },
       'general',
     ).find((g) => g.key === 'services');
     assert.ok(
-      readyGuestServicesGroup?.items.some((item) => item.fullPath === '/app/services/arrears'),
-      'Guest Municipal Services sidebar group must expose /app/services/arrears when at least one dataset is approved and configured',
+      !readyGuestServicesGroup?.items.some((item) => item.fullPath === '/app/services/arrears'),
+      'Guest Municipal Services sidebar group must keep /app/services/arrears hidden while it is a redirect alias',
     );
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['suburbs']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['areas/:areaId']?.guard, 'public');
     assert.strictEqual(APP_ROUTE_MANIFEST_BY_PATH['parcel/:parcelId']?.guard, 'public');
+  });
+
+  it('withholds /app/services/arrears as a redirect alias and evaluates dataset readiness accurately', () => {
+    const guestAccess = { isAuthenticated: false };
+    const standardAccess = {
+      isAuthenticated: true,
+      claims: { role: 'standard_user' },
+      isSuperAdmin: false,
+      isTenantAdmin: false,
+    };
+
+    // Default dataset readiness is false while both datasets remain unapproved without queryUrl
+    assert.strictEqual(isArrearsDatasetReady(), false);
+    assert.strictEqual(
+      isArrearsDatasetReady(
+        [{ rightsLayerId: 'cct_municipal_arrears' }],
+        () => 'approved',
+      ),
+      false,
+      'Approved dataset without queryUrl must not be considered ready',
+    );
+    assert.strictEqual(
+      isArrearsDatasetReady(
+        [{ rightsLayerId: 'cct_municipal_arrears', queryUrl: 'https://example.test/FeatureServer/0' }],
+        () => 'unverified',
+      ),
+      false,
+      'Dataset with queryUrl but unverified rights must not be considered ready',
+    );
+    assert.strictEqual(
+      isArrearsDatasetReady(
+        [
+          { rightsLayerId: 'cct_municipal_arrears' },
+          { rightsLayerId: 'cct_prepaid_electricity', queryUrl: 'https://example.test/FeatureServer/1' },
+        ],
+        (id) => (id === 'cct_prepaid_electricity' ? 'approved' : 'unverified'),
+      ),
+      true,
+      'At least one approved dataset with a live queryUrl must satisfy readiness',
+    );
+
+    // Excluded by default from sidebar and search for both guest and authenticated users
+    for (const [label, access] of [
+      ['guest', guestAccess],
+      ['standard_user', standardAccess],
+    ] as const) {
+      const sidebarPaths = new Set(
+        getSidebarGroups(access, 'general').flatMap((g) => g.items.map((i) => i.fullPath)),
+      );
+      const searchPaths = new Set(searchManifestRoutes('', access).map((r) => r.fullPath));
+      assert.ok(
+        !sidebarPaths.has('/app/services/arrears'),
+        `/app/services/arrears must be hidden from default sidebar for ${label}`,
+      );
+      assert.ok(
+        !searchPaths.has('/app/services/arrears'),
+        `/app/services/arrears must be hidden from default search for ${label}`,
+      );
+      assert.strictEqual(
+        searchManifestRoutes('Arrears', access).length,
+        0,
+        `Arrears search must return no results by default for ${label}`,
+      );
+    }
+
+    // While /app/services/arrears is a redirect alias targeting /app/services/billing,
+    // it remains excluded from sidebar and search even when preview or readiness overrides are set
+    const guestPreview = { ...guestAccess, arrearsPreviewEnabled: true };
+    const previewServices = getSidebarGroups(guestPreview, 'general').find((g) => g.key === 'services');
+    assert.ok(
+      !previewServices?.items.some((item) => item.fullPath === '/app/services/arrears'),
+      '/app/services/arrears must stay hidden from Municipal Services sidebar while it is a redirect alias',
+    );
+    assert.strictEqual(
+      searchManifestRoutes('Arrears', guestPreview).length,
+      0,
+      'Arrears search must not surface /app/services/arrears while it is a redirect alias',
+    );
+
+    const readyAccess = { ...standardAccess, arrearsDatasetsReady: true };
+    const readyServices = getSidebarGroups(readyAccess, 'general').find((g) => g.key === 'services');
+    assert.ok(
+      !readyServices?.items.some((item) => item.fullPath === '/app/services/arrears'),
+      '/app/services/arrears must stay hidden from Municipal Services sidebar while it is a redirect alias',
+    );
+    assert.strictEqual(
+      searchManifestRoutes('Prepaid', readyAccess).length,
+      0,
+      'Prepaid search must not surface /app/services/arrears while it is a redirect alias',
+    );
+  });
+
+  it('splits sidebar into Spatial & Planning (<= 6 default routes), Municipal Services, and Public Tools with unified public tool parity', () => {
+    // 1:1 parity between PUBLIC_TOOL_ROUTE_TABLE and PUBLIC_TOOL_MANIFEST
+    assert.deepStrictEqual(
+      PUBLIC_TOOL_ROUTE_TABLE.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+        guard: r.guard,
+      })),
+      PUBLIC_TOOL_MANIFEST.map((r) => ({
+        path: r.path,
+        fullPath: r.fullPath,
+        canonicalTarget: r.canonicalTarget,
+        disposition: r.disposition,
+        guard: r.guard,
+      })),
+      'PUBLIC_TOOL_ROUTE_TABLE and PUBLIC_TOOL_MANIFEST must stay strictly synchronized',
+    );
+
+    const standardAccess = {
+      isAuthenticated: true,
+      claims: { role: 'standard_user' },
+      isSuperAdmin: false,
+      isTenantAdmin: false,
+    };
+
+    const groups = getSidebarGroups(standardAccess, 'general');
+    const spatial = groups.find((g) => g.key === 'spatial');
+    const municipal = groups.find((g) => g.key === 'services');
+    const tools = groups.find((g) => g.key === 'publictools');
+
+    assert.ok(spatial, 'Spatial & Planning group must exist');
+    assert.ok(
+      spatial.items.length <= 6,
+      `Spatial & Planning must contain <= 6 default routes (found ${spatial.items.length})`,
+    );
+
+    assert.ok(municipal, 'Municipal Services group must exist');
+    assert.deepStrictEqual(
+      municipal.items.map((i) => i.fullPath),
+      ['/app/services/billing', '/app/services/valuations'],
+    );
+
+    assert.ok(tools, 'Public Tools group must exist');
+    assert.deepStrictEqual(
+      tools.items.map((i) => i.fullPath),
+      [
+        '/rates',
+        '/second-dwelling',
+        '/str-screener',
+        '/hospitality-screener',
+        '/liquor-screener',
+        '/semigration-screener',
+        '/wayleave-screener',
+        '/inclusionary-housing',
+        '/verify',
+      ],
+    );
+
+    // Keyword search resolves top-level public tools for both guests and signed-in users
+    assert.strictEqual(searchManifestRoutes('Rates Calculator', { isAuthenticated: false })[0]?.fullPath, '/rates');
+    assert.strictEqual(searchManifestRoutes('Airbnb', { isAuthenticated: false })[0]?.fullPath, '/str-screener');
+    assert.strictEqual(searchManifestRoutes('MPBL 35', { isAuthenticated: false })[0]?.fullPath, '/second-dwelling');
+    assert.strictEqual(searchManifestRoutes('WCLA', { isAuthenticated: false })[0]?.fullPath, '/liquor-screener');
+    assert.strictEqual(searchManifestRoutes('SHA-256', { isAuthenticated: false })[0]?.fullPath, '/verify');
+
+    // Map discovery rail quick jumps adapt to authentication state
+    const guestJumps = getMapRailQuickJumps(false);
+    assert.ok(guestJumps.some((j) => j.fullPath === '/app/suburbs' && j.guard === 'public'));
+    assert.ok(guestJumps.some((j) => j.fullPath === '/app/heritage' && j.guard === 'public'));
+    assert.ok(guestJumps.some((j) => j.fullPath === '/app/services/billing' && j.guard === 'public'));
+    assert.ok(guestJumps.some((j) => j.fullPath === '/app/services/valuations' && j.guard === 'public'));
+    assert.ok(guestJumps.some((j) => j.fullPath === '/rates' && j.guard === 'public'));
+    assert.ok(guestJumps.some((j) => j.fullPath === '/app/dashboard' && j.guard !== 'public'));
+
+    const authJumps = getMapRailQuickJumps(true);
+    assert.deepStrictEqual(
+      authJumps.map((j) => j.fullPath),
+      ['/app/dashboard', '/app/planning', '/app/appeals', '/app/library'],
+    );
   });
 
   it('keeps route_inventory.json synchronized with APP_ROUTE_MANIFEST', () => {
@@ -446,6 +688,55 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       [...inventoryAppPaths].sort(),
       [...manifestPaths].sort(),
       'route_inventory.json /app/* routes must match APP_ROUTE_MANIFEST exactly',
+    );
+  });
+
+  it('keeps lightweight public readiness helper in parity with isMunicipalArrearsServiceReady()', () => {
+    assert.strictEqual(
+      isPublicMunicipalArrearsReady(),
+      isMunicipalArrearsServiceReady(),
+      'isPublicMunicipalArrearsReady() must agree with isMunicipalArrearsServiceReady() so public and workspace gates cannot drift',
+    );
+
+    const arrearsDatasets = [
+      CCT_OPEN_DATA_CONFIG.municipalArrearsDataset,
+      CCT_OPEN_DATA_CONFIG.prepaidElectricityDataset,
+    ];
+    for (const dataset of arrearsDatasets) {
+      assert.strictEqual(
+        dataset.rights,
+        layerDataRights(dataset.rightsLayerId),
+        `CCT_OPEN_DATA_CONFIG rights for ${dataset.rightsLayerId} must match mapLayerRegistry`,
+      );
+    }
+
+    const defaultReadyPaths = getReadyPublicExplorerRoutes(getPublicNavReadiness()).map(
+      (entry) => entry.fullPath,
+    );
+    assert.deepStrictEqual(defaultReadyPaths, [
+      '/app/suburbs',
+      '/app/heritage',
+      '/app/services/billing',
+      '/app/services/valuations',
+    ]);
+
+    const overriddenReadyPaths = getReadyPublicExplorerRoutes(
+      getPublicNavReadiness({ municipalArrearsReady: true }),
+    ).map((entry) => entry.fullPath);
+    assert.ok(
+      overriddenReadyPaths.includes('/app/services/arrears'),
+      'getReadyPublicExplorerRoutes must expose /app/services/arrears when municipalArrearsReady is true',
+    );
+
+    const readinessSource = fs.readFileSync(
+      path.join(REPO_ROOT, 'src/config/publicNavReadiness.ts'),
+      'utf8',
+    );
+    assert.ok(
+      !/from\s+['"][^'"]*(?:lucide-react|@radix-ui|mapLayerRegistry|routeManifest)['"]/.test(
+        readinessSource,
+      ),
+      'src/config/publicNavReadiness.ts must not import Lucide, Radix, mapLayerRegistry, or routeManifest',
     );
   });
 });

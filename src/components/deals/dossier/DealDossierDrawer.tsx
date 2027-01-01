@@ -91,6 +91,8 @@ import {
   type DossierDealRecord,
 } from '@/components/deals/dossier/dealDossierDerivations';
 import { draftDealExecutiveSummary } from '@/components/deals/dossier/dealExecutiveSummaryDrafter';
+import type { GroundingCitation } from '@/services/geminiService';
+import { GroundingCitationsBar } from '@/components/ai/GroundingCitationsBar';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
 import { downloadPdfBytes } from '@/utils/blobDownload';
@@ -153,6 +155,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
   const [summarySaveStatus, setSummarySaveStatus] = useState<SummarySaveStatus>(
     initialSummary ? 'saved' : 'idle',
   );
+  const [summaryCitations, setSummaryCitations] = useState<GroundingCitation[]>([]);
+  const [summarySource, setSummarySource] = useState<'gemini' | 'fallback' | 'error-fallback' | null>(null);
   const [isDraftingSummary, setIsDraftingSummary] = useState(false);
   const executiveSummaryId = useId();
   const activeDealIdRef = useRef<string | null>(deal?.id ?? null);
@@ -180,6 +184,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       setExecutiveSummary(nextSaved);
       setLastSavedSummary(nextSaved);
       setSummarySaveStatus(nextSaved ? 'saved' : 'idle');
+      setSummaryCitations([]);
+      setSummarySource(null);
       return;
     }
 
@@ -361,6 +367,8 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
       const result = await draftDealExecutiveSummary(deal, ratesData, zoningInfo, ddSummary);
       executiveSummaryRef.current = result.text;
       setExecutiveSummary(result.text);
+      setSummaryCitations(result.groundingCitations ?? []);
+      setSummarySource(result.source);
       if (result.source === 'gemini') {
         toast({
           title: 'Executive Summary Drafted (Gemini AI)',
@@ -528,7 +536,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               variant="outline"
               size="sm"
               onClick={() => void handleInspectMap()}
-              className="bg-elevated hover:bg-muted border-border-default text-fg-primary text-xs gap-1.5 h-8"
+              className="bg-elevated hover:bg-muted text-fg-primary text-xs gap-1.5 h-8"
               title="Inspect on Interactive Map"
             >
               <MapIcon className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
@@ -802,6 +810,11 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
                   placeholder="Click Draft Executive Summary to generate an editable underwriting overview and risk list before exporting the IC Memo PDF..."
                   className="w-full rounded-lg border border-border-control bg-elevated p-2.5 text-xs text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                 />
+                <GroundingCitationsBar
+                  citations={summaryCitations}
+                  isFallback={summarySource === 'fallback' || summarySource === 'error-fallback'}
+                  fallbackLabel="Deterministic IC Underwriting Fallback Mode — Generated from rule-based template"
+                />
               </div>
 
               {/* Legal Formula Citation */}
@@ -1033,7 +1046,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               type="button"
               variant="outline"
               onClick={handleInspectMap}
-              className="bg-elevated hover:bg-muted border-border-default text-fg-primary text-xs gap-1.5 min-h-[44px]"
+              className="bg-elevated hover:bg-muted text-fg-primary text-xs gap-1.5 min-h-[44px]"
             >
               <ExternalLink className="w-4 h-4 text-primary-600 dark:text-primary-400" />
               <span>Cadastre Map</span>

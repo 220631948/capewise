@@ -37,9 +37,12 @@ import {
 import { evaluateAssembly } from '../src/services/permitwise/CadastralAssemblyService';
 import type { AssemblyEvaluationResult, CadastralParcelInput } from '../src/types/siteAssembly';
 import {
+  DEFAULT_LIQUOR_SCHEDULE_PATH,
+  DEFAULT_LIQUOR_SCHEMA_PATH,
   DEFAULT_SCHEDULE_PATH,
   DEFAULT_SCHEMA_PATH,
   verifyDmsScheduleDocument,
+  verifyLiquorBylawScheduleDocument,
 } from './qa/verify-dms-schedule.mjs';
 
 const SIDE = 0.0002; // ~22 m square at Cape Town latitude (~400 m² geodesic)
@@ -67,7 +70,7 @@ describe('CoCT DMS 2015 Versioned JSON Schedule & Schema Validation', () => {
   it('1. Canonical coct-dms-2015.json passes strict JSON Schema validation with zero errors', () => {
     const errors = verifyDmsScheduleDocument(scheduleDoc, schemaDoc);
     assert.deepEqual(errors, [], `Expected zero schema errors, got: ${errors.join('; ')}`);
-    assert.equal(Object.keys(scheduleDoc.zones).length, 27);
+    assert.equal(Object.keys(scheduleDoc.zones).length, REQUIRED_DMS_ZONE_CODES.length);
   });
 
   it('2. Schema validator fails closed when a required zone or required field is omitted', () => {
@@ -82,6 +85,64 @@ describe('CoCT DMS 2015 Versioned JSON Schedule & Schema Validation', () => {
     const fieldErrors = verifyDmsScheduleDocument(missingField, schemaDoc);
     assert.ok(fieldErrors.some((e: string) => e.includes('maxFloorFactor')), 'Must flag missing maxFloorFactor');
     assert.throws(() => validateDmsSchedule(missingField), /GB4.*maxFloorFactor/);
+  });
+
+  it('2b. DMS schedule validator rejects fabricated liquor uses, disallowed alcohol zones, and GB/MU item drift', () => {
+    const fabricatedUse = structuredClone(scheduleDoc);
+    fabricatedUse.zones.GB1.primaryUses.push({
+      useName: 'Liquor shop',
+      sectionReference: 'CoCT MPBL Item 59(a)',
+    });
+    const fabricatedErrors = verifyDmsScheduleDocument(fabricatedUse, schemaDoc);
+    assert.ok(
+      fabricatedErrors.some((e: string) => e.includes('Liquor shop')),
+      'Must reject fabricated "Liquor shop" DMS use',
+    );
+
+    const disallowedAlcohol = structuredClone(scheduleDoc);
+    disallowedAlcohol.zones.SR2.consentUses.push({
+      useName: 'Sale of alcoholic beverages',
+      applicationType: 'Section 42(i) Consent Use',
+      sectionReference: 'CoCT MPBL Item 26(c)',
+    });
+    const sr2Errors = verifyDmsScheduleDocument(disallowedAlcohol, schemaDoc);
+    assert.ok(
+      sr2Errors.some((e: string) => e.includes('SR2') && e.includes('Sale of alcoholic beverages')),
+      'Must reject Sale of alcoholic beverages in SR2',
+    );
+
+    const itemDrift = structuredClone(scheduleDoc);
+    const gb2Biz = itemDrift.zones.GB2.primaryUses.find((u: any) => u.useName === 'Business premises');
+    gb2Biz.sectionReference = 'CoCT MPBL Item 55(a)';
+    const driftErrors = verifyDmsScheduleDocument(itemDrift, schemaDoc);
+    assert.ok(
+      driftErrors.some((e: string) => e.includes('GB2') && e.includes('Item 59(a)')),
+      'Must reject GB parent-item drift from Item 59(a)',
+    );
+  });
+
+  it('2c. CoCT 2013 Liquor By-law JSON schedule passes strict schema validation and rejects statutory regressions', () => {
+    const liquorSchema = JSON.parse(fs.readFileSync(DEFAULT_LIQUOR_SCHEMA_PATH, 'utf8'));
+    const liquorDoc = JSON.parse(fs.readFileSync(DEFAULT_LIQUOR_SCHEDULE_PATH, 'utf8'));
+
+    const errors = verifyLiquorBylawScheduleDocument(liquorDoc, liquorSchema, scheduleDoc);
+    assert.deepEqual(errors, [], `Expected zero liquor schedule errors, got: ${errors.join('; ')}`);
+
+    const badOpening = structuredClone(liquorDoc);
+    badOpening.offConsumption.standardOpeningTime = '08:00';
+    const openingErrors = verifyLiquorBylawScheduleDocument(badOpening, liquorSchema, scheduleDoc);
+    assert.ok(
+      openingErrors.some((e: string) => e.includes('standardOpeningTime') || e.includes('09:00')),
+      'Must reject 08:00 off-consumption opening',
+    );
+
+    const badCat2 = structuredClone(liquorDoc);
+    badCat2.categories.CATEGORY_2.extendedHoursEligible = true;
+    const cat2Errors = verifyLiquorBylawScheduleDocument(badCat2, liquorSchema, scheduleDoc);
+    assert.ok(
+      cat2Errors.some((e: string) => e.includes('CATEGORY_2') && e.includes('Section 6(5)')),
+      'Must reject Category 2 extended on-consumption eligibility',
+    );
   });
 
   it('3. DmsScheduleRepository freezes schedule at startup and covers all 27 standard CoCT zones', () => {

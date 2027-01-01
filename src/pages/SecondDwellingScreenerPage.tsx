@@ -30,6 +30,8 @@
  *   Output: Rendered .public-editorial second-dwelling screener with URL sync
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Wired PublicParcelContext with strict URL-over-storage precedence
+ *     and updated footer /rates link to carry active parcel context.
  *   - 2026-12-28: Created for public /second-dwelling MPBL §35 screener launch.
  *
  * AI AGENT NOTES:
@@ -38,7 +40,7 @@
  * ============================================================
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Home, Link as LinkIcon } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -53,6 +55,11 @@ import {
   parseScreenerParkingZone,
   parseScreenerZoning,
 } from '@/utils/secondDwellingScreenerUrl';
+import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 
 export const SecondDwellingScreenerPage: React.FC = () => {
   useRouteMeta({
@@ -62,17 +69,68 @@ export const SecondDwellingScreenerPage: React.FC = () => {
   });
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const publicParcel = useOptionalPublicParcel();
 
-  const initialZone = parseScreenerZoning(searchParams.get('zone'));
-  const initialErfAreaSqm = parseScreenerErfArea(searchParams.get('area'));
+  const urlZone = parseScreenerZoning(searchParams.get('zone'));
+  const urlErfAreaSqm = parseScreenerErfArea(searchParams.get('area'));
   const initialExistingGfaSqm = parseScreenerExistingGfa(searchParams.get('gfa'));
   const initialParkingZone = parseScreenerParkingZone(searchParams.get('parking'));
-  const initialSg26 = searchParams.get('sg26')?.trim().toUpperCase() || undefined;
-  const initialErf = searchParams.get('erf')?.trim() || undefined;
-  const initialSuburb = searchParams.get('suburb')?.trim() || undefined;
+  const urlSg26 = searchParams.get('sg26')?.trim().toUpperCase() || undefined;
+  const urlErf = searchParams.get('erf')?.trim() || undefined;
+  const urlSuburb = searchParams.get('suburb')?.trim() || undefined;
+
+  const initialResolutionRef = useRef<ReturnType<typeof resolveInitialPublicParcel> | null>(null);
+  if (initialResolutionRef.current === null) {
+    initialResolutionRef.current = resolveInitialPublicParcel(
+      {
+        erf: urlErf ?? null,
+        suburb: urlSuburb ?? null,
+        sg26: urlSg26 ?? null,
+        zoning: urlZone ?? null,
+        extentM2: urlErfAreaSqm ?? null,
+      },
+      publicParcel?.parcel
+    );
+  }
+  const initialResolved = initialResolutionRef.current;
+
+  const initialZone = initialResolved.parcel.zoning ?? undefined;
+  const initialErfAreaSqm = initialResolved.parcel.extentM2 ?? undefined;
+  const initialSg26 = initialResolved.parcel.sg26 ?? undefined;
+  const initialErf = initialResolved.parcel.erf ?? undefined;
+  const initialSuburb = initialResolved.parcel.suburb ?? undefined;
+
+  const [activeParcelMeta, setActiveParcelMeta] = useState<{
+    erf?: string;
+    suburb?: string;
+    sg26?: string;
+  }>({
+    erf: initialErf,
+    suburb: initialSuburb,
+    sg26: initialSg26,
+  });
+
+  const hasSyncedInitialUrlRef = useRef(false);
+  useEffect(() => {
+    if (hasSyncedInitialUrlRef.current || !publicParcel) return;
+    hasSyncedInitialUrlRef.current = true;
+    if (initialResolved.hasExplicitParcelIdentityInUrl) {
+      publicParcel.replaceParcel(initialResolved.parcel);
+    } else if (initialResolved.usedUrlOverride) {
+      publicParcel.setParcel({
+        zoning: initialResolved.parcel.zoning,
+        extentM2: initialResolved.parcel.extentM2,
+      });
+    }
+  }, [publicParcel, initialResolved]);
 
   const handleStateChange = useCallback(
     (state: SecondDwellingStateSnapshot) => {
+      setActiveParcelMeta({
+        erf: state.erf,
+        suburb: state.suburb,
+        sg26: state.sg26,
+      });
       const nextParams = buildSecondDwellingSearchParams({
         zone: state.zone || null,
         area: state.area,
@@ -95,8 +153,26 @@ export const SecondDwellingScreenerPage: React.FC = () => {
     [setSearchParams]
   );
 
+  const ratesHref = useMemo(() => {
+    const erf = publicParcel ? publicParcel.parcel.erf : (activeParcelMeta.erf ?? null);
+    const suburb = publicParcel ? publicParcel.parcel.suburb : (activeParcelMeta.suburb ?? null);
+    const sg26 = publicParcel ? publicParcel.parcel.sg26 : (activeParcelMeta.sg26 ?? null);
+    if (publicParcel) {
+      return publicParcel.buildRatesLink({
+        erf,
+        suburb,
+        sg26,
+      });
+    }
+    return buildRatesCalculatorPath({
+      erf,
+      suburb,
+      sg26,
+    });
+  }, [publicParcel, activeParcelMeta]);
+
   return (
-    <div className="public-editorial min-h-screen bg-canvas text-fg-primary py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-canvas text-fg-primary py-10 px-4 sm:px-6 lg:px-8">
       <nav
         aria-label="Breadcrumb"
         className="mb-8 max-w-4xl mx-auto flex items-center gap-2 text-xs font-mono text-fg-secondary uppercase tracking-wider"
@@ -113,11 +189,11 @@ export const SecondDwellingScreenerPage: React.FC = () => {
 
       <div className="max-w-4xl mx-auto space-y-8">
         <header className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-400 text-xs font-semibold tracking-wide uppercase">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-elevated border border-border-default text-primary-600 dark:text-primary-400 text-xs font-semibold tracking-wide uppercase">
             <Home className="w-4 h-4" aria-hidden="true" />
             Free Public Planning Screener · CoCT DMS 2015
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-fg-primary">
+          <h1 className="text-3xl sm:text-4xl font-display font-bold tracking-tight text-fg-primary">
             Cape Town Second-Dwelling Screener
           </h1>
           <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-2xl">
@@ -145,26 +221,32 @@ export const SecondDwellingScreenerPage: React.FC = () => {
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <Link
-              to="/rates"
-              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              to="/inclusionary-housing"
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Inclusionary &amp; SHRZ Screener
+            </Link>
+            <Link
+              to={ratesHref}
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               Rates Calculator
             </Link>
             <Link
               to="/terms"
-              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               Terms of Use
             </Link>
             <Link
               to="/privacy"
-              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               Privacy Policy
             </Link>
             <Link
               to="/paia"
-              className="inline-flex min-h-[44px] items-center text-primary-400 hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               PAIA Manual
             </Link>

@@ -18,6 +18,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { StrScreenerPage } from '@/pages/StrScreenerPage';
+import { PublicParcelProvider, writeStoredPublicParcel } from '@/contexts/PublicParcelContext';
+import {
+  computeStrRatesShock,
+  screenStrCompliance,
+} from '@/services/permitwise/strComplianceScreener';
+import { buildStrScreenerPdf } from '@/services/proformaExportService';
 import { STATUTORY_DISCLAIMER } from '@/services/permitwise/dms2015RulesMatrix';
 import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 
@@ -316,8 +322,43 @@ describe('StrScreenerPage Unit & Interactive Suite', () => {
     }
   });
 
-  it('enforces lazy checkout import, zero hardcoded prices, and zero raw section symbols in StrScreenerPage.tsx', () => {
+  it('generates STR summary PDF via lazy pdf-lib without window.print() and renders Export PDF beside Share Link', async () => {
+    const html = renderToStaticMarkup(
+      React.createElement(MemoryRouter, null, React.createElement(StrScreenerPage))
+    );
+    assert.ok(html.includes('Share Link'), 'Must render Share Link button');
+    assert.ok(html.includes('Export PDF'), 'Must render Export PDF button beside Share Link');
+
+    const compliance = screenStrCompliance({
+      zoneCode: 'SR1',
+      guestRooms: 4,
+      residentOperator: true,
+    });
+    const ratesShock = computeStrRatesShock(5_000_000);
+
+    const pdfBytes = await buildStrScreenerPdf({
+      compliance,
+      ratesShock,
+      erfNumber: '1234',
+      suburb: 'Sea Point',
+      extentM2: 650,
+      generatedAt: '2026-12-30T10:00:00.000Z',
+    });
+
+    assert.ok(pdfBytes instanceof Uint8Array);
+    assert.ok(pdfBytes.byteLength > 1000, 'Generated STR summary PDF must be non-empty');
+    assert.strictEqual(
+      Buffer.from(pdfBytes.slice(0, 5)).toString('ascii'),
+      '%PDF-',
+      'Output must start with valid %PDF- header'
+    );
+  });
+
+  it('enforces lazy checkout import, lazy PDF export, zero window.print(), zero hardcoded prices, and zero raw section symbols in StrScreenerPage.tsx', () => {
     const pageSrc = readFileSync(join(REPO_ROOT, 'src/pages/StrScreenerPage.tsx'), 'utf8');
+    const codeOnly = pageSrc
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1');
     assert.ok(
       pageSrc.includes("import('@/components/commercial/CommercialSnapshotCheckoutModal')"),
       'StrScreenerPage must lazy-load CommercialSnapshotCheckoutModal'
@@ -326,7 +367,121 @@ describe('StrScreenerPage Unit & Interactive Suite', () => {
       !pageSrc.includes("from '@/components/commercial/CommercialSnapshotCheckoutModal'"),
       'StrScreenerPage must not statically import CommercialSnapshotCheckoutModal'
     );
+    assert.doesNotMatch(
+      codeOnly,
+      /window\.print\s*\(/,
+      'StrScreenerPage must not invoke window.print()'
+    );
+    assert.doesNotMatch(
+      codeOnly,
+      /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"]pdf-lib['"]/m,
+      'StrScreenerPage must not statically runtime-import pdf-lib'
+    );
     assert.ok(!pageSrc.includes('R450') && !pageSrc.includes('R 450'), 'Must not hardcode R450');
     assert.ok(!pageSrc.includes('§'), 'Must not render raw section symbols');
+  });
+
+  it('renders street-address autocomplete, forwards live val/erf/suburb/sg26 on Rates Calculator links, and enforces URL-over-storage precedence', async () => {
+    const { dom, restore } = setupJsdom('http://localhost/str-screener');
+    const g = globalThis as Record<string, unknown>;
+    const prevSessionStorage = g.sessionStorage;
+    const prevFetch = globalThis.fetch;
+    g.sessionStorage = dom.window.sessionStorage;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '1234',
+            suburb: 'SEA POINT',
+            sg26Code: 'C01600070000123400000',
+            zoning: 'GR2',
+            extentM2: 650,
+            address: '12 Beach Road, Sea Point',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      // Seed sessionStorage with stale parcel; explicit URL val/zone must win
+      writeStoredPublicParcel({
+        erf: '8888',
+        suburb: 'STALE',
+        sg26: 'C01600070000888800000',
+        zoning: 'SR2',
+        extentM2: 400,
+        valuationZar: 2_000_000,
+      });
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/str-screener?val=6200000&zone=SR1'] },
+            React.createElement(PublicParcelProvider, null, React.createElement(StrScreenerPage))
+          )
+        );
+      });
+
+      // URL val=6200000 and zone=SR1 override stale storage
+      const valInput = container.querySelector('#str-valuation-input') as HTMLInputElement;
+      const zoneSelect = container.querySelector('#str-zone-select') as HTMLSelectElement;
+      assert.strictEqual(valInput.value, '6200000');
+      assert.strictEqual(zoneSelect.value, 'SR1');
+
+      // Street address autocomplete input must render
+      assert.ok(
+        container.querySelector('#str-street-address-input'),
+        'Street address autocomplete input must render on /str-screener'
+      );
+
+      // Perform Erf lookup and verify "Open Full Rates Calculator" link carries live val + parcel
+      const erfInput = container.querySelector('#str-erf-input') as HTMLInputElement;
+      const lookupBtn = (
+        Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]
+      ).find((b) => (b.textContent || '').includes('Look Up Zoning'))!;
+
+      await act(async () => {
+        setNativeValue(erfInput, '1234');
+      });
+      await act(async () => {
+        lookupBtn.click();
+      });
+
+      const ratesLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Open Full Rates Calculator')
+      ) as HTMLAnchorElement | undefined;
+      assert.ok(ratesLink, 'Open Full Rates Calculator link must render');
+      const href = ratesLink.getAttribute('href') || '';
+      assert.ok(href.startsWith('/rates?'), 'Must point to /rates');
+      assert.ok(href.includes('val=6200000'), 'Must carry live valuation');
+      assert.ok(href.includes('erf=1234'), 'Must carry resolved erf');
+      assert.ok(href.includes('suburb=SEA+POINT'), 'Must carry resolved suburb');
+      assert.ok(href.includes('sg26=C01600070000123400000'), 'Must carry resolved sg26');
+    } finally {
+      globalThis.fetch = prevFetch;
+      g.sessionStorage = prevSessionStorage;
+      await act(async () => {
+        root.unmount();
+      });
+      restore();
+    }
   });
 });

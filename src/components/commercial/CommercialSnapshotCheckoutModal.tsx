@@ -40,6 +40,8 @@
  *   Output: entitlementToken, sealId, downloadUrl (via onComplete callback)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Delegated /api/commercial/lookup/erf execution and 409/404 response
+ *     parsing to shared commercialErfLookupClient while preserving checkout state machine.
  *   - 2026-12-28: Added CoctAddressAutocompleteInput when parcel is not locked so guests can
  *     search by Cape Town street address to auto-fill erfNumber and suburb.
  *   - 2026-12-26: Kept checkout form inputs visible and editable during error states,
@@ -75,13 +77,18 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import { lookupCommercialErf } from '@/services/commercial/commercialErfLookupClient';
 import { downloadBlob } from '@/utils/blobDownload';
 import {
   DOSSIER_TIERS,
+  DOSSIER_PRIVACY_MODES,
+  DEFAULT_DOSSIER_PRIVACY_MODE,
   DossierTierComparisonTable,
   type DossierProfile,
+  type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
+import { LIQUOR_STATUTORY_DISCLAIMER } from '@/services/permitwise/liquorStatutoryDisclaimer';
 import {
   X,
   Check,
@@ -101,15 +108,23 @@ export interface CommercialSnapshotCheckoutModalProps {
   onClose: () => void;
   erfNumber: string;
   suburb: string;
+  /** Optional canonical 26-char Surveyor-General parcel code when already known. */
+  sg26?: string;
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
+  /** Display-only prior Tier 1 credit in ZAR (e.g. 199 -> R251 Tier 2 upgrade). Server re-verifies independently. */
+  upgradeCreditZar?: number;
+  initialPrivacyMode?: DossierPrivacyMode;
   portalContainer?: HTMLElement | null;
+  /** Optional workflow metadata forwarded to the checkout session endpoint. */
+  metadata?: Record<string, unknown>;
   onComplete?: (result: {
     sealId: string;
     shortCode: string;
     entitlementToken: string;
     downloadUrl: string;
+    buyerEmail?: string;
   }) => void;
 }
 
@@ -153,6 +168,9 @@ export function buildPilotFallbackHref(erfNumber: string, suburb?: string): stri
 
 export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
   const tier = DOSSIER_TIERS[profile];
+  if (profile === 'TIER_3_LIQUOR_SITING') {
+    return `I acknowledge that ${tier.title} (${tier.shortLabel}) is indicative regulatory intelligence only and does not replace an official City of Cape Town zoning certificate, a South African Police Service Designated Liquor Officer (DLO) report, or formal adjudication by the Western Cape Liquor Authority (WCLA) Liquor Licensing Tribunal.`;
+  }
   if (profile === 'TIER_2_FEASIBILITY') {
     return `I acknowledge that ${tier.title} (${tier.shortLabel}) is a mathematical pre-feasibility screening based on indicative municipal data and requires independent verification by a registered town planner, architect, or conveyancer before relying on it for development or investment decisions.`;
   }
@@ -165,8 +183,12 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   user,
   erfNumber: initialErfNumber,
   suburb,
+  sg26: initialSg26,
   initialProfile = 'TIER_1_FACTUAL',
+  upgradeCreditZar = 0,
+  initialPrivacyMode = DEFAULT_DOSSIER_PRIVACY_MODE,
   portalContainer,
+  metadata,
   onComplete,
 }) => {
   const [parcelUnlockedOnError, setParcelUnlockedOnError] = useState(false);
@@ -175,6 +197,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const [erfNumber, setErfNumber] = useState<string>(initialErfNumber);
   const [buyerEmail, setBuyerEmail] = useState<string>('');
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
+  const [privacyMode, setPrivacyMode] = useState<DossierPrivacyMode>(initialPrivacyMode);
   const [selectedSuburb, setSelectedSuburb] = useState<string>(suburb);
   const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
   const [session, setSession] = useState<{
@@ -204,14 +227,21 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   useEffect(() => {
     setErfNumber(initialErfNumber);
     setSelectedProfile(initialProfile);
+    setPrivacyMode(initialPrivacyMode);
     setSelectedSuburb(suburb);
     setParcelUnlockedOnError(false);
-  }, [initialErfNumber, initialProfile, suburb, isOpen]);
+  }, [initialErfNumber, initialProfile, initialPrivacyMode, suburb, isOpen]);
 
   // Prefill the buyer email from the signed-in account when the modal opens.
   // Guests see an empty field and must supply one; it is required server-side.
   const buyerEmailRef = React.useRef(buyerEmail);
   buyerEmailRef.current = buyerEmail;
+  const initialSg26Ref = React.useRef(initialSg26);
+  initialSg26Ref.current = initialSg26;
+  const privacyModeRef = React.useRef(privacyMode);
+  privacyModeRef.current = privacyMode;
+  const metadataRef = React.useRef(metadata);
+  metadataRef.current = metadata;
   useEffect(() => {
     if (!isOpen || !user?.email || buyerEmailRef.current) return;
     setBuyerEmail(user.email);
@@ -230,6 +260,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   const handleClose = useCallback(() => {
     setState('idle');
     setSelectedProfile(initialProfile);
+    setPrivacyMode(initialPrivacyMode);
     setBuyerEmail('');
     setParcelUnlockedOnError(false);
     setIsLoading(false);
@@ -237,7 +268,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
     setEntitlement(null);
     setError(null);
     onClose();
-  }, [initialProfile, onClose]);
+  }, [initialProfile, initialPrivacyMode, onClose]);
 
   // Step 2: Create checkout session (defined before handleLookup so dependency closure stays fresh)
   const handleCreateSession = useCallback(
@@ -259,12 +290,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             profile: selectedProfile,
+            privacyMode: privacyModeRef.current,
             erfNumber: resolvedErf,
             suburb: targetSuburb,
-            sg26: lookupResult?.sg26Code,
+            sg26: lookupResult?.sg26Code || initialSg26Ref.current,
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
+            ...(metadataRef.current ? { metadata: metadataRef.current } : {}),
           }),
         });
 
@@ -319,46 +352,57 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       setError(null);
 
       try {
-        const url = resolveApiUrl(
-          `/api/commercial/lookup/erf?erfNumber=${encodeURIComponent(erfNumber.trim())}&suburb=${encodeURIComponent(targetSuburb.trim())}`
-        );
-        const response = await fetch(url);
+        const result = await lookupCommercialErf({
+          erfNumber,
+          suburb: targetSuburb,
+          useResolvedApiUrl: true,
+        });
 
-        if (response.status === 409) {
-          const data = await response.json();
+        if (result.kind === 'ambiguous') {
           setState('ambiguous');
-          setAmbiguousSuburbs(data.suburbs || []);
+          setAmbiguousSuburbs(result.suburbs);
           setIsLoading(false);
           return;
         }
 
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          if (response.status === 404) {
-            const lookupCode =
-              errorData.code === 'ERF_NOT_FOUND_IN_SUBURB'
-                ? 'ERF_NOT_FOUND_IN_SUBURB'
-                : 'ERF_NOT_FOUND';
-            const lookupMessage =
-              lookupCode === 'ERF_NOT_FOUND_IN_SUBURB'
-                ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb or check the spelling.`
-                : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`;
-            setParcelUnlockedOnError(true);
-            setState('idle');
-            setIsLoading(false);
-            setError({
-              message: lookupMessage,
-              code: lookupCode,
-              retryable: false,
-            });
-            return;
-          }
-          throw new Error(errorData.error || `Lookup failed: ${response.status}`);
+        if (result.kind === 'not_found') {
+          const lookupCode =
+            result.errorCode === 'ERF_NOT_FOUND_IN_SUBURB'
+              ? 'ERF_NOT_FOUND_IN_SUBURB'
+              : 'ERF_NOT_FOUND';
+          const lookupMessage =
+            lookupCode === 'ERF_NOT_FOUND_IN_SUBURB'
+              ? `Erf ${erfNumber.trim()} was not found in ${targetSuburb.trim()}. Clear the suburb or check the spelling.`
+              : `Erf ${erfNumber.trim()} was not found in the City of Cape Town cadastre. Check the erf number and try again.`;
+          setParcelUnlockedOnError(true);
+          setState('idle');
+          setIsLoading(false);
+          setError({
+            message: lookupMessage,
+            code: lookupCode,
+            retryable: false,
+          });
+          return;
         }
 
-        const data = await response.json();
-        if (data?.suburb && !targetSuburb) {
-          setSelectedSuburb(data.suburb);
+        if (result.kind === 'unavailable') {
+          throw new Error(result.errorMessage || `Lookup failed: ${result.status}`);
+        }
+
+        if (result.kind === 'network_error') {
+          throw result.error instanceof Error
+            ? result.error
+            : new Error('Lookup failed. Please try again.');
+        }
+
+        if (result.kind === 'fetch_unavailable') {
+          throw new Error('Lookup failed. Please try again.');
+        }
+
+        const data = result.payload;
+        const resolvedSuburb = typeof data.suburb === 'string' ? data.suburb : '';
+        if (resolvedSuburb && !targetSuburb) {
+          setSelectedSuburb(resolvedSuburb);
         }
         // Fail closed before creating a session: the server rejects a falsy
         // buyerEmail with 400, so never spend a request on an invalid address.
@@ -374,7 +418,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           return;
         }
         // Lookup succeeded — proceed to checkout session
-        await handleCreateSession(data, data?.suburb || targetSuburb);
+        await handleCreateSession(data, resolvedSuburb || targetSuburb);
       } catch (err: any) {
         setState('error');
         setError({
@@ -404,6 +448,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
       shortCode,
       entitlementToken: token,
       downloadUrl: `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(token)}`,
+      buyerEmail: buyerEmailRef.current.trim() || undefined,
     });
   }, [onComplete]);
 
@@ -468,6 +513,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   if (!isOpen) return null;
 
   const selectedTier = DOSSIER_TIERS[selectedProfile];
+  const effectiveUpgradeCredit =
+    upgradeCreditZar > 0 && selectedProfile === 'TIER_2_FEASIBILITY'
+      ? Math.min(DOSSIER_TIERS.TIER_1_FACTUAL.priceZar, upgradeCreditZar)
+      : 0;
+  const isTier2Upgrade = effectiveUpgradeCredit > 0;
+  const displayPriceZar = isTier2Upgrade
+    ? Math.max(0, selectedTier.priceZar - effectiveUpgradeCredit)
+    : selectedTier.priceZar;
   const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile);
   const isPspNotConfigured = error?.code === 'PSP_NOT_CONFIGURED';
   const pilotFallbackHref = buildPilotFallbackHref(erfNumber, selectedSuburb);
@@ -670,15 +723,52 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 </div>
               )}
 
+              {/* Prior Tier 1 credit notice when upgrading an eligible parcel */}
+              {isTier2Upgrade && (
+                <div
+                  data-testid="checkout-upgrade-credit-badge"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-state-success/30 bg-state-success/10 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex items-center gap-2 text-state-success font-semibold">
+                    <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Prior Tier 1 purchase credit applied (-R{effectiveUpgradeCredit})</span>
+                  </div>
+                  <span className="font-mono font-bold text-fg-primary">
+                    Upgrade delta: R{displayPriceZar}{' '}
+                    <span className="font-normal text-fg-secondary line-through">
+                      R{selectedTier.priceZar}
+                    </span>
+                  </span>
+                </div>
+              )}
+
               {/* Interactive tier comparison matrix + selector */}
               <DossierTierComparisonTable
                 variant="full"
                 selectedProfile={selectedProfile}
+                upgradeCreditZar={upgradeCreditZar}
                 onSelectTier={(profile) => {
                   setSelectedProfile(profile);
                   if (error) clearError();
                 }}
+                privacyMode={privacyMode}
+                onSelectPrivacyMode={(mode) => {
+                  setPrivacyMode(mode);
+                  if (error) clearError();
+                }}
               />
+
+              {/* WCLA Statutory Disclaimer when Tier 3 Liquor Siting Dossier is selected */}
+              {selectedProfile === 'TIER_3_LIQUOR_SITING' && (
+                <div
+                  role="note"
+                  data-testid="checkout-wcla-disclaimer"
+                  className="p-3 rounded-lg border border-state-warning-border bg-state-warning-bg text-xs text-fg-primary leading-relaxed"
+                >
+                  <p className="font-semibold text-state-warning mb-1">WCLA Statutory Advisory Notice</p>
+                  <p className="text-fg-secondary">{LIQUOR_STATUTORY_DISCLAIMER}</p>
+                </div>
+              )}
 
               {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
               <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-muted/60">
@@ -833,12 +923,31 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {showCheckoutForm && (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs text-fg-secondary">Selected dossier</p>
+                <p className="text-xs text-fg-secondary">
+                  {isTier2Upgrade ? 'Tier 2 upgrade delta' : 'Selected dossier'}
+                </p>
                 <p
                   data-testid="checkout-selected-tier-price"
-                  className="text-sm font-semibold text-fg-primary"
+                  className="text-sm font-semibold text-fg-primary flex flex-wrap items-center gap-2"
                 >
-                  {selectedTier.shortLabel}
+                  {isTier2Upgrade ? (
+                    <>
+                      <span>Tier 2 Upgrade (R{displayPriceZar})</span>
+                      <span className="text-xs font-mono font-normal text-fg-secondary line-through">
+                        R{selectedTier.priceZar}
+                      </span>
+                      <span className="rounded-full bg-state-success/15 px-2 py-0.5 text-[11px] font-semibold text-state-success">
+                        -R{effectiveUpgradeCredit} Tier 1 credit
+                      </span>
+                      <span className="text-xs font-normal text-fg-secondary">
+                        • {DOSSIER_PRIVACY_MODES[privacyMode].shortLabel}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {selectedTier.shortLabel} • {DOSSIER_PRIVACY_MODES[privacyMode].shortLabel}
+                    </>
+                  )}
                 </p>
               </div>
               <Button

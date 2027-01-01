@@ -114,6 +114,37 @@ export interface StrHospitalityAppendixPayload {
   safeHarborNotice: string;
 }
 
+export interface SignagePermitAppendixPayload {
+  controlArea: 'MAXIMUM_CONTROL' | 'PARTIAL_CONTROL' | 'MINIMUM_CONTROL' | 'UNKNOWN_COVERAGE';
+  baseZoneControlArea: 'MAXIMUM_CONTROL' | 'PARTIAL_CONTROL' | 'MINIMUM_CONTROL' | 'UNKNOWN_COVERAGE';
+  complianceStatus: 'ELIGIBLE_WITH_PERMIT' | 'CONDITIONAL_REVIEW' | 'PROHIBITED' | 'UNKNOWN_COVERAGE';
+  zoningCode: string | null;
+  prohibitionChecks: Array<{
+    gateId: string;
+    title: string;
+    status: 'TRIGGERED' | 'CLEAR' | 'UNKNOWN_COVERAGE';
+    severity: 'HARD_PROHIBITION' | 'REVIEW_REQUIRED' | 'INFO';
+    detail: string;
+    provenance: string;
+  }>;
+  sanralJurisdiction: boolean;
+  sanralNotice: string | null;
+  roadSummary: string;
+  spacingSummary: string;
+  ledLightTrespassSummary: string;
+  maxRooftopSignAreaM2: number | null;
+  maxFacadeSignAreaM2: number | null;
+  wallPlateHeightMeters: number | null;
+  roofHeightMeters: number | null;
+  estimatedMonthlyLeaseYieldZar: number | null;
+  estimatedAnnualLeaseYieldZar: number | null;
+  missingRateCardWarning: string | null;
+  heritageDataSource: string;
+  warnings: string[];
+  safeHarborNotice: string;
+  screenedAt: string;
+}
+
 export interface FeasibilityDossierOptions {
   profile?: DossierProfile;
   opportunityScore?: number;
@@ -143,6 +174,8 @@ export interface MunicipalRatesModelResult {
 export interface FeasibilityDossierPayload {
   dossierId: string;
   dossierProfile: DossierProfile;
+  /** True when compiled for an unauthenticated preview request with redacted statutory/seal fields. */
+  previewOnly?: boolean;
   generatedAt: string;
   property: {
     erfNumber: string;
@@ -203,6 +236,7 @@ export interface FeasibilityDossierPayload {
     };
   };
   strHospitalityAppendix?: StrHospitalityAppendixPayload;
+  signagePermitAppendix?: SignagePermitAppendixPayload;
   legalAndProvenance: {
     cryptographicSealSha256: string;
     shortCode: string;

@@ -197,6 +197,17 @@ describe('buildDeterministicDmsFallback', () => {
       });
       assert.ok(output.includes(`(${code})`), `fallback must reference mapped code ${code}`);
       assert.ok(!output.includes('Unmapped Zoning Code'));
+      assert.ok(!output.includes('Section 13 Zoning Certificate'));
+      assert.ok(!output.includes('Section 13 zoning certificate'));
+      assert.ok(!output.includes('Secondary Dwelling (MPBL §35)'));
+      assert.ok(!output.includes('Secondary Dwelling Right (MPBL §35)'));
+      assert.ok(output.includes('MPBL Section 137 zoning certificates'));
+      if (code === 'SR1') {
+        assert.ok(
+          output.includes('DMS Item 21(b) and Item 53'),
+          'SR1 deterministic fallback must cite DMS Item 21(b) and Item 53 for secondary dwellings',
+        );
+      }
     }
   });
 
@@ -212,10 +223,33 @@ describe('buildDeterministicDmsFallback', () => {
         output.includes('Statutory Verification Required — Unmapped Zoning Code'),
         `expected fail-closed heading for ${code}`,
       );
-      assert.ok(output.includes('Section 13 Zoning Certificate'));
+      assert.ok(output.includes('Section 137 Zoning Certificate'));
+      assert.ok(!output.includes('Section 13 Zoning Certificate'));
+      assert.ok(!output.includes('Section 13 zoning certificate'));
+      assert.ok(!output.includes('Secondary Dwelling (MPBL §35)'));
       assert.ok(!output.includes('18.0 m to 38.0 m'), `must not fabricate height for ${code}`);
       assert.ok(!output.includes('Dwelling house'), `must not default ${code} to SR1`);
     }
+  });
+
+  it('cites DMS Item 21(b) and Item 53 for SR1 prompts and MPBL Section 137 for unmapped prompts', () => {
+    const sr1Prompt = buildAIZoningPrompt({
+      zoningCode: 'SR1',
+      zoningCategory: 'Single Residential',
+      municipality: 'Claremont',
+      parcelData: { erfNumber: '101', properties: { SHAPE_Area: 600 } },
+    });
+    assert.ok(sr1Prompt.includes('Secondary Dwelling (DMS Item 21(b) and Item 53)'));
+    assert.ok(!sr1Prompt.includes('Secondary Dwelling (MPBL §35)'));
+
+    const unmappedPrompt = buildAIZoningPrompt({
+      zoningCode: 'AG',
+      zoningCategory: 'Agricultural',
+      municipality: 'Cape Town',
+      parcelData: { erfNumber: '301', properties: { SHAPE_Area: 5000 } },
+    });
+    assert.ok(unmappedPrompt.includes('MPBL Section 137 zoning certificate'));
+    assert.ok(!unmappedPrompt.includes('Section 13 zoning certificate'));
   });
 });
 
@@ -380,6 +414,70 @@ describe('AIZoningPanel component lifecycle', () => {
       assert.ok(
         env.container.textContent?.includes('Statutory Verification Required — Unmapped Zoning Code'),
         'must render fail-closed unmapped notice for TR1 on quota exhaustion',
+      );
+      assert.ok(
+        env.container.querySelector('[data-testid="deterministic-fallback-indicator"]'),
+        'must render explicit deterministic fallback indicator on quota exhaustion',
+      );
+    } finally {
+      geminiService.generateText = originalGenerateText;
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
+
+  it('passes structured ragContext and renders verified bylaw and workspace citation badges', async () => {
+    const env = setupJsdom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+
+    const originalGenerateText = geminiService.generateText;
+    let capturedRagContext: Record<string, unknown> | undefined;
+
+    geminiService.generateText = (async (_prompt, _sys, _signal, options) => {
+      capturedRagContext = options?.ragContext as Record<string, unknown> | undefined;
+      options?.onGroundingCitations?.([
+        {
+          type: 'bylaw',
+          id: 'DMS-2015-SR1',
+          source: 'DMS 2015 Item 21',
+          title: 'Single Residential 1 Development Rules',
+        },
+        {
+          type: 'workspace',
+          id: 'note-101',
+          source: 'workspace:property_note:erf-101',
+          title: 'Setback inspection note',
+        },
+      ]);
+      return 'Grounded SR1 synthesis referencing DMS 2015 Item 21.';
+    }) as typeof geminiService.generateText;
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(AIZoningPanel, {
+            zoningCode: 'SR1',
+            zoningCategory: 'Single Residential',
+            municipality: 'Claremont',
+            parcelData: { id: 'erf-101', erfNumber: '101', properties: { SHAPE_Area: 600 } },
+          }),
+        );
+        await flushMicrotasks();
+      });
+
+      assert.equal(capturedRagContext?.enabled, true);
+      assert.equal(capturedRagContext?.erfNumber, '101');
+      assert.equal(capturedRagContext?.currentZoning, 'SR1');
+      assert.deepEqual(capturedRagContext?.zoningCodes, ['SR1']);
+      assert.ok(env.container.textContent?.includes('DMS 2015 Item 21'));
+      assert.ok(env.container.textContent?.includes('Property Note · Erf 101'));
+      assert.equal(
+        env.container.querySelector('[data-testid="deterministic-fallback-indicator"]'),
+        null,
+        'live AI response must not show deterministic fallback indicator',
       );
     } finally {
       geminiService.generateText = originalGenerateText;

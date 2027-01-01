@@ -136,7 +136,6 @@ test('PBI-001: Private endpoints must have inline requireAuth() or adminRequireR
     { method: 'get', path: '/api/admin/invites' },
     { method: 'delete', path: '/api/admin/invites/:code' },
     { method: 'post', path: '/api/invite/validate' },
-    { method: 'get', path: '/api/planning/heritage/:parcelId' },
     { method: 'get', path: '/api/planning/workspace' },
     { method: 'post', path: '/api/planning/community' },
     { method: 'post', path: '/api/planning/community/:id/upvote' },
@@ -202,12 +201,15 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
   const publicEndpoints = [
     { method: 'get', path: '/api/search' },
     { method: 'get', path: '/api/reports/verify/:sealId' },
+    { method: 'post', path: '/api/reports/verify/artifact' },
     { method: 'get', path: '/api/planning/dossier/verify/:sha256' },
     { method: 'get', path: '/api/layers/udz' },
     { method: 'get', path: '/api/context/weather' },
     { method: 'get', path: '/api/context/air-quality' },
     { method: 'post', path: '/api/support/tickets' },
     { method: 'get', path: '/api/invite/preview' },
+    { method: 'get', path: '/api/planning/heritage/:parcelId' },
+    { method: 'get', path: '/api/planning/heritage' },
   ];
 
   for (const ep of publicEndpoints) {
@@ -220,6 +222,34 @@ test('PBI-001: Public endpoints must remain accessible without requireAuth()', (
     assert.ok(
       !hasGuard,
       `Public route ${ep.method.toUpperCase()} ${ep.path} must not require authentication. Got middleware chain: ${middlewareChain.trim()}`
+    );
+  }
+});
+
+test('Public heritage screening routes must remain guest-reachable under planningLimiter while statutory dossiers stay authenticated', () => {
+  for (const routePath of ['/api/planning/heritage/:parcelId', '/api/planning/heritage']) {
+    const middlewareChain = extractRouteRegistration('get', routePath);
+    assert.ok(middlewareChain !== null, `Route GET ${routePath} must exist in server.ts`);
+    assert.ok(
+      middlewareChain.includes('planningLimiter'),
+      `GET ${routePath} must be guarded by planningLimiter. Got: ${middlewareChain.trim()}`
+    );
+    assert.ok(
+      !middlewareChain.includes('requireAuth(') && !middlewareChain.includes('adminRequireRole('),
+      `GET ${routePath} must remain guest-reachable. Got: ${middlewareChain.trim()}`
+    );
+  }
+
+  for (const ep of [
+    { method: 'get', path: '/api/projects/:projectId/statutory-dossiers' },
+    { method: 'get', path: '/api/projects/:projectId/statutory-dossiers/:dossierId' },
+    { method: 'post', path: '/api/projects/:projectId/statutory-dossiers' },
+  ]) {
+    const middlewareChain = extractRouteRegistration(ep.method, ep.path);
+    assert.ok(middlewareChain !== null, `Route ${ep.method.toUpperCase()} ${ep.path} must exist in server.ts`);
+    assert.ok(
+      middlewareChain.includes('requireAuth('),
+      `${ep.method.toUpperCase()} ${ep.path} must require authentication. Got: ${middlewareChain.trim()}`
     );
   }
 });
@@ -332,6 +362,30 @@ test('Tenant branding routes must apply rate limiting before authorization middl
   ];
 
   for (const route of brandingRoutes) {
+    const args = getRouteMiddlewareArgs(serverContent, route.method, route.path);
+    assert.ok(args !== null, `Route ${route.method.toUpperCase()} ${route.path} must exist in server.ts`);
+
+    const authIdx = args.findIndex((arg) => arg.startsWith(route.authPrefix));
+    assert.ok(
+      authIdx >= 0,
+      `${route.method.toUpperCase()} ${route.path} must include ${route.authPrefix} middleware. Got: ${args.join(', ')}`
+    );
+
+    const limiterIdx = args.findIndex((arg) => /Limiter$/.test(arg));
+    assert.ok(
+      limiterIdx >= 0 && limiterIdx < authIdx,
+      `${route.method.toUpperCase()} ${route.path} must apply a rate limiter before ${route.authPrefix} (limiterIdx=${limiterIdx}, authIdx=${authIdx}). Got: ${args.join(', ')}`
+    );
+  }
+});
+
+test('Admin invite and force-password-reset routes must apply rate limiting before authorization middleware (CodeQL js/missing-rate-limiting)', () => {
+  const adminRoutes = [
+    { method: 'post', path: '/api/admin/invite', authPrefix: 'adminRequireRole(' },
+    { method: 'post', path: '/api/admin/force-password-reset', authPrefix: 'adminRequireRole(' },
+  ];
+
+  for (const route of adminRoutes) {
     const args = getRouteMiddlewareArgs(serverContent, route.method, route.path);
     assert.ok(args !== null, `Route ${route.method.toUpperCase()} ${route.path} must exist in server.ts`);
 

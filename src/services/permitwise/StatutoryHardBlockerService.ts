@@ -69,7 +69,7 @@ export interface SubScreenerAdapters {
       | 'NO_MAPPED_INTERSECTION'
       | 'UNKNOWN'
       | 'UNKNOWN_COVERAGE';
-    hazardTypes?: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
+    hazardTypes?: Array<'50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'>;
   };
   consentPrerequisiteEngine?: {
     requiredApplicationType?: 'REZONING' | 'CONSENT_USE' | 'DEPARTURE' | 'PRIMARY_RIGHT';
@@ -191,7 +191,9 @@ export class StatutoryHardBlockerService {
         (context?.isStructureAge60Plus ||
           (context?.structureAgeYears !== undefined && context.structureAgeYears >= 60) ||
           screenerAge60 === true ||
-          (screenerStructureAge !== undefined && screenerStructureAge >= 60))
+          (screenerStructureAge !== undefined &&
+            screenerStructureAge !== null &&
+            screenerStructureAge >= 60))
     );
 
     findings.push({
@@ -252,7 +254,27 @@ export class StatutoryHardBlockerService {
       ),
     });
 
-    // 5. Stormwater: 1:100 Year Stormwater Hazard Corridor (FATAL_BLOCKER)
+    // 5a. Stormwater: 1:50 Year Municipal Floodline Corridor (FATAL_BLOCKER)
+    const isFlood50Fatal = Boolean(
+      screenerHazardIntersects && screenerHazardTypes.includes('50YR_FLOOD')
+    );
+
+    findings.push({
+      key: 'STORMWATER_50YR_FLOODLINE',
+      name: '1:50 Year Municipal Stormwater Floodline Corridor',
+      statute: getStatutoryCitation('COCT_STORMWATER_50YR_FLOOD').fullCitation,
+      severity: 'FATAL_BLOCKER',
+      reason:
+        'Cadastral boundary intersects the promulgated 1:50 year municipal floodline control corridor. Habitable development is statutorily restricted and requires certified freeboard and stormwater attenuation clearance.',
+      active: isFlood50Fatal,
+      scoreDeduction: 0,
+      statutoryNotice: formatStatutoryNotice(
+        'COCT_STORMWATER_50YR_FLOOD',
+        'Habitable structures restricted inside the 1:50 year municipal floodline control corridor.'
+      ),
+    });
+
+    // 5b. Stormwater: 1:100 Year Stormwater Hazard Corridor (FATAL_BLOCKER)
     const isFloodFatal = Boolean(
       context?.isFloodLineHazard ||
         (screenerHazardIntersects && screenerHazardTypes.includes('100YR_FLOOD'))
@@ -434,6 +456,8 @@ export class StatutoryHardBlockerService {
       context?.isFloodLineHazard !== undefined || environmentalSubScreenerAttested;
     const hasCoreLayerEvidence =
       hasHeritageAttested && hasCoastalAttested && hasFloodAttested;
+    const hasVerifiedCoreLayerEvidence =
+      evidenceStatus === 'SERVER_VERIFIED_SPATIAL' && hasCoreLayerEvidence;
 
     if (hasFatalBlocker) {
       scoreCap = 25;
@@ -446,7 +470,7 @@ export class StatutoryHardBlockerService {
         approvalPathway =
           'Provisional Blocker Cap (User-Supplied Scenario) — Verification Required';
       }
-    } else if (!hasCoreLayerEvidence) {
+    } else if (!hasVerifiedCoreLayerEvidence) {
       verdict = 'INSUFFICIENT_EVIDENCE';
       approvalPathway =
         'Specialized Statutory Investigation Required — Core Layers Unverified (Conveyancing Search Required)';

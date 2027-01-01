@@ -273,3 +273,206 @@ test('useDossierEntitlement unlocks via workspace subscription without token and
     dom.window.close();
   }
 });
+
+test('useDossierEntitlement and useEntitlement support credit_pack grants, reject zero-credit grants, and clear creditBalance fail-closed', async () => {
+  await auth.authStateReady();
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedFetch = globalThis.fetch;
+  const savedUser = auth.currentUser;
+  Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: dom.window.document, configurable: true });
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  (auth as any).currentUser = { uid: 'credit-user', getIdToken: async () => 'credit-id-token' };
+
+  let respond: () => Promise<Response> = async () =>
+    new Response(
+      JSON.stringify({
+        entitled: true,
+        entitlementSource: 'credit_pack',
+        creditBalance: 5,
+        planId: 'free',
+        exportsUsed: 5,
+        exportQuota: 5,
+        quotaExhausted: true,
+      })
+    );
+  globalThis.fetch = async () => respond();
+
+  let dossierState!: DossierEntitlementState;
+  let featureState!: EntitlementState;
+
+  function Probe({ sg26 }: { sg26: string }) {
+    dossierState = useDossierEntitlement({ sg26, profile: 'TIER_2_FEASIBILITY' });
+    featureState = useEntitlement({ sg26, featureKey: 'sectional-units' });
+    return null;
+  }
+
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  try {
+    // 1. Positive credit_pack grant unlocks both hooks and propagates creditBalance
+    await act(async () => root.render(createElement(Probe, { sg26: 'parcel-credit-1' })));
+    assert.equal(dossierState.isEntitled, true);
+    assert.equal(dossierState.entitlementSource, 'credit_pack');
+    assert.equal(dossierState.creditBalance, 5);
+    assert.equal(dossierState.quotaExhausted, false);
+
+    assert.equal(featureState.isEntitled, true);
+    assert.equal(featureState.entitlementSource, 'credit_pack');
+    assert.equal(featureState.creditBalance, 5);
+    assert.equal(featureState.quotaExhausted, false);
+
+    // 2. Balance decrement updates in place on checkStatus()
+    respond = async () =>
+      new Response(
+        JSON.stringify({
+          entitled: true,
+          entitlementSource: 'credit_pack',
+          creditBalance: 4,
+          planId: 'free',
+          exportsUsed: 5,
+          exportQuota: 5,
+          quotaExhausted: true,
+        })
+      );
+    await act(async () => {
+      assert.equal(await dossierState.checkStatus(), true);
+    });
+    assert.equal(dossierState.isEntitled, true);
+    assert.equal(dossierState.entitlementSource, 'credit_pack');
+    assert.equal(dossierState.creditBalance, 4);
+
+    // 3. Zero-credit credit_pack response is rejected fail-closed on the client
+    respond = async () =>
+      new Response(
+        JSON.stringify({
+          entitled: true,
+          entitlementSource: 'credit_pack',
+          creditBalance: 0,
+        })
+      );
+    await act(async () => {
+      assert.equal(await dossierState.checkStatus(), false);
+      assert.equal(await featureState.checkStatus(), false);
+    });
+    assert.equal(dossierState.isEntitled, false);
+    assert.equal(dossierState.entitlementSource, null);
+    assert.equal(dossierState.creditBalance, null);
+    assert.equal(featureState.isEntitled, false);
+    assert.equal(featureState.entitlementSource, null);
+    assert.equal(featureState.creditBalance, null);
+
+    // 4. Server exhaustion response with creditBalance: 0 transitions to quotaExhausted
+    respond = async () =>
+      new Response(
+        JSON.stringify({
+          entitled: false,
+          entitlementSource: 'subscription',
+          reason: 'QUOTA_EXHAUSTED',
+          planId: 'free',
+          exportsUsed: 5,
+          exportQuota: 5,
+          quotaExhausted: true,
+          creditBalance: 0,
+        })
+      );
+    await act(async () => {
+      assert.equal(await dossierState.checkStatus(), false);
+    });
+    assert.equal(dossierState.isEntitled, false);
+    assert.equal(dossierState.entitlementSource, 'subscription');
+    assert.equal(dossierState.quotaExhausted, true);
+    assert.equal(dossierState.creditBalance, 0);
+
+    // 5. PBI-039 fail-closed: 503, network error, parcel switch, and sign-out clear creditBalance to null
+    respond = async () =>
+      new Response(
+        JSON.stringify({
+          entitled: true,
+          entitlementSource: 'credit_pack',
+          creditBalance: 3,
+        })
+      );
+    await act(async () => {
+      assert.equal(await dossierState.checkStatus(), true);
+    });
+    assert.equal(dossierState.creditBalance, 3);
+
+    respond = async () => new Response('{}', { status: 503 });
+    await act(async () => {
+      assert.equal(await dossierState.checkStatus(), false);
+    });
+    assert.equal(dossierState.isEntitled, false);
+    assert.equal(dossierState.entitlementSource, null);
+    assert.equal(dossierState.creditBalance, null);
+
+    respond = async () =>
+      new Response(
+        JSON.stringify({
+          entitled: true,
+          entitlementSource: 'credit_pack',
+          creditBalance: 2,
+        })
+      );
+    await act(async () => {
+      assert.equal(await dossierState.checkStatus(), true);
+    });
+    assert.equal(dossierState.creditBalance, 2);
+
+    respond = async () => {
+      throw new Error('synthetic offline');
+    };
+    await act(async () => {
+      assert.equal(await dossierState.checkStatus(), false);
+    });
+    assert.equal(dossierState.isEntitled, false);
+    assert.equal(dossierState.entitlementSource, null);
+    assert.equal(dossierState.creditBalance, null);
+
+    // Mid-flight sign-out clears creditBalance to null
+    respond = async () =>
+      new Response(
+        JSON.stringify({
+          entitled: true,
+          entitlementSource: 'credit_pack',
+          creditBalance: 2,
+        })
+      );
+    await act(async () => root.render(createElement(Probe, { sg26: 'parcel-credit-2' })));
+    assert.equal(dossierState.creditBalance, 2);
+
+    let resolveInFlight!: (resp: Response) => void;
+    respond = () => new Promise<Response>((resolve) => { resolveInFlight = resolve; });
+    let pendingCheck!: Promise<boolean>;
+    await act(async () => {
+      pendingCheck = dossierState.checkStatus();
+    });
+    (auth as any).currentUser = null;
+    await act(async () => {
+      resolveInFlight(
+        new Response(
+          JSON.stringify({
+            entitled: true,
+            entitlementSource: 'credit_pack',
+            creditBalance: 2,
+          })
+        )
+      );
+      await pendingCheck;
+    });
+    assert.equal(dossierState.isEntitled, false);
+    assert.equal(dossierState.entitlementSource, null);
+    assert.equal(dossierState.creditBalance, null);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = savedFetch;
+    (auth as any).currentUser = savedUser;
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    dom.window.close();
+  }
+});

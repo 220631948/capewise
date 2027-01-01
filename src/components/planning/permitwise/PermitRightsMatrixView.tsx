@@ -36,8 +36,10 @@
  *   Output: Interactive statutory land-use rights exploration and signup triggers
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Updated all three sign-in triggers to navigate to canonical /sign-in
- *     with state.from and a validated returnTo query parameter so active parcel context is preserved.
+ *   - 2026-12-31: Added deterministic DMS Item 137 parking bay readout for Clinic,
+ *     Medical consulting rooms, and Place of instruction intent matches.
+ *   - 2026-12-30: Updated all three sign-in triggers to use useAuthRedirect().redirectToSignIn()
+ *     so active parcel context is preserved via sessionStorage, state.from, and validated returnTo.
  *   - 2026-12-29: Wired STR hospitality synonym search (airbnb, short-term rental, holiday let,
  *     serviced apartment, self-catering) to resolve to Bed and breakfast establishment, Guest house,
  *     and Hotel while preserving the guest paywall for additional and consent use schedules.
@@ -54,10 +56,9 @@
  */
 
 import React, { useState, useMemo, useEffect, lazy, Suspense } from 'react';
-import { useLocation, useNavigate } from 'react-router';
 import { ErfRecord } from '@/types/spatial';
 import { useAuth } from '@/contexts/AuthContext';
-import { buildAuthRouteUrl } from '@/utils/returnPath';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import {
   getDmsZoningRules,
   matchLandUseIntent,
@@ -70,6 +71,11 @@ import {
   type ConsentPrerequisiteResult,
   extractScaleFromQuery,
 } from '@/services/permitwise/ConsentPrerequisiteService';
+import {
+  DevelopmentRightsService,
+  type SocialUseParkingCategory,
+  type SocialUseParkingSchedule,
+} from '@/services/planning/DevelopmentRightsService';
 import { Button } from '@/components/ui/Button';
 import {
   Search,
@@ -101,15 +107,9 @@ export interface PermitRightsMatrixViewProps {
 type FilterCategory = 'ALL' | 'PRIMARY' | 'ADDITIONAL' | 'CONSENT';
 
 export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ feature }) => {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const { redirectToSignIn } = useAuthRedirect();
   const { user } = useAuth();
   const isAuthenticated = !!user;
-  const handleSignIn = () => {
-    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
-      state: { from: location },
-    });
-  };
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<FilterCategory>('ALL');
@@ -300,6 +300,49 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
     return matchHospitalityIntents(searchQuery, zoneRules.code);
   }, [isHospitalityQuery, hasVerifiedZoning, searchQuery, zoneRules.code]);
 
+  // Deterministic DMS Item 137 parking readout for social-facility queries
+  const socialParkingSchedule = useMemo<SocialUseParkingSchedule | null>(() => {
+    const resolvedUse = (
+      evalResult?.concept.resolvedStatutoryUse ||
+      intentMatch?.statutoryUseName ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+
+    if (!resolvedUse) return null;
+
+    let useCategory: SocialUseParkingCategory;
+    let defaultUnits: number;
+    let scaleMetric: 'children' | 'consulting_rooms';
+
+    if (resolvedUse === 'clinic') {
+      useCategory = 'CLINIC';
+      defaultUnits = 1;
+      scaleMetric = 'consulting_rooms';
+    } else if (resolvedUse === 'medical consulting rooms') {
+      useCategory = 'MEDICAL_CONSULTING_ROOMS';
+      defaultUnits = 1;
+      scaleMetric = 'consulting_rooms';
+    } else if (resolvedUse === 'place of instruction') {
+      useCategory = 'PLACE_OF_INSTRUCTION';
+      defaultUnits = 20;
+      scaleMetric = 'children';
+    } else {
+      return null;
+    }
+
+    const parsed = extractScaleFromQuery(searchQuery);
+    const parsedUnits = parsed?.[scaleMetric];
+    const unitCount = typeof parsedUnits === 'number' && parsedUnits > 0 ? parsedUnits : defaultUnits;
+
+    return DevelopmentRightsService.calculateSocialUseParking({
+      useCategory,
+      unitCount,
+      parkingZone: 'Standard',
+    });
+  }, [evalResult, intentMatch, searchQuery]);
+
   const matchesUseSearch = (u: DmsUseEntry, q: string, hospitalitySearch: boolean): boolean => {
     if (
       u.useName.toLowerCase().includes(q) ||
@@ -465,7 +508,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               className={`px-2.5 py-1 min-h-[32px] text-[11px] font-semibold rounded-full transition-colors cursor-pointer border ${
                 selectedFilter === cat
                   ? 'bg-primary-500 text-white border-primary-500'
-                  : 'bg-muted text-fg-secondary border-border-default hover:border-border-default'
+                  : 'bg-muted text-fg-secondary border-border-control'
               }`}
             >
               {cat === 'ALL'
@@ -514,7 +557,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <Button
                 size="sm"
                 variant="default"
-                onClick={handleSignIn}
+                onClick={() => redirectToSignIn()}
                 className="text-[11px] min-h-[44px] px-3 bg-primary-500 hover:bg-primary-600 text-surface-50 shrink-0 cursor-pointer"
               >
                 Sign In
@@ -583,6 +626,25 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             {evalResult.headlineCitation && (
               <div className="text-[11px] font-mono text-fg-secondary bg-elevated border border-border-default rounded-lg px-2.5 py-1.5">
                 Citation: {evalResult.headlineCitation}
+              </div>
+            )}
+
+            {socialParkingSchedule && (
+              <div
+                data-testid="permitwise-social-parking-readout"
+                className="rounded-lg border border-border-default bg-elevated px-2.5 py-2 text-[11px] space-y-0.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-fg-primary">
+                    DMS Item 137 Parking ({socialParkingSchedule.parkingZone})
+                  </span>
+                  <span className="font-mono font-bold text-primary-600 dark:text-primary-400">
+                    {socialParkingSchedule.totalBaysRequired} bay{socialParkingSchedule.totalBaysRequired === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-fg-secondary">
+                  {socialParkingSchedule.rationale}
+                </p>
               </div>
             )}
 
@@ -683,8 +745,8 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={handleSignIn}
-                      className="text-xs font-semibold min-h-[44px] px-4 border-border-default text-fg-primary cursor-pointer"
+                      onClick={() => redirectToSignIn()}
+                      className="text-xs font-semibold min-h-[44px] px-4 text-fg-primary cursor-pointer"
                     >
                       Sign in
                     </Button>
@@ -763,6 +825,24 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 <span>• Application: {intentMatch.applicationType}</span>
               )}
             </div>
+            {socialParkingSchedule && (
+              <div
+                data-testid="permitwise-social-parking-readout"
+                className="rounded-lg border border-border-default bg-elevated px-2.5 py-2 text-[11px] space-y-0.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-fg-primary">
+                    DMS Item 137 Parking ({socialParkingSchedule.parkingZone})
+                  </span>
+                  <span className="font-mono font-bold text-primary-600 dark:text-primary-400">
+                    {socialParkingSchedule.totalBaysRequired} bay{socialParkingSchedule.totalBaysRequired === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-fg-secondary">
+                  {socialParkingSchedule.rationale}
+                </p>
+              </div>
+            )}
             {hospitalityMatches.length > 0 && (
               <div className="pt-2 border-t border-border-default space-y-1.5">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
@@ -949,7 +1029,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
               <Button
                 size="sm"
                 variant="outline"
-                onClick={handleSignIn}
+                onClick={() => redirectToSignIn()}
                 className="text-xs font-semibold min-h-[44px] px-4 border-border-control bg-elevated text-fg-primary hover:bg-muted cursor-pointer"
               >
                 Sign in to unlock full matrix

@@ -41,6 +41,8 @@
  *   - 2026-12-25: Extracted from server.ts and added explicit run/resume modes,
  *     request fingerprinting, structured session_status events, and server-side
  *     AbortController cancellation.
+ *   - 2026-12-31: Added WGS84/Null-Island corridor geometry parsing, vertex cap
+ *     validation, fingerprinting, and forwarding into AgentEngine.run.
  *
  * AI AGENT NOTES:
  *   - Keep the 5-minute TTL pruning bound to prevent unbounded memory growth.
@@ -54,11 +56,14 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import type { Request, Response } from 'express';
 import {
   createEngine,
+  parseCorridorInput,
   type AgentEngineDeps,
   type AgentStreamEvent,
   type HostResolver,
+  type LngLat,
 } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { createAgentGeocoderAdapter } from '../services/geocodingAdapter.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -68,6 +73,8 @@ export interface AgentStreamFingerprintInput {
   radiusMeters?: number;
   erfNo?: string;
   suburb?: string;
+  corridorCoordinates?: LngLat[];
+  corridorHalfWidthMeters?: number;
 }
 
 export interface BufferedAgentEvent {
@@ -103,6 +110,7 @@ export interface AgentStreamRouteDeps {
   resolveHost?: HostResolver;
   ttlMs?: number;
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
+  geocoder?: AgentEngineDeps['geocoder'];
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -167,12 +175,31 @@ export function computeAgentRequestFingerprint(
       ? input.suburb.trim().slice(0, 64).toLowerCase()
       : null;
 
+  const normalizedCorridorCoords =
+    Array.isArray(input.corridorCoordinates) && input.corridorCoordinates.length >= 2
+      ? input.corridorCoordinates.map(([lng, lat]) => [
+          Number(lng.toFixed(6)),
+          Number(lat.toFixed(6)),
+        ])
+      : null;
+
+  const normalizedCorridorHalfWidth =
+    typeof input.corridorHalfWidthMeters === 'number' &&
+    Number.isFinite(input.corridorHalfWidthMeters) &&
+    input.corridorHalfWidthMeters > 0
+      ? Math.round(input.corridorHalfWidthMeters * 100) / 100
+      : null;
+
   const canonical = JSON.stringify({
     query: normalizedQuery,
     center: normalizedCenter,
     radiusMeters: normalizedRadius,
     erfNo: normalizedErfNo,
     suburb: normalizedSuburb,
+    ...(normalizedCorridorCoords ? { corridorCoordinates: normalizedCorridorCoords } : {}),
+    ...(normalizedCorridorHalfWidth !== null
+      ? { corridorHalfWidthMeters: normalizedCorridorHalfWidth }
+      : {}),
   });
 
   return crypto.createHash('sha256').update(canonical).digest('hex');
@@ -300,6 +327,13 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         typeof body.suburb === 'string' && body.suburb.trim().length > 0
           ? body.suburb.trim().slice(0, 64)
           : undefined;
+      const parsedCorridor = parseCorridorInput(body);
+      if (parsedCorridor.error) {
+        return res.status(400).json({
+          error: parsedCorridor.error,
+          code: 'INVALID_CORRIDOR',
+        });
+      }
 
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
@@ -378,6 +412,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           radiusMeters: safeRadiusMeters,
           erfNo: safeErfNo,
           suburb: safeSuburb,
+          corridorCoordinates: parsedCorridor.corridorCoordinates,
+          corridorHalfWidthMeters: parsedCorridor.corridorHalfWidthMeters,
         });
 
         if (incomingFingerprint !== session.fingerprint) {
@@ -476,6 +512,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         radiusMeters: safeRadiusMeters,
         erfNo: safeErfNo,
         suburb: safeSuburb,
+        corridorCoordinates: parsedCorridor.corridorCoordinates,
+        corridorHalfWidthMeters: parsedCorridor.corridorHalfWidthMeters,
       });
 
       const abortController = new AbortController();
@@ -495,11 +533,14 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
 
       let eventSeq = 0;
 
+      const abortableFetch = createAbortableFetch(baseFetch, abortController.signal);
       const engine = createEngineImpl({
-        fetch: createAbortableFetch(baseFetch, abortController.signal),
+        fetch: abortableFetch,
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
         ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
+        geocoder:
+          deps.geocoder ?? createAgentGeocoderAdapter({ fetchImpl: abortableFetch }),
         resolveHost,
       });
 
@@ -550,6 +591,9 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
               radiusMeters: safeRadiusMeters,
               erfNo: safeErfNo,
               suburb: safeSuburb,
+              corridorCoordinates: parsedCorridor.corridorCoordinates,
+              corridorLineString: parsedCorridor.corridorLineString,
+              corridorHalfWidthMeters: parsedCorridor.corridorHalfWidthMeters,
             },
             {
               userId: verifiedUserId,

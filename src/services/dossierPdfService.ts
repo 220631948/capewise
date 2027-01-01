@@ -17,7 +17,7 @@
  *   - Attach mandatory High Court judicial notice (SAPOA v City of Cape Town)
  *   - Attach cryptographic seal QR/shortCode (CW-XXXXXXXX) to every page footer
  *   - Quarantine synthetic flood fixtures: fail-closed with DATA_NOT_RELEASED
- *   - Enforce Planning Profession Act 36 of 2002 §41 non-reserved safe-harbor notice
+ *   - Enforce canonical Planning Profession Act 36 of 2002 Section 16 non-reserved boundary and CPA 68 of 2008 Section 41 advisory notice
  *
  * ARCHITECTURE ROLE:
  *   Core reporting service consumed by Deal Dossier exports, ParcelDetailPage,
@@ -37,6 +37,18 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Authenticated browser compile requests in buildDossierPdfDocument
+ *     via fetchWithAuthRetry so Bearer tokens are attached to POST /dossier/compile.
+ *   - 2026-12-30: Decoupled Tier 2 Page 2 rendering from payload.statutoryEnvelope so
+ *     unzoned parcels still render Page 2 with an explicit amber verification-required
+ *     callout, Section 42 departures/hard blockers, opportunity scoring, data-driven
+ *     environmental hazard disclosures, and Appendix A after Page 2 feasibility sections.
+ *   - 2026-12-30: Structured Provincial Farm footer verificationText with compact
+ *     SG21 provenance label so full verification URL and SHA-256 digest fit
+ *     inside finalizeFooters leftMaxWidth while keeping full
+ *     PROVINCIAL_FARM_CADASTRAL_SOURCE attribution in the body disclaimer banner.
+ *   - 2026-12-30: Passed dynamically imported pdf-lib clipOperators into PdfDocumentEngine
+ *     and enabled aspect-preserving `cover` fit mode in `drawMapFrame`.
  *   - 2026-12-29: Added optional Tier 2 SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE APPENDIX
  *     rendering via PdfDocumentEngine with Item 137 parking, FY2026/27 rates reclassification
  *     delta cards, and explicit assumption/safe-harbor disclaimers (zero governance markers/PII).
@@ -65,9 +77,15 @@
  */
 
 import type { RGB } from 'pdf-lib';
-import type { FeasibilityDossierPayload } from '@/services/permitwise/FeasibilityDossierService';
+import type {
+  FeasibilityDossierPayload,
+  SignagePermitAppendixPayload,
+} from '@/services/permitwise/FeasibilityDossierService';
+import type { SocialFacilityComplianceEvaluation } from '@/services/permitwise/SocialFacilityComplianceService';
+import type { NearestFireStationSummary } from '@/services/infrastructure/nearestFireStationService';
+import type { SignageScreeningResult } from '@/services/planning/SignageControlAreaService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
-import { resolveApiUrl } from '@/utils/apiConfig';
+import { fetchWithAuthRetry, resolveApiUrl } from '@/utils/apiConfig';
 import {
   embedBrandingLogoInPdf,
   resolvePdfBranding,
@@ -78,6 +96,7 @@ import type {
 } from '@/services/branding/types';
 import {
   DOSSIER_STATUTORY_DISCLAIMER,
+  OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER,
   PROVINCIAL_FARM_CADASTRAL_SOURCE,
   PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION,
   PROVINCIAL_FARM_PROVENANCE_DISCLAIMER,
@@ -93,6 +112,7 @@ import {
   type PdfDrawRecord,
 } from '@/services/pdf/pdfDocumentEngine';
 import { drawDiagonalWatermark } from '@/services/pdf/pdfLayoutPrimitives';
+import type { WheelingQualificationDossierInput } from '@/types/energyWheeling';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
 export const DEFAULT_ADVISORY_WATERMARK_TEXT = 'ADVISORY PREVIEW - NOT CERTIFIED';
@@ -110,6 +130,10 @@ export interface DossierPdfReportOptions {
   notes?: string;
   generatedBy?: string;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  /** When true, generates a redacted, visibly watermarked preview summary PDF. */
+  previewOnly?: boolean;
+  /** Optional commercial entitlement token forwarded to /dossier/compile. */
+  entitlementToken?: string;
 }
 
 export interface DossierPdfOptions {
@@ -123,6 +147,8 @@ export interface DossierPdfOptions {
    * or a non-empty string (used for unentitled feasibility preview/print flows).
    */
   advisoryWatermark?: boolean | string;
+  /** When true, omits gated feasibility/STR sections, strips seal codes, and adds preview watermark. */
+  previewOnly?: boolean;
 }
 
 type RgbFactory = (red: number, green: number, blue: number) => RGB;
@@ -208,15 +234,30 @@ export async function buildDossierPdfFromPayload(
   payload: FeasibilityDossierPayload,
   options?: DossierPdfOptions
 ): Promise<Uint8Array> {
-  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
+  const {
+    PDFDocument,
+    rgb,
+    StandardFonts,
+    degrees,
+    pushGraphicsState,
+    rectangle,
+    clip,
+    endPath,
+    popGraphicsState,
+  } = await import('pdf-lib');
   const resolvedBranding = resolvePdfBranding(options?.branding ?? null);
   const palette = createDossierPalette(rgb, resolvedBranding);
 
-  const isProfileA = payload.dossierProfile === 'TIER_1_FACTUAL';
+  const isPreviewOnly = Boolean(payload.previewOnly || options?.previewOnly);
+  const isProfileA = isPreviewOnly || payload.dossierProfile === 'TIER_1_FACTUAL';
   const pdfDoc = await PDFDocument.create();
 
   const brandName = resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise';
-  const titlePrefix = isProfileA ? `${brandName} Factual Snapshot` : `${brandName} Feasibility Dossier`;
+  const titlePrefix = isPreviewOnly
+    ? `${brandName} Watermarked Preview`
+    : isProfileA
+      ? `${brandName} Factual Snapshot`
+      : `${brandName} Feasibility Dossier`;
   pdfDoc.setTitle(
     sanitizePdfText(`${titlePrefix} - Erf ${payload.property.erfNumber} ${payload.property.suburb}`)
   );
@@ -229,7 +270,9 @@ export async function buildDossierPdfFromPayload(
   );
   pdfDoc.setSubject(
     sanitizePdfText(
-      `Property Intelligence Report: Erf ${payload.property.erfNumber} [${payload.legalAndProvenance.shortCode}]`
+      isPreviewOnly
+        ? `Watermarked Public Cadastre Preview: Erf ${payload.property.erfNumber}`
+        : `Property Intelligence Report: Erf ${payload.property.erfNumber} [${payload.legalAndProvenance.shortCode}]`
     )
   );
   pdfDoc.setCreationDate(new Date(payload.generatedAt));
@@ -242,6 +285,13 @@ export async function buildDossierPdfFromPayload(
     fontRegular,
     fontBold,
     rgb,
+    clipOperators: {
+      pushGraphicsState,
+      rectangle,
+      clip,
+      endPath,
+      popGraphicsState,
+    },
   });
 
   // =========================================================================
@@ -252,9 +302,11 @@ export async function buildDossierPdfFromPayload(
     maxHeight: 40,
   });
 
-  const subtitle = isProfileA
-    ? 'VERIFIED PROPERTY & ZONING FACTUAL SNAPSHOT (SCHEDULE 3 DMS 2015)'
-    : 'DEVELOPMENT MANAGEMENT SCHEME FEASIBILITY & ZONING DOSSIER';
+  const subtitle = isPreviewOnly
+    ? 'WATERMARKED PUBLIC CADASTRE PREVIEW (UNSEALED SUMMARY)'
+    : isProfileA
+      ? 'VERIFIED PROPERTY & ZONING FACTUAL SNAPSHOT (SCHEDULE 3 DMS 2015)'
+      : 'DEVELOPMENT MANAGEMENT SCHEME FEASIBILITY & ZONING DOSSIER';
 
   engine.drawHeaderBar({
     backgroundColor: palette.primaryColor,
@@ -270,7 +322,13 @@ export async function buildDossierPdfFromPayload(
     bottomGap: 12,
     logo: embeddedLogo,
     metaLines: [
-      { text: `SHORT CODE: ${payload.legalAndProvenance.shortCode}`, bold: true, size: 9 },
+      {
+        text: isPreviewOnly
+          ? 'STATUS: PREVIEW ONLY'
+          : `SHORT CODE: ${payload.legalAndProvenance.shortCode}`,
+        bold: true,
+        size: 9,
+      },
       { text: `DATE: ${payload.generatedAt.slice(0, 10)} UTC`, bold: false, size: 7.5 },
     ],
   });
@@ -323,6 +381,7 @@ export async function buildDossierPdfFromPayload(
   engine.drawMapFrame({
     height: 104,
     embeddedImage: embeddedMapImage,
+    fit: 'cover',
     fallbackTitle: 'CADASTRAL SPATIAL BOUNDARY - EPSG:4326 WGS84',
     fallbackPrimaryLabel: `ERF ${payload.property.erfNumber}`,
     fallbackSecondaryLabel: `${payload.property.extentM2.toLocaleString()} m²`,
@@ -429,9 +488,28 @@ export async function buildDossierPdfFromPayload(
   });
 
   // =========================================================================
+  // PREVIEW UPGRADE CALLOUT (Unauthenticated / Redacted Preview Only)
+  // =========================================================================
+  if (isPreviewOnly) {
+    engine.drawAlertBanner({
+      title: 'UPGRADE TO FULL SEALED DOSSIER (R199 SNAPSHOT / R450 FEASIBILITY):',
+      body: 'This watermarked preview includes redacted public cadastre summary fields only. Order the R199 Snapshot Dossier or R450 Feasibility Dossier on CapeWise to unlock complete DMS 2015 zoning rights, Section 42 departure screening, 3D bulk envelope, STR hospitality underwriting, and a cryptographically verifiable seal.',
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.primaryColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textDark,
+      titleSize: 7.2,
+      bodySize: 6.6,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 10,
+    });
+  }
+
+  // =========================================================================
   // PAGE 2 (Profile B Only): 3D Massing, Departures & Scoring
   // =========================================================================
-  if (!isProfileA && payload.statutoryEnvelope) {
+  if (!isPreviewOnly && !isProfileA) {
     engine.addPage(0);
 
     engine.drawHeaderBar({
@@ -439,69 +517,89 @@ export async function buildDossierPdfFromPayload(
       titleColor: palette.primaryDarkOnColor,
       subtitleColor: palette.primaryDarkOnColorMuted,
       title: 'PERMITWISE DEVELOPMENT FEASIBILITY & 3D MASSING',
-      subtitle: `ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | 3D STATUTORY BULK ENVELOPE`,
+      subtitle: payload.statutoryEnvelope
+        ? `ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | 3D STATUTORY BULK ENVELOPE`
+        : `ERF ${payload.property.erfNumber} ${payload.property.suburb.toUpperCase()} | STATUTORY VERIFICATION REQUIRED`,
       titleSize: 13,
       subtitleSize: 8,
       minHeight: 55,
       bottomGap: 16,
     });
 
-    // 1. Statutory Bulk Envelope Cards (6-grid)
+    // 1. Statutory Bulk Envelope Cards (6-grid) or Fail-Closed Zoning Callout
     engine.drawSectionHeading({
       text: 'STATUTORY BUILDING ENVELOPE (DMS 2015 LIMITS)',
       color: palette.textDark,
       dividerColor: palette.dividerColor,
       size: 9.5,
-      keepWithNextHeight: 88,
+      keepWithNextHeight: payload.statutoryEnvelope ? 88 : 56,
       bottomGap: 10,
     });
 
-    const env = payload.statutoryEnvelope;
-    engine.drawMetricGrid({
-      columns: 3,
-      items: [
-        { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
-        { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
-        { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m²` },
-        { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
-        { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m²` },
-        { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
-      ],
-      backgroundColor: palette.surfaceLight,
-      borderColor: palette.dividerColor,
-      labelColor: palette.textMuted,
-      valueColor: palette.textDark,
-      bottomGap: 14,
-    });
+    if (payload.statutoryEnvelope) {
+      const env = payload.statutoryEnvelope;
+      engine.drawMetricGrid({
+        columns: 3,
+        items: [
+          { label: 'PERMISSIBLE HEIGHT', value: `${env.permissibleHeightM} m` },
+          { label: 'FLOOR FACTOR (FAR)', value: `${env.floorFactor}` },
+          { label: 'PERMISSIBLE GFA', value: `${env.permissibleGfaM2.toLocaleString()} m²` },
+          { label: 'MAX COVERAGE', value: `${env.maxCoveragePercent}%` },
+          { label: 'MAX FOOTPRINT', value: `${env.maxCoverageFootprintM2.toLocaleString()} m²` },
+          { label: 'SETBACKS (STREET/COMMON)', value: `${env.streetSetbackM}m / ${env.commonSetbackM}m` },
+        ],
+        backgroundColor: palette.surfaceLight,
+        borderColor: palette.dividerColor,
+        labelColor: palette.textMuted,
+        valueColor: palette.textDark,
+        bottomGap: 14,
+      });
+    } else {
+      engine.drawAlertBanner({
+        title: 'ZONING UNAVAILABLE: STATUTORY VERIFICATION REQUIRED',
+        body: 'Municipal zoning for this parcel is missing or unrecognised in the City of Cape Town DMS 2015 schedule. Permissible height, floor factor (FAR), maximum coverage, footprint, and street/common setback limits are withheld fail-closed rather than estimated. Obtain an official zoning certificate from the City of Cape Town Development Management Department before relying on bulk parameters.',
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 7.5,
+        bodySize: 6.8,
+        paddingX: 10,
+        paddingY: 8,
+        bottomGap: 14,
+      });
+    }
 
     // 2. Section 42 Departure Pre-Screening
-    engine.drawSectionHeading({
-      text: 'SECTION 42 DEPARTURE PRE-SCREENING & HARD BLOCKERS',
-      color: palette.textDark,
-      dividerColor: palette.dividerColor,
-      size: 9.5,
-      keepWithNextHeight: 42,
-      bottomGap: 10,
-    });
-
     const dep = payload.departures;
-    const hasBlockers = dep?.hardBlockersDetected;
+    if (dep) {
+      engine.drawSectionHeading({
+        text: 'SECTION 42 DEPARTURE PRE-SCREENING & HARD BLOCKERS',
+        color: palette.textDark,
+        dividerColor: palette.dividerColor,
+        size: 9.5,
+        keepWithNextHeight: 42,
+        bottomGap: 10,
+      });
 
-    engine.drawAlertBanner({
-      title: hasBlockers
-        ? `HARD BLOCKER IDENTIFIED: ${dep?.blockersSummary.join(', ') || 'Statutory Impediment'}`
-        : `DEPARTURES REQUIRED: ${dep?.requiredDeparturesCount ?? 0} departures detected against standard scheme limits`,
-      body: 'Notice: Mathematical departure simulation only. Final approvals reside with the Municipal Planning Tribunal (MPT).',
-      backgroundColor: hasBlockers ? palette.alertRedBg : palette.surfaceLight,
-      borderColor: hasBlockers ? palette.alertRedText : palette.dividerColor,
-      titleColor: hasBlockers ? palette.alertRedText : palette.textDark,
-      bodyColor: palette.textMuted,
-      titleSize: 7.5,
-      bodySize: 6.5,
-      paddingX: 10,
-      paddingY: 7,
-      bottomGap: 14,
-    });
+      const hasBlockers = dep.hardBlockersDetected;
+
+      engine.drawAlertBanner({
+        title: hasBlockers
+          ? `HARD BLOCKER IDENTIFIED: ${dep.blockersSummary.join(', ') || 'Statutory Impediment'}`
+          : `DEPARTURES REQUIRED: ${dep.requiredDeparturesCount} departures detected against standard scheme limits`,
+        body: 'Notice: Mathematical departure simulation only. Final approvals reside with the Municipal Planning Tribunal (MPT).',
+        backgroundColor: hasBlockers ? palette.alertRedBg : palette.surfaceLight,
+        borderColor: hasBlockers ? palette.alertRedText : palette.dividerColor,
+        titleColor: hasBlockers ? palette.alertRedText : palette.textDark,
+        bodyColor: palette.textMuted,
+        titleSize: 7.5,
+        bodySize: 6.5,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 14,
+      });
+    }
 
     // 3. Opportunity Scoring Card
     const score = payload.opportunityScoring;
@@ -545,12 +643,22 @@ export async function buildDossierPdfFromPayload(
       bottomGap: 10,
     });
 
+    const floodExposure = payload.environmentalHazards?.floodLineExposure;
+    const floodStatus = floodExposure?.status ?? 'DATA_NOT_RELEASED';
+    const floodTitle =
+      floodStatus === 'RELEASED'
+        ? '1:100yr FLOODLINE EXPOSURE: MUNICIPAL FLOODLINE RECORD RELEASED'
+        : '1:100yr FLOODLINE EXPOSURE: RECORD NOT RELEASED IN OPEN MUNICIPAL REPOSITORY';
+    const floodBody =
+      floodExposure?.disclaimer?.trim() ||
+      'Site-specific hydrological assessment required. Synthetic mock flood fixtures are strictly quarantined to preserve evidence integrity.';
+
     engine.drawAlertBanner({
-      title: '1:100yr FLOODLINE EXPOSURE: RECORD NOT RELEASED IN OPEN MUNICIPAL REPOSITORY',
-      body: 'Site-specific hydrological assessment required. Synthetic mock flood fixtures are strictly quarantined to preserve evidence integrity.',
+      title: sanitizePdfText(floodTitle),
+      body: sanitizePdfText(floodBody),
       backgroundColor: palette.surfaceLight,
       borderColor: palette.dividerColor,
-      titleColor: palette.alertAmberText,
+      titleColor: floodStatus === 'RELEASED' ? palette.primaryDark : palette.alertAmberText,
       bodyColor: palette.textMuted,
       titleSize: 7,
       bodySize: 6.5,
@@ -561,7 +669,7 @@ export async function buildDossierPdfFromPayload(
   }
 
   // Optional Tier 2 Short-Term Rental & Hospitality Compliance Appendix
-  if (payload.dossierProfile === 'TIER_2_FEASIBILITY' && payload.strHospitalityAppendix) {
+  if (!isPreviewOnly && payload.dossierProfile === 'TIER_2_FEASIBILITY' && payload.strHospitalityAppendix) {
     const appendix = payload.strHospitalityAppendix;
     engine.drawSectionHeading({
       text: 'APPENDIX A: SHORT-TERM RENTAL & HOSPITALITY COMPLIANCE',
@@ -637,6 +745,126 @@ export async function buildDossierPdfFromPayload(
     });
   }
 
+  // Optional Outdoor Advertising & DOOH Permit Pre-Screen Appendix
+  if (!isPreviewOnly && payload.signagePermitAppendix) {
+    const sig = payload.signagePermitAppendix;
+    engine.drawSectionHeading({
+      text: 'OUTDOOR ADVERTISING & DOOH PERMIT PRE-SCREEN APPENDIX',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 72,
+      bottomGap: 8,
+    });
+
+    const controlLabel = sig.controlArea.replace(/_/g, ' ');
+    const statusLabel = sig.complianceStatus.replace(/_/g, ' ');
+    const isClear = sig.complianceStatus === 'ELIGIBLE_WITH_PERMIT';
+    const isProhibited = sig.complianceStatus === 'PROHIBITED';
+
+    engine.drawAlertBanner({
+      title: sanitizePdfText(
+        `CONTROL AREA: ${controlLabel}  |  PRE-SCREEN VERDICT: ${statusLabel}`
+      ),
+      body: sanitizePdfText(
+        `Base Zone (${sig.zoningCode ?? 'UNAVAILABLE'}) Classification: ${sig.baseZoneControlArea.replace(/_/g, ' ')}. HPOZ Provenance: ${sig.heritageDataSource}. Screened At: ${sig.screenedAt.slice(0, 19).replace('T', ' ')} UTC.`
+      ),
+      backgroundColor: isProhibited
+        ? palette.alertRedBg
+        : isClear
+          ? palette.surfaceLight
+          : palette.alertAmberBg,
+      borderColor: isProhibited ? palette.alertRedText : palette.dividerColor,
+      titleColor: isProhibited
+        ? palette.alertRedText
+        : isClear
+          ? palette.successGreenText
+          : palette.alertAmberText,
+      bodyColor: palette.textDark,
+      titleSize: 7.5,
+      bodySize: 6.7,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 8,
+    });
+
+    if (sig.sanralJurisdiction && sig.sanralNotice) {
+      engine.drawAlertBanner({
+        title: 'SANRAL NATIONAL ROAD STATUTORY NOTICE',
+        body: sanitizePdfText(sig.sanralNotice),
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 7.2,
+        bodySize: 6.5,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 8,
+      });
+    }
+
+    const sizingSummary =
+      sig.maxRooftopSignAreaM2 !== null || sig.maxFacadeSignAreaM2 !== null
+        ? `Rooftop max: ${sig.maxRooftopSignAreaM2 ?? 'N/A'} m² | Facade max: ${sig.maxFacadeSignAreaM2 ?? 'N/A'} m² (Wall-plate: ${sig.wallPlateHeightMeters ?? 'N/A'}m, Roof: ${sig.roofHeightMeters ?? 'N/A'}m)`
+        : 'DATA_NOT_RELEASED (base zoning height envelope unavailable)';
+
+    const yieldSummary =
+      sig.estimatedMonthlyLeaseYieldZar !== null && sig.estimatedAnnualLeaseYieldZar !== null
+        ? `R ${sig.estimatedMonthlyLeaseYieldZar.toLocaleString('en-ZA')}/mo (R ${sig.estimatedAnnualLeaseYieldZar.toLocaleString('en-ZA')}/yr)`
+        : `DATA_NOT_RELEASED — ${sig.missingRateCardWarning ?? 'Operator rate-card inputs absent'}`;
+
+    engine.drawKeyValueRows({
+      rows: [
+        { label: 'Road & SANRAL Frontage', value: sanitizePdfText(sig.roadSummary) },
+        { label: 'Intersection & Spacing', value: sanitizePdfText(sig.spacingSummary) },
+        { label: 'DOOH LED Light-Trespass', value: sanitizePdfText(sig.ledLightTrespassSummary) },
+        { label: 'Height Envelope Sizing', value: sanitizePdfText(sizingSummary) },
+        { label: 'Indicative Lease Yield', value: sanitizePdfText(yieldSummary) },
+        ...sig.prohibitionChecks.map((g) => ({
+          label: `Gate (${g.gateId})`,
+          value: sanitizePdfText(`[${g.status}] ${g.title} — ${g.detail} (${g.provenance})`),
+        })),
+      ],
+      labelColor: palette.textDark,
+      valueColor: palette.textMuted,
+      labelColumnWidth: 140,
+      size: 7.2,
+      lineHeight: 10,
+      bottomGap: 8,
+    });
+
+    if (sig.warnings.length > 0) {
+      engine.drawAlertBanner({
+        title: 'DATA COVERAGE & FALLBACK WARNINGS',
+        body: sanitizePdfText(sig.warnings.join(' | ')),
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 6.9,
+        bodySize: 6.3,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 8,
+      });
+    }
+
+    engine.drawAlertBanner({
+      title: 'OUTDOOR ADVERTISING STATUTORY SAFE-HARBOR NOTICE',
+      body: sanitizePdfText(sig.safeHarborNotice || OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER),
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textMuted,
+      titleSize: 6.8,
+      bodySize: 6.2,
+      paddingX: 10,
+      paddingY: 7,
+      bottomGap: 10,
+    });
+  }
+
   // Multi-line custom white-label disclaimer flowing cleanly above the final footer
   if (resolvedBranding.customDisclaimer) {
     engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
@@ -652,18 +880,22 @@ export async function buildDossierPdfFromPayload(
     noticeText:
       'STATUTORY NOTICE: Automated spatial intelligence under CoCT Policy 27781. Not a formal s42 zoning certificate or SACPLAN advice.',
     noticeColor: palette.textMuted,
-    verificationText: `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
+    verificationText: isPreviewOnly
+      ? 'WATERMARKED PREVIEW - NOT CERTIFIED OR SEALED  |  Order full R199 / R450 sealed dossier at capewise.io'
+      : `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.5,
     verificationSize: 6.5,
   });
 
-  if (options?.advisoryWatermark) {
+  if (options?.advisoryWatermark || isPreviewOnly) {
     const watermarkLabel =
-      typeof options.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
+      typeof options?.advisoryWatermark === 'string' && options.advisoryWatermark.trim().length > 0
         ? options.advisoryWatermark.trim()
-        : DEFAULT_ADVISORY_WATERMARK_TEXT;
+        : isPreviewOnly
+          ? 'PREVIEW ONLY - UPGRADE FOR FULL DOSSIER'
+          : DEFAULT_ADVISORY_WATERMARK_TEXT;
     const totalPages = pdfDoc.getPageCount();
     for (let i = 0; i < totalPages; i++) {
       drawDiagonalWatermark(pdfDoc.getPage(i), fontBold, watermarkLabel, rgb, degrees);
@@ -710,16 +942,22 @@ export async function buildDossierPdfDocument(
     extentM2 = 540,
     municipalValuationZar = 0,
     branding,
+    previewOnly = false,
+    entitlementToken,
   } = options;
 
   let payload: FeasibilityDossierPayload;
   if (typeof window !== 'undefined' && typeof fetch === 'function') {
     const parcelId = `ERF-${erfNumber}`;
-    const resp = await fetch(
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (entitlementToken && entitlementToken.trim()) {
+      headers['x-capewise-entitlement-token'] = entitlementToken.trim();
+    }
+    const resp = await fetchWithAuthRetry(
       resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(parcelId)}/dossier/compile`),
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           feature: {
             id: parcelId,
@@ -745,9 +983,36 @@ export async function buildDossierPdfDocument(
     payload = body as unknown as FeasibilityDossierPayload;
   } else {
     payload = await buildLocalTier1FallbackPayload(options);
+    if (previewOnly) {
+      payload = {
+        ...payload,
+        previewOnly: true,
+        property: {
+          ...payload.property,
+          registeredOwner: 'Redacted (Preview Only)',
+        },
+        zoning: {
+          ...payload.zoning,
+          primaryRights: [
+            'Upgrade to R199 Snapshot or R450 Feasibility Dossier for full DMS 2015 rights schedule',
+          ],
+          consentUses: [],
+          prohibitedUses: [],
+        },
+        legalAndProvenance: {
+          ...payload.legalAndProvenance,
+          cryptographicSealSha256: '',
+          shortCode: 'PREVIEW-ONLY',
+        },
+      };
+    }
   }
 
-  return await buildDossierPdfFromPayload(payload, branding !== undefined ? { branding } : undefined);
+  const resolvedPreviewOnly = Boolean(previewOnly || payload.previewOnly);
+  return await buildDossierPdfFromPayload(payload, {
+    ...(branding !== undefined ? { branding } : {}),
+    ...(resolvedPreviewOnly ? { previewOnly: true, advisoryWatermark: 'PREVIEW ONLY - UPGRADE FOR FULL DOSSIER' } : {}),
+  });
 }
 
 export interface StatutorySummaryPdfOptions {
@@ -1023,6 +1288,10 @@ export interface ProvincialFarmDossierPdfInput {
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
   /** Optional layout audit callback */
   onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+  /** When true, omits gated SALA/WARMS/NDVI/rates sections, strips seal codes, and adds preview watermark. */
+  previewOnly?: boolean;
+  /** Optional diagonal advisory watermark text or toggle. */
+  advisoryWatermark?: boolean | string;
 }
 
 /**
@@ -1039,7 +1308,8 @@ export async function buildProvincialFarmDossierPdf(
     throw new RangeError('Provincial farm dossier requires valid EPSG:4326 [longitude, latitude] coordinates.');
   }
 
-  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const { PDFDocument, rgb, StandardFonts, degrees } = await import('pdf-lib');
+  const isPreviewOnly = Boolean(input.previewOnly);
   const resolvedBranding = resolvePdfBranding(input.branding);
   const palette = createDossierPalette(rgb, resolvedBranding);
 
@@ -1080,17 +1350,9 @@ export async function buildProvincialFarmDossierPdf(
     { isProvincialFarm: true, municipality, district }
   );
 
-  const fallbackSeed = JSON.stringify({
-    jurisdictionMode: 'provincial_farm',
-    prclKey,
-    farmTitle,
-    portionNo,
-    coordinates: input.coordinates,
-    generatedAt,
-  });
-  const fallbackDigest = computeSimpleVerificationDigest(fallbackSeed);
-  const shortCode = input.sealShortCode?.trim() || fallbackDigest.shortCode;
-  const digestHex = input.sealDigestHex?.trim() || fallbackDigest.digestHex;
+  const shortCode = input.sealShortCode?.trim() || null;
+  const digestHex = input.sealDigestHex?.trim() || null;
+  const isSealed = Boolean(shortCode && digestHex);
 
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(sanitizePdfText(`Western Cape Provincial Farm Due Diligence - ${farmTitle} (${portionNo})`));
@@ -1101,7 +1363,13 @@ export async function buildProvincialFarmDossierPdf(
         : 'CapeWise Spatial Intelligence Engine'
     )
   );
-  pdfDoc.setSubject(sanitizePdfText(`Provincial Farm Due Diligence [${shortCode}] - ${prclKey}`));
+  pdfDoc.setSubject(
+    sanitizePdfText(
+      isSealed
+        ? `Provincial Farm Due Diligence [${shortCode}] - ${prclKey}`
+        : `Provincial Farm Due Diligence [UNVERIFIED DRAFT] - ${prclKey}`
+    )
+  );
   pdfDoc.setCreationDate(new Date(generatedAt));
 
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -1126,7 +1394,9 @@ export async function buildProvincialFarmDossierPdf(
     subtitleColor: palette.primaryOnColorMuted,
     title: resolvedBranding.isWhiteLabeled
       ? resolvedBranding.displayNameUpper
-      : 'WESTERN CAPE PROVINCIAL FARM DUE DILIGENCE DOSSIER',
+      : isPreviewOnly
+        ? 'WESTERN CAPE PROVINCIAL FARM PREVIEW (UNSEALED)'
+        : 'WESTERN CAPE PROVINCIAL FARM DUE DILIGENCE DOSSIER',
     subtitle: `${farmTitle.toUpperCase()}  |  PORTION ${portionNo}`,
     titleSize: 13,
     subtitleSize: 8.5,
@@ -1134,7 +1404,9 @@ export async function buildProvincialFarmDossierPdf(
     bottomGap: 14,
     logo: embeddedLogo,
     metaLines: [
-      { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 },
+      isPreviewOnly
+        ? { text: 'STATUS: PREVIEW ONLY', bold: true, size: 8.5 }
+        : { text: isSealed ? `SEAL CODE: ${shortCode}` : 'UNVERIFIED DRAFT', bold: true, size: 8.5 },
       { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
     ],
   });
@@ -1169,6 +1441,21 @@ export async function buildProvincialFarmDossierPdf(
     ],
   });
 
+  if (isPreviewOnly) {
+    engine.drawAlertBanner({
+      title: 'UPGRADE TO FULL SEALED DOSSIER (R199 SNAPSHOT / R450 FEASIBILITY):',
+      body: 'This watermarked preview includes redacted public SG21 farm cadastre summary fields only. Order a sealed dossier on CapeWise to unlock SALA Act 70 of 1970 compliance screening, DWS WARMS Section 21 water checklist, Sentinel-2 NDVI & wildfire telemetry, agricultural tariff verification, and a cryptographic seal.',
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.primaryColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textDark,
+      titleSize: 7.2,
+      bodySize: 6.7,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 12,
+    });
+  } else {
   // Section 1: SALA Act 70 of 1970 Screening
   engine.drawSectionHeading({
     text: '1. SUBDIVISION OF AGRICULTURAL LAND ACT 70 OF 1970 (SALA) SCREENING',
@@ -1246,7 +1533,11 @@ export async function buildProvincialFarmDossierPdf(
   });
 
   const ndviSummary = input.ndvi?.acquisitionDate
-    ? `Latest Sentinel-2 L2A scene ${input.ndvi.acquisitionDate.slice(0, 10)} (Cloud cover: ${
+    ? `Latest Sentinel-2 L2A scene ${input.ndvi.acquisitionDate.slice(0, 10)} (${
+        typeof input.ndvi.ndviScore === 'number' && Number.isFinite(input.ndvi.ndviScore)
+          ? `NDVI: ${input.ndvi.ndviScore.toFixed(2)}, `
+          : ''
+      }Cloud cover: ${
         typeof input.ndvi.cloudCoverPercent === 'number'
           ? `${input.ndvi.cloudCoverPercent.toFixed(1)}%`
           : 'Unverified'
@@ -1262,6 +1553,10 @@ export async function buildProvincialFarmDossierPdf(
   const wildfireSummary = input.wildfire?.riskTier
     ? `${input.wildfire.riskTier} tier | Active (72h within 10km): ${
         input.wildfire.activeFiresWithin10km ?? 'Unavailable'
+      }${
+        typeof input.wildfire.nearestFireDistanceMeters === 'number'
+          ? ` | Nearest thermal anomaly: ${(input.wildfire.nearestFireDistanceMeters / 1000).toFixed(1)} km`
+          : ''
       } | 5-yr history (5km): ${
         input.wildfire.historicalFiresWithin5km ?? 'Unavailable'
       } | WUI boundary distance: ${
@@ -1347,10 +1642,11 @@ export async function buildProvincialFarmDossierPdf(
       bottomGap: 10,
     });
   }
+  }
 
   // Western Cape Statutory Disclaimer Banner (Zero CoCT DMS 2015 / UDZ leakage)
   engine.drawAlertBanner({
-    body: `${PROVINCIAL_FARM_STATUTORY_DISCLAIMER} ${PROVINCIAL_FARM_PROVENANCE_DISCLAIMER} ${PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION}`,
+    body: `${PROVINCIAL_FARM_STATUTORY_DISCLAIMER} ${PROVINCIAL_FARM_PROVENANCE_DISCLAIMER} ${PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION} Cadastral source: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}.`,
     backgroundColor: palette.alertAmberBg,
     borderColor: palette.dividerColor,
     titleColor: palette.alertAmberText,
@@ -1375,7 +1671,368 @@ export async function buildProvincialFarmDossierPdf(
     noticeText:
       'WESTERN CAPE STATUTORY NOTICE: Non-authoritative rural due-diligence brief. Confirm SALA, DWS WARMS, and municipal rates independently.',
     noticeColor: palette.textMuted,
-    verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}  |  DIGEST: ${digestHex}`,
+    verificationText: isPreviewOnly
+      ? 'WATERMARKED PREVIEW - NOT CERTIFIED OR SEALED  |  Order full R199 / R450 sealed dossier at capewise.io'
+      : isSealed
+        ? `VERIFY: https://capewise.io/verify/${shortCode} | SG21: CSG/WCG | DIGEST: ${digestHex}`
+        : `UNVERIFIED DRAFT — NOT REGISTERED ON VERIFICATION LEDGER  |  SOURCE: ${PROVINCIAL_FARM_CADASTRAL_SOURCE}`,
+    verificationColor: palette.primaryDark,
+    pageNumberColor: palette.textMuted,
+    noticeSize: 6.2,
+    verificationSize: 5.8,
+  });
+
+  if (input.advisoryWatermark || isPreviewOnly) {
+    const watermarkLabel =
+      typeof input.advisoryWatermark === 'string' && input.advisoryWatermark.trim().length > 0
+        ? input.advisoryWatermark.trim()
+        : isPreviewOnly
+          ? 'PREVIEW ONLY - UPGRADE FOR FULL DOSSIER'
+          : DEFAULT_ADVISORY_WATERMARK_TEXT;
+    const totalPages = pdfDoc.getPageCount();
+    for (let i = 0; i < totalPages; i++) {
+      drawDiagonalWatermark(pdfDoc.getPage(i), fontBold, watermarkLabel, rgb, degrees);
+    }
+  }
+
+  input.onLayoutAudit?.(engine.getDrawRecords());
+  return await pdfDoc.save();
+}
+
+export interface SocialFacilityDossierPdfInput {
+  erfNumber: string;
+  suburb: string;
+  coordinates: [number, number]; // [lng, lat] EPSG:4326
+  parcelAreaM2?: number | null;
+  evaluation: SocialFacilityComplianceEvaluation;
+  fireStation?: NearestFireStationSummary | null;
+  wardSummary?: {
+    wardName: string;
+    gapTier: string;
+    healthFacilityCount: number;
+    schoolCount: number;
+    residentialProperties: number;
+  } | null;
+  sealShortCode?: string | null;
+  sealDigestHex?: string | null;
+  generatedAt?: string;
+  notes?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+/**
+ * Generates a sealed A4 vector PDF compliance dossier for an ECD centre or
+ * primary healthcare clinic / medical consulting rooms siting evaluation.
+ * Includes DMS 2015 zoning pathway, Children's Act 38 of 2005 indoor/outdoor
+ * space-norm capacity, DMS Item 137 parking, nearest fire station (ODP_SPLIT_5/7)
+ * with SANS 10400-T & CoCT Community Fire Safety By-law clearance status, and
+ * mandatory statutory disclaimers.
+ */
+export async function buildSocialFacilityDossierPdf(
+  input: SocialFacilityDossierPdfInput
+): Promise<Uint8Array> {
+  if (!isValidLngLat(input.coordinates[0], input.coordinates[1], NULL_ISLAND_EPSILON_1E3)) {
+    throw new RangeError(
+      'Social facility compliance dossier requires valid EPSG:4326 [longitude, latitude] coordinates.'
+    );
+  }
+
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const resolvedBranding = resolvePdfBranding(input.branding);
+  const palette = createDossierPalette(rgb, resolvedBranding);
+
+  const generatedAt = input.generatedAt ?? new Date().toISOString();
+  const { evaluation, fireStation, wardSummary } = input;
+  const facilityLabel =
+    evaluation.facilityType === 'ecd'
+      ? 'ECD / PARTIAL CARE CENTRE'
+      : evaluation.facilityType === 'medical_consulting_rooms'
+        ? 'MEDICAL CONSULTING ROOMS'
+        : 'PRIMARY HEALTHCARE CLINIC';
+
+  const sealSeed = JSON.stringify({
+    kind: 'social_facility_siting',
+    erfNumber: input.erfNumber,
+    suburb: input.suburb,
+    coordinates: input.coordinates,
+    zoningCode: evaluation.zoningCode,
+    facilityType: evaluation.facilityType,
+    status: evaluation.status,
+    applicableUseCategory: evaluation.applicableUseCategory,
+    generatedAt,
+  });
+  const fallbackDigest = computeSimpleVerificationDigest(sealSeed);
+  const shortCode = input.sealShortCode?.trim() || fallbackDigest.shortCode;
+  const digestHex = input.sealDigestHex?.trim() || fallbackDigest.digestHex;
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(
+    sanitizePdfText(`Social Facility Siting Compliance Dossier - ERF ${input.erfNumber} (${input.suburb})`)
+  );
+  pdfDoc.setAuthor(
+    sanitizePdfText(
+      resolvedBranding.isWhiteLabeled
+        ? resolvedBranding.displayName
+        : 'CapeWise Spatial Intelligence Engine'
+    )
+  );
+  pdfDoc.setSubject(sanitizePdfText(`Social Facility Compliance Dossier [${shortCode}]`));
+  pdfDoc.setCreationDate(new Date(generatedAt));
+
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular,
+    fontBold,
+    rgb,
+  });
+
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 40,
+    maxHeight: 40,
+  });
+
+  // Page 1 Header Bar
+  engine.drawHeaderBar({
+    backgroundColor: palette.primaryColor,
+    titleColor: palette.primaryOnColor,
+    subtitleColor: palette.primaryOnColorMuted,
+    title: resolvedBranding.isWhiteLabeled
+      ? resolvedBranding.displayNameUpper
+      : 'SOCIAL FACILITY SITING COMPLIANCE DOSSIER',
+    subtitle: `${facilityLabel}  |  ERF ${input.erfNumber} (${input.suburb.toUpperCase()})`,
+    titleSize: 13,
+    subtitleSize: 8.5,
+    minHeight: 70,
+    bottomGap: 14,
+    logo: embeddedLogo,
+    metaLines: [
+      { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 },
+      { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
+    ],
+  });
+
+  // 1. Parcel & DMS 2015 Zoning Pathway
+  const areaDisplay =
+    typeof input.parcelAreaM2 === 'number' && Number.isFinite(input.parcelAreaM2) && input.parcelAreaM2 > 0
+      ? `${Math.round(input.parcelAreaM2).toLocaleString('en-ZA')} m²`
+      : 'Unverified — confirm against municipal cadastre';
+
+  engine.drawKeyValuePanel({
+    title: '1. PARCEL IDENTITY & COCT DMS 2015 ZONING PATHWAY',
+    titleColor: palette.textDark,
+    titleSize: 9.5,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    leftItems: [
+      { label: 'ERF & Suburb', value: `ERF ${input.erfNumber} — ${input.suburb}` },
+      {
+        label: 'Coordinates (EPSG:4326)',
+        value: `${input.coordinates[0].toFixed(5)}, ${input.coordinates[1].toFixed(5)} [lng, lat]`,
+      },
+      { label: 'Parcel Extent', value: areaDisplay },
+      {
+        label: 'Base Zoning',
+        value: evaluation.zoningName
+          ? `${evaluation.zoningCode} — ${evaluation.zoningName}`
+          : evaluation.zoningCode,
+      },
+      { label: 'Applicable DMS Use', value: evaluation.applicableUseCategory },
+      { label: 'Compliance Status', value: evaluation.status.replace(/_/g, ' ') },
+      { label: 'Required Application', value: evaluation.requiredApplication },
+      { label: 'By-Law Reference', value: evaluation.policyReference },
+    ],
+    bottomGap: 10,
+  });
+
+  engine.drawAlertBanner({
+    title: sanitizePdfText(`ZONING VERDICT — ${evaluation.status.replace(/_/g, ' ')}`),
+    body: sanitizePdfText(evaluation.summary),
+    backgroundColor:
+      evaluation.status === 'PERMITTED_PRIMARY' || evaluation.status === 'PERMITTED_ADDITIONAL'
+        ? palette.surfaceLight
+        : palette.alertAmberBg,
+    borderColor: palette.dividerColor,
+    titleColor:
+      evaluation.status === 'PERMITTED_PRIMARY' || evaluation.status === 'PERMITTED_ADDITIONAL'
+        ? palette.successGreenText
+        : palette.alertAmberText,
+    bodyColor: palette.textDark,
+    titleSize: 7.5,
+    bodySize: 6.8,
+    paddingX: 10,
+    paddingY: 8,
+    bottomGap: 10,
+  });
+
+  // 2. Children's Act 38 of 2005 Space-Norm Capacity (ECD)
+  if (evaluation.spaceNorms) {
+    const sn = evaluation.spaceNorms;
+    engine.drawKeyValuePanel({
+      title: '2. CHILDREN\'S ACT 38 OF 2005 SPACE-NORM CAPACITY',
+      titleColor: palette.textDark,
+      titleSize: 9.5,
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      defaultLabelColor: palette.textDark,
+      defaultValueColor: palette.textMuted,
+      leftItems: [
+        { label: 'Target Child Capacity', value: `${sn.targetChildren} children` },
+        {
+          label: 'Indoor Floor Space (1.5 m²/child)',
+          value: `Required: ${sn.requiredIndoorSqm} m² | Available: ${sn.availableIndoorSqm} m² (Max ${sn.maxChildrenByIndoor} children — ${sn.indoorCompliant ? 'PASS' : 'DEFICIT'})`,
+        },
+        {
+          label: 'Outdoor Play Space (2.0 m²/child)',
+          value: `Required: ${sn.requiredOutdoorSqm} m² | Available: ${sn.availableOutdoorSqm} m² (Max ${sn.maxChildrenByOutdoor} children — ${sn.outdoorCompliant ? 'PASS' : 'DEFICIT'})`,
+        },
+        {
+          label: 'Maximum Compliant Capacity',
+          value: `${sn.maxCompliantChildren} children (Limiting factor: ${sn.limitingFactor.toUpperCase()})`,
+        },
+        {
+          label: 'DMS Bulk Envelope Basis',
+          value: `Permissible GFA ${sn.statutoryBulkGfaM2} m² | Max Coverage Footprint ${sn.maxCoverageFootprintM2} m²`,
+        },
+      ],
+      bottomGap: 10,
+    });
+  }
+
+  // 3. DMS Item 137 Parking & Stop-and-Drop Schedule
+  engine.drawKeyValuePanel({
+    title: '3. DMS ITEM 137 PARKING & STOP-AND-DROP SCHEDULE',
+    titleColor: palette.textDark,
+    titleSize: 9.5,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    leftItems: evaluation.parking
+      ? [
+          { label: 'PT Parking Zone', value: evaluation.parking.parkingZone },
+          { label: 'Total Off-Street Bays', value: `${evaluation.parking.totalBaysRequired} bay(s)` },
+          ...(evaluation.parking.stopAndDropBays > 0
+            ? [{ label: 'Stop-and-Drop Bays', value: `${evaluation.parking.stopAndDropBays} bay(s)` }]
+            : []),
+          ...(evaluation.parking.classroomBays > 0 || evaluation.parking.officeBays > 0
+            ? [
+                {
+                  label: 'Classroom / Office Bays',
+                  value: `${evaluation.parking.classroomBays} classroom + ${evaluation.parking.officeBays} office bay(s)`,
+                },
+              ]
+            : []),
+          ...(evaluation.parking.ratioPerConsultingRoom !== null
+            ? [
+                {
+                  label: 'Consulting Room Ratio',
+                  value: `${evaluation.parking.ratioPerConsultingRoom} bays/room (${evaluation.parking.consultingRoomBays} bays)`,
+                },
+              ]
+            : []),
+          { label: 'Policy Reference', value: evaluation.parking.policyReference },
+          { label: 'Calculation Rationale', value: evaluation.parking.rationale },
+        ]
+      : [
+          {
+            label: 'Parking Schedule',
+            value: 'Unavailable — confirm parcel base zoning before computing DMS Item 137 bays.',
+          },
+        ],
+    bottomGap: 10,
+  });
+
+  // 4. Fire Safety (SANS 10400-T & ODP_SPLIT_5/7) & City Health Clearance Checklist
+  const fireSummaryValue =
+    fireStation && fireStation.status === 'available' && fireStation.name && fireStation.distanceMeters !== null
+      ? `${fireStation.name} — ${(fireStation.distanceMeters / 1000).toFixed(2)} km (${fireStation.distanceMeters} m) via ${fireStation.dataset}`
+      : `Unavailable (${fireStation?.unavailableReason ?? 'not_queried'}) — live CoCT ODP_SPLIT_5/7 fire station feed not reachable; no distance fabricated.`;
+
+  engine.drawKeyValuePanel({
+    title: '4. FIRE SAFETY (SANS 10400-T) & CITY HEALTH CLEARANCE',
+    titleColor: palette.textDark,
+    titleSize: 9.5,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    leftItems: [
+      { label: 'Nearest CoCT Fire Station', value: fireSummaryValue },
+      ...evaluation.clearanceChecklist.map((item) => ({
+        label: item.title,
+        value: `${item.citation} — ${item.requirement}`,
+      })),
+    ],
+    bottomGap: 10,
+  });
+
+  if (wardSummary) {
+    engine.drawKeyValuePanel({
+      title: '5. WARD CATCHMENT CONTEXT',
+      titleColor: palette.textDark,
+      titleSize: 9.5,
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      defaultLabelColor: palette.textDark,
+      defaultValueColor: palette.textMuted,
+      leftItems: [
+        { label: 'Ward / Suburb', value: wardSummary.wardName },
+        { label: 'Catchment Gap Tier', value: wardSummary.gapTier.replace(/_/g, ' ') },
+        {
+          label: 'Live Facility Counts',
+          value: `${wardSummary.healthFacilityCount} health facilities | ${wardSummary.schoolCount} schools | ${wardSummary.residentialProperties.toLocaleString('en-ZA')} residential properties`,
+        },
+      ],
+      bottomGap: 10,
+    });
+  }
+
+  if (input.notes && input.notes.trim()) {
+    engine.drawParagraphs({
+      text: `Analyst Notes: ${input.notes.trim()}`,
+      color: palette.textDark,
+      size: 7.4,
+      lineHeight: 10,
+      indentX: 4,
+      bottomGap: 8,
+    });
+  }
+
+  // Mandatory Statutory Disclaimer Banner
+  engine.drawAlertBanner({
+    title: 'STATUTORY DISCLAIMER (INDICATIVE ONLY)',
+    body: sanitizePdfText(evaluation.statutoryDisclaimer),
+    backgroundColor: palette.alertAmberBg,
+    borderColor: palette.alertAmberBorder,
+    titleColor: palette.alertAmberText,
+    bodyColor: palette.textDark,
+    titleSize: 7.2,
+    bodySize: 6.5,
+    paddingX: 10,
+    paddingY: 8,
+    bottomGap: 10,
+  });
+
+  if (resolvedBranding.customDisclaimer) {
+    engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      textColor: palette.textMuted,
+    });
+  }
+
+  engine.finalizeFooters({
+    dividerColor: palette.dividerColor,
+    noticeText:
+      'STATUTORY NOTICE: Indicative results only. Not a formal municipal zoning certificate, City Health certificate, or fire-safety certificate.',
+    noticeColor: palette.textMuted,
+    verificationText: `VERIFICATION: https://capewise.io/verify/${shortCode}  |  DIGEST: ${digestHex.slice(0, 16)}...`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.2,
@@ -1384,4 +2041,466 @@ export async function buildProvincialFarmDossierPdf(
 
   input.onLayoutAudit?.(engine.getDrawRecords());
   return await pdfDoc.save();
+}
+
+export interface WheelingQualificationPdfOptions extends WheelingQualificationDossierInput {
+  sealShortCode?: string;
+  sealDigestHex?: string;
+  generatedAt?: string;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+/**
+ * Generates a sealed Municipal Energy Wheeling & IPP Qualification Dossier PDF
+ * containing supply authority, substation headroom, Large User TOU tariff assumptions,
+ * wheeling savings breakdown, AMI meter checklist, source provenance, and statutory caveats.
+ */
+export async function buildWheelingQualificationDossierPdf(
+  input: WheelingQualificationPdfOptions,
+): Promise<Uint8Array> {
+  if (!isValidLngLat(input.coordinates[0], input.coordinates[1], NULL_ISLAND_EPSILON_1E3)) {
+    throw new Error('Valid EPSG:4326 [lng, lat] coordinates outside [0, 0] are required.');
+  }
+
+  const { PDFDocument, rgb, StandardFonts } = await import('pdf-lib');
+  const resolvedBranding = resolvePdfBranding(input.branding);
+  const palette = createDossierPalette(rgb, resolvedBranding);
+  const generatedAt = input.generatedAt || new Date().toISOString();
+  const erfLabel = input.erfNumber?.trim() || 'Unspecified';
+  const suburbLabel = input.suburb?.trim() || 'Cape Town Metro';
+
+  const fallbackSeed = JSON.stringify({
+    dossierType: 'ENERGY_WHEELING_QUALIFICATION',
+    erfNumber: erfLabel,
+    suburb: suburbLabel,
+    parcelSg26: input.parcelSg26 ?? null,
+    coordinates: input.coordinates,
+    eligibilityStatus: input.screening.eligibilityStatus,
+    supplyAuthority: input.screening.supplyAuthority.supplyAuthority,
+    generatedAt,
+  });
+  const fallbackDigest = computeSimpleVerificationDigest(fallbackSeed);
+  const shortCode = input.sealShortCode?.trim() || fallbackDigest.shortCode;
+  const digestHex = input.sealDigestHex?.trim() || fallbackDigest.digestHex;
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(
+    sanitizePdfText(`Municipal Energy Wheeling Qualification Dossier - Erf ${erfLabel} (${suburbLabel})`),
+  );
+  pdfDoc.setAuthor(
+    sanitizePdfText(
+      resolvedBranding.isWhiteLabeled
+        ? resolvedBranding.displayName
+        : 'CapeWise Spatial Intelligence Engine',
+    ),
+  );
+  pdfDoc.setSubject(
+    sanitizePdfText(`Energy Wheeling Qualification Dossier [${shortCode}] - Erf ${erfLabel}`),
+  );
+  pdfDoc.setCreationDate(new Date(generatedAt));
+
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const engine = new PdfDocumentEngine({
+    pdfDoc,
+    fontRegular,
+    fontBold,
+    rgb,
+  });
+
+  const embeddedLogo = await embedBrandingLogoInPdf(pdfDoc, resolvedBranding, {
+    maxWidth: 40,
+    maxHeight: 40,
+  });
+
+  engine.drawHeaderBar({
+    backgroundColor: palette.primaryColor,
+    titleColor: palette.primaryOnColor,
+    subtitleColor: palette.primaryOnColorMuted,
+    title: resolvedBranding.isWhiteLabeled
+      ? resolvedBranding.displayNameUpper
+      : 'MUNICIPAL ENERGY WHEELING QUALIFICATION DOSSIER',
+    subtitle: `ERF ${erfLabel.toUpperCase()}  |  ${suburbLabel.toUpperCase()}`,
+    titleSize: 13,
+    subtitleSize: 8.5,
+    minHeight: 70,
+    bottomGap: 14,
+    logo: embeddedLogo,
+    metaLines: [
+      { text: `SEAL CODE: ${shortCode}`, bold: true, size: 8.5 },
+      { text: `GENERATED: ${generatedAt.slice(0, 10)}`, bold: false, size: 7.5 },
+    ],
+  });
+
+  const supply = input.screening.supplyAuthority;
+  const headroom = input.screening.substationHeadroom;
+  const plan = input.screening.recommendedTariffPlan;
+
+  engine.drawKeyValuePanel({
+    title: `PARCEL & SUPPLY AUTHORITY SUMMARY — ${input.screening.eligibilityStatus}`,
+    titleColor: palette.textDark,
+    titleSize: 10.5,
+    backgroundColor: palette.surfaceLight,
+    borderColor: palette.dividerColor,
+    defaultLabelColor: palette.textDark,
+    defaultValueColor: palette.textMuted,
+    paddingX: 12,
+    paddingY: 8,
+    bottomGap: 14,
+    leftItems: [
+      { label: 'ERF / PARCEL REF', value: `Erf ${erfLabel}${input.parcelSg26 ? ` (${input.parcelSg26})` : ''}`, size: 7.5, valueBold: true },
+      { label: 'SUBURB', value: suburbLabel, size: 7.5 },
+      {
+        label: 'COORDINATES (EPSG:4326)',
+        value: `[${input.coordinates[0].toFixed(5)}, ${input.coordinates[1].toFixed(5)}]`,
+        size: 7.5,
+      },
+      { label: 'SCREENING VERDICT', value: `${input.screening.eligibilityStatus} — ${input.screening.eligibilityHeadline}`, size: 7.5, valueBold: true },
+    ],
+    rightItems: [
+      {
+        label: 'SUPPLY AUTHORITY',
+        value: supply.supplyAuthority === 'CCT'
+          ? 'City of Cape Town (CCT)'
+          : supply.supplyAuthority === 'ESKOM'
+            ? 'Eskom Direct Supply'
+            : 'Unverified / Unavailable',
+        size: 7.5,
+        valueBold: true,
+      },
+      {
+        label: 'APPLICABLE DISTRIBUTOR',
+        value: supply.applicableDistributor ?? 'Unconfirmed (neutral)',
+        size: 7.5,
+      },
+      {
+        label: 'RECOMMENDED TOU TIER',
+        value: plan ? `${plan.tariffName} (${plan.effectiveFiscalYear})` : 'Not applicable',
+        size: 7.5,
+      },
+      {
+        label: 'NEAREST SUBSTATION',
+        value: headroom.nearestSubstationName ?? 'No mapped substation zone',
+        size: 7.5,
+      },
+    ],
+  });
+
+  // Section 1: Substation Headroom & Grid Capacity
+  engine.drawSectionHeading({
+    text: '1. SUBSTATION HEADROOM & GRID CAPACITY SCREEN',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 32,
+    bottomGap: 8,
+  });
+
+  engine.drawKeyValueRows({
+    rows: [
+      { label: 'MAPPED SUBSTATION', value: headroom.nearestSubstationName ?? 'No mapped capacity zone intersected' },
+      { label: 'VOLTAGE LEVEL', value: headroom.voltageLabel ?? 'Not recorded' },
+      {
+        label: 'INSTALLED / FIRM MVA',
+        value: `${headroom.installedMva !== null ? `${headroom.installedMva} MVA` : 'Not recorded'} / ${
+          headroom.firmMva !== null ? `${headroom.firmMva} MVA` : 'Not recorded'
+        }`,
+      },
+      {
+        label: 'INDICATIVE HEADROOM',
+        value: headroom.estimatedHeadroomMva !== null ? `${headroom.estimatedHeadroomMva} MVA` : 'Not recorded',
+      },
+      {
+        label: 'SPARE BREAKERS',
+        value: headroom.spareBreakers !== null ? String(headroom.spareBreakers) : 'Not recorded',
+      },
+      { label: 'SUPPLY AREA NOTE', value: input.screening.gridCapacity.supplyAreaNote },
+    ],
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 165,
+    size: 7.8,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  // Section 2: Large User TOU Tariff & Wheeling Economics
+  engine.drawSectionHeading({
+    text: '2. LARGE USER TOU TARIFF ASSUMPTIONS & WHEELING ECONOMICS',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 32,
+    bottomGap: 8,
+  });
+
+  if (input.economics) {
+    const eco = input.economics;
+    engine.drawKeyValueRows({
+      rows: [
+        { label: 'TARIFF SCHEDULE', value: `${eco.tariffName} (${eco.effectiveFiscalYear})` },
+        { label: 'TARIFF CITATION', value: eco.sourceCitation },
+        {
+          label: 'ANNUAL LOAD / WHEELED',
+          value: `${Math.round(eco.annualConsumptionKwh).toLocaleString('en-ZA')} kWh total | ${Math.round(eco.wheeledEnergyKwh).toLocaleString('en-ZA')} kWh wheeled`,
+        },
+        {
+          label: 'NOTIFIED MAX DEMAND',
+          value: `${Math.round(eco.notifiedMaxDemandKva).toLocaleString('en-ZA')} kVA`,
+        },
+        {
+          label: 'BASELINE BILL (EX / INCL VAT)',
+          value: `R ${Math.round(eco.baselineAnnualTotalExVat).toLocaleString('en-ZA')} / R ${Math.round(eco.baselineAnnualTotalInclVat).toLocaleString('en-ZA')}`,
+        },
+        {
+          label: 'WHEELED PPA + MUNICIPAL UoS',
+          value: `PPA R ${Math.round(eco.wheeledPpaAnnualCostExVat).toLocaleString('en-ZA')} + UoS R ${Math.round(eco.municipalUseOfSystemAnnualExVat).toLocaleString('en-ZA')} (ex-VAT)`,
+        },
+        {
+          label: 'NET ANNUAL SAVINGS (EX-VAT)',
+          value: `R ${Math.round(eco.netAnnualSavingsExVat).toLocaleString('en-ZA')} (${eco.savingsPercent.toFixed(1)}%)`,
+        },
+        {
+          label: 'NET ANNUAL SAVINGS (INCL-VAT)',
+          value: `R ${Math.round(eco.netAnnualSavingsInclVat).toLocaleString('en-ZA')}`,
+        },
+        {
+          label: 'VAT RECONCILIATION',
+          value: eco.vatReconciliation.discrepancyFlagged
+            ? `Discrepancy flagged: published incl-VAT R ${eco.vatReconciliation.publishedInclVat?.toFixed(3) ?? 'N/A'} vs calculated R ${eco.vatReconciliation.calculatedInclVat.toFixed(3)}`
+            : `Reconciled at 15% VAT (ex-VAT R ${eco.vatReconciliation.exVat.toFixed(3)} -> incl-VAT R ${eco.vatReconciliation.calculatedInclVat.toFixed(3)})`,
+        },
+      ],
+      labelColor: palette.textDark,
+      valueColor: palette.textMuted,
+      labelColumnWidth: 165,
+      size: 7.8,
+      lineHeight: 10.5,
+      bottomGap: 10,
+    });
+  } else {
+    engine.drawParagraphs({
+      text: 'No wheeling tariff savings scenario was attached to this qualification screen.',
+      color: palette.textMuted,
+      size: 7.8,
+      lineHeight: 10.5,
+      indentX: 6,
+      bottomGap: 10,
+    });
+  }
+
+  // Section 3: AMI Metering & Onboarding Readiness Checklist
+  engine.drawSectionHeading({
+    text: '3. AMI METERING & ONBOARDING READINESS CHECKLIST',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 32,
+    bottomGap: 8,
+  });
+
+  engine.drawKeyValueRows({
+    rows: input.screening.amiChecklist.map((item) => ({
+      label: `${item.label.toUpperCase()} [${item.status.toUpperCase()}]`,
+      value: item.detail,
+    })),
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 195,
+    size: 7.6,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  // Section 4: Source Provenance
+  engine.drawSectionHeading({
+    text: '4. DATA PROVENANCE & ATTRIBUTION',
+    color: palette.primaryDark,
+    dividerColor: palette.dividerColor,
+    size: 9.5,
+    keepWithNextHeight: 28,
+    bottomGap: 8,
+  });
+
+  engine.drawKeyValueRows({
+    rows: [
+      { label: 'SUPPLY AUTHORITY SOURCE', value: `${supply.provenance.dataset} — ${supply.provenance.attribution}` },
+      { label: 'GRID CAPACITY SOURCE', value: `${input.screening.gridCapacity.provenance.dataset} — ${input.screening.gridCapacity.provenance.attribution}` },
+      { label: 'RETRIEVED AT', value: supply.provenance.retrievedAt },
+      { label: 'LICENCE', value: supply.provenance.licence },
+    ],
+    labelColor: palette.textDark,
+    valueColor: palette.textMuted,
+    labelColumnWidth: 165,
+    size: 7.6,
+    lineHeight: 10.5,
+    bottomGap: 10,
+  });
+
+  if (input.notes && input.notes.trim()) {
+    engine.drawSectionHeading({
+      text: '5. ANALYST NOTES',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 24,
+      bottomGap: 8,
+    });
+    engine.drawParagraphs({
+      text: input.notes.trim(),
+      color: palette.textDark,
+      size: 7.6,
+      lineHeight: 10.5,
+      indentX: 6,
+      bottomGap: 10,
+    });
+  }
+
+  // Statutory Caveat Banner
+  engine.drawAlertBanner({
+    body: `${input.screening.statutoryNotice} ${input.screening.gridCapacity.statutoryNotice}`,
+    backgroundColor: palette.alertAmberBg,
+    borderColor: palette.dividerColor,
+    titleColor: palette.alertAmberText,
+    bodyColor: palette.alertAmberText,
+    bodySize: 6.7,
+    paddingX: 8,
+    paddingY: 7,
+    bottomGap: 8,
+  });
+
+  if (resolvedBranding.customDisclaimer) {
+    engine.drawCustomDisclaimer(resolvedBranding.customDisclaimer, {
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      textColor: palette.textMuted,
+    });
+  }
+
+  engine.finalizeFooters({
+    dividerColor: palette.dividerColor,
+    noticeText:
+      'STATUTORY NOTICE: Indicative municipal wheeling planning screen only — not a formal City of Cape Town wheeling agreement or capacity reservation.',
+    noticeColor: palette.textMuted,
+    verificationText: `VERIFY: https://capewise.io/verify/${shortCode}  |  DIGEST: ${digestHex}`,
+    verificationColor: palette.primaryDark,
+    pageNumberColor: palette.textMuted,
+    noticeSize: 6.2,
+    verificationSize: 6.2,
+  });
+
+  input.onLayoutAudit?.(engine.getDrawRecords());
+  return await pdfDoc.save();
+}
+
+export interface SignagePrescreenDossierPdfOptions {
+  extentM2?: number | null;
+  municipalValuationZar?: number | null;
+  branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  notes?: string;
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+export interface SignagePrescreenDossierPdfResult {
+  pdfBytes: Uint8Array;
+  shortCode: string;
+  cryptographicSealSha256: string;
+  payload: FeasibilityDossierPayload;
+}
+
+/**
+ * Maps a SignageScreeningResult into a SignagePermitAppendixPayload and builds
+ * a cryptographically sealed A4 PDF pre-screen dossier (CW-XXXXXXXX).
+ */
+export async function buildSignagePrescreenDossierPdf(
+  screening: SignageScreeningResult,
+  options?: SignagePrescreenDossierPdfOptions,
+): Promise<SignagePrescreenDossierPdfResult> {
+  if (!isValidLngLat(screening.coordinates[0], screening.coordinates[1], NULL_ISLAND_EPSILON_1E3)) {
+    throw new RangeError(
+      'Signage pre-screen dossier requires valid EPSG:4326 [longitude, latitude] coordinates.',
+    );
+  }
+
+  const erf = screening.erfNumber || screening.parcelId || 'UNVERIFIED';
+  const suburb = screening.suburb || 'Cape Town Metro';
+  const basePayload = await buildBaseFeasibilityDossierPayload({
+    erfNumber: erf,
+    sg26Code: screening.parcelId || `ERF-${erf}`,
+    suburb,
+    extentM2: options?.extentM2 ?? 540,
+    zoningCode: screening.zoningCode ?? '',
+    municipalValuationZar: options?.municipalValuationZar ?? 0,
+    profile: 'TIER_2_FEASIBILITY',
+    tenantId: 'public',
+    generatedAt: screening.screenedAt,
+    address: screening.address ?? undefined,
+    includeUnvaluedExplanatoryNote: true,
+  });
+
+  const rf = screening.roadFrontage;
+  const roadSummary =
+    rf.status === 'UNKNOWN_COVERAGE'
+      ? `UNKNOWN_COVERAGE (${rf.failureReason ?? 'upstream road query failed'})`
+      : [
+          rf.primaryRoadName || rf.routeNumber || 'Unnamed Road',
+          rf.routeNumber ? `Route ${rf.routeNumber}` : null,
+          rf.roadClassCode ? `Class ${rf.roadClassCode}` : null,
+          rf.speedLimitKmh ? `${rf.speedLimitKmh} km/h` : null,
+          rf.maintenanceAuthority ? `Maint: ${rf.maintenanceAuthority}` : null,
+          rf.sanralJurisdiction ? 'SANRAL JURISDICTION' : 'Municipal / Provincial',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+  const signagePermitAppendix: SignagePermitAppendixPayload = {
+    controlArea: screening.controlArea,
+    baseZoneControlArea: screening.baseZoneControlArea,
+    complianceStatus: screening.complianceStatus,
+    zoningCode: screening.zoningCode,
+    prohibitionChecks: screening.prohibitionGates.map((g) => ({
+      gateId: g.gateId,
+      title: g.title,
+      status: g.status,
+      severity: g.severity,
+      detail: g.detail,
+      provenance: g.provenance,
+    })),
+    sanralJurisdiction: rf.sanralJurisdiction,
+    sanralNotice: rf.sanralNotice,
+    roadSummary,
+    spacingSummary: screening.spacing.summary,
+    ledLightTrespassSummary: screening.ledLightTrespass.summary,
+    maxRooftopSignAreaM2: screening.sizingAndYield.maxRooftopSignAreaM2,
+    maxFacadeSignAreaM2: screening.sizingAndYield.maxFacadeSignAreaM2,
+    wallPlateHeightMeters: screening.sizingAndYield.wallPlateHeightMeters,
+    roofHeightMeters: screening.sizingAndYield.roofHeightMeters,
+    estimatedMonthlyLeaseYieldZar: screening.sizingAndYield.estimatedMonthlyLeaseYieldZar,
+    estimatedAnnualLeaseYieldZar: screening.sizingAndYield.estimatedAnnualLeaseYieldZar,
+    missingRateCardWarning: screening.sizingAndYield.missingRateCardWarning,
+    heritageDataSource: screening.heritageProvenance.dataSource ?? 'cct-hpoz-static-seed',
+    warnings: screening.warnings,
+    safeHarborNotice: screening.statutoryDisclaimer,
+    screenedAt: screening.screenedAt,
+  };
+
+  const payload: FeasibilityDossierPayload = {
+    ...basePayload,
+    signagePermitAppendix,
+  };
+
+  const pdfBytes = await buildDossierPdfFromPayload(payload, {
+    branding: options?.branding ?? null,
+    notes: options?.notes,
+    onLayoutAudit: options?.onLayoutAudit,
+  });
+
+  return {
+    pdfBytes,
+    shortCode: payload.legalAndProvenance.shortCode,
+    cryptographicSealSha256: payload.legalAndProvenance.cryptographicSealSha256,
+    payload,
+  };
 }

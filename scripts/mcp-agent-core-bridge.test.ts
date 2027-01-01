@@ -16,9 +16,10 @@ import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
-  createCapewiseMcpServer,
+  createCapewiseMcpServerWithDeps,
   buildAgentToolContext,
   DEFAULT_MCP_BUDGET_CAP_CENT,
+  type CapewiseMcpServerDeps,
   type McpActorContext,
 } from '../src/mcp/capewiseMcpServer.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from '../src/mcp/jsonSchemaToZod.ts';
@@ -26,8 +27,87 @@ import { REGISTERED_TOOL_NAMES, MAX_STEPS } from '../src/agent-core/index.ts';
 
 const execFileAsync = promisify(execFile);
 
+const HERMETIC_PARCEL_1029_FEATURE = {
+  type: 'Feature' as const,
+  id: 1029,
+  geometry: {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [18.4718, -34.0578],
+        [18.4722, -34.0578],
+        [18.4722, -34.0582],
+        [18.4718, -34.0582],
+        [18.4718, -34.0578],
+      ],
+    ],
+  },
+  properties: {
+    OBJECTID: 1029,
+    TAG_VALUE: '1029',
+    ERF_NO: '1029',
+    OFC_SBRB_NAME: 'Cafda Village, Retreat',
+    ADR_NO: '12',
+    STR_NAME: 'Prince George',
+    LU_STR_NAME_TYPE: 'Drive',
+    INT_ZONE_CODE: 'SR1',
+    owner: 'Confidential Owner',
+    idNumber: '8001015009087',
+  },
+};
+
+const HERMETIC_MCP_DEPS: CapewiseMcpServerDeps = {
+  searchParcels: async (term: string) => ({
+    type: 'FeatureCollection',
+    features: term.trim() === '1029' ? [HERMETIC_PARCEL_1029_FEATURE] : [],
+  }),
+  queryParcelsByCoords: async () => ({
+    type: 'FeatureCollection',
+    features: [HERMETIC_PARCEL_1029_FEATURE],
+  }),
+  queryZoningByCoords: async () => ({
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: HERMETIC_PARCEL_1029_FEATURE.geometry,
+        properties: {
+          INT_ZONE_CODE: 'SR1',
+          ZONE_DESC: 'Single Residential 1',
+        },
+      },
+    ],
+  }),
+  getSuburbList: async () => [
+    {
+      suburb: 'Cafda Village, Retreat',
+      medianValueZar: 850_000,
+      zarPerSqm: 8_500,
+      propertyCount: 420,
+      valueChangePct: 4.2,
+      provenanceBadge: 'GV2025',
+    },
+    {
+      suburb: 'Sea Point',
+      medianValueZar: 6_500_000,
+      zarPerSqm: 48_000,
+      propertyCount: 1_850,
+      valueChangePct: 7.4,
+      provenanceBadge: 'GV2025',
+    },
+    {
+      suburb: 'Claremont',
+      medianValueZar: 4_200_000,
+      zarPerSqm: 26_000,
+      propertyCount: 2_310,
+      valueChangePct: 5.1,
+      provenanceBadge: 'GV2025',
+    },
+  ],
+};
+
 async function connectInMemory(actor?: McpActorContext | null): Promise<Client> {
-  const server = createCapewiseMcpServer(actor);
+  const server = createCapewiseMcpServerWithDeps(actor, HERMETIC_MCP_DEPS);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: 'mcp-bridge-test', version: '1.0.0' }, { capabilities: {} });
@@ -78,6 +158,41 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
     assert.equal(shape.center.safeParse([18.472]).success, false);
     assert.equal(shape.radiusMeters.safeParse(1500).success, true);
     assert.equal(shape.radiusMeters.safeParse(999).success, false);
+  });
+
+  it('jsonSchemaToZodShape rejects non-finite numbers and preserves unrecognized keys on nested objects with additionalProperties', () => {
+    const shape = jsonSchemaToZodShape({
+      type: 'object',
+      properties: {
+        elevation: { type: 'number' },
+        filters: {
+          type: 'object',
+          properties: {
+            suburb: { type: 'string' },
+          },
+          required: ['suburb'],
+          additionalProperties: true,
+        },
+      },
+      required: ['elevation', 'filters'],
+    });
+
+    assert.equal(shape.elevation.safeParse(42.5).success, true);
+    assert.equal(shape.elevation.safeParse(Number.POSITIVE_INFINITY).success, false);
+    assert.equal(shape.elevation.safeParse(Number.NEGATIVE_INFINITY).success, false);
+    assert.equal(shape.elevation.safeParse(Number.NaN).success, false);
+
+    const nestedParsed = shape.filters.safeParse({
+      suburb: 'Retreat',
+      extraFlag: true,
+      nestedMeta: { source: 'mcp' },
+    });
+    assert.equal(nestedParsed.success, true);
+    assert.deepEqual(nestedParsed.data, {
+      suburb: 'Retreat',
+      extraFlag: true,
+      nestedMeta: { source: 'mcp' },
+    });
   });
 
   it('assertSpatialInputsValid rejects Null-Island [0,0] across center, lngLat, coord, and bbox', () => {

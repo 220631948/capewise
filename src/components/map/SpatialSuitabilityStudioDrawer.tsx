@@ -44,6 +44,12 @@
  *     Live score updates, server-rendered PDF blobs, cryptographic verification status
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Enforced real parcel selection with empty state when no parcel is
+ *     selected; removed hardcoded Erf 1042, GB1, 1250 m2, R4.2M, and capewise-demo-tenant
+ *     fallbacks; added inline editable override inputs with per-field provenance
+ *     (cadastral | user_override) and assumption warnings in attestation/verify cards.
+ *   - 2026-12-30: Adopted responsive inset-x-3 mobile positioning (sm:left-auto sm:right-6 sm:w-full max-w-xl)
+ *     and 44x44px touch targets on recalculate/close header buttons to eliminate narrow-viewport left clipping.
  *   - 2026-12-28: Wired shared useFocusRestoration hook ('suitability-studio')
  *     for synchronous keyboard focus restoration on close and Escape dismissal.
  *   - Initialized 2026-09-04 for CapeWise Suitability Studio & Cryptographic Dossier wave.
@@ -88,15 +94,28 @@ import {
   Bus,
   MapPin,
   FileText,
-  Search
+  Search,
+  AlertTriangle
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import { SuitabilityDossierService } from '@/services/suitabilityDossierService';
 import { SpatialComputationService } from '@/services/SpatialComputationService';
 import { DEFAULT_HOUSING_WEIGHTS } from '@/services/planning/HousingSuitabilityService';
+import {
+  EXTENT_M2_MAX,
+  EXTENT_M2_MIN,
+  VALUATION_ZAR_MAX,
+  VALUATION_ZAR_MIN,
+  extractValidatedCoordinates,
+} from '@/services/planning/parcelInputValidation';
 import type { HousingSuitabilityWeights, HousingSuitabilityScore } from '@/types/planning';
-import type { DossierGenerationResponse, CryptographicVerificationCertificate } from '@/types/dossier';
+import type {
+  DossierFieldProvenanceMap,
+  DossierGenerationResponse,
+  DossierOverridableField,
+  CryptographicVerificationCertificate,
+} from '@/types/dossier';
 import { useHudExclusiveExpandSubscription } from '@/store/overlayRegistryStore';
 
 interface SpatialSuitabilityStudioDrawerProps {
@@ -114,12 +133,18 @@ interface SpatialSuitabilityStudioDrawerProps {
   tenantId?: string;
 }
 
+const OVERRIDE_FIELD_LABELS: Record<DossierOverridableField, string> = {
+  zoningCode: 'Zoning Code',
+  extentM2: 'Parcel Extent (m²)',
+  valuationZar: 'Municipal Valuation (ZAR)',
+};
+
 export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDrawerProps> = ({
   isOpen,
   onClose,
   selectedParcel,
   coordinates,
-  tenantId = 'capewise-demo-tenant'
+  tenantId,
 }) => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'mcda' | 'dossier' | 'verify'>('mcda');
@@ -130,64 +155,189 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
   const [dossierResponse, setDossierResponse] = useState<DossierGenerationResponse | null>(null);
   const [copiedHash, setCopiedHash] = useState<boolean>(false);
 
+  // Explicit user override inputs for missing cadastral attributes only
+  const [zoningOverride, setZoningOverride] = useState<string>('');
+  const [extentOverride, setExtentOverride] = useState<string>('');
+  const [valuationOverride, setValuationOverride] = useState<string>('');
+
   // Hash verification state
   const [verifyInput, setVerifyInput] = useState<string>('');
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [verifyResult, setVerifyResult] = useState<CryptographicVerificationCertificate | null>(null);
 
-  // Fallback parcel attributes if none selected
-  const activeParcel = useMemo(() => {
-    if (selectedParcel) return selectedParcel;
-    return {
-      erfNumber: '1042',
-      suburb: 'Cape Town City Bowl',
-      zoningCode: 'GB1',
-      extentM2: 1250,
-      valuationZar: 4200000,
-      address: '1042 Long Street, Cape Town',
-    };
-  }, [selectedParcel]);
-
-  const activeCoords: [number, number] = useMemo(() => {
-    if (coordinates && (coordinates[0] !== 0 || coordinates[1] !== 0)) {
-      return coordinates;
-    }
-    return [18.4241, -33.9249];
+  // Validate real cadastral anchor (erfNumber, suburb, non-zero WGS84 coordinates)
+  const validatedCoords = useMemo<[number, number] | null>(() => {
+    const res = extractValidatedCoordinates(coordinates);
+    return res.ok ? res.coordinates : null;
   }, [coordinates]);
 
-  // Recalculate suitability evaluation whenever parcel, coordinates, or weights change
+  const anchorErfNumber = useMemo(
+    () => (selectedParcel?.erfNumber || '').replace(/^erf\s*/i, '').trim(),
+    [selectedParcel]
+  );
+  const anchorSuburb = useMemo(
+    () => (selectedParcel?.suburb || '').trim(),
+    [selectedParcel]
+  );
+
+  const hasValidParcelAnchor = Boolean(
+    selectedParcel && anchorErfNumber.length > 0 && anchorSuburb.length > 0 && validatedCoords
+  );
+
+  // Reset overrides and prior results when the selected parcel changes
+  const parcelSelectionKey = hasValidParcelAnchor
+    ? `${anchorErfNumber}|${anchorSuburb}|${validatedCoords![0]}|${validatedCoords![1]}`
+    : 'none';
+  useEffect(() => {
+    setZoningOverride('');
+    setExtentOverride('');
+    setValuationOverride('');
+    setScoreData(null);
+    setDossierResponse(null);
+  }, [parcelSelectionKey]);
+
+  // Cadastral field presence checks (no synthetic defaults)
+  const cadastralZoning = useMemo(() => {
+    const raw = (selectedParcel?.zoningCode || '').trim().toUpperCase();
+    return raw.length > 0 ? raw : null;
+  }, [selectedParcel]);
+
+  const cadastralExtentM2 = useMemo(() => {
+    const raw = selectedParcel?.extentM2;
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw >= EXTENT_M2_MIN && raw <= EXTENT_M2_MAX) {
+      return Math.floor(raw);
+    }
+    return null;
+  }, [selectedParcel]);
+
+  const cadastralValuationZar = useMemo(() => {
+    const raw = selectedParcel?.valuationZar;
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw >= VALUATION_ZAR_MIN && raw <= VALUATION_ZAR_MAX) {
+      return Math.floor(raw);
+    }
+    return null;
+  }, [selectedParcel]);
+
+  const missingCadastralFields = useMemo<DossierOverridableField[]>(() => {
+    if (!hasValidParcelAnchor) return [];
+    const missing: DossierOverridableField[] = [];
+    if (!cadastralZoning) missing.push('zoningCode');
+    if (cadastralExtentM2 === null) missing.push('extentM2');
+    if (cadastralValuationZar === null) missing.push('valuationZar');
+    return missing;
+  }, [hasValidParcelAnchor, cadastralZoning, cadastralExtentM2, cadastralValuationZar]);
+
+  // Effective values combining verified cadastral data with explicit user overrides
+  const effectiveZoningCode = useMemo(() => {
+    if (cadastralZoning) return cadastralZoning;
+    const trimmed = zoningOverride.trim().toUpperCase();
+    return trimmed.length > 0 ? trimmed : null;
+  }, [cadastralZoning, zoningOverride]);
+
+  const effectiveExtentM2 = useMemo(() => {
+    if (cadastralExtentM2 !== null) return cadastralExtentM2;
+    if (!extentOverride.trim()) return null;
+    const parsed = Number(extentOverride);
+    if (!Number.isFinite(parsed)) return null;
+    const rounded = Math.floor(parsed);
+    return rounded >= EXTENT_M2_MIN && rounded <= EXTENT_M2_MAX ? rounded : null;
+  }, [cadastralExtentM2, extentOverride]);
+
+  const effectiveValuationZar = useMemo(() => {
+    if (cadastralValuationZar !== null) return cadastralValuationZar;
+    if (!valuationOverride.trim()) return null;
+    const parsed = Number(valuationOverride);
+    if (!Number.isFinite(parsed)) return null;
+    const rounded = Math.floor(parsed);
+    return rounded >= VALUATION_ZAR_MIN && rounded <= VALUATION_ZAR_MAX ? rounded : null;
+  }, [cadastralValuationZar, valuationOverride]);
+
+  const provenance = useMemo<DossierFieldProvenanceMap>(() => ({
+    erfNumber: 'cadastral',
+    suburb: 'cadastral',
+    coordinates: 'cadastral',
+    zoningCode: cadastralZoning ? 'cadastral' : 'user_override',
+    extentM2: cadastralExtentM2 !== null ? 'cadastral' : 'user_override',
+    valuationZar: cadastralValuationZar !== null ? 'cadastral' : 'user_override',
+  }), [cadastralZoning, cadastralExtentM2, cadastralValuationZar]);
+
+  const overriddenFields = useMemo<DossierOverridableField[]>(() => {
+    const list: DossierOverridableField[] = [];
+    if (!cadastralZoning && effectiveZoningCode) list.push('zoningCode');
+    if (cadastralExtentM2 === null && effectiveExtentM2 !== null) list.push('extentM2');
+    if (cadastralValuationZar === null && effectiveValuationZar !== null) list.push('valuationZar');
+    return list;
+  }, [
+    cadastralZoning,
+    cadastralExtentM2,
+    cadastralValuationZar,
+    effectiveZoningCode,
+    effectiveExtentM2,
+    effectiveValuationZar,
+  ]);
+
+  const hasUserOverrides = overriddenFields.length > 0;
+
+  const canEvaluate = Boolean(
+    hasValidParcelAnchor &&
+    effectiveZoningCode &&
+    effectiveExtentM2 !== null &&
+    effectiveValuationZar !== null
+  );
+
+  // Recalculate suitability evaluation whenever valid parcel, overrides, coordinates, or weights change
   const runEvaluation = useCallback(async () => {
+    if (!canEvaluate || !validatedCoords || !effectiveZoningCode || effectiveExtentM2 === null || effectiveValuationZar === null) {
+      setScoreData(null);
+      return;
+    }
     setIsEvaluating(true);
     try {
       const res = await SuitabilityDossierService.evaluateSuitability({
-        parcelId: `erf-${activeParcel.erfNumber}`,
-        erfNumber: activeParcel.erfNumber,
-        suburb: activeParcel.suburb,
-        zoningCode: activeParcel.zoningCode || 'GB1',
-        extentM2: activeParcel.extentM2 || 1250,
-        valuationZar: activeParcel.valuationZar || 4200000,
-        coordinates: activeCoords,
+        parcelId: `erf-${anchorErfNumber}`,
+        erfNumber: anchorErfNumber,
+        suburb: anchorSuburb,
+        zoningCode: effectiveZoningCode,
+        extentM2: effectiveExtentM2,
+        valuationZar: effectiveValuationZar,
+        coordinates: validatedCoords,
+        provenance,
         weights,
-        tenantId,
+        ...(tenantId ? { tenantId } : {}),
       });
       setScoreData(res.score);
     } catch (err) {
       console.error('[SpatialSuitabilityStudioDrawer] Evaluation error:', err);
+      setScoreData(null);
       toast({
-        title: 'Evaluation Warning',
-        description: 'Using local in-browser spatial calculation engine.',
-        variant: 'info',
+        title: 'Suitability Evaluation Unavailable',
+        description: err instanceof Error ? err.message : 'Provide all required parcel attributes to evaluate suitability.',
+        variant: 'warning',
       });
     } finally {
       setIsEvaluating(false);
     }
-  }, [activeParcel, activeCoords, weights, tenantId, toast]);
+  }, [
+    canEvaluate,
+    validatedCoords,
+    anchorErfNumber,
+    anchorSuburb,
+    effectiveZoningCode,
+    effectiveExtentM2,
+    effectiveValuationZar,
+    provenance,
+    weights,
+    tenantId,
+    toast,
+  ]);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && canEvaluate) {
       runEvaluation();
+    } else if (!canEvaluate) {
+      setScoreData(null);
     }
-  }, [isOpen, runEvaluation]);
+  }, [isOpen, canEvaluate, runEvaluation]);
 
   // Bottom-right corner exclusivity (mirror of MapRightRail): when the user opens the GIS agent or
   // market chat rail, that floating rail would cover this fixed drawer — close the drawer instead.
@@ -212,25 +362,37 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
 
   // Generate Cryptographic Due Diligence Dossier
   const handleGenerateDossier = async () => {
+    if (!canEvaluate || !validatedCoords || !effectiveZoningCode || effectiveExtentM2 === null || effectiveValuationZar === null) {
+      toast({
+        title: 'Parcel Attributes Required',
+        description: 'Select a parcel on the map and supply all missing attributes before generating a dossier.',
+        variant: 'warning',
+      });
+      return;
+    }
+
     setIsGeneratingDossier(true);
     try {
       const res = await SuitabilityDossierService.generateCryptographicDossier({
-        parcelId: `erf-${activeParcel.erfNumber}`,
-        erfNumber: activeParcel.erfNumber,
-        suburb: activeParcel.suburb,
-        zoningCode: activeParcel.zoningCode || 'GB1',
-        extentM2: activeParcel.extentM2 || 1250,
-        valuationZar: activeParcel.valuationZar || 4200000,
-        coordinates: activeCoords,
+        parcelId: `erf-${anchorErfNumber}`,
+        erfNumber: anchorErfNumber,
+        suburb: anchorSuburb,
+        zoningCode: effectiveZoningCode,
+        extentM2: effectiveExtentM2,
+        valuationZar: effectiveValuationZar,
+        coordinates: validatedCoords,
+        provenance,
         weights,
-        tenantId,
+        ...(tenantId ? { tenantId } : {}),
       });
 
       setDossierResponse(res);
       setActiveTab('dossier');
       toast({
-        title: 'Cryptographic Dossier Generated',
-        description: `SHA-256 seal registered: ${res.sha256Digest.slice(0, 12)}...`,
+        title: hasUserOverrides ? 'Watermarked Dossier Generated' : 'Cryptographic Dossier Generated',
+        description: hasUserOverrides
+          ? `SHA-256 seal registered with assumption watermark: ${res.sha256Digest.slice(0, 12)}...`
+          : `SHA-256 seal registered: ${res.sha256Digest.slice(0, 12)}...`,
         variant: 'success',
       });
     } catch (err: unknown) {
@@ -324,7 +486,8 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
       }}
       portal={false}
       showOverlay={false}
-      className="fixed z-[var(--z-drawer,50)] bottom-6 right-6 w-full max-w-xl max-h-[85vh] flex flex-col"
+      fixedBottomBar
+      className="fixed z-[var(--z-drawer,50)] bottom-6 inset-x-3 sm:left-auto sm:right-6 sm:w-full max-w-xl max-h-[85vh] flex flex-col"
     >
       <AnimatePresence>
         <motion.div
@@ -335,13 +498,13 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
           className="w-full max-h-[85vh] flex flex-col rounded-2xl border border-surface-200/80 bg-surface-50/95 shadow-2xl backdrop-blur-md overflow-hidden"
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-5 py-4 border-b border-surface-200 bg-surface-100/60">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-primary-500/15 border border-primary-500/30 flex items-center justify-center text-primary-500">
+          <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-4 border-b border-surface-200 bg-surface-100/60">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 shrink-0 rounded-xl bg-primary-500/15 border border-primary-500/30 flex items-center justify-center text-primary-500">
                 <Sliders className="w-5 h-5" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <NonModalDrawerTitle asChild>
                     <h2
                       ref={headingRef}
@@ -351,25 +514,32 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                       Spatial Suitability Studio
                     </h2>
                   </NonModalDrawerTitle>
-                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 border border-primary-500/30">
+                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-primary-500/15 text-primary-600 dark:text-primary-400 border border-primary-500/30 shrink-0">
                   MCDA + SHA-256
                 </span>
               </div>
-              <p className="text-xs text-fg-secondary flex items-center gap-1.5 mt-0.5">
-                <MapPin className="w-3.5 h-3.5 text-primary-500" />
-                <span>Erf {activeParcel.erfNumber} · {activeParcel.suburb}</span>
-                <span className="font-mono text-[10px] text-fg-secondary">
-                  [{activeCoords[0].toFixed(3)}, {activeCoords[1].toFixed(3)}]
-                </span>
+              <p className="text-xs text-fg-secondary flex flex-wrap items-center gap-1.5 mt-0.5">
+                <MapPin className="w-3.5 h-3.5 shrink-0 text-primary-500" />
+                {hasValidParcelAnchor && validatedCoords ? (
+                  <>
+                    <span>Erf {anchorErfNumber} · {anchorSuburb}</span>
+                    <span className="font-mono text-[10px] text-fg-secondary">
+                      [{validatedCoords[0].toFixed(3)}, {validatedCoords[1].toFixed(3)}]
+                    </span>
+                  </>
+                ) : (
+                  <span>No parcel selected — click a parcel on the map</span>
+                )}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
+              type="button"
               onClick={runEvaluation}
-              disabled={isEvaluating}
-              className="p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
+              disabled={isEvaluating || !canEvaluate}
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               title="Recalculate suitability"
               aria-label="Recalculate suitability"
             >
@@ -378,7 +548,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
             <button
               type="button"
               onClick={handleClose}
-              className="p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] p-2 rounded-lg text-fg-secondary hover:text-surface-700 hover:bg-surface-200/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               aria-label="Close suitability drawer"
             >
               <X className="w-5 h-5" />
@@ -437,7 +607,136 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
         >
           {/* TAB 1: MCDA STUDIO */}
           {activeTab === 'mcda' && (
+            !hasValidParcelAnchor ? (
+              <div
+                data-testid="suitability-empty-parcel-state"
+                className="text-center py-10 px-4 space-y-3 rounded-xl border border-surface-200 bg-surface-100/50"
+              >
+                <MapPin className="w-10 h-10 text-primary-500 mx-auto" />
+                <h3 className="text-sm font-bold text-surface-900">
+                  Select a Parcel on the Map
+                </h3>
+                <p className="text-xs text-fg-secondary max-w-sm mx-auto">
+                  Click any cadastral erf on the map to anchor this suitability study to a verified parcel number, suburb, and geographic coordinate before scoring or sealing a SHA-256 dossier.
+                </p>
+                <div className="pt-2 flex items-center justify-center gap-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleClose}
+                    className="text-xs"
+                  >
+                    Back to Map
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled
+                    className="text-xs flex items-center gap-2"
+                  >
+                    <FileCheck2 className="w-3.5 h-3.5" />
+                    <span>Generate Certified Dossier (SHA-256)</span>
+                  </Button>
+                </div>
+              </div>
+            ) : (
             <>
+              {/* Missing Cadastral Attributes — Inline Override Panel */}
+              {missingCadastralFields.length > 0 && (
+                <div
+                  data-testid="suitability-missing-fields-panel"
+                  className="p-4 rounded-xl border border-state-warning/40 bg-state-warning/10 space-y-3"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-xs font-bold text-surface-900">
+                          Incomplete Municipal Record — Explicit Assumptions Required
+                        </h3>
+                        {missingCadastralFields.map((field) => (
+                          <span
+                            key={field}
+                            className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-state-warning/20 text-surface-900 border border-state-warning/40"
+                          >
+                            Missing: {OVERRIDE_FIELD_LABELS[field]}
+                          </span>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-fg-secondary">
+                        Erf {anchorErfNumber} ({anchorSuburb}) is missing municipal fields. Enter explicit assumptions below to score this parcel; any user-supplied values will be badged and watermarked in the sealed PDF.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {!cadastralZoning && (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="suitability-override-zoning"
+                          className="block text-[11px] font-semibold text-surface-900"
+                        >
+                          Zoning Code
+                        </label>
+                        <input
+                          id="suitability-override-zoning"
+                          type="text"
+                          autoComplete="off"
+                          value={zoningOverride}
+                          onChange={(e) => setZoningOverride(e.target.value.toUpperCase())}
+                          placeholder="e.g. SR1, GR2, GB1"
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border-control bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                        />
+                      </div>
+                    )}
+
+                    {cadastralExtentM2 === null && (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="suitability-override-extent"
+                          className="block text-[11px] font-semibold text-surface-900"
+                        >
+                          Parcel Extent (m²)
+                        </label>
+                        <input
+                          id="suitability-override-extent"
+                          type="number"
+                          autoComplete="off"
+                          min={EXTENT_M2_MIN}
+                          max={EXTENT_M2_MAX}
+                          value={extentOverride}
+                          onChange={(e) => setExtentOverride(e.target.value)}
+                          placeholder="e.g. 650"
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border-control bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                        />
+                      </div>
+                    )}
+
+                    {cadastralValuationZar === null && (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="suitability-override-valuation"
+                          className="block text-[11px] font-semibold text-surface-900"
+                        >
+                          Valuation (ZAR)
+                        </label>
+                        <input
+                          id="suitability-override-valuation"
+                          type="number"
+                          autoComplete="off"
+                          min={VALUATION_ZAR_MIN}
+                          max={VALUATION_ZAR_MAX}
+                          value={valuationOverride}
+                          onChange={(e) => setValuationOverride(e.target.value)}
+                          placeholder="e.g. 3200000"
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border-control bg-surface-50 text-surface-900 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Scorecard Hero Banner */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 rounded-xl border border-surface-200 bg-surface-100/50">
                 {/* Composite Score */}
@@ -452,13 +751,15 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     <span className="text-xs font-medium text-fg-secondary">/100</span>
                   </div>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                    (scoreData?.compositeScore ?? 0) >= 75
+                    !canEvaluate
+                      ? 'bg-surface-200 text-surface-700 border-surface-300'
+                      : (scoreData?.compositeScore ?? 0) >= 75
                       ? 'bg-state-success/15 text-state-success dark:text-state-success border-state-success/30'
                       : (scoreData?.compositeScore ?? 0) >= 55
                       ? 'bg-state-warning/15 text-state-warning dark:text-state-warning border-state-warning/30'
                       : 'bg-state-error/15 text-state-error dark:text-state-error border-state-error/30'
                   }`}>
-                    {scoreData?.tier ?? 'Calculating'}
+                    {!canEvaluate ? 'Awaiting Inputs' : (scoreData?.tier ?? 'Calculating')}
                   </span>
                 </div>
 
@@ -473,32 +774,53 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                     </span>
                     <span className="text-xs font-medium text-fg-secondary">units</span>
                   </div>
-                  <span className="text-[10px] text-fg-secondary">
-                    Extent: {activeParcel.extentM2?.toLocaleString() ?? 1250} m²
+                  <span className="text-[10px] text-fg-secondary flex items-center gap-1">
+                    <span>Extent: {effectiveExtentM2 !== null ? `${effectiveExtentM2.toLocaleString()} m²` : 'Missing'}</span>
+                    {!cadastralExtentM2 && effectiveExtentM2 !== null && (
+                      <span className="px-1 py-0.2 rounded bg-state-warning/20 text-surface-900 font-semibold uppercase text-caption">
+                        Override
+                      </span>
+                    )}
                   </span>
                 </div>
 
                 {/* Zoning & Statutory Tax */}
                 <div className="flex flex-col justify-center p-3 rounded-lg bg-surface-50 border border-surface-200/60 text-left">
-                  <div className="flex items-center justify-between text-xs mb-1">
+                  <div className="flex items-center justify-between text-xs mb-1 gap-1">
                     <span className="text-fg-secondary">Zoning</span>
-                    <span className="font-bold text-surface-900 uppercase">
-                      {activeParcel.zoningCode || 'GB1'}
+                    <span className="font-bold text-surface-900 uppercase flex items-center gap-1">
+                      <span>{effectiveZoningCode ?? 'Missing'}</span>
+                      {!cadastralZoning && effectiveZoningCode && (
+                        <span className="px-1 py-0.2 rounded bg-state-warning/20 text-surface-900 font-semibold text-caption">
+                          Override
+                        </span>
+                      )}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs mb-1">
+                  <div className="flex items-center justify-between text-xs mb-1 gap-1">
                     <span className="text-fg-secondary">Valuation</span>
-                    <span className="font-bold text-surface-900">
-                      R {((activeParcel.valuationZar || 4200000) / 1000000).toFixed(2)}M
+                    <span className="font-bold text-surface-900 flex items-center gap-1">
+                      <span>
+                        {effectiveValuationZar !== null
+                          ? `R ${(effectiveValuationZar / 1000000).toFixed(2)}M`
+                          : 'Missing'}
+                      </span>
+                      {cadastralValuationZar === null && effectiveValuationZar !== null && (
+                        <span className="px-1 py-0.2 rounded bg-state-warning/20 text-surface-900 font-semibold text-caption">
+                          Override
+                        </span>
+                      )}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-fg-secondary">Est. Rates</span>
                     <span className="font-bold text-state-success dark:text-state-success">
-                      R {SpatialComputationService.coctFY2025(
-                        activeParcel.valuationZar || 4200000,
-                        activeParcel.zoningCode || 'GB1',
-                      ).monthlyPropertyRatesZar.toLocaleString()}/mo
+                      {effectiveValuationZar !== null && effectiveZoningCode
+                        ? `R ${SpatialComputationService.coctFY2025(
+                            effectiveValuationZar,
+                            effectiveZoningCode,
+                          ).monthlyPropertyRatesZar.toLocaleString()}/mo`
+                        : '—'}
                     </span>
                   </div>
                 </div>
@@ -654,7 +976,7 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="text-xs"
                 >
                   Close
@@ -664,14 +986,21 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   variant="primary"
                   size="sm"
                   onClick={handleGenerateDossier}
-                  disabled={isGeneratingDossier}
+                  disabled={isGeneratingDossier || !canEvaluate}
                   className="text-xs flex items-center gap-2"
                 >
                   <FileCheck2 className={`w-3.5 h-3.5 ${isGeneratingDossier ? 'animate-spin' : ''}`} />
-                  <span>{isGeneratingDossier ? 'Synthesizing...' : 'Generate Certified Dossier (SHA-256)'}</span>
+                  <span>
+                    {isGeneratingDossier
+                      ? 'Synthesizing...'
+                      : hasUserOverrides
+                      ? 'Generate Watermarked Dossier (SHA-256)'
+                      : 'Generate Certified Dossier (SHA-256)'}
+                  </span>
                 </Button>
               </div>
             </>
+            )
           )}
 
           {/* TAB 2: CRYPTOGRAPHIC DOSSIER */}
@@ -688,13 +1017,31 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                           Due Diligence Attestation Certificate
                         </h3>
                       </div>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-state-success/15 text-state-success dark:text-state-success border border-state-success/30">
-                        VERIFIED IMMUTABLE
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                        dossierResponse.certificate.hasUserOverrides || dossierResponse.metadata?.hasUserOverrides
+                          ? 'bg-state-warning/15 text-surface-900 border-state-warning/40'
+                          : 'bg-state-success/15 text-state-success dark:text-state-success border-state-success/30'
+                      }`}>
+                        {dossierResponse.certificate.hasUserOverrides || dossierResponse.metadata?.hasUserOverrides
+                          ? 'USER-SUPPLIED ASSUMPTIONS'
+                          : 'VERIFIED IMMUTABLE'}
                       </span>
                     </div>
 
+                    {(dossierResponse.certificate.hasUserOverrides || dossierResponse.metadata?.hasUserOverrides) && (
+                      <div className="p-2.5 rounded-lg border border-state-warning/40 bg-state-warning/10 text-xs text-surface-900 flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" />
+                        <div>
+                          <p className="font-semibold">Assumption Watermark Applied</p>
+                          <p className="text-[11px] text-fg-secondary">
+                            User-supplied overrides: {(dossierResponse.certificate.overriddenFields || dossierResponse.metadata?.overriddenFields || []).join(', ')}.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
                     <p className="text-xs text-surface-600">
-                      This property record has been canonicalized and registered with an immutable SHA-256 cryptographic seal for investor and municipal compliance audits.
+                      {dossierResponse.certificate.attestationText}
                     </p>
 
                     {/* SHA-256 Hash Box */}
@@ -763,16 +1110,18 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                 <div className="text-center py-10 space-y-3">
                   <ShieldCheck className="w-12 h-12 text-surface-300 dark:text-surface-600 mx-auto" />
                   <h3 className="text-sm font-bold text-surface-900">
-                    No Dossier Generated Yet
+                    {hasValidParcelAnchor ? 'No Dossier Generated Yet' : 'Select a Parcel First'}
                   </h3>
                   <p className="text-xs text-surface-500 max-w-sm mx-auto">
-                    Return to the MCDA Studio tab or click the button below to generate a cryptographic due diligence report for Erf {activeParcel.erfNumber}.
+                    {hasValidParcelAnchor
+                      ? `Return to the MCDA Studio tab or click the button below to generate a cryptographic due diligence report for Erf ${anchorErfNumber}.`
+                      : 'Select a real parcel on the map before generating a cryptographic due diligence dossier.'}
                   </p>
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={handleGenerateDossier}
-                    disabled={isGeneratingDossier}
+                    disabled={isGeneratingDossier || !canEvaluate}
                     className="text-xs"
                   >
                     Generate Dossier Now
@@ -854,6 +1203,14 @@ export const SpatialSuitabilityStudioDrawer: React.FC<SpatialSuitabilityStudioDr
                   <p className="text-xs text-surface-600">
                     {verifyResult.attestationText}
                   </p>
+
+                  {(verifyResult.hasUserOverrides || verifyResult.metadata?.hasUserOverrides) && (
+                    <div className="mt-2 p-2.5 rounded-lg border border-state-warning/40 bg-state-warning/10 text-[11px] text-surface-900">
+                      <strong>Assumption Watermark:</strong> Contains user-supplied overrides (
+                      {(verifyResult.overriddenFields || verifyResult.metadata?.overriddenFields || []).join(', ')}
+                      ).
+                    </div>
+                  )}
 
                   {verifyResult.metadata && (
                     <div className="mt-3 pt-3 border-t border-surface-200/60 grid grid-cols-2 gap-2 text-[11px]">

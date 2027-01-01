@@ -32,6 +32,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import crypto from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+
+import {
+  createGlobalJsonParser,
+  createArtifactVerifyBodyParsers,
+} from '../src/server/http/artifactVerifyBodyParsers.ts';
+import { isBodyParserError } from '../src/server/http/sendSafeError.ts';
 
 import {
   isValidSealIdentifier,
@@ -39,6 +47,7 @@ import {
   evaluateStatutoryCurrency,
   sanitizePublicVerification,
   handleReportVerification,
+  handleArtifactLookup,
   handleArtifactVerification,
   type ReportVerificationDeps,
 } from '../src/services/reports/ReportVerificationService.ts';
@@ -322,11 +331,340 @@ test('PBI-033: Cryptographic Feasibility Seal & Verification Suite', async (t) =
     const getBlock = serverSrc.slice(getIdx, getIdx + 1200);
     assert.ok(getBlock.includes('planningLimiter'), 'GET verification route must be rate-limited via planningLimiter');
 
-    // Assert POST artifact verification route is mounted with rate limiter
+    // Assert global JSON parser skips artifact verification routes
+    assert.ok(
+      serverSrc.includes('app.use(createGlobalJsonParser())'),
+      'server.ts must mount createGlobalJsonParser() so artifact verification routes bypass the 100 KiB global JSON limit'
+    );
+
+    // Assert POST direct PDF artifact lookup route is mounted with rate limiter before body parsers
+    const lookupIdx = serverSrc.indexOf('app.post("/api/reports/verify/artifact"');
+    assert.notEqual(lookupIdx, -1, 'POST /api/reports/verify/artifact must be mounted');
+    const lookupBlock = serverSrc.slice(lookupIdx, lookupIdx + 400);
+    assert.ok(lookupBlock.includes('planningLimiter'), 'POST artifact lookup route must be rate-limited via planningLimiter');
+    assert.ok(lookupBlock.includes('...artifactVerifyBodyParsers'), 'POST artifact lookup route must mount artifactVerifyBodyParsers');
+    assert.ok(
+      lookupBlock.indexOf('planningLimiter') < lookupBlock.indexOf('...artifactVerifyBodyParsers'),
+      'planningLimiter must run before artifactVerifyBodyParsers on POST /api/reports/verify/artifact'
+    );
+
+    // Assert POST artifact verification route is mounted with rate limiter before body parsers
     const postIdx = serverSrc.indexOf('app.post("/api/reports/verify/:sealId/artifact"');
     assert.notEqual(postIdx, -1, 'POST /api/reports/verify/:sealId/artifact must be mounted');
     const postBlock = serverSrc.slice(postIdx, postIdx + 1200);
     assert.ok(postBlock.includes('planningLimiter'), 'POST artifact route must be rate-limited via planningLimiter');
+    assert.ok(postBlock.includes('...artifactVerifyBodyParsers'), 'POST artifact route must mount artifactVerifyBodyParsers');
+    assert.ok(
+      postBlock.indexOf('planningLimiter') < postBlock.indexOf('...artifactVerifyBodyParsers'),
+      'planningLimiter must run before artifactVerifyBodyParsers on POST /api/reports/verify/:sealId/artifact'
+    );
+  });
+
+  await t.test('11. POST /api/reports/verify/artifact Direct PDF Digest Lookup & POPIA Sanitization', async () => {
+    // 11a. Matching PDF digest returns 200 verified with artifactVerified: true and strips PII
+    {
+      let statusCode = 200;
+      let responseBody: any = null;
+
+      const mockReq: any = {
+        body: { artifactSha256: SAMPLE_PDF_SHA256.toUpperCase() },
+      };
+      const mockRes: any = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(body: any) {
+          responseBody = body;
+          return this;
+        },
+      };
+      const mockDeps: ReportVerificationDeps = {
+        getSeal: async () => null,
+        getSealByPdfBinarySha256: async (sha) => (sha === SAMPLE_PDF_SHA256 ? MOCK_SEAL_RECORD : null),
+      };
+
+      await handleArtifactLookup(mockReq, mockRes, mockDeps);
+
+      assert.strictEqual(statusCode, 200);
+      assert.strictEqual(responseBody.status, 'verified');
+      assert.strictEqual(responseBody.artifactVerified, true);
+      assert.strictEqual(responseBody.shortCode, 'CW-A1B2C3D4');
+
+      const serialized = JSON.stringify(responseBody);
+      assert.strictEqual(serialized.includes('tenant-secret-uuid-999'), false, 'Must not leak tenantId');
+      assert.strictEqual(serialized.includes('user-secret-firebase-uid'), false, 'Must not leak userId');
+      assert.strictEqual(serialized.includes('Private Owner PII'), false, 'Must not leak ownerName');
+    }
+
+    // 11b. Altered or unregistered PDF digest returns 404 ARTIFACT_NOT_FOUND with shortcode guidance
+    {
+      let statusCode = 200;
+      let responseBody: any = null;
+
+      const mockReq: any = {
+        body: { artifactSha256: TAMPERED_PDF_SHA256 },
+      };
+      const mockRes: any = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(body: any) {
+          responseBody = body;
+          return this;
+        },
+      };
+      const mockDeps: ReportVerificationDeps = {
+        getSeal: async () => null,
+        getSealByPdfBinarySha256: async () => null,
+      };
+
+      await handleArtifactLookup(mockReq, mockRes, mockDeps);
+
+      assert.strictEqual(statusCode, 404);
+      assert.strictEqual(responseBody.status, 'unregistered');
+      assert.strictEqual(responseBody.code, 'ARTIFACT_NOT_FOUND');
+      assert.ok(String(responseBody.guidance || '').toLowerCase().includes('shortcode'));
+    }
+
+    // 11c. Missing or malformed digest returns 400 MISSING_ARTIFACT_PAYLOAD
+    {
+      let statusCode = 200;
+      let responseBody: any = null;
+
+      const mockReq: any = {
+        body: { artifactSha256: 'too-short' },
+      };
+      const mockRes: any = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(body: any) {
+          responseBody = body;
+          return this;
+        },
+      };
+      const mockDeps: ReportVerificationDeps = {
+        getSeal: async () => null,
+        getSealByPdfBinarySha256: async () => null,
+      };
+
+      await handleArtifactLookup(mockReq, mockRes, mockDeps);
+
+      assert.strictEqual(statusCode, 400);
+      assert.strictEqual(responseBody.code, 'MISSING_ARTIFACT_PAYLOAD');
+    }
+  });
+
+  await t.test('12. Express HTTP Integration: Route-Scoped Raw (10 MB) and JSON (15 MB) Body Parsers', async (st) => {
+    const LARGE_PDF_BYTES = Buffer.alloc(120 * 1024, 0x25); // 120 KiB binary (~160 KiB base64 JSON > 100 KiB global limit)
+    const LARGE_PDF_SHA256 = crypto.createHash('sha256').update(LARGE_PDF_BYTES).digest('hex').toLowerCase();
+    const LARGE_SEAL_RECORD: ReportSealRecord = {
+      ...MOCK_SEAL_RECORD,
+      shortCode: 'CW-B2C3D4E5',
+      pdfBinarySha256: LARGE_PDF_SHA256,
+    };
+
+    const httpDeps: ReportVerificationDeps = {
+      getSeal: async (id) => {
+        if (id === MOCK_SEAL_RECORD.shortCode || id === MOCK_SEAL_RECORD.id) return MOCK_SEAL_RECORD;
+        if (id === LARGE_SEAL_RECORD.shortCode) return LARGE_SEAL_RECORD;
+        return null;
+      },
+      getSealByPdfBinarySha256: async (sha) => {
+        if (sha === SAMPLE_PDF_SHA256) return MOCK_SEAL_RECORD;
+        if (sha === LARGE_PDF_SHA256) return LARGE_SEAL_RECORD;
+        return null;
+      },
+    };
+
+    let blockNextWithRateLimit = false;
+    const mockPlanningLimiter: express.RequestHandler = (_req, res, next) => {
+      if (blockNextWithRateLimit) {
+        blockNextWithRateLimit = false;
+        res.status(429).json({ error: 'Too many requests' });
+        return;
+      }
+      next();
+    };
+
+    const app = express();
+    app.use(createGlobalJsonParser());
+
+    const artifactVerifyBodyParsers = createArtifactVerifyBodyParsers();
+    app.post('/api/reports/verify/artifact', mockPlanningLimiter, ...artifactVerifyBodyParsers, async (req, res) => {
+      await handleArtifactLookup(req, res, httpDeps);
+    });
+    app.post('/api/reports/verify/:sealId/artifact', mockPlanningLimiter, ...artifactVerifyBodyParsers, async (req, res) => {
+      await handleArtifactVerification(req, res, httpDeps);
+    });
+    app.post('/api/control', (req, res) => {
+      res.json({ ok: true, keys: Object.keys(req.body || {}) });
+    });
+
+    app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (res.headersSent) return next(err);
+      if (isBodyParserError(err)) {
+        const tooLarge = (err as { type?: string }).type === 'entity.too.large';
+        res.status(tooLarge ? 413 : 400).json({
+          error: tooLarge ? 'payload_too_large' : 'invalid_json',
+          detail: tooLarge ? 'Request body exceeds the size limit.' : 'Request body is not valid JSON.',
+        });
+        return;
+      }
+      res.status(500).json({ error: 'Internal server error' });
+    });
+
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      await st.test('12a. Accepts JSON artifactSha256 on both artifact verification routes', async () => {
+        for (const path of ['/api/reports/verify/artifact', '/api/reports/verify/CW-A1B2C3D4/artifact']) {
+          const res = await fetch(`${baseUrl}${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ artifactSha256: SAMPLE_PDF_SHA256 }),
+          });
+          const body: any = await res.json();
+          assert.strictEqual(res.status, 200, `${path} should accept JSON artifactSha256`);
+          assert.strictEqual(body.status, 'verified');
+          assert.strictEqual(body.artifactVerified, true);
+        }
+      });
+
+      await st.test('12b. Accepts raw application/pdf and application/octet-stream on both routes', async () => {
+        for (const contentType of ['application/pdf', 'application/octet-stream']) {
+          for (const path of ['/api/reports/verify/artifact', '/api/reports/verify/CW-A1B2C3D4/artifact']) {
+            const res = await fetch(`${baseUrl}${path}`, {
+              method: 'POST',
+              headers: { 'Content-Type': contentType },
+              body: SAMPLE_PDF_BYTES,
+            });
+            const body: any = await res.json();
+            assert.strictEqual(res.status, 200, `${path} should accept raw ${contentType}`);
+            assert.strictEqual(body.status, 'verified');
+            assert.strictEqual(body.artifactVerified, true);
+          }
+        }
+
+        // Tampered raw PDF detects mismatch
+        const tamperedRes = await fetch(`${baseUrl}/api/reports/verify/CW-A1B2C3D4/artifact`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/pdf' },
+          body: TAMPERED_PDF_BYTES,
+        });
+        const tamperedBody: any = await tamperedRes.json();
+        assert.strictEqual(tamperedRes.status, 200);
+        assert.strictEqual(tamperedBody.status, 'tampered');
+        assert.strictEqual(tamperedBody.artifactVerified, false);
+      });
+
+      await st.test('12c. Accepts base64 PDF JSON payloads above the 100 KiB global limit on both routes', async () => {
+        const jsonPayload = JSON.stringify({ pdfBase64: LARGE_PDF_BYTES.toString('base64') });
+        assert.ok(Buffer.byteLength(jsonPayload) > 102400, 'Test JSON payload must exceed 100 KiB');
+
+        for (const path of ['/api/reports/verify/artifact', '/api/reports/verify/CW-B2C3D4E5/artifact']) {
+          const res = await fetch(`${baseUrl}${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: jsonPayload,
+          });
+          const body: any = await res.json();
+          assert.strictEqual(res.status, 200, `${path} should accept >100 KiB base64 PDF JSON`);
+          assert.strictEqual(body.status, 'verified');
+          assert.strictEqual(body.artifactVerified, true);
+        }
+      });
+
+      await st.test('12d. Returns HTTP 413 payload_too_large above 10 MB raw and 15 MB JSON limits', async () => {
+        // 10 MB + 1 KiB raw application/pdf -> 413
+        const oversizedRaw = Buffer.alloc(10 * 1024 * 1024 + 1024, 0x41);
+        for (const path of ['/api/reports/verify/artifact', '/api/reports/verify/CW-A1B2C3D4/artifact']) {
+          const res = await fetch(`${baseUrl}${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/pdf' },
+            body: oversizedRaw,
+          });
+          const body: any = await res.json();
+          assert.strictEqual(res.status, 413, `${path} must reject raw >10 MB with 413`);
+          assert.strictEqual(body.error, 'payload_too_large');
+        }
+
+        // 15 MB + 1 KiB JSON -> 413
+        const oversizedJson = `{"pdfBase64":"${'A'.repeat(15 * 1024 * 1024 + 1024)}"}`;
+        for (const path of ['/api/reports/verify/artifact', '/api/reports/verify/CW-A1B2C3D4/artifact']) {
+          const res = await fetch(`${baseUrl}${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: oversizedJson,
+          });
+          const body: any = await res.json();
+          assert.strictEqual(res.status, 413, `${path} must reject JSON >15 MB with 413`);
+          assert.strictEqual(body.error, 'payload_too_large');
+        }
+      });
+
+      await st.test('12e. Returns HTTP 400 MISSING_ARTIFACT_PAYLOAD for empty raw bodies and unsupported Content-Type', async () => {
+        for (const path of ['/api/reports/verify/artifact', '/api/reports/verify/CW-A1B2C3D4/artifact']) {
+          const emptyRawRes = await fetch(`${baseUrl}${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/pdf' },
+            body: Buffer.alloc(0),
+          });
+          const emptyRawBody: any = await emptyRawRes.json();
+          assert.strictEqual(emptyRawRes.status, 400, `${path} must return 400 for empty raw PDF`);
+          assert.strictEqual(emptyRawBody.code, 'MISSING_ARTIFACT_PAYLOAD');
+
+          const unsupportedRes = await fetch(`${baseUrl}${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain' },
+            body: 'plain text payload',
+          });
+          const unsupportedBody: any = await unsupportedRes.json();
+          assert.strictEqual(unsupportedRes.status, 400, `${path} must return 400 for unsupported Content-Type`);
+          assert.strictEqual(unsupportedBody.code, 'MISSING_ARTIFACT_PAYLOAD');
+        }
+      });
+
+      await st.test('12f. Enforces 100 KiB JSON limit on other routes and runs rate limiter before body parsing', async () => {
+        // Other routes keep 100 KiB JSON limit
+        const controlSmallRes = await fetch(`${baseUrl}/api/control`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hello: 'world' }),
+        });
+        assert.strictEqual(controlSmallRes.status, 200);
+
+        const over100KiBJson = JSON.stringify({ data: 'x'.repeat(110 * 1024) });
+        const controlLargeRes = await fetch(`${baseUrl}/api/control`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: over100KiBJson,
+        });
+        const controlLargeBody: any = await controlLargeRes.json();
+        assert.strictEqual(controlLargeRes.status, 413, 'Other routes must keep the 100 KiB JSON limit');
+        assert.strictEqual(controlLargeBody.error, 'payload_too_large');
+
+        // Rate limiter executes before body parser rejects malformed/oversized payloads
+        blockNextWithRateLimit = true;
+        const rateLimitedRes = await fetch(`${baseUrl}/api/reports/verify/artifact`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{invalid-json',
+        });
+        assert.strictEqual(rateLimitedRes.status, 429, 'Rate limiter must run before route-scoped body parsing');
+      });
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
   });
 
 });

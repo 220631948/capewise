@@ -78,7 +78,14 @@ import { resolveAccentColorHex } from '@/services/branding/pdfBrandingAdapter';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
 import { canManageBilling } from '@/lib/roles';
 import { BillingPlansTab } from '@/components/settings/BillingPlansTab';
-import { isPaidPlanTier, type PaidPlanTier } from '@/services/billing/planCatalog';
+import { Input } from '@/components/ui/Input';
+import {
+  isBillingCycle,
+  isCreditPackId,
+  isPaidPlanTier,
+  type PaidPlanTier,
+} from '@/services/billing/planCatalog';
+import type { BillingCycle, CreditPackId } from '@/services/billing/types';
 import { resolveDefaultPlanForUpgradeSource } from '@/utils/returnPath';
 import { HeadingSection, SectionHeading } from '@/components/ui/SectionHeading';
 import { 
@@ -106,6 +113,7 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { ErrorState } from '@/components/ui/ErrorState';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { InlineAlert } from '@/components/ui/InlineAlert';
 import { Switch } from '@/components/ui/Switch';
 import { MapsDiagnostics, subscribeMapsDiagnostics, MapsDiagnosticEvent } from '@/utils/mapsDiagnostics';
@@ -188,9 +196,19 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const highlightedPlanId: PaidPlanTier | null = isPaidPlanTier(rawRequestedPlan)
     ? rawRequestedPlan
     : resolveDefaultPlanForUpgradeSource(upgradeContextSource);
+  const rawRequestedPack = searchParams.get('pack')?.trim().toLowerCase() ?? '';
+  const highlightedPackId: CreditPackId | null = isCreditPackId(rawRequestedPack)
+    ? rawRequestedPack
+    : null;
+  const rawRequestedCycle = searchParams.get('cycle')?.trim().toLowerCase() ?? '';
+  const initialBillingCycle: BillingCycle = isBillingCycle(rawRequestedCycle)
+    ? rawRequestedCycle
+    : 'monthly';
   const billingReturnParam = searchParams.get('billing');
-  const billingReturnStatus: 'success' | 'cancelled' | null =
-    billingReturnParam === 'success' || billingReturnParam === 'cancelled'
+  const billingReturnStatus: 'success' | 'cancelled' | 'card_updated' | null =
+    billingReturnParam === 'success' ||
+    billingReturnParam === 'cancelled' ||
+    billingReturnParam === 'card_updated'
       ? billingReturnParam
       : null;
   // Tab states & active setting values
@@ -228,6 +246,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [currency, setCurrency] = useState(DEFAULT_TENANT_SETTINGS.currency);
   const [language, setLanguage] = useState(DEFAULT_TENANT_SETTINGS.language);
   const [timezone, setTimezone] = useState(DEFAULT_TENANT_SETTINGS.timezone);
+  const [billingLegalName, setBillingLegalName] = useState(DEFAULT_TENANT_SETTINGS.billingLegalName);
+  const [billingVatNumber, setBillingVatNumber] = useState(DEFAULT_TENANT_SETTINGS.billingVatNumber);
+  const [billingAddress, setBillingAddress] = useState(DEFAULT_TENANT_SETTINGS.billingAddress);
 
   // Security Sub-states
   const [mfaEnabled, setMfaEnabled] = useState(DEFAULT_TENANT_SETTINGS.mfaEnabled);
@@ -247,6 +268,15 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [apiKeysLoading, setApiKeysLoading] = useState(false);
   const [apiKeysError, setApiKeysError] = useState<string | null>(null);
+  const [mcpUsage, setMcpUsage] = useState<{
+    month: string;
+    planId: string;
+    planName: string;
+    mcpToolTier: 'core' | 'all';
+    used: number;
+    limit: number;
+    remaining: number;
+  } | null>(null);
   const [newKeyName, setNewKeyName] = useState('');
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   const [revokingKey, setRevokingKey] = useState(false);
@@ -308,6 +338,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setCurrency(resolved.currency);
       setLanguage(resolved.language);
       setTimezone(resolved.timezone);
+      setBillingLegalName(resolved.billingLegalName);
+      setBillingVatNumber(resolved.billingVatNumber);
+      setBillingAddress(resolved.billingAddress);
       setMfaEnabled(resolved.mfaEnabled);
       setPasswordExpiration(resolved.passwordExpiration);
       setSessionTimeout(resolved.sessionTimeout);
@@ -377,6 +410,39 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
           }))
         : [];
       setApiKeys(loadedKeys);
+
+      // Load monthly MCP quota snapshot non-fatally alongside API keys
+      try {
+        const usageRes = await fetch('/api/mcp/usage', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+          },
+        });
+        if (usageRes.ok) {
+          const usagePayload = await usageRes.json().catch(() => ({}));
+          const u = usagePayload?.usage;
+          if (
+            isMountedRef.current &&
+            u &&
+            typeof u.used === 'number' &&
+            typeof u.limit === 'number' &&
+            typeof u.planName === 'string'
+          ) {
+            setMcpUsage({
+              month: typeof u.month === 'string' ? u.month : '',
+              planId: typeof u.planId === 'string' ? u.planId : 'free',
+              planName: u.planName,
+              mcpToolTier: u.mcpToolTier === 'core' ? 'core' : 'all',
+              used: u.used,
+              limit: u.limit,
+              remaining: typeof u.remaining === 'number' ? u.remaining : Math.max(0, u.limit - u.used),
+            });
+          }
+        }
+      } catch {
+        // Non-fatal: keep API key management available if usage endpoint is unreachable.
+      }
     } catch (err: unknown) {
       if (!isMountedRef.current) return;
       setApiKeysError(err instanceof Error && err.message ? err.message : 'Failed to load API keys.');
@@ -498,6 +564,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       scrollToTopSafely();
       return;
     }
+
+    const normalizedVatNumber = billingVatNumber.replace(/\s+/g, '').trim();
+    if (normalizedVatNumber && !/^\d{10}$/.test(normalizedVatNumber)) {
+      setErrorMsg('South African VAT Registration Number must be exactly 10 digits.');
+      scrollToTopSafely();
+      return;
+    }
     
     setSaving(true);
     clearSuccessNotice();
@@ -506,6 +579,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
     try {
       const trimmedName = orgName.trim();
       const trimmedDisclaimer = customDisclaimer.trim();
+      const trimmedBillingLegalName = billingLegalName.trim();
+      const trimmedBillingAddress = billingAddress.trim();
       let effectiveLogoUrl = persistedLogoUrl;
 
       if (pendingLogoFile) {
@@ -536,6 +611,15 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
         defaultZoom,
         ...(effectiveLogoUrl || tenant?.logoUrl || logoRemoved ? { logoUrl: effectiveLogoUrl } : {}),
         ...(trimmedDisclaimer || tenant?.customDisclaimer ? { customDisclaimer: trimmedDisclaimer } : {}),
+        ...(trimmedBillingLegalName || tenant?.billingLegalName
+          ? { billingLegalName: trimmedBillingLegalName }
+          : {}),
+        ...(normalizedVatNumber || tenant?.billingVatNumber
+          ? { billingVatNumber: normalizedVatNumber }
+          : {}),
+        ...(trimmedBillingAddress || tenant?.billingAddress
+          ? { billingAddress: trimmedBillingAddress }
+          : {}),
       };
 
       await saveTenant(profile.tenantId, settingsPatch);
@@ -574,6 +658,9 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       setPendingLogoFile(null);
       setLogoRemoved(false);
       setLogoError(null);
+      setBillingLegalName(trimmedBillingLegalName);
+      setBillingVatNumber(normalizedVatNumber);
+      setBillingAddress(trimmedBillingAddress);
       invalidateTenantBrandingCache();
       setTenant((prev) => (prev ? { ...prev, ...settingsPatch } : prev));
       showSuccessNotice('Workspace configurations saved successfully.', 5000);
@@ -868,12 +955,13 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20 font-sans">
-        <div className="flex flex-col items-center space-y-4">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-          <p className="text-sm text-fg-secondary">Retrieving secure organization context...</p>
-        </div>
-      </div>
+      <PageLoadingState
+        heading="Loading organization settings"
+        message="Retrieving secure organization context..."
+        className="p-8 max-w-4xl mx-auto py-20 font-sans"
+        contentClassName="space-y-4"
+        messageClassName="text-sm text-fg-secondary mt-0"
+      />
     );
   }
 
@@ -903,6 +991,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
       {/* Visual Feedback Alerts */}
       {loadError && (
         <ErrorState
+          headingLevel={2}
           title="Failed to load organization settings"
           error={loadError}
           onRetry={() => { void loadTenantData(); }}
@@ -1097,7 +1186,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                   <Button
                     asChild
                     variant="outline"
-                    className="min-h-[44px] shrink-0 text-xs font-semibold border-border-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    className="min-h-[44px] shrink-0 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                   >
                     <Link to="/app/team/invite" className="inline-flex items-center gap-2">
                       <Users aria-hidden="true" className="w-4 h-4" />
@@ -1134,17 +1223,18 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     <label htmlFor="tenant-org-name" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
                       Organization Name
                     </label>
-                    <input 
+                    <Input
                       id="tenant-org-name"
                       name="tenantOrgName"
-                      type="text" 
+                      type="text"
+                      purpose="organization"
                       value={orgName}
                       onChange={(e) => setOrgName(e.target.value)}
                       placeholder="e.g. Cape Town Property Analysts"
                       aria-label="Organization Name"
-                      className={`w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors
-                        ${!orgName.trim() ? 'border-state-error bg-state-error/10' : ''}
-                      `}
+                      className={`w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-colors ${
+                        !orgName.trim() ? 'border-state-error bg-state-error/10' : ''
+                      }`}
                     />
                     {!orgName.trim() && (
                        <span className="text-[10px] text-state-error font-semibold block">Organization Name is mandatory.</span>
@@ -1221,6 +1311,73 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                       <option value="UTC+0 (GMT)">GMT (UTC+00:00) London</option>
                       <option value="UTC-5 (EST)">EST (UTC-05:00) New York</option>
                     </select>
+                  </div>
+                </div>
+
+                <div className="border-t border-border-subtle pt-5 space-y-4" data-testid="billing-profile-section">
+                  <div>
+                    <SectionHeading className="text-sm font-bold text-fg-primary flex items-center gap-2">
+                      <CreditCard aria-hidden="true" className="w-4 h-4 text-primary-600" />
+                      Billing Profile (Tax Invoices)
+                    </SectionHeading>
+                    <p className="text-xs text-fg-secondary mt-1">
+                      Registered legal details printed on your downloadable South African PDF tax invoices for input VAT claims.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div className="space-y-1.5">
+                      <label htmlFor="tenant-billing-legal-name" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
+                        Legal Entity Name
+                      </label>
+                      <input
+                        id="tenant-billing-legal-name"
+                        name="tenantBillingLegalName"
+                        type="text"
+                        value={billingLegalName}
+                        onChange={(e) => setBillingLegalName(e.target.value)}
+                        placeholder="e.g. Table Bay Property Advisory (Pty) Ltd"
+                        aria-label="Legal Entity Name"
+                        className="w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="tenant-billing-vat-number" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
+                        VAT Registration Number (10 digits)
+                      </label>
+                      <input
+                        id="tenant-billing-vat-number"
+                        name="tenantBillingVatNumber"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={14}
+                        value={billingVatNumber}
+                        onChange={(e) => setBillingVatNumber(e.target.value)}
+                        placeholder="e.g. 4123456789"
+                        aria-label="VAT Registration Number"
+                        className="w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm font-mono focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors"
+                      />
+                      <span className="text-[11px] text-fg-secondary block">
+                        Optional. Enter your 10-digit South African VAT number to include it on subscription tax invoices.
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="tenant-billing-address" className="block text-xs font-bold uppercase tracking-wider text-fg-secondary">
+                      Billing Physical / Postal Address
+                    </label>
+                    <textarea
+                      id="tenant-billing-address"
+                      name="tenantBillingAddress"
+                      rows={3}
+                      value={billingAddress}
+                      onChange={(e) => setBillingAddress(e.target.value)}
+                      placeholder="e.g. 14 Long Street, Cape Town City Centre, 8001, South Africa"
+                      aria-label="Billing Address"
+                      className="w-full px-3.5 py-2.5 bg-elevated border border-border-control rounded-xl text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-colors resize-y"
+                    />
                   </div>
                 </div>
 
@@ -1502,9 +1659,84 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                     Developer Tokens & API Authorization
                   </SectionHeading>
                   <p className="text-xs text-fg-secondary mt-1">
-                    Manage service account access tokens. Masked values can be toggled using security controls.
+                    Manage service account access tokens for the CapeWise Geospatial MCP server (<code className="font-mono">/api/mcp</code>).
                   </p>
                 </div>
+
+                {/* Monthly MCP Quota Summary */}
+                {mcpUsage && (
+                  <div
+                    data-testid="mcp-quota-card"
+                    className="mt-4 p-4 rounded-2xl border border-border-default bg-muted/40 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-fg-primary">Monthly MCP API Quota</span>
+                          <span className="text-caption px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-600 font-semibold">
+                            {mcpUsage.planName}
+                          </span>
+                          <span className="text-caption px-2 py-0.5 rounded-full bg-elevated border border-border-subtle text-fg-secondary font-mono uppercase">
+                            Tier: {mcpUsage.mcpToolTier}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-fg-secondary">
+                          {mcpUsage.month ? `Billing cycle ${mcpUsage.month} · ` : ''}
+                          {mcpUsage.remaining.toLocaleString('en-ZA')} calls remaining this month
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          to="/developers"
+                          className="inline-flex min-h-[32px] items-center rounded-lg border border-border-control bg-elevated px-3 py-1 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors"
+                        >
+                          MCP Docs
+                        </Link>
+                        {mcpUsage.planId !== 'enterprise' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => selectTab('billing')}
+                            className="text-xs font-semibold"
+                          >
+                            Upgrade Plan
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs font-mono">
+                        <span className="text-fg-secondary">Tool calls used</span>
+                        <span className="font-bold text-fg-primary">
+                          {mcpUsage.used.toLocaleString('en-ZA')} / {mcpUsage.limit.toLocaleString('en-ZA')}
+                        </span>
+                      </div>
+                      <div
+                        role="progressbar"
+                        aria-label="Monthly MCP API quota usage"
+                        aria-valuenow={mcpUsage.used}
+                        aria-valuemin={0}
+                        aria-valuemax={mcpUsage.limit}
+                        className="h-2 w-full rounded-full bg-elevated border border-border-subtle overflow-hidden"
+                      >
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            mcpUsage.used >= mcpUsage.limit
+                              ? 'bg-state-error'
+                              : mcpUsage.limit > 0 && mcpUsage.used / mcpUsage.limit >= 0.8
+                                ? 'bg-state-warning'
+                                : 'bg-primary-500'
+                          }`}
+                          style={{
+                            width: `${Math.min(100, mcpUsage.limit > 0 ? Math.round((mcpUsage.used / mcpUsage.limit) * 100) : 0)}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* API Key Creation Form */}
                 <form onSubmit={handleCreateApiKey} className="flex gap-2 pt-3 border-b border-border-subtle pb-5">
@@ -1663,7 +1895,7 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                           onClick={() => setThemeAccent(preset.id)}
                           className={`
                             p-3 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition duration-150 hover:bg-muted/50
-                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-tint' : 'border-border-default'}
+                            ${themeAccent === preset.id ? 'border-primary-600 ring-2 ring-primary-600/10 bg-primary-tint' : 'border-border-control'}
                           `}
                         >
                           <div className={`w-5 h-5 rounded-full ${preset.class}`} />
@@ -1812,6 +2044,8 @@ export const TenantSettingsPage: React.FC<TenantSettingsPageProps> = ({
                 canManageBilling={hasBillingAccess}
                 billingReturnStatus={billingReturnStatus}
                 highlightedPlanId={highlightedPlanId}
+                highlightedPackId={highlightedPackId}
+                initialBillingCycle={initialBillingCycle}
                 upgradeContextErf={upgradeContextErf}
                 upgradeContextSource={upgradeContextSource}
                 onSubscriptionChanged={async () => {

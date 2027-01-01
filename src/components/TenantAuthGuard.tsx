@@ -39,6 +39,11 @@
  *     the guarded children.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Redirect unauthenticated users via buildAuthRouteUrl('/sign-in', { returnTo: location })
+ *     alongside state={{ from: location }} so destination path/query survive reloads.
+ *   - 2026-12-30: Persist unauthenticated target location (including allowlisted
+ *     routeState such as selectedErf) into sessionStorage via useAuthRedirect
+ *     before redirecting to /sign-in.
  *   - Short-circuits on `/register-tenant` to avoid a redirect loop while
  *     the user sets up their workspace.
  *   - `capewise_force_bypass_errors` is a dev-only escape hatch.
@@ -50,10 +55,12 @@
  * ============================================================
  */
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 
 const WorkspaceOnboardingModal = React.lazy(() =>
   import('@/components/WorkspaceOnboardingModal').then((m) => ({
@@ -74,6 +81,15 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
   const { user, claims, loading: authLoading, isProvisioningWorkspace } = useAuth();
   const { profile, loading: profileLoading, isSuperAdmin } = useProfile();
   const location = useLocation();
+  const { captureReturnContext } = useAuthRedirect();
+  const shouldRedirectToSignIn =
+    !authLoading && !profileLoading && !isProvisioningWorkspace && !user;
+
+  useEffect(() => {
+    if (shouldRedirectToSignIn) {
+      captureReturnContext(location);
+    }
+  }, [shouldRedirectToSignIn, captureReturnContext, location]);
 
   if (authLoading || profileLoading || isProvisioningWorkspace) {
     return (
@@ -101,8 +117,14 @@ export const TenantAuthGuard: React.FC<TenantAuthGuardProps> = ({ children }) =>
   }
 
   if (!user) {
-    // If not authenticated, redirect to sign-in page, storing original target
-    return <Navigate to="/sign-in" state={{ from: location }} replace />;
+    // If not authenticated, redirect to sign-in page, storing original target in URL and router state
+    return (
+      <Navigate
+        to={buildAuthRouteUrl('/sign-in', { returnTo: location })}
+        state={{ from: location }}
+        replace
+      />
+    );
   }
 
   // Developer force bypass is strictly restricted to non-production environments

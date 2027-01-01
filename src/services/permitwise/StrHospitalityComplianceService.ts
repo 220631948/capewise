@@ -14,7 +14,7 @@
  *   - Enforce SR1 Bed and breakfast establishment limits (max 3 guest rooms, max 6 paying guests, resident operator under CoCT MPBL Item 21(b))
  *   - Enforce SR1 Guest house Section 42(i) Consent Use threshold (4 to 6 guest rooms under CoCT MPBL Item 21(c))
  *   - Delegate DMS Item 137 parking bay math to DevelopmentRightsService.calculateHospitalityParking()
- *   - Attach Planning Profession Act 36 of 2002 Section 41 non-reserved safe-harbor disclaimer
+ *   - Attach canonical Planning Profession Act 36 of 2002 Section 16 / CPA 68 of 2008 Section 41 advisory notice
  *
  * ARCHITECTURE ROLE:
  *   Pure, Turf-free domain service consumed by StrHospitalityWorkbenchTab,
@@ -45,6 +45,11 @@
  */
 
 import { getDmsZoningRules } from './dms2015RulesMatrix';
+import { TOWN_PLANNING_NON_RESERVED_NOTICE } from '../dossierStatutoryConstants';
+import {
+  evaluateLiquorScreening,
+  type LiquorScreeningResult,
+} from './liquorScreeningService';
 import {
   DevelopmentRightsService,
   type HospitalityParkingSchedule,
@@ -93,11 +98,11 @@ export interface StrComplianceEvaluation {
   summary: string;
   conditions: string[];
   parking: HospitalityParkingSchedule | null;
+  liquorScreening: LiquorScreeningResult;
   statutoryDisclaimer: string;
 }
 
-export const STR_STATUTORY_SAFE_HARBOR_NOTICE =
-  'Indicative planning intelligence derived from City of Cape Town Development Management Scheme (DMS 2015) Schedule 3 and Item 137. In accordance with Section 41 of the Planning Profession Act 36 of 2002, this output is non-reserved spatial information and does not constitute a formal Section 13 zoning certificate or professional town planning advice. Verify restrictive title deed conditions, body corporate conduct rules, and overlay zones before operating.';
+export const STR_STATUTORY_SAFE_HARBOR_NOTICE = TOWN_PLANNING_NON_RESERVED_NOTICE;
 
 function mapUseCategoryToParkingKey(
   category: StrApplicableUseCategory
@@ -123,6 +128,7 @@ export function evaluateStrHospitalityCompliance(
     ? Math.max(1, Math.floor(input.payingGuests))
     : 1;
   const parkingZone: StrParkingZone = input.parkingZone ?? 'Standard';
+  const liquorScreening = evaluateLiquorScreening(normalizedCode || null);
 
   if (!normalizedCode) {
     return {
@@ -137,6 +143,7 @@ export function evaluateStrHospitalityCompliance(
         'Parcel base zoning is absent. CapeWise fails closed and cannot confirm transient lodging rights or DMS Item 137 parking bays without a verified zoning designation.',
       conditions: [],
       parking: null,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -154,6 +161,7 @@ export function evaluateStrHospitalityCompliance(
       summary: `Zoning code "${normalizedCode}" is not recognized in the verified CoCT DMS 2015 schedule. No permitted rights or parking bays are fabricated.`,
       conditions: [],
       parking: null,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -203,6 +211,7 @@ export function evaluateStrHospitalityCompliance(
         parking.rationale,
       ],
       parking,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -238,6 +247,7 @@ export function evaluateStrHospitalityCompliance(
         parking.rationale,
       ],
       parking,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -274,6 +284,7 @@ export function evaluateStrHospitalityCompliance(
         parking.rationale,
       ],
       parking,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -298,10 +309,11 @@ export function evaluateStrHospitalityCompliance(
       summary: `Operations exceeding 6 guest rooms (${safeBedrooms} rooms proposed) are classified as a Hotel. Under ${rules.code}, Hotel requires a Section 42(i) Consent Use (${hotelConsent.sectionReference || 'CoCT MPBL Item 41(c)'}).`,
       conditions: [
         'Requires formal Section 42(i) Consent Use application for Hotel',
-        'Traffic impact, liquor/business licensing, and fire compliance apply',
+        'Traffic impact, business licensing, and fire compliance apply',
         parking.rationale,
       ],
       parking,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -330,6 +342,7 @@ export function evaluateStrHospitalityCompliance(
         parking.rationale,
       ],
       parking,
+      liquorScreening,
       statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
     };
   }
@@ -363,6 +376,7 @@ export function evaluateStrHospitalityCompliance(
       parking.rationale,
     ],
     parking,
+    liquorScreening,
     statutoryDisclaimer: STR_STATUTORY_SAFE_HARBOR_NOTICE,
   };
 }

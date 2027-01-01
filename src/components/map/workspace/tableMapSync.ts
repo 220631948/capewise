@@ -52,16 +52,16 @@
  * ============================================================
  */
 
-import { collectAllVectorFeatures } from '@/services/spatialAnalysisBus';
+import { loadSpatialAnalysisBus } from '@/services/spatialAnalysisBusLoader';
 
 /** Minimal parcel row shape needed for fallback feature synthesis. */
 export interface TableParcelRow {
   id: string;
   erfNumber?: string;
   suburb?: string;
-  zoningCode?: string;
-  zoningDescription?: string;
-  valuationZar?: number;
+  zoningCode?: string | null;
+  zoningDescription?: string | null;
+  valuationZar?: number | null;
   center?: { lng: number; lat: number } | { lat: number; lng: number } | null;
   coordinates?: unknown;
 }
@@ -152,9 +152,9 @@ export function fallbackFeatureForRow(row: TableParcelRow): GeoJSON.Feature | nu
     properties: {
       ERF_NO: row.erfNumber ?? row.id,
       SUBURB: row.suburb ?? 'Cape Town',
-      ZONING: row.zoningDescription ?? row.zoningCode ?? 'Unknown',
-      ZONING_CODE: row.zoningCode ?? 'SR1',
-      VALUATION: row.valuationZar ?? 0,
+      ZONING: row.zoningDescription ?? row.zoningCode ?? null,
+      ZONING_CODE: row.zoningCode ?? null,
+      VALUATION: row.valuationZar ?? null,
       layerId: 'wcgp-cadastre-vector',
       category: 'cadastre',
     },
@@ -175,12 +175,13 @@ export interface ResolveTableSyncOpts {
  * Resolves table checkbox ids to seam features. Falls back to parcel-row
  * synthesis only for ids missing from the live seam index.
  */
-export function resolveTableIdsToFeatures(
+export async function resolveTableIdsToFeatures(
   ids: Set<string> | string[],
   opts: ResolveTableSyncOpts = {}
-): GeoJSON.Feature[] {
+): Promise<GeoJSON.Feature[]> {
   const idList = Array.isArray(ids) ? ids.map(String) : Array.from(ids, String);
   if (idList.length === 0) return [];
+  const { collectAllVectorFeatures } = await loadSpatialAnalysisBus();
   const seam = collectAllVectorFeatures({
     importedLayers: opts.importedLayers,
     drawings: opts.drawings,

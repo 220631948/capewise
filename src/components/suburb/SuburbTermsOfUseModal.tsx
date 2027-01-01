@@ -144,7 +144,7 @@ export const SuburbTermsOfUseBanner: React.FC<SuburbTermsOfUseBannerProps> = ({
           type="button"
           onClick={handleDismiss}
           aria-label="Dismiss data provenance and terms notice"
-          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 rounded-lg border border-border-default bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 rounded-lg border border-border-control bg-elevated text-xs font-medium text-fg-secondary hover:bg-muted transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
         >
           <span>Dismiss</span>
           <X className="h-4 w-4 shrink-0" aria-hidden="true" />

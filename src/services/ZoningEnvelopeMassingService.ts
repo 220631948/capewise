@@ -49,6 +49,7 @@
  *   - 2026-09-10: Initial implementation modeling City of Cape Town DMS 2015 rights
  *   - 2026-09-22: Added statutory setback offsets and buildable footprint extrusion to createZoningEnvelopeFeature
  *   - 2026-12-29: Added findExactDmsZoningParams exact-match lookup helper to distinguish mapped vs unmapped DMS codes
+ *   - 2026-12-30: Added canonical RI (Risk Industry, CoCT MPBL Items 82-87) to DMS_ZONING_DATABASE for parity with DmsScheduleRepository.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -63,6 +64,7 @@ import buffer from '@turf/buffer';
 import area from '@turf/area';
 import { DevelopmentRightsService } from './planning/DevelopmentRightsService';
 import { dmsScheduleRepository } from './permitwise/DmsScheduleRepository';
+import { OFFICIAL_ZONING_CERTIFICATE_PLURAL } from './statutoryCitationConstants';
 
 // ============================================================================
 // STRUCTURED SPATIAL EXCEPTIONS
@@ -186,12 +188,49 @@ export interface BuildableFootprintResult {
   sterilizedPct: number;
 }
 
+export const ECD_MIN_INDOOR_SQM_PER_CHILD = 1.5;
+export const ECD_MIN_OUTDOOR_SQM_PER_CHILD = 2.0;
+
+export interface SocialFacilityCapacityInput {
+  parcelAreaM2: number;
+  zoningCode: string;
+  requestedChildren?: number;
+  /** Optional parcel geometry; validated against EPSG:4326 and Null-Island [0,0] rejection when supplied. */
+  geometry?: Polygon | MultiPolygon | null;
+  /** Optional fraction of permissible footprint allocated to net indoor play/classroom space (default 1.0). */
+  netIndoorUsableRatio?: number;
+  /** Optional fraction of open yard area allocated to fenced outdoor play space (default 1.0). */
+  netOutdoorPlayRatio?: number;
+}
+
+export interface SocialFacilityCapacityResult {
+  zoningCode: string;
+  parcelAreaM2: number;
+  permissibleFootprintM2: number;
+  permissibleGfaM2: number;
+  openYardAreaM2: number;
+  usableIndoorAreaM2: number;
+  usableOutdoorPlayAreaM2: number;
+  indoorSqmPerChild: number;
+  outdoorSqmPerChild: number;
+  maxIndoorChildren: number;
+  maxOutdoorChildren: number;
+  maxRecommendedChildren: number;
+  limitingFactor: 'INDOOR' | 'OUTDOOR' | 'BALANCED' | 'INSUFFICIENT_AREA';
+  requestedChildren: number | null;
+  exceedsIndoorCapacity: boolean;
+  exceedsOutdoorCapacity: boolean;
+  hasCapacityWarning: boolean;
+  warningMessage: string | null;
+  statutoryDisclaimer: string;
+}
+
 // ============================================================================
 // CITY OF CAPE TOWN DMS (2015) STATUTORY PARAMETERS DATABASE
 // ============================================================================
 
 export const DMS_STATUTORY_DISCLAIMER =
-  'Statutory advisory notice: Figures are simulated in accordance with the City of Cape Town Development Management Scheme (DMS). Formal development rights, departures, and overlays must be confirmed via Section 13 zoning certificates issued by the City of Cape Town.';
+  `Statutory advisory notice: Figures are simulated in accordance with the City of Cape Town Development Management Scheme (DMS). Formal development rights, departures, and overlays must be confirmed via ${OFFICIAL_ZONING_CERTIFICATE_PLURAL} issued by the City of Cape Town.`;
 
 export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
   // --- Single Residential Zones ---
@@ -741,6 +780,31 @@ export const DMS_ZONING_DATABASE: Record<string, DmsBaseZoneParams> = {
     primaryUses: ['Heavy manufacturing', 'Noxious industrial', 'Chemical processing', 'Abattoir'],
     consentUses: ['Hazardous storage', 'Recycling plant'],
   },
+  RI: {
+    code: 'RI',
+    name: 'Risk Industry: High-Hazard & Noxious Industrial',
+    category: 'General Industrial',
+    baseZone: 'Risk Industry (RI)',
+    schemeName: 'City of Cape Town Development Management Scheme (DMS)',
+    maxPermissibleHeightMeters: 25.0,
+    maxPermissibleHeightRoofMeters: 25.0,
+    floorFactor: 2.0,
+    maxFloorSpaceCapM2: null,
+    maxCoveragePercent: 75,
+    setbacks: {
+      street: '5.0m',
+      streetMeters: 5.0,
+      commonBoundary: '5.0m',
+      commonBoundaryMeters: 5.0,
+      rear: '5.0m',
+      rearMeters: 5.0,
+    },
+    typicalStoreyHeightMeters: 4.5,
+    estimatedStoreys: 5,
+    primaryUses: ['Noxious trade', 'Risk activity', 'Industry', 'Warehouse', 'Utility service'],
+    additionalUses: ["Caretaker's quarters"],
+    consentUses: ['Abattoir', 'Crematorium', 'Scrap yard', 'Refuse site', 'Service station'],
+  },
 
   // --- Community Zones ---
   CO1: {
@@ -883,14 +947,15 @@ const BASE_ZONE_REGEX_MAP = new Map<string, RegExp>(
 
 // Pre-compiled exact-name patterns for full statutory zone designations (e.g. "Single Residential 1", "SR-1")
 const EXACT_ZONE_NAME_PATTERNS: Array<{ code: keyof typeof DMS_ZONING_DATABASE; pattern: RegExp }> = [
-  ...Object.keys(DMS_ZONING_DATABASE).map((code) => {
+  ...Object.keys(DMS_ZONING_DATABASE).flatMap((code) => {
     const match = code.match(/^([A-Z]+)(\d+)$/);
-    const prefix = match?.[1] ?? code;
-    const num = match?.[2] ?? '';
-    return {
+    if (!match) return [];
+    const prefix = match[1];
+    const num = match[2];
+    return [{
       code,
       pattern: new RegExp(`(^|[^A-Z0-9])${prefix}[\\s-]${num}([^A-Z0-9]|$)`, 'i'),
-    };
+    }];
   }),
   { code: 'SR1', pattern: /\bSINGLE\s+RESIDENTIAL\s+1\b/i },
   { code: 'SR2', pattern: /\bSINGLE\s+RESIDENTIAL\s+2\b/i },
@@ -912,6 +977,7 @@ const EXACT_ZONE_NAME_PATTERNS: Array<{ code: keyof typeof DMS_ZONING_DATABASE; 
   { code: 'MU3', pattern: /\bMIXED[\s-]+USE\s+3\b/i },
   { code: 'GI1', pattern: /\bGENERAL\s+INDUSTRIAL\s+1\b/i },
   { code: 'GI2', pattern: /\bGENERAL\s+INDUSTRIAL\s+2\b/i },
+  { code: 'RI', pattern: /\bRISK\s+INDUSTRY\b/i },
   { code: 'LB1', pattern: /\bLOCAL\s+BUSINESS\s+1\b/i },
   { code: 'LB2', pattern: /\bLOCAL\s+BUSINESS\s+2\b/i },
   { code: 'CO1', pattern: /\bCOMMUNITY\s+1\b/i },
@@ -1047,6 +1113,8 @@ export function getDmsZoningParams(zoningRaw?: string): DmsBaseZoneParams {
     else if (raw.includes('MIXED USE 2') || raw.includes('MU2')) resolvedParams = DMS_ZONING_DATABASE.MU2;
     else if (raw.includes('MIXED USE') || raw.includes('MU1')) resolvedParams = DMS_ZONING_DATABASE.MU1;
     else if (raw.includes('GENERAL RESIDENTIAL 2') || raw.includes('GR2') || raw.includes('FLATS') || raw.includes('APARTMENTS')) resolvedParams = DMS_ZONING_DATABASE.GR2;
+    else if (raw.includes('RISK INDUSTRY')) resolvedParams = DMS_ZONING_DATABASE.RI;
+    else if (raw.includes('GENERAL INDUSTRIAL 2') || raw.includes('GI2')) resolvedParams = DMS_ZONING_DATABASE.GI2;
     else if (raw.includes('INDUSTRIAL') || raw.includes('FACTORY') || raw.includes('GI1')) resolvedParams = DMS_ZONING_DATABASE.GI1;
     else if (raw.includes('INCREMENTAL') || raw.includes('SR2')) resolvedParams = DMS_ZONING_DATABASE.SR2;
     else resolvedParams = DMS_ZONING_DATABASE.SR1;
@@ -1394,6 +1462,7 @@ export function get2DOverviewCameraConfig(): MassingCameraCoordination {
 
 export class ZoningEnvelopeMassingService {
   static calculateStatutoryBulk = calculateStatutoryBulk;
+  static calculateSocialFacilityCapacity = calculateSocialFacilityCapacity;
   static getDmsZoningParams = getDmsZoningParams;
   static createZoningEnvelopeFeature = createZoningEnvelopeFeature;
   static get3DMassingCameraConfig = get3DMassingCameraConfig;
@@ -1634,5 +1703,137 @@ export function calculateBuildableFootprint(
   erfAreaSqm: number
 ): BuildableFootprintResult {
   return ZoningEnvelopeMassingService.calculateBuildableFootprint(parcelGeometry, zoningCode, erfAreaSqm);
+}
+
+/**
+ * Deterministically calculates Early Childhood Development (ECD / Crèche)
+ * indoor capacity (1.5 m²/child) and outdoor play capacity (2.0 m²/child)
+ * from the parcel's permissible DMS 2015 coverage footprint and open-yard area.
+ *
+ * When `geometry` is provided, strictly enforces WGS84 EPSG:4326 and
+ * Null-Island [0, 0] rejection via `assertValidGeometry`.
+ */
+export function calculateSocialFacilityCapacity(
+  input: SocialFacilityCapacityInput
+): SocialFacilityCapacityResult {
+  if (input.geometry !== undefined && input.geometry !== null) {
+    assertValidGeometry(input.geometry);
+  }
+
+  const rawArea = Number(input.parcelAreaM2);
+  const safeArea = Number.isFinite(rawArea) && rawArea > 0 ? rawArea : 0;
+  const safeIndoorRatio =
+    typeof input.netIndoorUsableRatio === 'number' &&
+    Number.isFinite(input.netIndoorUsableRatio) &&
+    input.netIndoorUsableRatio > 0 &&
+    input.netIndoorUsableRatio <= 1
+      ? input.netIndoorUsableRatio
+      : 1.0;
+  const safeOutdoorRatio =
+    typeof input.netOutdoorPlayRatio === 'number' &&
+    Number.isFinite(input.netOutdoorPlayRatio) &&
+    input.netOutdoorPlayRatio > 0 &&
+    input.netOutdoorPlayRatio <= 1
+      ? input.netOutdoorPlayRatio
+      : 1.0;
+
+  const requestedChildren =
+    typeof input.requestedChildren === 'number' && Number.isFinite(input.requestedChildren)
+      ? Math.max(0, Math.floor(input.requestedChildren))
+      : null;
+
+  if (safeArea <= 0) {
+    const exceeds = requestedChildren !== null && requestedChildren > 0;
+    return {
+      zoningCode: input.zoningCode || 'UNKNOWN',
+      parcelAreaM2: 0,
+      permissibleFootprintM2: 0,
+      permissibleGfaM2: 0,
+      openYardAreaM2: 0,
+      usableIndoorAreaM2: 0,
+      usableOutdoorPlayAreaM2: 0,
+      indoorSqmPerChild: ECD_MIN_INDOOR_SQM_PER_CHILD,
+      outdoorSqmPerChild: ECD_MIN_OUTDOOR_SQM_PER_CHILD,
+      maxIndoorChildren: 0,
+      maxOutdoorChildren: 0,
+      maxRecommendedChildren: 0,
+      limitingFactor: 'INSUFFICIENT_AREA',
+      requestedChildren,
+      exceedsIndoorCapacity: exceeds,
+      exceedsOutdoorCapacity: exceeds,
+      hasCapacityWarning: exceeds,
+      warningMessage: exceeds
+        ? 'Parcel extent is unavailable; indoor (1.5 m²/child) and outdoor (2.0 m²/child) child capacity cannot be verified.'
+        : null,
+      statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
+    };
+  }
+
+  const bulk = calculateStatutoryBulk({
+    parcelAreaM2: safeArea,
+    zoningCode: input.zoningCode,
+  });
+
+  const permissibleFootprintM2 = Math.min(safeArea, Math.max(0, bulk.maxCoverageFootprintM2));
+  const openYardAreaM2 = Math.max(0, Math.round((safeArea - permissibleFootprintM2) * 100) / 100);
+  const usableIndoorAreaM2 = Math.round(permissibleFootprintM2 * safeIndoorRatio * 100) / 100;
+  const usableOutdoorPlayAreaM2 = Math.round(openYardAreaM2 * safeOutdoorRatio * 100) / 100;
+
+  const maxIndoorChildren = Math.floor(usableIndoorAreaM2 / ECD_MIN_INDOOR_SQM_PER_CHILD);
+  const maxOutdoorChildren = Math.floor(usableOutdoorPlayAreaM2 / ECD_MIN_OUTDOOR_SQM_PER_CHILD);
+  const maxRecommendedChildren = Math.min(maxIndoorChildren, maxOutdoorChildren);
+
+  const limitingFactor: SocialFacilityCapacityResult['limitingFactor'] =
+    maxRecommendedChildren <= 0
+      ? 'INSUFFICIENT_AREA'
+      : maxIndoorChildren < maxOutdoorChildren
+        ? 'INDOOR'
+        : maxOutdoorChildren < maxIndoorChildren
+          ? 'OUTDOOR'
+          : 'BALANCED';
+
+  const exceedsIndoorCapacity =
+    requestedChildren !== null && requestedChildren > maxIndoorChildren;
+  const exceedsOutdoorCapacity =
+    requestedChildren !== null && requestedChildren > maxOutdoorChildren;
+  const hasCapacityWarning = exceedsIndoorCapacity || exceedsOutdoorCapacity;
+
+  let warningMessage: string | null = null;
+  if (requestedChildren !== null && hasCapacityWarning) {
+    const reasons: string[] = [];
+    if (exceedsIndoorCapacity) {
+      reasons.push(
+        `indoor footprint (${Math.round(usableIndoorAreaM2)} m² fits max ${maxIndoorChildren} children at 1.5 m²/child)`
+      );
+    }
+    if (exceedsOutdoorCapacity) {
+      reasons.push(
+        `open yard (${Math.round(usableOutdoorPlayAreaM2)} m² fits max ${maxOutdoorChildren} children at 2.0 m²/child)`
+      );
+    }
+    warningMessage = `Requested ${requestedChildren} children exceeds indicative capacity for ${reasons.join(' and ')}.`;
+  }
+
+  return {
+    zoningCode: bulk.zoningCode,
+    parcelAreaM2: Math.round(safeArea),
+    permissibleFootprintM2: Math.round(permissibleFootprintM2),
+    permissibleGfaM2: bulk.gfaM2,
+    openYardAreaM2: Math.round(openYardAreaM2),
+    usableIndoorAreaM2: Math.round(usableIndoorAreaM2),
+    usableOutdoorPlayAreaM2: Math.round(usableOutdoorPlayAreaM2),
+    indoorSqmPerChild: ECD_MIN_INDOOR_SQM_PER_CHILD,
+    outdoorSqmPerChild: ECD_MIN_OUTDOOR_SQM_PER_CHILD,
+    maxIndoorChildren,
+    maxOutdoorChildren,
+    maxRecommendedChildren,
+    limitingFactor,
+    requestedChildren,
+    exceedsIndoorCapacity,
+    exceedsOutdoorCapacity,
+    hasCapacityWarning,
+    warningMessage,
+    statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
+  };
 }
 
