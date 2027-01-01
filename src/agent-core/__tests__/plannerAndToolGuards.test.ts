@@ -57,6 +57,10 @@ import {
   planWithLlm,
 } from '../planner/llmPlanner';
 import { validateBbox, validateDagPlan } from '../planner/dagValidator';
+import {
+  MAX_STEP_CONTRACT_DEPTH,
+  resolveStepInput,
+} from '../planner/stepContract';
 import { AgentEngine, validateToolInput } from '../loop';
 import { REGISTERED_TOOL_NAMES } from '../tools/registry';
 import {
@@ -383,6 +387,396 @@ describe('validateDagPlan bbox validation & AgentEngine.run inputSchema guards',
       /finite/
     );
     assert.equal(handlerCalled, false);
+  });
+
+  it('validateDagPlan rejects array step.input, missing required fields, wrong nested types, invalid nested bbox, malformed $step, and missing terminal evidence_compile', () => {
+    const arrayInput = validateDagPlan({
+      query: 'Check zoning',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'cct_zoning',
+          rationale: 'Bad array input',
+          input: [18.4241, -33.9249],
+        },
+        {
+          stepId: '2',
+          toolName: 'evidence_compile',
+          rationale: 'Compile',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(arrayInput.valid, false);
+    assert.match(arrayInput.error ?? '', /expected plain object/i);
+
+    const missingRequired = validateDagPlan({
+      query: 'Check zoning without lngLat',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'cct_zoning',
+          rationale: 'Missing required field',
+          input: {},
+        },
+        {
+          stepId: '2',
+          toolName: 'evidence_compile',
+          rationale: 'Compile',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(missingRequired.valid, false);
+    assert.match(missingRequired.error ?? '', /missing required field "lngLat"/);
+
+    const wrongNestedType = validateDagPlan({
+      query: 'Compare parcels with invalid nested weight',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'parcel_mcda_compare',
+          rationale: 'Nested object property type mismatch',
+          input: {
+            items: [{ id: 'p1' }, { id: 'p2' }],
+            weights: { extent: 'high' },
+          },
+        },
+        {
+          stepId: '2',
+          toolName: 'evidence_compile',
+          rationale: 'Compile',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(wrongNestedType.valid, false);
+    assert.match(wrongNestedType.error ?? '', /weights\.extent.*expected finite number/i);
+
+    const invalidNestedBbox = validateDagPlan({
+      query: 'Check nested bbox',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'parcel_mcda_compare',
+          rationale: 'Nested invalid bbox',
+          input: {
+            items: [{ id: 'p1', bbox: [18.5, -33.9, 18.4, -33.8] }, { id: 'p2' }],
+          },
+        },
+        {
+          stepId: '2',
+          toolName: 'evidence_compile',
+          rationale: 'Compile',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(invalidNestedBbox.valid, false);
+    assert.match(invalidNestedBbox.error ?? '', /minLng < maxLng/);
+
+    const malformedStepRef = validateDagPlan({
+      query: 'Malformed $step ref',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'parcel_lookup',
+          rationale: 'Lookup parcel',
+          input: { lngLat: [18.4241, -33.9249] },
+        },
+        {
+          stepId: '2',
+          toolName: 'cct_zoning',
+          rationale: 'Malformed ref with extra key',
+          input: { lngLat: { $step: '1', field: 'center', extra: true } },
+        },
+        {
+          stepId: '3',
+          toolName: 'evidence_compile',
+          rationale: 'Compile',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(malformedStepRef.valid, false);
+    assert.match(malformedStepRef.error ?? '', /malformed \$step reference/i);
+
+    const missingTerminal = validateDagPlan({
+      query: 'Check zoning without terminal step',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'cct_zoning',
+          rationale: 'Inspect zoning',
+          input: { lngLat: [18.4241, -33.9249] },
+        },
+      ],
+    });
+    assert.equal(missingTerminal.valid, false);
+    assert.match(missingTerminal.error ?? '', /terminal 'evidence_compile'/);
+  });
+
+  it('validateDagPlan accepts valid nested $step placeholders inside objects and arrays', () => {
+    const valid = validateDagPlan({
+      query: 'Chain parcel lookup into nested MCDA weights and items',
+      steps: [
+        {
+          stepId: '1',
+          toolName: 'parcel_lookup',
+          rationale: 'Resolve parcel data',
+          input: { lngLat: [18.4241, -33.9249] },
+        },
+        {
+          stepId: '2',
+          toolName: 'parcel_mcda_compare',
+          rationale: 'Compare using nested $step references',
+          input: {
+            items: [{ $step: '1', field: 'parcelA' }, { $step: '1', field: 'parcelB' }],
+            weights: {
+              extent: { $step: '1', field: 'extentWeight' },
+              affordability: 3,
+            },
+          },
+        },
+        {
+          stepId: '3',
+          toolName: 'evidence_compile',
+          rationale: 'Compile evidence',
+          input: { items: [] },
+        },
+      ],
+    });
+    assert.equal(valid.valid, true, valid.error);
+  });
+
+  it('resolveStepInput resolves nested $step references recursively and fails fast on non-object, missing, or undefined fields and excessive depth', () => {
+    const step1Data: Record<string, unknown> = {
+      geometry: { type: 'Polygon', coordinates: [] },
+      score: 4.5,
+    };
+    step1Data.emptyVal = undefined;
+
+    const prior = [
+      {
+        stepId: '1',
+        toolName: 'parcel_lookup',
+        ok: true,
+        result: {
+          content: [
+            {
+              type: 'json' as const,
+              data: step1Data,
+            },
+          ],
+          evidence: [],
+        },
+      },
+      {
+        stepId: '2',
+        toolName: 'parcel_lookup',
+        ok: true,
+        result: {
+          content: [{ type: 'json' as const, data: ['not-a-plain-object'] }],
+          evidence: [],
+        },
+      },
+    ];
+
+    const resolved = resolveStepInput(
+      {
+        nested: {
+          geom: { $step: '1', field: 'geometry' },
+          scores: [{ $step: '1', field: 'score' }, 10],
+          optionalMissing: { $step: '1', field: 'absentKey', optional: true },
+        },
+      },
+      prior
+    ) as Record<string, unknown>;
+
+    assert.deepEqual(resolved, {
+      nested: {
+        geom: { type: 'Polygon', coordinates: [] },
+        scores: [4.5, 10],
+      },
+    });
+
+    assert.throws(
+      () => resolveStepInput({ nested: { x: { $step: '2', field: 'geometry' } } }, prior),
+      /not a plain object/
+    );
+    assert.throws(
+      () => resolveStepInput({ nested: { x: { $step: '1', field: 'missingField' } } }, prior),
+      /missing referenced field "missingField"/
+    );
+    assert.throws(
+      () => resolveStepInput({ nested: { x: { $step: '1', field: 'emptyVal' } } }, prior),
+      /field "emptyVal" is undefined/
+    );
+
+    let deep: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i <= MAX_STEP_CONTRACT_DEPTH + 2; i++) {
+      deep = { child: deep };
+    }
+    assert.throws(() => resolveStepInput(deep, prior), /maximum depth/);
+  });
+
+  it('AgentEngine.run fails fast when a prior step omits a referenced $step field before invoking downstream tool.handler', async () => {
+    let parcelsHandlerCalled = false;
+
+    const bufferTool: CapeWiseTool = {
+      name: 'spatial_buffer',
+      description: 'Buffer omitting geometry field',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+          radiusMeters: { type: 'number', minimum: 1 },
+        },
+        required: ['center', 'radiusMeters'],
+      },
+      tier: 'spatial',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => ({
+        content: [{ type: 'json', data: { radiusMeters: 500 } }],
+        evidence: [],
+      }),
+    };
+
+    const parcelsTool: CapeWiseTool = {
+      name: 'cct_parcels',
+      description: 'Parcels tool',
+      inputSchema: {
+        type: 'object',
+        properties: { polygonJson: { type: 'object' } },
+      },
+      tier: 'spatial',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => {
+        parcelsHandlerCalled = true;
+        return { content: [{ type: 'json', data: { features: [] } }], evidence: [] };
+      },
+    };
+
+    const intersectionTool: CapeWiseTool = {
+      name: 'spatial_intersection',
+      description: 'Intersection tool',
+      inputSchema: {
+        type: 'object',
+        properties: { parcels: { type: 'object' }, buffer: { type: 'object' } },
+        required: ['parcels', 'buffer'],
+      },
+      tier: 'spatial',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => ({ content: [], evidence: [] }),
+    };
+
+    const evidenceTool: CapeWiseTool = {
+      name: 'evidence_compile',
+      description: 'Compile evidence',
+      inputSchema: {
+        type: 'object',
+        properties: { items: { type: 'array' } },
+        required: ['items'],
+      },
+      tier: 'evidence',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => ({ content: [], evidence: [] }),
+    };
+
+    const engine = new AgentEngine(
+      [bufferTool, parcelsTool, intersectionTool, evidenceTool],
+      makeDeps(async () => new Response('{}'))
+    );
+
+    const run = await engine.run(
+      { query: '500m buffer around Cape Town with land parcels', center: [18.4241, -33.9249] },
+      baseCtx
+    );
+
+    assert.equal(parcelsHandlerCalled, false, 'downstream handler must not run when referenced field is missing');
+    const parcelsStep = run.stepResults.find((s) => s.toolName === 'cct_parcels');
+    assert.ok(parcelsStep);
+    assert.equal(parcelsStep.ok, false);
+    assert.match(parcelsStep.error ?? '', /missing referenced field "geometry"/);
+  });
+
+  it('validateToolInput validates nested properties and object-array items and rejects unresolved $step at runtime', () => {
+    const nestedTool: CapeWiseTool = {
+      name: 'nested_underwriting_tool',
+      description: 'Tool with nested object and array-of-objects schema',
+      inputSchema: {
+        type: 'object',
+        required: ['config', 'candidates'],
+        properties: {
+          config: {
+            type: 'object',
+            required: ['weight'],
+            properties: {
+              weight: { type: 'number', minimum: 0, maximum: 10 },
+            },
+          },
+          candidates: {
+            type: 'array',
+            minItems: 1,
+            items: {
+              type: 'object',
+              required: ['id', 'areaSqm'],
+              properties: {
+                id: { type: 'string' },
+                areaSqm: { type: 'number', minimum: 1 },
+              },
+            },
+          },
+        },
+      },
+      tier: 'analytics',
+      costEstimateCent: 0,
+      requiresAuth: false,
+      egress: [],
+      handler: async () => ({ content: [], evidence: [] }),
+    };
+
+    assert.doesNotThrow(() =>
+      validateToolInput(nestedTool, {
+        config: { weight: 5 },
+        candidates: [{ id: 'p1', areaSqm: 500 }],
+      })
+    );
+
+    assert.throws(
+      () =>
+        validateToolInput(nestedTool, {
+          config: { weight: 20 },
+          candidates: [{ id: 'p1', areaSqm: 500 }],
+        }),
+      /config\.weight.*<= 10/
+    );
+
+    assert.throws(
+      () =>
+        validateToolInput(nestedTool, {
+          config: { weight: 5 },
+          candidates: [{ id: 'p1', areaSqm: 'big' }],
+        }),
+      /candidates\[0\]\.areaSqm.*expected finite number/
+    );
+
+    assert.throws(
+      () =>
+        validateToolInput(nestedTool, {
+          config: { weight: { $step: '1', field: 'weight' } },
+          candidates: [{ id: 'p1', areaSqm: 500 }],
+        }),
+      /unresolved \$step reference/
+    );
   });
 });
 
