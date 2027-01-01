@@ -52,6 +52,9 @@
  * CHANGE NOTES:
  *   - Created to unify spatial context assembly across PermitWise screening
  *     routes and eliminate fixture provenance spoofing and hazard coercion.
+ *   - Kept NHRA Section 34 structure age strictly request-local across ledger
+ *     cache hits and decoupled WCLA Section 34(e) liquor screening from
+ *     persisted core sub-screeners.
  *
  * AI AGENT NOTES:
  *   - Keep pure domain evaluators (StatutoryHardBlockerService.evaluate and
@@ -640,10 +643,12 @@ function extractUserSpatialContext(
 
 function mapEnvironmentalHazardTypes(
   result: EnvironmentalHazardResult
-): Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> {
-  const hazardTypes: Array<'100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> = [];
+): Array<'50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> {
+  const hazardTypes: Array<'50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'> = [];
   for (const h of result.allHazards ?? []) {
-    if (h.hazardType === 'flood_1_100' && !hazardTypes.includes('100YR_FLOOD')) {
+    if (h.hazardType === 'flood_1_50' && !hazardTypes.includes('50YR_FLOOD')) {
+      hazardTypes.push('50YR_FLOOD');
+    } else if (h.hazardType === 'flood_1_100' && !hazardTypes.includes('100YR_FLOOD')) {
       hazardTypes.push('100YR_FLOOD');
     } else if (h.hazardType === 'coastal_setback_25yr' && !hazardTypes.includes('COASTAL_HIGH_HAZARD')) {
       hazardTypes.push('COASTAL_HIGH_HAZARD');
@@ -675,7 +680,7 @@ function deepFreezeSubScreeners(
       ...subScreeners.environmentalScreener,
       hazardTypes: subScreeners.environmentalScreener.hazardTypes
         ? Object.freeze([...subScreeners.environmentalScreener.hazardTypes]) as Array<
-            '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'
+            '50YR_FLOOD' | '100YR_FLOOD' | 'COASTAL_HIGH_HAZARD' | 'COASTAL_CPZ'
           >
         : undefined,
     });
@@ -723,9 +728,9 @@ export class PermitWiseScreeningOrchestrator {
       ((input) => {
         const envService = new EnvironmentalHazardService();
         if (input.geometry) {
-          return envService.evaluateParcelGeometry(input.geometry);
+          return envService.evaluateParcelGeometryAsync(input.geometry);
         }
-        return envService.evaluateCoordinate(input.coordinates ?? null);
+        return envService.evaluateCoordinateAsync(input.coordinates ?? null);
       });
   }
 
@@ -860,26 +865,43 @@ export class PermitWiseScreeningOrchestrator {
       isHeritageProtected = isInside;
       isHeritageGrade1Or2 = isInside && isDeclaredGrade;
       heritageGrade = grade ?? undefined;
-      if (
-        snapshotHeritage.isStructureAge60Plus !== null &&
-        snapshotHeritage.isStructureAge60Plus !== undefined
-      ) {
-        isStructureAge60Plus = snapshotHeritage.isStructureAge60Plus;
+
+      // Evaluate NHRA Section 34 strictly from the active caller's request-local
+      // inputs; never replay another tenant's structure age from the shared ledger.
+      const localHeritageCheckOpts: HeritageCheckOptions | undefined =
+        options?.heritageOptions ??
+        (structureAgeYears !== undefined
+          ? { structureAgeYears, source: 'user-entered' }
+          : undefined);
+      const localSection34 = HeritageService.evaluateSection34(localHeritageCheckOpts);
+      if (localSection34.isStructureAge60Plus !== null) {
+        isStructureAge60Plus = localSection34.isStructureAge60Plus;
       }
-      if (
-        snapshotHeritage.structureAgeYears !== null &&
-        snapshotHeritage.structureAgeYears !== undefined
-      ) {
-        structureAgeYears = snapshotHeritage.structureAgeYears;
+      if (localSection34.ageYears !== null) {
+        structureAgeYears = localSection34.ageYears;
       }
+      const resolvedAge60 =
+        localSection34.isStructureAge60Plus ??
+        (isStructureAge60Plus !== undefined ? isStructureAge60Plus : null);
+      const resolvedSource =
+        localSection34.source !== 'unverified'
+          ? localSection34.source
+          : isStructureAge60Plus !== undefined
+            ? 'user-entered'
+            : localSection34.source;
 
       mergedSubScreeners.heritageScreener = {
         verdict: hVerdict,
-        grade: grade ?? undefined,
-        isStructureAge60Plus: snapshotHeritage.isStructureAge60Plus,
-        structureAgeYears: snapshotHeritage.structureAgeYears,
-        source: snapshotHeritage.source,
-        section34: snapshotHeritage.section34,
+        ...(grade ? { grade } : {}),
+        isStructureAge60Plus: resolvedAge60,
+        structureAgeYears: localSection34.ageYears,
+        source: resolvedSource,
+        section34: {
+          yearBuilt: localSection34.yearBuilt,
+          ageYears: localSection34.ageYears,
+          isStructureAge60Plus: resolvedAge60,
+          source: resolvedSource,
+        },
       };
       heritageLayer = {
         layer: 'heritage',
@@ -917,13 +939,14 @@ export class PermitWiseScreeningOrchestrator {
 
     // Invoke live heritage and environmental sub-screeners only when verified
     // parcel geometry/coordinates are available (SERVER_VERIFIED_SPATIAL) and
-    // no fresh persisted sub-screener snapshot was served.
+    // no fresh persisted sub-screener snapshot was served. Keep hasVerifiedGeometry
+    // decoupled so liquor sensitive-site screening still runs on warm cache hits.
     const hasVerifiedGeometry =
-      isServerVerified &&
-      !hasFreshPersistedSubScreeners &&
-      Boolean(parcel?.coordinates || parcel?.geometry);
+      isServerVerified && Boolean(parcel?.coordinates || parcel?.geometry);
+    const shouldRunLiveCoreSubScreeners =
+      hasVerifiedGeometry && !hasFreshPersistedSubScreeners;
 
-    if (hasVerifiedGeometry && parcel) {
+    if (shouldRunLiveCoreSubScreeners && parcel) {
       const coords: [number, number] | undefined = parcel.coordinates
         ? [parcel.coordinates[0], parcel.coordinates[1]]
         : undefined;
@@ -994,9 +1017,10 @@ export class PermitWiseScreeningOrchestrator {
           };
 
           persistedHeritage = {
-            ...mergedSubScreeners.heritageScreener,
-            datasetId: res.datasetId,
-            dataSource: res.dataSource,
+            verdict,
+            ...(grade ? { grade } : {}),
+            ...(res.datasetId ? { datasetId: res.datasetId } : {}),
+            ...(res.dataSource ? { dataSource: res.dataSource } : {}),
             retrievedAt: res.retrievedAt ?? assembledAt,
           };
 
@@ -1049,7 +1073,9 @@ export class PermitWiseScreeningOrchestrator {
 
           isCoastalHazardZone = intersects && hazardTypes.includes('COASTAL_HIGH_HAZARD');
           isCoastalSetbackZone = intersects && hazardTypes.includes('COASTAL_CPZ');
-          isFloodLineHazard = intersects && hazardTypes.includes('100YR_FLOOD');
+          isFloodLineHazard =
+            intersects &&
+            (hazardTypes.includes('100YR_FLOOD') || hazardTypes.includes('50YR_FLOOD'));
 
           mergedSubScreeners.environmentalScreener = {
             verdict: res.verdict as
