@@ -76,6 +76,7 @@ import { ErfRecord } from '@/types/spatial';
 import { COCT_AGOL_LAYERS } from '@/registry/gisEndpoints';
 import { evaluateFloodAndWaterTableRisk } from '@/services/riskService';
 import { DatasetAdapterService } from './DatasetAdapterService';
+import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 
 export const MUSIP_IMPERVIOUS_THRESHOLD_M2 = 4000;
 export const CAPE_TOWN_DESIGN_RAINFALL_DEPTH_MM = 55;
@@ -146,7 +147,7 @@ function scoreToExposureRating(score: number): HazardRiskFactor['exposureRating'
   return 'None';
 }
 
-function extractParcelCoordinates(parcel: ErfRecord): [number, number] {
+function extractParcelCoordinates(parcel: ErfRecord): [number, number] | null {
   const p = parcel as unknown as Record<string, unknown>;
   const center = parcel.center as unknown;
 
@@ -171,10 +172,12 @@ function extractParcelCoordinates(parcel: ErfRecord): [number, number] {
     if (typeof rawLat === 'number' && Number.isFinite(rawLat)) lat = rawLat;
   }
 
-  const resolvedLng = lng ?? 18.4720;
-  const resolvedLat = lat ?? -34.0580;
-  DatasetAdapterService.validateCoordinates([resolvedLng, resolvedLat]);
-  return [resolvedLng, resolvedLat];
+  if (typeof lng === 'number' && Number.isFinite(lng) && typeof lat === 'number' && Number.isFinite(lat)) {
+    DatasetAdapterService.validateCoordinates([lng, lat]);
+    return [lng, lat];
+  }
+
+  return null;
 }
 
 export function extractParcelAreaM2(parcel: ErfRecord): number {
@@ -710,7 +713,7 @@ export class ClimateResilienceService {
     parcel: ErfRecord,
     options: ClimateResilienceAssessOptions = {},
   ): Promise<ParcelClimateResilienceProfile> {
-    const [lng, lat] = extractParcelCoordinates(parcel);
+    const coords = extractParcelCoordinates(parcel);
 
     const erfNumber = String(parcel.erfNumber || parcel.id);
     const suburb = parcel.suburb || parcel.allotmentArea || 'Cape Town Metro';
@@ -734,42 +737,61 @@ export class ClimateResilienceService {
     const elevationM = typeof parcelAny.elevationM === 'number' ? parcelAny.elevationM : null;
     const floodHazardFlag = Boolean(parcelAny.floodHazardArea);
 
-    // Execute live geospatial, billing, and Sentinel-2 NDWI queries concurrently (fail-closed)
-    const [floodFeatures, floodLineOutcome, wetlandOutcome, billingOutcome, sentinelNdwiOutcome] =
+    const missingCoordsArcGis: ArcGisCountOutcome = {
+      ok: false,
+      count: null,
+      error: 'Parcel coordinates unavailable',
+    };
+    const missingCoordsSentinel: SentinelNdwiOutcome = {
+      ok: false,
+      ndwi: null,
+      clearSkyPixels: null,
+      sceneDate: null,
+      error: 'Parcel coordinates unavailable',
+    };
+
+    // Execute statutory EnvironmentalHazardService + live geospatial, billing, and Sentinel-2 NDWI queries concurrently (fail-closed)
+    const [hazardAssessment, floodLineOutcome, wetlandOutcome, billingOutcome, sentinelNdwiOutcome] =
       await Promise.all([
-        DatasetAdapterService.queryFeatures('coct_flood_zones'),
-        queryArcGisSpatialCount(
-          COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url,
-          [lng, lat],
-          25,
-          fetchImpl,
-          timeoutMs,
-          options.signal,
-        ),
-        queryArcGisSpatialCount(
-          COCT_AGOL_LAYERS.wetlands.url,
-          [lng, lat],
-          100,
-          fetchImpl,
-          timeoutMs,
-          options.signal,
-        ),
+        EnvironmentalHazardService.evaluateCoordinateAsync(coords),
+        coords
+          ? queryArcGisSpatialCount(
+              COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url,
+              coords,
+              25,
+              fetchImpl,
+              timeoutMs,
+              options.signal,
+            )
+          : Promise.resolve(missingCoordsArcGis),
+        coords
+          ? queryArcGisSpatialCount(
+              COCT_AGOL_LAYERS.wetlands.url,
+              coords,
+              100,
+              fetchImpl,
+              timeoutMs,
+              options.signal,
+            )
+          : Promise.resolve(missingCoordsArcGis),
         querySuburbWaterBilling(suburb, fetchImpl, timeoutMs, options.signal),
-        querySentinelNdwiViaApi(
-          [lng, lat],
-          options.earthObservationBaseUrl,
-          fetchImpl,
-          hasCustomFetch,
-          timeoutMs,
-          options.signal,
-        ),
+        coords
+          ? querySentinelNdwiViaApi(
+              coords,
+              options.earthObservationBaseUrl,
+              fetchImpl,
+              hasCustomFetch,
+              timeoutMs,
+              options.signal,
+            )
+          : Promise.resolve(missingCoordsSentinel),
       ]);
 
     const boreholeChecklist = buildBoreholeRegistrationChecklist(
       suburb,
       elevationM,
       floodHazardFlag || (floodLineOutcome.ok && (floodLineOutcome.count ?? 0) > 0),
-      [lng, lat],
+      coords,
     );
 
     const musip = evaluateMusipSuDS({
@@ -793,20 +815,67 @@ export class ClimateResilienceService {
       boreholeChecklist,
     );
 
+    const riverineHazards = hazardAssessment.allHazards.filter((h) => h.category === 'RIVERINE_FLOOD');
+    const coastalHazards = hazardAssessment.allHazards.filter(
+      (h) => h.category === 'COASTAL_SETBACK' || h.category === 'HIGH_WATER_MARK'
+    );
+    const primaryRiverine = riverineHazards[0] ?? null;
+    const primaryCoastal = coastalHazards[0] ?? null;
+
     const hazards: HazardRiskFactor[] = [];
 
-    // 1. Riverine Catchment Flood Hazard (Keysers River / Zandvlei Catchment proximity)
-    const isNearRiver = floodFeatures.some(f => f.id.includes('keysers'));
-    hazards.push({
-      hazard: 'riverine_flood',
-      exposureRating: isNearRiver ? 'Moderate' : 'Low',
-      vulnerabilityScore: isNearRiver ? 65 : 25,
-      bufferDistanceM: 140,
-      returnPeriodYears: 100,
-      regulatoryConstraintNote: 'Subject to CoCT Floodplain and River Corridor Management Policy (2019).',
-      mitigationRequirement: 'Finished floor levels must be elevated at least 300mm above natural ground line; permeable paving required for surface parking.',
-      dataStatus: 'available',
-    });
+    // 1. Riverine Catchment Flood Hazard (1:50 / 1:100 floodlines via EnvironmentalHazardService)
+    if (hazardAssessment.verdict === 'HAZARD_INTERSECTS' && primaryRiverine) {
+      hazards.push({
+        hazard: 'riverine_flood',
+        exposureRating: 'Critical',
+        vulnerabilityScore: 95,
+        bufferDistanceM: 0,
+        returnPeriodYears: primaryRiverine.recurrenceIntervalYears ?? 100,
+        regulatoryConstraintNote: `${primaryRiverine.watercourseOrReach}: ${primaryRiverine.citation.statute} (${primaryRiverine.citation.section}).`,
+        mitigationRequirement:
+          'Mandatory registered civil engineering floodline certification, minimum 500mm finished floor freeboard, and stormwater attenuation controls required prior to plan approval.',
+        dataStatus: 'available',
+      });
+    } else if (hazardAssessment.verdict === 'BUFFER_PROXIMITY' && primaryRiverine) {
+      hazards.push({
+        hazard: 'riverine_flood',
+        exposureRating: 'Severe',
+        vulnerabilityScore: 75,
+        bufferDistanceM: primaryRiverine.distanceMeters,
+        returnPeriodYears: primaryRiverine.recurrenceIntervalYears ?? 100,
+        regulatoryConstraintNote: `Within ${primaryRiverine.distanceMeters}m metric buffer of ${primaryRiverine.watercourseOrReach} (${primaryRiverine.citation.statute}).`,
+        mitigationRequirement:
+          'Finished floor levels must be elevated with verified freeboard; permeable paving and stormwater attenuation required under CoCT Policy 21142.',
+        dataStatus: 'available',
+      });
+    } else if (hazardAssessment.verdict === 'UNKNOWN') {
+      hazards.push({
+        hazard: 'riverine_flood',
+        exposureRating: 'Moderate',
+        vulnerabilityScore: 60,
+        returnPeriodYears: 100,
+        regulatoryConstraintNote:
+          'Statutory riverine floodline screening unverified (missing coordinates or spatial database unavailable). Manual civil engineering verification required.',
+        mitigationRequirement:
+          'Verify parcel coordinates and obtain a registered civil engineering floodline determination before development.',
+        dataStatus: 'unavailable',
+      });
+    } else {
+      hazards.push({
+        hazard: 'riverine_flood',
+        exposureRating: 'Low',
+        vulnerabilityScore: 25,
+        bufferDistanceM:
+          hazardAssessment.nearestDistanceMeters >= 0 ? hazardAssessment.nearestDistanceMeters : undefined,
+        returnPeriodYears: 100,
+        regulatoryConstraintNote:
+          'No mapped 1:50/1:100-year riverine floodline intersection in named CoCT/DWS dataset; unmapped micro-catchments may still apply.',
+        mitigationRequirement:
+          'Confirm localized overland stormwater paths and maintain minimum freeboard above finished road level.',
+        dataStatus: 'available',
+      });
+    }
 
     // 2. Pluvial Stormwater Inundation (Live CoCT Flood Lines + Wetlands + Impervious Ratio)
     if (pluvialFlood.status === 'unavailable' || pluvialFlood.score === null) {
@@ -842,15 +911,56 @@ export class ClimateResilienceService {
       });
     }
 
-    // 3. Coastal Storm Surge Exposure (Elevation relative to mean sea level)
-    hazards.push({
-      hazard: 'coastal_storm_surge',
-      exposureRating: 'None',
-      vulnerabilityScore: 10,
-      regulatoryConstraintNote: 'Property is elevated beyond the statutory CoCT Coastal Protection Zone boundary.',
-      mitigationRequirement: 'No coastal defense setback required.',
-      dataStatus: 'available',
-    });
+    // 3. Coastal Storm Surge & Setback Exposure (via EnvironmentalHazardService)
+    if (hazardAssessment.verdict === 'HAZARD_INTERSECTS' && primaryCoastal) {
+      const isAcute25Yr = primaryCoastal.hazardType === 'coastal_setback_25yr';
+      hazards.push({
+        hazard: 'coastal_storm_surge',
+        exposureRating: isAcute25Yr ? 'Critical' : 'Severe',
+        vulnerabilityScore: isAcute25Yr ? 95 : 85,
+        bufferDistanceM: 0,
+        returnPeriodYears: primaryCoastal.recurrenceIntervalYears ?? 100,
+        regulatoryConstraintNote: `${primaryCoastal.watercourseOrReach}: ${primaryCoastal.citation.statute} (${primaryCoastal.citation.section}).`,
+        mitigationRequirement: isAcute25Yr
+          ? 'Permanent building footprint expansion seaward of the 25-year coastal risk line is prohibited under CoCT Coastal Management By-Law 2020.'
+          : 'Coastal protection engineering assessment and NEM:ICMA Section 15 / NEMA environmental authorization required prior to development.',
+        dataStatus: 'available',
+      });
+    } else if (hazardAssessment.verdict === 'BUFFER_PROXIMITY' && primaryCoastal) {
+      hazards.push({
+        hazard: 'coastal_storm_surge',
+        exposureRating: 'Severe',
+        vulnerabilityScore: 75,
+        bufferDistanceM: primaryCoastal.distanceMeters,
+        returnPeriodYears: primaryCoastal.recurrenceIntervalYears ?? 100,
+        regulatoryConstraintNote: `Within ${primaryCoastal.distanceMeters}m metric buffer of ${primaryCoastal.watercourseOrReach} (${primaryCoastal.citation.statute}).`,
+        mitigationRequirement:
+          'Verify coastal setback line alignment, wave run-up freeboard, and marine corrosion structural specifications.',
+        dataStatus: 'available',
+      });
+    } else if (hazardAssessment.verdict === 'UNKNOWN') {
+      hazards.push({
+        hazard: 'coastal_storm_surge',
+        exposureRating: 'Moderate',
+        vulnerabilityScore: 55,
+        regulatoryConstraintNote:
+          'Coastal setback screening unverified (missing coordinates or spatial database unavailable). Manual CoCT coastal line verification required.',
+        mitigationRequirement:
+          'Verify parcel position relative to promulgated CoCT Coastal Risk Lines and High-Water Mark before design.',
+        dataStatus: 'unavailable',
+      });
+    } else {
+      hazards.push({
+        hazard: 'coastal_storm_surge',
+        exposureRating: 'Low',
+        vulnerabilityScore: 10,
+        regulatoryConstraintNote:
+          'No mapped coastal setback or 100m High-Water Mark buffer intersection in named CoCT/WCG dataset; site-specific coastal verification applies near shorelines.',
+        mitigationRequirement:
+          'Standard municipal coastal setback compliance; verify local storm surge exposure if near tidal waters.',
+        dataStatus: 'available',
+      });
+    }
 
     // 4. Wildfire & Wildland-Urban Interface (WUI)
     const isMountainEdge = suburb.toLowerCase().includes('constantia') || suburb.toLowerCase().includes('camps bay');
@@ -905,12 +1015,37 @@ export class ClimateResilienceService {
       });
     }
 
-    // Compute Composite Score (0-100, where 100 is critical risk)
+    // Compute Composite Score (0-100, where 100 is critical risk).
+    // Severe or Critical statutory flood/coastal intersections escalate the composite
+    // score via peak-weighted blending so High Risk (55+) and Critical Exposure (75+)
+    // trigger accurately rather than being diluted below 50 by non-water hazards.
     const avgScore = Math.round(hazards.reduce((acc, h) => acc + h.vulnerabilityScore, 0) / hazards.length);
+    const maxHazardScore = Math.max(...hazards.map((h) => h.vulnerabilityScore));
+    const hasCriticalWaterHazard = hazards.some(
+      (h) =>
+        (h.hazard === 'riverine_flood' || h.hazard === 'coastal_storm_surge') &&
+        h.exposureRating === 'Critical'
+    );
+    const hasSevereWaterHazard = hazards.some(
+      (h) =>
+        (h.hazard === 'riverine_flood' || h.hazard === 'coastal_storm_surge') &&
+        h.exposureRating === 'Severe'
+    );
+
+    let compositeScore = avgScore;
+    if (hasCriticalWaterHazard) {
+      compositeScore = Math.min(100, Math.max(avgScore, Math.round(avgScore * 0.35 + maxHazardScore * 0.65), 75));
+    } else if (hasSevereWaterHazard) {
+      compositeScore = Math.min(100, Math.max(avgScore, Math.round(avgScore * 0.45 + maxHazardScore * 0.55), 58));
+    }
+
     let resilienceRating: 'Resilient' | 'Moderate Risk' | 'High Risk' | 'Critical Exposure' = 'Resilient';
-    if (avgScore >= 75) resilienceRating = 'Critical Exposure';
-    else if (avgScore >= 55) resilienceRating = 'High Risk';
-    else if (avgScore >= 35) resilienceRating = 'Moderate Risk';
+    if (compositeScore >= 75) resilienceRating = 'Critical Exposure';
+    else if (compositeScore >= 55) resilienceRating = 'High Risk';
+    else if (compositeScore >= 35) resilienceRating = 'Moderate Risk';
+
+    const emergencyEvacuationRouteAccess =
+      compositeScore >= 75 ? 'Vulnerable' : compositeScore >= 55 ? 'Constrained' : 'Optimal';
 
     const stormwaterWaterResilience: StormwaterWaterResilienceProfile = {
       pluvialFlood,
@@ -925,14 +1060,16 @@ export class ClimateResilienceService {
       parcelId: String(parcel.id || parcel.erfNumber),
       erfNumber,
       suburb,
-      coordinates: [lng, lat],
-      compositeClimateRiskScore: avgScore,
+      coordinates: coords ?? [0, 0],
+      compositeClimateRiskScore: compositeScore,
       resilienceRating,
       hazards,
-      emergencyEvacuationRouteAccess: 'Optimal',
+      emergencyEvacuationRouteAccess,
       evaluatedAt: new Date().toISOString(),
       sourceDatasetVersions: {
         flood_risk: 'CoCT-Catchment-2024.1',
+        environmental_hazards:
+          hazardAssessment.datasetProvenance?.datasetVersion ?? 'CoCT-EnvironmentalHazards-Seed-2024.1',
         fire_index: 'CoCT-FireRisk-2024.1',
         climate_strategy: 'CoCT-MSDF-2023.2',
         coct_flood_lines: COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url,

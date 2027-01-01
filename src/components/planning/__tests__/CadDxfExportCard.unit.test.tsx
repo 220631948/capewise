@@ -6,7 +6,7 @@
  *   preview without triggering file downloads, separate 2D DXF download,
  *   stale preview reset on mode or parcel change, strict zoning blocking,
  *   actionable Sign In / Pro / Site Pack CTAs on unauthenticated 3D Massing
- *   DXF clicks, and PPA Section 41 disclaimer.
+ *   DXF clicks, and canonical statutory disclaimer.
  *
  * ARCHITECTURE ROLE:
  *   Unit test suite run by `npm run test:unit` and `npm run test:discover`.
@@ -115,7 +115,7 @@ const MOCK_PREVIEW_RESPONSE = {
       streetSetbackM: 3.5,
       commonBoundarySetbackM: 3,
       setbackDegenerate: false,
-      disclaimer: 'ADVISORY ONLY (Planning Profession Act Section 41)',
+      disclaimer: 'ADVISORY ONLY: Derived from open cadastral boundaries and DMS 2015 schedule parameters.',
       layers: ['01_ERF_BOUNDARY', '02_DMS_SETBACKS', '04_CONSTRAINTS_DISCLAIMER'],
     },
     previewSvgPaths: {
@@ -152,8 +152,10 @@ describe('CadDxfExportCard', () => {
       });
 
       assert.ok(
-        env.container.textContent?.includes('Planning Profession Act Section 41'),
-        'Must render Planning Profession Act Section 41 disclaimer',
+        env.container.textContent?.includes('Planning Profession Act 36 of 2002 Section 16') &&
+          env.container.textContent?.includes('Consumer Protection Act 68 of 2008 Section 41') &&
+          !env.container.textContent?.includes('Planning Profession Act Section 41'),
+        'Must render canonical statutory disclaimer without nonexistent Planning Profession Act Section 41',
       );
 
       const export3DButton = findButtonByText(env.container, '3D Massing DXF');
