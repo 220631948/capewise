@@ -41,6 +41,8 @@
  *     Interactive statutory screening results, potential scores, and navigation events
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mounted SignageEligibilityCompactCard in the Planning tab for
+ *     compact Area of Control screening and expandable statutory blockers.
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Uses surface-* and primary-* tokens matching src/index.css.
  *   - 2026-09-04: Removed hardcoded access/climate snapshots and score
@@ -71,6 +73,8 @@
  *     authenticated POST /api/permitwise/parcels/:sg26/blockers.
  *   - 2026-12-30: Passed deterministic parcelSimulatorKey to DepartureDeltaSimulator
  *     so fallback empty keys cannot leak simulator state across unrelated parcels.
+ *   - 2026-12-31: Lifted optional proposedHeightM state across DepartureDeltaSimulator and
+ *     Planning3DMassingView (reset on parcel change) so CAD/DXF exports reflect custom heights.
  *   - 2026-12-31: Gated authenticated GET /api/planning/parcel/:id/potential fetch behind
  *     resolved Firebase auth with a Bearer token so guest users trigger zero HTTP 401s.
  *
@@ -90,6 +94,7 @@ import { Button } from '@/components/ui/Button';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DevelopmentRightsCard } from './DevelopmentRightsCard';
+import { SignageEligibilityCompactCard } from './SignageEligibilityCompactCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
@@ -203,6 +208,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   // Segmented Sub-View State (PBI-026 / PBI-027 / PBI-028 / PBI-029 / Adaptive Reuse / Infrastructure Siting)
   const [activeSubView, setActiveSubView] = useState<'rights_matrix' | 'departure_deltas' | 'opportunity_matrix' | 'massing_3d' | 'adaptive_reuse' | 'infrastructure_siting' | 'feasibility_dossier'>('rights_matrix');
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const parcelSimulatorKey = getParcelSimulatorIdentityKey(feature);
+  const [proposedHeightM, setProposedHeightM] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    setProposedHeightM(undefined);
+  }, [parcelSimulatorKey]);
 
   // Construction Year state for Section 34 NHRA Screener
   const initialYear = React.useMemo(() => {
@@ -378,6 +389,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         onConstructionYearChange={handleConstructionYearChange}
       />
 
+      {/* Compact Signage By-law Eligibility Summary & Expandable Blockers */}
+      <SignageEligibilityCompactCard feature={feature} onSignIn={handleSignIn} />
+
       {/* Compact Link to Inclusionary Housing & SHRZ Incentive Calculator */}
       {(feature.id || feature.erfNumber) && (
         <div className="rounded-xl border border-border-default bg-elevated px-3.5 py-3 flex items-center justify-between gap-3">
@@ -516,8 +530,10 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         <TabsContent value="departure_deltas" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
             <DepartureDeltaSimulator
-              key={getParcelSimulatorIdentityKey(feature)}
+              key={parcelSimulatorKey}
               parcel={feature}
+              proposedHeightM={proposedHeightM}
+              onProposedHeightChange={setProposedHeightM}
             />
           </Suspense>
         </TabsContent>
@@ -534,6 +550,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           <Suspense fallback={<SubViewLoadingFallback />}>
             <Planning3DMassingView
               feature={feature}
+              proposedHeightM={proposedHeightM}
+              onProposedHeightChange={setProposedHeightM}
               onNavigateToDepartures={() => setActiveSubView('departure_deltas')}
               onNavigateToDossier={() => setIsExportModalOpen(true)}
               onSignIn={handleSignIn}

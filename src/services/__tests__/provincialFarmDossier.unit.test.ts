@@ -388,8 +388,8 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
       'Unsealed draft PDF must label itself UNVERIFIED DRAFT'
     );
     assert.ok(
-      !combinedDraftText.includes('VERIFY: https://capewise.io/verify/'),
-      'Unsealed draft PDF must never print a VERIFY URL'
+      !combinedDraftText.includes('VERIFY:'),
+      'Unsealed draft PDF must never print a VERIFY prefix'
     );
     assert.ok(
       !combinedDraftText.includes('SEAL CODE:'),
@@ -407,6 +407,26 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
       combinedDraftText.includes('NASA FIRMS thermal telemetry not retrieved at export time') &&
         combinedDraftText.includes('Unavailable'),
       'Draft PDF must mark only the missing wildfire telemetry row as unavailable'
+    );
+
+    // Partial seal inputs (shortCode without digestHex) also stay unverified draft
+    const partialDrawTexts: string[] = [];
+    await buildProvincialFarmDossierPdf({
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      sealShortCode: 'CW-12345678',
+      onLayoutAudit: (records) => {
+        for (const rec of records) {
+          if (typeof rec.text === 'string') partialDrawTexts.push(rec.text);
+        }
+      },
+    });
+    const partialText = partialDrawTexts.join('\n');
+    assert.ok(!partialText.includes('VERIFY:'), 'Partial seal inputs must not print a VERIFY URL');
+    assert.ok(
+      partialText.includes('UNVERIFIED DRAFT'),
+      'Partial seal inputs must print explicit UNVERIFIED DRAFT marker'
     );
 
     // Sealed PDF explicitly includes SEAL CODE and VERIFY URL
