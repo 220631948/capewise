@@ -178,7 +178,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           {...attributes}
           {...listeners}
           aria-label={`Drag to reorder ${name}`}
-          className="cursor-grab hover:bg-muted rounded min-h-[44px] min-w-[28px] shrink-0 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="cursor-grab hover:bg-muted rounded min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           <GripVertical className="h-3.5 w-3.5 text-surface-400" />
         </div>
@@ -207,7 +207,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           aria-label={`Toggle visibility for ${name}`}
           aria-pressed={Boolean(isActive)}
           title="Hide layer"
-          className={cn("shrink-0 min-h-[44px] min-w-[40px] flex items-center justify-center rounded-lg hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring", layerInfo?.color || "text-surface-700")}
+          className={cn("shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring", layerInfo?.color || "text-surface-700")}
         >
           <Eye className="h-4 w-4" />
         </button>
@@ -254,7 +254,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             }}
             title="Export layer as GeoJSON"
             aria-label={`Export ${name} layer as GeoJSON`}
-            className="shrink-0 min-h-[44px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <Download className="h-3.5 w-3.5" />
           </button>
@@ -268,7 +268,7 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
           title={`Configure symbology for ${name}${layerRights === 'approved' ? '' : ' (data rights not cleared)'}`}
           aria-label={`Configure symbology for ${name}${layerRights === 'approved' ? '' : '. Data rights not cleared, symbology is read-only'}`}
           className={cn(
-            "relative shrink-0 min-h-[44px] min-w-[36px] flex items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            "relative shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             symbologyConfig
               ? "bg-primary-500/10 border border-primary-500/30 text-primary-500"
               : "bg-transparent text-fg-secondary hover:text-fg-primary hover:bg-muted"

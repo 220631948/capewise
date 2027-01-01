@@ -386,6 +386,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
     try {
       let featureCollection: any;
       let serverTotalCount: number | null = null;
+      let activeLayerConfig: VectorLayerConfig = layerConfig;
       const accumulatedRawFeatures: any[] = [];
       const accumulatedMergedFeatures: any[] = [];
       const accumulatedExtraFeatures: any[] = [];
@@ -401,8 +402,11 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         }
         featureCollection = await response.json();
       } else {
-        const runArcGisFetch = (targetUrl: string) =>
-          fetchArcGISLayerAsGeoJSON(
+        const runArcGisFetch = (targetUrl: string) => {
+          activeLayerConfig = targetUrl === layerConfig.url
+            ? layerConfig
+            : { ...layerConfig, url: targetUrl };
+          return fetchArcGISLayerAsGeoJSON(
             targetUrl,
             layerConfig.fields,
             (loaded, total) => {
@@ -423,7 +427,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
                 const remerged = mergeVerifiedOverridesBatch(
                   accumulatedRawFeatures,
                   batchOverrideMap,
-                  layerConfig
+                  activeLayerConfig
                 );
                 accumulatedMergedFeatures.length = 0;
                 accumulatedExtraFeatures.length = 0;
@@ -433,7 +437,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
                 const mergedBatch = mergeVerifiedOverridesBatch(
                   batchFeatures,
                   batchOverrideMap,
-                  layerConfig
+                  activeLayerConfig
                 );
                 appendInPlace(accumulatedMergedFeatures, mergedBatch.mergedFeatures);
                 appendInPlace(accumulatedExtraFeatures, mergedBatch.extraFeatures);
@@ -448,6 +452,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
               safeSetState(() => setData(lastMergedCollection));
             }
           );
+        };
 
         const secondaryMirrorUrl =
           layerConfig.fallbackUrl ?? WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[layerConfig.url];
@@ -502,7 +507,7 @@ export function useVectorLayer(layerConfig: VectorLayerConfig | undefined, isAct
         accumulatedRawFeatures.length === featureCollection.features.length;
       const merged = canReuseIncrementalMerge
         ? lastMergedCollection
-        : applyVerifiedOverrides(featureCollection, verifiedLocationsRef.current, layerConfig);
+        : applyVerifiedOverrides(featureCollection, verifiedLocationsRef.current, activeLayerConfig);
       safeSetState(() => {
         setData(merged);
         setError(null);

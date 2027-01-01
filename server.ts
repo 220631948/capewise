@@ -1283,24 +1283,36 @@ async function startServer() {
     corsOriginsEnv: process.env.CORS_ORIGINS,
   })));
   app.use('/api', apiBaselineLimiter);
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-  // Rate-limited CSP violation sink (VQ-009): logs one bounded sanitized line
-  // and returns 204 so browser report-uri POSTs never hit 404/ORB errors.
+  // Rate-limited CSP violation sink (VQ-009): registered BEFORE global body
+  // parsers so the 16kb limit and strict media-type check apply first, and
+  // strips control/newline characters to prevent log injection.
   app.post(
     '/api/csp-report',
     cspReportLimiter,
+    (req, res, next) => {
+      if (!req.is(['application/csp-report', 'application/json'])) {
+        return res.status(415).end();
+      }
+      next();
+    },
     express.json({ type: ['application/csp-report', 'application/json'], limit: '16kb' }),
     (req, res) => {
+      const sanitizeLogField = (value: unknown, maxLen: number): string =>
+        String(value ?? 'unknown')
+          .replace(/[\r\n\t\x00-\x1f\x7f]+/g, ' ')
+          .trim()
+          .slice(0, maxLen) || 'unknown';
       const body = req.body as Record<string, unknown> | undefined;
       const report = (body?.['csp-report'] ?? body ?? {}) as Record<string, unknown>;
-      const directive = String(report['effective-directive'] ?? report['violated-directive'] ?? 'unknown').slice(0, 80);
-      const blocked = String(report['blocked-uri'] ?? 'unknown').slice(0, 120);
-      const disposition = String(report['disposition'] ?? 'enforce').slice(0, 20);
+      const directive = sanitizeLogField(report['effective-directive'] ?? report['violated-directive'], 80);
+      const blocked = sanitizeLogField(report['blocked-uri'], 120);
+      const disposition = sanitizeLogField(report['disposition'] ?? 'enforce', 20);
       console.warn(`[CSP_REPORT] directive=${directive} blocked=${blocked} disposition=${disposition}`);
       res.status(204).end();
     },
   );
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   // In-memory byte-bounded LRU cache and single-flight coordinator for proxied GeoJSON & vector tiles (Decision D-03)
   // Exact-host allowlist (no wildcard suffix matching)
   const allowedDomains = new Set([

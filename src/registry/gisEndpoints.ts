@@ -996,5 +996,4 @@ export const WCG_MIRROR_FALLBACK_BY_PRIMARY_URL: Readonly<Record<string, string>
   [COCT_ODP_LAYERS.taxiRoutes.url]: WCG_SERVICES.taxiRoutes.url,
   [COCT_ODP_LAYERS.trainStations.url]: WCG_SERVICES.trainStations.url,
   [COCT_ODP_LAYERS.mycitiStops.url]: WCG_SERVICES.mycitiStops.url,
-  [COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url]: WCG_SERVICES.coastalManagementLine.url,
 });

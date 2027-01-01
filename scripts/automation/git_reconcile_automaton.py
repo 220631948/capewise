@@ -531,10 +531,10 @@ def snapshot_working_tree_to_tree(repo_root: Path) -> tuple[str, list[dict[str, 
 
         if to_remove:
             for chunk in _batched(sorted(set(to_remove))):
-                run_git(["update-index", "--force-remove", "--", *chunk], cwd=repo_root, env=env)
+                run_git(["--literal-pathspecs", "update-index", "--force-remove", "--", *chunk], cwd=repo_root, env=env)
         if to_add:
             for chunk in _batched(sorted(set(to_add))):
-                run_git(["add", "--", *chunk], cwd=repo_root, env=env)
+                run_git(["--literal-pathspecs", "add", "--", *chunk], cwd=repo_root, env=env)
 
         tree_sha = run_git(["write-tree"], cwd=repo_root, env=env).stdout.strip()
         return tree_sha, entries
@@ -549,7 +549,7 @@ def protect_repository(repo_root: Path, *, tag_prefix: str | None = None) -> dic
     HEAD, trunk, secondary main/master, dangling rebase tips, and any dirty
     working-tree files (tracked, untracked, and broken symlinks).
     """
-    ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     prefix = tag_prefix or f"reconcile-{ts}"
     ref_base = f"refs/backup/{prefix}"
 
@@ -559,12 +559,19 @@ def protect_repository(repo_root: Path, *, tag_prefix: str | None = None) -> dic
     head_branch = git_out(["rev-parse", "--abbrev-ref", "HEAD"], cwd=repo_root)
 
     created_refs: dict[str, str] = {}
+    null_oid = "0" * 40
 
     def _save_ref(name: str, oid: str | None) -> None:
         if not oid:
             return
         full_ref = f"{ref_base}/{name}"
-        run_git(["update-ref", full_ref, oid], cwd=repo_root)
+        existing = git_out(["rev-parse", "--verify", "--quiet", full_ref], cwd=repo_root)
+        if existing:
+            raise RuntimeError(
+                f"Backup ref already exists and will not be overwritten: {full_ref} ({existing[:12]}). "
+                f"Supply a new --prefix to preserve existing snapshots."
+            )
+        run_git(["update-ref", full_ref, oid, null_oid], cwd=repo_root)
         created_refs[full_ref] = oid
 
     _save_ref("head", head_sha)
@@ -585,7 +592,23 @@ def protect_repository(repo_root: Path, *, tag_prefix: str | None = None) -> dic
         _save_ref("dangling-rebase-head", ops.get("rebase_head"))
 
     dirty_entries = parse_porcelain_z(repo_root)
+    staged_snapshot_commit = None
     dirty_snapshot_commit = None
+
+    # Preserve distinct staged index content separately if the real index differs from HEAD
+    has_staged_changes = run_git(["diff", "--cached", "--quiet"], cwd=repo_root, check=False).returncode == 1
+    if has_staged_changes:
+        staged_tree = run_git(["write-tree"], cwd=repo_root).stdout.strip()
+        staged_msg = (
+            f"backup(reconcile): lossless staged-index snapshot on {head_branch}\n\n"
+            f"Captured staged index content separately from working-tree state.\n"
+        )
+        staged_snapshot_commit = run_git(
+            ["commit-tree", staged_tree, "-p", head_sha, "-m", staged_msg],
+            cwd=repo_root,
+        ).stdout.strip()
+        _save_ref("staged-index", staged_snapshot_commit)
+
     if dirty_entries:
         tree_sha, _ = snapshot_working_tree_to_tree(repo_root)
         msg = (
@@ -605,6 +628,7 @@ def protect_repository(repo_root: Path, *, tag_prefix: str | None = None) -> dic
         "head_branch": head_branch,
         "head_sha": head_sha,
         "dirty_path_count": len(dirty_entries),
+        "staged_snapshot_commit": staged_snapshot_commit,
         "dirty_snapshot_commit": dirty_snapshot_commit,
         "created_refs": created_refs,
     }
@@ -1809,10 +1833,18 @@ def render_markdown_report(audit: dict[str, Any]) -> str:
                 f"progress `{rm['msgnum']}/{rm['end']}`, remaining todo commands=`{rm['remaining_todo_commands']}`, "
                 f"`dangling_head_mismatch={rm['dangling_head_mismatch']}`)."
             )
+        if ops.get("rebase_apply"):
+            lines.append("- Primary `.git/rebase-apply` detected.")
         if ops.get("rebase_head"):
             lines.append(f"- Primary `REBASE_HEAD`: `{ops['rebase_head']}`")
         if ops.get("merge_head"):
             lines.append(f"- Primary `MERGE_HEAD`: `{ops['merge_head']}`")
+        if ops.get("cherry_pick_head"):
+            lines.append(f"- Primary `CHERRY_PICK_HEAD`: `{ops['cherry_pick_head']}`")
+        if ops.get("revert_head"):
+            lines.append(f"- Primary `REVERT_HEAD`: `{ops['revert_head']}`")
+        if ops.get("bisect_log"):
+            lines.append("- Primary `BISECT_LOG` detected.")
         for w in wt_op_hits:
             lines.append(
                 f"- **Secondary worktree ongoing/dangling op:** `{w['path']}` (`{w['branch']}`): "

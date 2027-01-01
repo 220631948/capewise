@@ -42,7 +42,7 @@ import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/useToast';
 import {
   calculateStatutoryBulk,
-  getDmsZoningParams,
+  resolveExactDmsZoningParams,
   type StatutoryBulkEnvelope,
 } from '@/services/ZoningEnvelopeMassingService';
 import { geminiService, type GroundingCitation } from '@/services/geminiService';
@@ -125,7 +125,7 @@ export function validateRezoningInputs(
   const checkStep2 = step === undefined || step === 2;
 
   if (checkStep1) {
-    if (!Number.isFinite(state.extentM2) || state.extentM2 <= 0 || state.extentM2 > 5_000_000) {
+    if (!Number.isFinite(state.extentM2) || state.extentM2 < 1 || state.extentM2 > 5_000_000) {
       errors.extentM2 = 'Site area must be between 1 and 5,000,000 m².';
     }
   }
@@ -133,14 +133,14 @@ export function validateRezoningInputs(
   if (checkStep2) {
     if (
       !Number.isFinite(state.proposedHeightMeters) ||
-      state.proposedHeightMeters <= 0 ||
+      state.proposedHeightMeters < 0.1 ||
       state.proposedHeightMeters > 200
     ) {
       errors.proposedHeightMeters = 'Proposed height must be between 0.1 and 200 m.';
     }
     if (
       !Number.isFinite(state.proposedCoveragePercent) ||
-      state.proposedCoveragePercent <= 0 ||
+      state.proposedCoveragePercent < 1 ||
       state.proposedCoveragePercent > 100
     ) {
       errors.proposedCoveragePercent = 'Proposed coverage must be between 1% and 100%.';
@@ -270,6 +270,7 @@ export const RezoningWizard: React.FC = () => {
   const [breakMode, setBreakMode] = useState<RezoningBreakUiMode>('demo');
   const lastSavedSnapshotRef = useRef<string | null>(null);
   const demoBaselineRef = useRef<WizardState | null>(null);
+  const hasEnteredBreakFixtureRef = useRef<boolean>(false);
 
   const [state, setState] = useState<WizardState>({
     erfNumber: '2415',
@@ -312,7 +313,7 @@ export const RezoningWizard: React.FC = () => {
     onResolved: (resolved) => {
       const normalizedZoning = resolved.zoningCode
         ? (() => {
-            const matchedCode = getDmsZoningParams(resolved.zoningCode)?.code;
+            const matchedCode = resolveExactDmsZoningParams(resolved.zoningCode)?.code;
             const isPreset = PRESET_ZONING_OPTIONS.some((z) => z.code === matchedCode);
             return isPreset && matchedCode ? matchedCode : resolved.zoningCode;
           })()
@@ -413,8 +414,16 @@ export const RezoningWizard: React.FC = () => {
 
   useEffect(() => {
     if (!import.meta.env?.DEV) return;
-    if (!demoBaselineRef.current) {
+    if (breakMode === 'demo') {
+      if (hasEnteredBreakFixtureRef.current && demoBaselineRef.current) {
+        hasEnteredBreakFixtureRef.current = false;
+        setState(demoBaselineRef.current);
+      }
+      return;
+    }
+    if (!hasEnteredBreakFixtureRef.current) {
       demoBaselineRef.current = state;
+      hasEnteredBreakFixtureRef.current = true;
     }
     let active = true;
     void import('@/utils/rezoningBreakUiFixtures')
@@ -423,8 +432,6 @@ export const RezoningWizard: React.FC = () => {
         const preset = mod.getRezoningBreakUiPreset(breakMode);
         if (preset) {
           setState(preset);
-        } else if (breakMode === 'demo' && demoBaselineRef.current) {
-          setState(demoBaselineRef.current);
         }
       })
       .catch(() => {});
@@ -452,8 +459,8 @@ export const RezoningWizard: React.FC = () => {
     [state.splumaAlignment],
   );
   const currentSnapshot = useMemo(
-    () => JSON.stringify({ selectedProjectId, state }),
-    [selectedProjectId, state],
+    () => JSON.stringify({ savedDossierId, selectedProjectId, state }),
+    [savedDossierId, selectedProjectId, state],
   );
 
   const handleStepChange = (nextStep: number) => {
@@ -516,7 +523,7 @@ export const RezoningWizard: React.FC = () => {
     });
     setSavedDossierId(saved.id);
     setSavedVersion(saved.version);
-    lastSavedSnapshotRef.current = JSON.stringify({ selectedProjectId, state });
+    lastSavedSnapshotRef.current = JSON.stringify({ savedDossierId: saved.id, selectedProjectId, state });
     setSavedDrafts((prev) => [saved, ...prev.filter((d) => d.id !== saved.id)]);
     return saved;
   };

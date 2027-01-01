@@ -295,6 +295,27 @@ class TestGitRepoIntegration(unittest.TestCase):
         self.assertEqual(_git(self.work, "show", f"{snap_sha}:new dir/my fixture.ts"), "export const x = 42;")
         self.assertEqual(_git(self.work, "show", f"{snap_sha}:dangling_link"), "/nonexistent/capewise/target")
 
+        # Repeating protect with the same prefix must fail closed instead of overwriting existing backups
+        with self.assertRaises(RuntimeError):
+            auto.protect_repository(self.work, tag_prefix="test-snap")
+
+    def test_protect_preserves_distinct_staged_index_separately_from_working_tree(self) -> None:
+        (self.work / "keep.txt").write_text("STAGED UNIQUE\n")
+        _git(self.work, "add", "keep.txt")
+        (self.work / "keep.txt").write_text("WORKTREE CONTENT\n")
+
+        res = auto.protect_repository(self.work, tag_prefix="test-staged")
+        self.assertIsNotNone(res["staged_snapshot_commit"])
+        self.assertIsNotNone(res["dirty_snapshot_commit"])
+        self.assertEqual(
+            _git(self.work, "show", "refs/backup/test-staged/staged-index:keep.txt"),
+            "STAGED UNIQUE",
+        )
+        self.assertEqual(
+            _git(self.work, "show", "refs/backup/test-staged/dirty-worktree:keep.txt"),
+            "WORKTREE CONTENT",
+        )
+
     def test_snapshot_handles_tracked_file_replaced_by_directory(self) -> None:
         (self.work / "keep.txt").unlink()
         (self.work / "keep.txt").mkdir()

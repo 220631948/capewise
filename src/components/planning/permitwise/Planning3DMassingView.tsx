@@ -65,7 +65,7 @@ export const Planning3DMassingView: React.FC<Planning3DMassingViewProps> = ({
       featAny.extentM2 ||
       500
     );
-    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 500;
+    return Number.isFinite(raw) && raw > 0 ? raw : 500;
   }, [feature]);
 
   const zoningCode = feature.zoning || 'SR1';

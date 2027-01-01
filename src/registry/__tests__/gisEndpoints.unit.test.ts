@@ -676,7 +676,6 @@ describe('CoCT AGOL live catalog discovery (resolveCoctHubServiceUrl)', () => {
       { layerId: 'taxi_routes', primary: COCT_ODP_LAYERS.taxiRoutes.url, mirror: WCG_SERVICES.taxiRoutes.url },
       { layerId: 'train_stations', primary: COCT_ODP_LAYERS.trainStations.url, mirror: WCG_SERVICES.trainStations.url },
       { layerId: 'odp_myciti_stops', primary: COCT_ODP_LAYERS.mycitiStops.url, mirror: WCG_SERVICES.mycitiStops.url },
-      { layerId: 'environmental_hazards', primary: COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url, mirror: WCG_SERVICES.coastalManagementLine.url },
     ];
 
     for (const { layerId, primary, mirror } of expectedPairs) {
@@ -687,5 +686,11 @@ describe('CoCT AGOL live catalog discovery (resolveCoctHubServiceUrl)', () => {
       assert.equal(cfg.url, primary, `${layerId} must preserve canonical primary URL`);
       assert.equal(cfg.fallbackUrl, mirror, `${layerId} must attach WCG secondary mirror URL`);
     }
+
+    // Coastal polyline layer must NOT be mapped as a fallback for inland flood-hazard polygons
+    assert.equal(
+      WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url],
+      undefined,
+    );
   });
 });
