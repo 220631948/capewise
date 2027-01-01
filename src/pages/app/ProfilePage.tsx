@@ -44,6 +44,7 @@
  *   - 2026-12-31: Added GET /api/account/deletion-preflight check on delete dialog
  *     open, guided offboarding links to /app/services/billing and /app/team, and
  *     in-dialog HTTP 409 blocker handling without fallback support tickets.
+ *   - 2026-12-31: Added autoComplete="name" to the display name input (#profile-display-name-input) for WCAG 2.2 SC 1.3.5.
  *   - 2026-12-30: Added AccountSecurityCard (password rotation & MFA), self-serve
  *     POPIA Export My Data (GET /api/account/export), and re-authenticated
  *     DELETE /api/account flow with fallback support ticket only on partial failure.
