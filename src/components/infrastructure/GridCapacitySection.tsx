@@ -32,18 +32,22 @@
  *   Output: rendered GridCapacityCard or explicit fallback state
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Upgraded signed-out guest path to fetch bounded public preview
+ *     (GET /api/public/infrastructure/grid-capacity) and render GridCapacityPublicPreviewCard
+ *     with /grid-capacity, sign-in, and R450 TIER_2_FEASIBILITY checkout CTAs.
  *   - 2026-12-30: Refactored to reuse useParcelIntelligenceQuery and ParcelSectionStatusCard.
  *   - 2026-12-26: Created for Beyond Limits Cycle 3.
  * ============================================================
  */
 
-import React, { useContext, useMemo } from 'react';
+import React, { lazy, Suspense, useContext, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type {
   GridCapacityBand,
   GridCapacityResult,
   GridCapacityTeaserSummary,
+  PublicGridCapacityPreview,
 } from '@/types/gridCapacity';
 import { AuthContext } from '@/contexts/AuthContext';
 import {
@@ -54,11 +58,24 @@ import { Button } from '@/components/ui/Button';
 import { ParcelSectionStatusCard } from '@/components/ui/ParcelSectionStatusCard';
 import { useParcelIntelligenceQuery } from '@/hooks/useParcelIntelligenceQuery';
 import { GridCapacityCard } from './GridCapacityCard';
+import { GridCapacityPublicPreviewCard } from './GridCapacityPublicPreviewCard';
 import {
   extractGridIdentity,
   fetchGridCapacity,
+  fetchPublicGridCapacity,
   type GridCapacityClientDeps,
 } from '@/services/infrastructure/gridCapacityClient';
+import { buildGridCapacityScreenerPath } from '@/utils/gridCapacityScreenerUrl';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  })),
+);
+
+type GridCapacityPreviewPayload =
+  | { mode: 'teaser'; summary: GridCapacityTeaserSummary }
+  | { mode: 'public'; preview: PublicGridCapacityPreview };
 
 const GRID_STATUS_MESSAGES = {
   empty: 'Grid capacity lookup is unavailable because valid coordinates are missing for this parcel.',
@@ -67,6 +84,29 @@ const GRID_STATUS_MESSAGES = {
   forbidden: 'Your account does not have access to electrical grid capacity data.',
   offline: 'You appear to be offline. Electrical grid capacity will load once your connection returns.',
 };
+
+function extractParcelLabels(feature: ErfRecord): { erfNumber: string; suburb: string } {
+  const anyFeat = feature as unknown as Record<string, unknown>;
+  const props = (feature.properties ?? {}) as Record<string, unknown>;
+  const clean = (v: unknown): string =>
+    typeof v === 'string' && v.trim() !== '' ? v.trim() : typeof v === 'number' ? String(v) : '';
+
+  const erfNumber =
+    clean(anyFeat.erfNumber) ||
+    clean(props.erfNumber) ||
+    clean(props.ERF_NO) ||
+    clean(props.erf_no) ||
+    '';
+
+  const suburb =
+    clean(anyFeat.suburb) ||
+    clean(props.suburb) ||
+    clean(props.SUBURB) ||
+    clean(props.OFC_SBRB_NAME) ||
+    '';
+
+  return { erfNumber, suburb };
+}
 
 export interface GridCapacitySectionProps {
   feature: ErfRecord;
@@ -129,9 +169,24 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
   const authUid = authUser?.uid ?? null;
   const authLoading = Boolean(authContext?.loading);
   const identity = useMemo(() => extractGridIdentity(feature), [feature]);
+  const parcelLabels = useMemo(() => extractParcelLabels(feature), [feature]);
   const sg26 = identity.sg26;
   const lng = identity.center?.[0] ?? null;
   const lat = identity.center?.[1] ?? null;
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+
+  const screenerHref = useMemo(
+    () =>
+      buildGridCapacityScreenerPath({
+        lng,
+        lat,
+        erf: parcelLabels.erfNumber || null,
+        suburb: parcelLabels.suburb || null,
+        sg26,
+      }),
+    [lng, lat, parcelLabels.erfNumber, parcelLabels.suburb, sg26],
+  );
+
   const resolvedGetToken =
     clientDeps?.getToken ??
     (authContext
@@ -140,16 +195,45 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
 
   const { state, retry } = useParcelIntelligenceQuery<
     GridCapacityResult,
-    GridCapacityTeaserSummary
+    GridCapacityPreviewPayload
   >({
     enabled: lng !== null && lat !== null,
     pending: authLoading && !clientDeps?.getToken,
     deps: [sg26, lng, lat, authUid, Boolean(authContext)],
-    fetcher: (signal) =>
-      fetchGridCapacity(
-        { sg26, center: [lng as number, lat as number] },
-        { ...clientDeps, signal, getToken: resolvedGetToken },
-      ),
+    fetcher: async (signal) => {
+      const requestIdentity = { sg26, center: [lng as number, lat as number] as [number, number] };
+      const outcome = await fetchGridCapacity(requestIdentity, {
+        ...clientDeps,
+        signal,
+        getToken: resolvedGetToken,
+      });
+      if (outcome.kind === 'unauthorized') {
+        const publicOutcome = await fetchPublicGridCapacity(requestIdentity, {
+          fetchImpl: clientDeps?.fetchImpl,
+          timeoutMs: clientDeps?.timeoutMs,
+          signal,
+        });
+        switch (publicOutcome.kind) {
+          case 'ok':
+          case 'unavailable':
+            return {
+              kind: 'preview',
+              summary: { mode: 'public', preview: publicOutcome.preview },
+            };
+          case 'offline':
+            return { kind: 'offline' };
+          case 'error':
+            return { kind: 'unauthorized' };
+        }
+      }
+      if (outcome.kind === 'preview') {
+        return {
+          kind: 'preview',
+          summary: { mode: 'teaser', summary: outcome.summary },
+        };
+      }
+      return outcome;
+    },
     fallbackErrorMessage: 'Electrical grid capacity could not be loaded.',
   });
   if (state.kind === 'ready') {
@@ -169,12 +253,45 @@ export const GridCapacitySection: React.FC<GridCapacitySectionProps> = ({
   }
 
   if (state.kind === 'preview') {
+    if (state.summary.mode === 'public') {
+      return (
+        <div className="space-y-2">
+          <GridCapacityPublicPreviewCard
+            preview={state.summary.preview}
+            erfNumber={parcelLabels.erfNumber}
+            suburb={parcelLabels.suburb}
+            screenerHref={screenerHref}
+            showSignInLink
+            onOrderFeasibilityDossier={
+              parcelLabels.erfNumber ? () => setCheckoutOpen(true) : undefined
+            }
+          />
+          {state.summary.preview.energizabilityTier === 'UPSTREAM_UNAVAILABLE' && (
+            <Button variant="secondary" size="sm" className="min-h-[44px]" onClick={retry}>
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Retry
+            </Button>
+          )}
+          {checkoutOpen && (
+            <Suspense fallback={null}>
+              <CommercialSnapshotCheckoutModal
+                isOpen={checkoutOpen}
+                onClose={() => setCheckoutOpen(false)}
+                erfNumber={parcelLabels.erfNumber}
+                suburb={parcelLabels.suburb}
+                initialProfile="TIER_2_FEASIBILITY"
+              />
+            </Suspense>
+          )}
+        </div>
+      );
+    }
+
     return (
       <ProgressiveAuthGateCard
         title="Electrical Grid Capacity"
         description="Sign in to view switching-station details, installed and firm MVA headroom, spare breakers, and fault levels."
-        teaserMetrics={buildGridTeaserMetrics(state.summary)}
-        teaserNotice={state.summary.statutoryNotice}
+        teaserMetrics={buildGridTeaserMetrics(state.summary.summary)}
+        teaserNotice={state.summary.summary.statutoryNotice}
         onSignIn={onSignIn}
         onSignUp={onSignUp}
         onExportDossier={onExportDossier}
