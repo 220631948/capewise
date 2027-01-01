@@ -747,6 +747,11 @@ import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRo
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
 import { createAcquisitionRadarRouter } from './src/server/routes/acquisitionRadarRoutes.ts';
+import {
+  PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+  createPropertyDossierEnrichmentHooks,
+  resolveDossierProvenanceHeader,
+} from './src/server/routes/propertyDossierEnrichment.ts';
 import { registerServerGeospatialProviders } from './src/services/geospatialProviders/registerServerProviders.ts';
 import { screenHospitalityProximity } from './src/services/infrastructure/hospitalityProximityService.ts';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from './src/utils/coordinateGuards.ts';
@@ -4440,17 +4445,51 @@ async function startServer() {
         });
       }
 
-      const dossier = await propertySpatialContextService.assemblePropertyDossier({
-        erfNumber: erfNumber ? String(erfNumber) : null,
-        coordinates: [numLon, numLat],
-        address: address ?? null,
-        suburb: suburb ?? null,
-        zoningCode: zoningCode ?? null,
-        marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
-      });
+      const enrichmentController = new AbortController();
+      const budgetTimer = setTimeout(() => {
+        const timeoutErr = new Error(
+          `Property dossier enrichment exceeded ${PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS}ms budget`,
+        );
+        timeoutErr.name = 'AbortError';
+        enrichmentController.abort(timeoutErr);
+      }, PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS);
+
+      const onResponseClose = () => {
+        if (!res.writableEnded) {
+          const disconnectErr = new Error('Client disconnected before property dossier completed');
+          disconnectErr.name = 'AbortError';
+          enrichmentController.abort(disconnectErr);
+        }
+      };
+      res.on('close', onResponseClose);
+
+      let dossier;
+      try {
+        dossier = await propertySpatialContextService.assemblePropertyDossier(
+          {
+            erfNumber: erfNumber ? String(erfNumber) : null,
+            coordinates: [numLon, numLat],
+            address: address ?? null,
+            suburb: suburb ?? null,
+            zoningCode: zoningCode ?? null,
+            marketValuationZar: marketValuationZar ? Number(marketValuationZar) : null,
+          },
+          createPropertyDossierEnrichmentHooks({
+            signal: enrichmentController.signal,
+            budgetMs: PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+          }),
+        );
+      } finally {
+        clearTimeout(budgetTimer);
+        res.off('close', onResponseClose);
+      }
+
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
 
       res.setHeader('content-type', 'application/json');
-      res.setHeader('x-capewise-provenance', 'verified-multi-provider');
+      res.setHeader('x-capewise-provenance', resolveDossierProvenanceHeader(dossier.provenanceTrail));
       return res.json(dossier);
     } catch (err) {
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
