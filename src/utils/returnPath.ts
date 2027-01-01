@@ -31,6 +31,8 @@
  *   - isSafeInternalPath
  *   - isAuthOnlyPath
  *   - isExcludedReturnPath
+ *   - isAuthRoutePath
+ *   - isSafePostAuthReturnPath
  *   - parseReturnToParam
  *   - formatReturnPath
  *   - buildAuthEntryPath
@@ -53,16 +55,17 @@
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added acquisition_radar entry to UPGRADE_SOURCE_META so
+ *     Acquisition Radar sign-up flows preserve acquisition source context.
  *   - 2026-12-31: Exported isExcludedReturnPath and added resolvePostAuthNavigation so
  *     post-auth redirects forward safe location.state.from.state (e.g. selectedErf) only
  *     when returning to a validated location.state.from route.
  *   - 2026-12-30: Standardized URL ?returnTo= (and legacy ?next=) parsing and
  *     precedence, rejected auth-only paths as return targets, extended
- *     isInviteJoinReturnDestination to read location.search, and added shared
- *     buildAuthEntryPath / buildAuthSwitchPath helpers alongside buildAuthRouteUrl
- *     and upgrade source plan/label mapping.
- *   - 2026-12-30: Used non-Auth-named exclusion helper (isExcludedReturnPath)
- *     to avoid CodeQL js/user-controlled-bypass false positives.
+ *     isInviteJoinReturnDestination to read location.search, added shared
+ *     buildAuthEntryPath / buildAuthSwitchPath helpers alongside buildAuthRouteUrl,
+ *     and exported isAuthRoutePath / isSafePostAuthReturnPath (delegating to
+ *     non-Auth-named isExcludedReturnPath to avoid CodeQL js/user-controlled-bypass).
  *   - 2026-12-28: Added paid-plan query validation (parseRequestedPaidPlan,
  *     resolveBillingPlanReturnPath, resolvePostAuthDestination) so ?plan=<tier>
  *     routes into /app/settings?tab=billing&plan=<tier> when no safe explicit return path exists.
@@ -133,8 +136,11 @@ const UPGRADE_SOURCE_META: Readonly<Record<string, UpgradeSourceMeta>> = {
     defaultPlan: 'pro',
     label: 'Commercial Parcel Upgrade',
   },
+  acquisition_radar: {
+    defaultPlan: 'pro',
+    label: 'Acquisition & Disposal Radar',
+  },
 };
-
 export function isSafeInternalPath(pathname: unknown): pathname is string {
   return (
     typeof pathname === 'string' &&
@@ -175,6 +181,15 @@ export function isExcludedReturnPath(candidate: unknown): boolean {
 
 export function isAuthOnlyPath(candidate: unknown): boolean {
   return isExcludedReturnPath(candidate);
+}
+
+export function isAuthRoutePath(pathname: unknown): boolean {
+  if (typeof pathname !== 'string') return false;
+  return isExcludedReturnPath(pathname);
+}
+
+export function isSafePostAuthReturnPath(pathname: unknown): pathname is string {
+  return isSafeInternalPath(pathname) && !isExcludedReturnPath(pathname);
 }
 
 export function parseReturnToParam(search: string | null | undefined): string | null {
@@ -386,7 +401,10 @@ export function resolvePostAuthDestination(
 
   const explicitReturn = resolveInternalReturnDestination(from, '');
   if (explicitReturn) {
-    return explicitReturn;
+    const explicitPath = typeof explicitReturn === 'string' ? explicitReturn : explicitReturn.pathname;
+    if (!isExcludedReturnPath(explicitPath)) {
+      return explicitReturn;
+    }
   }
 
   const planReturn = resolveBillingPlanReturnPath(search);

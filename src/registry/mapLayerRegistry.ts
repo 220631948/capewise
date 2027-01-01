@@ -124,7 +124,7 @@ const CANONICAL_PROPERTIES_VECTOR = getCanonicalVectorLayer('properties');
 const CANONICAL_PROVINCIAL_CADASTRE_VECTOR = getCanonicalVectorLayer('wcg-provincial-cadastre');
 const CANONICAL_CONTOURS_VECTOR = getCanonicalVectorLayer('contours');
 import { resolveApiUrl } from '@/utils/apiConfig';
-import { COCT_AGOL_LAYERS, COCT_ODP_LAYERS, WCG_SERVICES } from './gisEndpoints';
+import { COCT_AGOL_LAYERS, COCT_ODP_LAYERS, WCG_MIRROR_FALLBACK_BY_PRIMARY_URL, WCG_SERVICES } from './gisEndpoints';
 
 // ============================================================
 // Registry domain types
@@ -185,6 +185,8 @@ export interface CanonicalLayerDefinition {
   maxZoom?: number;
   style: RegistryLayerStyle;
   url?: string;
+  /** Optional secondary mirror URL (e.g. WCG SpatialDataWarehouse) used when primary degrades. */
+  fallbackUrl?: string;
   tileUrl?: string;
   attribution?: string;
   /**
@@ -863,17 +865,17 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     name: 'Parks & Recreation',
     category: 'environment',
     sourceType: 'vector',
-    geometryType: 'Point',
-    capabilities: caps('parks', 'Point', 'vector'),
+    geometryType: 'Polygon',
+    capabilities: caps('parks', 'Polygon', 'vector'),
     defaultOpacity: 0.9,
     opacity: 0.9,
     defaultVisible: false,
     visible: false,
-    style: { color: '#10b981', icon: 'leaf' },
+    style: { color: '#10b981', fillOpacity: 0.2, outlineColor: '#059669', lineWidth: 1.5, icon: 'leaf' },
     url: COCT_ODP_LAYERS.parks.url,
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
-    legend: { type: 'icon', items: [{ label: 'Park', color: '#10b981', icon: 'leaf' }] },
+    legend: { type: 'color', items: [{ label: 'Park', color: '#10b981' }] },
   },
   {
     id: 'sports_grounds',
@@ -896,37 +898,37 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
   {
     id: 'electricity_substations',
     aliases: ['electricity_generation', 'substations', 'power_lines'],
-    name: 'Electricity Generation',
+    name: 'Electricity Generation & Distribution Districts',
     category: 'infrastructure',
     sourceType: 'vector',
-    geometryType: 'Point',
-    capabilities: caps('electricity_substations', 'Point', 'vector'),
+    geometryType: 'Polygon',
+    capabilities: caps('electricity_substations', 'Polygon', 'vector'),
     defaultOpacity: 0.85,
     opacity: 0.85,
     defaultVisible: false,
     visible: false,
-    style: { color: '#fbbf24', icon: 'zap' },
+    style: { color: '#fbbf24', fillOpacity: 0.18, outlineColor: '#d97706', lineWidth: 1.5, icon: 'zap' },
     url: COCT_ODP_LAYERS.electricitySubstations.url,
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
-    legend: { type: 'icon', items: [{ label: 'Substation', color: '#fbbf24', icon: 'zap' }] },
+    legend: { type: 'color', items: [{ label: 'Electricity Generation & Distribution District', color: '#fbbf24' }] },
   },
   {
     id: 'informal_trading',
     name: 'Informal Trading',
     category: 'infrastructure',
     sourceType: 'vector',
-    geometryType: 'Point',
-    capabilities: caps('informal_trading', 'Point', 'vector'),
+    geometryType: 'Polygon',
+    capabilities: caps('informal_trading', 'Polygon', 'vector'),
     defaultOpacity: 0.85,
     opacity: 0.85,
     defaultVisible: false,
     visible: false,
-    style: { color: '#f59e0b', icon: 'message-square' },
+    style: { color: '#f59e0b', fillOpacity: 0.2, outlineColor: '#d97706', lineWidth: 1.5, icon: 'message-square' },
     url: COCT_ODP_LAYERS.informalTrading.url,
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
-    legend: { type: 'icon', items: [{ label: 'Trading area', color: '#f59e0b', icon: 'message-square' }] },
+    legend: { type: 'color', items: [{ label: 'Trading area', color: '#f59e0b' }] },
   },
   {
     id: 'taxi_routes',
@@ -1837,10 +1839,13 @@ export const ALL_LAYERS = MAP_LAYER_REGISTRY;
 
 /** Map a canonical definition to the legacy VectorLayerConfig shape consumed by useVectorLayer. */
 export function toVectorLayerConfig(layer: CanonicalLayerDefinition): VectorLayerConfig {
+  const primaryUrl = layer.url ?? layer.tileUrl ?? '';
+  const fallbackUrl = layer.fallbackUrl ?? (primaryUrl ? WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[primaryUrl] : undefined);
   return {
     id: layer.id,
     name: layer.name,
-    url: layer.url ?? layer.tileUrl ?? '',
+    url: primaryUrl,
+    ...(fallbackUrl ? { fallbackUrl } : {}),
     color: layer.style.color,
     icon: layer.style.icon ?? 'layers',
     fields: '*',

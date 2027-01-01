@@ -49,6 +49,7 @@ import {
   COCT_CATALOG_POSITIVE_TTL_MS,
   COCT_HUB_ITEM_IDS,
   COCT_ODP_LAYERS,
+  WCG_MIRROR_FALLBACK_BY_PRIMARY_URL,
   WCG_SERVER2_BASE,
   WCG_SERVICES,
   resetCoctCatalogCache,
@@ -65,6 +66,8 @@ import {
 } from '@/services/openDataCatalogService';
 import { WesternCapeProvider } from '@/services/geospatialProviders/WesternCapeProvider';
 import { STORY_CHAPTERS } from '@/components/landing/SpatialStorySection';
+import { MAP_LAYERS, getVectorLayerConfig } from '@/registry/mapLayerRegistry';
+import { WcgpAdminBoundariesSource, WcgpZoningSource } from '@/sources/WcgpSources';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
@@ -79,6 +82,7 @@ describe('GIS endpoint centralization contract', () => {
     'src/services/openDataCatalogService.ts',
     'src/services/geospatialProviders/WesternCapeProvider.ts',
     'src/sources/OdpAmenitySources.ts',
+    'src/sources/WcgpSources.ts',
     'src/registry/mapLayerRegistry.ts',
   ];
 
@@ -195,6 +199,32 @@ describe('GIS endpoint centralization contract', () => {
     } finally {
       globalThis.fetch = prevFetch;
     }
+  });
+
+  it('WcgpSources uses centralized WCG_SERVICES URLs and verified live layer IDs', () => {
+    const adminTiles = (WcgpAdminBoundariesSource.mapLibreSource as { tiles?: string[] }).tiles ?? [];
+    assert.equal(adminTiles.length, 1);
+    assert.ok(adminTiles[0].startsWith(`${WCG_SERVICES.adminBoundariesMapServer}/export?`));
+    assert.ok(adminTiles[0].includes('layers=show:16,18'));
+    assert.equal(adminTiles[0].includes('show:13,17'), false);
+
+    const zoningTiles = (WcgpZoningSource.mapLibreSource as { tiles?: string[] }).tiles ?? [];
+    assert.equal(zoningTiles.length, 1);
+    assert.ok(
+      zoningTiles[0].startsWith(
+        `${WCG_SERVICES.provincialSpatialDevelopmentFrameworksMapServer}/export?`,
+      ),
+    );
+    assert.equal(zoningTiles[0].includes('show:0'), false);
+    assert.equal(WcgpZoningSource.status, 'offline');
+  });
+
+  it('registers electricity_substations as Polygon with preserved ID and aliases', () => {
+    const elec = MAP_LAYERS.find((layer) => layer.id === 'electricity_substations');
+    assert.ok(elec, 'Expected electricity_substations in MAP_LAYERS');
+    assert.equal(elec.geometryType, 'Polygon');
+    assert.equal(elec.url, COCT_ODP_LAYERS.electricitySubstations.url);
+    assert.deepEqual(elec.aliases, ['electricity_generation', 'substations', 'power_lines']);
   });
 
   it('registers Hub item IDs and static services6.arcgis.com billing endpoints for electricity and water', () => {
@@ -635,5 +665,32 @@ describe('CoCT AGOL live catalog discovery (resolveCoctHubServiceUrl)', () => {
       const itemId = COCT_HUB_ITEM_IDS[key];
       assert.ok(typeof itemId === 'string' && /^[a-f0-9]{32}$/.test(itemId), `Expected 32-char hex ID for ${key}`);
     }
+  });
+
+  it('chains WCG SpatialDataWarehouse secondary mirrors without altering primary CoCT layer URLs', () => {
+    const expectedPairs: Array<{ layerId: string; primary: string; mirror: string }> = [
+      { layerId: 'schools', primary: COCT_ODP_LAYERS.schools.url, mirror: WCG_SERVICES.schools.url },
+      { layerId: 'health_care', primary: COCT_ODP_LAYERS.health.url, mirror: WCG_SERVICES.healthFacilities.url },
+      { layerId: 'libraries', primary: COCT_ODP_LAYERS.libraries.url, mirror: WCG_SERVICES.libraries.url },
+      { layerId: 'sports_grounds', primary: COCT_ODP_LAYERS.sportsGrounds.url, mirror: WCG_SERVICES.sportsGroundsCapeTown.url },
+      { layerId: 'taxi_routes', primary: COCT_ODP_LAYERS.taxiRoutes.url, mirror: WCG_SERVICES.taxiRoutes.url },
+      { layerId: 'train_stations', primary: COCT_ODP_LAYERS.trainStations.url, mirror: WCG_SERVICES.trainStations.url },
+      { layerId: 'odp_myciti_stops', primary: COCT_ODP_LAYERS.mycitiStops.url, mirror: WCG_SERVICES.mycitiStops.url },
+    ];
+
+    for (const { layerId, primary, mirror } of expectedPairs) {
+      assert.ok(mirror.startsWith(`${WCG_SERVER2_BASE}/`), `Expected WCG mirror for ${layerId}`);
+      assert.equal(WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[primary], mirror);
+      const cfg = getVectorLayerConfig(layerId);
+      assert.ok(cfg, `Expected VectorLayerConfig for ${layerId}`);
+      assert.equal(cfg.url, primary, `${layerId} must preserve canonical primary URL`);
+      assert.equal(cfg.fallbackUrl, mirror, `${layerId} must attach WCG secondary mirror URL`);
+    }
+
+    // Coastal polyline layer must NOT be mapped as a fallback for inland flood-hazard polygons
+    assert.equal(
+      WCG_MIRROR_FALLBACK_BY_PRIMARY_URL[COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url],
+      undefined,
+    );
   });
 });

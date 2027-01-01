@@ -575,9 +575,11 @@ describe('Routed accessibility surfaces wiring', () => {
 
   test('server.ts wires shared accessibilityScorecardService before property enrichment and into planningWorkspaceDeps', () => {
     const serverSource = fs.readFileSync(path.resolve(__dirname, '../../../../server.ts'), 'utf8');
-    const initIdx = serverSource.indexOf(
-      'const { service: accessibilityScorecardService } = createConfiguredAccessibilityScorecardService();',
-    );
+    const initMatch =
+      /const\s*\{[^}]*\bservice:\s*accessibilityScorecardService\b[^}]*\}\s*=\s*createConfiguredAccessibilityScorecardService\(\);/.exec(
+        serverSource,
+      );
+    const initIdx = initMatch ? initMatch.index : -1;
     const enrichIdx = serverSource.indexOf('createEnrichPropertyContextHandler({');
     const workspaceIdx = serverSource.indexOf('const planningWorkspaceDeps: PlanningWorkspaceDependencies');
 
