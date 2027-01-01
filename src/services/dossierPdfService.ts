@@ -1551,6 +1551,10 @@ export async function buildProvincialFarmDossierPdf(
   const wildfireSummary = input.wildfire?.riskTier
     ? `${input.wildfire.riskTier} tier | Active (72h within 10km): ${
         input.wildfire.activeFiresWithin10km ?? 'Unavailable'
+      }${
+        typeof input.wildfire.nearestFireDistanceMeters === 'number'
+          ? ` | Nearest thermal anomaly: ${(input.wildfire.nearestFireDistanceMeters / 1000).toFixed(1)} km`
+          : ''
       } | 5-yr history (5km): ${
         input.wildfire.historicalFiresWithin5km ?? 'Unavailable'
       } | WUI boundary distance: ${

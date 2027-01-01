@@ -41,6 +41,8 @@
  *     Interactive statutory screening results, potential scores, and navigation events
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mounted SignageEligibilityCompactCard in the Planning tab for
+ *     compact Area of Control screening and expandable statutory blockers.
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
  *   - Uses surface-* and primary-* tokens matching src/index.css.
  *   - 2026-09-04: Removed hardcoded access/climate snapshots and score
@@ -95,6 +97,7 @@ import { Button } from '@/components/ui/Button';
 import { SkeletonBlock } from '@/components/ui/SkeletonBlock';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { DevelopmentRightsCard } from './DevelopmentRightsCard';
+import { SignageEligibilityCompactCard } from './SignageEligibilityCompactCard';
 import { DevelopmentPrecedentSection } from './DevelopmentPrecedentSection';
 import { DevelopmentPipelineSection } from './DevelopmentPipelineSection';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
@@ -407,7 +410,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         <summary className="min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer select-none list-none text-xs font-semibold text-fg-primary hover:bg-muted/50 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
           <span>Additional Planning Signals</span>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-fg-secondary">
-            <span>Precedent, pipeline, grid &amp; incentives</span>
+            <span>Signage, precedent, pipeline, grid &amp; incentives</span>
             <ChevronDown
               className="w-4 h-4 shrink-0 transition-transform duration-200 group-open:rotate-180"
               aria-hidden="true"
@@ -415,6 +418,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           </span>
         </summary>
         <div className="space-y-4 border-t border-border-default p-3.5">
+          {/* Compact Signage By-law Eligibility Summary & Expandable Blockers */}
+          <SignageEligibilityCompactCard feature={feature} onSignIn={handleSignIn} />
+
           {/* Compact Link to Inclusionary Housing & SHRZ Incentive Calculator */}
           {(feature.id || feature.erfNumber) && (
             <div className="rounded-xl border border-border-default bg-canvas px-3.5 py-3 flex items-center justify-between gap-3">
