@@ -117,6 +117,26 @@ describe('PBI-053 accessibility scorecard', () => {
     });
   });
 
+  test('counts universityCampuses and ignores untrusted or prototype-polluting category keys', () => {
+    const counts = countAmenitiesWithinContour([
+      amenity('campus-1', 'universityCampuses', [18.4245, -33.9245]),
+      amenity('proto-1', '__proto__' as unknown as AccessibilityAmenity['category'], [18.4245, -33.9245]),
+      amenity('ctor-1', 'constructor' as unknown as AccessibilityAmenity['category'], [18.4245, -33.9245]),
+      amenity('unknown-1', 'arbitraryKey' as unknown as AccessibilityAmenity['category'], [18.4245, -33.9245])
+    ], contours.minutes15);
+    assert.deepEqual(counts, {
+      schools: 0,
+      healthcare: 0,
+      groceryRetail: 0,
+      publicParks: 0,
+      mycitiBusStops: 0,
+      railStations: 0,
+      universityCampuses: 1
+    });
+    assert.equal(Object.prototype.hasOwnProperty.call(counts, 'arbitraryKey'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(counts, 'constructor'), false);
+  });
+
   test('bounds slow providers with an explicit timeout', async () => {
     const slowProvider: AccessibilityNetworkProvider = {
       async getContours() {

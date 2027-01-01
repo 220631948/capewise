@@ -53,6 +53,8 @@
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added acquisition_radar entry to UPGRADE_SOURCE_META so
+ *     Acquisition Radar sign-up flows preserve acquisition source context.
  *   - 2026-12-31: Exported isExcludedReturnPath and added resolvePostAuthNavigation so
  *     post-auth redirects forward safe location.state.from.state (e.g. selectedErf) only
  *     when returning to a validated location.state.from route.
@@ -132,6 +134,10 @@ const UPGRADE_SOURCE_META: Readonly<Record<string, UpgradeSourceMeta>> = {
   commercial_checkout: {
     defaultPlan: 'pro',
     label: 'Commercial Parcel Upgrade',
+  },
+  acquisition_radar: {
+    defaultPlan: 'pro',
+    label: 'Acquisition & Disposal Radar',
   },
 };
 
