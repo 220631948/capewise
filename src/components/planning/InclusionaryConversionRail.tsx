@@ -42,6 +42,9 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Initial creation for public inclusionary SHRZ screener &
  *     parcel inclusionary tab dossier checkout conversion funnel.
+ *   - 2027-01-01: Prefetched lazy CommercialSnapshotCheckoutModal chunk on client
+ *     mount so clicking the primary Tier 2 CTA opens without Suspense latency while
+ *     keeping the standalone lazy chunk boundary intact.
  *
  * AI AGENT NOTES:
  *   - Never hardcode dossier, credit pack, or Team plan prices; always read
@@ -52,7 +55,7 @@
  * ============================================================
  */
 
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ArrowRight, FileCheck2, Layers, ShieldCheck, Users } from 'lucide-react';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -64,11 +67,12 @@ import { PLAN_CATALOG, listCreditPacks } from '@/services/billing/planCatalog';
 import { formatZar } from '@/utils/formatters';
 import type { InclusionaryParkingZone } from '@/services/planning/InclusionaryIncentiveService';
 
-const CommercialSnapshotCheckoutModal = lazy(() =>
+const loadCommercialSnapshotCheckoutModal = () =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
     default: m.CommercialSnapshotCheckoutModal,
-  }))
-);
+  }));
+
+const CommercialSnapshotCheckoutModal = lazy(loadCommercialSnapshotCheckoutModal);
 
 export interface InclusionaryCheckoutMetadata {
   sourceRoute: string;
@@ -95,6 +99,12 @@ export const InclusionaryConversionRail: React.FC<InclusionaryConversionRailProp
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+
+  useEffect(() => {
+    void loadCommercialSnapshotCheckoutModal().catch(() => {
+      // Best-effort chunk warm-up; React.lazy handles explicit open retries.
+    });
+  }, []);
 
   const tier2Spec = DOSSIER_TIERS.TIER_2_FEASIBILITY;
   const creditPacks = listCreditPacks();
