@@ -13,9 +13,10 @@
  *     tenant-scoped Azure Blob Storage upload, and ACID insertion
  *   - GET /api/survey/inspections/:parcelId: Parcel inspection history
  *   - POST /api/survey/inspections/:id/qa-review: QA approval state machine
- *   - DELETE /api/survey/inspections/:id: Admin-gated POPIA erasure of Azure blobs,
- *     legacy local photo files, database rows, and immutable AuditLogService event recording
+ *   - DELETE /api/survey/inspections/:id: Admin-gated POPIA erasure of database rows
+ *     first, followed by Azure blobs, legacy local photo files, and immutable AuditLogService event recording
  *   - cleanupExpiredSurveyPhotos(): POPIA retention cleanup for expired survey photos
+ *     (deletes storage objects before database rows and reports storage errors to Sentry)
  *
  * ARCHITECTURE ROLE:
  *   Backend boundary for QField offline surveying (Option A / Phase 3).
@@ -32,7 +33,9 @@
  *
  * DEPENDENCIES:
  *   - express, express-rate-limit, adm-zip, crypto, child_process (async execFile), fs.promises, path, util
- *   - ../../db/surveyOperations (createFieldImportBatch, insertFieldInspections, deleteFieldInspection, deleteExpiredInspectionPhotos, etc.)
+ *   - ../../db/surveyOperations (persistSurveyImportPackage, listExpiredInspectionPhotos, deleteInspectionPhotosByIds, deleteFieldInspection, etc.)
+ *   - ../http/sendSafeError (sendSafeError)
+ *   - ../sentry (captureServerException)
  *   - ../survey/surveyPhotoSanitizer (sanitizeSurveyPhoto, SurveyPhotoValidationError)
  *   - ../survey/surveyPhotoBlobStore (SurveyPhotoBlobStore, AzureSurveyPhotoBlobStore, InMemorySurveyPhotoBlobStore)
  *   - ../../services/audit/AuditLogService (AuditLogService, InMemoryAuditLogStore)
@@ -55,19 +58,23 @@ import { promisify } from 'util';
 import AdmZip from 'adm-zip';
 import {
   createFieldImportBatch,
-  deleteExpiredInspectionPhotos,
   deleteFieldInspection,
+  deleteInspectionPhotosByIds,
   getFieldInspectionById,
   getFieldInspectionsByParcel,
   getInspectionPhotosByInspectionId,
   getOwnedInspectionIds,
   insertFieldInspections,
   insertInspectionPhotos,
+  listExpiredInspectionPhotos,
+  persistSurveyImportPackage,
   updateFieldInspectionQa,
   FieldInspectionInput,
   InspectionPhotoInput,
 } from '../../db/surveyOperations.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
+import { captureServerException } from '../sentry.ts';
 import {
   createRequireAuthorizedTenant,
   getAuthorizedTenantId,
@@ -190,6 +197,8 @@ export interface SurveyPhotoRetentionOptions {
   now?: Date;
   uploadsRoot?: string;
   photoBlobStore?: SurveyPhotoBlobStore | null;
+  isProduction?: boolean;
+  captureException?: (err: unknown) => unknown;
 }
 
 export interface SurveyPhotoRetentionResult {
@@ -234,19 +243,38 @@ export async function cleanupExpiredSurveyPhotos(
   const removedBlobs: string[] = [];
   const removedFilesSet = new Set<string>();
   const skippedPaths: string[] = [];
+  const isProduction = options.isProduction ?? process.env.NODE_ENV === 'production';
+  const photoBlobStore: SurveyPhotoBlobStore | null =
+    options.photoBlobStore !== undefined
+      ? options.photoBlobStore
+      : resolveDefaultPhotoBlobStore(isProduction);
+  const reportException = options.captureException ?? captureServerException;
 
-  // 1. Purge expired DB photo records and remove their corresponding Azure blobs or legacy local files
-  const expiredDbRecords = await deleteExpiredInspectionPhotos(cutoffDate, options.tenantId);
+  // 1. List expired DB photo records, delete backing Azure blobs or legacy local files first,
+  //    and only remove DB rows whose storage objects were successfully purged.
+  const expiredDbRecords = await listExpiredInspectionPhotos(cutoffDate, options.tenantId);
+  const purgedPhotoIds: string[] = [];
+
   for (const record of expiredDbRecords) {
     const azureTenantPrefix = `tenants/${record.tenantId}/survey/`;
     if (record.blobPath.startsWith(azureTenantPrefix)) {
-      if (options.photoBlobStore) {
+      if (!photoBlobStore) {
+        // Keep DB row intact when storage is unavailable so a later run can purge the blob.
+        skippedPaths.push(record.blobPath);
+        continue;
+      }
+      try {
+        await photoBlobStore.deletePhoto(record.tenantId, record.blobPath);
+        removedBlobs.push(record.blobPath);
+        purgedPhotoIds.push(record.id);
+      } catch (err: unknown) {
+        console.error('[SURVEY-RETENTION] Failed to delete expired survey photo blob:', record.blobPath, err);
         try {
-          await options.photoBlobStore.deletePhoto(record.tenantId, record.blobPath);
-          removedBlobs.push(record.blobPath);
+          reportException(err);
         } catch {
-          skippedPaths.push(record.blobPath);
+          // Telemetry must never break retention cleanup.
         }
+        skippedPaths.push(record.blobPath);
       }
       continue;
     }
@@ -268,13 +296,25 @@ export async function cleanupExpiredSurveyPhotos(
       }
       await fs.promises.rm(resolvedPath, { force: true });
       removedFilesSet.add(resolvedPath);
+      purgedPhotoIds.push(record.id);
     } catch (err: unknown) {
       const code = (err as NodeJS.ErrnoException)?.code;
-      if (code !== 'ENOENT') {
+      if (code === 'ENOENT') {
+        purgedPhotoIds.push(record.id);
+      } else {
+        console.error('[SURVEY-RETENTION] Failed to delete expired local survey photo:', resolvedPath, err);
+        try {
+          reportException(err);
+        } catch {
+          // Telemetry must never break retention cleanup.
+        }
         skippedPaths.push(record.blobPath);
       }
     }
   }
+
+  const deletedDbRecords =
+    purgedPhotoIds.length > 0 ? await deleteInspectionPhotosByIds(purgedPhotoIds) : 0;
 
   // 2. Sweep local tenant directories under uploadsRoot for expired files on disk
   const tenantIdsToScan: string[] = [];
@@ -343,7 +383,7 @@ export async function cleanupExpiredSurveyPhotos(
 
   return {
     cutoffDate,
-    deletedDbRecords: expiredDbRecords.length,
+    deletedDbRecords,
     removedBlobs,
     removedFiles: [...removedFilesSet],
     skippedPaths,
@@ -382,6 +422,7 @@ export interface SurveyDbOperations {
   getOwnedInspectionIds: typeof getOwnedInspectionIds;
   insertFieldInspections: typeof insertFieldInspections;
   insertInspectionPhotos: typeof insertInspectionPhotos;
+  persistSurveyImportPackage: typeof persistSurveyImportPackage;
   getFieldInspectionsByParcel: typeof getFieldInspectionsByParcel;
   updateFieldInspectionQa: typeof updateFieldInspectionQa;
   getFieldInspectionById: typeof getFieldInspectionById;
@@ -396,6 +437,7 @@ export interface SurveyRouterOptions {
   getAuditLogService?: () => AuditLogService;
   isProduction?: boolean;
   dbOperations?: Partial<SurveyDbOperations>;
+  captureException?: (err: unknown) => unknown;
 }
 
 function resolveDefaultPhotoBlobStore(isProduction: boolean): SurveyPhotoBlobStore | null {
@@ -425,11 +467,22 @@ export function createSurveyRouter(
       ? options.photoBlobStore
       : resolveDefaultPhotoBlobStore(isProduction);
 
+  const reportException = options?.captureException ?? captureServerException;
+
+  const hasLegacyWriteOverride = Boolean(
+    options?.dbOperations &&
+      !options.dbOperations.persistSurveyImportPackage &&
+      (options.dbOperations.createFieldImportBatch ||
+        options.dbOperations.insertFieldInspections ||
+        options.dbOperations.insertInspectionPhotos)
+  );
+
   const dbOps: SurveyDbOperations = {
     createFieldImportBatch,
     getOwnedInspectionIds,
     insertFieldInspections,
     insertInspectionPhotos,
+    persistSurveyImportPackage,
     getFieldInspectionsByParcel,
     updateFieldInspectionQa,
     getFieldInspectionById,
@@ -437,6 +490,17 @@ export function createSurveyRouter(
     deleteFieldInspection,
     ...options?.dbOperations,
   };
+
+  if (hasLegacyWriteOverride) {
+    dbOps.persistSurveyImportPackage = async ({ batch, inspections, photos }) => {
+      await dbOps.createFieldImportBatch(batch);
+      const insertedInspections =
+        inspections.length > 0 ? await dbOps.insertFieldInspections(inspections) : 0;
+      const insertedPhotos =
+        photos.length > 0 ? await dbOps.insertInspectionPhotos(photos, batch.tenantId) : 0;
+      return { batch, insertedInspections, insertedPhotos };
+    };
+  }
 
   let fallbackAuditService: AuditLogService | null = null;
   const resolveAuditLogService = (): AuditLogService => {
@@ -881,24 +945,20 @@ export function createSurveyRouter(
       // I. Persist Batch, Inspections, and Photos Transactionally
       const archiveSha256 = await archiveSha256Promise;
 
-      await dbOps.createFieldImportBatch({
-        id: batchId,
-        tenantId,
-        surveyorUserId: uid,
-        packageUuid: manifest.package_uuid || batchId,
-        archiveSha256,
-        recordsCount: validatedInspections.length,
-        photosCount: validatedPhotos.length,
-        status: 'imported',
+      await dbOps.persistSurveyImportPackage({
+        batch: {
+          id: batchId,
+          tenantId,
+          surveyorUserId: uid,
+          packageUuid: manifest.package_uuid || batchId,
+          archiveSha256,
+          recordsCount: validatedInspections.length,
+          photosCount: validatedPhotos.length,
+          status: 'imported',
+        },
+        inspections: validatedInspections,
+        photos: validatedPhotos,
       });
-
-      if (validatedInspections.length > 0) {
-        await dbOps.insertFieldInspections(validatedInspections);
-      }
-
-      if (validatedPhotos.length > 0) {
-        await dbOps.insertInspectionPhotos(validatedPhotos, tenantId);
-      }
 
       persisted = true;
 
@@ -910,10 +970,11 @@ export function createSurveyRouter(
         importedPhotos: validatedPhotos.length,
         status: 'imported',
       });
-    } catch (err: any) {
-      console.error('[SURVEY-API] Ingestion failed:', err);
-      return res.status(500).json({
-        error: `Survey package ingestion failed: ${err.message}`,
+    } catch (err: unknown) {
+      return sendSafeError(res, err, {
+        code: 'SURVEY_IMPORT_FAILED',
+        message: 'Survey package ingestion failed.',
+        captureException: reportException,
       });
     } finally {
       // Roll back any uploaded Azure blobs if the request failed before persistence completed
@@ -952,9 +1013,12 @@ export function createSurveyRouter(
         count: inspections.length,
         inspections,
       });
-    } catch (err: any) {
-      console.error('[SURVEY-API] Fetching inspections failed:', err);
-      return res.status(500).json({ error: `Failed to fetch inspections: ${err.message}` });
+    } catch (err: unknown) {
+      return sendSafeError(res, err, {
+        code: 'SURVEY_INSPECTIONS_FETCH_FAILED',
+        message: 'Failed to fetch survey inspections.',
+        captureException: reportException,
+      });
     }
   });
 
@@ -1003,9 +1067,12 @@ export function createSurveyRouter(
           evidenceId: result.evidenceId,
           reviewedBy: reviewerUid,
         });
-      } catch (err: any) {
-        console.error('[SURVEY-API] QA review failed:', err);
-        return res.status(500).json({ error: `QA review failed: ${err.message}` });
+      } catch (err: unknown) {
+        return sendSafeError(res, err, {
+          code: 'SURVEY_QA_REVIEW_FAILED',
+          message: 'Survey QA review failed.',
+          captureException: reportException,
+        });
       }
     }
   );
@@ -1050,17 +1117,30 @@ export function createSurveyRouter(
           });
         }
 
-        const deletedBlobPaths: string[] = [];
-        if (photoBlobStore) {
-          for (const photo of azurePhotoBlobs) {
-            await photoBlobStore.deletePhoto(tenantId, photo.blobPath);
-            deletedBlobPaths.push(photo.blobPath);
-          }
-        }
-
         const deleteResult = await dbOps.deleteFieldInspection(id, tenantId);
         if (!deleteResult.deleted) {
           return res.status(404).json({ error: `Inspection ${id} not found.` });
+        }
+
+        const deletedBlobPaths: string[] = [];
+        if (photoBlobStore) {
+          for (const photo of azurePhotoBlobs) {
+            try {
+              await photoBlobStore.deletePhoto(tenantId, photo.blobPath);
+              deletedBlobPaths.push(photo.blobPath);
+            } catch (blobErr: unknown) {
+              console.error(
+                '[SURVEY-API] Failed to delete survey photo blob after DB deletion:',
+                photo.blobPath,
+                blobErr
+              );
+              try {
+                reportException(blobErr);
+              } catch {
+                // Telemetry must never break the deletion path.
+              }
+            }
+          }
         }
 
         // Also safely unlink any legacy local photo files stored under uploads/survey/${tenantId}
@@ -1116,9 +1196,12 @@ export function createSurveyRouter(
           deletedBlobPaths,
           auditLogId: auditEntry.id,
         });
-      } catch (err: any) {
-        console.error('[SURVEY-API] Inspection deletion failed:', err);
-        return res.status(500).json({ error: `Inspection deletion failed: ${err.message}` });
+      } catch (err: unknown) {
+        return sendSafeError(res, err, {
+          code: 'SURVEY_INSPECTION_DELETE_FAILED',
+          message: 'Survey inspection deletion failed.',
+          captureException: reportException,
+        });
       }
     }
   );

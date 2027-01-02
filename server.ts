@@ -776,7 +776,7 @@ import {
   registerProductionMapSsrRoute,
   registerProductionSpaFallbackRoute,
 } from './src/server/routes/productionSpaRoutes.ts';
-import { createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
+import { cleanupExpiredSurveyPhotos, createSurveyRouter } from './src/server/routes/surveyRoutes.ts';
 import { createEnvironmentalRiskRouter } from './src/server/routes/environmentalRiskRoutes.ts';
 import { createDevelopmentPrecedentRouter } from './src/server/routes/developmentPrecedentRoutes.ts';
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
@@ -6392,6 +6392,35 @@ async function startServer() {
 
   // Mount QField Offline Survey & Ground-Truthing Routes
   app.use(createSurveyRouter(requireAuth(), adminRequireRole, { getAuditLogService }));
+  const DEFAULT_SURVEY_PHOTO_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  const parsedSurveyCleanupInterval = Number.parseInt(
+    process.env.SURVEY_PHOTO_CLEANUP_INTERVAL_MS || '',
+    10
+  );
+  const surveyPhotoCleanupIntervalMs =
+    Number.isFinite(parsedSurveyCleanupInterval) && parsedSurveyCleanupInterval > 0
+      ? parsedSurveyCleanupInterval
+      : DEFAULT_SURVEY_PHOTO_CLEANUP_INTERVAL_MS;
+  let surveyPhotoCleanupInFlight = false;
+  const runScheduledSurveyPhotoCleanup = () => {
+    if (surveyPhotoCleanupInFlight) return;
+    surveyPhotoCleanupInFlight = true;
+    void cleanupExpiredSurveyPhotos()
+      .catch((err) => {
+        console.error('[SURVEY-RETENTION] Scheduled survey photo cleanup failed:', err);
+        try {
+          captureServerException(err);
+        } catch {
+          // Telemetry must never break the scheduled cleanup loop.
+        }
+      })
+      .finally(() => {
+        surveyPhotoCleanupInFlight = false;
+      });
+  };
+  if (typeof setInterval !== 'undefined') {
+    setInterval(runScheduledSurveyPhotoCleanup, surveyPhotoCleanupIntervalMs).unref();
+  }
   app.use('/api/environmental/risk', mapsLimiter);
   app.use(createEnvironmentalRiskRouter(requireAuth()));
   app.use('/api/planning/parcels', mapsLimiter);

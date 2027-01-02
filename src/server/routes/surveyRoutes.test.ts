@@ -58,9 +58,12 @@ import AdmZip from 'adm-zip';
 import sharp from 'sharp';
 import { cleanupExpiredSurveyPhotos, createSurveyRouter } from './surveyRoutes.ts';
 import {
+  createFieldImportBatch,
+  getFieldInspectionById,
   getInspectionPhotosByInspectionId,
   insertFieldInspections,
   insertInspectionPhotos,
+  persistSurveyImportPackage,
 } from '../../db/surveyOperations.ts';
 import {
   assertSurveyTenantBlobPath,
@@ -2002,6 +2005,486 @@ describe('Survey photo EXIF sanitization, Azure Blob Storage, rollback & audited
       assert.equal(remainingPhotos[0].id, freshPhotoId);
     } finally {
       await fs.promises.rm(retentionDir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves DB photo records on blob deletion failure, captures Sentry errors, and retries idempotently', async () => {
+    const retryTenant = 'tenant_retention_retry_test';
+    const now = new Date('2026-12-31T12:00:00Z');
+    const oldDate = new Date(now.getTime() - 120 * 24 * 60 * 60 * 1000);
+    const inspId = crypto.randomUUID();
+    const photoId = crypto.randomUUID();
+    const sampleJpeg = await createValidJpegBuffer();
+    const sampleSha = crypto.createHash('sha256').update(sampleJpeg).digest('hex');
+
+    const backingStore = new InMemorySurveyPhotoBlobStore();
+    const blobPath = await backingStore.uploadPhoto(retryTenant, photoId, sampleJpeg, {
+      sha256Hash: sampleSha,
+      inspectionId: inspId,
+    });
+
+    await insertFieldInspections([
+      {
+        id: inspId,
+        batchId: crypto.randomUUID(),
+        tenantId: retryTenant,
+        parcelId: 'PARCEL_RETENTION_RETRY',
+        surveyorUserId: 'surveyor_retry',
+        accessStatus: 'full_access',
+        lat: '-33.9270',
+        lng: '18.4270',
+      },
+    ]);
+    await insertInspectionPhotos(
+      [
+        {
+          id: photoId,
+          inspectionId: inspId,
+          blobPath,
+          sha256Hash: sampleSha,
+          createdAt: oldDate,
+        },
+      ],
+      retryTenant
+    );
+
+    // 1. When photoBlobStore is null in production, skip Azure photo rows without deleting DB rows
+    const prodNullResult = await cleanupExpiredSurveyPhotos({
+      retentionDays: 90,
+      tenantId: retryTenant,
+      now,
+      photoBlobStore: null,
+      isProduction: true,
+    });
+    assert.equal(prodNullResult.deletedDbRecords, 0);
+    assert.deepEqual(prodNullResult.skippedPaths, [blobPath]);
+    assert.equal(backingStore.has(blobPath), true);
+    assert.equal((await getInspectionPhotosByInspectionId(inspId, retryTenant)).length, 1);
+
+    // 2. First attempt fails in Azure Blob Storage -> DB row kept intact and error captured to Sentry
+    let failFirst = true;
+    const capturedErrors: unknown[] = [];
+    const flakyStore: InMemorySurveyPhotoBlobStore = Object.assign(
+      Object.create(Object.getPrototypeOf(backingStore)),
+      backingStore
+    );
+    flakyStore.deletePhoto = async (tenantId: string, targetPath: string) => {
+      if (failFirst) {
+        failFirst = false;
+        throw new Error('Transient Azure Blob 503');
+      }
+      return backingStore.deletePhoto(tenantId, targetPath);
+    };
+
+    const firstAttempt = await cleanupExpiredSurveyPhotos({
+      retentionDays: 90,
+      tenantId: retryTenant,
+      now,
+      photoBlobStore: flakyStore,
+      captureException: (err) => capturedErrors.push(err),
+    });
+
+    assert.equal(firstAttempt.deletedDbRecords, 0, 'DB row must remain when blob delete fails');
+    assert.deepEqual(firstAttempt.removedBlobs, []);
+    assert.deepEqual(firstAttempt.skippedPaths, [blobPath]);
+    assert.equal(capturedErrors.length, 1, 'Storage error must be reported to Sentry');
+    assert.equal(backingStore.has(blobPath), true);
+    assert.equal((await getInspectionPhotosByInspectionId(inspId, retryTenant)).length, 1);
+
+    // 3. Retry succeeds -> blob deleted and DB row purged
+    const retryAttempt = await cleanupExpiredSurveyPhotos({
+      retentionDays: 90,
+      tenantId: retryTenant,
+      now,
+      photoBlobStore: flakyStore,
+      captureException: (err) => capturedErrors.push(err),
+    });
+
+    assert.equal(retryAttempt.deletedDbRecords, 1);
+    assert.deepEqual(retryAttempt.removedBlobs, [blobPath]);
+    assert.deepEqual(retryAttempt.skippedPaths, []);
+    assert.equal(backingStore.has(blobPath), false);
+    assert.equal((await getInspectionPhotosByInspectionId(inspId, retryTenant)).length, 0);
+  });
+
+  it('rolls back transactional survey package persistence on failure and rethrows SQL batch errors', async () => {
+    const txTenant = 'tenant_tx_rollback_test';
+    const inspId = crypto.randomUUID();
+    const batchId = crypto.randomUUID();
+
+    // 1. In-memory transactional rollback: invalid photo inspection reference leaves zero persisted rows
+    await assert.rejects(
+      () =>
+        persistSurveyImportPackage({
+          batch: {
+            id: batchId,
+            tenantId: txTenant,
+            surveyorUserId: 'surveyor_tx',
+            packageUuid: batchId,
+            archiveSha256: 'abc123',
+            recordsCount: 1,
+            photosCount: 1,
+          },
+          inspections: [
+            {
+              id: inspId,
+              batchId,
+              tenantId: txTenant,
+              parcelId: 'PARCEL_TX_ROLLBACK',
+              surveyorUserId: 'surveyor_tx',
+              accessStatus: 'full_access',
+              lat: '-33.9270',
+              lng: '18.4270',
+            },
+          ],
+          photos: [
+            {
+              id: crypto.randomUUID(),
+              inspectionId: 'unknown-inspection-id',
+              blobPath: `tenants/${txTenant}/survey/p1.jpg`,
+              sha256Hash: 'deadbeef',
+            },
+          ],
+        }),
+      /Tenant ownership violation/
+    );
+    assert.equal(
+      await getFieldInspectionById(inspId),
+      null,
+      'Inspection must not be persisted when photo validation fails in persistSurveyImportPackage'
+    );
+
+    // 2. SQL transaction wrapper: executes batch, inspection, and photo inserts inside a single transaction and propagates rollback errors
+    let txStarted = 0;
+    let txRolledBack = false;
+    const txTablesInserted: string[] = [];
+    const fakeTx = {
+      insert: (table: any) => ({
+        values: async () => {
+          const tableName = table?.[Symbol.for('drizzle:Name')] ?? 'unknown';
+          txTablesInserted.push(String(tableName));
+          if (tableName === 'inspection_photos') {
+            throw new Error('Simulated SQL photo insert constraint violation');
+          }
+        },
+      }),
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [{ id: inspId }],
+          }),
+        }),
+      }),
+    };
+
+    await assert.rejects(
+      () =>
+        persistSurveyImportPackage(
+          {
+            batch: {
+              id: batchId,
+              tenantId: txTenant,
+              surveyorUserId: 'surveyor_tx',
+              packageUuid: batchId,
+              archiveSha256: 'abc123',
+              recordsCount: 1,
+              photosCount: 1,
+            },
+            inspections: [
+              {
+                id: inspId,
+                batchId,
+                tenantId: txTenant,
+                parcelId: 'PARCEL_TX_SQL',
+                surveyorUserId: 'surveyor_tx',
+                accessStatus: 'full_access',
+                lat: '-33.9270',
+                lng: '18.4270',
+              },
+            ],
+            photos: [
+              {
+                id: crypto.randomUUID(),
+                inspectionId: inspId,
+                blobPath: `tenants/${txTenant}/survey/p_sql.jpg`,
+                sha256Hash: 'deadbeef',
+              },
+            ],
+          },
+          {
+            isSqlActive: () => true,
+            runTransaction: async (fn) => {
+              txStarted += 1;
+              try {
+                return await fn(fakeTx as any);
+              } catch (err) {
+                txRolledBack = true;
+                throw err;
+              }
+            },
+          }
+        ),
+      /Simulated SQL photo insert constraint violation/
+    );
+    assert.equal(txStarted, 1, 'All three writes must run inside a single SQL transaction');
+    assert.equal(txRolledBack, true, 'SQL transaction must roll back on insert failure');
+    assert.deepEqual(txTablesInserted, [
+      'field_import_batches',
+      'field_inspections',
+      'inspection_photos',
+    ]);
+
+    // 3. createFieldImportBatch rethrows PostgreSQL errors instead of silently falling back to memBatches
+    const prevSqlHost = process.env.SQL_HOST;
+    process.env.SQL_HOST = '127.0.0.1';
+    try {
+      await assert.rejects(() =>
+        createFieldImportBatch({
+          id: crypto.randomUUID(),
+          tenantId: txTenant,
+          surveyorUserId: 'surveyor_tx',
+          packageUuid: 'pkg-sql-fail',
+          archiveSha256: 'abc123',
+          recordsCount: 0,
+          photosCount: 0,
+        })
+      );
+    } finally {
+      if (prevSqlHost === undefined) {
+        delete process.env.SQL_HOST;
+      } else {
+        process.env.SQL_HOST = prevSqlHost;
+      }
+    }
+  });
+
+  it('preserves Azure blobs when DB delete fails on DELETE /api/survey/inspections/:id and reports post-delete blob errors to Sentry', async () => {
+    const sampleJpeg = await createValidJpegBuffer();
+    const sampleSha = crypto.createHash('sha256').update(sampleJpeg).digest('hex');
+    const orderTenant = 'tenant_delete_order_test';
+
+    // Case A: DB delete throws -> zero Azure blobs deleted
+    const inspFailId = crypto.randomUUID();
+    const blobFailStore = new InMemorySurveyPhotoBlobStore();
+    const protectedBlobPath = await blobFailStore.uploadPhoto(
+      orderTenant,
+      crypto.randomUUID(),
+      sampleJpeg,
+      { sha256Hash: sampleSha, inspectionId: inspFailId }
+    );
+    let deletePhotoCalls = 0;
+    const origDelete = blobFailStore.deletePhoto.bind(blobFailStore);
+    blobFailStore.deletePhoto = async (t, p) => {
+      deletePhotoCalls += 1;
+      return origDelete(t, p);
+    };
+
+    const failApp = express();
+    failApp.use(express.json());
+    const mockAuth = (req: any, _res: any, next: any) => {
+      req.auth = {
+        decodedToken: { uid: 'admin-del' },
+        identity: { uid: 'admin-del', role: 'tenant_admin', tenantId: orderTenant, isSuperAdmin: false },
+      };
+      next();
+    };
+    const mockRole = () => (_req: any, _res: any, next: any) => next();
+
+    failApp.use(
+      createSurveyRouter(mockAuth, mockRole, {
+        photoBlobStore: blobFailStore,
+        dbOperations: {
+          getFieldInspectionById: async () => ({
+            id: inspFailId,
+            tenantId: orderTenant,
+            parcelId: 'PARCEL_DEL_FAIL',
+            batchId: 'batch-1',
+          }),
+          getInspectionPhotosByInspectionId: async () => [
+            {
+              id: crypto.randomUUID(),
+              inspectionId: inspFailId,
+              blobPath: protectedBlobPath,
+              sha256Hash: sampleSha,
+            },
+          ],
+          deleteFieldInspection: async () => {
+            throw new Error('PostgreSQL deadlock during delete');
+          },
+        },
+      })
+    );
+
+    const failSrv = http.createServer(failApp);
+    await new Promise<void>((resolve) => failSrv.listen(0, resolve));
+    const failUrl = `http://127.0.0.1:${(failSrv.address() as { port: number }).port}`;
+    try {
+      const res = await fetch(`${failUrl}/api/survey/inspections/${inspFailId}`, {
+        method: 'DELETE',
+      });
+      assert.equal(res.status, 500);
+      assert.equal(deletePhotoCalls, 0, 'Azure blobs must NOT be deleted when DB delete fails');
+      assert.equal(blobFailStore.has(protectedBlobPath), true);
+    } finally {
+      await new Promise<void>((resolve) => failSrv.close(() => resolve()));
+    }
+
+    // Case B: DB delete succeeds, first blob delete throws -> error captured to Sentry, second blob deleted, HTTP 200 + audit log
+    const inspPostErrId = crypto.randomUUID();
+    const postErrStore = new InMemorySurveyPhotoBlobStore();
+    const blob1 = await postErrStore.uploadPhoto(orderTenant, crypto.randomUUID(), sampleJpeg, {
+      sha256Hash: sampleSha,
+      inspectionId: inspPostErrId,
+    });
+    const blob2 = await postErrStore.uploadPhoto(orderTenant, crypto.randomUUID(), sampleJpeg, {
+      sha256Hash: sampleSha,
+      inspectionId: inspPostErrId,
+    });
+    const origPostErrDelete = postErrStore.deletePhoto.bind(postErrStore);
+    postErrStore.deletePhoto = async (t, p) => {
+      if (p === blob1) {
+        throw new Error('Azure blob delete transient failure');
+      }
+      return origPostErrDelete(t, p);
+    };
+
+    const capturedBlobErrors: unknown[] = [];
+    const postErrAuditStore = new InMemoryAuditLogStore();
+    const postErrApp = express();
+    postErrApp.use(express.json());
+    postErrApp.use(
+      createSurveyRouter(mockAuth, mockRole, {
+        photoBlobStore: postErrStore,
+        auditLogService: new AuditLogService(postErrAuditStore, 'test-salt'),
+        captureException: (err) => capturedBlobErrors.push(err),
+        dbOperations: {
+          getFieldInspectionById: async () => ({
+            id: inspPostErrId,
+            tenantId: orderTenant,
+            parcelId: 'PARCEL_DEL_POST_ERR',
+            batchId: 'batch-2',
+          }),
+          getInspectionPhotosByInspectionId: async () => [
+            { id: crypto.randomUUID(), inspectionId: inspPostErrId, blobPath: blob1, sha256Hash: sampleSha },
+            { id: crypto.randomUUID(), inspectionId: inspPostErrId, blobPath: blob2, sha256Hash: sampleSha },
+          ],
+          deleteFieldInspection: async () => ({ deleted: true }),
+        },
+      })
+    );
+
+    const postErrSrv = http.createServer(postErrApp);
+    await new Promise<void>((resolve) => postErrSrv.listen(0, resolve));
+    const postErrUrl = `http://127.0.0.1:${(postErrSrv.address() as { port: number }).port}`;
+    try {
+      const res = await fetch(`${postErrUrl}/api/survey/inspections/${inspPostErrId}`, {
+        method: 'DELETE',
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { deletedBlobPaths: string[]; auditLogId: string };
+      assert.deepEqual(body.deletedBlobPaths, [blob2]);
+      assert.ok(body.auditLogId.length > 0);
+      assert.equal(capturedBlobErrors.length, 1, 'Post-delete blob error must be reported to Sentry');
+      assert.equal(postErrStore.has(blob2), false);
+    } finally {
+      await new Promise<void>((resolve) => postErrSrv.close(() => resolve()));
+    }
+  });
+
+  it('redacts raw internal error messages in production HTTP 500 responses and captures exceptions to Sentry across all 4 survey routes', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const captured: unknown[] = [];
+    const secretDetail = 'pg_secret_host=10.0.0.99 password_auth_failed';
+
+    const prodErrApp = express();
+    prodErrApp.use(express.json({ limit: '50mb' }));
+    const mockAuth = (req: any, _res: any, next: any) => {
+      req.auth = {
+        decodedToken: { uid: 'u-prod-500' },
+        identity: { uid: 'u-prod-500', role: 'tenant_admin', tenantId: TENANT_A, isSuperAdmin: false },
+      };
+      next();
+    };
+    const mockRole = () => (_req: any, _res: any, next: any) => next();
+
+    prodErrApp.use(
+      createSurveyRouter(mockAuth, mockRole, {
+        extractorScript: stubExtractorPath,
+        photoBlobStore: new InMemorySurveyPhotoBlobStore(),
+        isProduction: true,
+        captureException: (err) => captured.push(err),
+        dbOperations: {
+          persistSurveyImportPackage: async () => {
+            throw new Error(`import crash: ${secretDetail}`);
+          },
+          getFieldInspectionsByParcel: async () => {
+            throw new Error(`fetch crash: ${secretDetail}`);
+          },
+          updateFieldInspectionQa: async () => {
+            throw new Error(`qa crash: ${secretDetail}`);
+          },
+          getFieldInspectionById: async () => {
+            throw new Error(`delete crash: ${secretDetail}`);
+          },
+        },
+      })
+    );
+
+    const srv = http.createServer(prodErrApp);
+    await new Promise<void>((resolve) => srv.listen(0, resolve));
+    const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+
+    try {
+      const pkg = buildSurveyPackageBase64({
+        inspections: [
+          {
+            id: 'insp-500',
+            parcel_id: 'PARCEL_500',
+            access_status: 'full_access',
+            lat: '-33.9249',
+            lng: '18.4241',
+          },
+        ],
+        photos: [],
+      });
+
+      const responses = await Promise.all([
+        fetch(`${url}/api/survey/import-package`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ packageBase64: pkg }),
+        }),
+        fetch(`${url}/api/survey/inspections/PARCEL_500`),
+        fetch(`${url}/api/survey/inspections/insp-500/qa-review`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ qaStatus: 'approved' }),
+        }),
+        fetch(`${url}/api/survey/inspections/insp-500`, {
+          method: 'DELETE',
+        }),
+      ]);
+
+      for (const res of responses) {
+        assert.equal(res.status, 500);
+        const body = (await res.json()) as { error: string; code?: string };
+        assert.equal(
+          body.error.includes(secretDetail),
+          false,
+          `Production 500 response must redact internal error detail: got "${body.error}"`
+        );
+        assert.ok(typeof body.code === 'string' && body.code.length > 0);
+      }
+
+      assert.equal(captured.length, 4, 'All 4 survey route 500 errors must be captured to Sentry');
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      if (prevNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = prevNodeEnv;
+      }
     }
   });
 });
