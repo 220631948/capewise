@@ -131,6 +131,11 @@ describe('statutoryCitationRegistry', () => {
 
     const beetle = getStatutoryCitation('WESTERN_CAPE_BEETLE_COC');
     assert.ok(beetle.fullCitation.includes('Western Cape'));
+
+    const dhet = getStatutoryCitation('DHET_GN_897_2015_STUDENT_HOUSING');
+    assert.strictEqual(dhet.sectionRef, 'DHET GN 897 of 2015');
+    assert.ok(dhet.fullCitation.includes('Government Notice 897 of 2015'));
+    assert.deepStrictEqual(dhet.mpblSections, []);
   });
 
   test('contains primary-source-verified Western Cape Liquor Act (Act 4 of 2008) entries', () => {

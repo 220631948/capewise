@@ -11,8 +11,10 @@
  *     UWC, Stellenbosch University) via routed accessibility scorecards without
  *     synthesizing radial buffers when routing is offline or times out
  *   - Evaluate deterministic CoCT DMS 2015 Boarding house & Institution rights
- *     and DMS Item 137 parking bays via PbsaComplianceService (fail-closed on
- *     missing/unknown zoning)
+ *     and DMS Item 137 parking bays (separate habitable rooms vs total beds) via
+ *     PbsaComplianceService (fail-closed on missing/unknown zoning)
+ *   - Provide an optional, fail-closed DHET GN 897 of 2015 room-size and shared
+ *     ablution norms screener without fabricating default inputs
  *   - Provide fail-closed academic-year per-bed yield underwriting and
  *     user-configurable NSFAS rent cap variance via calculatePbsaBedYield()
  *     without fabricating default caps or yields
@@ -42,6 +44,8 @@
  *     parking schedule, and fail-closed NSFAS academic-year per-bed yield model
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Separated Habitable Rooms and Total Beds inputs and added
+ *     fail-closed DHET GN 897 of 2015 Student Housing Norms Check card.
  *   - 2026-12-30: Created mirroring StrHospitalityWorkbenchTab for PBSA
  *     parcel screening and NSFAS per-bed yield underwriting.
  *
@@ -61,6 +65,7 @@ import {
   Calculator,
   Car,
   CheckCircle2,
+  ClipboardCheck,
   Compass,
   GraduationCap,
   Info,
@@ -71,7 +76,12 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import {
+  DHET_MIN_DOUBLE_ROOM_AREA_SQM,
+  DHET_MIN_SINGLE_ROOM_AREA_SQM,
+  DHET_STUDENTS_PER_ABLUTION_FIXTURE,
+  evaluateDhetStudentHousingNorms,
   evaluatePbsaCompliance,
+  type DhetNormsOverallStatus,
   type PbsaComplianceStatus,
   type PbsaParkingZone,
   type PbsaRequestedUse,
@@ -138,6 +148,30 @@ function getVerdictStyle(status: PbsaComplianceStatus): {
       return {
         badgeClass: 'bg-muted text-fg-secondary border border-border-default',
         label: 'Zoning Unavailable (Fail-Closed)',
+      };
+  }
+}
+
+function getDhetStatusStyle(status: DhetNormsOverallStatus): {
+  badgeClass: string;
+  label: string;
+} {
+  switch (status) {
+    case 'COMPLIANT':
+      return {
+        badgeClass: 'bg-state-success-bg text-state-success border border-state-success-border',
+        label: 'Compliant (DHET GN 897)',
+      };
+    case 'NON_COMPLIANT':
+      return {
+        badgeClass: 'bg-state-error-bg text-state-error border border-state-error-border',
+        label: 'Non-Compliant',
+      };
+    case 'INPUTS_REQUIRED':
+    default:
+      return {
+        badgeClass: 'bg-muted text-fg-secondary border border-border-default',
+        label: 'Inputs Required',
       };
   }
 }
@@ -254,8 +288,9 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
     void fetchCampusCatchment();
   }, [initialCatchment, fetchCampusCatchment]);
 
-  // 2. DMS 2015 Compliance & Item 137 Parking controls
-  const [bedsOrRooms, setBedsOrRooms] = useState<number>(20);
+  // 2. DMS 2015 Compliance & Item 137 Parking controls (separate habitable rooms vs total beds)
+  const [habitableRooms, setHabitableRooms] = useState<number>(20);
+  const [totalBeds, setTotalBeds] = useState<number>(40);
   const [requestedUse, setRequestedUse] = useState<PbsaRequestedUse>('Auto');
   const [parkingZone, setParkingZone] = useState<PbsaParkingZone>('Standard');
 
@@ -263,12 +298,43 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
     () =>
       evaluatePbsaCompliance({
         zoningCode,
-        bedsOrHabitableRooms: bedsOrRooms,
+        habitableRooms,
+        beds: totalBeds,
         requestedUse,
         parkingZone,
       }),
-    [zoningCode, bedsOrRooms, requestedUse, parkingZone]
+    [zoningCode, habitableRooms, totalBeds, requestedUse, parkingZone]
   );
+
+  // 2b. Fail-closed DHET GN 897 of 2015 student housing norms inputs (blank by default — never fabricated)
+  const [dhetSingleRoomAreaInput, setDhetSingleRoomAreaInput] = useState<string>('');
+  const [dhetDoubleRoomAreaInput, setDhetDoubleRoomAreaInput] = useState<string>('');
+  const [dhetStudentCountInput, setDhetStudentCountInput] = useState<string>('');
+  const [dhetToiletsInput, setDhetToiletsInput] = useState<string>('');
+  const [dhetShowersInput, setDhetShowersInput] = useState<string>('');
+  const [dhetBasinsInput, setDhetBasinsInput] = useState<string>('');
+
+  const dhetEvaluation = useMemo(
+    () =>
+      evaluateDhetStudentHousingNorms({
+        singleRoomAreaSqm: parseOptionalNumber(dhetSingleRoomAreaInput),
+        doubleRoomAreaSqm: parseOptionalNumber(dhetDoubleRoomAreaInput),
+        studentCount: parseOptionalNumber(dhetStudentCountInput),
+        toilets: parseOptionalNumber(dhetToiletsInput),
+        showers: parseOptionalNumber(dhetShowersInput),
+        basins: parseOptionalNumber(dhetBasinsInput),
+      }),
+    [
+      dhetSingleRoomAreaInput,
+      dhetDoubleRoomAreaInput,
+      dhetStudentCountInput,
+      dhetToiletsInput,
+      dhetShowersInput,
+      dhetBasinsInput,
+    ]
+  );
+
+  const dhetStyle = getDhetStatusStyle(dhetEvaluation.status);
 
   // 3. Valuation basis (official roll value or user-supplied indicative valuation)
   const hasOfficialValuation =
@@ -507,24 +573,46 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
         </div>
 
         {/* Interactive Compliance & Parking Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label
-              htmlFor="pbsa-beds-rooms"
+              htmlFor="pbsa-habitable-rooms"
               className="block text-xs font-semibold text-fg-secondary mb-1"
             >
-              Proposed Beds / Habitable Rooms
+              Habitable Rooms (Boarding House)
             </label>
             <input
-              id="pbsa-beds-rooms"
+              id="pbsa-habitable-rooms"
               type="number"
               min={1}
               max={1000}
               step={1}
-              value={bedsOrRooms}
+              value={habitableRooms}
               onChange={(e) => {
                 const next = Math.max(1, Math.min(1000, Math.floor(Number(e.target.value) || 1)));
-                setBedsOrRooms(next);
+                setHabitableRooms(next);
+              }}
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 font-mono text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="pbsa-total-beds"
+              className="block text-xs font-semibold text-fg-secondary mb-1"
+            >
+              Total Beds (Institution)
+            </label>
+            <input
+              id="pbsa-total-beds"
+              type="number"
+              min={1}
+              max={5000}
+              step={1}
+              value={totalBeds}
+              onChange={(e) => {
+                const next = Math.max(1, Math.min(5000, Math.floor(Number(e.target.value) || 1)));
+                setTotalBeds(next);
               }}
               className="w-full min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 font-mono text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
@@ -655,6 +743,210 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
                 <li key={idx}>• {cond}</li>
               ))}
             </ul>
+          </div>
+        )}
+      </section>
+
+      {/* Section 2b: Optional Fail-Closed DHET GN 897 of 2015 Student Housing Norms Check */}
+      <section
+        aria-labelledby="pbsa-dhet-norms-heading"
+        className="bg-elevated rounded-lg border border-border-default p-6 shadow-sm space-y-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2
+              id="pbsa-dhet-norms-heading"
+              className="text-lg font-semibold text-fg-primary flex items-center gap-2"
+            >
+              <ClipboardCheck className="w-5 h-5 text-primary-600 shrink-0" aria-hidden="true" />
+              <span>DHET GN 897 of 2015 Student Housing Norms Check</span>
+            </h2>
+            <p className="text-xs text-fg-secondary mt-1">
+              Optional accreditation pre-screen against DHET minimum single-room (
+              {DHET_MIN_SINGLE_ROOM_AREA_SQM} m²), double-room ({DHET_MIN_DOUBLE_ROOM_AREA_SQM} m²),
+              and 1:{DHET_STUDENTS_PER_ABLUTION_FIXTURE} shared ablution ratios. All fields fail
+              closed until entered.
+            </p>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${dhetStyle.badgeClass}`}
+          >
+            {dhetEvaluation.status === 'COMPLIANT' ? (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{dhetStyle.label}</span>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div>
+            <label
+              htmlFor="pbsa-dhet-single-area"
+              className="block text-xs font-semibold text-fg-secondary mb-1"
+            >
+              Single Room Area (m²)
+            </label>
+            <input
+              id="pbsa-dhet-single-area"
+              type="number"
+              min={0}
+              step={0.5}
+              value={dhetSingleRoomAreaInput}
+              onChange={(e) => setDhetSingleRoomAreaInput(e.target.value)}
+              placeholder={`Min ${DHET_MIN_SINGLE_ROOM_AREA_SQM} m²`}
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 font-mono text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="pbsa-dhet-double-area"
+              className="block text-xs font-semibold text-fg-secondary mb-1"
+            >
+              Double Room Area (m²)
+            </label>
+            <input
+              id="pbsa-dhet-double-area"
+              type="number"
+              min={0}
+              step={0.5}
+              value={dhetDoubleRoomAreaInput}
+              onChange={(e) => setDhetDoubleRoomAreaInput(e.target.value)}
+              placeholder={`Min ${DHET_MIN_DOUBLE_ROOM_AREA_SQM} m²`}
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 font-mono text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="pbsa-dhet-student-count"
+              className="block text-xs font-semibold text-fg-secondary mb-1"
+            >
+              Students (Shared Ablutions)
+            </label>
+            <input
+              id="pbsa-dhet-student-count"
+              type="number"
+              min={1}
+              step={1}
+              value={dhetStudentCountInput}
+              onChange={(e) => setDhetStudentCountInput(e.target.value)}
+              placeholder="e.g. 40"
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 font-mono text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="pbsa-dhet-toilets"
+              className="block text-xs font-semibold text-fg-secondary mb-1"
+            >
+              Shared Toilets
+            </label>
+            <input
+              id="pbsa-dhet-toilets"
+              type="number"
+              min={0}
+              step={1}
+              value={dhetToiletsInput}
+              onChange={(e) => setDhetToiletsInput(e.target.value)}
+              placeholder="1 per 5 students"
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 font-mono text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="pbsa-dhet-showers"
+              className="block text-xs font-semibold text-fg-secondary mb-1"
+            >
+              Shared Showers
+            </label>
+            <input
+              id="pbsa-dhet-showers"
+              type="number"
+              min={0}
+              step={1}
+              value={dhetShowersInput}
+              onChange={(e) => setDhetShowersInput(e.target.value)}
+              placeholder="1 per 5 students"
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 font-mono text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="pbsa-dhet-basins"
+              className="block text-xs font-semibold text-fg-secondary mb-1"
+            >
+              Shared Wash Basins
+            </label>
+            <input
+              id="pbsa-dhet-basins"
+              type="number"
+              min={0}
+              step={1}
+              value={dhetBasinsInput}
+              onChange={(e) => setDhetBasinsInput(e.target.value)}
+              placeholder="1 per 5 students"
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 font-mono text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            />
+          </div>
+        </div>
+
+        {dhetEvaluation.assessedCount === 0 ? (
+          <div
+            role="status"
+            className="rounded-lg border border-border-default bg-muted/60 p-4 flex items-start gap-3 text-xs text-fg-secondary"
+          >
+            <ClipboardCheck className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="font-semibold text-fg-primary">
+                Inputs Required — {dhetEvaluation.citation}
+              </p>
+              <p>{dhetEvaluation.summary}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-xs text-fg-secondary">{dhetEvaluation.summary}</p>
+            <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              {dhetEvaluation.findings.map((finding) => {
+                const badgeClass =
+                  finding.status === 'PASS'
+                    ? 'bg-state-success-bg text-state-success border-state-success-border'
+                    : finding.status === 'FAIL'
+                      ? 'bg-state-error-bg text-state-error border-state-error-border'
+                      : 'bg-muted text-fg-secondary border-border-default';
+                const statusText =
+                  finding.status === 'PASS'
+                    ? 'Pass'
+                    : finding.status === 'FAIL'
+                      ? 'Fail'
+                      : 'Inputs Required';
+                return (
+                  <li
+                    key={finding.id}
+                    className="rounded-lg border border-border-default bg-canvas p-3 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-fg-primary">{finding.label}</span>
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold ${badgeClass}`}
+                      >
+                        {statusText}
+                      </span>
+                    </div>
+                    <p className="text-fg-secondary leading-relaxed">{finding.detail}</p>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="text-[11px] font-mono text-fg-secondary">
+              Statutory Basis: {dhetEvaluation.fullCitation}
+            </p>
           </div>
         )}
       </section>
