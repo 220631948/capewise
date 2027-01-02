@@ -212,6 +212,7 @@ describe('createGridCapacityRouter HTTP routes', () => {
           headers: { Authorization: 'Bearer engineer-1' },
         });
         assert.equal(missingRes.status, 400);
+        assert.equal(missingRes.headers.get('cache-control'), 'no-store');
         const missingBody = (await missingRes.json()) as { code: string };
         assert.equal(missingBody.code, 'INVALID_GRID_QUERY');
 
@@ -220,6 +221,7 @@ describe('createGridCapacityRouter HTTP routes', () => {
           { headers: { Authorization: 'Bearer engineer-1' } },
         );
         assert.equal(nullIslandRes.status, 400);
+        assert.equal(nullIslandRes.headers.get('cache-control'), 'no-store');
         const nullBody = (await nullIslandRes.json()) as { code: string };
         assert.equal(nullBody.code, 'INVALID_GRID_QUERY');
       },
@@ -243,6 +245,7 @@ describe('createGridCapacityRouter HTTP routes', () => {
           { headers: { Authorization: 'Bearer engineer-1' } },
         );
         assert.equal(res.status, 502);
+        assert.equal(res.headers.get('cache-control'), 'no-store');
         const body = (await res.json()) as { code: string; data: GridCapacityResult };
         assert.equal(body.code, 'UPSTREAM_UNAVAILABLE');
         assert.equal(body.data.evidenceTier, 'UPSTREAM_UNAVAILABLE');
@@ -270,19 +273,22 @@ describe('createGridCapacityRouter HTTP routes', () => {
           { headers: { Authorization: 'Bearer engineer-1' } },
         );
         assert.equal(res.status, 504);
+        assert.equal(res.headers.get('cache-control'), 'no-store');
         const body = (await res.json()) as { code: string; data: GridCapacityResult };
         assert.equal(body.code, 'UPSTREAM_TIMEOUT');
         assert.equal(body.data.unavailableReason, 'timeout');
       },
     );
 
-    // 3. Unexpected exception -> 500 GRID_CAPACITY_ERROR
+    // 3. Unexpected exception -> 500 GRID_CAPACITY_ERROR with no-store and Sentry capture
     clearGridCapacityCache();
+    const captured: unknown[] = [];
     const crashingRouter = createGridCapacityRouter(createFakeAuthMiddleware(), {
       now: () => {
         throw new Error('unexpected internal grid failure');
       },
       hosts: ['https://stub.capetown.local/FeatureServer'],
+      captureException: (err) => captured.push(err),
     });
 
     await withTestServer(
@@ -295,9 +301,69 @@ describe('createGridCapacityRouter HTTP routes', () => {
           { headers: { Authorization: 'Bearer engineer-1' } },
         );
         assert.equal(res.status, 500);
+        assert.equal(res.headers.get('cache-control'), 'no-store');
         const body = (await res.json()) as { code: string; message: string };
         assert.equal(body.code, 'GRID_CAPACITY_ERROR');
         assert.ok(!body.message.includes('unexpected internal grid failure'));
+        assert.equal(captured.length, 1);
+      },
+    );
+  });
+
+  it('sets Cache-Control: no-store and reports Sentry exceptions on /summary error paths', async () => {
+    clearGridCapacityCache();
+    const captured: unknown[] = [];
+    const summaryBoom = new Error('summary query crashed');
+    const router = createGridCapacityRouter(createFakeAuthMiddleware(), {
+      now: () => new Date('2026-12-30T10:00:00.000Z'),
+      fetchImpl: (async () => new Response('Service Unavailable', { status: 503 })) as typeof fetch,
+      hosts: ['https://stub.capetown.local/FeatureServer'],
+      captureException: (err) => captured.push(err),
+    });
+
+    await withTestServer(
+      (app) => {
+        app.use(router);
+      },
+      async (baseUrl) => {
+        const badReq = await fetch(`${baseUrl}/api/infrastructure/grid-capacity/summary?lng=0&lat=0`);
+        assert.equal(badReq.status, 400);
+        assert.equal(badReq.headers.get('cache-control'), 'no-store');
+
+        const outage = await fetch(
+          `${baseUrl}/api/infrastructure/grid-capacity/summary?lng=18.45&lat=-33.95`,
+        );
+        assert.equal(outage.status, 502);
+        assert.equal(outage.headers.get('cache-control'), 'no-store');
+      },
+    );
+
+    clearGridCapacityCache();
+    let nowCalls = 0;
+    const crashingSummaryRouter = createGridCapacityRouter(createFakeAuthMiddleware(), {
+      now: () => {
+        nowCalls += 1;
+        if (nowCalls === 1) return new Date('2026-12-30T10:00:00.000Z');
+        throw summaryBoom;
+      },
+      hosts: ['https://stub.capetown.local/FeatureServer'],
+      captureException: (err) => captured.push(err),
+    });
+
+    await withTestServer(
+      (app) => {
+        app.use(crashingSummaryRouter);
+      },
+      async (baseUrl) => {
+        const res = await fetch(
+          `${baseUrl}/api/infrastructure/grid-capacity/summary?lng=18.46&lat=-33.96`,
+        );
+        assert.equal(res.status, 500);
+        assert.equal(res.headers.get('cache-control'), 'no-store');
+        const body = (await res.json()) as { code: string };
+        assert.equal(body.code, 'GRID_CAPACITY_SUMMARY_ERROR');
+        assert.equal(captured.length, 1);
+        assert.equal(captured[0], summaryBoom);
       },
     );
   });

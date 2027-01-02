@@ -32,6 +32,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Extracted from gridCapacityRoutes.ts and developmentPipelineRoutes.ts.
+ *   - 2027-01-02: Added Cache-Control: no-store on 4xx/5xx responses and structured
+ *     console.error + captureServerException telemetry on unexpected 500 failures.
  *
  * AI AGENT NOTES:
  *   - Keep inline 401 check strictly before parseQuery(req).
@@ -41,6 +43,7 @@
 
 import { Router, type Request, type Response } from 'express';
 import type { AuthedRequest } from '../authGuard.ts';
+import { captureServerException } from '../sentry.ts';
 
 export type AuthMiddleware = (req: Request, res: Response, next: () => void) => unknown;
 
@@ -64,6 +67,13 @@ export interface MunicipalArcgisRequestConfig<
   upstreamUnavailableMessage: string;
   unexpectedErrorCode: string;
   unexpectedErrorMessage: string;
+  captureException?: (err: unknown) => unknown;
+}
+
+function setNoStoreHeader(res: Response): void {
+  if (typeof res.setHeader === 'function') {
+    res.setHeader('Cache-Control', 'no-store');
+  }
 }
 
 export async function handleMunicipalArcgisRequest<
@@ -76,6 +86,7 @@ export async function handleMunicipalArcgisRequest<
 ): Promise<Response> {
   const authed = req as AuthedRequest;
   if (!authed.auth && !(req as Request & { user?: unknown }).user) {
+    setNoStoreHeader(res);
     return res.status(401).json({
       code: 'UNAUTHENTICATED',
       message: 'Authentication required.',
@@ -87,6 +98,7 @@ export async function handleMunicipalArcgisRequest<
     const result = await config.execute(query);
 
     if (result.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+      setNoStoreHeader(res);
       const status = result.unavailableReason === 'timeout' ? 504 : 502;
       return res.status(status).json({
         code: result.unavailableReason === 'timeout' ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
@@ -97,8 +109,21 @@ export async function handleMunicipalArcgisRequest<
 
     return res.status(200).json({ data: result });
   } catch (error) {
+    setNoStoreHeader(res);
     if (config.isInputError(error)) {
       return res.status(400).json({ code: error.code, message: error.message });
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('[MUNICIPAL_ARCGIS_ERROR]', {
+      status: 500,
+      code: config.unexpectedErrorCode,
+      detail,
+    });
+    const reportException = config.captureException ?? captureServerException;
+    try {
+      reportException(error);
+    } catch {
+      // Telemetry must never break the response path.
     }
     return res.status(500).json({
       code: config.unexpectedErrorCode,
