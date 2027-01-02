@@ -168,6 +168,9 @@ export function buildPilotFallbackHref(erfNumber: string, suburb?: string): stri
 
 export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
   const tier = DOSSIER_TIERS[profile];
+  if (profile === 'SITE_SITING_QUALIFICATION') {
+    return `I acknowledge that ${tier.title} (${tier.shortLabel}) is an indicative B2B pre-qualification screening pack combining CapeWise deterministic scoring, DMS 2015 rules, truck freight bands, NEMA EIA threshold flags, and fail-closed Eskom/municipal grid notices. It excludes raw restricted municipal datasets and does not replace formal engineering sign-off, an official City of Cape Town zoning certificate, or utility connection approval.`;
+  }
   if (profile === 'TIER_3_LIQUOR_SITING') {
     return `I acknowledge that ${tier.title} (${tier.shortLabel}) is indicative regulatory intelligence only and does not replace an official City of Cape Town zoning certificate, a South African Police Service Designated Liquor Officer (DLO) report, or formal adjudication by the Western Cape Liquor Authority (WCLA) Liquor Licensing Tribunal.`;
   }
@@ -767,6 +770,22 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 >
                   <p className="font-semibold text-state-warning mb-1">WCLA Statutory Advisory Notice</p>
                   <p className="text-fg-secondary">{LIQUOR_STATUTORY_DISCLAIMER}</p>
+                </div>
+              )}
+
+              {/* Site Siting Qualification Pack statutory & fail-closed grid notice */}
+              {selectedProfile === 'SITE_SITING_QUALIFICATION' && (
+                <div
+                  role="note"
+                  data-testid="checkout-siting-qualification-disclaimer"
+                  className="p-3 rounded-lg border border-state-warning-border bg-state-warning-bg text-xs text-fg-primary leading-relaxed space-y-1"
+                >
+                  <p className="font-semibold text-state-warning">
+                    Statutory Pre-Qualification &amp; Fail-Closed Grid Notice
+                  </p>
+                  <p className="text-fg-secondary">
+                    Bundles CapeWise deterministic siting scores, DMS 2015 rules, truck freight bands, NEMA EIA threshold flags, and fail-closed Eskom direct-supply / unmapped-grid notices. Raw restricted municipal ODP datasets are excluded pending commercial clearance.
+                  </p>
                 </div>
               )}
 

@@ -88,7 +88,13 @@ import {
   validateCheckoutRedirectUrl,
 } from '../../server/http/checkoutUrls.ts';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'TIER_3_LIQUOR_SITING';
+export type DossierProfile =
+  | 'TIER_1_FACTUAL'
+  | 'TIER_2_FEASIBILITY'
+  | 'TIER_3_LIQUOR_SITING'
+  | 'SITE_SITING_QUALIFICATION';
+
+export const SITE_SITING_QUALIFICATION_PRICE_ZAR = 950;
 
 export interface CreateCheckoutParams {
   profile: DossierProfile;
@@ -251,13 +257,15 @@ const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
   TIER_1_FACTUAL: 1,
   TIER_2_FEASIBILITY: 2,
   TIER_3_LIQUOR_SITING: 3,
+  SITE_SITING_QUALIFICATION: 4,
 };
 
 /**
  * Check whether an entitlement token's dossier profile covers the requested profile.
  * TIER_2_FEASIBILITY covers both TIER_2_FEASIBILITY and TIER_1_FACTUAL;
  * TIER_1_FACTUAL covers only TIER_1_FACTUAL;
- * TIER_3_LIQUOR_SITING is a specialized WCLA SKU that covers only TIER_3_LIQUOR_SITING.
+ * TIER_3_LIQUOR_SITING and SITE_SITING_QUALIFICATION are specialized SKUs that
+ * cover only their own respective profile.
  * Unknown or missing profiles fail closed.
  */
 export function doesProfileCover(
@@ -267,6 +275,15 @@ export function doesProfileCover(
   if (!tokenProfile || !requestedProfile) return false;
   if (tokenProfile === 'TIER_3_LIQUOR_SITING' || requestedProfile === 'TIER_3_LIQUOR_SITING') {
     return tokenProfile === 'TIER_3_LIQUOR_SITING' && requestedProfile === 'TIER_3_LIQUOR_SITING';
+  }
+  if (
+    tokenProfile === 'SITE_SITING_QUALIFICATION' ||
+    requestedProfile === 'SITE_SITING_QUALIFICATION'
+  ) {
+    return (
+      tokenProfile === 'SITE_SITING_QUALIFICATION' &&
+      requestedProfile === 'SITE_SITING_QUALIFICATION'
+    );
   }
   const tokenRank = DOSSIER_PROFILE_RANK[tokenProfile as DossierProfile];
   const requestedRank = DOSSIER_PROFILE_RANK[requestedProfile as DossierProfile];
@@ -924,7 +941,9 @@ export class PaymentGatewayService {
         ? 199
         : profile === 'TIER_3_LIQUOR_SITING'
           ? 550
-          : 450;
+          : profile === 'SITE_SITING_QUALIFICATION'
+            ? SITE_SITING_QUALIFICATION_PRICE_ZAR
+            : 450;
     if (priorPaidAmountZar && priorPaidAmountZar > 0 && profile === 'TIER_2_FEASIBILITY') {
       const upgradeDelta = Math.max(0, basePrice - priorPaidAmountZar);
       return { amountZar: upgradeDelta, isUpgrade: true };
@@ -1047,7 +1066,9 @@ export class PaymentGatewayService {
         ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
         : params.profile === 'TIER_3_LIQUOR_SITING'
           ? `CapeWise WCLA Liquor Siting Dossier (Erf ${params.erfNumber} ${params.suburb})`
-          : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
+          : params.profile === 'SITE_SITING_QUALIFICATION'
+            ? `CapeWise Site Siting Qualification Pack (Erf ${params.erfNumber} ${params.suburb})`
+            : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
 
     const session = await this.provider.createSession({
       amountZar,

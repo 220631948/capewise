@@ -35,18 +35,33 @@
  * ============================================================
  */
 
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, RefreshCw, WifiOff } from 'lucide-react';
+import React, { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useInRouterContext } from 'react-router';
+import { ArrowRight, Lock, RefreshCw, ShieldCheck, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type { IndustrialSitingScorecard } from '@/types/industrialScorecard';
 import { AuthContext } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/Button';
+import { ProgressiveAuthGateCard } from '@/components/auth/ProgressiveAuthGateCard';
 import { IndustrialScorecardCard } from './IndustrialScorecardCard';
 import {
   extractIndustrialParcelIdentity,
   fetchIndustrialScorecard,
   type IndustrialScorecardClientDeps,
 } from '@/services/planning/industrialScorecardClient';
+import {
+  INDUSTRIAL_DMS_STATUTORY_NOTICE,
+} from '@/services/planning/IndustrialSitingScorecardService';
+import {
+  GRID_CAPACITY_STATUTORY_NOTICE,
+  GRID_UNMAPPED_SUPPLY_NOTE,
+} from '@/services/infrastructure/gridCapacityService';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  })),
+);
 
 type SectionState =
   | { kind: 'loading'; slow: boolean }
@@ -61,17 +76,46 @@ const SLOW_NETWORK_MS = 6_000;
 
 export interface IndustrialScorecardSectionProps {
   feature: ErfRecord;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
   clientDeps?: IndustrialScorecardClientDeps;
 }
 
 export const IndustrialScorecardSection: React.FC<IndustrialScorecardSectionProps> = ({
   feature,
+  onSignIn,
+  onSignUp,
+  onExportDossier,
   clientDeps,
 }) => {
+  const inRouter = useInRouterContext();
   const authContext = useContext(AuthContext);
   const authUser = authContext?.user ?? null;
   const authUid = authUser?.uid ?? null;
   const authLoading = Boolean(authContext?.loading);
+  const [qualificationModalOpen, setQualificationModalOpen] = useState(false);
+
+  const parcelLabels = useMemo(() => {
+    const anyFeat = feature as unknown as Record<string, unknown>;
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    const clean = (v: unknown): string =>
+      typeof v === 'string' && v.trim() !== '' ? v.trim() : typeof v === 'number' ? String(v) : '';
+    return {
+      erfNumber:
+        clean(anyFeat.erfNumber) ||
+        clean(props.erfNumber) ||
+        clean(props.ERF_NO) ||
+        clean(feature.id) ||
+        '',
+      suburb:
+        clean(anyFeat.suburb) ||
+        clean(props.suburb) ||
+        clean(props.SUBURB) ||
+        clean(props.OFC_SBRB_NAME) ||
+        'Cape Town',
+    };
+  }, [feature]);
 
   const identity = useMemo(() => extractIndustrialParcelIdentity(feature), [feature]);
   const parcelId = identity.parcelId;
@@ -173,11 +217,29 @@ export const IndustrialScorecardSection: React.FC<IndustrialScorecardSectionProp
 
     return (
       <div className="space-y-2">
-        <IndustrialScorecardCard scorecard={state.scorecard} />
+        <IndustrialScorecardCard
+          scorecard={state.scorecard}
+          onOrderQualificationPack={() => setQualificationModalOpen(true)}
+          onExportDossier={onExportDossier}
+        />
         {hasDegradedUpstream && (
           <Button variant="secondary" size="sm" className="min-h-[44px]" onClick={retry}>
             <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" /> Refresh Scorecard
           </Button>
+        )}
+        {qualificationModalOpen && (
+          <Suspense fallback={null}>
+            <CommercialSnapshotCheckoutModal
+              isOpen={qualificationModalOpen}
+              onClose={() => setQualificationModalOpen(false)}
+              user={authUser}
+              erfNumber={parcelLabels.erfNumber || state.scorecard.parcelId}
+              suburb={parcelLabels.suburb}
+              sg26={state.scorecard.parcelSg26 ?? sg26 ?? undefined}
+              initialProfile="SITE_SITING_QUALIFICATION"
+              metadata={{ sitingVertical: 'data_centre_power' }}
+            />
+          </Suspense>
         )}
       </div>
     );
@@ -210,14 +272,73 @@ export const IndustrialScorecardSection: React.FC<IndustrialScorecardSectionProp
     );
   }
 
-  if (state.kind === 'unauthorized' || state.kind === 'forbidden') {
+  if (state.kind === 'unauthorized') {
+    const publicScreenerLinkClass =
+      'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-control bg-muted hover:bg-elevated px-3.5 py-2 text-xs font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]';
+    return (
+      <div className="space-y-2.5" data-testid="industrial-scorecard-guest-preview">
+        <ProgressiveAuthGateCard
+          testId="industrial-scorecard-auth-gate"
+          title="Industrial & Data-Centre Siting Scorecard"
+          description="Sign in to unlock full substation MVA capacity, spare breaker counts, truck freight drive-time tables, and NEMA EIA thresholds for this parcel."
+          teaserMetrics={[
+            {
+              label: 'DMS Zoning',
+              value: zoningCode ?? 'Unmapped',
+              tone: zoningCode && /^(GI|RI)/i.test(zoningCode) ? 'success' : 'info',
+            },
+            {
+              label: 'Substation MVA',
+              value: 'Sign in to view',
+              tone: 'warning',
+            },
+            {
+              label: 'Freight & EIA',
+              value: 'Locked preview',
+              tone: 'neutral',
+            },
+          ]}
+          teaserNotice={`${INDUSTRIAL_DMS_STATUTORY_NOTICE} ${GRID_CAPACITY_STATUTORY_NOTICE} ${GRID_UNMAPPED_SUPPLY_NOTE}`}
+          onSignIn={onSignIn}
+          onSignUp={onSignUp}
+          onExportDossier={onExportDossier}
+          exportDossierLabel="Order Siting Pack"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-default bg-elevated px-3.5 py-2.5">
+          <p className="flex items-center gap-1.5 text-xs text-fg-secondary">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+            <span>Want a quick guest teaser across all 5 B2B siting verticals?</span>
+          </p>
+          {inRouter ? (
+            <Link
+              to="/infrastructure-siting"
+              data-testid="industrial-public-screener-link"
+              className={publicScreenerLinkClass}
+            >
+              <span>Open Public Siting Screener</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          ) : (
+            <a
+              href="/infrastructure-siting"
+              data-testid="industrial-public-screener-link"
+              className={publicScreenerLinkClass}
+            >
+              <span>Open Public Siting Screener</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (state.kind === 'forbidden') {
     return (
       <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
-          {state.kind === 'unauthorized'
-            ? 'Sign in to view the industrial and data-centre siting scorecard for this parcel.'
-            : 'Your account does not have access to industrial siting scorecards.'}
+          Your account does not have access to industrial siting scorecards.
         </p>
       </div>
     );

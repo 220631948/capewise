@@ -154,6 +154,7 @@ export const PUBLIC_TOOL_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'semigration-screener', fullPath: '/semigration-screener', canonicalTarget: '/semigration-screener', disposition: 'nav', guard: 'public' },
   { path: 'wayleave-screener', fullPath: '/wayleave-screener', canonicalTarget: '/wayleave-screener', disposition: 'nav', guard: 'public' },
   { path: 'inclusionary-housing', fullPath: '/inclusionary-housing', canonicalTarget: '/inclusionary-housing', disposition: 'nav', guard: 'public' },
+  { path: 'infrastructure-siting', fullPath: '/infrastructure-siting', canonicalTarget: '/infrastructure-siting', disposition: 'nav', guard: 'public' },
   { path: 'verify', fullPath: '/verify', canonicalTarget: '/verify', disposition: 'nav', guard: 'public' },
   { path: 'verify/:sealId', fullPath: '/verify/:sealId', canonicalTarget: '/verify/:sealId', disposition: 'subroute', guard: 'public' },
 ] as const;

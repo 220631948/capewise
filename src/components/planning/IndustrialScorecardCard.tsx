@@ -40,16 +40,24 @@
  */
 
 import React from 'react';
+import { Link, useInRouterContext } from 'react-router';
 import {
   AlertTriangle,
+  ArrowRight,
+  Building2,
   Factory,
+  FileText,
   Info,
+  Key,
   ShieldCheck,
   Truck,
   Wind,
   Zap,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/Button';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 import type {
   IndustrialEiaFlag,
   IndustrialSitingScorecard,
@@ -57,6 +65,8 @@ import type {
 
 export interface IndustrialScorecardCardProps {
   scorecard: IndustrialSitingScorecard;
+  onOrderQualificationPack?: () => void;
+  onExportDossier?: () => void;
   className?: string;
 }
 
@@ -113,10 +123,26 @@ function severityLabel(severity: IndustrialEiaFlag['severity']): string {
 
 export const IndustrialScorecardCard: React.FC<IndustrialScorecardCardProps> = ({
   scorecard,
+  onOrderQualificationPack,
+  onExportDossier,
   className = '',
 }) => {
+  const inRouter = useInRouterContext();
   const { zoning, grid, freight, airQualityPm10, eiaFlags, statutoryNotices } = scorecard;
   const yard = zoning.industrialYard;
+  const qualificationTier = DOSSIER_TIERS.SITE_SITING_QUALIFICATION;
+  const enterprisePlan = PLAN_CATALOG.enterprise;
+
+  const renderNavLink = (to: string, label: React.ReactNode, linkClassName: string, testId?: string) =>
+    inRouter ? (
+      <Link to={to} className={linkClassName} data-testid={testId}>
+        {label}
+      </Link>
+    ) : (
+      <a href={to} className={linkClassName} data-testid={testId}>
+        {label}
+      </a>
+    );
 
   const turningBadge =
     yard?.heavyVehicleTurningEnvelope.status === 'adequate'
@@ -395,7 +421,58 @@ export const IndustrialScorecardCard: React.FC<IndustrialScorecardCardProps> = (
         </ul>
       </div>
 
-      {/* 5. Mandatory Statutory & Advisory Notices */}
+      {/* 5. B2B Conversion Hooks: Qualification Pack, Enterprise Seats & API Access */}
+      <div
+        data-testid="industrial-scorecard-conversion-bar"
+        className="border-t border-border-default pt-4 space-y-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
+            Qualification Pack &amp; Team Rollout
+          </h4>
+          <span className="text-[11px] font-mono text-fg-secondary">
+            {qualificationTier.shortLabel} · Enterprise R{enterprisePlan.monthlyPriceZar.toLocaleString('en-ZA')}/mo
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {(onOrderQualificationPack || onExportDossier) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              onClick={onOrderQualificationPack ?? onExportDossier}
+              data-testid="industrial-order-qualification-pack"
+              className="min-h-[44px] text-xs font-semibold cursor-pointer"
+            >
+              <FileText className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              Order {qualificationTier.title} ({qualificationTier.shortLabel})
+            </Button>
+          )}
+          {renderNavLink(
+            '/app/settings?tab=billing',
+            <>
+              <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                Enterprise Seats ({enterprisePlan.maxUsers} seats · R{enterprisePlan.monthlyPriceZar.toLocaleString('en-ZA')}/mo)
+              </span>
+            </>,
+            'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-control bg-muted hover:bg-elevated px-3 py-2 text-xs font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
+            'industrial-enterprise-upgrade-link',
+          )}
+          {renderNavLink(
+            '/developers',
+            <>
+              <Key className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Request cw_live_* API Access</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </>,
+            'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-default bg-elevated hover:bg-muted px-3 py-2 text-xs font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
+            'industrial-developers-api-link',
+          )}
+        </div>
+      </div>
+
+      {/* 6. Mandatory Statutory & Advisory Notices */}
       <div className="border-t border-border-default pt-3 space-y-2 text-xs text-fg-secondary">
         <p className="flex items-start gap-2">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />

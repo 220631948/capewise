@@ -805,7 +805,10 @@ import { createAccessibilityRouter } from './src/server/routes/accessibilityRout
 import { createAccessibilityHealthHandler } from './src/server/routes/accessibilityHealthRoute.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
 import type { AccessibilityHealthMonitor } from './src/server/accessibilityHealthMonitor.ts';
-import { createIndustrialScorecardHandler } from './src/server/routes/industrialScorecardRoutes.ts';
+import {
+  createIndustrialScorecardHandler,
+  createOptionalIndustrialAuthMiddleware,
+} from './src/server/routes/industrialScorecardRoutes.ts';
 import { createNdviRouter } from './src/server/routes/ndviRoutes.ts';
 import { createCadastreTilesHealthHandler } from './src/server/routes/cadastreTilesHealthRoute.ts';
 import { createGeocodeRouter } from './src/server/routes/geocodeRoutes.ts';
@@ -3532,11 +3535,13 @@ async function startServer() {
         verifiedEmail,
       };
       const resolvedProfile = (
-        profile === 'TIER_3_LIQUOR_SITING'
-          ? 'TIER_3_LIQUOR_SITING'
-          : profile === 'TIER_2_FEASIBILITY'
-            ? 'TIER_2_FEASIBILITY'
-            : 'TIER_1_FACTUAL'
+        profile === 'SITE_SITING_QUALIFICATION'
+          ? 'SITE_SITING_QUALIFICATION'
+          : profile === 'TIER_3_LIQUOR_SITING'
+            ? 'TIER_3_LIQUOR_SITING'
+            : profile === 'TIER_2_FEASIBILITY'
+              ? 'TIER_2_FEASIBILITY'
+              : 'TIER_1_FACTUAL'
       ) as DossierProfile;
       let priorPaidAmountZar = 0;
       let upgradeFromOrderId: string | undefined;
@@ -6945,14 +6950,15 @@ async function startServer() {
     }
   });
 
-  // Industrial & Data-Centre Parcel Siting Scorecard API
+  // Industrial & Data-Centre Parcel Siting Scorecard API (dual-mode: rate-limited guest teaser or full authenticated scorecard)
   app.get(
     '/api/planning/parcel/:id/industrial-scorecard',
     planningLimiter,
-    requireAuth(),
+    createOptionalIndustrialAuthMiddleware(requireAuth()),
     createIndustrialScorecardHandler({
       resolveParcel: (parcelId) => resolvePlanningParcel(parcelId),
       assertPlanningId,
+      requireAuthForFull: true,
       scorecardDeps: {
         routingProvider: valhallaRoutingProvider,
       },
@@ -8715,6 +8721,7 @@ async function startServer() {
         'TIER_1_FACTUAL',
         'TIER_2_FEASIBILITY',
         'TIER_3_LIQUOR_SITING',
+        'SITE_SITING_QUALIFICATION',
       ];
       if (!allowedProfiles.includes(profile as DossierProfile)) {
         return res.status(400).json({
@@ -8739,6 +8746,9 @@ async function startServer() {
                 : {}),
               ...(typeof metadata.sundayTradingRequested === 'boolean'
                 ? { sundayTradingRequested: metadata.sundayTradingRequested }
+                : {}),
+              ...(typeof metadata.sitingVertical === 'string' && metadata.sitingVertical.trim().length > 0
+                ? { sitingVertical: metadata.sitingVertical.trim().slice(0, 48) }
                 : {}),
             }
           : undefined;

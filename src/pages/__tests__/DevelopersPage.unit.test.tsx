@@ -40,7 +40,7 @@ async function withDom(fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Prom
 }
 
 describe('DevelopersPage (/developers)', () => {
-  it('renders all 11 MCP tools, Claude Desktop and Cursor configs, and ZAR plan quotas', async () => {
+  it('renders all 13 MCP tools, Claude Desktop and Cursor configs, and ZAR plan quotas', async () => {
     await withDom(async ({ container }) => {
       const root = createRoot(container);
       await act(async () => {
@@ -50,10 +50,12 @@ describe('DevelopersPage (/developers)', () => {
       });
 
       const text = container.textContent || '';
-      assert.equal(MCP_TOOL_CATALOG.length, 11);
+      assert.equal(MCP_TOOL_CATALOG.length, 13);
       for (const tool of MCP_TOOL_CATALOG) {
         assert.ok(text.includes(tool.name), `Expected tool ${tool.name} to be listed on /developers`);
       }
+      assert.ok(text.includes('industrial_siting_scorecard'));
+      assert.ok(text.includes('infrastructure_siting_screen'));
 
       // Claude Desktop snippet visible by default
       assert.ok(text.includes('claude_desktop_config.json'));

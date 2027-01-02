@@ -113,4 +113,57 @@ describe('POST /api/mcp/sandbox', () => {
       assert.equal(badArgsJson.code, 'INVALID_SANDBOX_ARGUMENTS');
     });
   });
+
+  test('executes industrial_siting_scorecard and infrastructure_siting_screen teasers and rejects [0, 0]', async () => {
+    await withSandboxServer(async (baseUrl) => {
+      const indRes = await fetch(`${baseUrl}/api/mcp/sandbox`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tool: 'industrial_siting_scorecard',
+          arguments: { zoningCode: 'GI2', parcelAreaM2: 12000, coordinates: [18.5162, -33.8764] },
+        }),
+      });
+      assert.equal(indRes.status, 200);
+      const indJson = (await indRes.json()) as Record<string, any>;
+      assert.equal(indJson.ok, true);
+      assert.equal(indJson.result.mode, 'teaser');
+      assert.equal(indJson.result.telemetryLocked, true);
+      assert.equal(indJson.result.grid.installedMva, null);
+      assert.equal(indJson.result.grid.spareBreakers, null);
+      assert.ok(indJson.result.statutoryNotices.eskomDirectSupplyNotice);
+
+      const infraRes = await fetch(`${baseUrl}/api/mcp/sandbox`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tool: 'infrastructure_siting_screen',
+          arguments: { profile: 'grid_scale_bess', zoningCode: 'GI2', coordinates: [18.5162, -33.8764] },
+        }),
+      });
+      assert.equal(infraRes.status, 200);
+      const infraJson = (await infraRes.json()) as Record<string, any>;
+      assert.equal(infraJson.ok, true);
+      assert.equal(infraJson.result.mode, 'teaser');
+      assert.equal(infraJson.result.telemetryLocked, true);
+      assert.equal(infraJson.result.substationSummary.installedMva, null);
+      assert.equal(infraJson.result.bufferSummary.buffersLocked, true);
+      assert.ok(infraJson.result.notices.eskomDirectSupplyCaveat);
+
+      // Reject [0, 0] Null Island on both siting tools
+      for (const tool of ['industrial_siting_scorecard', 'infrastructure_siting_screen']) {
+        const nullIslandRes = await fetch(`${baseUrl}/api/mcp/sandbox`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tool,
+            arguments: { coordinates: [0, 0], zoningCode: 'GI2', profile: '5g_mast' },
+          }),
+        });
+        assert.equal(nullIslandRes.status, 400);
+        const nullIslandJson = (await nullIslandRes.json()) as Record<string, any>;
+        assert.equal(nullIslandJson.code, 'INVALID_SANDBOX_ARGUMENTS');
+      }
+    });
+  });
 });

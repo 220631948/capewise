@@ -78,15 +78,26 @@ const okMockFetch = (async (input: Parameters<typeof fetch>[0]) => {
 }) as unknown as typeof fetch;
 
 describe('POST /api/infrastructure/siting-screen', () => {
-  it('returns 401 when unauthenticated', async () => {
+  it('returns 200 redacted guest teaser when unauthenticated (withholding MVA, breakers, and parcel buffers)', async () => {
+    clearGridCapacityCache();
     const req = {
       body: { coordinates: [18.491, -33.911], profile: '5g_mast', zoningCode: 'GI1' },
     } as unknown as Request;
     const { res, getStatus, getBody } = makeRes();
 
     await handleInfrastructureSitingRequest(req, res, { fetchImpl: okMockFetch });
-    assert.equal(getStatus(), 401);
-    assert.equal(getBody().code, 'UNAUTHENTICATED');
+    assert.equal(getStatus(), 200);
+    assert.equal(getBody().mode, 'teaser');
+    const data = getBody().data as Record<string, any>;
+    assert.equal(data.telemetryLocked, true);
+    assert.equal(data.substationSummary.installedMva, null);
+    assert.equal(data.substationSummary.firmMva, null);
+    assert.equal(data.substationSummary.spareBreakers, null);
+    assert.equal(data.bufferSummary.buffersLocked, true);
+    assert.equal(data.buffers, undefined);
+    assert.ok(data.notices?.statutoryDisclaimer);
+    assert.ok(data.notices?.gridCapacityNotice);
+    assert.ok(data.notices?.gridSupplyNote);
   });
 
   it('returns 400 on [0, 0] or invalid coordinates', async () => {
@@ -186,7 +197,10 @@ describe('POST /api/infrastructure/siting-screen', () => {
       assert.ok(addr && typeof addr === 'object');
       const response = await fetch(`http://127.0.0.1:${addr.port}/api/infrastructure/siting-screen`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer test-token',
+        },
         body: JSON.stringify({
           coordinates: [18.491, -33.911],
           profile: '5g_mast',

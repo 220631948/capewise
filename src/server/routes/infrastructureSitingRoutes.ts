@@ -32,7 +32,13 @@
  * ============================================================
  */
 
-import { Router, type Request, type Response, type RequestHandler } from 'express';
+import {
+  Router,
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { AuthedRequest } from '../authGuard.ts';
 import {
@@ -45,6 +51,140 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   extractValidLngLat,
 } from '../../utils/coordinateGuards.ts';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags.ts';
+import type {
+  InfrastructureSitingResult,
+  InfrastructureSitingTeaser,
+  InfrastructureSuitabilityBand,
+} from '../../types/infrastructureSiting.ts';
+
+function hasAuthorizationHeader(req: Request): boolean {
+  const raw = req.headers?.authorization;
+  return typeof raw === 'string' && raw.trim().length > 0;
+}
+
+/**
+ * Dual-mode auth middleware for POST /api/infrastructure/siting-screen.
+ * Guests without an Authorization header proceed to the redacted teaser branch;
+ * callers presenting a Bearer token are verified by requireAuthMiddleware.
+ */
+export function createOptionalSitingAuthMiddleware(
+  requireAuthMiddleware: RequestHandler,
+): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!hasAuthorizationHeader(req)) {
+      res.locals.sitingAuthenticated = false;
+      next();
+      return;
+    }
+
+    const onVerified: NextFunction = (err?: unknown) => {
+      if (err) {
+        next(err);
+        return;
+      }
+      res.locals.sitingAuthenticated = true;
+      next();
+    };
+
+    try {
+      const maybePromise = requireAuthMiddleware(req, res, onVerified) as unknown;
+      if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+        void (maybePromise as Promise<unknown>).catch(next);
+      }
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+function classifySitingSuitabilityBand(
+  result: InfrastructureSitingResult,
+): InfrastructureSuitabilityBand {
+  if (result.scorecard.verdict === 'INCOMPLETE_DATA') return 'INCOMPLETE_DATA';
+  if (result.scorecard.verdict === 'BLOCKED') return 'CONSTRAINED';
+  if (result.scorecard.verdict === 'PASS' && result.scorecard.compositeScore >= 75) {
+    return 'HIGH';
+  }
+  return 'MODERATE';
+}
+
+function classifySitingGridBand(
+  result: InfrastructureSitingResult,
+): InfrastructureSitingTeaser['substationSummary']['gridBand'] {
+  if (result.substationSummary.evidenceTier === 'NO_MAPPED_CAPACITY_ZONE') {
+    return 'ESKOM_OR_UNMAPPED';
+  }
+  if (result.substationSummary.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+    return 'UNAVAILABLE';
+  }
+  if (
+    (typeof result.substationSummary.firmMva === 'number' && result.substationSummary.firmMva >= 5) ||
+    result.substationSummary.spareCapacityFlag === 1
+  ) {
+    return 'HEADROOM_MAPPED';
+  }
+  return 'CONSTRAINED';
+}
+
+/**
+ * Redacts a full InfrastructureSitingResult into a guest teaser:
+ * preserves banded suitability tier, DMS 2015 zoning consent status, buffer
+ * summary counts, and mandatory statutory + fail-closed Eskom notices while
+ * withholding substation MVA figures, spare breaker counts, and parcel-level
+ * spatial buffer distances/layers.
+ */
+export function redactInfrastructureSitingForGuest(
+  result: InfrastructureSitingResult,
+): InfrastructureSitingTeaser {
+  let flaggedLayerCount = 0;
+  let clearLayerCount = 0;
+  let unavailableLayerCount = 0;
+  for (const buf of result.buffers) {
+    if (buf.status === 'FLAGGED') flaggedLayerCount += 1;
+    else if (buf.status === 'UNAVAILABLE') unavailableLayerCount += 1;
+    else clearLayerCount += 1;
+  }
+
+  return {
+    profile: result.profile,
+    profileLabel: result.profileLabel,
+    coordinates: result.coordinates,
+    parcelSg26: result.parcelSg26,
+    telemetryLocked: true,
+    coctCommercialClearanceApproved: COCT_COMMERCIAL_CLEARANCE_APPROVED,
+    suitabilityBand: classifySitingSuitabilityBand(result),
+    verdict: result.scorecard.verdict,
+    substationSummary: {
+      evidenceTier: result.substationSummary.evidenceTier,
+      gridBand: classifySitingGridBand(result),
+      primarySubstationName: result.substationSummary.primarySubstationName,
+      voltageLabel: result.substationSummary.voltageLabel,
+      installedMva: null,
+      firmMva: null,
+      spareCapacityFlag: null,
+      spareBreakers: null,
+    },
+    statutory: {
+      zoneCode: result.statutory.zoneCode,
+      zoneName: result.statutory.zoneName,
+      statutoryUseName: result.statutory.statutoryUseName,
+      regulatoryStatus: result.statutory.regulatoryStatus,
+      applicationType: result.statutory.applicationType,
+      dmsItem130Applicable: result.statutory.dmsItem130.applicable,
+      dmsItem130FlagCount: result.statutory.dmsItem130.flags.length,
+    },
+    bufferSummary: {
+      buffersLocked: true,
+      checkedLayerCount: result.buffers.length,
+      flaggedLayerCount,
+      clearLayerCount,
+      unavailableLayerCount,
+    },
+    notices: result.notices,
+    evaluatedAt: result.provenance.evaluatedAt,
+  };
+}
 
 export async function handleInfrastructureSitingRequest(
   req: Request,
@@ -52,12 +192,11 @@ export async function handleInfrastructureSitingRequest(
   deps: InfrastructureSitingDependencies = {},
 ): Promise<Response> {
   const authed = req as AuthedRequest;
-  if (!authed.auth && !(req as Request & { user?: unknown }).user) {
-    return res.status(401).json({
-      code: 'UNAUTHENTICATED',
-      message: 'Authentication required.',
-    });
-  }
+  const isAuthenticated = Boolean(
+    authed.auth ||
+      (req as Request & { user?: unknown }).user ||
+      res.locals?.sitingAuthenticated === true,
+  );
 
   const body = (req.body ?? {}) as Record<string, unknown>;
   const rawCoords =
@@ -103,7 +242,21 @@ export async function handleInfrastructureSitingRequest(
       deps,
     );
 
-    return res.status(200).json({ data: result });
+    const requestedTeaser =
+      typeof body.mode === 'string' && body.mode.trim().toLowerCase() === 'teaser';
+    if (!isAuthenticated || requestedTeaser) {
+      return res.status(200).json({
+        mode: 'teaser',
+        telemetryLocked: true,
+        data: redactInfrastructureSitingForGuest(result),
+      });
+    }
+
+    return res.status(200).json({
+      mode: 'full',
+      telemetryLocked: false,
+      data: result,
+    });
   } catch (error) {
     if (error instanceof InfrastructureSitingInputError) {
       return res.status(400).json({ code: error.code, message: error.message });
@@ -121,6 +274,7 @@ export function createInfrastructureSitingRouter(
   deps: InfrastructureSitingDependencies = {},
 ): Router {
   const router = Router();
+  const optionalAuth = createOptionalSitingAuthMiddleware(requireAuthMiddleware);
   const limiter =
     rateLimitMiddleware ??
     rateLimit({
@@ -136,7 +290,7 @@ export function createInfrastructureSitingRouter(
   router.post(
     '/api/infrastructure/siting-screen',
     limiter,
-    requireAuthMiddleware,
+    optionalAuth,
     (req, res) => {
       void handleInfrastructureSitingRequest(req, res, deps);
     },

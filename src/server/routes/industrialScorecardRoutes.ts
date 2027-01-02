@@ -34,7 +34,7 @@
  * ============================================================
  */
 
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import {
   evaluateIndustrialSitingScorecard,
   IndustrialScorecardInputError,
@@ -44,6 +44,14 @@ import {
   extractValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
 } from '../../utils/coordinateGuards';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../config/complianceFlags';
+import type {
+  IndustrialGridBand,
+  IndustrialScorecardTeaser,
+  IndustrialSitingScorecard,
+  IndustrialSuitabilityBand,
+} from '../../types/industrialScorecard';
+import type { AuthedRequest } from '../authGuard';
 
 export interface IndustrialScorecardParcelRecord {
   id: string;
@@ -60,6 +68,157 @@ export interface IndustrialScorecardRouteDependencies {
   resolveParcel: (parcelId: string) => IndustrialScorecardParcelRecord | undefined;
   assertPlanningId?: (parcelId: string) => void;
   scorecardDeps?: IndustrialScorecardDependencies;
+  /**
+   * When true, unauthenticated requests (no req.auth / req.user /
+   * res.locals.industrialScorecardAuthenticated) automatically receive a
+   * redacted guest teaser instead of full MVA, breaker, and freight tables.
+   */
+  requireAuthForFull?: boolean;
+}
+
+function hasAuthorizationHeader(req: Request): boolean {
+  const raw = req.headers?.authorization;
+  return typeof raw === 'string' && raw.trim().length > 0;
+}
+
+/**
+ * Dual-mode auth middleware: guests without an Authorization header proceed
+ * to the redacted teaser branch (HTTP 200); callers presenting a Bearer token
+ * are verified by requireAuthMiddleware (returning 401 if invalid/expired).
+ */
+export function createOptionalIndustrialAuthMiddleware(
+  requireAuthMiddleware: RequestHandler,
+): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!hasAuthorizationHeader(req)) {
+      res.locals.industrialScorecardAuthenticated = false;
+      next();
+      return;
+    }
+
+    const onVerified: NextFunction = (err?: unknown) => {
+      if (err) {
+        next(err);
+        return;
+      }
+      res.locals.industrialScorecardAuthenticated = true;
+      next();
+    };
+
+    try {
+      const maybePromise = requireAuthMiddleware(req, res, onVerified) as unknown;
+      if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+        void (maybePromise as Promise<unknown>).catch(next);
+      }
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+function classifyIndustrialGridBand(scorecard: IndustrialSitingScorecard): IndustrialGridBand {
+  if (scorecard.grid.evidenceTier === 'NO_MAPPED_CAPACITY_ZONE') {
+    return 'ESKOM_OR_UNMAPPED';
+  }
+  if (scorecard.grid.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+    return 'UNAVAILABLE';
+  }
+  if (
+    (typeof scorecard.grid.firmMva === 'number' && scorecard.grid.firmMva >= 5) ||
+    scorecard.grid.spareCapacityFlag === 1
+  ) {
+    return 'HEADROOM_MAPPED';
+  }
+  return 'CONSTRAINED';
+}
+
+function classifyIndustrialSuitabilityBand(
+  scorecard: IndustrialSitingScorecard,
+  gridBand: IndustrialGridBand,
+): IndustrialSuitabilityBand {
+  if (gridBand === 'ESKOM_OR_UNMAPPED' || gridBand === 'UNAVAILABLE') {
+    return 'UNMAPPED';
+  }
+  const hasRequiredEia = scorecard.eiaFlags.some((flag) => flag.severity === 'required');
+  if (
+    scorecard.zoning.isIndustrialZone &&
+    gridBand === 'HEADROOM_MAPPED' &&
+    !hasRequiredEia
+  ) {
+    return 'HIGH';
+  }
+  if (scorecard.zoning.isIndustrialZone) {
+    return 'MODERATE';
+  }
+  return 'CONSTRAINED';
+}
+
+/**
+ * Redacts a full IndustrialSitingScorecard into a bounded guest teaser:
+ * preserves banded suitability tier, DMS 2015 zoning status, NEMA EIA trigger
+ * counts, and mandatory statutory / Eskom notices while withholding substation
+ * MVA figures, spare breaker counts, raw grid zones, and freight drive-time tables.
+ */
+export function redactIndustrialScorecardForGuest(
+  scorecard: IndustrialSitingScorecard,
+): IndustrialScorecardTeaser {
+  const gridBand = classifyIndustrialGridBand(scorecard);
+  const suitabilityBand = classifyIndustrialSuitabilityBand(scorecard, gridBand);
+
+  let requiredCount = 0;
+  let advisoryCount = 0;
+  let clearCount = 0;
+  for (const flag of scorecard.eiaFlags) {
+    if (flag.severity === 'required') requiredCount += 1;
+    else if (flag.severity === 'threshold_advisory') advisoryCount += 1;
+    else clearCount += 1;
+  }
+
+  return {
+    parcelId: scorecard.parcelId,
+    parcelSg26: scorecard.parcelSg26,
+    coordinates: scorecard.coordinates,
+    evaluatedAt: scorecard.evaluatedAt,
+    telemetryLocked: true,
+    coctCommercialClearanceApproved: COCT_COMMERCIAL_CLEARANCE_APPROVED,
+    suitabilityBand,
+    zoning: {
+      resolvedCode: scorecard.zoning.resolvedCode,
+      zoneName: scorecard.zoning.zoneName,
+      category: scorecard.zoning.category,
+      isIndustrialZone: scorecard.zoning.isIndustrialZone,
+      maxCoverage: scorecard.zoning.maxCoverage,
+      far: scorecard.zoning.far,
+      maxHeight: scorecard.zoning.maxHeight,
+      turningStatus: scorecard.zoning.industrialYard?.heavyVehicleTurningEnvelope.status ?? null,
+    },
+    grid: {
+      evidenceTier: scorecard.grid.evidenceTier,
+      gridBand,
+      primarySubstationName: scorecard.grid.primarySubstationName,
+      voltageLabel: scorecard.grid.voltageLabel,
+      installedMva: null,
+      firmMva: null,
+      spareBreakers: null,
+      spareCapacityFlag: null,
+      isEskomDirectSupplyPossible: scorecard.grid.isEskomDirectSupplyPossible,
+      supplyAreaNote: scorecard.grid.supplyAreaNote,
+      statutoryNotice: scorecard.grid.statutoryNotice,
+    },
+    freight: {
+      status: scorecard.freight.status,
+      costing: scorecard.freight.costing,
+      availableContourBandCount: scorecard.freight.availableContourBandsMinutes.length,
+      destinationCount: scorecard.freight.destinations.length,
+    },
+    eiaSummary: {
+      totalFlags: scorecard.eiaFlags.length,
+      requiredCount,
+      advisoryCount,
+      clearCount,
+    },
+    statutoryNotices: scorecard.statutoryNotices,
+  };
 }
 
 function parseOptionalFiniteNumber(value: unknown): number | null {
@@ -193,8 +352,29 @@ export function createIndustrialScorecardHandler(
         deps.scorecardDeps
       );
 
+      const isAuthenticated = Boolean(
+        (req as AuthedRequest).auth ||
+          (req as Request & { user?: unknown }).user ||
+          res.locals?.industrialScorecardAuthenticated === true,
+      );
+      const requestedTeaser = parseQueryString(req.query?.mode)?.toLowerCase() === 'teaser';
+      const serveTeaser = requestedTeaser || (deps.requireAuthForFull === true && !isAuthenticated);
+
+      if (serveTeaser) {
+        const teaser = redactIndustrialScorecardForGuest(data);
+        res.status(200).json({
+          success: true,
+          mode: 'teaser',
+          telemetryLocked: true,
+          data: teaser,
+        });
+        return;
+      }
+
       res.status(200).json({
         success: true,
+        mode: 'full',
+        telemetryLocked: false,
         data,
       });
     } catch (err) {

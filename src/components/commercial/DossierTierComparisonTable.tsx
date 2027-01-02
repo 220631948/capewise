@@ -30,7 +30,11 @@ import { FACTUAL_RECORD_STATUTORY_BASIS } from '@/services/dossierStatutoryConst
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'TIER_3_LIQUOR_SITING';
+export type DossierProfile =
+  | 'TIER_1_FACTUAL'
+  | 'TIER_2_FEASIBILITY'
+  | 'TIER_3_LIQUOR_SITING'
+  | 'SITE_SITING_QUALIFICATION';
 export type DossierPrivacyMode = 'no_pi' | 'standard';
 
 export const DEFAULT_DOSSIER_PRIVACY_MODE: DossierPrivacyMode = 'no_pi';
@@ -89,6 +93,15 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
     statutoryBasis: 'WCLA Act 4 of 2008 (Sections 34, 36 & 59) & CoCT 2013 Liquor By-law',
     summary:
       'DMS 2015 liquor zoning rights, CoCT 2013 trading-hours category & Section 6 triggers, 500m sensitive-site proximity table, ward-notice metadata, and verification seal.',
+  },
+  SITE_SITING_QUALIFICATION: {
+    id: 'SITE_SITING_QUALIFICATION',
+    title: 'Site Siting Qualification Pack',
+    shortLabel: 'Siting Pack (R950)',
+    priceZar: 950,
+    statutoryBasis: 'DMS 2015 Industrial & Item 130 Rules, NEMA EIA & Fail-Closed Grid Screening',
+    summary:
+      'Deterministic multi-vertical siting score, DMS 2015 industrial & Item 130 rules, truck freight drive-time bands, NEMA EIA flags, fail-closed Eskom grid notices, and verification seal (zero raw restricted municipal dataset redistribution).',
   },
 };
 
@@ -231,6 +244,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
     DOSSIER_TIERS.TIER_1_FACTUAL,
     DOSSIER_TIERS.TIER_2_FEASIBILITY,
     DOSSIER_TIERS.TIER_3_LIQUOR_SITING,
+    DOSSIER_TIERS.SITE_SITING_QUALIFICATION,
   ];
   const isCompact = variant === 'compact';
   const effectiveCredit = upgradeCreditZar > 0 ? Math.min(DOSSIER_TIERS.TIER_1_FACTUAL.priceZar, upgradeCreditZar) : 0;
@@ -260,7 +274,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
       )}
     >
       {/* Interactive Tier Selector Cards */}
-      <div className={cn('grid gap-2', isCompact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3')}>
+      <div className={cn('grid gap-2', isCompact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
         {tiers.map((tier) => {
           const isSelected = selectedProfile === tier.id;
           const baseCardClass = cn(
