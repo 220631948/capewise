@@ -21,8 +21,10 @@
  *
  * KEY ELEMENTS:
  *   - createFieldImportBatch(), insertFieldInspections(), insertInspectionPhotos()
+ *   - persistSurveyImportPackage() (atomic Drizzle transaction + atomic in-memory fallback)
  *   - getFieldInspectionsByParcel(), getFieldInspectionById(), getInspectionPhotosByInspectionId()
- *   - deleteFieldInspection(), deleteExpiredInspectionPhotos(), updateFieldInspectionQa()
+ *   - deleteFieldInspection(), listExpiredInspectionPhotos(), deleteInspectionPhotosByIds(),
+ *     deleteExpiredInspectionPhotos(), updateFieldInspectionQa()
  *
  * DEPENDENCIES:
  *   - ./index (db as sqlDb)
@@ -94,6 +96,23 @@ export interface ExpiredInspectionPhotoRecord {
   blobPath: string;
 }
 
+export interface PersistSurveyImportPackageInput {
+  batch: FieldImportBatchInput;
+  inspections: FieldInspectionInput[];
+  photos: InspectionPhotoInput[];
+}
+
+export interface PersistSurveyImportPackageResult {
+  batch: FieldImportBatchInput;
+  insertedInspections: number;
+  insertedPhotos: number;
+}
+
+export interface SurveySqlTransactionDeps {
+  isSqlActive?: () => boolean;
+  runTransaction?: <T>(fn: (tx: typeof sqlDb) => Promise<T>) => Promise<T>;
+}
+
 // In-memory fallback stores for non-SQL / dev environments
 const memBatches = new Map<string, FieldImportBatchInput & { importedAt: Date }>();
 const memInspections = new Map<string, FieldInspectionInput & { qaStatus: string; qaNotes?: string; evidenceId?: string; createdAt: Date; updatedAt: Date }>();
@@ -162,6 +181,7 @@ export async function createFieldImportBatch(batch: FieldImportBatchInput): Prom
       return batch;
     } catch (err) {
       console.error('[SURVEY-DB] Error inserting batch into PostgreSQL:', err);
+      throw err;
     }
   }
 
@@ -291,11 +311,176 @@ export async function insertInspectionPhotos(
 }
 
 /**
- * Find and delete expired inspection_photos rows older than cutoffDate
- * (optionally scoped to a single tenant) and return their metadata so the
- * caller can safely remove the corresponding blobs or legacy local files.
+ * Persist a survey import batch, its field inspections, and its photo metadata
+ * atomically in a single PostgreSQL transaction (or validated all-or-nothing
+ * in-memory fallback when SQL is inactive).
  */
-export async function deleteExpiredInspectionPhotos(
+export async function persistSurveyImportPackage(
+  input: PersistSurveyImportPackageInput,
+  deps?: SurveySqlTransactionDeps
+): Promise<PersistSurveyImportPackageResult> {
+  const { batch, inspections, photos } = input;
+  const now = new Date();
+  const checkSql = deps?.isSqlActive ?? isSqlActive;
+  const runTx =
+    deps?.runTransaction ??
+    (<T,>(fn: (tx: typeof sqlDb) => Promise<T>) => sqlDb.transaction(fn as any) as Promise<T>);
+
+  if (photos.length > 0 && !batch.tenantId) {
+    throw new Error('tenantId is required to persist inspection photos');
+  }
+
+  if (checkSql()) {
+    try {
+      return await runTx(async (tx) => {
+        await tx.insert(sqlSchema.fieldImportBatches).values({
+          id: batch.id,
+          tenantId: batch.tenantId,
+          surveyorUserId: batch.surveyorUserId,
+          packageUuid: batch.packageUuid,
+          archiveSha256: batch.archiveSha256,
+          recordsCount: batch.recordsCount,
+          photosCount: batch.photosCount,
+          status: batch.status || 'imported',
+          importedAt: now,
+        });
+
+        let insertedInspections = 0;
+        if (inspections.length > 0) {
+          const inspectionRecords = inspections.map((insp) => ({
+            id: insp.id,
+            batchId: insp.batchId,
+            tenantId: insp.tenantId,
+            parcelId: insp.parcelId,
+            surveyorUserId: insp.surveyorUserId,
+            accessStatus: insp.accessStatus,
+            blockageReason: insp.blockageReason,
+            buildingCondition: insp.buildingCondition,
+            observedLandUse: insp.observedLandUse,
+            lat: insp.lat,
+            lng: insp.lng,
+            gnssAccuracyM: insp.gnssAccuracyM,
+            surveyTimestamp: insp.surveyTimestamp || now,
+            notes: insp.notes,
+            qaStatus: insp.qaStatus || 'pending_review',
+            createdAt: now,
+            updatedAt: now,
+          }));
+          await tx.insert(sqlSchema.fieldInspections).values(inspectionRecords);
+          insertedInspections = inspectionRecords.length;
+        }
+
+        let insertedPhotos = 0;
+        if (photos.length > 0) {
+          const referencedIds = [
+            ...new Set(photos.map((p) => p.inspectionId).filter((id) => typeof id === 'string' && id.length > 0)),
+          ];
+          const ownedRows =
+            referencedIds.length > 0
+              ? await tx
+                  .select({ id: sqlSchema.fieldInspections.id })
+                  .from(sqlSchema.fieldInspections)
+                  .where(
+                    and(
+                      inArray(sqlSchema.fieldInspections.id, referencedIds),
+                      eq(sqlSchema.fieldInspections.tenantId, batch.tenantId)
+                    )
+                  )
+                  .limit(referencedIds.length)
+              : [];
+          const ownedIds = new Set(ownedRows.map((r) => r.id));
+          for (const photo of photos) {
+            if (!ownedIds.has(photo.inspectionId)) {
+              throw new Error(
+                `Tenant ownership violation: inspection ${photo.inspectionId} is not owned by tenant ${batch.tenantId}`
+              );
+            }
+          }
+
+          const photoRecords = photos.map((p) => ({
+            id: p.id,
+            inspectionId: p.inspectionId,
+            blobPath: p.blobPath,
+            caption: p.caption,
+            compassHeadingDeg: p.compassHeadingDeg,
+            sha256Hash: p.sha256Hash,
+            photoTimestamp: p.photoTimestamp || now,
+            createdAt: p.createdAt || now,
+          }));
+          await tx.insert(sqlSchema.inspectionPhotos).values(photoRecords);
+          insertedPhotos = photoRecords.length;
+        }
+
+        return {
+          batch,
+          insertedInspections,
+          insertedPhotos,
+        };
+      });
+    } catch (err) {
+      console.error('[SURVEY-DB] Error persisting survey import package transactionally in PostgreSQL:', err);
+      throw err;
+    }
+  }
+
+  // In-memory fallback: validate all records before mutating any store so failures roll back cleanly
+  const seenTenants = new Map<string, string>();
+  const batchOwnedInspectionIds = new Set<string>();
+  for (const insp of inspections) {
+    const existing = memInspections.get(insp.id);
+    if (existing && existing.tenantId !== insp.tenantId) {
+      throw new Error(`Tenant ownership violation: inspection ${insp.id} belongs to another tenant`);
+    }
+    const batchTenant = seenTenants.get(insp.id);
+    if (batchTenant && batchTenant !== insp.tenantId) {
+      throw new Error(`Tenant ownership violation: conflicting tenantId for inspection ${insp.id}`);
+    }
+    seenTenants.set(insp.id, insp.tenantId);
+    if (insp.tenantId === batch.tenantId) {
+      batchOwnedInspectionIds.add(insp.id);
+    }
+  }
+
+  for (const p of photos) {
+    const existingInspection = memInspections.get(p.inspectionId);
+    const ownedInExisting = existingInspection?.tenantId === batch.tenantId;
+    if (!batchOwnedInspectionIds.has(p.inspectionId) && !ownedInExisting) {
+      throw new Error(
+        `Tenant ownership violation: inspection ${p.inspectionId} is not owned by tenant ${batch.tenantId}`
+      );
+    }
+    const existingPhoto = memPhotos.get(p.id);
+    if (existingPhoto && existingPhoto.tenantId !== batch.tenantId) {
+      throw new Error(`Tenant ownership violation: photo ${p.id} belongs to another tenant`);
+    }
+  }
+
+  memBatches.set(batch.id, { ...batch, importedAt: now });
+  for (const insp of inspections) {
+    memInspections.set(insp.id, {
+      ...insp,
+      qaStatus: insp.qaStatus || 'pending_review',
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  for (const p of photos) {
+    memPhotos.set(p.id, { ...p, tenantId: batch.tenantId, createdAt: p.createdAt || now });
+  }
+
+  return {
+    batch,
+    insertedInspections: inspections.length,
+    insertedPhotos: photos.length,
+  };
+}
+
+/**
+ * List expired inspection_photos rows older than cutoffDate (optionally scoped
+ * to a single tenant) without deleting them, so callers can remove backing
+ * storage objects first and delete only successfully purged DB rows.
+ */
+export async function listExpiredInspectionPhotos(
   cutoffDate: Date,
   tenantId?: string
 ): Promise<ExpiredInspectionPhotoRecord[]> {
@@ -310,7 +495,7 @@ export async function deleteExpiredInspectionPhotos(
         conditions.push(eq(sqlSchema.fieldInspections.tenantId, tenantId));
       }
 
-      const expiredRows = await sqlDb
+      return await sqlDb
         .select({
           id: sqlSchema.inspectionPhotos.id,
           inspectionId: sqlSchema.inspectionPhotos.inspectionId,
@@ -324,21 +509,8 @@ export async function deleteExpiredInspectionPhotos(
         )
         .where(and(...conditions))
         .limit(5000);
-
-      if (expiredRows.length > 0) {
-        await sqlDb
-          .delete(sqlSchema.inspectionPhotos)
-          .where(
-            inArray(
-              sqlSchema.inspectionPhotos.id,
-              expiredRows.map((row) => row.id)
-            )
-          );
-      }
-
-      return expiredRows;
     } catch (err) {
-      console.error('[SURVEY-DB] Error purging expired inspection photos from PostgreSQL:', err);
+      console.error('[SURVEY-DB] Error listing expired inspection photos from PostgreSQL:', err);
       throw err;
     }
   }
@@ -357,13 +529,59 @@ export async function deleteExpiredInspectionPhotos(
         tenantId: photo.tenantId,
         blobPath: photo.blobPath,
       });
+      if (expired.length >= 5000) {
+        break;
+      }
     }
   }
 
-  for (const record of expired) {
-    memPhotos.delete(record.id);
+  return expired;
+}
+
+/**
+ * Delete inspection_photos rows by their IDs after backing storage objects have
+ * been removed. Returns the number of rows deleted.
+ */
+export async function deleteInspectionPhotosByIds(photoIds: string[]): Promise<number> {
+  const uniqueIds = [...new Set(photoIds.filter((id) => typeof id === 'string' && id.length > 0))];
+  if (uniqueIds.length === 0) {
+    return 0;
   }
 
+  if (isSqlActive()) {
+    try {
+      const deletedRows = await sqlDb
+        .delete(sqlSchema.inspectionPhotos)
+        .where(inArray(sqlSchema.inspectionPhotos.id, uniqueIds))
+        .returning({ id: sqlSchema.inspectionPhotos.id });
+      return deletedRows.length;
+    } catch (err) {
+      console.error('[SURVEY-DB] Error deleting inspection photos by IDs from PostgreSQL:', err);
+      throw err;
+    }
+  }
+
+  let deletedCount = 0;
+  for (const id of uniqueIds) {
+    if (memPhotos.delete(id)) {
+      deletedCount += 1;
+    }
+  }
+  return deletedCount;
+}
+
+/**
+ * Find and delete expired inspection_photos rows older than cutoffDate
+ * (optionally scoped to a single tenant) and return their metadata.
+ */
+export async function deleteExpiredInspectionPhotos(
+  cutoffDate: Date,
+  tenantId?: string
+): Promise<ExpiredInspectionPhotoRecord[]> {
+  const expired = await listExpiredInspectionPhotos(cutoffDate, tenantId);
+  if (expired.length > 0) {
+    await deleteInspectionPhotosByIds(expired.map((row) => row.id));
+  }
   return expired;
 }
 
