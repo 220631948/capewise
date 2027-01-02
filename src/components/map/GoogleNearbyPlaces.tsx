@@ -275,7 +275,7 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
                </div>
                <p className="text-[10px] text-surface-500 truncate mt-0.5">{place.formattedAddress}</p>
                <div className="flex items-center gap-2 mt-1.5">
-                  <span className="text-caption font-extrabold uppercase text-primary-400 tracking-tighter">
+                  <span className="text-caption font-extrabold uppercase text-primary-600 dark:text-primary-400 tracking-tighter">
                     {place.primaryType?.replace('_', ' ')}
                   </span>
                   {place.userRatingCount > 0 && (
@@ -295,9 +295,9 @@ export const GoogleNearbyPlaces: React.FC<GoogleNearbyPlacesProps> = ({ location
         )}
       </div>
 
-      <div className="bg-primary-500/10 p-4 rounded-xl border border-primary-500/20 flex items-start gap-3">
-         <Info className="h-4 w-4 text-primary-400 shrink-0 mt-0.5" />
-         <p className="text-[10px] leading-relaxed text-primary-300 italic">
+      <div className="bg-primary-tint p-4 rounded-xl border border-primary-tint flex items-start gap-3">
+         <Info className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" />
+         <p className="text-[10px] leading-relaxed text-fg-primary-tint italic">
            Amenities are enriched via Google Places (New). Ratings match local crowd-sourced data as of today. 
            Proximity metrics can influence property yield and lifestyle indices.
          </p>

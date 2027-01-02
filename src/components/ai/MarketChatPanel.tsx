@@ -329,10 +329,10 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
             <option value="gemini">Gemini API</option>
             <option value="local">Local Mode</option>
           </select>
-          <Button variant="ghost" size="icon" onClick={handleClearChat} className="h-6 w-6 text-primary-400 hover:text-primary-600" title="Clear Chat" aria-label="Clear chat history">
+          <Button variant="ghost" size="icon" onClick={handleClearChat} className="h-6 w-6 text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300" title="Clear Chat" aria-label="Clear chat history">
             <Trash2 className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={handleClose} className="h-6 w-6 text-primary-400 hover:text-primary-600" title="Close Market Analyst AI panel" aria-label="Close Market Analyst AI panel">
+          <Button variant="ghost" size="icon" onClick={handleClose} className="h-6 w-6 text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300" title="Close Market Analyst AI panel" aria-label="Close Market Analyst AI panel">
             <X className="h-4 w-4" />
           </Button>
         </div>

@@ -816,7 +816,7 @@ export const CadastreDataTableModal: React.FC<CadastreDataTableModalProps> = ({
 
   const sortIndicator = (field: SortField) => {
     if (sortField !== field) return <ArrowUpDown className="h-3 w-3 shrink-0 text-surface-400" aria-hidden />;
-    return sortOrder === 'asc' ? <ArrowUp className="h-3 w-3 shrink-0 text-primary-400" aria-hidden /> : <ArrowDown className="h-3 w-3 shrink-0 text-primary-400" aria-hidden />;
+    return sortOrder === 'asc' ? <ArrowUp className="h-3 w-3 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden /> : <ArrowDown className="h-3 w-3 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden />;
   };
 
   return (

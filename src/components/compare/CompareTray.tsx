@@ -217,9 +217,9 @@ export const CompareTray: React.FC<CompareTrayProps> = ({
 
   const getIcon = (type: CompareItemType) => {
     switch (type) {
-      case 'parcel': return <Component className="w-4 h-4 text-primary-400" />;
+      case 'parcel': return <Component className="w-4 h-4 text-primary-600 dark:text-primary-400" />;
       case 'area': return <Map className="w-4 h-4 text-state-success" />;
-      case 'saved-map': return <LayoutDashboard className="w-4 h-4 text-primary-300" />;
+      case 'saved-map': return <LayoutDashboard className="w-4 h-4 text-primary-600 dark:text-primary-300" />;
       case 'bookmark': return <Bookmark className="w-4 h-4 text-state-warning" />;
       default: return <Activity className="w-4 h-4 text-fg-inverse" />;
     }

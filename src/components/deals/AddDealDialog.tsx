@@ -464,7 +464,7 @@ const AddDealDialogInner: React.FC<
       >
         <DialogHeader>
           <div className="flex items-center gap-2 mb-1">
-            <span className="p-1.5 rounded-lg bg-primary-500/10 text-primary-400 border border-primary-500/20">
+            <span className="p-1.5 rounded-lg bg-primary-tint text-fg-primary-tint border border-primary-tint">
               <Building2 className="w-4 h-4" />
             </span>
             <DialogTitle className="text-base font-bold font-display text-surface-100">

@@ -1500,7 +1500,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
                     : "bg-surface-100 text-surface-700 hover:bg-surface-200 hover:text-surface-900 border border-surface-200/60"
                 )}
               >
-                <Search className="w-3 h-3 text-primary-400" aria-hidden="true" />
+                <Search className="w-3 h-3 text-primary-600 dark:text-primary-400" aria-hidden="true" />
                 <span>Places (Google)</span>
               </button>
               <button

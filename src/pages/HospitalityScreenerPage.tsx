@@ -2,7 +2,7 @@
  * ============================================================
  * FILE: src/pages/HospitalityScreenerPage.tsx
  * PURPOSE:
- *   Public route (/hospitality-screener) under PublicLayout allowing Cape Town
+ *   Public route (/hospitality-screener) under adaptive AppRouteShell allowing Cape Town
  *   commercial tenants, restaurateurs, hospitality operators, and brokers to
  *   run an instant pre-lease screen without signing in: indicative DMS 2015
  *   business/hospitality zoning pathways, live 500m school and health-facility
@@ -11,7 +11,7 @@
  *   Dossier checkout.
  *
  * RESPONSIBILITIES:
- *   - Render public-editorial hospitality and proximity screener using
+ *   - Render light/dark adaptive hospitality and proximity screener using
  *     semantic theme tokens from src/index.css
  *   - Support optional live erf lookup via GET /api/commercial/lookup/erf
  *     with 409 suburb disambiguation and manual base-zone fallback
@@ -27,7 +27,7 @@
  *
  * ARCHITECTURE ROLE:
  *   Public commercial acquisition & pre-lease screening route
- *   ('/hospitality-screener') under PublicLayout.
+ *   ('/hospitality-screener') under adaptive AppRouteShell.
  *
  * KEY ELEMENTS:
  *   - HospitalityScreenerPage (exported React component)
@@ -537,7 +537,7 @@ export const HospitalityScreenerPage: React.FC = () => {
 
       <div className="max-w-6xl mx-auto space-y-8">
         <header className="space-y-4">
-          <div className="inline-flex items-center gap-2 rounded-full border border-primary-500/30 bg-primary-500/10 px-3 py-1 text-xs font-mono font-bold uppercase tracking-wider text-primary-400">
+          <div className="inline-flex items-center gap-2 rounded-full border border-primary-tint bg-primary-tint px-3 py-1 text-xs font-mono font-bold uppercase tracking-wider text-fg-primary-tint">
             <Building2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             Commercial Pre-Lease &amp; 500m Proximity Desk Check
           </div>
@@ -583,10 +583,10 @@ export const HospitalityScreenerPage: React.FC = () => {
             <div
               role="region"
               aria-label="Dedicated WCLA Liquor Screener"
-              className="rounded-xl border border-primary-500/30 bg-primary-500/10 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+              className="rounded-xl border border-primary-tint bg-primary-tint p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
             >
               <div className="space-y-1">
-                <p className="text-xs font-mono font-bold uppercase tracking-wider text-primary-400 flex items-center gap-1.5">
+                <p className="text-xs font-mono font-bold uppercase tracking-wider text-fg-primary-tint flex items-center gap-1.5">
                   <Wine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   Dedicated WCLA Liquor &amp; Trading-Hours Screener
                 </p>
@@ -624,7 +624,7 @@ export const HospitalityScreenerPage: React.FC = () => {
                   id="hospitality-erf-heading"
                   className="text-base font-bold text-fg-primary flex items-center gap-2"
                 >
-                  <MapPin className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
+                  <MapPin className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                   Optional Live Erf Lookup
                 </h2>
                 <p className="text-xs text-fg-secondary">
@@ -806,7 +806,7 @@ export const HospitalityScreenerPage: React.FC = () => {
                       onClick={() => setRawGfa(String(sqm))}
                       className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 py-1.5 text-xs font-mono font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                         effectiveGfaSqm === sqm
-                          ? 'border-primary-500 bg-primary-500/15 text-primary-400'
+                          ? 'border-primary-500 bg-primary-tint text-fg-primary-tint'
                           : 'border-border-control bg-canvas text-fg-secondary hover:text-fg-primary'
                       }`}
                     >
@@ -931,7 +931,7 @@ export const HospitalityScreenerPage: React.FC = () => {
                         />
                       ) : (
                         <Info
-                          className="w-4 h-4 text-primary-400 shrink-0 mt-0.5"
+                          className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5"
                           aria-hidden="true"
                         />
                       )}
@@ -1007,7 +1007,7 @@ export const HospitalityScreenerPage: React.FC = () => {
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
                         <GraduationCap
-                          className="w-4 h-4 text-primary-400 shrink-0"
+                          className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0"
                           aria-hidden="true"
                         />
                         Schools (500m)
@@ -1060,7 +1060,7 @@ export const HospitalityScreenerPage: React.FC = () => {
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
                         <HeartPulse
-                          className="w-4 h-4 text-primary-400 shrink-0"
+                          className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0"
                           aria-hidden="true"
                         />
                         Health (500m)
@@ -1112,7 +1112,7 @@ export const HospitalityScreenerPage: React.FC = () => {
                   <div className="rounded-xl border border-border-subtle bg-canvas p-4 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-secondary">
-                        <Flame className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
+                        <Flame className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                         Nearest Fire Station
                       </span>
                       {proximity.nearestFireStation.status === 'unavailable' && (
@@ -1161,7 +1161,7 @@ export const HospitalityScreenerPage: React.FC = () => {
                     id="hospitality-parking-heading"
                     className="text-lg font-bold text-fg-primary flex items-center gap-2"
                   >
-                    <Car className="w-5 h-5 text-primary-400 shrink-0" aria-hidden="true" />
+                    <Car className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                     {compliance.parking.effectiveBayRequirement}{' '}
                     {compliance.parking.effectiveBayRequirement === 1 ? 'Bay' : 'Bays'} Required (
                     {compliance.parking.parkingZone === 'STANDARD'
@@ -1184,7 +1184,7 @@ export const HospitalityScreenerPage: React.FC = () => {
                 </div>
                 <div className="rounded-xl border border-border-subtle bg-canvas p-3.5 space-y-1">
                   <p className="text-xs font-mono uppercase text-fg-secondary">Effective Quota</p>
-                  <p className="text-xl font-bold font-mono text-primary-400">
+                  <p className="text-xl font-bold font-mono text-primary-600 dark:text-primary-400">
                     {compliance.parking.effectiveBayRequirement} bays
                   </p>
                 </div>
@@ -1207,14 +1207,14 @@ export const HospitalityScreenerPage: React.FC = () => {
               className="rounded-2xl border border-primary-500/40 bg-elevated p-5 sm:p-6 space-y-4"
             >
               <div className="space-y-1">
-                <p className="text-xs font-mono uppercase tracking-wider text-primary-400">
+                <p className="text-xs font-mono uppercase tracking-wider text-primary-600 dark:text-primary-400">
                   Self-Serve Parcel Verification · {tier2Spec.shortLabel}
                 </p>
                 <h2
                   id="hospitality-dossier-cta-heading"
                   className="text-lg sm:text-xl font-bold text-fg-primary flex items-center gap-2"
                 >
-                  <FileCheck2 className="w-5 h-5 text-primary-400 shrink-0" aria-hidden="true" />
+                  <FileCheck2 className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
                   {tier2Spec.title}
                 </h2>
               </div>
@@ -1266,25 +1266,25 @@ export const HospitalityScreenerPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-4">
               <Link
                 to="/inclusionary-housing"
-                className="inline-flex min-h-[44px] items-center text-primary-400 hover:underline underline-offset-4"
+                className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:underline underline-offset-4"
               >
                 Inclusionary &amp; SHRZ Screener
               </Link>
               <Link
                 to="/str-screener"
-                className="inline-flex min-h-[44px] items-center text-primary-400 hover:underline underline-offset-4"
+                className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:underline underline-offset-4"
               >
                 STR Screener
               </Link>
               <Link
                 to="/sources"
-                className="inline-flex min-h-[44px] items-center text-primary-400 hover:underline underline-offset-4"
+                className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:underline underline-offset-4"
               >
                 Data Catalog
               </Link>
               <Link
                 to="/terms"
-                className="inline-flex min-h-[44px] items-center text-primary-400 hover:underline underline-offset-4"
+                className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:underline underline-offset-4"
               >
                 Terms of Use
               </Link>

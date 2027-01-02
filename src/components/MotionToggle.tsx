@@ -76,7 +76,7 @@ export const MotionToggle: React.FC<MotionToggleProps> = ({
           : 'border-surface-200 bg-surface-50 hover:bg-surface-100 text-surface-600 hover:text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
         isMotionReduced &&
           (surface === 'public'
-            ? 'border-primary-500/60 text-primary-300'
+            ? 'border-primary-500/60 text-primary-600 dark:text-primary-300'
             : 'border-primary-500/50 text-primary-700 dark:text-primary-300'),
         className
       )}

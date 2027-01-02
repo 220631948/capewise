@@ -192,13 +192,13 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
                  {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
               </Button>
             ) : (
-              <div className="bg-primary-500/10 p-4 rounded-xl text-xs border border-primary-500/20 motion-enter-fade">
-                 <p className="font-bold text-primary-400 border-b border-primary-500/20 pb-2 mb-3 flex justify-between">
+              <div className="bg-primary-tint p-4 rounded-xl text-xs border border-primary-tint motion-enter-fade">
+                 <p className="font-bold text-fg-primary-tint border-b border-primary-tint pb-2 mb-3 flex justify-between">
                    <span>Protocol Isolated</span>
-                   <span className="text-[11px] bg-primary-500/20 px-1.5 py-0.5 rounded tracking-tighter text-primary-300">{detectedService.type}</span>
+                   <span className="text-[11px] bg-primary-tint-strong px-1.5 py-0.5 rounded tracking-tighter text-fg-primary-tint">{detectedService.type}</span>
                  </p>
                  {detectedService.layers && detectedService.layers.length > 0 && (
-                    <p className="text-[10px] font-bold text-primary-400/80 uppercase mb-3 text-center">
+                    <p className="text-[10px] font-bold text-fg-primary-tint uppercase mb-3 text-center">
                       Manifest contains {detectedService.layers.length} sub-layers
                     </p>
                  )}

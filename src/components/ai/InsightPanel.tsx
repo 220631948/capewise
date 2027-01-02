@@ -268,7 +268,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
             title="Regenerate Insight"
             disabled={loadingContext}
           >
-            <RefreshCw className={`h-3 w-3 ${loadingContext ? 'animate-spin text-primary-400' : ''}`} />
+            <RefreshCw className={`h-3 w-3 ${loadingContext ? 'animate-spin text-primary-600 dark:text-primary-400' : ''}`} />
           </Button>
         </div>
       </div>

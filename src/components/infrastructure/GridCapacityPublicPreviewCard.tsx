@@ -253,7 +253,7 @@ export const GridCapacityPublicPreviewCard: React.FC<GridCapacityPublicPreviewCa
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Lock className="h-4 w-4 text-primary-400 shrink-0" aria-hidden="true" />
+              <Lock className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
               <h3 className="text-sm font-semibold text-fg-primary">
                 Full Engineering Telemetry Locked in Guest Preview
               </h3>
