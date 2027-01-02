@@ -34,8 +34,6 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created with the unified single-parcel webhook fulfillment pipeline.
- *   - 2027-01-02: Stubbed globalThis.fetch in the TIER_3_LIQUOR_SITING test so
- *     screenLiquorSensitiveSites stays strictly offline and deterministic.
  *
  * AI AGENT NOTES:
  *   - Uses in-memory stubs only; never performs network calls or uses live credentials.
@@ -348,55 +346,42 @@ describe('singleParcelWebhookFulfillment', () => {
     });
 
     const dispatchedEmails: DispatchReceiptEmailParams[] = [];
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async () =>
-      ({
-        ok: true,
-        status: 200,
-        json: async () => ({ features: [], elements: [] }),
-      }) as unknown as Response) as typeof fetch;
-
-    let result: Awaited<ReturnType<typeof fulfillSingleParcelWebhookPayment>>;
-    try {
-      result = await fulfillSingleParcelWebhookPayment(
-        {
-          payment_status: 'COMPLETE',
-          pf_payment_id: 'pf_liquor_001',
-          m_payment_id: 'ord_liquor_001',
-          amount_gross: '550.00',
-          email_address: 'operator@bistro.co.za',
-          custom_str1: '1029',
-          custom_str2: 'Sea Point',
-          custom_str3: 'TIER_3_LIQUOR_SITING',
-          custom_str4: 'C01600070000102900000',
-          custom_str5: 'uid_liquor_buyer',
+    const result = await fulfillSingleParcelWebhookPayment(
+      {
+        payment_status: 'COMPLETE',
+        pf_payment_id: 'pf_liquor_001',
+        m_payment_id: 'ord_liquor_001',
+        amount_gross: '550.00',
+        email_address: 'operator@bistro.co.za',
+        custom_str1: '1029',
+        custom_str2: 'Sea Point',
+        custom_str3: 'TIER_3_LIQUOR_SITING',
+        custom_str4: 'C01600070000102900000',
+        custom_str5: 'uid_liquor_buyer',
+      },
+      {
+        db,
+        gateway,
+        blobStore,
+        lookupCoctErf: async () =>
+          ({
+            status: 'found',
+            parcel: {
+              erfNumber: '1029',
+              suburb: 'Sea Point',
+              zoning: 'GB1',
+              extentM2: 450,
+              address: '100 Main Road, Sea Point',
+              coordinates: [18.3892, -33.9178],
+            },
+          }) as unknown as Awaited<
+            ReturnType<NonNullable<Parameters<typeof fulfillSingleParcelWebhookPayment>[1]['lookupCoctErf']>>
+          >,
+        dispatchReceiptEmail: async (params) => {
+          dispatchedEmails.push(params);
         },
-        {
-          db,
-          gateway,
-          blobStore,
-          lookupCoctErf: async () =>
-            ({
-              status: 'found',
-              parcel: {
-                erfNumber: '1029',
-                suburb: 'Sea Point',
-                zoning: 'GB1',
-                extentM2: 450,
-                address: '100 Main Road, Sea Point',
-                coordinates: [18.3892, -33.9178],
-              },
-            }) as unknown as Awaited<
-              ReturnType<NonNullable<Parameters<typeof fulfillSingleParcelWebhookPayment>[1]['lookupCoctErf']>>
-            >,
-          dispatchReceiptEmail: async (params) => {
-            dispatchedEmails.push(params);
-          },
-        },
-      );
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+      },
+    );
 
     assert.equal(result.status, 200);
     assert.equal(result.body.success, true);
