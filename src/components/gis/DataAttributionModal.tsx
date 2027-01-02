@@ -209,7 +209,7 @@ export const DataAttributionModal: React.FC<DataAttributionModalProps> = ({ isOp
                     href={item.termsUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-1 text-xs font-medium text-primary-500 hover:text-primary-600 dark:text-primary-400"
+                    className="flex items-center gap-1 text-xs font-medium text-fg-brand hover:text-fg-brand-hover"
                     title={`View terms for ${item.provider}`}
                   >
                     <span>Terms</span>

@@ -238,7 +238,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
               modelType === 'ensemble'
-                ? "bg-surface-50 text-primary-600 shadow-sm"
+                ? "bg-surface-50 text-fg-brand shadow-sm"
                 : "text-surface-600 hover:text-surface-900"
             )}
           >
@@ -251,7 +251,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
               modelType === 'gradient_boost'
-                ? "bg-surface-50 text-primary-600 shadow-sm"
+                ? "bg-surface-50 text-fg-brand shadow-sm"
                 : "text-surface-600 hover:text-surface-900"
             )}
           >
@@ -264,7 +264,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
             className={cn(
               "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
               modelType === 'cagr_spatial'
-                ? "bg-surface-50 text-primary-600 shadow-sm"
+                ? "bg-surface-50 text-fg-brand shadow-sm"
                 : "text-surface-600 hover:text-surface-900"
             )}
           >
@@ -540,7 +540,7 @@ export const FutureValuationMLPanel: React.FC<FutureValuationMLPanelProps> = ({
               <div className="font-semibold text-surface-800">Zoning Redevelopment Capacity</div>
               <div className="text-[10px] text-surface-500">{zoning} Bulk & Density</div>
             </div>
-            <span className="font-mono font-bold text-primary-600">
+            <span className="font-mono font-bold text-fg-brand">
               {scenario === 'rezoning_uplift' ? '+4.2%' : '+1.8%'}
             </span>
           </div>

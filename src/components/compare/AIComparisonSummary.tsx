@@ -284,7 +284,7 @@ export const AIComparisonSummary: React.FC<AIComparisonSummaryProps> = ({ items,
       )}
 
       {loading && (
-        <div className="flex items-center gap-2 text-primary-600 text-sm py-4">
+        <div className="flex items-center gap-2 text-fg-brand text-sm py-4">
           <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Analyzing dossier data...
         </div>
       )}

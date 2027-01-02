@@ -583,7 +583,7 @@ export const FeatureVerificationPage: React.FC = () => {
                           onClick={() => toggleBit(p.value)}
                           className={`flex flex-col text-left p-3 border rounded-xl transition-all cursor-pointer ${isSelected ? 'bg-primary-tint border-primary-tint shadow-sm' : 'hover:bg-surface-50 border-surface-200'}`}
                         >
-                          <span className="text-[10px] font-mono font-bold text-primary-600 mb-1">
+                          <span className="text-[10px] font-mono font-bold text-fg-brand mb-1">
                             BIT {p.bit} (0x{p.value.toString(16).toUpperCase().padStart(2, '0')})
                           </span>
                           <span className="text-xs font-bold text-surface-900 truncate">
@@ -662,7 +662,7 @@ export const FeatureVerificationPage: React.FC = () => {
                       <div key={log.id || `audit-log-${i}`} className="p-4 bg-surface-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-2 font-mono">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="text-primary-600 font-bold">{log.adminEmail}</span>
+                            <span className="text-fg-brand font-bold">{log.adminEmail}</span>
                             <ChevronRight className="w-3.5 h-3.5 text-surface-400" />
                             <span className="text-surface-700 font-extrabold">{log.targetEmail}</span>
                           </div>

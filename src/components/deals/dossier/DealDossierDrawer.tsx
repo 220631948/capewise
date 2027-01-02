@@ -674,7 +674,7 @@ export const DealDossierDrawer: React.FC<DealDossierDrawerProps> = ({
               <div className="p-4 bg-surface-900/70 border border-surface-800 rounded-xl space-y-3 font-mono text-xs">
                 <div className="flex items-center justify-between pb-2 border-b border-surface-800">
                   <span className="font-bold text-surface-200">Statutory CoCT Rates & Utilities</span>
-                  <span className="text-[10px] text-primary-400 bg-primary-500/10 border border-primary-500/20 px-2 py-0.5 rounded">
+                  <span className="text-[10px] text-fg-brand bg-primary-500/10 border border-primary-500/20 px-2 py-0.5 rounded">
                     {ratesData.fiscalYear} Schedule
                   </span>
                 </div>

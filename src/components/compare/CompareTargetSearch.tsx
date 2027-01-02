@@ -974,7 +974,7 @@ export const CompareTargetSearch: React.FC<CompareTargetSearchProps> = ({
               Full
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-primary-500/10 text-primary-600 border border-primary-500/20">
+            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-primary-500/10 text-fg-brand border border-primary-500/20">
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               Add
             </span>

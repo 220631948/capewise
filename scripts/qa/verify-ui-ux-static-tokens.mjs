@@ -29,6 +29,12 @@
  *   Output: per-class findings + summary; exit 1 when any FAIL class is non-zero
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added 18 WCAG AA (4.5:1) contrast pairs for --fg-brand and
+ *     --fg-brand-hover across :root, .dark, and .public-editorial (on bg-canvas,
+ *     bg-elevated, and bg-muted) and added fail-closed AST check rejecting
+ *     unscoped text-primary-600 / hover:text-primary-600 / text-primary-400 on
+ *     authenticated workspace surfaces (preserving aria-hidden icons, native
+ *     checkbox/radio controls, dark-only containers, and .public-editorial).
  *   - 2026-12-31: Replaced immediate process.exit(0/1) with process.exitCode so
  *     Node.js drains buffered stdout completely to pipes under parallel test load.
  *   - 2026-12-31: Added fail-closed AST check rejecting active border-border-default
@@ -224,6 +230,8 @@ const semanticRolePairs = [
   ...semanticSurfaceRoles.flatMap((surfaceKey) => [
     [`Light Mode Semantic: Primary text (fg-primary on ${surfaceKey})`, rootTokens['fg-primary'], rootTokens[surfaceKey], 4.5],
     [`Light Mode Semantic: Secondary text (fg-secondary on ${surfaceKey})`, rootTokens['fg-secondary'], rootTokens[surfaceKey], 4.5],
+    [`Light Mode Semantic: Brand text (fg-brand on ${surfaceKey})`, rootTokens['fg-brand'], rootTokens[surfaceKey], 4.5],
+    [`Light Mode Semantic: Brand hover text (fg-brand-hover on ${surfaceKey})`, rootTokens['fg-brand-hover'], rootTokens[surfaceKey], 4.5],
     [`Light Mode Semantic: Action link (primary-600 on ${surfaceKey})`, primaryLight, rootTokens[surfaceKey], 4.5],
     [`Light Mode Semantic: Success text (state-success on ${surfaceKey})`, rootTokens['state-success'], rootTokens[surfaceKey], 4.5],
     [`Light Mode Semantic: Warning text (state-warning on ${surfaceKey})`, rootTokens['state-warning'], rootTokens[surfaceKey], 4.5],
@@ -233,11 +241,17 @@ const semanticRolePairs = [
   ...semanticSurfaceRoles.flatMap((surfaceKey) => [
     [`Dark Mode Semantic: Primary text (fg-primary on ${surfaceKey})`, darkTokens['fg-primary'], darkTokens[surfaceKey], 4.5],
     [`Dark Mode Semantic: Secondary text (fg-secondary on ${surfaceKey})`, darkTokens['fg-secondary'], darkTokens[surfaceKey], 4.5],
+    [`Dark Mode Semantic: Brand text (fg-brand on ${surfaceKey})`, darkTokens['fg-brand'], darkTokens[surfaceKey], 4.5],
+    [`Dark Mode Semantic: Brand hover text (fg-brand-hover on ${surfaceKey})`, darkTokens['fg-brand-hover'], darkTokens[surfaceKey], 4.5],
     [`Dark Mode Semantic: Action link (primary-400 on ${surfaceKey})`, primaryDark, darkTokens[surfaceKey], 4.5],
     [`Dark Mode Semantic: Success text (state-success on ${surfaceKey})`, darkTokens['state-success'], darkTokens[surfaceKey], 4.5],
     [`Dark Mode Semantic: Warning text (state-warning on ${surfaceKey})`, darkTokens['state-warning'], darkTokens[surfaceKey], 4.5],
     [`Dark Mode Semantic: Error text (state-error on ${surfaceKey})`, darkTokens['state-error'], darkTokens[surfaceKey], 4.5],
     [`Dark Mode Semantic: Info text (state-info on ${surfaceKey})`, darkTokens['state-info'], darkTokens[surfaceKey], 4.5],
+  ]),
+  ...semanticSurfaceRoles.flatMap((surfaceKey) => [
+    [`Public Editorial Semantic: Brand text (fg-brand on ${surfaceKey})`, editorialTokens['fg-brand'], editorialTokens[surfaceKey], 4.5],
+    [`Public Editorial Semantic: Brand hover text (fg-brand-hover on ${surfaceKey})`, editorialTokens['fg-brand-hover'], editorialTokens[surfaceKey], 4.5],
   ]),
   ['Light Mode Semantic: Inverse text (fg-inverse on bg-inverse)', rootTokens['fg-inverse'], rootTokens['bg-inverse'], 4.5],
   ['Dark Mode Semantic: Inverse text (fg-inverse on bg-inverse)', darkTokens['fg-inverse'], darkTokens['bg-inverse'], 4.5],
@@ -587,6 +601,7 @@ const findings = {
   textWhiteOnLightSurface: [],
   unDarkPrimaryTint: [],
   lowContrastSurface400Text: [],
+  unscopedPrimaryText: [],
   unbackedAnimation: [],
   rawOverlayShadow: [],
   undefinedZToken: [],
@@ -714,6 +729,14 @@ const LOW_CONTRAST_SURFACE_400_TEXT_RE =
   /(?<![a-zA-Z0-9_:-])(?:dark:)?text-surface-400(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
 const DARK_TEXT_SURFACE_400_RE =
   /(?<![a-zA-Z0-9_:-])dark:text-surface-400(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
+const UNSCOPED_PRIMARY_600_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])text-primary-600(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
+const UNSCOPED_PRIMARY_600_STATE_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])((?:group-)?hover|focus(?:-visible)?|active):text-primary-600(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
+const UNSCOPED_PRIMARY_400_TEXT_RE =
+  /(?<![a-zA-Z0-9_:-])(?:(?:(?:group-)?hover|focus(?:-visible)?|active):)?text-primary-400(?:\/\d{1,3})?(?![a-zA-Z0-9_-])/;
+const DARK_ONLY_CONTAINER_BG_RE =
+  /(?<![a-zA-Z0-9_:-])bg-(?:overlay-scrim|inverse|primary-(?:900|950)|surface-950|black)(?:\/\d{1,3})?(?![a-zA-Z0-9_/-])/;
 const ANY_BG_CLASS_RE =
   /(?<![a-zA-Z0-9_:-])(?:bg-(?:canvas|elevated|muted|inverse|primary|surface|state|overlay|white|black|transparent|linear|radial|conic|\[)|(?:from|via|to)-)/;
 const INTERACTIVE_ANY_BG_CLASS_RE =
@@ -761,6 +784,43 @@ function findUnDarkPrimaryTintTokens(classText) {
     }
   }
   return missing;
+}
+
+function findUnscopedPrimaryTextTokens(classText, { allowLight400 = false } = {}) {
+  const bad = [];
+  const rest600 = classText.match(UNSCOPED_PRIMARY_600_TEXT_RE)?.[0];
+  if (rest600 && !/(?<![a-zA-Z0-9_:-])dark:text-/.test(classText)) {
+    bad.push(rest600);
+  }
+  const state600 = classText.match(UNSCOPED_PRIMARY_600_STATE_TEXT_RE);
+  if (state600) {
+    const pfx = escapeRegExp(state600[1]);
+    const hasDarkStateOverride = new RegExp(`(?<![a-zA-Z0-9_:-])(?:dark:${pfx}:text-|${pfx}:dark:text-)`).test(classText);
+    if (!hasDarkStateOverride) {
+      bad.push(state600[0]);
+    }
+  }
+  if (!allowLight400) {
+    const light400 = classText.match(UNSCOPED_PRIMARY_400_TEXT_RE)?.[0];
+    if (light400) {
+      bad.push(light400);
+    }
+  }
+  return bad;
+}
+
+function isNativeCheckboxOrRadio(openingNode, sourceFile) {
+  if (openingNode.tagName.getText(sourceFile) !== 'input') return false;
+  return openingNode.attributes.properties.some((attr) => {
+    if (!ts.isJsxAttribute(attr) || attr.name.getText(sourceFile) !== 'type' || !attr.initializer) return false;
+    if (ts.isStringLiteral(attr.initializer)) {
+      return attr.initializer.text === 'checkbox' || attr.initializer.text === 'radio';
+    }
+    if (ts.isJsxExpression(attr.initializer) && attr.initializer.expression && ts.isStringLiteral(attr.initializer.expression)) {
+      return attr.initializer.expression.text === 'checkbox' || attr.initializer.expression.text === 'radio';
+    }
+    return false;
+  });
 }
 
 function unwrapParens(node) {
@@ -1095,10 +1155,12 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     const inheritedLightSurf = inheritedState?.lightSurf ?? null;
     const inheritedStateContainer = inheritedState?.stateContainer ?? null;
     const inheritedChromaticContainer = Boolean(inheritedState?.chromaticSolidContainer);
+    const inheritedDarkOnlyContainer = Boolean(inheritedState?.darkOnlyContainer);
     const line = sourceFile.getLineAndCharacterOfPosition(classAttr.getStart(sourceFile)).line + 1;
     const attrLabel = isPrimaryClassName ? '' : `${attrName} `;
 
     const isAriaHidden = isAriaHiddenTrue(openingNode, sourceFile);
+    const isCheckboxOrRadio = isNativeCheckboxOrRadio(openingNode, sourceFile);
     const isDisabledEl = openingNode.attributes.properties.some(
       (attr) => ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'disabled' && !attr.initializer
     );
@@ -1111,6 +1173,7 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
     let ownLightSurf = null;
     let ownStateContainer = null;
     let ownChromaticContainer = false;
+    let ownDarkOnlyContainer = false;
     let allVariantsLeaveStateContainer = true;
     let allVariantsHaveOwnBg = true;
     if (isPrimaryClassName) {
@@ -1145,6 +1208,9 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
       }
       if (CHROMATIC_SOLID_CONTAINER_RE.test(variantText)) {
         ownChromaticContainer = true;
+      }
+      if (DARK_ONLY_CONTAINER_BG_RE.test(variantText)) {
+        ownDarkOnlyContainer = true;
       }
       const leavesState =
         !variantStateContainer &&
@@ -1304,6 +1370,29 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
         }
       }
     }
+    if (isAuthenticatedAppFile && !isAriaHidden && !isCheckboxOrRadio) {
+      const isPrimaryTextOrInteractive = !isPrimaryClassName
+        ? true
+        : ts.isJsxSelfClosingElement(openingNode)
+          ? ['input', 'textarea', 'select', 'Input', 'Textarea', 'Select', 'IconButton'].includes(tagName)
+          : hasTextChildren || ['a', 'Link', 'InlineLink', 'button', 'Button', 'IconButton'].includes(tagName);
+      if (isPrimaryTextOrInteractive) {
+        const flaggedPrimaryText = new Set();
+        for (const variantText of variants) {
+          const allowLight400 =
+            DARK_ONLY_CONTAINER_BG_RE.test(variantText) ||
+            (!ANY_BG_CLASS_RE.test(variantText) && inheritedDarkOnlyContainer);
+          for (const badTok of findUnscopedPrimaryTextTokens(variantText, { allowLight400 })) {
+            if (!flaggedPrimaryText.has(badTok)) {
+              flaggedPrimaryText.add(badTok);
+              findings.unscopedPrimaryText.push(
+                `${rel}:${line} (${attrLabel}<${tagName}> uses ${badTok}; use text-fg-brand / hover:text-fg-brand-hover)`
+              );
+            }
+          }
+        }
+      }
+    }
     const isDecorativeSelfClosing =
       isPrimaryClassName &&
       ts.isJsxSelfClosingElement(openingNode) &&
@@ -1343,12 +1432,18 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
       : allVariantsHaveOwnBg
         ? false
         : inheritedChromaticContainer;
+    const nextDarkOnlyContainer = ownDarkOnlyContainer
+      ? true
+      : allVariantsHaveOwnBg
+        ? false
+        : inheritedDarkOnlyContainer;
     return {
       polarityBg: nextPolarityBg,
       darkSurf: nextDarkSurf,
       lightSurf: nextLightSurf,
       stateContainer: nextStateContainer,
       chromaticSolidContainer: nextChromaticContainer,
+      darkOnlyContainer: nextDarkOnlyContainer,
     };
   };
 
@@ -1374,7 +1469,8 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
 
   const visitAttributes = (openingNode, elementBg) => {
     for (const attr of openingNode.attributes.properties) {
-      const isClassAttr = ts.isJsxAttribute(attr) && attr.name.getText(sourceFile) === 'className';
+      const attrName = ts.isJsxAttribute(attr) ? attr.name.getText(sourceFile) : '';
+      const isClassAttr = attrName === 'className' || attrName.endsWith('ClassName');
       visit(attr, elementBg, isClassAttr);
     }
   };
@@ -1453,6 +1549,23 @@ function scanAst(rel, raw, filePath, isAuthenticatedAppFile) {
           const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
           for (const badTint of new Set(badTints)) {
             findings.unDarkPrimaryTint.push(`${rel}:${line} (${badTint})`);
+          }
+        }
+        const isEditorialToneProp =
+          ts.isPropertyAssignment(node.parent) &&
+          ts.isIdentifier(node.parent.name) &&
+          node.parent.name.text === 'editorial';
+        if (!isEditorialToneProp) {
+          const badPrimaryTexts = findUnscopedPrimaryTextTokens(node.text, {
+            allowLight400: DARK_ONLY_CONTAINER_BG_RE.test(node.text),
+          });
+          if (badPrimaryTexts.length > 0) {
+            const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+            for (const badTok of new Set(badPrimaryTexts)) {
+              findings.unscopedPrimaryText.push(
+                `${rel}:${line} (uses ${badTok}; use text-fg-brand / hover:text-fg-brand-hover)`
+              );
+            }
           }
         }
       }
@@ -1592,6 +1705,7 @@ gatesFailed += report('Inline style var(--color-surface-800/900) paired with non
 gatesFailed += report('text-white over light bg-surface-(50|100|200) (authenticated app; use text-fg-primary or bg-primary-fill + text-fg-on-primary)', findings.textWhiteOnLightSurface, { show: 50 });
 gatesFailed += report('Un-dark-overridden bg-primary-50/100 utility (authenticated app; use semantic bg-primary-tint / bg-primary-tint-strong / border-primary-tint / text-fg-primary-tint or pair with dark:bg-*)', findings.unDarkPrimaryTint, { show: 50 });
 gatesFailed += report('Low-contrast text-surface-400 on authenticated workspace text or control (use text-fg-secondary)', findings.lowContrastSurface400Text, { fail: true, show: 50 });
+gatesFailed += report('Unscoped text-primary-600/400 on authenticated workspace text or control (use text-fg-brand / hover:text-fg-brand-hover)', findings.unscopedPrimaryText, { fail: true, show: 50 });
 gatesFailed += report('Unbacked animation utility class (use internal overlay-*-motion or motion-enter-* utilities from src/index.css)', findings.unbackedAnimation, { show: 50 });
 gatesFailed += report('Raw shadow-* utility on Radix overlay primitive (use shadow-elevation-1, shadow-elevation-2, or shadow-elevation-3)', findings.rawOverlayShadow, { show: 50 });
 gatesFailed += report('Undefined --z-* custom property (declare token in src/index.css @theme)', findings.undefinedZToken, { show: 50 });

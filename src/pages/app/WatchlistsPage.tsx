@@ -1194,7 +1194,7 @@ export const WatchlistsPage = ({
                            icon={Pencil}
                            label={`Edit watchlist ${wl.name}`}
                            onClick={() => handleStartEdit(wl)}
-                           className="text-fg-secondary hover:text-primary-600 rounded"
+                           className="text-fg-secondary hover:text-fg-brand-hover rounded"
                          />
                          <IconButton
                            type="button"

@@ -159,7 +159,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
         </div>
         <div>
           <span className="text-surface-500 block">DMS Scheme</span>
-          <span className="font-semibold text-primary-600">{zoningCode} (CoCT)</span>
+          <span className="font-semibold text-fg-brand">{zoningCode} (CoCT)</span>
         </div>
         <div>
           <span className="text-surface-500 block">Base Floor Factor</span>
@@ -211,7 +211,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
         <div>
           <div className="flex justify-between mb-1">
             <label className="font-medium">Building Height (m)</label>
-            <span className="font-mono text-primary-600 font-semibold">{simHeight}m ({Math.floor(simHeight / 3)} storeys)</span>
+            <span className="font-mono text-fg-brand font-semibold">{simHeight}m ({Math.floor(simHeight / 3)} storeys)</span>
           </div>
           <input
             type="range"
@@ -232,7 +232,7 @@ export const MassingSimulator: React.FC<MassingSimulatorProps> = ({
         <div>
           <div className="flex justify-between mb-1">
             <label className="font-medium">Site Coverage (%)</label>
-            <span className="font-mono text-primary-600 font-semibold">{simCoverage}%</span>
+            <span className="font-mono text-fg-brand font-semibold">{simCoverage}%</span>
           </div>
           <input
             type="range"

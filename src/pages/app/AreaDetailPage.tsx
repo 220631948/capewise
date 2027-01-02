@@ -614,7 +614,7 @@ export const AreaDetailPage = () => {
                  {matchedSuburb && (
                    <Link
                      to={`/app/suburbs?search=${encodeURIComponent(matchedSuburb.suburb)}`}
-                     className="inline-flex items-center gap-1 text-xs font-semibold text-primary-600 hover:text-primary-700"
+                     className="inline-flex items-center gap-1 text-xs font-semibold text-fg-brand hover:text-fg-brand-hover"
                    >
                      View in Suburb Comparison
                      <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />

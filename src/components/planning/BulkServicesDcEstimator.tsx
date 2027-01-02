@@ -127,7 +127,7 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
           <span className="text-xs font-semibold uppercase tracking-wide text-fg-secondary block">
             Est. Total (Incl. {estimate.vatRatePct}% VAT)
           </span>
-          <div className="text-xl font-bold text-primary-600 font-mono mt-1">
+          <div className="text-xl font-bold text-fg-brand font-mono mt-1">
             {formatZar(estimate.netPayableInclVatZar)}
           </div>
           <span className="text-xs text-fg-secondary mt-1 block">
@@ -305,7 +305,7 @@ export const DevelopmentChargesBreakdownPanel: React.FC<DevelopmentChargesBreakd
                     ? `-${formatZar(estimate.exemptionDiscountZar)}`
                     : 'R 0'}
                 </td>
-                <td className="px-4 py-3 text-right font-mono text-primary-600 whitespace-nowrap">
+                <td className="px-4 py-3 text-right font-mono text-fg-brand whitespace-nowrap">
                   {formatZar(estimate.netPayableZar)}
                 </td>
               </tr>

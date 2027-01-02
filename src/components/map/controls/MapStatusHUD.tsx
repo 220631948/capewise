@@ -168,7 +168,7 @@ export const MapStatusHUD: React.FC<MapStatusHUDProps> = ({
               label="Data Attribution & Sources"
               title="Data Attribution & Sources"
               onClick={onOpenAttribution}
-              className="text-surface-500 hover:text-primary-600"
+              className="text-surface-500 hover:text-fg-brand-hover"
             />
           </>
         )}

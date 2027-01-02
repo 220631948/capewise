@@ -1262,7 +1262,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     if (!effectiveLeftOpen) effectiveToggleLeft?.();
                     triggerMapResize();
                   }}
-                  className="absolute left-2 top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-elevated/90 text-fg-secondary hover:text-primary-600 border border-border-control shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  className="absolute left-2 top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-elevated/90 text-fg-secondary hover:text-fg-brand-hover border border-border-control shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                   title="Expand Discovery Rail"
                   aria-label="Expand Discovery Rail"
                 >
@@ -1542,7 +1542,7 @@ export const WorkspacePanelLayout: React.FC<WorkspacePanelLayoutProps> = ({
                     triggerMapResize();
                   }}
                   className={cn(
-                    "absolute top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-elevated/90 text-fg-secondary hover:text-primary-600 border border-border-control shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                    "absolute top-3 z-[var(--z-tool-strip,30)] flex min-h-[44px] min-w-[44px] items-center justify-center p-2 rounded-xl bg-elevated/90 text-fg-secondary hover:text-fg-brand-hover border border-border-control shadow-lg backdrop-blur-sm transition-all hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                     sidebarCollapsed ? "left-12" : "left-2"
                   )}
                   title="Expand Property Intelligence Panel"

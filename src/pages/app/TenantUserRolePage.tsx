@@ -460,7 +460,7 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
                   <tr className="border-b border-surface-100 text-[10px] font-mono uppercase tracking-wider text-surface-500">
                     <TableHead className="h-auto py-2.5 px-4 font-semibold text-inherit">Authoritative Dataset</TableHead>
                     <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-state-success">Create</TableHead>
-                    <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-primary-600">Read</TableHead>
+                    <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-fg-brand">Read</TableHead>
                     <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-state-warning">Update</TableHead>
                     <TableHead className="h-auto py-2.5 px-4 text-center font-semibold text-state-error">Delete</TableHead>
                   </tr>

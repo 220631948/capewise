@@ -70,7 +70,7 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source, className, sho
   }
 
   return (
-    <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-primary-500/15 text-primary-400 border-primary-500/30", className)} title="Contextual Source">
+    <span className={cn("inline-flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-primary-500/15 text-fg-brand border-primary-500/30", className)} title="Contextual Source">
       {showIcon && <Server className="h-3 w-3" />}
       Contextual
     </span>
@@ -107,7 +107,7 @@ export const ProvenanceBadge: React.FC<ProvenanceBadgeProps> = ({
       title: citation || 'Live authoritative statutory source'
     },
     'SOURCE-BACKED': {
-      bg: 'bg-primary-500/15 text-primary-600 dark:text-primary-400 border-primary-500/30',
+      bg: 'bg-primary-500/15 text-fg-brand border-primary-500/30',
       icon: Server,
       label: 'SOURCE-BACKED',
       title: citation || 'Verified open data feed'

@@ -742,7 +742,7 @@ export const AdaptiveReuseWorkbench: React.FC<AdaptiveReuseWorkbenchProps> = ({
                 </div>
                 <div className="flex justify-between font-semibold text-fg-primary pt-1 border-t border-border-default">
                   <span>NPV Tax Shield:</span>
-                  <span className="font-mono text-primary-600">
+                  <span className="font-mono text-fg-brand">
                     {formatZar(report.udz.comparison.refurbishment.npvTaxSavingsZar)}
                   </span>
                 </div>

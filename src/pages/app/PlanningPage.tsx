@@ -953,7 +953,7 @@ export const PlanningPage: React.FC = () => {
                   <div key={key} className="space-y-1">
                     <div className="flex justify-between text-[11px]">
                       <label htmlFor={`mcda-${key}`} className="text-surface-500 capitalize">{key.replace(/([A-Z])/g, ' $1')}</label>
-                      <span className="font-bold text-primary-600 font-mono">{weight}</span>
+                      <span className="font-bold text-fg-brand font-mono">{weight}</span>
                     </div>
                     <input
                       id={`mcda-${key}`}
@@ -1034,7 +1034,7 @@ export const PlanningPage: React.FC = () => {
                                   }),
                                 })
                               }
-                              className="min-h-[44px] text-xs text-primary-600 hover:text-primary-700 px-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                              className="min-h-[44px] text-xs text-fg-brand hover:text-fg-brand-hover px-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                             >
                               View Map
                             </Button>
@@ -1205,7 +1205,7 @@ export const PlanningPage: React.FC = () => {
                     <div className="text-xl font-bold text-fg-primary font-mono mt-1">
                       +{infraResult.projected.peakElectricityDemandMva} MVA
                     </div>
-                    <span className="text-[10px] font-semibold text-primary-600 mt-1 block">ADMD 3.5 kVA/unit</span>
+                    <span className="text-[10px] font-semibold text-fg-brand mt-1 block">ADMD 3.5 kVA/unit</span>
                   </div>
 
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
@@ -1329,11 +1329,11 @@ export const PlanningPage: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
                     <span className="text-xs text-surface-500">Walking Accessibility</span>
-                    <div className="text-2xl font-bold text-primary-600 font-mono mt-1">{accessProfile.walkingScore}%</div>
+                    <div className="text-2xl font-bold text-fg-brand font-mono mt-1">{accessProfile.walkingScore}%</div>
                   </div>
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
                     <span className="text-xs text-surface-500">Cycling Range</span>
-                    <div className="text-2xl font-bold text-primary-600 font-mono mt-1">{accessProfile.cyclingScore}%</div>
+                    <div className="text-2xl font-bold text-fg-brand font-mono mt-1">{accessProfile.cyclingScore}%</div>
                   </div>
                   <div className="p-4 rounded-xl border border-border-default bg-elevated">
                     <span className="text-xs text-surface-500">Public Transit Priority</span>
@@ -1384,7 +1384,7 @@ export const PlanningPage: React.FC = () => {
                       <span className="font-bold text-fg-primary uppercase tracking-wider">
                         {c.changeCategory.replace(/_/g, ' ')}
                       </span>
-                      <span className="text-[10px] font-mono text-primary-600 bg-primary-500/10 px-1.5 py-0.5 rounded">
+                      <span className="text-[10px] font-mono text-fg-brand bg-primary-500/10 px-1.5 py-0.5 rounded">
                         Confidence: {(c.confidence * 100).toFixed(0)}%
                       </span>
                       <span className={cn(
@@ -1517,7 +1517,7 @@ export const PlanningPage: React.FC = () => {
                   <span>Inspect Floodlines on Map</span>
                 </Button>
                 {climateProfile && (
-                  <span className="text-xs font-bold px-3 py-1 rounded-full bg-primary-500/10 text-primary-600 border border-primary-500/20 font-mono">
+                  <span className="text-xs font-bold px-3 py-1 rounded-full bg-primary-500/10 text-fg-brand border border-primary-500/20 font-mono">
                     RATING: {climateProfile.resilienceRating.toUpperCase()}
                   </span>
                 )}
@@ -1656,7 +1656,7 @@ export const PlanningPage: React.FC = () => {
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-fg-primary">{post.title}</span>
-                      <span className="text-[10px] font-semibold text-primary-600 bg-primary-500/10 px-1.5 py-0.5 rounded capitalize">
+                      <span className="text-[10px] font-semibold text-fg-brand bg-primary-500/10 px-1.5 py-0.5 rounded capitalize">
                         {post.category.replace(/_/g, ' ')}
                       </span>
                       <span className="text-[10px] text-fg-secondary font-mono">by {post.anonymisedAuthorTag}</span>
@@ -1770,7 +1770,7 @@ export const PlanningPage: React.FC = () => {
               <div className="p-6 rounded-2xl border border-border-default bg-elevated space-y-4 shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-default pb-4">
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600 font-mono">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-fg-brand font-mono">
                       Advisory Planning Dossier — Not Statutory Approval
                     </span>
                     <h3 className="text-base font-bold text-fg-primary mt-0.5">{activeReport.title}</h3>

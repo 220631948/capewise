@@ -317,7 +317,7 @@ export const DrawToolbar: React.FC<DrawToolbarProps> = ({
             onRotateBy={handleRotateBy}
             onPitchBy={handlePitchBy}
             onResetNorth={handleResetBearing}
-            triggerClassName="text-surface-600 hover:bg-surface-100 hover:text-primary-600 border border-transparent hover:border-surface-200/50"
+            triggerClassName="text-surface-600 hover:bg-surface-100 hover:text-fg-brand-hover border border-transparent hover:border-surface-200/50"
           />
         </div>
         <div className="hidden sm:flex flex-col gap-1">
@@ -461,7 +461,7 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
             "min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-[color,background-color,border-color,opacity,transform] relative font-sans active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             active 
               ? "bg-primary-600 text-surface-100 shadow-sm ring-1 ring-primary-700 z-[var(--z-tool-strip,30)]" 
-              : "text-surface-600 hover:bg-surface-100 hover:text-primary-600 duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
+              : "text-surface-600 hover:bg-surface-100 hover:text-fg-brand-hover duration-200 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent border border-transparent hover:border-surface-200/50",
             className
           )}
         >

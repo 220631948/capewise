@@ -1792,7 +1792,7 @@ export const ImportPage = ({
                 </div>
                 <Link
                   to={buildImportLayerMapHref(jobResult.resultLayerId)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-2 py-1"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-fg-brand hover:text-fg-brand-hover focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-2 py-1"
                 >
                   <MapPin className="h-3.5 w-3.5" /> View on Map
                 </Link>
@@ -2127,7 +2127,7 @@ export const ImportPage = ({
                               {item.status === 'matched' && item.erfNumber ? (
                                 <Link
                                   to={buildParcelMapUrl(item.erfNumber, jobResult.resultLayerId)}
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-700 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-1.5 py-0.5"
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-fg-brand hover:text-fg-brand-hover focus:outline-none focus:ring-2 focus:ring-focus-ring rounded px-1.5 py-0.5"
                                 >
                                   <MapPin className="h-3 w-3" /> View on Map
                                 </Link>

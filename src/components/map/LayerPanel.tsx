@@ -660,7 +660,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
               label={`${isAllActive ? "Disable All" : "Enable All"} layers in ${groupName}`}
               title={isAllActive ? `Disable All layers in ${groupName}` : `Enable All layers in ${groupName}`}
               onClick={handleBatchToggleGroup}
-              className="rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-primary-600 bg-surface-50 shadow-2xs"
+              className="rounded border border-surface-200 hover:border-primary-300 text-surface-600 hover:text-fg-brand-hover bg-surface-50 shadow-2xs"
             />
           </div>
         </div>
@@ -1308,7 +1308,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                 <span>.geojson, .kml, .kmz, Shapefile (.zip)</span>
                 <Link
                   to="/app/import"
-                  className="font-semibold text-primary-600 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
+                  className="font-semibold text-fg-brand hover:text-fg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded"
                 >
                   Enrich on Import
                 </Link>

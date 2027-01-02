@@ -286,8 +286,8 @@
 
   /* Semantic role tokens (preferred standard — defined in :root, .dark, and .public-editorial).
      Generates bg-canvas, bg-elevated, bg-muted, bg-inverse, bg-primary-fill, bg-primary-fill-hover,
-     text-fg-primary, text-fg-secondary, text-fg-inverse, text-fg-on-primary, text-fg-placeholder,
-     border-border-default, border-border-control. */
+     text-fg-brand, text-fg-brand-hover, text-fg-primary, text-fg-secondary, text-fg-inverse,
+     text-fg-on-primary, text-fg-placeholder, border-border-default, border-border-control. */
   --color-canvas: var(--bg-canvas);
   --color-elevated: var(--bg-elevated);
   --color-muted: var(--bg-muted);
@@ -297,6 +297,8 @@
   --background-color-primary-tint: var(--bg-primary-tint);
   --background-color-primary-tint-strong: var(--bg-primary-tint-strong);
   --border-color-primary-tint: var(--border-primary-tint);
+  --color-fg-brand: var(--fg-brand);
+  --color-fg-brand-hover: var(--fg-brand-hover);
   --color-fg-primary-tint: var(--fg-primary-tint);
   --color-fg-primary: var(--fg-primary);
   --color-fg-secondary: var(--fg-secondary);
@@ -479,6 +481,8 @@
   --bg-primary-tint: #f0f7ff;
   --bg-primary-tint-strong: #e0f2fe;
   --border-primary-tint: #bae6fd;
+  --fg-brand: #004e73;
+  --fg-brand-hover: #0369a1;
   --fg-primary-tint: #0c4a6e;
   --fg-primary: #0F172A;
   --fg-secondary: #475569;
@@ -699,6 +703,8 @@
   --bg-primary-tint: rgba(56, 189, 248, 0.12);
   --bg-primary-tint-strong: rgba(56, 189, 248, 0.20);
   --border-primary-tint: rgba(56, 189, 248, 0.30);
+  --fg-brand: #38bdf8;
+  --fg-brand-hover: #7dd3fc;
   --fg-primary-tint: #bae6fd;
   --fg-primary: #F8FAFC;
   --fg-secondary: #CBD5E1;
@@ -1056,6 +1062,8 @@ body {
   --bg-primary-tint: rgba(56, 189, 248, 0.12);
   --bg-primary-tint-strong: rgba(56, 189, 248, 0.20);
   --border-primary-tint: rgba(56, 189, 248, 0.30);
+  --fg-brand: #38bdf8;
+  --fg-brand-hover: #7dd3fc;
   --fg-primary-tint: #bae6fd;
   --fg-primary: #F8FAFC;
   --fg-secondary: #CBD5E1;
@@ -1075,6 +1083,8 @@ body {
   --background-color-primary-tint: rgba(56, 189, 248, 0.12);
   --background-color-primary-tint-strong: rgba(56, 189, 248, 0.20);
   --border-color-primary-tint: rgba(56, 189, 248, 0.30);
+  --color-fg-brand: #38bdf8;
+  --color-fg-brand-hover: #7dd3fc;
   --color-fg-primary-tint: #bae6fd;
   --color-fg-primary: #F8FAFC;
   --color-fg-secondary: #CBD5E1;

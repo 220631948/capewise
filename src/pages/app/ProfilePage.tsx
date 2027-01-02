@@ -959,11 +959,11 @@ export const ProfilePage = ({
                 onClick={() => setTheme('dark')}
                 className={`flex-1 flex flex-col items-center justify-center p-6 border rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${
                   theme === 'dark' 
-                    ? 'border-primary-500 bg-primary-500/15 text-primary-400 ring-2 ring-primary-500/30 font-bold' 
+                    ? 'border-primary-500 bg-primary-500/15 text-fg-brand ring-2 ring-primary-500/30 font-bold' 
                     : 'border-surface-200 bg-surface-50 text-surface-600 hover:text-surface-900 hover:bg-surface-100'
                 }`}
               >
-                <Moon className="h-6 w-6 mb-2 text-primary-400" />
+                <Moon className="h-6 w-6 mb-2 text-fg-brand" />
                 <span className="text-sm font-medium">Dark</span>
               </button>
               <button 

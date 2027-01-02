@@ -702,7 +702,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               <div className="p-4 rounded-xl border border-surface-200 bg-surface-100 space-y-2">
                 <div className="flex justify-between items-start">
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-fg-brand">
                       CapeWise Property Intelligence
                     </span>
                     <h2 className="text-lg font-black text-surface-900 mt-0.5">
@@ -720,7 +720,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   <div className="text-right">
                     {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.opportunityScoring ? (
                       <>
-                        <span className="px-2.5 py-1 rounded-full text-xs font-extrabold font-mono bg-primary-500/10 text-primary-600 border border-primary-500/20">
+                        <span className="px-2.5 py-1 rounded-full text-xs font-extrabold font-mono bg-primary-500/10 text-fg-brand border border-primary-500/20">
                           Score: {dossier.opportunityScoring.score}/100
                         </span>
                         <span className="text-[10px] text-surface-500 block mt-1">
@@ -972,7 +972,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       <button
                         type="button"
                         onClick={() => handleRegisterSeal()}
-                        className="min-h-6 text-[10px] font-bold text-primary-600 hover:text-primary-700 cursor-pointer"
+                        className="min-h-6 text-[10px] font-bold text-fg-brand hover:text-fg-brand-hover cursor-pointer"
                       >
                         Retry
                       </button>
