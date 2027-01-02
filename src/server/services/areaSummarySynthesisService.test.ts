@@ -136,9 +136,18 @@ function createInMemoryFirestore() {
   return { db: db as any, getCollection, updateCalls };
 }
 
+function getUrlHostname(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 function makeMockUpstreamFetch(onFetch?: (url: string) => void): typeof fetch {
   return (async (input: any) => {
     const url = typeof input === 'string' ? input : input?.url ?? '';
+    const hostname = getUrlHostname(url);
     onFetch?.(url);
     if (url.includes('/Property/FeatureServer/0/query')) {
       return new Response(
@@ -166,7 +175,7 @@ function makeMockUpstreamFetch(onFetch?: (url: string) => void): typeof fetch {
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
     }
-    if (url.includes('overpass-api.de')) {
+    if (hostname === 'overpass-api.de') {
       return new Response(
         JSON.stringify({
           elements: [{ tags: { amenity: 'school', name: 'Retreat Primary' }, lat: -33.925, lon: 18.424 }],
@@ -174,7 +183,7 @@ function makeMockUpstreamFetch(onFetch?: (url: string) => void): typeof fetch {
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
     }
-    if (url.includes('air-quality-api.open-meteo.com')) {
+    if (hostname === 'air-quality-api.open-meteo.com') {
       return new Response(
         JSON.stringify({ current: { us_aqi: 22, pm2_5: 5.1, pm10: 11.4 } }),
         { status: 200, headers: { 'content-type': 'application/json' } },
@@ -445,7 +454,7 @@ describe('AgentEngine gemini_area_summary tool & architecture purity', () => {
     process.env.GEMINI_API_KEY = 'offline-planner-key';
     globalThis.fetch = (async (input: any) => {
       const url = typeof input === 'string' ? input : input?.url ?? '';
-      if (url.includes('generativelanguage.googleapis.com')) {
+      if (getUrlHostname(url) === 'generativelanguage.googleapis.com') {
         return new Response(
           JSON.stringify({
             candidates: [

@@ -133,17 +133,21 @@ describe('VQ-007 — production error redaction', () => {
 describe('VQ-004 — tenant AI quota fails closed', () => {
   it('quota lookup failure returns 503 instead of spending a billed call', () => {
     const routeSrc = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const synthesisSrc = readRepoFile('src/server/services/areaSummarySynthesisService.ts');
     const guardSrc = readRepoFile('src/server/quota/tenantQuotaGuard.ts');
-    assert.match(routeSrc, /checkTenantQuota\(/);
-    assert.match(routeSrc, /QUOTA_RESPONSES\.lookupUnavailable/);
+    assert.match(routeSrc, /synthesizeAreaSummary\(/);
+    assert.match(synthesisSrc, /checkTenantQuota\(/);
+    assert.match(synthesisSrc, /QUOTA_RESPONSES\.lookupUnavailable/);
     assert.match(guardSrc, /Tenant quota service unavailable/);
   });
 
   it('quota increment failure withholds the AI response', () => {
     const routeSrc = readRepoFile('src/server/routes/geminiRoutes.ts');
+    const synthesisSrc = readRepoFile('src/server/services/areaSummarySynthesisService.ts');
     const guardSrc = readRepoFile('src/server/quota/tenantQuotaGuard.ts');
-    assert.match(routeSrc, /recordTenantQuotaCall\(/);
-    assert.match(routeSrc, /QUOTA_RESPONSES\.recordFailed/);
+    assert.match(routeSrc, /synthesizeAreaSummary\(/);
+    assert.match(synthesisSrc, /recordTenantQuotaCall\(/);
+    assert.match(synthesisSrc, /QUOTA_RESPONSES\.recordFailed/);
     assert.match(guardSrc, /Tenant quota could not be recorded/);
   });
 });
