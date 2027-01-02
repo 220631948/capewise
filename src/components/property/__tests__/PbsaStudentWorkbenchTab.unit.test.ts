@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PbsaStudentWorkbenchTab } from '../PbsaStudentWorkbenchTab';
+import { getPopiaWarrantyNotice } from '../../commercial/DossierTierComparisonTable';
 import { PBSA_GIS_SOURCE_ENDPOINTS } from '../../../services/urban/PbsaCampusCatchmentService';
 
 describe('PbsaStudentWorkbenchTab — SSR contract & fail-closed states', () => {
@@ -107,5 +108,11 @@ describe('PbsaStudentWorkbenchTab — SSR contract & fail-closed states', () => 
     assert.ok(html.includes('UCT Upper Campus (Rondebosch)'));
     assert.ok(html.includes('5-min pedestrian contour'));
     assert.ok(html.includes('Routed Catchment Available'));
+    assert.ok(html.includes('Copy Share Link'));
+    assert.ok(html.includes('Download Summary PDF'));
+    assert.ok(html.includes('Feasibility Dossier'));
+    assert.ok(html.includes('Compare Pro &amp; Team'));
+    assert.ok(html.includes('Open Public PBSA Screener'));
+    assert.ok(html.includes(getPopiaWarrantyNotice()));
   });
 });

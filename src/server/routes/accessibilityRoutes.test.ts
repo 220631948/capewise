@@ -929,3 +929,134 @@ describe('GET /api/accessibility/health readiness endpoint', () => {
     );
   });
 });
+
+describe('POST /api/accessibility/public-summary (Mode A redacted PBSA campus walk bands)', () => {
+  const UCT_ORIGIN: [number, number] = [18.4612, -33.9577];
+
+  function buildUctPolygon(halfSizeDeg: number, minutes: number): GeoJSON.Feature<GeoJSON.Polygon> {
+    const [lon, lat] = UCT_ORIGIN;
+    return {
+      type: 'Feature',
+      properties: { minutes },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [lon - halfSizeDeg, lat - halfSizeDeg],
+          [lon + halfSizeDeg, lat - halfSizeDeg],
+          [lon + halfSizeDeg, lat + halfSizeDeg],
+          [lon - halfSizeDeg, lat + halfSizeDeg],
+          [lon - halfSizeDeg, lat - halfSizeDeg],
+        ]],
+      },
+    };
+  }
+
+  test('returns redacted aggregate campus walk-band labels without isochroneContours or raw coordinates', async () => {
+    const provider: AccessibilityNetworkProvider = {
+      async getContours() {
+        return {
+          status: 'available',
+          contours: {
+            minutes5: buildUctPolygon(0.002, 5),
+            minutes10: buildUctPolygon(0.004, 10),
+            minutes15: buildUctPolygon(0.006, 15),
+            networkVersion: NETWORK_VERSION,
+          },
+        };
+      },
+    };
+    const service = new AccessibilityScorecardService({
+      networkProvider: provider,
+      amenityCatalog: new LocalAmenityCatalog({
+        snapshot: {
+          version: 'TEST_V1',
+          refreshedAt: '2026-12-30T00:00:00.000Z',
+          sourceAttribution: 'Test',
+          amenities: [
+            {
+              id: 'myciti-uct-1',
+              category: 'mycitiBusStops',
+              geometry: {
+                type: 'Feature',
+                properties: { name: 'UCT Upper Stop' },
+                geometry: { type: 'Point', coordinates: [18.4614, -33.9576] },
+              },
+            },
+          ],
+        },
+      }),
+    });
+
+    await withRouterServer(createAccessibilityRouter(service), async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/accessibility/public-summary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          parcelSg26: 'C01600000000045600000',
+          origin: UCT_ORIGIN,
+        }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as Record<string, unknown> & {
+        status: string;
+        amenitiesWithin15MinWalk: { mycitiBusStops: number };
+        campusesWithin15Min?: Array<Record<string, unknown>>;
+        nearestWalkableCampus?: Record<string, unknown> | null;
+      };
+
+      assert.equal(body.status, 'available');
+      assert.equal(body.amenitiesWithin15MinWalk.mycitiBusStops, 1);
+      assert.equal('isochroneContours' in body, false, 'Public summary must redact raw isochroneContours');
+      assert.ok(Array.isArray(body.campusesWithin15Min));
+      assert.ok(body.campusesWithin15Min.length >= 1, 'Expected at least UCT Upper Campus in 15-min walk band');
+
+      const uctMatch = body.campusesWithin15Min.find((c) => c.id === 'campus_uct_upper');
+      assert.ok(uctMatch, 'Expected UCT Upper Campus match');
+      assert.equal(uctMatch.walkBandMinutes, 5);
+      assert.equal('coordinates' in uctMatch, false, 'Public campus walk band must redact raw coordinates');
+
+      assert.ok(body.nearestWalkableCampus);
+      assert.equal(body.nearestWalkableCampus.id, 'campus_uct_upper');
+      assert.equal('coordinates' in body.nearestWalkableCampus, false);
+
+      const serialized = JSON.stringify(body);
+      assert.doesNotMatch(serialized, /isochroneContours/);
+      assert.doesNotMatch(serialized, /UCT Upper Stop/, 'Public summary must not expose raw municipal facility names');
+      assert.doesNotMatch(serialized, /18\.4612/, 'Public summary must not echo raw coordinates');
+    });
+  });
+
+  test('returns fail-closed empty campus arrays when routing is unavailable', async () => {
+    const service = new AccessibilityScorecardService({
+      amenityCatalog: new LocalAmenityCatalog({
+        snapshot: {
+          version: 'TEST_V1',
+          refreshedAt: '2026-12-30T00:00:00.000Z',
+          sourceAttribution: 'Test',
+          amenities: [],
+        },
+      }),
+    });
+
+    await withRouterServer(createAccessibilityRouter(service), async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/accessibility/public-summary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          parcelSg26: 'C01600000000045600000',
+          origin: UCT_ORIGIN,
+        }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as Record<string, unknown> & {
+        status: string;
+        campusesWithin15Min?: unknown[];
+        nearestWalkableCampus?: unknown;
+      };
+      assert.equal(body.status, 'unavailable');
+      assert.equal('isochroneContours' in body, false);
+      assert.deepEqual(body.campusesWithin15Min, []);
+      assert.equal(body.nearestWalkableCampus, null);
+    });
+  });
+});

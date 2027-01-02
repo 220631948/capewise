@@ -98,6 +98,8 @@ export interface ResolvedPublicParcel {
   zoning: string;
   extentM2: number | null;
   address: string;
+  /** Optional validated EPSG:4326 [lng, lat] parcel coordinates (never stored in sessionStorage). */
+  coordinates?: [number, number] | null;
   guestPreview?: PublicParcelGuestPreview | null;
 }
 
@@ -534,6 +536,22 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         return;
       }
 
+      const rawCoords = payload?.coordinates;
+      const nextCoordinates: [number, number] | null =
+        Array.isArray(rawCoords) &&
+        rawCoords.length === 2 &&
+        typeof rawCoords[0] === 'number' &&
+        typeof rawCoords[1] === 'number' &&
+        Number.isFinite(rawCoords[0]) &&
+        Number.isFinite(rawCoords[1]) &&
+        rawCoords[0] >= -180 &&
+        rawCoords[0] <= 180 &&
+        rawCoords[1] >= -90 &&
+        rawCoords[1] <= 90 &&
+        !(rawCoords[0] === 0 && rawCoords[1] === 0)
+          ? [rawCoords[0], rawCoords[1]]
+          : null;
+
       commitResolvedParcel({
         sg26Code: nextSg26,
         erfNumber: nextErf,
@@ -541,6 +559,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         zoning: nextZoning,
         extentM2: nextExtent,
         address: nextAddress,
+        coordinates: nextCoordinates,
         guestPreview: null,
       });
     },
