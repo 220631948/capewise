@@ -783,8 +783,24 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
             />
           )}
 
-          {/* 5. 1-Click Navigation to Full District Planning Studio */}
-          <div className="pt-2">
+          {/* 5. 1-Click Navigation to Full District Planning Studio & Transport Workbench */}
+          <div className="pt-2 space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                const qs = new URLSearchParams({ tab: 'transport_impact' });
+                if (feature.id) qs.set('erf', String(feature.id));
+                if (feature.suburb) qs.set('suburb', String(feature.suburb));
+                navigate(`/app/planning?${qs.toString()}`, {
+                  state: { selectedErf: feature, initialTab: 'transport_impact' },
+                });
+              }}
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-border-control bg-elevated hover:bg-muted/60 text-fg-primary font-semibold text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+            >
+              <Calculator className="w-3.5 h-3.5 text-primary-500" aria-hidden />
+              <span>Open Transport &amp; Parking Studio (TMH 16/17)</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+            </button>
             <button
               type="button"
               onClick={() => navigate('/app/planning', { state: { focusErf: feature } })}

@@ -87,4 +87,8 @@ export const PROVINCIAL_FARM_CADASTRAL_SOURCE =
 export const OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER =
   'STATUTORY SAFE-HARBOR NOTICE: Results are indicative pre-screening intelligence under the City of Cape Town Outdoor Advertising and Signage By-law (2001, as amended) and do not replace formal municipal permit approval from the City of Cape Town Environmental Management Department or statutory written consent from the South African National Roads Agency SOC Ltd (SANRAL) under the SANRAL Act (Act 7 of 1998).';
 
+export const TRANSPORT_IMPACT_STATUTORY_DISCLAIMER =
+  'STATUTORY ADVISORY: TMH 16/17 trip generation, screening tier thresholds, and DMS Item 137/138/140/141 parking and access calculations are preliminary pre-screening aids only. They do not replace a Traffic Impact Statement (TIS) or Traffic Impact Assessment (TIA) certified by a registered Professional Engineer (Pr. Eng.) or Professional Engineering Technologist (Pr. Tech. Eng.) or formal approval from the City of Cape Town Transport Impact Assessment and Development Control branch.';
+
+
 

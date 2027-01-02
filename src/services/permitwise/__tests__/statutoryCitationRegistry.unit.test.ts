@@ -200,4 +200,26 @@ describe('statutoryCitationRegistry', () => {
     const sampleKey: StatutoryCitationKey = 'SEWER_CAPACITY_MORATORIUM';
     assert.strictEqual(getStatutoryCitation(sampleKey).key, sampleKey);
   });
+
+  test('contains verified primary-source entries for DMS Items 138, 140, 141 and COTO TMH 16/17', () => {
+    const dms138 = getStatutoryCitation('DMS_ITEM_138_SHARED_PARKING');
+    assert.ok(dms138.fullCitation.includes('Item 138'));
+    assert.deepStrictEqual(dms138.mpblSections, []);
+
+    const dms140 = getStatutoryCitation('DMS_ITEM_140_SITE_ACCESS');
+    assert.ok(dms140.fullCitation.includes('Item 140'));
+    assert.deepStrictEqual(dms140.mpblSections, []);
+
+    const dms141 = getStatutoryCitation('DMS_ITEM_141_LOADING_BAYS');
+    assert.ok(dms141.fullCitation.includes('Item 141'));
+    assert.deepStrictEqual(dms141.mpblSections, []);
+
+    const tmh16 = getStatutoryCitation('TMH_16_TRAFFIC_IMPACT');
+    assert.ok(tmh16.fullCitation.includes('TMH 16'));
+    assert.deepStrictEqual(tmh16.mpblSections, []);
+
+    const tmh17 = getStatutoryCitation('TMH_17_TRIP_DATA');
+    assert.ok(tmh17.fullCitation.includes('TMH 17'));
+    assert.deepStrictEqual(tmh17.mpblSections, []);
+  });
 });

@@ -62,6 +62,7 @@ async function withDom(
     'HTMLElement',
     'HTMLInputElement',
     'HTMLFormElement',
+    'HTMLButtonElement',
     'DocumentFragment',
     'SVGElement',
     'Document',

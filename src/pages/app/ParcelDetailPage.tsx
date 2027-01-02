@@ -102,7 +102,7 @@
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate, useLocation } from 'react-router';
-import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText, Monitor } from 'lucide-react';
+import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText, Monitor, Compass } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
   Dialog,
@@ -1079,6 +1079,29 @@ const ParcelDetailPageContent = () => {
               >
                 <Monitor className="w-4 h-4 mr-2" aria-hidden="true" />
                 Outdoor Advertising
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isParcelActionDisabled}
+                onClick={() => {
+                  if (!parcelData) return;
+                  const qs = new URLSearchParams({ tab: 'transport_impact' });
+                  if (parcelData.id) qs.set('erf', String(parcelData.id));
+                  if (parcelData.suburb || parcelData.allotmentArea) {
+                    qs.set('suburb', String(parcelData.suburb || parcelData.allotmentArea));
+                  }
+                  navigate(`/app/planning?${qs.toString()}`, {
+                    state: {
+                      selectedErf: parcelData,
+                      initialTab: 'transport_impact',
+                    },
+                  });
+                }}
+                className="min-h-[44px]"
+              >
+                <Compass className="w-4 h-4 mr-2" aria-hidden="true" />
+                Transport &amp; Parking
               </Button>
               <Button
                 variant="outline"

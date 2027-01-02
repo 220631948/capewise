@@ -80,10 +80,14 @@ import type { RGB } from 'pdf-lib';
 import type {
   FeasibilityDossierPayload,
   SignagePermitAppendixPayload,
+  TransportImpactAppendixPayload,
 } from '@/services/permitwise/FeasibilityDossierService';
 import type { SocialFacilityComplianceEvaluation } from '@/services/permitwise/SocialFacilityComplianceService';
 import type { NearestFireStationSummary } from '@/services/infrastructure/nearestFireStationService';
 import type { SignageScreeningResult } from '@/services/planning/SignageControlAreaService';
+import type { TransportSpatialContext } from '@/services/planning/transportSpatialAdapter';
+import type { TrafficImpactResult } from '@/services/planning/TrafficImpactService';
+import type { SharedParkingResult } from '@/services/planning/SharedParkingService';
 import { buildBaseFeasibilityDossierPayload } from '@/utils/feasibilityDossierBuilder';
 import { fetchWithAuthRetry, resolveApiUrl } from '@/utils/apiConfig';
 import {
@@ -101,6 +105,7 @@ import {
   PROVINCIAL_FARM_DATA_LICENSE_ATTRIBUTION,
   PROVINCIAL_FARM_PROVENANCE_DISCLAIMER,
   PROVINCIAL_FARM_STATUTORY_DISCLAIMER,
+  TRANSPORT_IMPACT_STATUTORY_DISCLAIMER,
 } from '@/services/dossierStatutoryConstants';
 import { buildDossierModel, type DossierModel } from '@/services/dossierModel';
 import { computeMunicipalRatesSafe } from '@/services/municipalRatesService';
@@ -853,6 +858,125 @@ export async function buildDossierPdfFromPayload(
     engine.drawAlertBanner({
       title: 'OUTDOOR ADVERTISING STATUTORY SAFE-HARBOR NOTICE',
       body: sanitizePdfText(sig.safeHarborNotice || OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER),
+      backgroundColor: palette.surfaceLight,
+      borderColor: palette.dividerColor,
+      titleColor: palette.primaryDark,
+      bodyColor: palette.textMuted,
+      titleSize: 6.8,
+      bodySize: 6.2,
+      paddingX: 10,
+      paddingY: 7,
+      bottomGap: 10,
+    });
+  }
+
+  // Optional TMH 16/17 Transport & DMS Item 138 Shared-Parking Appendix
+  if (payload.transportImpactAppendix) {
+    const tr = payload.transportImpactAppendix;
+    engine.drawSectionHeading({
+      text: 'TMH 16/17 TRANSPORT IMPACT & DMS ITEM 138 SHARED-PARKING APPENDIX',
+      color: palette.primaryDark,
+      dividerColor: palette.dividerColor,
+      size: 9.5,
+      keepWithNextHeight: 72,
+      bottomGap: 8,
+    });
+
+    const isTia = tr.screeningTier === 'TIA_REQUIRED';
+    const isTis = tr.screeningTier === 'TIS_REQUIRED';
+
+    engine.drawAlertBanner({
+      title: sanitizePdfText(
+        `TMH 16 VERDICT: ${tr.screeningTier.replace(/_/g, ' ')}  |  PARKING ZONE: ${tr.effectiveParkingZone} (${tr.parkingZoneCoverage})`
+      ),
+      body: sanitizePdfText(
+        `${tr.screeningRationale} Upstream PRK_ZONE: ${tr.rawPrkZone ?? 'None'}${tr.isManualOverride ? ' [MANUAL OVERRIDE]' : ''}. Screened At: ${tr.screenedAt.slice(0, 19).replace('T', ' ')} UTC.`
+      ),
+      backgroundColor: isTia
+        ? palette.alertRedBg
+        : isTis
+          ? palette.alertAmberBg
+          : palette.surfaceLight,
+      borderColor: isTia ? palette.alertRedText : palette.dividerColor,
+      titleColor: isTia
+        ? palette.alertRedText
+        : isTis
+          ? palette.alertAmberText
+          : palette.successGreenText,
+      bodyColor: palette.textDark,
+      titleSize: 7.5,
+      bodySize: 6.7,
+      paddingX: 10,
+      paddingY: 8,
+      bottomGap: 8,
+    });
+
+    engine.drawKeyValueRows({
+      rows: [
+        {
+          label: 'TMH 17 Peak Trips',
+          value: sanitizePdfText(
+            `AM: ${tr.amPeakTrips} trips/hr | PM: ${tr.pmPeakTrips} trips/hr | Saturday: ${tr.saturdayPeakTrips} trips/hr (Critical: ${tr.criticalPeakPeriod} = ${tr.criticalPeakTrips} trips/hr)`
+          ),
+        },
+        {
+          label: 'DMS Item 137 vs 138',
+          value: sanitizePdfText(
+            `Unshared: ${tr.unsharedBaysDms137} bays | Shared Peak: ${tr.sharedPeakBaysDms138} bays | Savings: ${tr.baySavings} bays (${tr.baySavingsPct}%) — Peak Slot: ${tr.criticalParkingSlot}`
+          ),
+        },
+        {
+          label: 'Transit & Road Context',
+          value: sanitizePdfText(tr.transitContextSummary),
+        },
+        {
+          label: 'Land-Use Inputs',
+          value: sanitizePdfText(tr.landUseSummary.join(' ; ') || 'None specified'),
+        },
+        {
+          label: 'Weekday Occupancy',
+          value: sanitizePdfText(tr.weekdayOccupancySummary.join(' | ')),
+        },
+        {
+          label: 'Weekend Occupancy',
+          value: sanitizePdfText(tr.weekendOccupancySummary.join(' | ')),
+        },
+        ...tr.prerequisites.map((p) => ({
+          label: p.id.replace(/_/g, ' '),
+          value: sanitizePdfText(`[${p.severity}] ${p.summary} (${p.citation})`),
+        })),
+        {
+          label: 'Statutory Citations',
+          value: sanitizePdfText(tr.statutoryCitations.join(' ; ')),
+        },
+      ],
+      labelColor: palette.textDark,
+      valueColor: palette.textMuted,
+      labelColumnWidth: 140,
+      size: 7.2,
+      lineHeight: 10,
+      bottomGap: 8,
+    });
+
+    if (tr.warnings.length > 0) {
+      engine.drawAlertBanner({
+        title: 'COVERAGE & OVERRIDE WARNINGS',
+        body: sanitizePdfText(tr.warnings.join(' | ')),
+        backgroundColor: palette.alertAmberBg,
+        borderColor: palette.alertAmberBorder,
+        titleColor: palette.alertAmberText,
+        bodyColor: palette.textDark,
+        titleSize: 6.9,
+        bodySize: 6.3,
+        paddingX: 10,
+        paddingY: 7,
+        bottomGap: 8,
+      });
+    }
+
+    engine.drawAlertBanner({
+      title: 'TRANSPORT PRE-SCREEN STATUTORY ADVISORY',
+      body: sanitizePdfText(tr.safeHarborNotice || TRANSPORT_IMPACT_STATUTORY_DISCLAIMER),
       backgroundColor: palette.surfaceLight,
       borderColor: palette.dividerColor,
       titleColor: palette.primaryDark,
@@ -2489,6 +2613,150 @@ export async function buildSignagePrescreenDossierPdf(
   const payload: FeasibilityDossierPayload = {
     ...basePayload,
     signagePermitAppendix,
+  };
+
+  const pdfBytes = await buildDossierPdfFromPayload(payload, {
+    branding: options?.branding ?? null,
+    notes: options?.notes,
+    onLayoutAudit: options?.onLayoutAudit,
+  });
+
+  return {
+    pdfBytes,
+    shortCode: payload.legalAndProvenance.shortCode,
+    cryptographicSealSha256: payload.legalAndProvenance.cryptographicSealSha256,
+    payload,
+  };
+}
+
+export interface TransportImpactDossierPdfOptions {
+  erfNumber?: string | null;
+  parcelId?: string | null;
+  suburb?: string | null;
+  address?: string | null;
+  zoningCode?: string | null;
+  extentM2?: number | null;
+  municipalValuationZar?: number | null;
+  branding?: BrandingResolutionInput | null;
+  notes?: string;
+  onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
+}
+
+export interface TransportImpactDossierPdfResult {
+  pdfBytes: Uint8Array;
+  shortCode: string;
+  cryptographicSealSha256: string;
+  payload: FeasibilityDossierPayload;
+}
+
+/**
+ * Maps live spatial PT1/PT2 resolution, TMH 16/17 traffic screening, and
+ * DMS Item 138 shared-parking outputs into a cryptographically sealed A4 PDF
+ * transport pre-screen brief (CW-XXXXXXXX).
+ */
+export async function buildTransportImpactDossierPdf(
+  input: {
+    spatial: TransportSpatialContext;
+    traffic: TrafficImpactResult;
+    sharedParking: SharedParkingResult;
+    screenedAt?: string;
+  },
+  options?: TransportImpactDossierPdfOptions,
+): Promise<TransportImpactDossierPdfResult> {
+  const [lng, lat] = input.spatial.coordinates;
+  if (!isValidLngLat(lng, lat, NULL_ISLAND_EPSILON_1E3)) {
+    throw new RangeError(
+      'Transport pre-screen dossier requires valid EPSG:4326 [longitude, latitude] coordinates.',
+    );
+  }
+
+  const screenedAt = input.screenedAt ?? input.spatial.retrievedAt;
+  const erf = options?.erfNumber || options?.parcelId || 'UNVERIFIED';
+  const suburb = options?.suburb || 'Cape Town Metro';
+
+  const basePayload = await buildBaseFeasibilityDossierPayload({
+    erfNumber: erf,
+    sg26Code: options?.parcelId || `ERF-${erf}`,
+    suburb,
+    extentM2: options?.extentM2 ?? 540,
+    zoningCode: options?.zoningCode ?? '',
+    municipalValuationZar: options?.municipalValuationZar ?? 0,
+    profile: 'TIER_2_FEASIBILITY',
+    tenantId: 'public',
+    generatedAt: screenedAt,
+    address: options?.address ?? undefined,
+    includeUnvaluedExplanatoryNote: true,
+  });
+
+  const sp = input.spatial;
+  const tr = input.traffic;
+  const pk = input.sharedParking;
+
+  const transitContextSummary = [
+    sp.nearestMycitiStop
+      ? `MyCiTi: ${sp.nearestMycitiStop.name} (${sp.nearestMycitiStop.distanceMeters ?? '?'}m)`
+      : `MyCiTi stops within 800m: ${sp.mycitiStops.status === 'LIVE' ? sp.mycitiStops.records.length : 'UNKNOWN_COVERAGE'}`,
+    sp.nearestTrainStation
+      ? `Metrorail: ${sp.nearestTrainStation.name} (${sp.nearestTrainStation.distanceMeters ?? '?'}m)`
+      : `Rail stations within 1.5km: ${sp.trainStations.status === 'LIVE' ? sp.trainStations.records.length : 'UNKNOWN_COVERAGE'}`,
+    `Taxi routes within 500m: ${sp.taxiRoutes.status === 'LIVE' ? sp.taxiRoutes.records.length : 'UNKNOWN_COVERAGE'}`,
+    sp.nearestArterialRoad
+      ? `Arterial: ${sp.nearestArterialRoad.streetName ?? sp.nearestArterialRoad.routeNumber ?? 'Class 1-3 Road'} (${sp.nearestArterialRoad.distanceMeters ?? '?'}m)`
+      : 'No Class 1-3 arterial within 200m',
+  ].join(' · ');
+
+  const transportImpactAppendix: TransportImpactAppendixPayload = {
+    parkingZoneCoverage: sp.parkingZone.coverageStatus,
+    effectiveParkingZone: pk.effectiveParkingZone,
+    rawPrkZone: sp.parkingZone.rawPrkZone,
+    isManualOverride: pk.isManualOverride,
+    ptReductionDisabled: pk.ptReductionDisabled,
+    screeningTier: tr.screeningTier,
+    screeningTierLabel: tr.screeningTierLabel,
+    screeningRationale: tr.screeningRationale,
+    criticalPeakPeriod: tr.criticalPeakPeriod,
+    criticalPeakTrips: tr.criticalPeakTrips,
+    amPeakTrips: tr.peaks.am.netTotal,
+    pmPeakTrips: tr.peaks.pm.netTotal,
+    saturdayPeakTrips: tr.peaks.saturday.netTotal,
+    unsharedBaysDms137: pk.unsharedTotalBays,
+    sharedPeakBaysDms138: pk.sharedPeakBays,
+    baySavings: pk.baySavings,
+    baySavingsPct: pk.baySavingsPct,
+    criticalParkingSlot: `${pk.criticalDayType} ${pk.criticalSlotLabel}`,
+    landUseSummary: tr.landUseBreakdown.map(
+      (r) => `${r.displayName}: ${r.quantity} ${r.unitLabel} (${r.tmh17Code})`,
+    ),
+    weekdayOccupancySummary: pk.weekdayMatrix.map(
+      (row) => `${row.slotKey}: ${row.totalSimultaneousBays} bays`,
+    ),
+    weekendOccupancySummary: pk.weekendMatrix.map(
+      (row) => `${row.slotKey}: ${row.totalSimultaneousBays} bays`,
+    ),
+    prerequisites: tr.prerequisites.map((p) => ({
+      id: p.id,
+      title: p.title,
+      severity: p.severity,
+      summary: p.summary,
+      citation: p.citation.fullCitation,
+    })),
+    transitContextSummary,
+    warnings: [...sp.warnings, ...pk.warnings],
+    statutoryCitations: [
+      tr.citations.tmh16.fullCitation,
+      tr.citations.tmh17.fullCitation,
+      pk.citations.dmsItem137.fullCitation,
+      pk.citations.dmsItem138.fullCitation,
+      tr.citations.dmsItem140.fullCitation,
+      tr.citations.dmsItem141.fullCitation,
+    ],
+    safeHarborNotice: tr.statutoryDisclaimer,
+    screenedAt,
+  };
+
+  const payload: FeasibilityDossierPayload = {
+    ...basePayload,
+    transportImpactAppendix,
   };
 
   const pdfBytes = await buildDossierPdfFromPayload(payload, {
