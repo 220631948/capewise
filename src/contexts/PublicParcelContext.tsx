@@ -67,6 +67,10 @@ import {
   buildSecondDwellingPath,
   type SecondDwellingQueryInput,
 } from '@/utils/secondDwellingScreenerUrl';
+import {
+  buildAdaptiveReusePath,
+  type AdaptiveReuseQueryInput,
+} from '@/utils/adaptiveReuseScreenerUrl';
 
 export const PUBLIC_PARCEL_STORAGE_KEY = 'capewise:public-parcel-context:v1';
 
@@ -101,6 +105,7 @@ export interface PublicParcelContextValue {
   buildRatesLink: (overrides?: Partial<RatesCalculatorQueryInput>) => string;
   buildStrScreenerLink: (overrides?: Partial<StrScreenerQueryInput>) => string;
   buildSecondDwellingLink: (overrides?: Partial<SecondDwellingQueryInput>) => string;
+  buildAdaptiveReuseLink: (overrides?: Partial<AdaptiveReuseQueryInput>) => string;
   buildMapLink: (overrides?: PublicParcelMapLinkInput) => string;
 }
 
@@ -342,6 +347,22 @@ export function createPublicParcelLinkBuilders(parcel: PublicParcelState) {
     });
   };
 
+  const buildAdaptiveReuseLink = (
+    overrides: Partial<AdaptiveReuseQueryInput> = {}
+  ): string => {
+    const zone = overrides.zone !== undefined ? overrides.zone : parcel.zoning;
+    const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
+    const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
+    const sg26 = overrides.sg26 !== undefined ? overrides.sg26 : parcel.sg26;
+    return buildAdaptiveReusePath({
+      ...overrides,
+      zone,
+      erf,
+      suburb,
+      sg26,
+    });
+  };
+
   const buildMapLink = (overrides: PublicParcelMapLinkInput = {}): string => {
     const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
     const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
@@ -357,6 +378,7 @@ export function createPublicParcelLinkBuilders(parcel: PublicParcelState) {
     buildRatesLink,
     buildStrScreenerLink,
     buildSecondDwellingLink,
+    buildAdaptiveReuseLink,
     buildMapLink,
   };
 }

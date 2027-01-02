@@ -401,6 +401,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
           '/semigration-screener',
           '/wayleave-screener',
           '/inclusionary-housing',
+          '/adaptive-reuse',
           '/verify',
         ],
       );
@@ -413,6 +414,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(searchManifestRoutes('semigration', access)[0]?.fullPath, '/semigration-screener');
       assert.strictEqual(searchManifestRoutes('wayleave', access)[0]?.fullPath, '/wayleave-screener');
       assert.strictEqual(searchManifestRoutes('inclusionary', access)[0]?.fullPath, '/inclusionary-housing');
+      assert.strictEqual(searchManifestRoutes('adaptive reuse', access)[0]?.fullPath, '/adaptive-reuse');
       assert.strictEqual(searchManifestRoutes('verify', access)[0]?.fullPath, '/verify');
     }
 
@@ -456,6 +458,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.deepStrictEqual(
       guestSearch.map((r) => r.fullPath).sort(),
       [
+        '/adaptive-reuse',
         '/app/heritage',
         '/app/map',
         '/app/map3d',
@@ -641,6 +644,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/semigration-screener',
         '/wayleave-screener',
         '/inclusionary-housing',
+        '/adaptive-reuse',
         '/verify',
       ],
     );

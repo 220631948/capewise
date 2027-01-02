@@ -55,17 +55,26 @@
  * ============================================================
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import {
   AlertTriangle,
+  ArrowRight,
   Building2,
   Car,
+  Check,
   CheckCircle2,
+  Copy,
+  FileCheck2,
+  FileDown,
   Info,
+  Layers,
   Percent,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Sun,
+  Users,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -77,16 +86,55 @@ import {
   type FloorPlateDaylightingTier,
 } from '@/services/planning/AdaptiveReuseFeasibilityService';
 import { DevelopmentChargesBreakdownPanel } from './BulkServicesDcEstimator';
+import {
+  DOSSIER_TIERS,
+  getPopiaWarrantyNotice,
+} from '@/components/commercial/DossierTierComparisonTable';
+import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '@/config/complianceFlags';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { PLAN_CATALOG, listCreditPacks } from '@/services/billing/planCatalog';
+import { buildAdaptiveReusePath } from '@/utils/adaptiveReuseScreenerUrl';
 import type { ParkingZone } from '@/services/permitwise/OpportunityScoringService';
 import type { ErfRecord } from '@/types/spatial';
 import type { ParcelRecord } from '@/types/domain';
 import type { UdzPurchaseMode } from '@/types/tax';
 
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  })),
+);
+
+export interface AdaptiveReuseAssumptionsSnapshot {
+  baselineOfficeGlaM2: number;
+  proposedCommercialGlaM2: number;
+  proposedResidentialUnits: number;
+  floorPlateDepthMeters: number | null;
+  parkingZone: ParkingZone;
+  enableConversionCredit: boolean;
+  refurbishmentCapexZar: number;
+  udzPurchaseMode: UdzPurchaseMode;
+}
+
 export interface AdaptiveReuseWorkbenchProps {
   feature?: ErfRecord | ParcelRecord | null;
   fallbackCoord?: [number, number] | null;
   suburbLabel?: string;
+  /** Optional explicit zoning code when no feature object is provided. Never fabricated. */
+  zoningOverride?: string | null;
+  /** Optional explicit erf number for checkout and shareable URLs. */
+  erfNumber?: string | null;
+  /** Optional canonical 21/26-char SG26 code for checkout and shareable URLs. */
+  sg26?: string | null;
+  /** Source route identifier recorded in non-PII checkout metadata. */
+  sourceRoute?: string;
+  /** Optional initial underwriting assumptions (e.g. hydrated from URL params). */
+  initialAssumptions?: Partial<AdaptiveReuseAssumptionsSnapshot>;
+  /** Callback fired when underwriting assumptions change (e.g. for URL sync). */
+  onAssumptionsChange?: (snapshot: AdaptiveReuseAssumptionsSnapshot) => void;
   onNavigateMapZone?: () => void;
+  onExportDossier?: () => void;
+  onNavigateToDossier?: () => void;
 }
 
 function extractParcelZoning(feature?: ErfRecord | ParcelRecord | null): string | null {
@@ -183,13 +231,31 @@ function getFloorPlateTierClasses(tier: FloorPlateDaylightingTier): string {
   }
 }
 
+const COMPACT_ZAR_OPTIONS = { spaceAfterSymbol: false } as const;
+
 export const AdaptiveReuseWorkbench: React.FC<AdaptiveReuseWorkbenchProps> = ({
   feature,
   fallbackCoord,
   suburbLabel,
+  zoningOverride,
+  erfNumber: erfNumberProp,
+  sg26: sg26Prop,
+  sourceRoute = '/adaptive-reuse',
+  initialAssumptions,
+  onAssumptionsChange,
   onNavigateMapZone,
+  onExportDossier,
+  onNavigateToDossier,
 }) => {
-  const parcelZoning = useMemo(() => extractParcelZoning(feature), [feature]);
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
+
+  const parcelZoning = useMemo(() => {
+    const fromFeature = extractParcelZoning(feature);
+    if (fromFeature) return fromFeature;
+    const trimmedOverride = typeof zoningOverride === 'string' ? zoningOverride.trim() : '';
+    return trimmedOverride || null;
+  }, [feature, zoningOverride]);
   const parcelCoord = useMemo(
     () => extractParcelCoord(feature, fallbackCoord),
     [feature, fallbackCoord],
@@ -202,22 +268,55 @@ export const AdaptiveReuseWorkbench: React.FC<AdaptiveReuseWorkbenchProps> = ({
     (feature && 'allotmentArea' in feature && typeof feature.allotmentArea === 'string' && feature.allotmentArea.trim()) ||
     'City of Cape Town';
 
+  const resolvedErfNumber =
+    (typeof erfNumberProp === 'string' && erfNumberProp.trim()) ||
+    (feature && 'erfNumber' in feature && feature.erfNumber ? String(feature.erfNumber).trim() : '');
+
+  const resolvedSg26 =
+    (typeof sg26Prop === 'string' && sg26Prop.trim().toUpperCase()) ||
+    (feature && typeof feature.id === 'string' && feature.id.trim().length >= 21
+      ? feature.id.trim().toUpperCase()
+      : '');
+
   const erfLabel =
-    feature && 'erfNumber' in feature && feature.erfNumber
-      ? `ERF ${feature.erfNumber}`
+    resolvedErfNumber
+      ? `ERF ${resolvedErfNumber}`
       : feature?.id
         ? `Parcel ${feature.id}`
         : 'Selected Parcel';
 
   // Interactive underwriting inputs (instant feedback, no debounce)
-  const [baselineOfficeGlaM2, setBaselineOfficeGlaM2] = useState<number>(5000);
-  const [proposedCommercialGlaM2, setProposedCommercialGlaM2] = useState<number>(0);
-  const [proposedResidentialUnits, setProposedResidentialUnits] = useState<number>(60);
-  const [floorPlateDepthInput, setFloorPlateDepthInput] = useState<string>('13.5');
-  const [parkingZone, setParkingZone] = useState<ParkingZone>('PT1');
-  const [enableConversionCredit, setEnableConversionCredit] = useState<boolean>(true);
-  const [refurbishmentCapexZar, setRefurbishmentCapexZar] = useState<number>(60_000_000);
-  const [udzPurchaseMode, setUdzPurchaseMode] = useState<UdzPurchaseMode>('direct_cost');
+  const [baselineOfficeGlaM2, setBaselineOfficeGlaM2] = useState<number>(
+    initialAssumptions?.baselineOfficeGlaM2 ?? 5000,
+  );
+  const [proposedCommercialGlaM2, setProposedCommercialGlaM2] = useState<number>(
+    initialAssumptions?.proposedCommercialGlaM2 ?? 0,
+  );
+  const [proposedResidentialUnits, setProposedResidentialUnits] = useState<number>(
+    initialAssumptions?.proposedResidentialUnits ?? 60,
+  );
+  const [floorPlateDepthInput, setFloorPlateDepthInput] = useState<string>(
+    initialAssumptions?.floorPlateDepthMeters !== undefined
+      ? initialAssumptions.floorPlateDepthMeters === null
+        ? ''
+        : String(initialAssumptions.floorPlateDepthMeters)
+      : '13.5',
+  );
+  const [parkingZone, setParkingZone] = useState<ParkingZone>(
+    initialAssumptions?.parkingZone ?? 'PT1',
+  );
+  const [enableConversionCredit, setEnableConversionCredit] = useState<boolean>(
+    initialAssumptions?.enableConversionCredit ?? true,
+  );
+  const [refurbishmentCapexZar, setRefurbishmentCapexZar] = useState<number>(
+    initialAssumptions?.refurbishmentCapexZar ?? 60_000_000,
+  );
+  const [udzPurchaseMode, setUdzPurchaseMode] = useState<UdzPurchaseMode>(
+    initialAssumptions?.udzPurchaseMode ?? 'direct_cost',
+  );
+
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
+  const [linkCopied, setLinkCopied] = useState<boolean>(false);
 
   const parsedFloorPlateDepth = useMemo(() => {
     const trimmed = floorPlateDepthInput.trim();
@@ -225,6 +324,29 @@ export const AdaptiveReuseWorkbench: React.FC<AdaptiveReuseWorkbenchProps> = ({
     const num = Number(trimmed);
     return Number.isFinite(num) && num > 0 ? num : null;
   }, [floorPlateDepthInput]);
+
+  useEffect(() => {
+    onAssumptionsChange?.({
+      baselineOfficeGlaM2,
+      proposedCommercialGlaM2,
+      proposedResidentialUnits,
+      floorPlateDepthMeters: parsedFloorPlateDepth,
+      parkingZone,
+      enableConversionCredit,
+      refurbishmentCapexZar,
+      udzPurchaseMode,
+    });
+  }, [
+    onAssumptionsChange,
+    baselineOfficeGlaM2,
+    proposedCommercialGlaM2,
+    proposedResidentialUnits,
+    parsedFloorPlateDepth,
+    parkingZone,
+    enableConversionCredit,
+    refurbishmentCapexZar,
+    udzPurchaseMode,
+  ]);
 
   const report = useMemo(
     () =>
@@ -256,6 +378,99 @@ export const AdaptiveReuseWorkbench: React.FC<AdaptiveReuseWorkbenchProps> = ({
       udzPurchaseMode,
     ],
   );
+
+  const tier2Spec = DOSSIER_TIERS.TIER_2_FEASIBILITY;
+  const teamPlan = PLAN_CATALOG.team;
+  const creditPacks = useMemo(() => listCreditPacks(), []);
+  const popiaNotice = getPopiaWarrantyNotice();
+
+  const shareablePath = useMemo(
+    () =>
+      buildAdaptiveReusePath({
+        zone: report.zoning.normalizedZone ?? parcelZoning,
+        gla: baselineOfficeGlaM2,
+        retGla: proposedCommercialGlaM2,
+        units: proposedResidentialUnits,
+        depth: parsedFloorPlateDepth,
+        parking: parkingZone,
+        dcCredit: enableConversionCredit,
+        capex: refurbishmentCapexZar,
+        udzMode: udzPurchaseMode,
+        erf: resolvedErfNumber || null,
+        suburb: resolvedSuburb !== 'City of Cape Town' ? resolvedSuburb : null,
+        sg26: resolvedSg26 || null,
+      }),
+    [
+      report.zoning.normalizedZone,
+      parcelZoning,
+      baselineOfficeGlaM2,
+      proposedCommercialGlaM2,
+      proposedResidentialUnits,
+      parsedFloorPlateDepth,
+      parkingZone,
+      enableConversionCredit,
+      refurbishmentCapexZar,
+      udzPurchaseMode,
+      resolvedErfNumber,
+      resolvedSuburb,
+      resolvedSg26,
+    ],
+  );
+
+  const checkoutMetadata = useMemo<Record<string, unknown>>(
+    () => ({
+      sourceRoute,
+      workflow: 'adaptive_reuse',
+      zoning: report.zoning.normalizedZone,
+      verdict: report.verdict,
+      baselineOfficeGlaM2,
+      proposedCommercialGlaM2,
+      proposedResidentialUnits,
+      floorPlateDepthMeters: parsedFloorPlateDepth,
+      parkingZone,
+      enableConversionCredit,
+      refurbishmentCapexZar,
+      udzPurchaseMode,
+      dcConversionCreditZar: report.developmentCharges.conversionCreditTotalZar,
+      netDcPayableInclVatZar: report.developmentCharges.netPayableInclVatZar,
+      udzEligible: report.udz.eligibility?.isEligible ?? null,
+      udzRefurbNpvZar: report.udz.comparison?.refurbishment.npvTaxSavingsZar ?? null,
+    }),
+    [
+      sourceRoute,
+      report.zoning.normalizedZone,
+      report.verdict,
+      report.developmentCharges.conversionCreditTotalZar,
+      report.developmentCharges.netPayableInclVatZar,
+      report.udz.eligibility,
+      report.udz.comparison,
+      baselineOfficeGlaM2,
+      proposedCommercialGlaM2,
+      proposedResidentialUnits,
+      parsedFloorPlateDepth,
+      parkingZone,
+      enableConversionCredit,
+      refurbishmentCapexZar,
+      udzPurchaseMode,
+    ],
+  );
+
+  const handleCopyShareLink = useCallback(async () => {
+    const fullUrl =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin}${shareablePath}`
+        : shareablePath;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(fullUrl);
+      }
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2500);
+    } catch {
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2500);
+    }
+  }, [shareablePath]);
 
   return (
     <div className="space-y-5">
@@ -305,6 +520,77 @@ export const AdaptiveReuseWorkbench: React.FC<AdaptiveReuseWorkbenchProps> = ({
           </ul>
         )}
       </div>
+
+      {/* Eddy-Style Conversion Savings Hero Strip */}
+      <section
+        aria-label="Adaptive reuse conversion savings summary"
+        className="rounded-xl border border-primary-500/30 bg-elevated p-4 sm:p-5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400">
+            Estimated Conversion Savings &amp; Tax Shield
+          </h3>
+          <span className="text-[11px] text-fg-secondary">
+            Indicative live calculation · updates synchronously
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Card 1: Surrendered-Office DC Credit Savings */}
+          <div className="p-3.5 rounded-xl border border-state-success-border bg-state-success-bg/60 space-y-1 min-w-0">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-state-success block">
+              Surrendered-Office DC Credit
+            </span>
+            <div className="text-lg font-extrabold font-mono text-fg-primary break-words">
+              {formatZar(report.developmentCharges.conversionCreditTotalZar, COMPACT_ZAR_OPTIONS)}
+            </div>
+            <span className="text-xs text-fg-secondary block">
+              {report.developmentCharges.conversionCreditEnabled
+                ? `${report.developmentCharges.surrenderedCommercialFloorAreaM2.toLocaleString('en-ZA')} m² office GLA offset (MPBL Item 139)`
+                : 'Cross-use DC credit toggled off'}
+            </span>
+          </div>
+
+          {/* Card 2: Net Development Charges Payable */}
+          <div className="p-3.5 rounded-xl border border-border-default bg-canvas space-y-1 min-w-0">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-fg-secondary block">
+              Net Development Charges (Incl. VAT)
+            </span>
+            <div className="text-lg font-extrabold font-mono text-fg-primary break-words">
+              {formatZar(report.developmentCharges.netPayableInclVatZar, COMPACT_ZAR_OPTIONS)}
+            </div>
+            <span className="text-xs text-fg-secondary block">
+              Excl. VAT: {formatZar(report.developmentCharges.netPayableZar, COMPACT_ZAR_OPTIONS)} · {report.developmentCharges.financialYear}
+            </span>
+          </div>
+
+          {/* Card 3: SARS Section 13quat UDZ Refurbishment vs New-Erection NPV */}
+          <div className="p-3.5 rounded-xl border border-border-default bg-canvas space-y-1 min-w-0">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-fg-secondary block">
+              UDZ 5-Yr Refurbishment NPV Shield
+            </span>
+            <div className="text-lg font-extrabold font-mono text-primary-600 dark:text-primary-400 break-words">
+              {report.udz.coordinateStatus === 'UNVERIFIED'
+                ? 'Unverified'
+                : report.udz.eligibility?.isEligible && report.udz.comparison
+                  ? formatZar(
+                      report.udz.comparison.refurbishment.npvTaxSavingsZar,
+                      COMPACT_ZAR_OPTIONS,
+                    )
+                  : 'Outside UDZ'}
+            </div>
+            <span className="text-xs text-fg-secondary block">
+              {report.udz.coordinateStatus === 'UNVERIFIED'
+                ? 'Verified WGS84 coordinates required for SARS Section 13quat'
+                : report.udz.eligibility?.isEligible && report.udz.comparison
+                  ? `vs. ${formatZar(report.udz.comparison.newErection.npvTaxSavingsZar, COMPACT_ZAR_OPTIONS)} new erection (11 yrs)`
+                  : report.udz.eligibility
+                    ? `${report.udz.eligibility.distanceMeters.toLocaleString('en-ZA')} m from ${report.udz.eligibility.nearestZoneName}`
+                    : 'Not eligible'}
+            </span>
+          </div>
+        </div>
+      </section>
 
       {/* Fail-Closed Notice for Missing / Unverified Zoning or Coordinates */}
       {(!report.zoning.isVerifiedZoning || report.udz.coordinateStatus === 'UNVERIFIED') && (
@@ -779,6 +1065,148 @@ export const AdaptiveReuseWorkbench: React.FC<AdaptiveReuseWorkbenchProps> = ({
         ) : null}
       </section>
 
+      {/* Conversion Action Bar: Share Link, Tier 2 Dossier Checkout, & B2B Team / Credit Pack Upsell */}
+      <section
+        aria-labelledby="adaptive-reuse-conversion-heading"
+        className="rounded-xl border border-primary-500/40 bg-elevated p-5 space-y-5"
+      >
+        <div className="space-y-2">
+          <p className="text-xs font-mono uppercase tracking-wider text-primary-600 dark:text-primary-400">
+            Self-Serve Conversion Dossier &amp; Team Workspace · {tier2Spec.shortLabel}
+          </p>
+          <h3
+            id="adaptive-reuse-conversion-heading"
+            className="text-base font-bold text-fg-primary flex items-center gap-2"
+          >
+            <FileCheck2
+              className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0"
+              aria-hidden="true"
+            />
+            <span>Export Lender-Grade Conversion Dossier or Share Scenario</span>
+          </h3>
+          <p className="text-xs text-fg-secondary leading-relaxed">
+            {tier2Spec.summary} Existing Tier 1 buyers qualify for the verified R251 upgrade delta at
+            checkout.
+          </p>
+        </div>
+
+        {/* Primary Action Buttons */}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsCheckoutOpen(true)}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover px-5 py-2.5 text-sm font-bold text-fg-on-primary shadow-sm transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            <span>Order {tier2Spec.shortLabel} Feasibility Dossier</span>
+            <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyShareLink()}
+            aria-label="Copy shareable adaptive reuse scenario link"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border-control bg-canvas px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            {linkCopied ? (
+              <Check className="w-4 h-4 text-state-success shrink-0" aria-hidden="true" />
+            ) : (
+              <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>{linkCopied ? 'Scenario Link Copied' : 'Copy Shareable Link'}</span>
+          </button>
+
+          {onExportDossier && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onExportDossier}
+              className="min-h-[44px] text-xs font-semibold"
+            >
+              <FileDown className="w-4 h-4 mr-1.5 shrink-0" aria-hidden="true" />
+              Export Dossier
+            </Button>
+          )}
+
+          {onNavigateToDossier && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onNavigateToDossier}
+              className="min-h-[44px] text-xs font-semibold"
+            >
+              Open Feasibility Dossier
+            </Button>
+          )}
+        </div>
+
+        {/* B2B Team Plan & Prepaid Credit Packs Upsell */}
+        <div className="border-t border-border-default pt-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                <span>Screening Multiple Office Buildings? {teamPlan.name} Plan &amp; Prepaid Packs</span>
+              </p>
+              <p className="text-xs text-fg-secondary mt-0.5">
+                {teamPlan.name} Plan: {formatZar(teamPlan.monthlyPriceZar, COMPACT_ZAR_OPTIONS)}/mo
+                or {formatZar(teamPlan.annualPriceZar, COMPACT_ZAR_OPTIONS)}/yr · up to{' '}
+                {teamPlan.maxUsers} seats · {teamPlan.exportQuota} monthly exports.
+              </p>
+            </div>
+            <Link
+              to="/register-tenant?plan=team&source=adaptive-reuse"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-primary-500/40 bg-canvas px-4 py-2 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:border-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <span>Explore {teamPlan.name} Plan</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {creditPacks.map((pack) => (
+              <Link
+                key={pack.id}
+                to={`/register-tenant?intent=credit_pack&pack=${encodeURIComponent(pack.id)}&source=adaptive-reuse`}
+                className="group min-h-[44px] rounded-xl border border-border-default bg-canvas p-3.5 space-y-1 hover:border-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-fg-primary group-hover:text-primary-600 dark:group-hover:text-primary-400 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    {pack.name}
+                  </span>
+                  <span className="text-xs font-mono font-bold text-primary-600 dark:text-primary-400">
+                    {formatZar(pack.priceZar, COMPACT_ZAR_OPTIONS)}
+                  </span>
+                </div>
+                <p className="text-xs text-fg-secondary">
+                  {pack.credits} credits ({formatZar(pack.pricePerCreditZar, COMPACT_ZAR_OPTIONS)} / dossier)
+                </p>
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        {/* POPIA & CoCT Commercial Clearance Boundary Notices */}
+        <div className="rounded-lg border border-border-default bg-muted p-3 text-xs text-fg-secondary space-y-1.5">
+          <div className="flex items-start gap-2">
+            <ShieldCheck
+              className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <p>{popiaNotice}</p>
+          </div>
+          {!COCT_COMMERCIAL_CLEARANCE_APPROVED && (
+            <p className="pl-6 text-[11px] text-fg-secondary">
+              Municipal Open Data Notice: Screening outputs are indicative advisory estimates only.
+              Raw restricted City of Cape Town open datasets are not redistributed in public
+              exports.
+            </p>
+          )}
+        </div>
+      </section>
+
       {/* Mandatory Statutory Advisory Disclaimers */}
       <div
         role="note"
@@ -793,9 +1221,28 @@ export const AdaptiveReuseWorkbench: React.FC<AdaptiveReuseWorkbenchProps> = ({
           <strong>DMS 2015 Zoning:</strong> {report.disclaimers.dms2015}
         </p>
         <p className="leading-relaxed">
+          <strong>MPBL Item 139 Development Charges:</strong> {report.disclaimers.developmentCharges}
+        </p>
+        <p className="leading-relaxed">
           <strong>SARS Section 13quat UDZ:</strong> {report.disclaimers.udzTax}
         </p>
       </div>
+
+      {/* Lazy-Loaded Tier 2 Feasibility Dossier Checkout Modal */}
+      {isCheckoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isCheckoutOpen}
+            onClose={() => setIsCheckoutOpen(false)}
+            erfNumber={resolvedErfNumber}
+            suburb={resolvedSuburb !== 'City of Cape Town' ? resolvedSuburb : ''}
+            sg26={resolvedSg26 || undefined}
+            user={user}
+            initialProfile="TIER_2_FEASIBILITY"
+            metadata={checkoutMetadata}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

@@ -132,6 +132,15 @@ describe('PublicParcelContext', () => {
     assert.ok(sdHref.includes('suburb=Retreat'));
     assert.ok(sdHref.includes('sg26=C01600070000102900000'));
 
+    const adaptiveReuseHref = builders.buildAdaptiveReuseLink({ gla: 4500, units: 50 });
+    assert.ok(adaptiveReuseHref.startsWith('/adaptive-reuse?'));
+    assert.ok(adaptiveReuseHref.includes('zone=SR1'));
+    assert.ok(adaptiveReuseHref.includes('gla=4500'));
+    assert.ok(adaptiveReuseHref.includes('units=50'));
+    assert.ok(adaptiveReuseHref.includes('erf=1029'));
+    assert.ok(adaptiveReuseHref.includes('suburb=Retreat'));
+    assert.ok(adaptiveReuseHref.includes('sg26=C01600070000102900000'));
+
     const mapPlanningHref = builders.buildMapLink({ tab: 'planning' });
     assert.ok(mapPlanningHref.startsWith('/app/map?'));
     assert.ok(mapPlanningHref.includes('erf=1029'));

@@ -564,6 +564,9 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           <Suspense fallback={<SubViewLoadingFallback />}>
             <AdaptiveReuseWorkbench
               feature={feature}
+              sourceRoute="/app/map"
+              onNavigateToDossier={() => setIsExportModalOpen(true)}
+              onExportDossier={handleExportDossier}
               onNavigateMapZone={() =>
                 navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })
               }
