@@ -36,9 +36,8 @@
  *   - ImportedLayerTileResult
  *
  * DEPENDENCIES:
- *   - geojson-vt (geojsonvt)
  *   - vt-pbf (vtpbf)
- *   - ./propertyTileService (BoundedTtlLruCache, CacheStats)
+ *   - ./tileServiceHelpers (BoundedTtlLruCache, CacheStats, indexing and bucket helpers)
  *   - ./spatialBuckets (SPATIAL_BUCKET_ZOOM, computeDocumentSpatialBuckets, tileToSpatialBucketKeys)
  *   - ../http/tileCache (buildTileCacheScope)
  *   - ../../registry/vectorLayerRegistry (getCanonicalVectorLayer, resolveVectorLayerOrImported, getCanonicalLayerInvalidationIds)
@@ -64,7 +63,6 @@
  * ============================================================
  */
 
-import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import {
   getCanonicalLayerInvalidationIds,
@@ -74,14 +72,24 @@ import {
 } from '../../registry/vectorLayerRegistry.ts';
 import { buildTileCacheScope } from '../http/tileCache.ts';
 import {
-  BoundedTtlLruCache,
-  type CacheStats,
-} from './propertyTileService.ts';
-import {
   SPATIAL_BUCKET_ZOOM,
   computeDocumentSpatialBuckets,
   tileToSpatialBucketKeys,
 } from './spatialBuckets.ts';
+import {
+  BoundedTtlLruCache,
+  appendFeatureToBuckets,
+  createTileIndex,
+  deduplicateKeyedFeatures,
+  isIndexNotReadyError,
+  loadCachedBucket,
+  resolveTileIndexForBuckets,
+  type CacheStats,
+  type CachedBucket,
+  type GeoJsonVtIndexLike,
+  type KeyedFeature,
+  type TileIndexOptions,
+} from './tileServiceHelpers.ts';
 
 export const MAX_IMPORTED_TILE_ZOOM = 20;
 export const DEFAULT_IMPORTED_TILE_TTL_MS = 15 * 60 * 1000;
@@ -264,20 +272,6 @@ export type ImportedLayerTileResult =
   | { status: 'invalid_coords'; error: string }
   | { status: 'forbidden'; code: 'TENANT_MISMATCH'; error: string };
 
-interface KeyedFeature {
-  key: string;
-  feature: GeoJSON.Feature;
-}
-
-interface GeoJsonVtIndexLike {
-  getTile(z: number, x: number, y: number): unknown;
-}
-
-interface CachedBucket {
-  keyedFeatures: KeyedFeature[];
-  tileIndex: GeoJsonVtIndexLike;
-}
-
 interface CachedParentMeta {
   exists: boolean;
   tenantId: string | null;
@@ -302,24 +296,6 @@ export interface ImportedLayerTileService {
     referenceIndexes: CacheStats;
     inFlightBuckets: number;
   };
-}
-
-function isIndexNotReadyError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const record = err as { code?: unknown; message?: unknown };
-  if (
-    record.code === 9 ||
-    record.code === 'failed-precondition' ||
-    record.code === 'FAILED_PRECONDITION'
-  ) {
-    return true;
-  }
-  const msg = typeof record.message === 'string' ? record.message.toLowerCase() : '';
-  return (
-    msg.includes('failed_precondition') ||
-    msg.includes('requires an index') ||
-    msg.includes('composite index')
-  );
 }
 
 function snapshotDocs(snap: ImportedLayerSnapshotLike): ImportedLayerFeatureDocLike[] {
@@ -409,28 +385,11 @@ function extractInlineGeoJson(data: Record<string, unknown> | undefined): GeoJSO
   return null;
 }
 
-function deduplicateKeyedFeatures(items: KeyedFeature[]): KeyedFeature[] {
-  const seen = new Set<string>();
-  const deduped: KeyedFeature[] = [];
-  for (const item of items) {
-    if (seen.has(item.key)) continue;
-    seen.add(item.key);
-    deduped.push(item);
-  }
-  return deduped;
-}
-
-function createTileIndex(features: GeoJSON.Feature[]): GeoJsonVtIndexLike {
-  const validFeatures = features.filter((f) => f && isValidGeoJsonGeometry(f.geometry));
-  const geojson: GeoJSON.FeatureCollection = {
-    type: 'FeatureCollection',
-    features: validFeatures,
-  };
-  return new geojsonvt(geojson, {
-    maxZoom: MAX_IMPORTED_TILE_ZOOM,
-    indexMaxZoom: 7,
-  }) as unknown as GeoJsonVtIndexLike;
-}
+const IMPORTED_TILE_INDEX_OPTIONS: TileIndexOptions = {
+  maxZoom: MAX_IMPORTED_TILE_ZOOM,
+  indexMaxZoom: 7,
+  isValidGeometry: isValidGeoJsonGeometry,
+};
 
 function matchesLayerPrefix(cacheKey: string, targetLayerIds: ReadonlySet<string>): boolean {
   const sepIdx = cacheKey.indexOf(':');
@@ -603,14 +562,7 @@ export function createImportedLayerTileService(
           { geometry: keyed.feature.geometry as { type?: unknown; coordinates?: unknown } },
           bucketZoom,
         );
-        for (const bKey of docBuckets) {
-          let list = featuresByBucket.get(bKey);
-          if (!list) {
-            list = [];
-            featuresByBucket.set(bKey, list);
-          }
-          list.push(keyed);
-        }
+        appendFeatureToBuckets(featuresByBucket, docBuckets, keyed);
       }
 
       const entry: LegacyFallbackCacheEntry = {
@@ -717,29 +669,14 @@ export function createImportedLayerTileService(
     bucketKey: string,
   ): Promise<CachedBucket> {
     const cacheKey = `${layerId}:${tenantScope}:v${featuresVersion}:${bucketKey}`;
-    const cached = bucketCache.get(cacheKey);
-    if (cached) return cached;
-
-    const inFlight = inFlightBuckets.get(cacheKey);
-    if (inFlight) return inFlight;
-
-    const promise = (async (): Promise<CachedBucket> => {
-      const features = deduplicateKeyedFeatures(
-        await queryFeaturesForBucket(db, layerId, tenantScope, featuresVersion, bucketKey),
-      );
-      const tileIndex = createTileIndex(features.map((item) => item.feature));
-      const entry: CachedBucket = {
-        keyedFeatures: features,
-        tileIndex,
-      };
-      bucketCache.set(cacheKey, entry);
-      return entry;
-    })().finally(() => {
-      inFlightBuckets.delete(cacheKey);
+    return loadCachedBucket({
+      cacheKey,
+      bucketCache,
+      inFlightBuckets,
+      indexOptions: IMPORTED_TILE_INDEX_OPTIONS,
+      loadFeatures: () =>
+        queryFeaturesForBucket(db, layerId, tenantScope, featuresVersion, bucketKey),
     });
-
-    inFlightBuckets.set(cacheKey, promise);
-    return promise;
   }
 
   async function loadOverviewBucket(
@@ -775,7 +712,10 @@ export function createImportedLayerTileService(
             false,
           );
           if (fallback.status === 'unbackfilled') {
-            const tileIndex = createTileIndex(fallback.allFeatures.map((item) => item.feature));
+            const tileIndex = createTileIndex(
+              fallback.allFeatures.map((item) => item.feature),
+              IMPORTED_TILE_INDEX_OPTIONS,
+            );
             const entry: CachedBucket = {
               keyedFeatures: fallback.allFeatures,
               tileIndex,
@@ -793,7 +733,10 @@ export function createImportedLayerTileService(
             featuresVersion,
             true,
           );
-          const tileIndex = createTileIndex(fallback.allFeatures.map((item) => item.feature));
+          const tileIndex = createTileIndex(
+            fallback.allFeatures.map((item) => item.feature),
+            IMPORTED_TILE_INDEX_OPTIONS,
+          );
           const entry: CachedBucket = {
             keyedFeatures: fallback.allFeatures,
             tileIndex,
@@ -809,7 +752,10 @@ export function createImportedLayerTileService(
           .map(extractFeatureFromDoc)
           .filter((item): item is KeyedFeature => item !== null),
       );
-      const tileIndex = createTileIndex(features.map((item) => item.feature));
+      const tileIndex = createTileIndex(
+        features.map((item) => item.feature),
+        IMPORTED_TILE_INDEX_OPTIONS,
+      );
       const entry: CachedBucket = {
         keyedFeatures: features,
         tileIndex,
@@ -848,7 +794,7 @@ export function createImportedLayerTileService(
         referenceIndexCache.set(cacheKey, null);
         return null;
       }
-      const idx = createTileIndex(geojson.features);
+      const idx = createTileIndex(geojson.features, IMPORTED_TILE_INDEX_OPTIONS);
       referenceIndexCache.set(cacheKey, idx);
       return idx;
     })().finally(() => {
@@ -952,7 +898,10 @@ export function createImportedLayerTileService(
       if (cachedInline) {
         tileIndex = cachedInline.tileIndex;
       } else {
-        const inlineIndex = createTileIndex(meta.inlineGeoJson.features ?? []);
+        const inlineIndex = createTileIndex(
+          meta.inlineGeoJson.features ?? [],
+          IMPORTED_TILE_INDEX_OPTIONS,
+        );
         bucketCache.set(inlineKey, { keyedFeatures: [], tileIndex: inlineIndex });
         tileIndex = inlineIndex;
       }
@@ -962,15 +911,12 @@ export function createImportedLayerTileService(
         // Zoomed-out overview tile (z < bucketZoom - 2): use coalesced bounded overview bucket.
         const overview = await loadOverviewBucket(db, layerId, tenantScope, featuresVersion);
         tileIndex = overview.tileIndex;
-      } else if (bucketKeys.length === 1) {
-        const bucket = await loadBucket(db, layerId, tenantScope, featuresVersion, bucketKeys[0]);
-        tileIndex = bucket.tileIndex;
       } else {
-        const buckets = await Promise.all(
-          bucketKeys.map((bKey) => loadBucket(db, layerId, tenantScope, featuresVersion, bKey)),
+        tileIndex = await resolveTileIndexForBuckets(
+          bucketKeys,
+          (bKey) => loadBucket(db, layerId, tenantScope, featuresVersion, bKey),
+          IMPORTED_TILE_INDEX_OPTIONS,
         );
-        const merged = deduplicateKeyedFeatures(buckets.flatMap((b) => b.keyedFeatures));
-        tileIndex = createTileIndex(merged.map((item) => item.feature));
       }
     }
 
