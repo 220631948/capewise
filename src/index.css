@@ -630,7 +630,7 @@
     --hud-side-inset: calc(max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) + 1.25rem);
     --hud-control-stack-clearance: calc(var(--hud-side-inset) + 5.75rem);
     --hud-attribution-clearance: calc(var(--hud-bottom-inset) + 2.75rem);
-    --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 3.25rem);
+    --hud-bottom-left-clearance: calc(var(--hud-bottom-inset) + 4rem);
   }
 }
 
