@@ -30,10 +30,10 @@
  *   - Verify Landing, CustomerSolutionsSection, ParcelSchematicPreview, and
  *     StrScreenerPage do not statically import (directly or transitively)
  *     vendor-turf or SpatialComputationService
- *   - Verify locationQueryWorker statically imports vendor-turf as an ES module
- *     (preventing regression to an isolated IIFE duplicating jsts/polyclip)
- *   - Verify SelectionWorkbench does not directly statically import vendor-turf
- *     or locationQueryService (non-Worker fallback stays dynamically imported)
+ *   - Verify SelectionWorkbench does not directly statically import
+ *     vendor-turf or locationQueryService
+ *   - Verify locationQueryWorker is emitted as an ES module with dynamic
+ *     import() chunks and without eager BufferOp or SweepEvent symbols
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -135,21 +135,39 @@ export const FORBIDDEN_STATIC_IMPORTS = [
     sourcePrefix: 'MicroDeveloperScreenerPage',
     forbiddenPrefixes: ['vendor-turf', 'vendor-motion'],
   },
-];
-
-export const FORBIDDEN_DIRECT_STATIC_IMPORTS = [
   {
     sourcePrefix: 'SelectionWorkbench',
     forbiddenPrefixes: ['vendor-turf', 'locationQueryService'],
+    directOnly: true,
   },
 ];
 
-export const REQUIRED_STATIC_IMPORTS = [
+export const WORKER_ES_LAZY_BOUNDARIES = [
   {
-    sourcePrefix: 'locationQueryWorker',
-    requiredPrefixes: ['vendor-turf'],
+    workerPrefix: 'locationQueryWorker',
+    forbiddenSymbolPatterns: [
+      { label: 'BufferOp', pattern: /\bBufferOp\b/ },
+      { label: 'SweepEvent', pattern: /\b(?:SweepEvent|getSweepEvents)\b/ },
+    ],
   },
 ];
+
+/**
+ * Detect whether a built worker chunk is emitted as an ES module capable of
+ * dynamic `import()` chunk splitting (not a monolithic IIFE).
+ */
+export function isEsModuleWorkerChunk(code) {
+  const trimmed = code.replace(/^\s*(?:\/\*[\s\S]*?\*\/\s*)*/, '');
+  const isIifeWrapped = /^(?:!|\()?\s*(?:function\s*\([^)]*\)\s*\{|\([^)]*\)\s*=>\s*\{)/.test(
+    trimmed,
+  );
+  if (isIifeWrapped) return false;
+  const hasEsSyntax =
+    extractStaticImports(code).length > 0 ||
+    /\bimport\s*\(\s*["']\.\/[^"']+\.js["']\s*\)/.test(code) ||
+    /\bexport\s*(?:\{|default\b|const\b|let\b|var\b|function\b|class\b|\*)/.test(code);
+  return hasEsSyntax;
+}
 
 /**
  * Extract all static ES module import targets (`./foo.js`) from a built JS chunk.
@@ -294,7 +312,9 @@ export function verifyDistAssets(assetsDir) {
       continue;
     }
 
-    const reachable = collectTransitiveStaticImports(sourceFile, importGraph);
+    const reachable = rule.directOnly
+      ? new Map((importGraph.get(sourceFile) ?? []).map((dep) => [dep, [sourceFile, dep]]))
+      : collectTransitiveStaticImports(sourceFile, importGraph);
 
     for (const forbiddenPrefix of rule.forbiddenPrefixes) {
       const escaped = forbiddenPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -313,60 +333,32 @@ export function verifyDistAssets(assetsDir) {
     }
   }
 
-  // 3. Verify forbidden direct static imports
-  for (const rule of FORBIDDEN_DIRECT_STATIC_IMPORTS) {
-    const sourceFile = findChunkByPrefix(files, rule.sourcePrefix);
-    if (!sourceFile) {
+  // 3. Verify ES module worker boundaries (no IIFE wrapper, no eager heavy engine symbols)
+  for (const rule of WORKER_ES_LAZY_BOUNDARIES) {
+    const workerFile = findChunkByPrefix(files, rule.workerPrefix);
+    if (!workerFile) {
       violations.push(
-        `Missing source chunk "${rule.sourcePrefix}" in ${assetsDir}; cannot verify direct static import boundaries.`,
+        `Missing worker chunk "${rule.workerPrefix}" in ${assetsDir} (expected ${rule.workerPrefix}-*.js).`,
       );
       continue;
     }
 
-    const directDeps = importGraph.get(sourceFile) ?? [];
-
-    for (const forbiddenPrefix of rule.forbiddenPrefixes) {
-      const escaped = forbiddenPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const matchRe = new RegExp(`^${escaped}(?:-[^./]+)?\\.js$`);
-
-      const leaked = directDeps.filter((file) => matchRe.test(file));
-      if (leaked.length > 0) {
-        for (const leakedFile of leaked) {
-          violations.push(
-            `Forbidden direct static import leak: "${sourceFile}" directly statically imports "${leakedFile}".`,
-          );
-        }
-      } else {
-        summary.push(`OK direct boundary: ${sourceFile} excludes ${forbiddenPrefix}`);
-      }
-    }
-  }
-
-  // 4. Verify required ES module static imports (e.g. shared vendor-turf worker graph)
-  for (const rule of REQUIRED_STATIC_IMPORTS) {
-    const sourceFile = findChunkByPrefix(files, rule.sourcePrefix);
-    if (!sourceFile) {
+    const workerCode = codeByFile.get(workerFile) ?? '';
+    if (!isEsModuleWorkerChunk(workerCode)) {
       violations.push(
-        `Missing source chunk "${rule.sourcePrefix}" in ${assetsDir}; cannot verify required ES module imports.`,
+        `Worker chunk "${workerFile}" is not an ES module with dynamic chunk splitting (expected worker.format: "es").`,
       );
-      continue;
     }
 
-    const reachable = collectTransitiveStaticImports(sourceFile, importGraph);
-    const directDeps = importGraph.get(sourceFile) ?? [];
-
-    for (const requiredPrefix of rule.requiredPrefixes) {
-      const escaped = requiredPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const matchRe = new RegExp(`^${escaped}(?:-[^./]+)?\\.js$`);
-
-      const matched = [...reachable.entries()].find(([file]) => matchRe.test(file));
-      if (!matched) {
+    const eagerFiles = [workerFile, ...collectTransitiveStaticImports(workerFile, importGraph).keys()];
+    for (const { label, pattern } of rule.forbiddenSymbolPatterns) {
+      const matchedFile = eagerFiles.find((file) => pattern.test(codeByFile.get(file) ?? ''));
+      if (matchedFile) {
         violations.push(
-          `Missing required ES module static import: "${sourceFile}" does not statically import "${requiredPrefix}" (direct imports: ${directDeps.join(', ') || 'none'}).`,
+          `Eager heavy symbol leak: worker "${workerFile}" eagerly bundles "${label}" in "${matchedFile}".`,
         );
       } else {
-        const [matchedFile, chain] = matched;
-        summary.push(`OK shared module: ${sourceFile} statically imports ${matchedFile} (${chain.join(' -> ')})`);
+        summary.push(`OK worker boundary: ${workerFile} excludes eager ${label}`);
       }
     }
   }

@@ -372,6 +372,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
           id: string;
           source: string;
           title: string;
+          effectiveDate?: string;
+          amendmentSource?: string;
+          verificationStatus?: string;
         }> | undefined;
 
         const ragCtx = payload?.ragContext as GeminiRagContextPayload | undefined;
@@ -433,6 +436,9 @@ export function createGeminiHandler(deps: GeminiRouteDependencies): RequestHandl
                 id: c.clauseCode,
                 source: `${c.instrument} ${c.sectionNumber}`,
                 title: c.title,
+                effectiveDate: c.effectiveDate,
+                amendmentSource: c.amendmentSource,
+                verificationStatus: c.verificationStatus,
               })),
               ...ragResult.workspaceRecords.map((w) => ({
                 type: 'workspace' as const,

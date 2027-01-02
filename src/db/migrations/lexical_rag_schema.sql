@@ -39,7 +39,10 @@ CREATE TABLE IF NOT EXISTS rag.bylaw_clauses (
   keywords TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
   excerpt TEXT NOT NULL,
   source_url TEXT NOT NULL,
-  effective_date DATE NOT NULL DEFAULT DATE '2015-07-01',
+  effective_date DATE NOT NULL,
+  amendment_source TEXT NOT NULL DEFAULT '',
+  verification_status TEXT NOT NULL DEFAULT 'unverified'
+    CHECK (verification_status IN ('verified', 'unverified', 'superseded')),
   search_tsv TSVECTOR GENERATED ALWAYS AS (
     setweight(to_tsvector('english', coalesce(section_number, '') || ' ' || coalesce(title, '')), 'A') ||
     setweight(to_tsvector('english', array_to_string(coalesce(zoning_tags, ARRAY[]::TEXT[]), ' ') || ' ' || array_to_string(coalesce(keywords, ARRAY[]::TEXT[]), ' ')), 'B') ||
@@ -48,6 +51,15 @@ CREATE TABLE IF NOT EXISTS rag.bylaw_clauses (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Additive idempotent upgrade for existing rag.bylaw_clauses tables
+ALTER TABLE rag.bylaw_clauses
+  ALTER COLUMN effective_date DROP DEFAULT;
+ALTER TABLE rag.bylaw_clauses
+  ADD COLUMN IF NOT EXISTS amendment_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE rag.bylaw_clauses
+  ADD COLUMN IF NOT EXISTS verification_status TEXT NOT NULL DEFAULT 'unverified'
+    CHECK (verification_status IN ('verified', 'unverified', 'superseded'));
 
 -- Full-text search GIN index on bylaw_clauses
 CREATE INDEX IF NOT EXISTS idx_bylaw_clauses_search_tsv_gin
