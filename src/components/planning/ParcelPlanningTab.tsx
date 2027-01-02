@@ -176,6 +176,7 @@ export interface ParcelPlanningTabProps {
   onConstructionYearChange?: (year: number | null) => void;
   blockerClientDeps?: StatutoryBlockerClientDeps;
   blockerDebounceMs?: number;
+  potentialFetchImpl?: typeof fetch;
   onOpenCommercialCheckout?: (initialProfile?: DossierProfile) => void;
 }
 
@@ -185,6 +186,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   onConstructionYearChange,
   blockerClientDeps,
   blockerDebounceMs,
+  potentialFetchImpl,
   onOpenCommercialCheckout,
 }) => {
   const navigate = useNavigate();
@@ -248,7 +250,6 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
   const [potentialProfile, setPotentialProfile] = useState<ParcelPotentialProfile | null>(null);
   const [isLoadingPotential, setIsLoadingPotential] = useState(false);
   const [potentialError, setPotentialError] = useState<string | null>(null);
-
   // Environmental Hazard Assessment (PBI-016 / QDR-088)
   const envHazardAssessment = React.useMemo(() => {
     const featAny = feature as unknown as Record<string, any>;
@@ -264,7 +265,6 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       return null;
     }
   }, [feature]);
-
 
   const [potentialRetryTick, setPotentialRetryTick] = useState(0);
   const parcelPotentialId = String(feature.id || feature.erfNumber || '').trim();
@@ -317,7 +317,8 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
           Authorization: `Bearer ${token}`,
         };
 
-        const response = await fetch(
+        const fetchFn = potentialFetchImpl ?? fetch;
+        const response = await fetchFn(
           `/api/planning/parcel/${encodeURIComponent(parcelPotentialId)}/potential`,
           {
             method: 'GET',
@@ -366,7 +367,7 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       isMounted = false;
       controller.abort();
     };
-  }, [parcelPotentialId, user, authLoading, potentialRetryTick]);
+  }, [parcelPotentialId, user, authLoading, potentialRetryTick, potentialFetchImpl]);
 
   const handleRetryPotential = useCallback(() => {
     setPotentialRetryTick((tick) => tick + 1);
