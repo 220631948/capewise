@@ -8,7 +8,8 @@
 # RESPONSIBILITIES:
 #   - Verify Firebase CLI availability and active login session
 #   - Install and compile functions/ (unless --no-build is set)
-#   - Deploy all exported Cloud Functions via firebase deploy --only functions
+#   - Deploy Firestore indexes and all exported Cloud Functions via
+#     firebase deploy --only firestore:indexes,functions
 #
 # ARCHITECTURE ROLE:
 #   Operator deployment script for Firebase Cloud Functions (Gen 2).
@@ -73,9 +74,9 @@ if [ ! -f "functions/lib/index.js" ]; then
   exit 1
 fi
 
-# 3. Deploy Cloud Functions
-echo "==> 3. Deploying Cloud Functions to Firebase (${FIREBASE_PROJECT})..."
-firebase deploy --only functions --project "${FIREBASE_PROJECT}"
+# 3. Deploy Firestore indexes and Cloud Functions
+echo "==> 3. Deploying Firestore indexes and Cloud Functions to Firebase (${FIREBASE_PROJECT})..."
+firebase deploy --only firestore:indexes,functions --project "${FIREBASE_PROJECT}"
 
 echo "===================================================="
 echo "FIREBASE CLOUD FUNCTIONS DEPLOYMENT COMPLETED!"

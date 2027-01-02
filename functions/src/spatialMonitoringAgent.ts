@@ -38,6 +38,7 @@
  *   - scheduledSpatialMonitoringAgent — Firebase v2 `onSchedule` dispatcher
  *   - processSpatialMonitoringWatchlist — Firebase v2 `onTaskDispatched` worker
  *   - syncWatchlistMonitorState — Firebase v2 `onDocumentWritten` state sync
+ *   - handleScheduledSpatialMonitoring, handleProcessSpatialMonitoringWatchlist
  *   - dispatchDueWatchlists, runWatchlistMonitoringWorker, handleWatchlistWritten
  *   - runScheduledSpatialMonitoring — testable paginated batch orchestrator with DI
  *   - createSpatialMonitoringFirestoreAdapter — bounded cursor-paginated adapter
@@ -66,6 +67,10 @@
  *     - Updated `watchlist_monitor_state/{watchlistId}` schedule metadata
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Log enqueue and upstream worker errors and throw from extracted
+ *     scheduler/Cloud Tasks handlers (`handleScheduledSpatialMonitoring`,
+ *     `handleProcessSpatialMonitoringWatchlist`) so Cloud Scheduler and Cloud Tasks
+ *     execute configured retries.
  *   - 2027-01-01: Unified PR #1954 (server-managed `watchlist_monitor_state`,
  *     Cloud Tasks fan-out, keyed `match_logs`, spatial-bucketed `erfs` queries)
  *     onto master's `./spatialMonitoringCore` unified engine (#1999).
@@ -798,6 +803,13 @@ export async function runWatchlistMonitoringWorker(
     await adapter.saveMonitorState(doc.id, updatedState);
   }
 
+  if (result.upstreamErrors.length > 0) {
+    console.error(
+      `[spatialMonitoringAgent] Worker encountered ${result.upstreamErrors.length} upstream error(s) for watchlist ${doc.id}:`,
+      result.upstreamErrors
+    );
+  }
+
   return {
     watchlistId: doc.id,
     status: 'evaluated',
@@ -854,7 +866,11 @@ export async function dispatchDueWatchlists(
       try {
         await enqueueTask({ watchlistId, scheduledAt: nowIso });
         summary.tasksEnqueued += 1;
-      } catch {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(
+          `[spatialMonitoringAgent] Failed to enqueue monitoring task for watchlist ${watchlistId}: ${message}`
+        );
         summary.enqueueErrors += 1;
       }
     });
@@ -947,6 +963,36 @@ export async function runScheduledSpatialMonitoring(
   return summary;
 }
 
+export async function handleScheduledSpatialMonitoring(
+  deps: SpatialMonitoringDeps = {}
+): Promise<DispatchRunSummary> {
+  const summary = await dispatchDueWatchlists(deps);
+  console.info('[spatialMonitoringAgent] Scheduled dispatch summary:', summary);
+  if (summary.enqueueErrors > 0) {
+    throw new Error(
+      `Spatial monitoring dispatch failed to enqueue ${summary.enqueueErrors} of ${summary.dueWatchlists} due watchlist task(s)`
+    );
+  }
+  return summary;
+}
+
+export async function handleProcessSpatialMonitoringWatchlist(
+  payload: Partial<WatchlistTaskPayload> | undefined,
+  deps: SpatialMonitoringDeps = {}
+): Promise<WorkerRunResult | null> {
+  const watchlistId = typeof payload?.watchlistId === 'string' ? payload.watchlistId.trim() : '';
+  if (!watchlistId) {
+    return null;
+  }
+  const workerResult = await runWatchlistMonitoringWorker(watchlistId, deps);
+  if (workerResult.upstreamErrors > 0) {
+    throw new Error(
+      `Spatial monitoring worker for watchlist ${watchlistId} encountered ${workerResult.upstreamErrors} upstream error(s)`
+    );
+  }
+  return workerResult;
+}
+
 export const scheduledSpatialMonitoringAgent = onSchedule(
   {
     schedule: 'every 6 hours',
@@ -956,7 +1002,7 @@ export const scheduledSpatialMonitoringAgent = onSchedule(
     retryCount: 1,
   },
   async () => {
-    await dispatchDueWatchlists();
+    await handleScheduledSpatialMonitoring();
   }
 );
 
@@ -976,11 +1022,7 @@ export const processSpatialMonitoringWatchlist = onTaskDispatched<WatchlistTaskP
     timeoutSeconds: 60,
   },
   async (req) => {
-    const watchlistId = typeof req.data?.watchlistId === 'string' ? req.data.watchlistId.trim() : '';
-    if (!watchlistId) {
-      return;
-    }
-    await runWatchlistMonitoringWorker(watchlistId);
+    await handleProcessSpatialMonitoringWatchlist(req.data);
   }
 );
 
