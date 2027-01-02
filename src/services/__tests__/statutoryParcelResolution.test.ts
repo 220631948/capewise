@@ -12,8 +12,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  resolveParcelByErf,
+  CADASTRE_PARCELS_STORE,
   CADASTRE_PARCELS_STORE_PROVENANCE,
+} from '../../fixtures/cadastreDemoFixtures.ts';
+import {
+  resolveParcelByErf,
 } from '../../source_connectors/cctOpenDataClient.ts';
 import { HeritageService, handleHeritageRequest } from '../planning/HeritageService.ts';
 import { fetchLiveHeritageScreening } from '../statutoryDossierClient.ts';
@@ -92,11 +95,17 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
     assert.strictEqual(resolved, null, 'Null Island [0,0] geometry must be rejected');
   });
 
-  it('badges Tier-2 store hits with DEMO_FIXTURE_CADASTRE', async () => {
-    const resolved = await resolveParcelByErf('1029', {
+  it('badges explicitly injected Tier-2 store hits with DEMO_FIXTURE_CADASTRE and returns null by default', async () => {
+    const defaultResolved = await resolveParcelByErf('1029', {
       searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
     });
-    assert.ok(resolved, 'Tier-2 fixture Erf 1029 should resolve');
+    assert.strictEqual(defaultResolved, null, 'Default resolveParcelByErf must not fall back to demo fixtures');
+
+    const resolved = await resolveParcelByErf('1029', {
+      tier2Store: CADASTRE_PARCELS_STORE,
+      searchFn: async () => ({ type: 'FeatureCollection', features: [] }),
+    });
+    assert.ok(resolved, 'Explicitly injected Tier-2 fixture Erf 1029 should resolve');
     assert.strictEqual(resolved.provenance, CADASTRE_PARCELS_STORE_PROVENANCE);
     assert.strictEqual(resolved.isDemoFixture, true);
     assert.strictEqual(resolved.erfNumber, '1029');
@@ -153,6 +162,47 @@ describe('resolveParcelByErf & statutory pipeline contracts', () => {
     assert.strictEqual(clientResult.verdict, apiBody.assessment.verdict);
     assert.strictEqual(clientResult.datasetId, apiBody.assessment.datasetId);
     assert.strictEqual(clientResult.dataSource, apiBody.assessment.dataSource);
+
+    // Verify unauthenticated guest also calls GET /api/planning/heritage/:parcelId WITHOUT Authorization header
+    const guestRequests: Array<{ url: string; headers: Record<string, string> }> = [];
+    const liveApiBody = {
+      ...apiBody,
+      data: { ...apiBody.data, dataSource: 'cct-odp-split3-live' },
+      assessment: { ...apiBody.assessment, dataSource: 'cct-odp-split3-live' },
+    };
+    const guestResult = await fetchLiveHeritageScreening(
+      'cct-live-bo-kaap',
+      bokaapCoords,
+      { yearBuilt: 1954 },
+      {
+        getToken: async () => null,
+        apiBaseUrl: 'http://localhost:3000',
+        fetchImpl: async (input, init) => {
+          guestRequests.push({
+            url: String(input),
+            headers: (init?.headers ?? {}) as Record<string, string>,
+          });
+          return new Response(JSON.stringify(liveApiBody), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        },
+      }
+    );
+
+    assert.strictEqual(guestRequests.length, 1, 'Guest should issue exactly one request to Express API');
+    assert.ok(
+      guestRequests[0].url.startsWith('http://localhost:3000/api/planning/heritage/cct-live-bo-kaap?'),
+      `Guest should call Express heritage endpoint, got: ${guestRequests[0].url}`
+    );
+    assert.ok(guestRequests[0].url.includes('yearBuilt=1954'), 'Guest request should forward yearBuilt');
+    assert.strictEqual(
+      'Authorization' in guestRequests[0].headers,
+      false,
+      'Guest request must not send an Authorization header'
+    );
+    assert.strictEqual(guestResult.dataSource, 'cct-odp-split3-live');
+    assert.strictEqual(guestResult.verdict, 'INSIDE_MAPPED_HPOZ');
 
     // Direct HeritageService check for outside-mapped parcel never claims "heritage-clear"
     const durbanville = await HeritageService.checkHeritageStatusLive(

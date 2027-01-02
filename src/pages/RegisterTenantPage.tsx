@@ -34,6 +34,11 @@
  *     POST /api/register-tenant; refreshed custom claims + navigation to /app/map
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added autoComplete="organization" to the workspace name input (#tenantName) for WCAG 2.2 SC 1.3.5.
+ *   - 2026-12-31: Consume sessionStorage auth return context (with fallback to
+ *     location.state.from, ?returnTo=, ?plan=, and /app/map) via authReturnContext's
+ *     resolvePostAuthNavigation, forwarding allowlisted routeState (e.g. selectedErf)
+ *     while rejecting self /register-tenant loops.
  *   - 2026-10-07 (A11Y-007/OPT-012): the registration error is now a live region
  *     (role=alert + aria-live=assertive, id=register-tenant-error); #tenantName gets
  *     aria-invalid/aria-describedby and receives focus when submission fails.
@@ -58,8 +63,10 @@ import { Building2, ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
 import { WebGLBackground } from '@/components/ui/WebGLBackground';
-import { resolveInternalReturnDestination } from '@/utils/returnPath';
+import { buildAuthSwitchPath } from '@/utils/returnPath';
+import { resolvePostAuthNavigation } from '@/utils/authReturnContext';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const RegisterTenantPage: React.FC = () => {
@@ -112,12 +119,15 @@ export const RegisterTenantPage: React.FC = () => {
       }
       await refreshCustomClaims();
 
-      const destination = resolveInternalReturnDestination(location.state?.from);
-      const target =
-        typeof destination !== 'string' && destination.pathname === '/register-tenant'
-          ? '/app/map'
-          : destination;
-      navigate(target, { replace: true });
+      const destination = resolvePostAuthNavigation({
+        from: location.state?.from,
+        search: location.search,
+        consume: true,
+      });
+      navigate(destination.to, {
+        replace: true,
+        ...(destination.state ? { state: destination.state } : {}),
+      });
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to register tenant.');
@@ -146,10 +156,20 @@ export const RegisterTenantPage: React.FC = () => {
           </p>
           <div className="flex flex-col gap-3">
             <Button asChild className="w-full font-bold min-h-[48px] rounded-xl border-0 shadow-lg shadow-primary-600/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-              <Link to="/sign-up" state={{ from: location }}>Create Account</Link>
+              <Link
+                to={buildAuthSwitchPath('/sign-up', location.search, location.state?.from)}
+                state={{ from: location.state?.from ?? location }}
+              >
+                Create Account
+              </Link>
             </Button>
             <Button variant="ghost" asChild className="w-full min-h-[48px] rounded-xl text-surface-300 hover:text-white hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]">
-              <Link to="/sign-in" state={{ from: location }}>Sign In Instead</Link>
+              <Link
+                to={buildAuthSwitchPath('/sign-in', location.search, location.state?.from)}
+                state={{ from: location.state?.from ?? location }}
+              >
+                Sign In Instead
+              </Link>
             </Button>
           </div>
           <p className="mt-6 text-[10px] text-surface-200 uppercase tracking-widest font-semibold font-mono">Secure Professional Access</p>
@@ -187,12 +207,13 @@ export const RegisterTenantPage: React.FC = () => {
               <label htmlFor="tenantName" className="block text-[10px] uppercase font-semibold tracking-widest text-primary-400/90 ml-1 font-mono">
                 Workspace Name
               </label>
-              <input
+              <Input
                 id="tenantName"
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? 'register-tenant-error' : undefined}
                 name="tenantName"
                 type="text"
+                purpose="organization"
                 required
                 value={tenantName}
                 onChange={(e) => setTenantName(e.target.value)}

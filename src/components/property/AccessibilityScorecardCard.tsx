@@ -9,7 +9,8 @@
  * RESPONSIBILITIES:
  *   - Render walk score and transit accessibility indicators
  *   - Display categorized amenity counts (schools, clinics, grocery, parks, bus, rail)
- *   - Enforce mandatory statutory disclosure: "Straight-Line Estimate (~5/10/15 min; unrouted)"
+ *   - Display provenance-driven routed street-network dataset notice when available
+ *   - Surface explicit unavailable or error notices when routing data cannot be loaded
  *   - Full WCAG AA contrast and surface-50..950 token discipline
  *
  * ARCHITECTURE ROLE:
@@ -43,6 +44,7 @@ import {
   Trees,
   AlertCircle,
   Info,
+  RefreshCw,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
@@ -50,12 +52,16 @@ import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
 export interface AccessibilityScorecardCardProps {
   scorecard: AccessibilityScorecard | null;
   isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   className?: string;
 }
 
 export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProps> = ({
   scorecard,
   isLoading = false,
+  error = null,
+  onRetry,
   className,
 }) => {
   if (isLoading) {
@@ -104,14 +110,27 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
         </div>
 
         {/* Unavailable Notice */}
-        <div className="p-3 rounded-lg bg-muted/50 border border-border-default/60 text-xs text-fg-secondary space-y-1">
-          <p className="font-medium text-fg-primary">
-            Accessibility data unavailable for this parcel
-          </p>
-          <p className="text-[11px] leading-relaxed text-fg-secondary">
-            {scorecard?.unavailableReason ||
-              'Live walkability, transit proximity, and 15-minute amenity counts are not currently connected for this parcel.'}
-          </p>
+        <div className="p-3 rounded-lg bg-muted/50 border border-border-default/60 text-xs text-fg-secondary space-y-2">
+          <div className="space-y-1">
+            <p className="font-medium text-fg-primary">
+              Accessibility data unavailable for this parcel
+            </p>
+            <p className="text-[11px] leading-relaxed text-fg-secondary">
+              {error ||
+                scorecard?.unavailableReason ||
+                'Live walkability, transit proximity, and 15-minute amenity counts are not currently connected for this parcel.'}
+            </p>
+          </div>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated hover:bg-muted text-xs font-semibold text-primary-600 dark:text-primary-400 inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Retry routing lookup</span>
+            </button>
+          )}
         </div>
       </div>
     );
@@ -129,9 +148,9 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
 
   const getScoreColor = (score: number | null) => {
     if (score === null) return 'text-fg-secondary bg-muted/60 border-border-default/50';
-    if (score >= 70) return 'text-state-success bg-state-success/10 border-state-success/20';
-    if (score >= 40) return 'text-state-warning bg-state-warning/10 border-state-warning/20';
-    return 'text-state-error bg-state-error/10 border-state-error/20';
+    if (score >= 70) return 'text-state-success bg-state-success-bg border-state-success-border';
+    if (score >= 40) return 'text-state-warning bg-state-warning-bg border-state-warning-border';
+    return 'text-state-error bg-state-error-bg border-state-error-border';
   };
 
   const statusBadgeLabel =
@@ -179,13 +198,13 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             <Footprints className="h-5 w-5" />
           </div>
           <div>
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+            <span className="text-[10px] uppercase font-bold tracking-wider">
               15-Min Walk Score
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
               {walkScore !== null ? (
                 <>
-                  {walkScore}<span className="text-xs font-normal opacity-70">/100</span>
+                  {walkScore}<span className="text-xs font-normal">/100</span>
                 </>
               ) : (
                 '—'
@@ -199,13 +218,13 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
             <Bus className="h-5 w-5" />
           </div>
           <div>
-            <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+            <span className="text-[10px] uppercase font-bold tracking-wider">
               Transit Proximity
             </span>
             <p className="text-xl font-mono font-bold leading-none mt-0.5">
               {transitScore !== null ? (
                 <>
-                  {transitScore}<span className="text-xs font-normal opacity-70">/100</span>
+                  {transitScore}<span className="text-xs font-normal">/100</span>
                 </>
               ) : (
                 '—'
@@ -271,16 +290,29 @@ export const AccessibilityScorecardCard: React.FC<AccessibilityScorecardCardProp
         </div>
       </div>
 
-      {/* Mandatory Statutory & Methodological Disclaimer */}
-      <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
-        <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
-          <AlertCircle className="h-3.5 w-3.5 text-surface-500 shrink-0" />
-          <span>Straight-Line Estimate Notice (SPEC-UPDATE-087)</span>
-        </div>
-        <p className="leading-relaxed text-[10px] text-fg-secondary">
-          Isochrone radii represent straight-line geodesic distance estimates (~5/10/15 min walking; unrouted). Terrain slope, perimeter walls, and pedestrian access gates may alter actual walking duration.
-        </p>
-      </div>
+      {/* Provenance-Based Routing Notice */}
+      {(() => {
+        const isNetworkRouted = Boolean(scorecard.isochroneContours);
+        const networkVersion =
+          scorecard.isochroneContours?.networkVersion || scorecard.provenance.networkVersion;
+        return (
+          <div className="p-2.5 rounded-lg bg-muted/40 border border-border-default/40 text-[11px] text-fg-secondary space-y-1">
+            <div className="flex items-center gap-1.5 font-medium text-fg-secondary">
+              <AlertCircle className="h-3.5 w-3.5 text-fg-secondary shrink-0" />
+              <span>
+                {isNetworkRouted
+                  ? `Network-Routed Catchment (${networkVersion})`
+                  : 'Straight-Line Estimate Notice'}
+              </span>
+            </div>
+            <p className="leading-relaxed text-[10px] text-fg-secondary">
+              {isNetworkRouted
+                ? `Walking contours and 15-minute amenity counts are computed along the pedestrian street network (${networkVersion}). Terrain slope, perimeter walls, and pedestrian access gates may still affect actual walking duration.`
+                : 'Isochrone radii represent straight-line geodesic distance estimates (~5/10/15 min walking; unrouted). Terrain slope, perimeter walls, and pedestrian access gates may alter actual walking duration.'}
+            </p>
+          </div>
+        );
+      })()}
     </div>
   );
 };

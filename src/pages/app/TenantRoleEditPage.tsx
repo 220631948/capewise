@@ -55,6 +55,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { useProfile } from '@/contexts/useProfile';
 import { canManageTeamMembers } from '@/lib/roles';
 import {
@@ -162,7 +163,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
           name: roleName,
           description: roleDesc,
           permissions: selectedPerms,
-          color: 'bg-primary-100 text-primary-700 border-primary-200'
+          color: 'bg-primary-tint-strong text-fg-primary-tint border-primary-tint'
         });
       }
       navigate('/app/roles');
@@ -175,9 +176,10 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
 
   if (loading) {
     return (
-      <div className="p-8 max-w-4xl mx-auto flex justify-center py-20">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-      </div>
+      <PageLoadingState
+        heading={isNewRole ? 'Loading new role form' : 'Loading role details'}
+        className="p-8 max-w-4xl mx-auto py-20"
+      />
     );
   }
 
@@ -211,7 +213,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="role-name-input" className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-2 ml-1">Role Name</label>
+                <label htmlFor="role-name-input" className="block text-xs font-bold uppercase tracking-widest text-fg-secondary mb-2 ml-1">Role Name</label>
                 <Input
                   id="role-name-input"
                   type="text"
@@ -225,7 +227,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
               </div>
               
               <div>
-                <label htmlFor="role-desc-input" className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-2 ml-1">Brief Description</label>
+                <label htmlFor="role-desc-input" className="block text-xs font-bold uppercase tracking-widest text-fg-secondary mb-2 ml-1">Brief Description</label>
                 <Input
                   id="role-desc-input"
                   type="text"
@@ -240,7 +242,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-widest text-surface-400 mb-4 ml-1">Assigned Capabilities</label>
+              <label className="block text-xs font-bold uppercase tracking-widest text-fg-secondary mb-4 ml-1">Assigned Capabilities</label>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {ALL_PERMISSIONS.map((perm) => (
                   <label 
@@ -248,7 +250,7 @@ export const TenantRoleEditPage: React.FC<TenantRoleEditPageProps> = ({
                     className={cn(
                       "flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer select-none",
                       selectedPerms.includes(perm.id) 
-                        ? "bg-primary-50 border-primary-200 shadow-sm" 
+                        ? "bg-primary-tint border-primary-tint shadow-sm" 
                         : "bg-surface-50 border-surface-200 hover:bg-surface-50"
                     )}
                   >

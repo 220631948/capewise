@@ -60,7 +60,7 @@ import {
   type ParcelRecord,
 } from '@/types/domain';
 import type { Drawing } from '@/hooks/useDrawings';
-import { CADASTRE_PARCELS_STORE } from '@/source_connectors/cctOpenDataClient';
+import { CADASTRE_PARCELS_STORE } from '@/fixtures/cadastreDemoFixtures';
 
 export interface MapCameraHandoffIntent {
   mode: 'camera';
@@ -621,6 +621,39 @@ export function resolveMapHandoff(rawState: unknown): ResolvedMapHandoff {
 export function hasMapHandoffIntent(rawState: unknown): boolean {
   const resolved = resolveMapHandoff(rawState);
   return Boolean(resolved.intent || resolved.savedMapId || resolved.focusDrawing);
+}
+
+/**
+ * Returns true when a selected search parcel record represents a Google Place
+ * or partial street address that lacks verified municipal cadastre metadata and
+ * should trigger live coordinate parcel lookup (`fetchParcelAtCoordinates`) on
+ * MapPage rather than rendering fabricated statutory defaults.
+ */
+export function needsLiveParcelLookup(record: ParcelRecord | null | undefined): boolean {
+  if (!record || typeof record !== 'object') return false;
+  const props = record.properties as Record<string, unknown> | undefined;
+  const isCoordPin = Boolean(
+    record.status === 'coordinate_pin' ||
+      props?.isCoordinatePin === true ||
+      (typeof record.id === 'string' && record.id.startsWith('coord-pin-')),
+  );
+  if (isCoordPin) return false;
+  if (props?._isGooglePlace === true) return true;
+
+  const hasVerifiedCadastre = Boolean(
+    record.sg26Code ||
+      record.status === 'live' ||
+      record.provenance?.verificationStatus === 'verified-source-record' ||
+      props?._isInstantCadastre === true,
+  );
+  if (hasVerifiedCadastre) return false;
+
+  const hasStatutoryMetadata = Boolean(
+    (typeof record.zoning === 'string' && record.zoning.trim().length > 0) ||
+      (typeof record.lastValuation === 'number' && Number.isFinite(record.lastValuation)) ||
+      (typeof record.areaSqm === 'number' && Number.isFinite(record.areaSqm)),
+  );
+  return !hasStatutoryMetadata;
 }
 
 export interface ParsedMap3DQueryIntent {

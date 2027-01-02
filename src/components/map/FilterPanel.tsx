@@ -28,7 +28,8 @@
  * DEPENDENCIES:
  *   - React
  *   - UI primitives (Button, Dialog, Input, useToast)
- *   - useMapFilters, mapFilterStore, useGeminiQuery, useWatchlists
+ *   - useMapFilters, mapFilterStore, useGeminiQuery, useWatchlists,
+ *     spatialQueryFilterMapper (normalizeSpatialZonings)
  *
  * DATA FLOW:
  *   Input:
@@ -38,6 +39,8 @@
  *     immediately drive live MapLibre layer filters and Zoom to Fit Results.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Removed duplicated normalizeZoningSelections helper and wired
+ *     handleAiQuery directly to shared normalizeSpatialZonings.
  *   - 2026-12-27: Defaulted watchlistsHook and mapFiltersHook props, merged
  *     filters.zoning with filters.zonings, and persisted areaMin/areaMax on
  *     watchlist save.
@@ -69,7 +72,9 @@ import {
   CircleDollarSign,
 } from 'lucide-react';
 import { useMapFilters } from '@/hooks/useMapFilters';
+import { normalizeSpatialZonings } from '@/lib/spatialQueryFilterMapper';
 import { cn } from '@/lib/utils';
+import { formatZarCompact } from '@/utils/formatters';
 import { Button } from '@/components/ui/Button';
 import {
   mapFilterStore,
@@ -114,46 +119,11 @@ function normalizeMunicipalitySelection(
   return partial ?? trimmed;
 }
 
-function normalizeZoningSelections(rawZones: string[]): string[] {
-  const out = new Set<string>();
-  for (const raw of rawZones) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const lower = trimmed.toLowerCase();
-    const matchedChip = ZONING_OPTIONS.find((opt) => opt.toLowerCase() === lower);
-    if (matchedChip) {
-      out.add(matchedChip);
-      continue;
-    }
-    if (/^(gb\d*|mu\d*|commercial|business)/i.test(lower)) out.add('Commercial');
-    else if (/^(gi\d*|ri\d*|industrial)/i.test(lower)) out.add('Industrial');
-    else if (/^(sr\d*|gr\d*|residential)/i.test(lower)) out.add('Residential');
-    else if (/^(ag|ru|agricultur)/i.test(lower)) out.add('Agricultural');
-    else if (/^(os\d*|open\s*space)/i.test(lower)) out.add('Open Space');
-    else if (/^(tr\d*|transport)/i.test(lower)) out.add('Transport');
-    else if (/^(lb\d*|local\s*business)/i.test(lower)) out.add('Local Business');
-    else if (/^(co\d*|community)/i.test(lower)) out.add('Community Use');
-    else out.add(trimmed);
-  }
-  return Array.from(out);
-}
-
 function parseNumericInput(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const parsed = Number(trimmed);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-}
-
-function formatZarCompact(value: number): string {
-  if (value >= 1_000_000) {
-    const millions = value / 1_000_000;
-    return `R ${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`;
-  }
-  if (value >= 1_000) {
-    return `R ${Math.round(value / 1_000)}k`;
-  }
-  return `R ${value.toLocaleString()}`;
 }
 
 const MAX_AREA_SLIDER_M2 = 1_000_000;
@@ -198,7 +168,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
       ];
     }
     if (result.zoning && result.zoning.length > 0) {
-      nextFilters.zoning = normalizeZoningSelections(result.zoning);
+      nextFilters.zoning = normalizeSpatialZonings(result.zoning);
     }
     if (result.keyword) {
       const kwLower = result.keyword.toLowerCase();
@@ -367,7 +337,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close filters"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-fg-secondary hover:bg-muted rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-fg-secondary hover:text-fg-primary hover:bg-muted rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -473,7 +443,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                     'px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     selected
                       ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30'
-                      : 'bg-elevated/60 text-fg-secondary border-border-default/70 hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
+                      : 'bg-elevated/60 text-fg-secondary border-border-control hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
                   )}
                 >
                   {c}
@@ -481,7 +451,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               );
             })}
             {!loadingMunicipalities && availableMunicipalities.length === 0 && (
-              <span className="text-xs text-surface-400 italic">
+              <span className="text-xs text-fg-secondary italic">
                 No municipalities available.
               </span>
             )}
@@ -507,7 +477,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                     'px-3 py-2 min-h-[44px] rounded-xl text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                     selected
                       ? 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/40 ring-1 ring-primary-500/30'
-                      : 'bg-elevated/60 text-fg-secondary border-border-default/70 hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
+                      : 'bg-elevated/60 text-fg-secondary border-border-control hover:border-surface-300 hover:bg-muted hover:text-fg-primary',
                   )}
                 >
                   {zone}
@@ -705,7 +675,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             </Button>
           )}
           <Button
-            className="w-full min-h-[44px] flex items-center justify-center gap-2 border border-border-default/80 bg-elevated/60 text-fg-secondary hover:bg-muted rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-elevated/60 text-fg-secondary hover:bg-muted rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             variant="outline"
             onClick={handleSaveWatchlist}
           >

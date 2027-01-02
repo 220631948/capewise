@@ -3,20 +3,33 @@
  * FILE: src/server/connectors/openAqV3Connector.test.ts
  * PURPOSE:
  *   Unit tests for the shared OpenAQ v3 connector covering Zod schema
- *   validation, `sensorsId`-to-parameter resolution, canonical Haversine
- *   distance calculation, freshness gating, and the non-empty pollutant guard.
+ *   validation, shared v3 URL construction, pre-filtering/Haversine sorting,
+ *   bounded per-grid-cell TTL caching, parallel candidate probing with second-batch
+ *   fallback, `sensorsId`-to-parameter resolution, freshness gating, and the
+ *   non-empty pollutant guard.
  * ============================================================
  */
 
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  OPENAQ_DEFAULT_CACHE_TTL_MS,
+  OPENAQ_DEFAULT_LOCATIONS_LIMIT,
+  OPENAQ_LOCATION_CACHE_MAX_ENTRIES,
   OpenAqV3LatestResponseSchema,
   OpenAqV3LocationsResponseSchema,
+  buildOpenAqV3LocationsUrl,
+  clearOpenAqLocationCache,
   decodeOpenAqV3MeasuredStation,
   fetchMeasuredOpenAqStation,
+  getOpenAqLocationCacheSize,
+  selectEligibleOpenAqV3Locations,
   type OpenAqV3Location,
 } from './openAqV3Connector.ts';
+
+afterEach(() => {
+  clearOpenAqLocationCache();
+});
 
 const NOW_MS = Date.parse('2026-12-29T12:00:00.000Z');
 const FRESH_ISO = '2026-12-29T11:00:00.000Z';
@@ -183,5 +196,342 @@ test('fetchMeasuredOpenAqStation calls v3 endpoints with X-API-Key and returns n
   assert.equal(station.parameters.no2, 15.2);
   assert.equal(seenUrls.length, 2);
   assert.deepEqual(seenKeys, ['demo-key', 'demo-key']);
+  const locUrl = new URL(seenUrls[0]);
+  assert.equal(locUrl.pathname, '/v3/locations');
+  assert.equal(locUrl.searchParams.get('coordinates'), '-33.9249,18.4241');
+  assert.equal(locUrl.searchParams.get('radius'), '10000');
+  assert.equal(Number(locUrl.searchParams.get('limit')), OPENAQ_DEFAULT_LOCATIONS_LIMIT);
+  assert.equal(locUrl.searchParams.has('sort'), false);
+  assert.equal(locUrl.searchParams.has('order'), false);
   assert.match(seenUrls[1], /\/v3\/locations\/2178\/latest$/);
+});
+
+test('buildOpenAqV3LocationsUrl builds v3 query with multi-station limit and omits legacy sort/order', () => {
+  const defaultUrl = new URL(buildOpenAqV3LocationsUrl({ lat: -33.9249, lon: 18.4241 }));
+  assert.equal(defaultUrl.origin, 'https://api.openaq.org');
+  assert.equal(defaultUrl.pathname, '/v3/locations');
+  assert.equal(defaultUrl.searchParams.get('coordinates'), '-33.9249,18.4241');
+  assert.equal(defaultUrl.searchParams.get('radius'), '10000');
+  assert.equal(defaultUrl.searchParams.get('limit'), '25');
+  assert.equal(defaultUrl.searchParams.has('sort'), false);
+  assert.equal(defaultUrl.searchParams.has('order'), false);
+
+  const customUrl = new URL(
+    buildOpenAqV3LocationsUrl({ lat: -33.92, lon: 18.42, radiusMeters: 15_000, limit: 12 }),
+  );
+  assert.equal(customUrl.searchParams.get('radius'), '15000');
+  assert.equal(customUrl.searchParams.get('limit'), '12');
+  assert.equal(customUrl.searchParams.has('sort'), false);
+  assert.equal(customUrl.searchParams.has('order'), false);
+});
+
+test('selectEligibleOpenAqV3Locations pre-filters by distance, supported sensors, and datetimeLast freshness, then sorts by Haversine distance', () => {
+  const locations: OpenAqV3Location[] = [
+    // Farther eligible (~4.45 km)
+    {
+      ...BASE_LOCATION,
+      id: 301,
+      name: 'Farther Valid',
+      coordinates: { latitude: -33.9649, longitude: 18.4241 },
+    },
+    // Closest (0 km) but non-pollutant sensor only -> dropped
+    {
+      ...BASE_LOCATION,
+      id: 302,
+      name: 'Temp Only',
+      sensors: [{ id: 1, parameter: { name: 'temperature' } }],
+    },
+    // Very close (~1.11 km) but stale datetimeLast -> dropped
+    {
+      ...BASE_LOCATION,
+      id: 303,
+      name: 'Stale Station',
+      coordinates: { latitude: -33.9349, longitude: 18.4241 },
+      datetimeLast: { utc: STALE_ISO },
+    },
+    // Beyond 10 km (~13.9 km) -> dropped
+    {
+      ...BASE_LOCATION,
+      id: 304,
+      name: 'Too Far',
+      coordinates: { latitude: -34.0499, longitude: 18.4241 },
+    },
+    // Closer eligible (~2.22 km)
+    {
+      ...BASE_LOCATION,
+      id: 305,
+      name: 'Closer Valid',
+      coordinates: { latitude: -33.9449, longitude: 18.4241 },
+    },
+    // Missing datetimeLast -> dropped
+    {
+      ...BASE_LOCATION,
+      id: 306,
+      name: 'Never Reported',
+      datetimeLast: null,
+    },
+  ];
+
+  const ranked = selectEligibleOpenAqV3Locations({
+    queryLat: -33.9249,
+    queryLon: 18.4241,
+    locations,
+    nowMs: NOW_MS,
+  });
+
+  assert.deepEqual(
+    ranked.map((r) => r.location.id),
+    [305, 301],
+  );
+  assert.ok(ranked[0].distanceKm < ranked[1].distanceKm);
+});
+
+test('fetchMeasuredOpenAqStation probes top 3 candidates in parallel and selects the closest valid station even if a farther one resolves first', async () => {
+  const mkStation = (id: number, latOffset: number): OpenAqV3Location => ({
+    id,
+    name: `Station ${id}`,
+    coordinates: { latitude: -33.9249 + latOffset, longitude: 18.4241 },
+    datetimeLast: { utc: FRESH_ISO },
+    sensors: [{ id: id * 10, parameter: { name: 'pm25', units: 'µg/m³' } }],
+  });
+
+  // Deliberately unsorted in /v3/locations response
+  const stations = [
+    mkStation(3, 0.03), // ~3.3 km -> resolves fast & valid
+    mkStation(1, 0.01), // ~1.1 km -> HTTP 500
+    mkStation(2, 0.02), // ~2.2 km -> resolves slower & valid (should win over 3!)
+  ];
+
+  let inFlightLatest = 0;
+  let maxConcurrentLatest = 0;
+  const seenSignals = new Set<AbortSignal | null | undefined>();
+
+  const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    seenSignals.add(init?.signal);
+
+    if (url.includes('/v3/locations?')) {
+      return new Response(JSON.stringify({ results: stations }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    inFlightLatest += 1;
+    maxConcurrentLatest = Math.max(maxConcurrentLatest, inFlightLatest);
+    try {
+      if (url.endsWith('/v3/locations/1/latest')) {
+        await new Promise((r) => setTimeout(r, 15));
+        return new Response('upstream error', { status: 500 });
+      }
+      if (url.endsWith('/v3/locations/2/latest')) {
+        await new Promise((r) => setTimeout(r, 40));
+        return new Response(
+          JSON.stringify({
+            results: [{ datetime: { utc: FRESH_ISO }, value: 11.1, sensorsId: 20, locationsId: 2 }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/v3/locations/3/latest')) {
+        await new Promise((r) => setTimeout(r, 5));
+        return new Response(
+          JSON.stringify({
+            results: [{ datetime: { utc: FRESH_ISO }, value: 9.9, sensorsId: 30, locationsId: 3 }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    } finally {
+      inFlightLatest -= 1;
+    }
+  }) as unknown as typeof fetch;
+
+  const result = await fetchMeasuredOpenAqStation({
+    lat: -33.9249,
+    lon: 18.4241,
+    apiKey: 'demo-key',
+    nowMs: NOW_MS,
+    fetchImpl: mockFetch,
+  });
+
+  assert.ok(result !== null);
+  assert.equal(result.stationId, 2, 'must pick closest valid station (2), not faster farther station (3)');
+  assert.equal(result.parameters.pm25, 11.1);
+  assert.equal(maxConcurrentLatest, 3, 'top 3 eligible candidates must be probed in parallel');
+  assert.equal(seenSignals.size, 1, 'all requests must share a single AbortSignal timeout');
+});
+
+test('fetchMeasuredOpenAqStation runs one bounded second batch of up to 3 candidates when batch 1 fails and caps fan-out at 3', async () => {
+  const mkStation = (id: number): OpenAqV3Location => ({
+    id,
+    name: `Station ${id}`,
+    coordinates: { latitude: -33.9249 + id * 0.005, longitude: 18.4241 },
+    datetimeLast: { utc: FRESH_ISO },
+    sensors: [{ id: id * 10, parameter: { name: 'pm25', units: 'µg/m³' } }],
+  });
+
+  const stations = [1, 2, 3, 4, 5, 6, 7].map(mkStation);
+  const probedIds: number[] = [];
+  let inFlightLatest = 0;
+  let maxConcurrentLatest = 0;
+
+  const mockFetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.includes('/v3/locations?')) {
+      return new Response(JSON.stringify({ results: stations }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const match = url.match(/\/v3\/locations\/(\d+)\/latest$/);
+    assert.ok(match, `unexpected URL: ${url}`);
+    const id = Number(match[1]);
+    probedIds.push(id);
+
+    inFlightLatest += 1;
+    maxConcurrentLatest = Math.max(maxConcurrentLatest, inFlightLatest);
+    try {
+      await new Promise((r) => setTimeout(r, 10));
+      // Batch 1 (1, 2, 3) all fail: 1 rejects, 2 returns stale, 3 returns HTTP 502
+      if (id === 1) throw new Error('network error');
+      if (id === 2) {
+        return new Response(
+          JSON.stringify({ results: [{ datetime: { utc: STALE_ISO }, value: 8.0, sensorsId: 20 }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (id === 3) return new Response('bad gateway', { status: 502 });
+      // Batch 2 (4, 5, 6): 4 fails (empty), 5 succeeds, 6 succeeds
+      if (id === 4) {
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          results: [{ datetime: { utc: FRESH_ISO }, value: id * 2.5, sensorsId: id * 10 }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    } finally {
+      inFlightLatest -= 1;
+    }
+  }) as unknown as typeof fetch;
+
+  const result = await fetchMeasuredOpenAqStation({
+    lat: -33.9249,
+    lon: 18.4241,
+    apiKey: 'demo-key',
+    nowMs: NOW_MS,
+    // Even if caller asks for >3, connector must enforce max 3 concurrent calls
+    parallelCandidates: 10,
+    fetchImpl: mockFetch,
+  });
+
+  assert.ok(result !== null);
+  assert.equal(result.stationId, 5, 'closest valid station in batch 2 must win');
+  assert.equal(result.parameters.pm25, 12.5);
+  assert.ok(maxConcurrentLatest <= 3, `max concurrent /latest calls must be <= 3, got ${maxConcurrentLatest}`);
+  assert.deepEqual(probedIds.sort((a, b) => a - b), [1, 2, 3, 4, 5, 6]);
+  assert.equal(probedIds.includes(7), false, 'must stop after at most 2 bounded batches (6 stations)');
+});
+
+test('fetchMeasuredOpenAqStation caches sorted eligible locations per 0.01° grid cell with TTL expiry, bypassCache, and 256-entry LRU cap', async () => {
+  let locationsCalls = 0;
+  let latestCalls = 0;
+
+  const mockFetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.includes('/v3/locations?')) {
+      locationsCalls += 1;
+      return new Response(JSON.stringify({ results: [BASE_LOCATION] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    latestCalls += 1;
+    return new Response(
+      JSON.stringify({
+        results: [{ datetime: { utc: FRESH_ISO }, value: 13.4, sensorsId: 3917, locationsId: 2178 }],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as unknown as typeof fetch;
+
+  // 1. Cold miss -> calls /v3/locations + /latest
+  const first = await fetchMeasuredOpenAqStation({
+    lat: -33.9249,
+    lon: 18.4241,
+    apiKey: 'demo-key',
+    nowMs: NOW_MS,
+    fetchImpl: mockFetch,
+  });
+  assert.ok(first !== null);
+  assert.equal(locationsCalls, 1);
+  assert.equal(latestCalls, 1);
+  assert.equal(getOpenAqLocationCacheSize(), 1);
+
+  // 2. Repeat within same 0.01° grid cell (-33.92, 18.42) and within 15-min TTL -> skips /v3/locations
+  const cached = await fetchMeasuredOpenAqStation({
+    lat: -33.921,
+    lon: 18.422,
+    apiKey: 'demo-key',
+    nowMs: NOW_MS + OPENAQ_DEFAULT_CACHE_TTL_MS - 1_000,
+    fetchImpl: mockFetch,
+  });
+  assert.ok(cached !== null);
+  assert.equal(locationsCalls, 1, 'cache hit must skip /v3/locations');
+  assert.equal(latestCalls, 2, 'cache hit still fetches fresh /latest readings');
+
+  // 3. bypassCache: true forces fresh /v3/locations lookup even within TTL
+  const bypassed = await fetchMeasuredOpenAqStation({
+    lat: -33.9249,
+    lon: 18.4241,
+    apiKey: 'demo-key',
+    nowMs: NOW_MS + 1_000,
+    bypassCache: true,
+    fetchImpl: mockFetch,
+  });
+  assert.ok(bypassed !== null);
+  assert.equal(locationsCalls, 2, 'bypassCache must force fresh /v3/locations call');
+  assert.equal(latestCalls, 3);
+
+  // 4. Past 15-minute TTL -> cache expires and /v3/locations is called again
+  const afterExpiry = await fetchMeasuredOpenAqStation({
+    lat: -33.9249,
+    lon: 18.4241,
+    apiKey: 'demo-key',
+    nowMs: NOW_MS + OPENAQ_DEFAULT_CACHE_TTL_MS + 1,
+    fetchImpl: mockFetch,
+  });
+  assert.ok(afterExpiry !== null);
+  assert.equal(locationsCalls, 3, 'expired cache entry must trigger fresh /v3/locations call');
+
+  // 5. Bounded cache cap (256 grid cells) prevents unbounded memory growth
+  clearOpenAqLocationCache();
+  const emptyFetch = (async () =>
+    new Response(JSON.stringify({ results: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as unknown as typeof fetch;
+
+  for (let i = 0; i < OPENAQ_LOCATION_CACHE_MAX_ENTRIES + 20; i += 1) {
+    const lat = -33.0 - i * 0.02;
+    await fetchMeasuredOpenAqStation({
+      lat,
+      lon: 18.42,
+      apiKey: 'demo-key',
+      nowMs: NOW_MS,
+      fetchImpl: emptyFetch,
+    });
+  }
+  assert.equal(
+    getOpenAqLocationCacheSize(),
+    OPENAQ_LOCATION_CACHE_MAX_ENTRIES,
+    'cache size must stay capped at OPENAQ_LOCATION_CACHE_MAX_ENTRIES',
+  );
 });

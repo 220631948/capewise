@@ -407,6 +407,21 @@ service cloud.firestore {
       allow create: if isRequestOwnerMatch() && isRequestTenantMatch();
       allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
       allow delete: if isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+
+      match /payload/{docId} {
+        allow read: if isDocTenantMember();
+        allow create: if (isRequestOwnerMatch() || isTenantAdmin(request.resource.data.get('tenantId', '')))
+          && isRequestTenantMatch()
+          && getAfter(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('tenantId', '') == request.resource.data.get('tenantId', '');
+        allow update: if isDocTenantMember() && isRequestTenantMatch() && isTenantUnchanged()
+          && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', '')));
+        allow delete: if (resource != null && isDocTenantMember() && (isDocOwner() || isTenantAdmin(resource.data.get('tenantId', ''))))
+          || (resource == null && isAuth() && (
+            isSuperAdmin() ||
+            get(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('ownerUid', '') == request.auth.uid ||
+            isTenantAdmin(get(/databases/$(database)/documents/site_assemblies/$(assemblyId)).data.get('tenantId', ''))
+          ));
+      }
     }
 
     // ─── Drawings ────────────────────────────────────────────────────
@@ -659,6 +674,18 @@ service cloud.firestore {
       allow write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Prepaid Dossier Credit Balances (tenant-isolated read, server writes only) ──
+    match /credit_balances/{tenantId} {
+      allow read: if isAuth() && (request.auth.token.tenantId == tenantId || isSuperAdmin());
+      allow write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Append-Only Commercial Usage Ledger (super_admin read only, server writes) ──
+    match /usage_ledger/{eventId} {
+      allow read: if isSuperAdmin();
+      allow write: if false; // Server-only via Admin SDK
+    }
+
     // ─── Cryptographic Report Seals Ledger (super_admin read only, server write only) ──
     match /report_seals/{sealId} {
       allow read: if isSuperAdmin(); // Verification routes through server API (/api/reports/verify/:sealId)
@@ -667,6 +694,11 @@ service cloud.firestore {
 
     // ─── API Key Hash Lookup (server Admin SDK only) ─────────────────
     match /api_key_hashes/{keyHash} {
+      allow read, write: if false; // Server-only via Admin SDK
+    }
+
+    // ─── Outbound Mail Outbox (server Admin SDK / Trigger Email only) ─
+    match /mail/{mailId} {
       allow read, write: if false; // Server-only via Admin SDK
     }
 

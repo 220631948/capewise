@@ -55,7 +55,7 @@ function MapShell(): React.ReactNode {
           "shrink-0"
         )}
       >
-        <div className="p-4 text-xs text-surface-400 animate-pulse">
+        <div className="p-4 text-xs text-fg-secondary animate-pulse">
           Loading spatial intelligence rail…
         </div>
       </aside>

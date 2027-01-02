@@ -35,6 +35,10 @@
  *      src/contexts/AuthContext.tsx relies on exactly that state)
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Restore full post-auth return destination and routeState from
+ *     sessionStorage (falling back to location.state.from, ?returnTo=, ?plan=, /app/map),
+ *     consuming the snapshot only after workspace provisioning succeeds so
+ *     handleRetryWorkspaceProvisioning retains the intended destination.
  *   - 2026-10-07 WCAG: three contrast-probe fixes on the dark sign-up card —
  *     "Identity Sync" badge `text-surface-500`→`text-surface-400` (3.82:1),
  *     Verified Endpoints `text-surface-600`→`text-surface-400` (2.46:1), and
@@ -66,9 +70,13 @@ import { WebGLBackground } from '@/components/ui/WebGLBackground';
 import { ShieldCheck, UserPlus, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
+  buildAuthSwitchPath,
   isInviteJoinReturnDestination,
-  resolvePostAuthDestination,
 } from '@/utils/returnPath';
+import {
+  isPendingInviteJoinFlow,
+  resolvePostAuthNavigation,
+} from '@/utils/authReturnContext';
 import { AUTH_COPY } from '@/utils/displayCopy';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
@@ -88,6 +96,7 @@ export const SignUpPage = () => {
   const [isProvisioning, setIsProvisioning] = useState(false);
   const [provisioningFailed, setProvisioningFailed] = useState(false);
   const isProvisioningRef = useRef(false);
+  const hasCompletedAuthNavRef = useRef(false);
   const [isLowGPU, setIsLowGPU] = useState(false);
   
   useEffect(() => {
@@ -106,17 +115,28 @@ export const SignUpPage = () => {
       ? error.code
       : '';
 
-  const resolveTargetDestination = useCallback(
-    () => resolvePostAuthDestination(location.state?.from, location.search),
-    [location.state, location.search],
-  );
-  const isInviteClaimFlow = isInviteJoinReturnDestination(location.state?.from);
+  const navigateToPostAuthDestination = useCallback(() => {
+    if (hasCompletedAuthNavRef.current) return;
+    hasCompletedAuthNavRef.current = true;
+    const destination = resolvePostAuthNavigation({
+      from: location.state?.from,
+      search: location.search,
+      consume: true,
+    });
+    navigate(destination.to, {
+      replace: true,
+      ...(destination.state ? { state: destination.state } : {}),
+    });
+  }, [location.state, location.search, navigate]);
+  const isInviteClaimFlow =
+    isInviteJoinReturnDestination(location.state?.from, location.search) ||
+    isPendingInviteJoinFlow(location.state?.from);
 
   useEffect(() => {
     if (user && !isProvisioningWorkspace && !isProvisioningRef.current && !isProvisioning && !provisioningFailed) {
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToPostAuthDestination();
     }
-  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigate, resolveTargetDestination]);
+  }, [user, isProvisioningWorkspace, isProvisioning, provisioningFailed, navigateToPostAuthDestination]);
 
   const getAuthErrorMessage = (error: unknown) => {
     const code = getAuthErrorCode(error);
@@ -150,7 +170,7 @@ export const SignUpPage = () => {
       await provisionPersonalWorkspace(currentUser);
       isProvisioningRef.current = false;
       setIsProvisioning(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToPostAuthDestination();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
@@ -189,7 +209,7 @@ export const SignUpPage = () => {
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsLoading(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToPostAuthDestination();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
@@ -226,7 +246,7 @@ export const SignUpPage = () => {
       isProvisioningRef.current = false;
       setIsProvisioning(false);
       setIsGoogleLoading(false);
-      navigate(resolveTargetDestination(), { replace: true });
+      navigateToPostAuthDestination();
     } catch (err: unknown) {
       console.error(err);
       isProvisioningRef.current = false;
@@ -397,7 +417,7 @@ export const SignUpPage = () => {
           <CardFooter className="flex flex-col gap-6 bg-surface-50/[0.02] p-10 pt-8 border-t border-white/5">
             <div className="flex w-full items-center justify-between gap-4">
               <Button variant="ghost" className="text-surface-300 hover:text-white min-h-[44px] text-[11px] font-bold uppercase tracking-widest px-0 hover:bg-transparent" asChild>
-                <Link to={`/sign-in${location.search}`} state={location.state}>Existing Account</Link>
+                <Link to={buildAuthSwitchPath('/sign-in', location.search, location.state?.from)} state={location.state}>Existing Account</Link>
               </Button>
               <div className="flex items-center gap-2 text-[11px] text-surface-200 uppercase tracking-[0.2em] font-mono font-bold">
                 <ShieldCheck className="h-3 w-3 text-state-success/50" />

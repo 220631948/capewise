@@ -52,6 +52,12 @@
  *     session_status event variant to AgentStreamEvent for replay/cancel parity.
  *   - 2026-12-29: Added municipal_rates_estimate to AgentIntent for CoCT
  *     municipal property rates calculations.
+ *   - 2026-12-30: Added valuation_estimate, site_assembly, and parcel_comparison
+ *     underwriting intents and exported AGENT_INTENTS as the canonical list.
+ *   - 2026-12-30: Added development_charges_estimate, permitwise_prescreen, and
+ *     parcel_potential_score Tier-0 planning intents to AGENT_INTENTS.
+ *   - 2026-12-31: Added corridor_screening intent, PlannerFallbackInfo on AgentPlan,
+ *     and corridor geometry fields on RunRequest.
  *
  * AI AGENT NOTES:
  *   - EPSG:4326 [lng, lat] is the only portable coordinate convention here.
@@ -79,22 +85,32 @@ export type AgentRole =
   | 'analyst'
   | 'evidence-guardian';
 
-export type AgentIntent =
-  | 'parcels_in_buffer'
-  | 'zoning_at_point'
-  | 'valuation_lookup'
-  | 'municipal_rates_estimate'
-  | 'tax_udz_inquiry'
-  | 'development_precedent'
-  | 'heritage_status'
-  | 'flood_risk_check'
-  | 'comparable_sales'
-  | 'development_pipeline'
-  | 'grid_capacity'
-  | 'spectral_vegetation'
-  | 'parcel_due_diligence'
-  | 'bylaw_rag_inquiry'
-  | 'unknown';
+export const AGENT_INTENTS = [
+  'parcels_in_buffer',
+  'zoning_at_point',
+  'valuation_lookup',
+  'municipal_rates_estimate',
+  'tax_udz_inquiry',
+  'development_precedent',
+  'heritage_status',
+  'flood_risk_check',
+  'comparable_sales',
+  'development_pipeline',
+  'grid_capacity',
+  'spectral_vegetation',
+  'parcel_due_diligence',
+  'bylaw_rag_inquiry',
+  'valuation_estimate',
+  'site_assembly',
+  'parcel_comparison',
+  'development_charges_estimate',
+  'permitwise_prescreen',
+  'parcel_potential_score',
+  'corridor_screening',
+  'unknown',
+] as const;
+
+export type AgentIntent = (typeof AGENT_INTENTS)[number];
 
 export type AgentBadge =
   | 'budget-limited'
@@ -152,10 +168,25 @@ export interface AgentPlanStep {
   rationale: string;
 }
 
+export type PlannerFallbackCode =
+  | 'MISSING_API_KEY'
+  | 'EMPTY_RESPONSE'
+  | 'INVALID_JSON'
+  | 'INVALID_STEP_INPUT_JSON'
+  | 'DAG_VALIDATION_FAILED'
+  | 'LLM_REQUEST_FAILED';
+
+export interface PlannerFallbackInfo {
+  code: PlannerFallbackCode;
+  reason: string;
+  httpStatus?: number;
+}
+
 export interface AgentPlan {
   intent: AgentIntent;
   query: string;
   steps: AgentPlanStep[];
+  plannerFallback?: PlannerFallbackInfo;
 }
 
 export interface AgentStepResult {
@@ -198,6 +229,9 @@ export interface BylawRagClauseHit {
   zoningTags: string[];
   excerpt: string;
   sourceUrl: string;
+  effectiveDate?: string;
+  amendmentSource?: string;
+  verificationStatus?: 'verified' | 'unverified' | 'superseded';
   score: number;
 }
 
@@ -233,6 +267,53 @@ export type HostResolver = (
   hostname: string
 ) => Promise<ResolvedHostAddress | ResolvedHostAddress[]>;
 
+export type AgentGeocoderProviderKind = 'opencage' | 'nominatim';
+
+export interface AgentGeocoderOsmMetadata {
+  placeId?: number;
+  osmType: string;
+  osmId: number;
+  category: string;
+  type: string;
+  importance?: number;
+}
+
+export interface AgentGeocoderRecord {
+  address: string;
+  lat: number;
+  lng: number;
+  source: AgentGeocoderProviderKind;
+  confidence?: number;
+  osm: AgentGeocoderOsmMetadata;
+}
+
+export interface AgentGeocoderResponse {
+  results: AgentGeocoderRecord[];
+  source: AgentGeocoderProviderKind;
+  providerBaseUrl: string;
+}
+
+export interface AgentGeocoderForwardInput {
+  query: string;
+  limit?: number;
+}
+
+export interface AgentGeocoderReverseInput {
+  lat: number;
+  lng: number;
+}
+
+export interface AgentGeocoderAdapter {
+  forward: (
+    input: AgentGeocoderForwardInput,
+    ctx: AgentToolContext
+  ) => Promise<AgentGeocoderResponse>;
+  reverse: (
+    input: AgentGeocoderReverseInput,
+    ctx: AgentToolContext
+  ) => Promise<AgentGeocoderResponse>;
+}
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
@@ -246,6 +327,7 @@ export interface AgentEngineDeps {
     input: BylawRagSearchInput,
     ctx: AgentToolContext
   ) => Promise<BylawRagSearchResult>;
+  geocoder?: AgentGeocoderAdapter;
 }
 
 export interface RunRequest {
@@ -254,6 +336,12 @@ export interface RunRequest {
   radiusMeters?: number;
   erfNo?: string;
   suburb?: string;
+  corridorCoordinates?: LngLat[];
+  corridorLineString?: {
+    type: 'LineString';
+    coordinates: LngLat[];
+  };
+  corridorHalfWidthMeters?: number;
 }
 
 export type AgentStreamEvent =

@@ -1260,7 +1260,7 @@ export const ImportPage = ({
                 className={cn(
                   'rounded-lg border-2 border-dashed p-4 transition-colors',
                   isDragActive
-                    ? 'border-primary-500 bg-primary-50/60'
+                    ? 'border-primary-500 bg-primary-tint'
                     : 'border-surface-300 bg-canvas/70',
                 )}
               >
@@ -1269,7 +1269,7 @@ export const ImportPage = ({
                   id="csv-file-upload"
                   type="file"
                   accept={SUPPORTED_IMPORT_ACCEPT}
-                  className="block w-full text-sm text-surface-600 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 focus:outline-none focus:ring-2 focus:ring-focus-ring rounded"
+                  className="block w-full text-sm text-surface-600 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary-tint file:text-fg-primary-tint hover:file:bg-primary-tint-strong focus:outline-none focus:ring-2 focus:ring-focus-ring rounded"
                   onChange={handleFileChange}
                 />
                 <p className="text-xs text-surface-500 mt-2">
@@ -1319,7 +1319,7 @@ export const ImportPage = ({
                       variant="outline"
                       className={
                         gisPreview.crs.reprojected
-                          ? 'text-primary-700 border-primary-300 bg-primary-50/60'
+                          ? 'text-fg-primary-tint border-primary-tint bg-primary-tint'
                           : 'text-surface-700'
                       }
                     >
@@ -1461,7 +1461,7 @@ export const ImportPage = ({
                     <div className="flex flex-wrap items-center gap-2 text-xs text-surface-600">
                       <span className="font-medium text-surface-700">Active resolution modes:</span>
                       {mappingValidation.detectedModes.map((mode) => (
-                        <Badge key={mode} variant="outline" className="text-primary-700 border-primary-300 bg-primary-50/60">
+                        <Badge key={mode} variant="outline" className="text-fg-primary-tint border-primary-tint bg-primary-tint">
                           {mode}
                         </Badge>
                       ))}
@@ -1629,7 +1629,7 @@ export const ImportPage = ({
                     onClick={() => handleSelectHistoryJob(item.jobId)}
                     className={cn(
                       'w-full text-left px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-focus-ring',
-                      isSelected ? 'bg-primary-50/70' : 'hover:bg-surface-100/70',
+                      isSelected ? 'bg-primary-tint' : 'hover:bg-surface-100/70',
                     )}
                   >
                     <div className="min-w-0 space-y-0.5">
@@ -2056,7 +2056,7 @@ export const ImportPage = ({
                   </div>
                 )}
 
-                <div className="overflow-x-auto max-h-96 border border-surface-200 rounded bg-canvas">
+                <div className="overflow-x-auto max-h-96 border border-surface-200 rounded bg-canvas scroll-pad-sticky-header">
                   <Table disableWrapper caption="Import parcel resolution results" className="w-full text-left text-xs">
                     <thead className="sticky top-0 bg-surface-100 border-b border-surface-300">
                       <tr>
@@ -2143,7 +2143,7 @@ export const ImportPage = ({
                                   <RotateCcw className="h-3 w-3" /> Retry
                                 </Button>
                               ) : (
-                                <span className="text-surface-400">—</span>
+                                <span className="text-fg-secondary">—</span>
                               )}
                             </td>
                           </tr>

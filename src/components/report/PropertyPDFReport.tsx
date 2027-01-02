@@ -78,6 +78,7 @@ import { formatCurrency } from '@/utils/formatters';
 import { Table, TableHead } from '@/components/ui/Table';
 import { useTenantBranding } from '@/services/branding/clientBranding';
 import type { BrandingResolutionInput, ResolvedPdfBranding } from '@/services/branding/types';
+import { DMS_SECONDARY_DWELLING_CITATION } from '@/services/statutoryCitationConstants';
 
 interface PropertyPDFReportProps {
   properties: any;
@@ -192,7 +193,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
           </div>
         </div>
         <div className="text-right">
-          <span className="bg-primary-50 text-primary-700 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+          <span className="bg-primary-tint text-fg-primary-tint text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
             Spatial Record
           </span>
           <p className="text-xs font-medium text-surface-500 mt-2 font-mono">Date: {new Date().toLocaleDateString()}</p>
@@ -206,19 +207,19 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
         </h2>
         <div className="grid grid-cols-2 gap-4 bg-surface-50 p-4 rounded-lg border border-surface-200">
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Property Reference</p>
+            <p className="text-[10px] text-fg-secondary font-bold uppercase tracking-wider">Property Reference</p>
             <p className="text-sm font-semibold text-surface-800">ERF {erfNumber} ({allotmentArea})</p>
           </div>
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Zoning Classification</p>
+            <p className="text-[10px] text-fg-secondary font-bold uppercase tracking-wider">Zoning Classification</p>
             <p className="text-sm font-semibold text-surface-800">{zoningCode}</p>
           </div>
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Estimated Area</p>
+            <p className="text-[10px] text-fg-secondary font-bold uppercase tracking-wider">Estimated Area</p>
             <p className="text-sm font-semibold text-surface-800">{areaSqm !== null ? `${areaSqm.toFixed(1)} sqm` : UNKNOWN_LABEL}</p>
           </div>
           <div>
-            <p className="text-[10px] text-surface-400 font-bold uppercase tracking-wider">Coordinates (Lng/Lat)</p>
+            <p className="text-[10px] text-fg-secondary font-bold uppercase tracking-wider">Coordinates (Lng/Lat)</p>
             <p className="text-sm font-mono text-surface-800">{lngLat[0].toFixed(5)}, {lngLat[1].toFixed(5)}</p>
           </div>
         </div>
@@ -538,7 +539,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
             {planningSection.developmentRights.secondaryDwelling && (
               <div className="bg-surface-50 border border-surface-200 p-4 rounded-lg mb-4">
                 <p className="text-xs font-bold text-surface-800 uppercase mb-2">
-                  Secondary Dwelling Feasibility (MPBL §35 "Granny Flat" Rights)
+                  Secondary Dwelling Feasibility ({DMS_SECONDARY_DWELLING_CITATION} "Granny Flat" Rights)
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-3">
                   <div className="p-2 rounded bg-surface-100/70 border border-surface-200">
@@ -643,7 +644,7 @@ export const PropertyPDFReport = ({ properties, lngLat, layerId, constructionYea
       </div>
 
       {/* Caveat & Verification Footer */}
-      <div className="border-t border-surface-200 mt-8 pt-4 space-y-2 text-[10px] text-surface-400">
+      <div className="border-t border-surface-200 mt-8 pt-4 space-y-2 text-[10px] text-fg-secondary">
         {resolvedBranding.customDisclaimer && (
           <p className="leading-tight text-surface-600 font-medium">
             {resolvedBranding.customDisclaimer}

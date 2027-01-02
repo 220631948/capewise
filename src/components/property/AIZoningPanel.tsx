@@ -55,13 +55,19 @@ import ReactMarkdown from 'react-markdown';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
-import { geminiService } from '@/services/geminiService';
+import { geminiService, type GroundingCitation } from '@/services/geminiService';
+import { GroundingCitationsBar } from '@/components/ai/GroundingCitationsBar';
 import {
   DMS_STATUTORY_DISCLAIMER,
   getDmsZoningParams,
   resolveExactDmsZoningParams,
 } from '@/services/ZoningEnvelopeMassingService';
 import { DevelopmentRightsService } from '@/services/planning/DevelopmentRightsService';
+import {
+  DMS_SECONDARY_DWELLING_CITATION,
+  OFFICIAL_ZONING_CERTIFICATE_LABEL,
+  OFFICIAL_ZONING_CERTIFICATE_LOWER,
+} from '@/services/statutoryCitationConstants';
 
 export const AI_ZONING_MAX_PROMPT_CHARS = 7800;
 
@@ -182,7 +188,7 @@ export function buildAIZoningPrompt(params: {
 
     if (rights.secondaryDwelling?.permitted) {
       lines.push(
-        `- **Secondary Dwelling (MPBL §35)**: Primary right up to ${rights.secondaryDwelling.maxFootprintSqm} sqm (max roof ${rights.secondaryDwelling.maxHeightRoofM} m, ${rights.secondaryDwelling.parkingBaysRequired} parking bay(s)).`,
+        `- **Secondary Dwelling (${DMS_SECONDARY_DWELLING_CITATION})**: Primary right up to ${rights.secondaryDwelling.maxFootprintSqm} sqm (max roof ${rights.secondaryDwelling.maxHeightRoofM} m, ${rights.secondaryDwelling.parkingBaysRequired} parking bay(s)).`,
       );
     }
     if (rights.zoningCategory === 'Residential') {
@@ -194,7 +200,7 @@ export function buildAIZoningPrompt(params: {
     lines.push(
       '',
       'Statutory DMS 2015 Lookup Status:',
-      `- Zoning designation "${zoningCode || 'Unknown'}" is not codified in the deterministic DMS base-zone table. Do not substitute SR1 or commercial bulk limits; advise formal Section 13 zoning certificate verification.`,
+      `- Zoning designation "${zoningCode || 'Unknown'}" is not codified in the deterministic DMS base-zone table. Do not substitute SR1 or commercial bulk limits; advise formal ${OFFICIAL_ZONING_CERTIFICATE_LOWER} verification.`,
     );
   }
 
@@ -252,7 +258,7 @@ export function buildDeterministicDmsFallback(params: {
 #### Unmapped DMS 2015 Base Zone
 - **Deterministic parameters unavailable**: Zoning code \`${zoningCode || 'Unspecified'}\` is not codified in CapeWise's deterministic DMS 2015 base-zone schedule.
 - **Fail-closed safeguard**: Floor factor, maximum height, coverage limits, setbacks, and permitted/consent uses are intentionally withheld to avoid substituting unrelated residential or commercial parameters.
-- **Recommended action**: Obtain a formal **Section 13 Zoning Certificate** from the City of Cape Town Land Use Management office and consult the applicable chapter of the City of Cape Town Municipal Planning By-Law (DMS 2015) before making development decisions.
+- **Recommended action**: Obtain a formal **${OFFICIAL_ZONING_CERTIFICATE_LABEL}** from the City of Cape Town Land Use Management office and consult the applicable chapter of the City of Cape Town Municipal Planning By-Law (DMS 2015) before making development decisions.
 ${overlaySection}
 *${DMS_STATUTORY_DISCLAIMER}*`;
   }
@@ -285,7 +291,7 @@ ${overlaySection}
       : `- **On-Site Parking**: Governed by City of Cape Town DMS Chapter 15 non-residential parking ratios for ${exactDms.category} (${exactDms.code}) and applicable PT1/PT2 zone concessions.`;
 
   const secondaryDwellingBlock = rights.secondaryDwelling?.permitted
-    ? `\n- **Secondary Dwelling Right (MPBL §35)**: Permitted as a primary right up to ${rights.secondaryDwelling.maxFootprintSqm} m² (max wall plate ${rights.secondaryDwelling.maxHeightWallPlateM} m, roof ${rights.secondaryDwelling.maxHeightRoofM} m).`
+    ? `\n- **Secondary Dwelling Right (${DMS_SECONDARY_DWELLING_CITATION})**: Permitted as a primary right up to ${rights.secondaryDwelling.maxFootprintSqm} m² (max wall plate ${rights.secondaryDwelling.maxHeightWallPlateM} m, roof ${rights.secondaryDwelling.maxHeightRoofM} m).`
     : '';
 
   const overlayBlock =
@@ -320,6 +326,12 @@ ${overlayBlock}
 *${DMS_STATUTORY_DISCLAIMER}*`;
 }
 
+interface AIZoningResult {
+  text: string;
+  groundingCitations: GroundingCitation[];
+  isFallback: boolean;
+}
+
 export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
   zoningCode,
   zoningCategory,
@@ -336,11 +348,11 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
   const hasZoningCode = Boolean(zoningCode && zoningCode.trim());
 
   const {
-    data: insight,
+    data: result,
     isLoading,
     error: fetchError,
     refetch,
-  } = useParcelAsyncFetch<string>({
+  } = useParcelAsyncFetch<AIZoningResult>({
     parcelKey,
     enabled: hasZoningCode,
     deps: [zoningCode, zoningCategory, municipality, erfAreaSqm, overlaySignature],
@@ -358,12 +370,32 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
 
       let httpStatus: number | null = null;
       let isQuotaExceeded = false;
+      let capturedCitations: GroundingCitation[] = [];
+
+      const resolvedDms = resolveExactDmsZoningParams(zoningCode);
+      const normalizedCode = resolvedDms?.code ?? zoningCode.trim().toUpperCase();
+      const erfNumber = String(parcelData?.erfNumber ?? parcelData?.id ?? '').trim() || undefined;
+      const suburb = String(parcelData?.suburb ?? municipality ?? '').trim() || undefined;
 
       const liveText = await geminiService.generateText(
         prompt,
         AI_ZONING_SYSTEM_INSTRUCTION,
         signal,
         {
+          ragContext: {
+            enabled: true,
+            erfNumber,
+            suburb,
+            currentZoning: normalizedCode,
+            zoningCodes: normalizedCode ? [normalizedCode] : undefined,
+            query: `DMS 2015 zoning ${normalizedCode} ${zoningCategory || ''} development rules height coverage floor factor setbacks parking ${overlays.join(' ')}`.trim(),
+            includeBylaws: true,
+            includeWorkspaceNotes: true,
+            limit: 6,
+          },
+          onGroundingCitations: (citations) => {
+            capturedCitations = citations;
+          },
           onHttpStatus: (status, data) => {
             httpStatus = status;
             if (status === 429 || data?.isQuotaExceeded) {
@@ -392,15 +424,23 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
       }
 
       if (liveText && !isQuotaExceeded && httpStatus !== 429) {
-        return liveText;
+        return {
+          text: liveText,
+          groundingCitations: capturedCitations,
+          isFallback: false,
+        };
       }
 
-      return buildDeterministicDmsFallback({
-        zoningCode,
-        zoningCategory,
-        municipality,
-        parcelData,
-      });
+      return {
+        text: buildDeterministicDmsFallback({
+          zoningCode,
+          zoningCategory,
+          municipality,
+          parcelData,
+        }),
+        groundingCitations: [],
+        isFallback: true,
+      };
     },
     onSettled: ({ requestId, signal }) => {
       if (signal.aborted || requestId !== activeRequestIdRef.current) {
@@ -409,6 +449,9 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
     },
   });
 
+  const insight = result?.text ?? null;
+  const groundingCitations = result?.groundingCitations ?? [];
+  const isFallback = result?.isFallback ?? false;
   const error = fetchError?.message ?? null;
 
   const handleCopy = () => {
@@ -467,7 +510,7 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-state-success border-t-transparent" />
             <div className="flex flex-col items-center gap-1">
               <span className="text-xs font-semibold text-state-success font-mono animate-pulse">Running CCT-DMS Policy Query...</span>
-              <span className="text-[10px] text-state-success/70">Consulting statutory land use registers and overlay guidelines</span>
+              <span className="text-[10px] text-state-success">Consulting statutory land use registers and overlay guidelines</span>
             </div>
           </div>
         ) : error ? (
@@ -475,7 +518,7 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
             <AlertCircle className="h-4.5 w-4.5 text-state-error shrink-0 mt-0.5" />
             <div className="flex-1">
               <p className="font-bold">Analysis Suspended</p>
-              <p className="opacity-90 mt-1">{error}</p>
+              <p className="mt-1">{error}</p>
               <Button
                 variant="outline"
                 size="sm"
@@ -487,13 +530,20 @@ export const AIZoningPanel: React.FC<AIZoningPanelProps> = ({
             </div>
           </div>
         ) : insight ? (
-          <div className="prose prose-sm max-w-none text-surface-700 prose-headings:text-state-success prose-a:text-state-success font-sans leading-relaxed">
-            <ReactMarkdown>{insight}</ReactMarkdown>
+          <div className="space-y-4">
+            <div className="prose prose-sm max-w-none text-surface-700 prose-headings:text-state-success prose-a:text-state-success font-sans leading-relaxed">
+              <ReactMarkdown>{insight}</ReactMarkdown>
+            </div>
+            <GroundingCitationsBar
+              citations={groundingCitations}
+              isFallback={isFallback}
+              fallbackLabel="Deterministic DMS 2015 Fallback Mode — Live AI quota or service unavailable"
+            />
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center text-center py-6">
             <MessageSquare className="h-8 w-8 text-state-success mb-2" />
-            <p className="text-xs text-state-success/70 font-medium">Ready to explain the statutory DMS development rights.</p>
+            <p className="text-xs text-state-success font-medium">Ready to explain the statutory DMS development rights.</p>
             <Button
               onClick={refetch}
               className="mt-3 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid font-bold h-8 text-xs"

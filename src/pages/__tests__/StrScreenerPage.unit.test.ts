@@ -18,6 +18,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { StrScreenerPage } from '@/pages/StrScreenerPage';
+import { PublicParcelProvider, writeStoredPublicParcel } from '@/contexts/PublicParcelContext';
+import {
+  computeStrRatesShock,
+  screenStrCompliance,
+} from '@/services/permitwise/strComplianceScreener';
+import { buildStrScreenerPdf } from '@/services/proformaExportService';
 import { STATUTORY_DISCLAIMER } from '@/services/permitwise/dms2015RulesMatrix';
 import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 
@@ -316,8 +322,188 @@ describe('StrScreenerPage Unit & Interactive Suite', () => {
     }
   });
 
-  it('enforces lazy checkout import, zero hardcoded prices, and zero raw section symbols in StrScreenerPage.tsx', () => {
+  it('hydrates Erf, suburb, zoning, /rates handoff links, and Tier 2 checkout from street-address autocomplete', async () => {
+    const { dom, restore } = setupJsdom('http://localhost/str-screener');
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const prevFetch = globalThis.fetch;
+    const requestedUrls: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+      if (url.includes('/api/commercial/lookup/address')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                sg26Code: 'C01600070000123400000',
+                erfNumber: '1234',
+                suburb: 'SEA POINT',
+                address: '12 Beach Road, Sea Point',
+                zoning: 'GR2',
+                extentM2: 650,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '1234',
+            suburb: 'SEA POINT',
+            zoning: 'GR2',
+            extentM2: 650,
+            address: '12 Beach Road, Sea Point',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: 'Not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(MemoryRouter, null, React.createElement(StrScreenerPage)));
+      });
+
+      const addressInput = container.querySelector(
+        '#str-street-address-input'
+      ) as HTMLInputElement | null;
+      assert.ok(addressInput, 'Street address autocomplete input must render on /str-screener');
+
+      await act(async () => {
+        setNativeValue(addressInput, '12 Beach');
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 360));
+      });
+
+      const option = container.querySelector('[role="option"]') as HTMLLIElement | null;
+      assert.ok(option, 'Address autocomplete option must render');
+
+      await act(async () => {
+        option.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+
+      assert.ok(
+        requestedUrls.some((u) => u.includes('/api/commercial/lookup/address')),
+        'Must call /api/commercial/lookup/address'
+      );
+      assert.ok(
+        requestedUrls.some((u) => u.includes('/api/commercial/lookup/erf?erfNumber=1234&suburb=SEA+POINT')),
+        'Must call /api/commercial/lookup/erf with selected erf and suburb'
+      );
+
+      const erfInput = container.querySelector('#str-erf-input') as HTMLInputElement;
+      const suburbInput = container.querySelector('#str-suburb-input') as HTMLInputElement;
+      const zoneSelect = container.querySelector('#str-zone-select') as HTMLSelectElement;
+      assert.strictEqual(erfInput.value, '1234');
+      assert.strictEqual(suburbInput.value, 'SEA POINT');
+      assert.strictEqual(zoneSelect.value, 'GR2');
+
+      // Update live valuation and verify both /rates links preserve live val, erf, and suburb
+      const valInput = container.querySelector('#str-valuation-input') as HTMLInputElement;
+      await act(async () => {
+        setNativeValue(valInput, '6500000');
+      });
+
+      const openFullRatesLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Open Full Rates Calculator')
+      );
+      const footerRatesLink = Array.from<Element>(container.querySelectorAll('footer a')).find((a) =>
+        (a.textContent || '').includes('Rates Calculator')
+      );
+      assert.strictEqual(
+        openFullRatesLink?.getAttribute('href'),
+        '/rates?val=6500000&erf=1234&suburb=SEA+POINT&sg26=C01600070000123400000'
+      );
+      assert.strictEqual(
+        footerRatesLink?.getAttribute('href'),
+        '/rates?val=6500000&erf=1234&suburb=SEA+POINT&sg26=C01600070000123400000'
+      );
+
+      // Verify Tier 2 checkout modal receives resolved erf & suburb
+      const ctaBtn = (Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]).find((b) =>
+        (b.textContent || '').includes(DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel)
+      );
+      assert.ok(ctaBtn, 'Tier 2 CTA button must render');
+      await act(async () => {
+        ctaBtn.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+      const modalText = dom.window.document.body.textContent || '';
+      assert.ok(
+        modalText.includes('1234') && modalText.includes('SEA POINT'),
+        'Tier 2 checkout modal must be prefilled with autocomplete-resolved parcel'
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+      await act(async () => {
+        root.unmount();
+      });
+      restore();
+    }
+  });
+
+  it('generates STR summary PDF via lazy pdf-lib without window.print() and renders Export PDF beside Share Link', async () => {
+    const html = renderToStaticMarkup(
+      React.createElement(MemoryRouter, null, React.createElement(StrScreenerPage))
+    );
+    assert.ok(html.includes('Share Link'), 'Must render Share Link button');
+    assert.ok(html.includes('Export PDF'), 'Must render Export PDF button beside Share Link');
+
+    const compliance = screenStrCompliance({
+      zoneCode: 'SR1',
+      guestRooms: 4,
+      residentOperator: true,
+    });
+    const ratesShock = computeStrRatesShock(5_000_000);
+
+    const pdfBytes = await buildStrScreenerPdf({
+      compliance,
+      ratesShock,
+      erfNumber: '1234',
+      suburb: 'Sea Point',
+      extentM2: 650,
+      generatedAt: '2026-12-30T10:00:00.000Z',
+    });
+
+    assert.ok(pdfBytes instanceof Uint8Array);
+    assert.ok(pdfBytes.byteLength > 1000, 'Generated STR summary PDF must be non-empty');
+    assert.strictEqual(
+      Buffer.from(pdfBytes.slice(0, 5)).toString('ascii'),
+      '%PDF-',
+      'Output must start with valid %PDF- header'
+    );
+  });
+
+  it('enforces lazy checkout import, lazy PDF export, zero window.print(), zero hardcoded prices, and zero raw section symbols in StrScreenerPage.tsx', () => {
     const pageSrc = readFileSync(join(REPO_ROOT, 'src/pages/StrScreenerPage.tsx'), 'utf8');
+    const codeOnly = pageSrc
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1');
     assert.ok(
       pageSrc.includes("import('@/components/commercial/CommercialSnapshotCheckoutModal')"),
       'StrScreenerPage must lazy-load CommercialSnapshotCheckoutModal'
@@ -326,7 +512,121 @@ describe('StrScreenerPage Unit & Interactive Suite', () => {
       !pageSrc.includes("from '@/components/commercial/CommercialSnapshotCheckoutModal'"),
       'StrScreenerPage must not statically import CommercialSnapshotCheckoutModal'
     );
+    assert.doesNotMatch(
+      codeOnly,
+      /window\.print\s*\(/,
+      'StrScreenerPage must not invoke window.print()'
+    );
+    assert.doesNotMatch(
+      codeOnly,
+      /^\s*import\s+(?!type\b)[\s\S]*?from\s+['"]pdf-lib['"]/m,
+      'StrScreenerPage must not statically runtime-import pdf-lib'
+    );
     assert.ok(!pageSrc.includes('R450') && !pageSrc.includes('R 450'), 'Must not hardcode R450');
     assert.ok(!pageSrc.includes('§'), 'Must not render raw section symbols');
+  });
+
+  it('renders street-address autocomplete, forwards live val/erf/suburb/sg26 on Rates Calculator links, and enforces URL-over-storage precedence', async () => {
+    const { dom, restore } = setupJsdom('http://localhost/str-screener');
+    const g = globalThis as Record<string, unknown>;
+    const prevSessionStorage = g.sessionStorage;
+    const prevFetch = globalThis.fetch;
+    g.sessionStorage = dom.window.sessionStorage;
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '1234',
+            suburb: 'SEA POINT',
+            sg26Code: 'C01600070000123400000',
+            zoning: 'GR2',
+            extentM2: 650,
+            address: '12 Beach Road, Sea Point',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const setNativeValue = (el: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+      setter?.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    };
+
+    try {
+      // Seed sessionStorage with stale parcel; explicit URL val/zone must win
+      writeStoredPublicParcel({
+        erf: '8888',
+        suburb: 'STALE',
+        sg26: 'C01600070000888800000',
+        zoning: 'SR2',
+        extentM2: 400,
+        valuationZar: 2_000_000,
+      });
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/str-screener?val=6200000&zone=SR1'] },
+            React.createElement(PublicParcelProvider, null, React.createElement(StrScreenerPage))
+          )
+        );
+      });
+
+      // URL val=6200000 and zone=SR1 override stale storage
+      const valInput = container.querySelector('#str-valuation-input') as HTMLInputElement;
+      const zoneSelect = container.querySelector('#str-zone-select') as HTMLSelectElement;
+      assert.strictEqual(valInput.value, '6200000');
+      assert.strictEqual(zoneSelect.value, 'SR1');
+
+      // Street address autocomplete input must render
+      assert.ok(
+        container.querySelector('#str-street-address-input'),
+        'Street address autocomplete input must render on /str-screener'
+      );
+
+      // Perform Erf lookup and verify "Open Full Rates Calculator" link carries live val + parcel
+      const erfInput = container.querySelector('#str-erf-input') as HTMLInputElement;
+      const lookupBtn = (
+        Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]
+      ).find((b) => (b.textContent || '').includes('Look Up Zoning'))!;
+
+      await act(async () => {
+        setNativeValue(erfInput, '1234');
+      });
+      await act(async () => {
+        lookupBtn.click();
+      });
+
+      const ratesLink = Array.from<Element>(container.querySelectorAll('a')).find((a) =>
+        (a.textContent || '').includes('Open Full Rates Calculator')
+      ) as HTMLAnchorElement | undefined;
+      assert.ok(ratesLink, 'Open Full Rates Calculator link must render');
+      const href = ratesLink.getAttribute('href') || '';
+      assert.ok(href.startsWith('/rates?'), 'Must point to /rates');
+      assert.ok(href.includes('val=6200000'), 'Must carry live valuation');
+      assert.ok(href.includes('erf=1234'), 'Must carry resolved erf');
+      assert.ok(href.includes('suburb=SEA+POINT'), 'Must carry resolved suburb');
+      assert.ok(href.includes('sg26=C01600070000123400000'), 'Must carry resolved sg26');
+    } finally {
+      globalThis.fetch = prevFetch;
+      g.sessionStorage = prevSessionStorage;
+      await act(async () => {
+        root.unmount();
+      });
+      restore();
+    }
   });
 });

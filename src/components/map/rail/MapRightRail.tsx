@@ -79,6 +79,10 @@ export interface MapRightRailProps {
   initialQuery?: string;
   /** Viewport center [lng, lat] for agent context */
   viewportCenter?: [number, number];
+  /** Active drawn corridor centerline vertices [lng, lat][] */
+  corridorCoordinates?: readonly (readonly [number, number])[] | null;
+  /** Active corridor buffer half-width in meters */
+  corridorHalfWidthMeters?: number;
   /** Active layer IDs for chat context */
   activeLayers: string[];
   /** Callback to get visible map features for chat context */
@@ -134,6 +138,8 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
   onClose,
   initialQuery,
   viewportCenter,
+  corridorCoordinates,
+  corridorHalfWidthMeters,
   activeLayers,
   getVisibleFeatures,
   viewportStats,
@@ -258,7 +264,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
             type="button"
             onClick={handleClose}
             aria-label="Close panel"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-surface-400 hover:text-fg-primary rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-fg-secondary hover:text-fg-primary rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -281,6 +287,8 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
                 onClose={handleClose}
                 initialQuery={initialQuery}
                 viewportCenter={viewportCenter}
+                corridorCoordinates={corridorCoordinates}
+                corridorHalfWidthMeters={corridorHalfWidthMeters}
               />
             </Suspense>
           </div>

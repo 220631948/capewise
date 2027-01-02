@@ -485,8 +485,8 @@ describe('PBI-038: Automated Consent Use & Rezoning Prerequisite Engine', () => 
     const repo = new InMemoryDmsScheduleRepository();
     const pattern = /^CoCT MPBL Item \d+\([a-c]\)/;
 
-    // 10.1: Drift Guard on all 27 standard CoCT DMS 2015 zones
-    assert.strictEqual(repo.zoneCodes.length, 27, 'Must have all 27 standard CoCT DMS 2015 covered zones');
+    // 10.1: Drift Guard on all 28 standard CoCT DMS 2015 zones (including RI)
+    assert.strictEqual(repo.zoneCodes.length, 28, 'Must have all 28 standard CoCT DMS 2015 covered zones');
     for (const code of repo.zoneCodes) {
       const rules = repo.getZone(code);
       assert.ok(rules, `Zone rules must exist for ${code}`);

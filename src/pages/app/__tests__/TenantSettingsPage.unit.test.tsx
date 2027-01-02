@@ -1239,4 +1239,203 @@ describe('TenantSettingsPage', () => {
       globalThis.fetch = prevFetch;
     }
   });
+
+  it('persists Billing Profile fields (billingLegalName, billingVatNumber, billingAddress) on save', async () => {
+    const savedPatches: Array<{ tenantId: string; data: Partial<Tenant> }> = [];
+    const baseTenant: Tenant = {
+      id: 'tenant-1',
+      name: 'Cape Spatial',
+      ownerId: 'user-1',
+      createdAt: null,
+      maxUsers: 10,
+      currentUsers: 2,
+      status: 'active',
+      workspaceType: 'organization',
+    };
+
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ ok: true, keys: [], branding: {}, isDefault: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+
+    try {
+      await withTenantSettingsDom(
+        baseTenant,
+        async ({ dom, container }) => {
+          const legalInput = container.querySelector('#tenant-billing-legal-name') as HTMLInputElement;
+          const vatInput = container.querySelector('#tenant-billing-vat-number') as HTMLInputElement;
+          const addressInput = container.querySelector('#tenant-billing-address') as HTMLTextAreaElement;
+          assert.ok(legalInput && vatInput && addressInput, 'Billing profile inputs must render');
+
+          const setInputValue = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+            const proto =
+              el instanceof dom.window.HTMLTextAreaElement
+                ? dom.window.HTMLTextAreaElement.prototype
+                : dom.window.HTMLInputElement.prototype;
+            const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+            setter?.call(el, value);
+            el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+            el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+          };
+
+          await act(async () => {
+            setInputValue(legalInput, 'Cape Spatial Advisory (Pty) Ltd');
+            setInputValue(vatInput, '4123456789');
+            setInputValue(addressInput, '22 Loop Street, Cape Town, 8001');
+          });
+
+          const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Save Configurations')
+          );
+          assert.ok(saveBtn, 'Save Configurations button must be present');
+
+          await act(async () => {
+            saveBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+            await Promise.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+
+          assert.equal(savedPatches.length, 1);
+          assert.equal(savedPatches[0].data.billingLegalName, 'Cape Spatial Advisory (Pty) Ltd');
+          assert.equal(savedPatches[0].data.billingVatNumber, '4123456789');
+          assert.equal(savedPatches[0].data.billingAddress, '22 Loop Street, Cape Town, 8001');
+        },
+        {
+          saveTenant: async (tenantId, data) => {
+            savedPatches.push({ tenantId, data });
+          },
+          getIdToken: async () => null,
+        }
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('passes erf and source query params to BillingPlansTab, highlights default Pro plan, and renders Return to parcel link', async () => {
+    const prevFetch = globalThis.fetch;
+    const { auth } = await import('@/lib/firebase');
+    const prevUser = auth.currentUser;
+    const tenant: Tenant = {
+      id: 'tenant-billing-ctx',
+      name: 'Sea Point Analysts',
+      ownerId: 'user-1',
+      maxUsers: 2,
+      currentUsers: 1,
+      status: 'active',
+      createdAt: new Date().toISOString(),
+    };
+
+    try {
+      (auth as any).currentUser = {
+        uid: 'user-1',
+        email: 'admin@firm.co.za',
+        getIdToken: async () => 'test-id-token',
+      };
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/api/billing/subscription')) {
+          return new Response(
+            JSON.stringify({
+              subscription: {
+                tenantId: 'tenant-billing-ctx',
+                planId: 'free',
+                status: 'active',
+                currentPeriodStart: null,
+                currentPeriodEnd: null,
+                exportQuota: 5,
+                exportsUsed: 0,
+                maxUsers: 2,
+                monthlyPriceZar: 0,
+                cancelAtPeriodEnd: false,
+              },
+              seatUsage: { currentUsers: 1, maxUsers: 2 },
+              pspConfigured: true,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (url.includes('/api/billing/invoices')) {
+          return new Response(JSON.stringify({ invoices: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ keys: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      await withTenantSettingsDom(
+        tenant,
+        async ({ container }) => {
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          });
+
+          const banner = container.querySelector('[data-testid="billing-upgrade-context-banner"]');
+          assert.ok(banner, 'Billing tab must display parcel and feature upgrade context banner');
+          assert.match(banner.textContent || '', /Sectional Units Roster/);
+          assert.match(banner.textContent || '', /Erf 1029/);
+
+          const returnLink = container.querySelector(
+            '[data-testid="billing-return-to-parcel-link"]'
+          ) as HTMLAnchorElement | null;
+          assert.ok(returnLink, 'Return to parcel link must render');
+          assert.equal(returnLink.getAttribute('href'), '/app/map?erf=1029');
+
+          const proCard = container.querySelector('[data-testid="plan-card-pro"]');
+          assert.equal(
+            proCard?.getAttribute('data-highlighted'),
+            'true',
+            'Known sectional-units source must default-highlight the Pro plan when ?plan= is absent'
+          );
+        },
+        {
+          initialEntry: '/app/settings?tab=billing&erf=1029&source=sectional-units',
+          getIdToken: async () => 'test-id-token',
+          profileOverrides: { tenantId: 'tenant-billing-ctx' },
+        }
+      );
+    } finally {
+      (auth as any).currentUser = prevUser;
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('sets autocomplete="organization" on #tenant-org-name and omits autocomplete on #tenant-primary-domain', async () => {
+    const tenant: Tenant = {
+      id: 'tenant-autocomplete-1',
+      name: 'Cape Town Property Analysts',
+      primaryDomain: 'analysts.example.com',
+      tier: 'standard',
+      ownerId: 'user-1',
+      createdAt: new Date(),
+      maxUsers: 10,
+      currentUsers: 1,
+      status: 'active',
+    };
+
+    await withTenantSettingsDom(tenant, async ({ container }) => {
+      const orgNameInput = container.querySelector<HTMLInputElement>('#tenant-org-name');
+      assert.ok(orgNameInput, 'Organization Name input (#tenant-org-name) must render');
+      assert.equal(
+        orgNameInput.getAttribute('autocomplete'),
+        'organization',
+        '#tenant-org-name must emit autocomplete="organization" for WCAG 2.2 SC 1.3.5'
+      );
+
+      const primaryDomainInput = container.querySelector<HTMLInputElement>('#tenant-primary-domain');
+      assert.ok(primaryDomainInput, 'Primary Sub-domain input (#tenant-primary-domain) must render');
+      assert.equal(
+        primaryDomainInput.getAttribute('autocomplete'),
+        null,
+        '#tenant-primary-domain must not emit a personal autocomplete token'
+      );
+    });
+  });
 });

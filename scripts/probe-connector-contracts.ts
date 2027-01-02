@@ -20,6 +20,7 @@
  *   `npm run smoke:contracts` or integrated inside `scripts/smoke-test-deployment.ts`.
  *
  * KEY ELEMENTS:
+ *   - isRequireConnectorProbesEnabled()
  *   - runBigQueryDryRunProbe()
  *   - runOpenAqV3SchemaProbe()
  *   - runConnectorContractProbes()
@@ -37,9 +38,15 @@
  * CHANGE NOTES:
  *   - 2026-12-29: Created to catch upstream BigQuery `planet_features` and OpenAQ v3
  *     schema drift before deployment.
+ *   - 2026-12-30: Switched OpenAQ v3 probe to the shared `buildOpenAqV3LocationsUrl`
+ *     and `buildOpenAqV3LatestUrl` builders (no legacy v2 sort params, bypasses cache)
+ *     and prioritized eligible nearby stations when probing `/latest`.
+ *   - 2026-12-30: Added fail-closed enforcement via `--require-contracts` and
+ *     `REQUIRE_CONNECTOR_PROBES=true` so skipped probes fail production gates.
  * ============================================================
  */
 
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BigQuery } from '@google-cloud/bigquery';
 import {
@@ -47,9 +54,12 @@ import {
   type BigQueryOsmQueryOptions,
 } from '../src/server/connectors/bigqueryOsmConnector.ts';
 import {
-  OPENAQ_V3_BASE_URL,
   OpenAqV3LatestResponseSchema,
   OpenAqV3LocationsResponseSchema,
+  buildOpenAqV3LatestUrl,
+  buildOpenAqV3LocationsUrl,
+  selectEligibleOpenAqV3Locations,
+  selectFallbackOpenAqV3Location,
 } from '../src/server/connectors/openAqV3Connector.ts';
 
 export type ProbeStatus = 'passed' | 'failed' | 'skipped';
@@ -151,7 +161,9 @@ export interface OpenAqSchemaProbeOptions {
   lat?: number;
   lon?: number;
   radiusMeters?: number;
+  limit?: number;
   timeoutMs?: number;
+  nowMs?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -175,10 +187,17 @@ export async function runOpenAqV3SchemaProbe(
   const lon = opts.lon ?? 18.4241;
   const radiusMeters = opts.radiusMeters ?? 25_000;
   const timeoutMs = opts.timeoutMs ?? 10_000;
+  const nowMs = opts.nowMs ?? Date.now();
   const headers = { 'X-API-Key': apiKey };
   const outcomes: SingleProbeOutcome[] = [];
 
-  const locationsUrl = `${OPENAQ_V3_BASE_URL}/locations?coordinates=${lat},${lon}&radius=${radiusMeters}&limit=1&sort=distance&order=asc`;
+  // Always bypass the connector discovery cache in live contract probes.
+  const locationsUrl = buildOpenAqV3LocationsUrl({
+    lat,
+    lon,
+    radiusMeters,
+    limit: opts.limit,
+  });
   try {
     const locRes = await fetchFn(locationsUrl, {
       headers,
@@ -210,8 +229,17 @@ export async function runOpenAqV3SchemaProbe(
       detail: `Validated /v3/locations schema (${parsedLocations.data.results.length} location(s) returned)`,
     });
 
-    const firstLoc = parsedLocations.data.results[0];
-    if (!firstLoc) {
+    const eligibleLocations = selectEligibleOpenAqV3Locations({
+      queryLat: lat,
+      queryLon: lon,
+      locations: parsedLocations.data.results,
+      nowMs,
+      maxDistanceKm: radiusMeters / 1000,
+    });
+    const targetLoc =
+      eligibleLocations[0]?.location ??
+      selectFallbackOpenAqV3Location(lat, lon, parsedLocations.data.results);
+    if (!targetLoc) {
       outcomes.push({
         name: 'openaq:v3_latest',
         status: 'skipped',
@@ -220,7 +248,7 @@ export async function runOpenAqV3SchemaProbe(
       return outcomes;
     }
 
-    const latestUrl = `${OPENAQ_V3_BASE_URL}/locations/${encodeURIComponent(String(firstLoc.id))}/latest`;
+    const latestUrl = buildOpenAqV3LatestUrl(targetLoc.id);
     const latestRes = await fetchFn(latestUrl, {
       headers,
       signal: AbortSignal.timeout(timeoutMs),
@@ -229,7 +257,7 @@ export async function runOpenAqV3SchemaProbe(
       outcomes.push({
         name: 'openaq:v3_latest',
         status: 'failed',
-        detail: `GET /v3/locations/${firstLoc.id}/latest returned HTTP ${latestRes.status}`,
+        detail: `GET /v3/locations/${targetLoc.id}/latest returned HTTP ${latestRes.status}`,
       });
       return outcomes;
     }
@@ -248,7 +276,7 @@ export async function runOpenAqV3SchemaProbe(
     outcomes.push({
       name: 'openaq:v3_latest',
       status: 'passed',
-      detail: `Validated /v3/locations/${firstLoc.id}/latest schema (${parsedLatest.data.results.length} sensor reading(s))`,
+      detail: `Validated /v3/locations/${targetLoc.id}/latest schema (${parsedLatest.data.results.length} sensor reading(s))`,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
@@ -265,6 +293,17 @@ export async function runOpenAqV3SchemaProbe(
 export interface ConnectorContractProbesOptions {
   bigquery?: BigQueryDryRunProbeOptions;
   openAq?: OpenAqSchemaProbeOptions;
+  requireContracts?: boolean;
+}
+
+export function isRequireConnectorProbesEnabled(
+  argv: readonly string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (argv.includes('--require-contracts')) {
+    return true;
+  }
+  return env.REQUIRE_CONNECTOR_PROBES?.trim().toLowerCase() === 'true';
 }
 
 export async function runConnectorContractProbes(
@@ -275,31 +314,45 @@ export async function runConnectorContractProbes(
     runOpenAqV3SchemaProbe(opts.openAq),
   ]);
   const outcomes = [...bqOutcomes, ...aqOutcomes];
-  const ok = outcomes.every((o) => o.status !== 'failed');
+  const requireContracts = opts.requireContracts ?? false;
+  const ok = requireContracts
+    ? outcomes.every((o) => o.status === 'passed')
+    : outcomes.every((o) => o.status !== 'failed');
   return { ok, outcomes };
 }
 
 function isDirectCliRun(): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
-  return import.meta.url === pathToFileURL(entry).href;
+  return import.meta.url === pathToFileURL(resolve(entry)).href;
 }
 
 if (isDirectCliRun()) {
-  runConnectorContractProbes()
+  const requireContracts = isRequireConnectorProbesEnabled();
+  runConnectorContractProbes({ requireContracts })
     .then((summary) => {
       console.log('====================================================');
       console.log('CAPEWISE CONNECTOR CONTRACT PROBES');
+      console.log(
+        `Mode: ${requireContracts ? 'REQUIRED (fail-closed)' : 'optional (skip when credentials unset)'}`,
+      );
       console.log('====================================================');
       for (const outcome of summary.outcomes) {
+        const isFailClosedSkip = outcome.status === 'skipped' && requireContracts;
         const tag =
           outcome.status === 'passed'
             ? '✓ [PASS]'
-            : outcome.status === 'skipped'
-              ? '○ [SKIP]'
-              : '✗ [FAIL]';
-        const logFn = outcome.status === 'failed' ? console.error : console.log;
-        logFn(`  ${tag} ${outcome.name} — ${outcome.detail}`);
+            : isFailClosedSkip
+              ? '✗ [FAIL]'
+              : outcome.status === 'skipped'
+                ? '○ [SKIP]'
+                : '✗ [FAIL]';
+        const logFn =
+          outcome.status === 'failed' || isFailClosedSkip ? console.error : console.log;
+        const detail = isFailClosedSkip
+          ? `Skipped while fail-closed enforcement is active (--require-contracts / REQUIRE_CONNECTOR_PROBES=true): ${outcome.detail}`
+          : outcome.detail;
+        logFn(`  ${tag} ${outcome.name} — ${detail}`);
       }
       console.log('====================================================');
       if (!summary.ok) {

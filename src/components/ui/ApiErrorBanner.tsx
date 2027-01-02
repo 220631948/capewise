@@ -35,6 +35,10 @@
  *           messaging and appropriate actions (sign in, retry, dismiss)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Migrated 401 Sign in CTA to SPA useAuthRedirect inside Router
+ *     context and combined saveCurrentWindowReturnContext with plain ReturnLocationLike
+ *     payload in buildSessionExpiredSignInUrl fallback (preserving returnTo and
+ *     sessionStorage context while resolving CodeQL js/user-controlled-bypass).
  *   - 2026-12-21: Converted from fixed top overlay to in-flow coordinated
  *     operational banner rendered in AppLayout's single operational banner slot
  *     below ImpersonationBanner; fixed useCallback hook order before early return.
@@ -43,12 +47,46 @@
  * ============================================================
  */
 import React from 'react';
+import { useInRouterContext } from 'react-router';
 import { AlertTriangle, ShieldAlert, X } from 'lucide-react';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
 import { useApiErrorStore } from '@/lib/apiError';
+import {
+  saveCurrentWindowReturnContext,
+  useAuthRedirect,
+} from '@/hooks/useAuthRedirect';
+import { buildAuthRouteUrl, type ReturnLocationLike } from '@/utils/returnPath';
+
+export function buildSessionExpiredSignInUrl(loc: ReturnLocationLike): string {
+  return buildAuthRouteUrl('/sign-in', {
+    returnTo: {
+      pathname: loc.pathname,
+      search: loc.search,
+      hash: loc.hash,
+    },
+  });
+}
+
+const RouterSignInButton: React.FC<{ onBeforeNavigate: () => void }> = ({ onBeforeNavigate }) => {
+  const { redirectToSignIn } = useAuthRedirect();
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => {
+        onBeforeNavigate();
+        redirectToSignIn();
+      }}
+      className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
+    >
+      Sign in
+    </Button>
+  );
+};
 
 export const ApiErrorBanner: React.FC = () => {
+  const inRouter = useInRouterContext();
   const error = useApiErrorStore((s) => s.error);
   const onRetry = useApiErrorStore((s) => s.onRetry);
   const clearApiError = useApiErrorStore((s) => s.clearApiError);
@@ -85,17 +123,30 @@ export const ApiErrorBanner: React.FC = () => {
           </div>
         </div>
         <div className="ml-auto shrink-0 flex items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              dismiss();
-              window.location.href = '/sign-in';
-            }}
-            className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
-          >
-            Sign in
-          </Button>
+          {inRouter ? (
+            <RouterSignInButton onBeforeNavigate={dismiss} />
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                dismiss();
+                saveCurrentWindowReturnContext();
+                const target =
+                  typeof window !== 'undefined'
+                    ? buildSessionExpiredSignInUrl({
+                        pathname: window.location.pathname,
+                        search: window.location.search,
+                        hash: window.location.hash,
+                      })
+                    : '/sign-in';
+                window.location.assign(target);
+              }}
+              className="min-h-[44px] text-xs text-state-error border-state-error/40 hover:bg-state-error/10"
+            >
+              Sign in
+            </Button>
+          )}
           <IconButton
             type="button"
             size="sm"

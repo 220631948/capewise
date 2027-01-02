@@ -49,6 +49,9 @@
  *     3D envelope state updates, PDF/CSV/GeoJSON downloads
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated saved scenarios list to render lightweight SiteAssemblySummary
+ *     rows, hydrate geometries on demand via hydrateAssembly when clicking Open, and
+ *     display a Load older scenarios pagination button when more scenarios exist.
  *   - 2026-12-28: Replaced single-parcel As-Is baseline with calculateBlendedAsIsBulk
  *     for 2+ parcels, added non-contiguous warning banner, interactive Development
  *     Proforma section, tenant-scoped Firestore scenario save/load/update/delete,
@@ -89,15 +92,17 @@ import {
   computeScenarioComparison,
   calculateDevelopmentProforma,
   createDefaultProformaInputs,
+  estimateAssemblyDevelopmentCharges,
   getDefaultSalesRatePerSqm,
   assertValidAssemblyGeometries,
   generateStatutoryFeasibility,
 } from '@/services/siteAssemblyService';
+import { COCT_DC_TARIFF_META } from '@/services/planning/DevelopmentChargesService';
 import type {
   AssembledParcel,
   BulkScenario,
   DevelopmentProformaInputs,
-  SiteAssemblyProject,
+  SiteAssemblySummary,
   StatutoryFeasibilityReport,
 } from '@/types/siteAssembly';
 import { useToast } from '@/components/ui/useToast';
@@ -109,6 +114,7 @@ import {
 } from '@/services/proformaExportService';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { IconButton } from '@/components/ui/IconButton';
+import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useSiteAssemblies } from '@/hooks/useSiteAssemblies';
@@ -122,6 +128,8 @@ interface SiteAssemblyStudioProps {
   onToggle3dEnvelope?: (active: boolean, scenario: BulkScenario) => void;
   is3dEnvelopeActive?: boolean;
   workspaceProjectId?: string | null;
+  /** Optional hook override for deterministic unit tests. */
+  useSiteAssembliesHook?: typeof useSiteAssemblies;
 }
 
 const AVAILABLE_ZONING_CODES = ['SR1', 'SR2', 'GR1', 'GR2', 'GR4', 'GB1', 'GB3', 'GB7', 'MU1', 'MU2'];
@@ -140,6 +148,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   onToggle3dEnvelope,
   is3dEnvelopeActive = false,
   workspaceProjectId = null,
+  useSiteAssembliesHook = useSiteAssemblies,
 }) => {
   const [activeTab, setActiveTab] = useState<'bulk' | 'ai' | 'parcels'>('bulk');
   const [proposedZoning, setProposedZoning] = useState<string>('MU2');
@@ -152,17 +161,21 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   );
   const [landCostEdited, setLandCostEdited] = useState<boolean>(false);
   const [salesRateEdited, setSalesRateEdited] = useState<boolean>(false);
+  const [devChargesEdited, setDevChargesEdited] = useState<boolean>(false);
 
   const [scenarioTitle, setScenarioTitle] = useState<string>('');
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
   const [isSavingScenario, setIsSavingScenario] = useState<boolean>(false);
+  const [loadingScenarioId, setLoadingScenarioId] = useState<string | null>(null);
   const [deletingScenarioId, setDeletingScenarioId] = useState<string | null>(null);
 
   const [aiReport, setAiReport] = useState<StatutoryFeasibilityReport | null>(null);
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const { toast } = useToast();
+  const { confirmAction } = useDestructiveAction();
   const emptyAssemblyHeadingRef = useRef<HTMLHeadingElement>(null);
+  const savedScenariosHeadingRef = useRef<HTMLElement>(null);
   const parcelIds = useMemo(() => parcels.map((parcel) => parcel.id), [parcels]);
   const {
     registerItemRef: registerParcelRef,
@@ -177,11 +190,29 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
   const {
     assemblies: savedScenarios,
     isLoading: isLoadingScenarios,
+    isLoadingMore: isLoadingMoreScenarios,
+    hasMore: hasMoreScenarios,
     error: scenariosError,
+    loadMoreAssemblies,
+    loadAssemblyDetail,
     createAssembly,
     updateAssembly,
     deleteAssembly,
-  } = useSiteAssemblies(workspaceProjectId ?? undefined);
+  } = useSiteAssembliesHook(workspaceProjectId ?? undefined);
+
+  const savedScenarioIds = useMemo(
+    () => savedScenarios.map((scenario) => scenario.id),
+    [savedScenarios],
+  );
+  const {
+    registerItemRef: registerScenarioRef,
+    prepareDeleteFocus: prepareScenarioDeleteFocus,
+    onDialogCloseAutoFocus: onScenarioDialogCloseAutoFocus,
+  } = useListDeletionFocus<HTMLButtonElement>({
+    itemKeys: savedScenarioIds,
+    fallbackRef: savedScenariosHeadingRef,
+    resolveFallback: () => emptyAssemblyHeadingRef.current ?? document.getElementById('main-content'),
+  });
 
   // Sync default land acquisition cost when parcels change (unless user customized it)
   const parcelValuationSum = useMemo(
@@ -220,19 +251,10 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     return mergeParcelGeometries(parcels);
   }, [parcels]);
 
-  // Determine base zoning for single-parcel As-Is baseline
-  const baseZoningCode = useMemo(() => {
-    if (parcels.length === 0) return 'SR1';
-    return parcels[0].currentZoning || 'SR1';
-  }, [parcels]);
-
-  // Compute As-Is Bulk Scenario (blended area-weighted baseline for 2+ parcels)
+  // Compute As-Is Bulk Scenario (single or blended area-weighted baseline; empty-safe without SR1 default)
   const asIsScenario = useMemo(() => {
-    if (parcels.length >= 2) {
-      return calculateBlendedAsIsBulk(parcels);
-    }
-    return calculateScenarioBulk(combinedAreaSqm, baseZoningCode);
-  }, [parcels, combinedAreaSqm, baseZoningCode]);
+    return calculateBlendedAsIsBulk(parcels);
+  }, [parcels]);
 
   // Compute Proposed Rezoning Scenario
   const proposedScenario = useMemo(() => {
@@ -242,6 +264,23 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     if (customCoverage !== null) overrides.maxCoveragePercent = customCoverage;
     return calculateScenarioBulk(combinedAreaSqm, proposedZoning, overrides);
   }, [combinedAreaSqm, proposedZoning, customFar, customHeight, customCoverage]);
+
+  // Compute indicative CoCT FY 2025/26 MPBL Item 139 Development Charges from net demand lift
+  const dcEstimate = useMemo(() => {
+    return estimateAssemblyDevelopmentCharges(asIsScenario, proposedScenario);
+  }, [asIsScenario, proposedScenario]);
+
+  // Sync default Development Charges when parcels or target scenario change (unless user customized it)
+  useEffect(() => {
+    if (!devChargesEdited) {
+      const estimatedDcZar = Math.round(dcEstimate.netPayableZar);
+      setProformaInputs((prev) =>
+        prev.developmentChargesZar === estimatedDcZar
+          ? prev
+          : { ...prev, developmentChargesZar: estimatedDcZar },
+      );
+    }
+  }, [dcEstimate.netPayableZar, devChargesEdited]);
 
   // Compute Delta Comparison
   const comparison = useMemo(() => {
@@ -267,13 +306,20 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     const value = parseNumericInput(rawValue);
     if (field === 'landAcquisitionCostZar') setLandCostEdited(true);
     if (field === 'salesRatePerSqmZar') setSalesRateEdited(true);
+    if (field === 'developmentChargesZar') setDevChargesEdited(true);
     setProformaInputs((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleResetProformaDefaults = () => {
     setLandCostEdited(false);
     setSalesRateEdited(false);
-    setProformaInputs(createDefaultProformaInputs(parcels, proposedZoning));
+    setDevChargesEdited(false);
+    setProformaInputs(
+      createDefaultProformaInputs(parcels, proposedZoning, {
+        asIsScenario,
+        proposedScenario,
+      }),
+    );
   };
 
   // Trigger AI evaluation
@@ -357,68 +403,100 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
     }
   };
 
-  // Load a saved scenario and restore parcels, overrides, proforma, and AI report
-  const handleLoadScenario = (scenario: SiteAssemblyProject) => {
-    if (onLoadParcels && scenario.parcels.length > 0) {
-      onLoadParcels(scenario.parcels);
-    }
-    setActiveScenarioId(scenario.id);
-    setScenarioTitle(scenario.title);
-    setProposedZoning(scenario.proposedScenario.zoningCode || 'MU2');
-    setCustomFar(scenario.proposedOverrides?.far ?? scenario.proposedScenario.far ?? null);
-    setCustomHeight(
-      scenario.proposedOverrides?.maxHeightMeters ?? scenario.proposedScenario.maxHeightMeters ?? null,
-    );
-    setCustomCoverage(
-      scenario.proposedOverrides?.maxCoveragePercent ??
-        scenario.proposedScenario.maxCoveragePercent ??
-        null,
-    );
-
-    if (scenario.proformaInputs) {
-      setLandCostEdited(true);
-      setSalesRateEdited(true);
-      setProformaInputs(scenario.proformaInputs);
-    } else {
-      setLandCostEdited(false);
-      setSalesRateEdited(false);
-      setProformaInputs(
-        createDefaultProformaInputs(scenario.parcels, scenario.proposedScenario.zoningCode || 'MU2'),
-      );
-    }
-
-    setAiReport(scenario.feasibilityReport ?? null);
-    setActiveTab('bulk');
-
-    toast({
-      title: 'Scenario Loaded',
-      description: `Restored "${scenario.title}" (${scenario.parcels.length} erven).`,
-      variant: 'default',
-    });
-  };
-
-  const handleDeleteScenario = async (scenario: SiteAssemblyProject) => {
-    if (!user) return;
-    setDeletingScenarioId(scenario.id);
+  // Load a saved scenario on demand and restore parcels, overrides, proforma, and AI report
+  const handleLoadScenario = async (scenario: SiteAssemblySummary) => {
+    if (loadingScenarioId !== null) return;
+    setLoadingScenarioId(scenario.id);
     try {
-      await deleteAssembly(scenario.id);
-      if (activeScenarioId === scenario.id) {
-        setActiveScenarioId(null);
+      const detail = await loadAssemblyDetail(scenario.id);
+      if (onLoadParcels && detail.parcels.length > 0) {
+        onLoadParcels(detail.parcels);
       }
+      const targetZoningCode = detail.proposedScenario?.zoningCode || 'MU2';
+      setActiveScenarioId(detail.id);
+      setScenarioTitle(detail.title);
+      setProposedZoning(targetZoningCode);
+      setCustomFar(detail.proposedOverrides?.far ?? detail.proposedScenario?.far ?? null);
+      setCustomHeight(
+        detail.proposedOverrides?.maxHeightMeters ?? detail.proposedScenario?.maxHeightMeters ?? null,
+      );
+      setCustomCoverage(
+        detail.proposedOverrides?.maxCoveragePercent ??
+          detail.proposedScenario?.maxCoveragePercent ??
+          null,
+      );
+
+      const fallbackProformaDefaults = createDefaultProformaInputs(
+        detail.parcels,
+        targetZoningCode,
+        detail.asIsScenario && detail.proposedScenario
+          ? { asIsScenario: detail.asIsScenario, proposedScenario: detail.proposedScenario }
+          : undefined,
+      );
+
+      if (detail.proformaInputs) {
+        setLandCostEdited(true);
+        setSalesRateEdited(true);
+        setDevChargesEdited(true);
+        setProformaInputs({
+          ...fallbackProformaDefaults,
+          ...detail.proformaInputs,
+        });
+      } else {
+        setLandCostEdited(false);
+        setSalesRateEdited(false);
+        setDevChargesEdited(false);
+        setProformaInputs(fallbackProformaDefaults);
+      }
+
+      setAiReport(detail.feasibilityReport ?? null);
+      setActiveTab('bulk');
+
       toast({
-        title: 'Scenario Deleted',
-        description: `Removed "${scenario.title}" from your workspace.`,
+        title: 'Scenario Loaded',
+        description: `Restored "${detail.title}" (${detail.parcels.length} erven).`,
         variant: 'default',
       });
     } catch (err) {
       toast({
-        title: 'Unable to Delete Scenario',
-        description: err instanceof Error ? err.message : 'Could not delete the saved scenario.',
+        title: 'Unable to Load Scenario',
+        description: err instanceof Error ? err.message : 'Could not load the saved scenario.',
         variant: 'destructive',
       });
     } finally {
-      setDeletingScenarioId(null);
+      setLoadingScenarioId(null);
     }
+  };
+
+  const handleDeleteScenario = (scenario: SiteAssemblySummary) => {
+    if (!user) return;
+    confirmAction({
+      title: 'Delete Saved Scenario',
+      description: `Are you sure you want to delete "${scenario.title}"? This will permanently remove the saved scenario from your workspace.`,
+      confirmText: 'Delete Scenario',
+      cancelText: 'Cancel',
+      variant: 'destructive',
+      errorTitle: 'Unable to Delete Scenario',
+      onCloseAutoFocus: onScenarioDialogCloseAutoFocus,
+      fallbackFocusRef: savedScenariosHeadingRef,
+      onConfirm: async () => {
+        prepareScenarioDeleteFocus(scenario.id);
+        setDeletingScenarioId(scenario.id);
+        try {
+          await deleteAssembly(scenario.id);
+          if (activeScenarioId === scenario.id) {
+            setActiveScenarioId(null);
+          }
+          toast({
+            title: 'Scenario Deleted',
+            description: `Removed "${scenario.title}" from your workspace.`,
+            variant: 'default',
+          });
+        } finally {
+          setDeletingScenarioId(null);
+        }
+      },
+    });
   };
 
   // Export GeoJSON package
@@ -560,20 +638,24 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   {scenario.title}
                 </p>
                 <p className="text-[10px] text-surface-500 truncate">
-                  {scenario.parcels.length} erven • {Math.round(scenario.combinedAreaSqm).toLocaleString()} m² •{' '}
-                  {scenario.asIsScenario.zoningCode} → {scenario.proposedScenario.zoningCode}
+                  {scenario.parcelCount} erven • {Math.round(scenario.combinedAreaSqm).toLocaleString()} m² •{' '}
+                  {scenario.asIsZoningCode} → {scenario.proposedZoningCode}
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  onClick={() => handleLoadScenario(scenario)}
-                  className="inline-flex items-center gap-1 min-h-6 px-2 py-1 rounded-md text-[11px] font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  disabled={loadingScenarioId !== null}
+                  onClick={() => {
+                    void handleLoadScenario(scenario);
+                  }}
+                  className="inline-flex items-center gap-1 min-h-6 px-2 py-1 rounded-md text-[11px] font-semibold bg-primary-500 hover:bg-primary-600 text-surface-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <FolderOpen className="w-3 h-3" aria-hidden="true" />
-                  <span>Open</span>
+                  <span>{loadingScenarioId === scenario.id ? 'Opening…' : 'Open'}</span>
                 </button>
                 <IconButton
+                  ref={registerScenarioRef(scenario.id)}
                   type="button"
                   size="sm"
                   variant="ghost"
@@ -582,12 +664,22 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   title="Delete Scenario"
                   disabled={deletingScenarioId === scenario.id}
                   onClick={() => handleDeleteScenario(scenario)}
-                  className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+                  className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
                 />
               </div>
             </div>
           );
         })}
+        {hasMoreScenarios && (
+          <button
+            type="button"
+            disabled={isLoadingMoreScenarios}
+            onClick={loadMoreAssemblies}
+            className="w-full inline-flex items-center justify-center gap-1.5 min-h-7 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold bg-muted hover:bg-elevated text-fg-secondary border border-border-control transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <span>{isLoadingMoreScenarios ? 'Loading older scenarios…' : 'Load older scenarios'}</span>
+          </button>
+        )}
       </div>
     );
   };
@@ -606,14 +698,20 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
           >
             No Parcels in Assembly
           </h4>
-          <p className="text-xs text-surface-500 dark:text-surface-400 max-w-xs">
+          <p className="text-xs text-fg-secondary max-w-xs">
             Select parcels on the map canvas and click <span className="font-semibold text-primary-500">"Add to Assembly"</span> or Shift-Click to merge adjacent cadastral erven.
           </p>
         </div>
 
         {user && (
           <div className="pt-3 border-t border-surface-200 space-y-2">
-            <h5 className="text-[11px] font-bold uppercase tracking-wider text-surface-600">
+            <h5
+              ref={(el) => {
+                savedScenariosHeadingRef.current = el;
+              }}
+              tabIndex={-1}
+              className="text-[11px] font-bold uppercase tracking-wider text-surface-600 focus:outline-none"
+            >
               Saved Workspace Scenarios
             </h5>
             {renderSavedScenariosList()}
@@ -639,7 +737,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               </div>
               <div>
                 <h3 className="text-sm font-bold tracking-tight">Site Assembly Studio</h3>
-                <p className="text-[11px] text-surface-500 dark:text-surface-400">
+                <p className="text-[11px] text-fg-secondary">
                   {parcels.length} Erven Combined • {combinedAreaSqm.toLocaleString()} m² Total Area
                 </p>
               </div>
@@ -652,7 +750,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
               label="Clear site assembly"
               title="Clear Assembly"
               onClick={onClearAssembly}
-              className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+              className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
             />
           </div>
 
@@ -837,7 +935,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       type="range"
                       aria-label="Floor Factor (FAR)"
                       min="0.5"
-                      max="6.0"
+                      max="12.0"
                       step="0.1"
                       value={proposedScenario.far}
                       onChange={(e) => setCustomFar(parseFloat(e.target.value))}
@@ -857,7 +955,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       type="range"
                       aria-label="Max Height Envelope"
                       min="8"
-                      max="45"
+                      max="60"
                       step="1"
                       value={proposedScenario.maxHeightMeters}
                       onChange={(e) => setCustomHeight(parseFloat(e.target.value))}
@@ -988,6 +1086,11 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       }
                       className="w-full text-xs tabular-nums py-1.5 px-2.5 rounded-lg bg-surface-50 border border-border-control text-surface-900 focus-visible:ring-2 focus-visible:ring-focus-ring focus:outline-none"
                     />
+                    <p className="text-[10px] text-fg-secondary">
+                      {devChargesEdited
+                        ? 'Manual override (MPBL Item 139)'
+                        : `${COCT_DC_TARIFF_META.financialYear} MPBL Item 139 estimate (excl. VAT)`}
+                    </p>
                   </div>
 
                   <div className="space-y-1">
@@ -1126,7 +1229,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
                 {/* Statutory Advisory Disclaimer */}
                 <p className="text-[10px] leading-relaxed text-surface-500 bg-surface-200/50 rounded-lg p-2.5 border border-surface-200">
-                  {PROFORMA_ESTIMATE_DISCLAIMER}
+                  {PROFORMA_ESTIMATE_DISCLAIMER} {COCT_DC_TARIFF_META.disclaimer}
                 </p>
               </section>
 
@@ -1197,7 +1300,13 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
 
                 {user ? (
                   <div className="pt-2 border-t border-surface-200 space-y-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-surface-500">
+                    <p
+                      ref={(el) => {
+                        savedScenariosHeadingRef.current = el;
+                      }}
+                      tabIndex={-1}
+                      className="text-[10px] font-semibold uppercase tracking-wider text-surface-500 focus:outline-none"
+                    >
                       Workspace Scenarios ({savedScenarios.length})
                     </p>
                     {renderSavedScenariosList()}
@@ -1272,30 +1381,52 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                   </button>
                 </div>
               ) : (
+                (() => {
+                  const isUnverifiedOffline =
+                    Boolean(aiReport.isOfflineFallback) || aiReport.overallFeasibilityScore === null;
+                  return (
                 <div className="space-y-3">
                   {/* Feasibility Score Card */}
                   <div className="p-3 bg-surface-100/80 rounded-xl border border-surface-200 flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-xl bg-primary-100 dark:bg-primary-950/80 flex items-center justify-center text-primary-500 font-black text-lg border border-primary-200 dark:border-primary-800">
-                        {aiReport.overallFeasibilityScore}
+                      <div
+                        className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-lg border ${
+                          isUnverifiedOffline
+                            ? 'bg-state-warning/15 dark:bg-state-warning/20 text-state-warning border-state-warning/40'
+                            : 'bg-primary-100 dark:bg-primary-950/80 text-primary-500 border-primary-200 dark:border-primary-800'
+                        }`}
+                      >
+                        {aiReport.overallFeasibilityScore !== null
+                          ? aiReport.overallFeasibilityScore
+                          : '—'}
                       </div>
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-xs font-bold">Feasibility Index</span>
-                          {aiReport.isOfflineFallback && (
-                            <span className="text-[10px] px-1.5 py-0.2 bg-state-warning/15 dark:bg-state-warning/20 text-state-warning rounded">
-                              CoCT Heuristic Model
+                          {isUnverifiedOffline && (
+                            <span className="text-[10px] px-1.5 py-0.2 bg-state-warning/15 dark:bg-state-warning/20 text-state-warning rounded font-semibold">
+                              AI Review Unavailable (Unverified)
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-state-success font-semibold">
-                          {aiReport.recommendationRating.replace(/_/g, ' ')}
+                        <p
+                          className={`text-[11px] font-semibold ${
+                            isUnverifiedOffline ? 'text-state-warning' : 'text-state-success'
+                          }`}
+                        >
+                          {isUnverifiedOffline
+                            ? 'UNVERIFIED — AI OFFLINE'
+                            : aiReport.recommendationRating.replace(/_/g, ' ')}
                         </p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1 text-xs text-surface-500">
                       <Clock className="w-3.5 h-3.5" />
-                      <span>~{aiReport.estimatedTimelineMonths} mo</span>
+                      <span>
+                        {aiReport.estimatedTimelineMonths !== null
+                          ? `~${aiReport.estimatedTimelineMonths} mo`
+                          : 'Unverified'}
+                      </span>
                     </div>
                   </div>
 
@@ -1304,30 +1435,55 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     {aiReport.summaryCommentary}
                   </div>
 
-                  {/* Recommended Development Mix */}
-                  <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 space-y-2">
-                    <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
-                      Recommended Space Allocation
-                    </h5>
-                    <div className="space-y-1.5">
-                      {aiReport.recommendedMix.map((mix, idx) => (
-                        <div key={idx} className="space-y-1">
-                          <div className="flex justify-between text-xs">
-                            <span className="text-surface-700">{mix.category}</span>
-                            <span className="font-bold">
-                              {mix.percentage}% ({mix.allocatedGlaSqm.toLocaleString()} m²)
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full bg-surface-200 rounded-full overflow-hidden">
-                            <div
-                              className="h-full bg-primary-500 rounded-full"
-                              style={{ width: `${mix.percentage}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
+                  {/* Engineering Capacity Verification Notice */}
+                  {isUnverifiedOffline && (
+                    <div className="p-3 bg-state-warning/10 rounded-xl border border-state-warning/30 space-y-1.5 text-xs">
+                      <h5 className="text-[11px] font-bold text-state-warning uppercase tracking-wider">
+                        Engineering Capacity — Manual Verification Required
+                      </h5>
+                      <p className="text-fg-primary">
+                        <span className="font-semibold">Water &amp; Sewer: </span>
+                        {aiReport.infrastructureImpact.waterSewerCapacity}
+                      </p>
+                      <p className="text-fg-primary">
+                        <span className="font-semibold">Electrical Grid: </span>
+                        {aiReport.infrastructureImpact.electricalGridSupply}
+                      </p>
+                      <p className="text-fg-primary">
+                        <span className="font-semibold">Traffic &amp; Access Score: </span>
+                        {aiReport.infrastructureImpact.trafficAndAccessScore !== null
+                          ? `${aiReport.infrastructureImpact.trafficAndAccessScore} / 100`
+                          : 'Unverified'}
+                      </p>
                     </div>
-                  </div>
+                  )}
+
+                  {/* Recommended Development Mix */}
+                  {!isUnverifiedOffline && aiReport.recommendedMix.length > 0 && (
+                    <div className="p-3 bg-surface-100/50 rounded-xl border border-surface-200 space-y-2">
+                      <h5 className="text-[11px] font-bold text-surface-600 uppercase tracking-wider">
+                        Recommended Space Allocation
+                      </h5>
+                      <div className="space-y-1.5">
+                        {aiReport.recommendedMix.map((mix, idx) => (
+                          <div key={idx} className="space-y-1">
+                            <div className="flex justify-between text-xs">
+                              <span className="text-surface-700">{mix.category}</span>
+                              <span className="font-bold">
+                                {mix.percentage}% ({mix.allocatedGlaSqm.toLocaleString()} m²)
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full bg-surface-200 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-primary-500 rounded-full"
+                                style={{ width: `${mix.percentage}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Statutory By-Law Hurdles */}
                   <div className="space-y-2">
@@ -1372,6 +1528,8 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                     ))}
                   </div>
                 </div>
+                  );
+                })()
               )}
             </div>
           </TabsContent>
@@ -1408,7 +1566,7 @@ export const SiteAssemblyStudio: React.FC<SiteAssemblyStudioProps> = ({
                       focusAfterParcelDelete(parcel.id);
                       onRemoveParcel(parcel.id);
                     }}
-                    className="text-surface-400 hover:text-state-error hover:bg-surface-200"
+                    className="text-fg-secondary hover:text-state-error hover:bg-surface-200"
                   />
                 </div>
               ))}

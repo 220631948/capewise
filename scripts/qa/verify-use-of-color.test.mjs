@@ -6,13 +6,14 @@
  *   and Technique G183 link contrast & shape-coded status indicators.
  *
  * RESPONSIBILITIES:
- *   - Verify src/index.css defines G183 --link-prose tokens (>=3.0:1 vs
- *     surrounding prose, >=4.5:1 vs background) across :root, .dark, and
- *     .public-editorial, plus @utility inline-prose-link
+ *   - Verify src/index.css defines --link-prose tokens (:root G183 >=3.0:1 vs
+ *     prose and >=4.5:1 vs bg; .dark and .public-editorial >=4.5:1 across
+ *     bg-canvas, bg-elevated, and bg-muted)
  *   - Verify all five remediated components pass with zero violations and
- *     consume the expected utilities, Badge, and shared statusIconMap
- *   - Verify synthetic regressions (standalone color-only bg-state-* dots
- *     and low-contrast non-underlined inline links) are reliably caught
+ *     consume the expected InlineLink, Badge, and shared statusIconMap
+ *   - Verify synthetic regressions (standalone color-only bg-state-* dots,
+ *     non-underlined dark/editorial inline links, and low-contrast light links)
+ *     are reliably caught
  *   - Verify valid patterns (non-prose button links, resting underlines,
  *     decorative dots paired with visible text) produce zero false positives
  *
@@ -32,6 +33,8 @@
  *   Output: TAP test assertions
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Updated assertions after removing obsolete @utility inline-prose-link
+ *     and replacing dark color-only G183 checks with resting underline enforcement.
  *   - 2026-12-27: Initial test suite for SC 1.4.1 / G183 remediation.
  * ============================================================
  */
@@ -50,7 +53,7 @@ import {
 const cssText = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
 const tokenTables = parseCssTokenTables(cssText);
 
-test('src/index.css defines G183 link tokens and @utility inline-prose-link across :root, .dark, and .public-editorial', () => {
+test('src/index.css defines AA link tokens across :root, .dark, and .public-editorial surfaces', () => {
   const errors = verifyCssLinkTokens(cssText);
   assert.deepEqual(errors, [], `Expected 0 CSS token errors, got:\n${errors.join('\n')}`);
 });
@@ -109,10 +112,11 @@ test('catches synthetic standalone color-only bg-state-* dots', () => {
   }
 });
 
-test('catches synthetic low-contrast non-underlined inline prose links', () => {
+test('catches synthetic low-contrast and non-underlined dark inline prose links', () => {
   const syntheticLinkCases = [
     'const A = () => <div className="bg-surface-950"><p className="text-xs text-surface-200">New here? <Link to="/sign-up" className="text-primary-400 hover:text-primary-300">Create an account</Link></p></div>;',
     'const B = () => <p className="text-sm text-surface-500">No items. <Link to="/app/drawings" className="font-semibold text-primary-600 hover:underline">Manage drawings</Link></p>;',
+    'const C = () => <p className="text-sm text-fg-primary">See <Link to="/app/watchlists" className="dark:text-primary-400 hover:underline focus-visible:underline">Watchlists</Link>.</p>;',
   ];
 
   for (const code of syntheticLinkCases) {
@@ -124,9 +128,9 @@ test('catches synthetic low-contrast non-underlined inline prose links', () => {
   }
 });
 
-test('allows inline-prose-link, resting underlines, non-prose button links, and dots paired with visible text', () => {
+test('allows resting underlines, non-prose button links, and dots paired with visible text', () => {
   const validCases = [
-    'const A = () => <p className="text-sm text-surface-500">No items. <Link to="/app/drawings" className="inline-prose-link">Manage drawings</Link></p>;',
+    'const A = () => <div className="bg-surface-950"><p className="text-xs text-surface-200">New here? <Link to="/sign-up" className="underline text-primary-400 hover:text-primary-300">Create an account</Link></p></div>;',
     'const B = () => <p className="text-xs text-state-warning">2 alerts — see <Link to="/app/watchlists" className="underline">Watchlists</Link>.</p>;',
     'const C = () => <div><Link to="/app/map" className="inline-flex items-center rounded-lg border px-3 py-2 text-xs text-primary-600">Open map</Link></div>;',
     'const D = () => <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-state-success" aria-hidden="true" /><span>Healthy</span></span>;',

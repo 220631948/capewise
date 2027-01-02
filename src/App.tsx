@@ -39,6 +39,11 @@
  *     Routed UI tree wrapped in providers, Google Maps APIProvider
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mounted public /micro-developer SSRU & PT1/PT2 yield screener
+ *     route (lazy-loaded MicroDeveloperScreenerPage) under AppRouteShell.
+ *   - 2026-12-30: Removed services/arrears from APP_ROUTE_COMPONENTS so
+ *     /app/services/arrears redirects to /app/services/billing via
+ *     renderManifestRouteElement, passing redirectedFrom in router state.
  *   - 2026-11-29 (landmark contract): LoadingFallback no longer renders a
  *     <main>. It is the fallback of the outer <Suspense> that wraps <Routes>,
  *     so it mounts INSIDE the layout's landmark. PublicLayout has no inner
@@ -79,6 +84,8 @@
  *   - 2026-09-08: Mounted ProfileProvider inside AuthProvider to consolidate 36 callsites into a single shared onSnapshot listener; decoupled /app/map from TenantAuthGuard for public-first guest map access per Decision D-01.
  *   - 2026-09-14: Added /signin and /signup redirect aliases to /sign-in and /sign-up for URL resilience.
  *   - 2026-10-27: Mounted /app/appeals route with ValuationAppealsPage, remediating DEFECT-M2-001 (orphan LeftDiscoveryRail link).
+ *   - 2026-12-30: Replaced bare <Navigate> aliases for /signin, /login, /signup, and /pricing
+ *     with PreserveRouteRedirect so query parameters and router state survive redirects.
  *   - 2026-11-01: Mounted /verify and /verify/:sealId under PublicLayout with VerifyReportPage
  *     (PBI-033). The page shipped unreferenced; without these routes the public seal
  *     verification surface was unreachable dead code.
@@ -97,6 +104,8 @@ import { MotionPreferenceProvider } from '@/contexts/MotionPreferenceContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { OverlayRegistryProvider } from '@/contexts/OverlayRegistryContext';
 import { APP_ROUTE_TABLE, type AppRouteTableEntry } from '@/config/appRouteTable';
+import { PreserveRouteRedirect } from '@/components/routing/PreserveRouteRedirect';
+import { PageLoadingState } from '@/components/ui/PageLoadingState';
 
 // Pre-mount Toaster unconditionally at app root so Radix ToastProvider and
 // ToastViewport are in the DOM before any toast is dispatched (WCAG 2.2 SC 4.1.3),
@@ -155,8 +164,43 @@ const RatesCalculatorPage = lazy(() =>
 const SecondDwellingScreenerPage = lazy(() =>
   import('@/pages/SecondDwellingScreenerPage').then(m => ({ default: m.SecondDwellingScreenerPage }))
 );
+const MicroDeveloperScreenerPage = lazy(() =>
+  import('@/pages/MicroDeveloperScreenerPage').then(m => ({ default: m.MicroDeveloperScreenerPage }))
+);
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
+);
+const GridCapacityScreenerPage = lazy(() =>
+  import('@/pages/GridCapacityScreenerPage').then(m => ({ default: m.GridCapacityScreenerPage }))
+);
+const DevelopersPage = lazy(() =>
+  import('@/pages/DevelopersPage').then(m => ({ default: m.DevelopersPage }))
+);
+const CadPreviewPage = lazy(() =>
+  import('@/pages/CadPreviewPage').then(m => ({ default: m.CadPreviewPage }))
+);
+const SellReadyPage = lazy(() =>
+  import('@/pages/SellReadyPage').then(m => ({ default: m.SellReadyPage }))
+);
+const HospitalityScreenerPage = lazy(() =>
+  import('@/pages/HospitalityScreenerPage').then(m => ({ default: m.HospitalityScreenerPage }))
+);
+const LiquorScreenerPage = lazy(() =>
+  import('@/pages/LiquorScreenerPage').then(m => ({ default: m.LiquorScreenerPage }))
+);
+const WaterResilienceScreenerPage = lazy(() =>
+  import('@/pages/WaterResilienceScreenerPage').then(m => ({
+    default: m.WaterResilienceScreenerPage,
+  }))
+);
+const SemigrationScreenerPage = lazy(() =>
+  import('@/pages/SemigrationScreenerPage').then(m => ({ default: m.SemigrationScreenerPage }))
+);
+const WayleaveScreenerPage = lazy(() =>
+  import('@/pages/WayleaveScreenerPage').then(m => ({ default: m.WayleaveScreenerPage }))
+);
+const InclusionaryScreenerPage = lazy(() =>
+  import('@/pages/InclusionaryScreenerPage').then(m => ({ default: m.InclusionaryScreenerPage }))
 );
 const PaiaPage = lazy(() =>
   import('@/pages/PaiaPage').then(m => ({ default: m.PaiaPage }))
@@ -192,7 +236,6 @@ const ParcelDetailPage = lazy(() => import('@/pages/app/ParcelDetailPage').then(
 const SuburbIndexPage = lazy(() => import('@/pages/app/SuburbIndexPage').then(m => ({ default: m.SuburbIndexPage })));
 const ServicesValuationsPage = lazy(() => import('@/pages/app/ServicesValuationsPage').then(m => ({ default: m.ServicesValuationsPage })));
 const BillingExplorerPage = lazy(() => import('@/pages/app/BillingExplorerPage').then(m => ({ default: m.BillingExplorerPage })));
-const ArrearsPrepaidPage = lazy(() => import('@/pages/app/services/ArrearsPrepaidPage').then(m => ({ default: m.ArrearsPrepaidPage })));
 const AreaDetailPage = lazy(() => import('@/pages/app/AreaDetailPage').then(m => ({ default: m.AreaDetailPage })));
 const ComparePage = lazy(() => import('@/pages/app/ComparePage').then(m => ({ default: m.ComparePage })));
 const ProfilePage = lazy(() => import('@/pages/app/ProfilePage').then(m => ({ default: m.ProfilePage })));
@@ -220,6 +263,7 @@ const TenantDashboard = lazy(() => import('@/pages/app/TenantDashboard').then(m 
 const HeritagePage = lazy(() => import('@/pages/app/HeritagePage').then(m => ({ default: m.HeritagePage })));
 const ValuationAppealsPage = lazy(() => import('@/pages/app/ValuationAppealsPage').then(m => ({ default: m.ValuationAppealsPage })));
 const SolarPage = lazy(() => import('@/pages/app/SolarPage').then(m => ({ default: m.SolarPage })));
+const EnergyWheelingPage = lazy(() => import('@/pages/app/EnergyWheelingPage').then(m => ({ default: m.EnergyWheelingPage })));
 const RezoningWizard = lazy(() => import('@/pages/planning/RezoningWizard').then(m => ({ default: m.RezoningWizard })));
 const WorkspacesPage = lazy(() => import('@/pages/admin/WorkspacesPage').then(m => ({ default: m.WorkspacesPage })));
 
@@ -256,7 +300,6 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   deals: DealsPage,
   suburbs: SuburbIndexPage,
   'services/billing': BillingExplorerPage,
-  'services/arrears': ArrearsPrepaidPage,
   'services/valuations': ServicesValuationsPage,
   'areas/:areaId': AreaDetailPage,
   compare: ComparePage,
@@ -267,6 +310,7 @@ const APP_ROUTE_COMPONENTS: Readonly<Record<string, React.ComponentType>> = {
   heritage: HeritagePage,
   appeals: ValuationAppealsPage,
   solar: SolarPage,
+  'energy-wheeling': EnergyWheelingPage,
   'planning/wizard': RezoningWizard,
   workspaces: WorkspacesPage,
 };
@@ -276,7 +320,13 @@ const PROTECTED_APP_ROUTES = APP_ROUTE_TABLE.filter((route) => route.guard !== '
 
 function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactElement {
   if (route.disposition === 'redirect' && route.redirectTo) {
-    return <Navigate to={route.redirectTo} replace />;
+    return (
+      <Navigate
+        to={route.redirectTo}
+        replace
+        state={{ redirectedFrom: route.fullPath }}
+      />
+    );
   }
 
   const Component = APP_ROUTE_COMPONENTS[route.path];
@@ -287,9 +337,11 @@ function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactEleme
   if (route.path === 'map3d') {
     return (
       <Suspense fallback={
-        <div className="flex h-screen w-full items-center justify-center bg-surface-900">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-500" />
-        </div>
+        <PageLoadingState
+          heading="Loading 3D map workspace"
+          className="h-screen w-full bg-surface-900"
+          spinnerClassName="border-primary-500"
+        />
       }>
         <Component />
       </Suspense>
@@ -318,16 +370,15 @@ function renderManifestRouteElement(route: AppRouteTableEntry): React.ReactEleme
 }
 
 const LoadingFallback = () => (
-  <div
+  <PageLoadingState
     role="status"
     aria-live="polite"
-    className="flex items-center justify-center h-full w-full bg-surface-50"
-  >
-    <div className="flex flex-col items-center">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mb-2"></div>
-      <p className="text-xs text-surface-500">Loading module...</p>
-    </div>
-  </div>
+    heading="Loading CapeWise"
+    message="Loading module..."
+    className="h-full w-full bg-surface-50"
+    spinnerClassName="mb-2"
+    messageClassName="mt-0"
+  />
 );
 
 /**
@@ -389,23 +440,21 @@ export default function App() {
                   <Route element={<PublicLayout />}>
                     <Route path="/" element={<LandingPage />} />
                     <Route path="/sign-in" element={<SignInPage />} />
-                    <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
-                    <Route path="/login" element={<Navigate to="/sign-in" replace />} />
+                    <Route path="/signin" element={<PreserveRouteRedirect to="/sign-in" />} />
+                    <Route path="/login" element={<PreserveRouteRedirect to="/sign-in" />} />
                     <Route path="/sign-up" element={<SignUpPage />} />
-                    <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
+                    <Route path="/signup" element={<PreserveRouteRedirect to="/sign-up" />} />
                     <Route path="/join" element={<JoinPage />} />
                     <Route path="/register-tenant" element={<RegisterTenantPage />} />
                     <Route element={<SourcesHealthLayout />}>
                       <Route path="/sources" element={<SourcesPage />} />
                       <Route path="/sources/:sourceId" element={<SourceDetailPage />} />
                     </Route>
-                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
-                    <Route path="/verify" element={<VerifyReportPage />} />
-                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
-                    <Route path="/rates" element={<RatesCalculatorPage />} />
-                    <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
-                    <Route path="/pricing" element={<Navigate to="/#pricing" replace />} />
-                    <Route path="/str-screener" element={<StrScreenerPage />} />
+                    <Route path="/pricing" element={<PreserveRouteRedirect to="/" hash="#pricing" />} />
+                    <Route path="/grid-capacity" element={<GridCapacityScreenerPage />} />
+                    <Route path="/developers" element={<DevelopersPage />} />
+                    <Route path="/cad-preview" element={<CadPreviewPage />} />
+                    <Route path="/sell-ready" element={<SellReadyPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/paia" element={<PaiaPage />} />
                     <Route path="/terms" element={<TermsPage />} />
@@ -417,6 +466,23 @@ export default function App() {
                     {/* QA-F-006 / ADR-QA-013: unknown paths render an honest
                         404 instead of silently redirecting to the landing page. */}
                     <Route path="*" element={<NotFoundPage />} />
+                  </Route>
+
+                  {/* Interactive Public Tools - Guest-compatible adaptive AppLayout shell */}
+                  <Route element={<AppRouteShell />}>
+                    {/* Public cryptographic seal verification (PBI-033 / FEAT-PERM-004) */}
+                    <Route path="/verify" element={<VerifyReportPage />} />
+                    <Route path="/verify/:sealId" element={<VerifyReportPage />} />
+                    <Route path="/rates" element={<RatesCalculatorPage />} />
+                    <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
+                    <Route path="/micro-developer" element={<MicroDeveloperScreenerPage />} />
+                    <Route path="/str-screener" element={<StrScreenerPage />} />
+                    <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
+                    <Route path="/liquor-screener" element={<LiquorScreenerPage />} />
+                    <Route path="/water-resilience" element={<WaterResilienceScreenerPage />} />
+                    <Route path="/semigration-screener" element={<SemigrationScreenerPage />} />
+                    <Route path="/wayleave-screener" element={<WayleaveScreenerPage />} />
+                    <Route path="/inclusionary-housing" element={<InclusionaryScreenerPage />} />
                   </Route>
 
                   {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}

@@ -133,7 +133,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              <h3 className="font-semibold text-surface-900 leading-tight truncate mb-1" title={drawing.title}>
                {drawing.title || 'Untitled Drawing'}
              </h3>
-             <div className="flex items-center gap-2 text-[10px] text-surface-400 font-medium">
+             <div className="flex items-center gap-2 text-[10px] text-fg-secondary font-medium">
                 <span className="capitalize">{drawing.geometryType}</span>
                 <span>&bull;</span>
                 <span className="flex items-center gap-1">
@@ -159,7 +159,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
                   {drawing.sourceRefs.length} Verified Sources Linked
                </div>
              ) : (
-               <div className="text-caption text-surface-400 font-bold uppercase tracking-tighter italic">
+               <div className="text-caption text-fg-secondary font-bold uppercase tracking-tighter italic">
                   No verified sources
                </div>
              )}
@@ -190,7 +190,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
              <Button 
                variant="ghost" 
                size="icon" 
-               className="h-8 w-8 text-surface-400 hover:text-surface-900 hover:bg-surface-100"
+               className="h-8 w-8 text-fg-secondary hover:text-surface-900 hover:bg-surface-100"
                onClick={() => onEdit(drawing)}
                aria-label={`Edit ${drawing.title || 'drawing'}`}
                title="Edit drawing"
@@ -201,7 +201,7 @@ export const DrawingCard: React.FC<DrawingCardProps> = ({
                ref={deleteButtonRef}
                variant="ghost" 
                size="icon" 
-               className="h-8 w-8 text-surface-400 hover:text-state-error hover:bg-state-error/15"
+               className="h-8 w-8 text-fg-secondary hover:text-state-error hover:bg-state-error/15"
                onClick={() => onDelete(drawing.id)}
                aria-label={`Delete ${drawing.title || 'drawing'}`}
                title="Delete drawing"

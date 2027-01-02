@@ -8,14 +8,15 @@
  *   network dependencies.
  *
  * RESPONSIBILITIES:
- *   - Manage IndexedDB database 'capewise-cadastre-offline-v2' with partitioned stores:
+ *   - Manage IndexedDB database 'capewise-cadastre-offline-v3' with partitioned stores:
  *     'records' (lightweight search metadata indexed by erfNumber, suburb, shardKey,
  *     recordProvenance, and syncedAt), 'geometries' (lazy-loaded polygons),
  *     and 'shards' (hierarchical suburb ingestion state).
  *   - Perform non-blocking best-effort deletion of legacy 'capewise-cadastre-offline-v1'
- *     once per session at startup.
+ *     and 'capewise-cadastre-offline-v2' once per session at startup.
  *   - Enforce fail-closed LIVE_SYNCED_CACHE provenance allowlist on production reads
- *     and prune expired TTL records at startup and during periodic idle sweeps.
+ *     and reject synthetic/demo-badged inputs in geoJsonFeaturesToCadastreSeeds and
+ *     hydrateLiveCadastreRecords; prune expired TTL records at startup and during periodic idle sweeps.
  *   - Enforce strict EPSG:4326 [longitude, latitude] spatial invariants, Cape Town
  *     metropolitan bounding box ([18.2, 19.1] lon, [-34.4, -33.5] lat), and Null-Island rejection.
  *   - Execute street synonym normalization ('rd' <-> 'road', 'st' <-> 'street', etc.)
@@ -57,6 +58,10 @@
  *   - Precomputed normalized address/suburb strings and lowercase fields at hydration and IndexedDB
  *     warm load; added in-memory secondary indexes (exact erf, erf prefix, token, token prefix,
  *     address word, suburb) and bounded top-K heap selection to eliminate linear scans and per-query regex passes.
+ *   - 2026-12-30: Cut over IndexedDB namespace to 'capewise-cadastre-offline-v3' (DB_VERSION = 1),
+ *     extended non-blocking legacy deletion to remove both 'capewise-cadastre-offline-v1' and
+ *     'capewise-cadastre-offline-v2', and added fail-closed synthetic/demo provenance guards in
+ *     geoJsonFeaturesToCadastreSeeds and hydrateLiveCadastreRecords.
  *   - Cut over IndexedDB namespace to 'capewise-cadastre-offline-v2' (DB_VERSION = 1) with
  *     recordProvenance and syncedAt indexes, non-blocking legacy v1 database deletion,
  *     fail-closed LIVE_SYNCED_CACHE allowlist (isAllowedRecordProvenance), warm-load
@@ -70,10 +75,13 @@
  * ============================================================
  */
 
-export enum OfflineCadastreRecordProvenance {
-  SYNTHETIC_SEED = 'synthetic_seed',
-  LIVE_SYNCED_CACHE = 'live_synced_cache',
-}
+import {
+  LAUNDERED_TIER2_FIXTURE_FINGERPRINTS,
+  OfflineCadastreRecordProvenance,
+  isSyntheticFeatureOrRecord,
+} from './cadastreProvenance';
+
+export { OfflineCadastreRecordProvenance };
 
 export interface OfflineParcelMetadata {
   id: string;
@@ -160,6 +168,8 @@ export interface CadastreSeedInput {
   center: { lng: number; lat: number };
   coordinates?: number[][][] | number[][][][];
   recordProvenance?: OfflineCadastreRecordProvenance;
+  dataProvenance?: string;
+  isDemoFixture?: boolean;
   syncedAt?: number;
 }
 
@@ -206,8 +216,11 @@ export const STREET_SYNONYMS: Record<string, string> = {
   'parkway': 'parkway',
 };
 
-const DB_NAME = 'capewise-cadastre-offline-v2';
-const LEGACY_DB_NAME = 'capewise-cadastre-offline-v1';
+const DB_NAME = 'capewise-cadastre-offline-v3';
+const LEGACY_DB_NAMES = [
+  'capewise-cadastre-offline-v1',
+  'capewise-cadastre-offline-v2',
+] as const;
 const DB_VERSION = 1;
 const STORE_RECORDS = 'records';
 const STORE_GEOMETRIES = 'geometries';
@@ -355,13 +368,52 @@ function isAllowedRecordProvenance(
   return false;
 }
 
+const LAUNDERED_TIER2_CENTROID_TOLERANCE_DEG = 0.0005;
+
 /**
- * Returns true if a record loaded from IndexedDB is a legacy wcgp-* seed fixture
- * or lacks explicit verified provenance or a finite syncedAt timestamp.
+ * Returns true if a record matches one of the six hardcoded `CADASTRE_PARCELS_STORE`
+ * fixtures that were previously laundered into IndexedDB v2 under `cct-<OBJECTID>` IDs.
+ * Requires BOTH the `cct-<OBJECTID>` ID AND either a fixture address or centroid match
+ * so legitimate live municipal parcels sharing the same numeric OBJECTID are preserved.
+ */
+function isLaunderedTier2FixtureRecord(
+  rec: Pick<OfflineParcelMetadata, 'id' | 'address' | 'center'> | null | undefined
+): boolean {
+  if (!rec || typeof rec.id !== 'string') return false;
+  const fp = LAUNDERED_TIER2_FIXTURE_FINGERPRINTS.get(rec.id);
+  if (!fp) return false;
+
+  const recAddressNorm =
+    typeof rec.address === 'string' && rec.address.trim().length > 0
+      ? normalizeStreetName(rec.address)
+      : '';
+  const fpAddressNorm = normalizeStreetName(fp.address);
+  const addressMatches = recAddressNorm.length > 0 && recAddressNorm === fpAddressNorm;
+
+  const center = rec.center;
+  const centroidMatches =
+    Boolean(center) &&
+    typeof center.lng === 'number' &&
+    typeof center.lat === 'number' &&
+    Number.isFinite(center.lng) &&
+    Number.isFinite(center.lat) &&
+    Math.abs(center.lng - fp.center.lng) <= LAUNDERED_TIER2_CENTROID_TOLERANCE_DEG &&
+    Math.abs(center.lat - fp.center.lat) <= LAUNDERED_TIER2_CENTROID_TOLERANCE_DEG;
+
+  return addressMatches || centroidMatches;
+}
+
+/**
+ * Returns true if a record loaded from IndexedDB is a legacy wcgp-* seed fixture,
+ * a laundered Tier-2 cct-* fixture row, or lacks explicit verified provenance or a
+ * finite syncedAt timestamp.
  */
 function shouldPurgeOnWarmLoad(rec: OfflineParcelMetadata | null | undefined): boolean {
   if (!rec) return true;
   if (LEGACY_SYNTHETIC_SEED_IDS.has(rec.id)) {
+    return true;
+  }
+  if (isLaunderedTier2FixtureRecord(rec)) {
     return true;
   }
   const hasVerifiedProvenance =
@@ -828,7 +880,7 @@ export function forceInMemoryFallback(active: boolean): void {
 }
 
 /**
- * Opens or initializes the v2 IndexedDB database ('capewise-cadastre-offline-v2', DB_VERSION = 1)
+ * Opens or initializes the v3 IndexedDB database ('capewise-cadastre-offline-v3', DB_VERSION = 1)
  * with provenance and TTL indexes, handling onblocked gracefully via in-memory fallback.
  */
 function openOfflineDB(): Promise<IDBDatabase> {
@@ -1562,7 +1614,7 @@ export async function getOfflineRecordById(
   const nowMs = Date.now();
 
   const acceptRecord = (rec: OfflineParcelMetadata | null | undefined): OfflineParcelMetadata | null => {
-    if (!rec || !isAllowedRecordProvenance(rec, allowSynthetic)) {
+    if (!rec || isLaunderedTier2FixtureRecord(rec) || !isAllowedRecordProvenance(rec, allowSynthetic)) {
       return null;
     }
     if (excludeStale && isOfflineRecordStale(rec, nowMs)) {
@@ -1623,6 +1675,43 @@ export async function getOfflineRecordById(
   }
 
   return null;
+}
+
+/**
+ * Returns live-synced, non-stale offline cache records whose centers fall
+ * inside the given EPSG:4326 bounding box [minLng, minLat, maxLng, maxLat].
+ * Strictly enforces LIVE_SYNCED_CACHE provenance and rejects synthetic seeds,
+ * laundered Tier-2 fixtures, and Null-Island coordinates.
+ */
+export function getOfflineRecordsInBBox(
+  bbox: [number, number, number, number] | null | undefined,
+  options: { limit?: number; excludeStale?: boolean } = {}
+): OfflineParcelMetadata[] {
+  if (!Array.isArray(bbox) || bbox.length !== 4) return [];
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  if (![minLng, minLat, maxLng, maxLat].every((v) => typeof v === 'number' && Number.isFinite(v))) {
+    return [];
+  }
+  if (minLng >= maxLng || minLat >= maxLat) return [];
+
+  const limit = options.limit ?? 250;
+  const excludeStale = options.excludeStale !== false;
+  const nowMs = Date.now();
+  const matches: OfflineParcelMetadata[] = [];
+
+  for (const rec of inMemoryRecords.values()) {
+    if (matches.length >= limit) break;
+    if (rec.recordProvenance !== OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE) continue;
+    if (isSyntheticFeatureOrRecord(rec) || isLaunderedTier2FixtureRecord(rec)) continue;
+    if (excludeStale && isOfflineRecordStale(rec, nowMs)) continue;
+    const { lng, lat } = rec.center;
+    if (!validateCapeTownLngLat(lng, lat).valid) continue;
+    if (lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat) {
+      matches.push(rec);
+    }
+  }
+
+  return matches;
 }
 
 /**
@@ -2014,20 +2103,93 @@ function validateRecordsOffMainThread(
   });
 }
 
+const SYNTHETIC_OR_DEMO_PROVENANCE_PATTERN =
+  /demo_fixture_cadastre|demo_fixture_spatial|synthetic_seed|synthetic|demo-unverified|demo-geometry|\bdemo\b|fixture/i;
+
+function isSyntheticOrDemoString(value: unknown): boolean {
+  return typeof value === 'string' && SYNTHETIC_OR_DEMO_PROVENANCE_PATTERN.test(value.trim());
+}
+
+/**
+ * Fail-closed provenance guard: returns true if a candidate GeoJSON feature,
+ * properties bag, or CadastreSeedInput carries any synthetic or demo marker.
+ */
+function hasSyntheticOrDemoProvenance(candidate: unknown): boolean {
+  if (!candidate || typeof candidate !== 'object') return false;
+  const obj = candidate as Record<string, unknown>;
+
+  if (obj.isDemoFixture === true || obj.isSynthetic === true || obj.isDemo === true) {
+    return true;
+  }
+
+  if (typeof obj.status === 'string') {
+    const statusLower = obj.status.trim().toLowerCase();
+    if (statusLower === 'demo' || statusLower === 'synthetic') {
+      return true;
+    }
+  }
+
+  if (typeof obj.recordProvenance === 'string' && obj.recordProvenance.trim() !== '') {
+    if (obj.recordProvenance !== OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE) {
+      return true;
+    }
+  }
+
+  for (const key of [
+    'dataProvenance',
+    'sourceProvenance',
+    'verificationStatus',
+    'sourceId',
+    'sourceName',
+    'displayMode',
+  ] as const) {
+    if (isSyntheticOrDemoString(obj[key])) {
+      return true;
+    }
+  }
+
+  if (typeof obj.provenance === 'string') {
+    if (isSyntheticOrDemoString(obj.provenance)) {
+      return true;
+    }
+  } else if (obj.provenance && typeof obj.provenance === 'object') {
+    if (hasSyntheticOrDemoProvenance(obj.provenance)) {
+      return true;
+    }
+  }
+
+  if (typeof obj.id === 'string' && LEGACY_SYNTHETIC_SEED_IDS.has(obj.id.trim())) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Validates and hydrates live municipal API or viewport parcel batches into IndexedDB
  * off the main thread via cadastreHydrationWorker.ts, tagged as live_synced_cache.
+ * Fail-closed: rejects any record carrying synthetic or demo provenance markers.
  */
 export async function hydrateLiveCadastreRecords(
   records: CadastreSeedInput[],
   options: { shardKey?: string; suburb?: string; useWorker?: boolean; syncedAt?: number } = {}
 ): Promise<number> {
   if (!Array.isArray(records) || records.length === 0) return 0;
+  const liveOnlyRecords = records.filter(
+    (rec) =>
+      rec &&
+      typeof rec === 'object' &&
+      !LEGACY_SYNTHETIC_SEED_IDS.has(rec.id) &&
+      !hasSyntheticOrDemoProvenance(rec) &&
+      !isSyntheticFeatureOrRecord(rec) &&
+      !isLaunderedTier2FixtureRecord(rec)
+  );
+  if (liveOnlyRecords.length === 0) return 0;
   const syncedAt =
     typeof options.syncedAt === 'number' && Number.isFinite(options.syncedAt)
       ? options.syncedAt
       : Date.now();
-  const tagged: CadastreSeedInput[] = records.map((rec) => ({
+  const tagged: CadastreSeedInput[] = liveOnlyRecords.map((rec) => ({
     ...rec,
     recordProvenance: OfflineCadastreRecordProvenance.LIVE_SYNCED_CACHE,
     syncedAt: typeof rec.syncedAt === 'number' && Number.isFinite(rec.syncedAt) ? rec.syncedAt : syncedAt,
@@ -2098,12 +2260,16 @@ export function geoJsonFeaturesToCadastreSeeds(
 
   for (const raw of features) {
     if (!raw || typeof raw !== 'object') continue;
+    if (isSyntheticFeatureOrRecord(raw)) continue;
     const f = raw as {
       id?: string | number;
       geometry?: { type?: string; coordinates?: unknown };
       properties?: Record<string, unknown>;
     };
     const props = f.properties ?? {};
+    if (hasSyntheticOrDemoProvenance(f) || hasSyntheticOrDemoProvenance(props)) {
+      continue;
+    }
     const center = extractCenterFromGeoJsonGeometry(f.geometry);
     if (!center) continue;
 
@@ -2127,6 +2293,7 @@ export function geoJsonFeaturesToCadastreSeeds(
 
     const idKey = String(rawObjectId ?? erfNumber).trim();
     const id = idKey.startsWith('cct-') || idKey.startsWith('wcgp-') ? idKey : `cct-${idKey}`;
+    if (LEGACY_SYNTHETIC_SEED_IDS.has(id)) continue;
 
     const suburb =
       String(
@@ -2174,6 +2341,8 @@ export function geoJsonFeaturesToCadastreSeeds(
         ? (f.geometry.coordinates as number[][][] | number[][][][])
         : undefined;
 
+    if (isLaunderedTier2FixtureRecord({ id, address, center })) continue;
+
     seeds.push({
       id,
       objectId: objectIdNum,
@@ -2197,8 +2366,8 @@ export function geoJsonFeaturesToCadastreSeeds(
 }
 
 /**
- * Triggers a best-effort, non-blocking deletion of the legacy v1 IndexedDB
- * database once per session so startup never stalls if another tab holds it open.
+ * Triggers best-effort, non-blocking deletion of the legacy v1 and v2 IndexedDB
+ * databases once per session so startup never stalls if another tab holds them open.
  */
 function deleteLegacyOfflineDatabaseOnce(): void {
   if (legacyDbCleanupAttempted) return;
@@ -2206,18 +2375,20 @@ function deleteLegacyOfflineDatabaseOnce(): void {
   if (typeof indexedDB === 'undefined' || typeof indexedDB.deleteDatabase !== 'function') return;
 
   legacyDbCleanupAttempted = true;
-  try {
-    const request = indexedDB.deleteDatabase(LEGACY_DB_NAME);
-    if (request) {
-      request.onerror = () => {
-        // Ignore cleanup errors so startup never stalls
-      };
-      request.onblocked = () => {
-        // Ignore blocked deletion (another tab may hold legacy v1 open)
-      };
+  for (const legacyDbName of LEGACY_DB_NAMES) {
+    try {
+      const request = indexedDB.deleteDatabase(legacyDbName);
+      if (request) {
+        request.onerror = () => {
+          // Ignore cleanup errors so startup never stalls
+        };
+        request.onblocked = () => {
+          // Ignore blocked deletion (another tab may hold legacy v1/v2 open)
+        };
+      }
+    } catch {
+      // Ignore synchronous storage errors during best-effort cleanup
     }
-  } catch {
-    // Ignore synchronous storage errors during best-effort cleanup
   }
 }
 

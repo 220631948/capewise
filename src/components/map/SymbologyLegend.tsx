@@ -174,7 +174,7 @@ export const SymbologyLegend: React.FC<SymbologyLegendProps> = ({ activeLayers, 
                     className="inline-block h-3 w-3 shrink-0 rounded-sm border border-surface-300/60"
                     style={{ backgroundColor: item.colour }}
                   />
-                  <span className="text-[10px] font-mono text-surface-600 dark:text-surface-400 truncate">
+                  <span className="text-[10px] font-mono text-fg-secondary truncate">
                     {item.label}
                   </span>
                 </div>

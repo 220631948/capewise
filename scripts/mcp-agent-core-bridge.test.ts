@@ -16,9 +16,10 @@ import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
-  createCapewiseMcpServer,
+  createCapewiseMcpServerWithDeps,
   buildAgentToolContext,
   DEFAULT_MCP_BUDGET_CAP_CENT,
+  type CapewiseMcpServerDeps,
   type McpActorContext,
 } from '../src/mcp/capewiseMcpServer.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from '../src/mcp/jsonSchemaToZod.ts';
@@ -26,8 +27,93 @@ import { REGISTERED_TOOL_NAMES, MAX_STEPS } from '../src/agent-core/index.ts';
 
 const execFileAsync = promisify(execFile);
 
-async function connectInMemory(actor?: McpActorContext | null): Promise<Client> {
-  const server = createCapewiseMcpServer(actor);
+const HERMETIC_PARCEL_1029_FEATURE = {
+  type: 'Feature' as const,
+  id: 1029,
+  geometry: {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [18.4718, -34.0578],
+        [18.4722, -34.0578],
+        [18.4722, -34.0582],
+        [18.4718, -34.0582],
+        [18.4718, -34.0578],
+      ],
+    ],
+  },
+  properties: {
+    OBJECTID: 1029,
+    TAG_VALUE: '1029',
+    ERF_NO: '1029',
+    OFC_SBRB_NAME: 'Cafda Village, Retreat',
+    ADR_NO: '12',
+    STR_NAME: 'Prince George',
+    LU_STR_NAME_TYPE: 'Drive',
+    INT_ZONE_CODE: 'SR1',
+    owner: 'Confidential Owner',
+    idNumber: '8001015009087',
+  },
+};
+
+const HERMETIC_MCP_DEPS: CapewiseMcpServerDeps = {
+  searchParcels: async (term: string) => ({
+    type: 'FeatureCollection',
+    features: term.trim() === '1029' ? [HERMETIC_PARCEL_1029_FEATURE] : [],
+  }),
+  queryParcelsByCoords: async () => ({
+    type: 'FeatureCollection',
+    features: [HERMETIC_PARCEL_1029_FEATURE],
+  }),
+  queryZoningByCoords: async () => ({
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: HERMETIC_PARCEL_1029_FEATURE.geometry,
+        properties: {
+          INT_ZONE_CODE: 'SR1',
+          ZONE_DESC: 'Single Residential 1',
+        },
+      },
+    ],
+  }),
+  getSuburbList: async () => [
+    {
+      suburb: 'Cafda Village, Retreat',
+      medianValueZar: 850_000,
+      zarPerSqm: 8_500,
+      propertyCount: 420,
+      valueChangePct: 4.2,
+      provenanceBadge: 'GV2025',
+    },
+    {
+      suburb: 'Sea Point',
+      medianValueZar: 6_500_000,
+      zarPerSqm: 48_000,
+      propertyCount: 1_850,
+      valueChangePct: 7.4,
+      provenanceBadge: 'GV2025',
+    },
+    {
+      suburb: 'Claremont',
+      medianValueZar: 4_200_000,
+      zarPerSqm: 26_000,
+      propertyCount: 2_310,
+      valueChangePct: 5.1,
+      provenanceBadge: 'GV2025',
+    },
+  ],
+};
+
+async function connectInMemory(
+  actor?: McpActorContext | null,
+  deps?: CapewiseMcpServerDeps
+): Promise<Client> {
+  const server = createCapewiseMcpServerWithDeps(
+    actor,
+    deps ? { ...HERMETIC_MCP_DEPS, ...deps } : HERMETIC_MCP_DEPS
+  );
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: 'mcp-bridge-test', version: '1.0.0' }, { capabilities: {} });
@@ -78,6 +164,41 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
     assert.equal(shape.center.safeParse([18.472]).success, false);
     assert.equal(shape.radiusMeters.safeParse(1500).success, true);
     assert.equal(shape.radiusMeters.safeParse(999).success, false);
+  });
+
+  it('jsonSchemaToZodShape rejects non-finite numbers and preserves unrecognized keys on nested objects with additionalProperties', () => {
+    const shape = jsonSchemaToZodShape({
+      type: 'object',
+      properties: {
+        elevation: { type: 'number' },
+        filters: {
+          type: 'object',
+          properties: {
+            suburb: { type: 'string' },
+          },
+          required: ['suburb'],
+          additionalProperties: true,
+        },
+      },
+      required: ['elevation', 'filters'],
+    });
+
+    assert.equal(shape.elevation.safeParse(42.5).success, true);
+    assert.equal(shape.elevation.safeParse(Number.POSITIVE_INFINITY).success, false);
+    assert.equal(shape.elevation.safeParse(Number.NEGATIVE_INFINITY).success, false);
+    assert.equal(shape.elevation.safeParse(Number.NaN).success, false);
+
+    const nestedParsed = shape.filters.safeParse({
+      suburb: 'Retreat',
+      extraFlag: true,
+      nestedMeta: { source: 'mcp' },
+    });
+    assert.equal(nestedParsed.success, true);
+    assert.deepEqual(nestedParsed.data, {
+      suburb: 'Retreat',
+      extraFlag: true,
+      nestedMeta: { source: 'mcp' },
+    });
   });
 
   it('assertSpatialInputsValid rejects Null-Island [0,0] across center, lngLat, coord, and bbox', () => {
@@ -257,6 +378,142 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
       }
     } finally {
       await client.close();
+    }
+  });
+
+  it('blocks private, loopback, and empty DNS responses on bridged egress tools without calling fetch and allows public IPs', async () => {
+    const prevNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
+    const prevOpenCage = process.env.OPENCAGE_API_KEY;
+    const prevProvider = process.env.GEOCODER_PROVIDER;
+    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
+    delete process.env.OPENCAGE_API_KEY;
+    delete process.env.GEOCODER_PROVIDER;
+
+    try {
+      const verifiedActor: McpActorContext = {
+        userId: 'analyst-ssrf-1',
+        tenantId: 'tenant-1',
+        role: 'analyst',
+        isSuperAdmin: false,
+        sessionId: 'sess-ssrf-1',
+      };
+
+      const blockedCases: Array<{
+        label: string;
+        records: Array<{ address: string; family: number }>;
+        expectedMsgPattern: RegExp;
+      }> = [
+        {
+          label: 'cloud metadata IP 169.254.169.254',
+          records: [{ address: '169.254.169.254', family: 4 }],
+          expectedMsgPattern: /private IP|169\.254\.169\.254/i,
+        },
+        {
+          label: 'loopback IP 127.0.0.1',
+          records: [{ address: '127.0.0.1', family: 4 }],
+          expectedMsgPattern: /private IP|127\.0\.0\.1/i,
+        },
+        {
+          label: 'empty DNS response',
+          records: [],
+          expectedMsgPattern: /no addresses|DNS/i,
+        },
+        {
+          label: 'mixed public and private DNS records',
+          records: [
+            { address: '93.184.216.34', family: 4 },
+            { address: '169.254.169.254', family: 4 },
+          ],
+          expectedMsgPattern: /private IP|169\.254\.169\.254/i,
+        },
+      ];
+
+      for (const testCase of blockedCases) {
+        let fetchCalls = 0;
+        const resolvedHosts: string[] = [];
+        const stubFetch = (async () => {
+          fetchCalls += 1;
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }) as typeof fetch;
+
+        const client = await connectInMemory(verifiedActor, {
+          fetch: stubFetch,
+          resolveHost: async (hostname) => {
+            resolvedHosts.push(hostname);
+            return testCase.records;
+          },
+        });
+        try {
+          const res = await client.callTool({
+            name: 'osm_geocoder',
+            arguments: { query: 'Cape Town City Hall' },
+          });
+          assert.equal(res.isError, true, `Expected ${testCase.label} to be blocked`);
+          assert.equal(fetchCalls, 0, `Expected fetch not to be called for ${testCase.label}`);
+          assert.deepEqual(resolvedHosts, ['nominatim.internal.test']);
+          const msg = (res.content[0] as { text: string }).text;
+          assert.match(msg, testCase.expectedMsgPattern, `Unexpected error for ${testCase.label}: ${msg}`);
+        } finally {
+          await client.close();
+        }
+      }
+
+      let allowedFetchCalls = 0;
+      const allowedResolvedHosts: string[] = [];
+      const allowedFetch = (async () => {
+        allowedFetchCalls += 1;
+        return new Response(
+          JSON.stringify([
+            {
+              place_id: 1,
+              osm_type: 'node',
+              osm_id: 1001,
+              lat: '-33.9258',
+              lon: '18.4232',
+              display_name: 'Cape Town City Hall, Cape Town, South Africa',
+              category: 'amenity',
+              type: 'townhall',
+              importance: 0.75,
+            },
+          ]),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }
+        );
+      }) as typeof fetch;
+
+      const allowedClient = await connectInMemory(verifiedActor, {
+        fetch: allowedFetch,
+        resolveHost: async (hostname) => {
+          allowedResolvedHosts.push(hostname);
+          return [{ address: '93.184.216.34', family: 4 }];
+        },
+      });
+      try {
+        const res = await allowedClient.callTool({
+          name: 'osm_geocoder',
+          arguments: { query: 'Cape Town City Hall' },
+        });
+        assert.equal(Boolean(res.isError), false, 'Expected public IP DNS response to be allowed');
+        assert.equal(allowedFetchCalls, 1, 'Expected stub fetch to be called once for public IP');
+        assert.deepEqual(allowedResolvedHosts, ['nominatim.internal.test']);
+        const parsed = JSON.parse((res.content[0] as { text: string }).text);
+        assert.equal(parsed.success, true);
+        assert.equal(parsed.tool, 'osm_geocoder');
+      } finally {
+        await allowedClient.close();
+      }
+    } finally {
+      if (prevNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+      else process.env.GEOCODER_NOMINATIM_BASE_URL = prevNominatim;
+      if (prevOpenCage === undefined) delete process.env.OPENCAGE_API_KEY;
+      else process.env.OPENCAGE_API_KEY = prevOpenCage;
+      if (prevProvider === undefined) delete process.env.GEOCODER_PROVIDER;
+      else process.env.GEOCODER_PROVIDER = prevProvider;
     }
   });
 

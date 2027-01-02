@@ -8,7 +8,7 @@
  *
  * RESPONSIBILITIES:
  *   - Display complete statutory feasibility dossier in modal supporting Dual Profiles:
- *       * Profile A (TIER_1_FACTUAL): Factual snapshot, base rights, GV valuation, §41 safe harbor.
+ *       * Profile A (TIER_1_FACTUAL): Factual snapshot, base rights, GV valuation, non-reserved factual record boundary.
  *       * Profile B (TIER_2_FEASIBILITY): Full pre-feasibility, 3D envelope, departures, MCDA score.
  *   - Provide real Vector PDF binary generation & download via dossierPdfService (pdf-lib)
  *   - Provide 1-click Browser Print fallback
@@ -34,6 +34,10 @@
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added prepaid credit pack banner with live balance display,
+ *     1-credit deduction button label, and post-export checkStatus() refresh.
+ *   - 2026-12-30: Sent Bearer auth headers via fetchWithAuthRetry when calling
+ *     POST /api/permitwise/parcels/:sg26/dossier/compile.
  *   - 2026-12-29: Added optional "Include STR Hospitality Appendix" toggle for
  *     TIER_2_FEASIBILITY dossiers, forwarded to POST /dossier/compile without adding
  *     any runtime service or PDF engine imports.
@@ -67,7 +71,7 @@ import { auth } from '@/lib/firebase';
 import { downloadBlob, openPdfBytesForPreview } from '@/utils/blobDownload';
 import { fetchActiveTenantBranding } from '@/services/branding/clientBranding';
 import { buildBrandedFilename } from '@/services/branding/pdfBrandingAdapter';
-import { resolveApiUrl } from '@/utils/apiConfig';
+import { fetchWithAuthRetry, resolveApiUrl } from '@/utils/apiConfig';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -76,8 +80,13 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { cn } from '@/lib/utils';
 import {
   DOSSIER_TIERS,
+  DEFAULT_DOSSIER_PRIVACY_MODE,
+  DossierPrivacyModeSelector,
+  getPopiaWarrantyNotice,
   SAMPLE_SEA_POINT_PDF_HREF,
+  type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
+import { PROFILE_A_FACTUAL_SAFE_HARBOR_NOTICE } from '@/services/dossierStatutoryConstants';
 import {
   X,
   Printer,
@@ -91,6 +100,7 @@ import {
   Building2,
   Info,
   CreditCard,
+  Coins,
   Lock,
   CheckCircle2,
 } from 'lucide-react';
@@ -121,6 +131,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   initialProfile = 'TIER_2_FEASIBILITY',
 }) => {
   const [selectedProfile, setSelectedProfile] = useState<DossierProfile>(initialProfile);
+  const [privacyMode, setPrivacyMode] = useState<DossierPrivacyMode>(DEFAULT_DOSSIER_PRIVACY_MODE);
   const [includeStrAppendix, setIncludeStrAppendix] = useState<boolean>(false);
   const [dossier, setDossier] = useState<FeasibilityDossierPayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(true);
@@ -149,9 +160,11 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     exportsUsed: subscriptionExportsUsed,
     exportQuota: subscriptionExportQuota,
     quotaExhausted: subscriptionQuotaExhausted,
+    creditBalance,
     isLoading: isEntitlementLoading,
     isCheckingOut,
     checkoutError,
+    checkStatus,
     startCheckout,
   } = useDossierEntitlement({
     sg26: sg26Code,
@@ -163,6 +176,8 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
   const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
   const effectiveToken = entitlementToken || guestEntitledToken;
   const isSubscriptionEntitled = isEntitled && entitlementSource === 'subscription';
+  const isCreditPackEntitled =
+    isEntitled && entitlementSource === 'credit_pack' && creditBalance !== null && creditBalance > 0;
   const remainingSubscriptionExports =
     subscriptionExportQuota !== null && subscriptionExportsUsed !== null
       ? Math.max(0, subscriptionExportQuota - subscriptionExportsUsed)
@@ -199,7 +214,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
 
     const compileDossier = async () => {
       try {
-        const resp = await fetch(
+        const resp = await fetchWithAuthRetry(
           resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(compileParcelId)}/dossier/compile`),
           {
             method: 'POST',
@@ -407,6 +422,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
         }
       );
       downloadBlob(blob, filename);
+      if (auth.currentUser) {
+        await checkStatus();
+      }
     } catch (err) {
       console.error('Failed to generate vector PDF:', err);
       setPdfError(err instanceof Error ? err.message : 'Vector PDF generation failed.');
@@ -542,14 +560,14 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               ) : effectiveIsEntitled ? (
                 isSubscriptionEntitled && subscriptionPlanId === 'free' ? (
                   <div
-                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                    className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs"
                     data-testid="free-pilot-entitlement-banner"
                   >
                     <div className="flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                       <div>
                         <span className="font-bold">Free Pilot Export Quota Active</span>
-                        <span className="text-[10px] block text-state-success/80">
+                        <span className="text-[10px] block text-state-success">
                           {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
                             ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} Free Pilot exports remaining this monthly cycle`
                             : 'Free Pilot monthly dossier export quota active'}
@@ -562,14 +580,14 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                   </div>
                 ) : isSubscriptionEntitled ? (
                   <div
-                    className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs"
+                    className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs"
                     data-testid="subscription-entitlement-banner"
                   >
                     <div className="flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                       <div>
                         <span className="font-bold">{formattedPlanLabel} Workspace Subscription Active</span>
-                        <span className="text-[10px] block text-state-success/80">
+                        <span className="text-[10px] block text-state-success">
                           {remainingSubscriptionExports !== null && subscriptionExportQuota !== null
                             ? `${remainingSubscriptionExports} of ${subscriptionExportQuota} monthly workspace exports remaining`
                             : `Included with your ${formattedPlanLabel} workspace plan`}
@@ -580,13 +598,33 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       UNLOCKED
                     </span>
                   </div>
+                ) : isCreditPackEntitled ? (
+                  <div
+                    className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs"
+                    data-testid="credit-pack-entitlement-banner"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Coins className="w-4 h-4 text-state-success shrink-0" aria-hidden="true" />
+                      <div>
+                        <span className="font-bold">
+                          Prepaid Credits Active ({creditBalance} {creditBalance === 1 ? 'credit' : 'credits'} remaining)
+                        </span>
+                        <span className="text-[10px] block text-state-success">
+                          Exporting this official sealed PDF uses 1 prepaid workspace credit.
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-state-success-solid text-state-success-on-solid shadow-xs">
+                      PREPAID CREDITS
+                    </span>
+                  </div>
                 ) : (
-                  <div className="p-3 rounded-xl bg-state-success/10 border border-state-success/20 text-state-success flex items-center justify-between text-xs">
+                  <div className="p-3 rounded-xl bg-state-success-bg border border-state-success-border text-state-success flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2.5">
                       <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" />
                       <div>
                         <span className="font-bold">24-Hour Parcel Access Active</span>
-                        <span className="text-[10px] block text-state-success/80">
+                        <span className="text-[10px] block text-state-success">
                           Unlimited institutional vector PDF re-downloads for Erf {erfLabel} ({DOSSIER_TIERS[selectedProfile].shortLabel})
                         </span>
                       </div>
@@ -719,25 +757,25 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.statutoryEnvelope ? (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
-                      <span className="text-[10px] text-surface-400 block">Permissible Height</span>
+                      <span className="text-[10px] text-fg-secondary block">Permissible Height</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.permissibleHeightM}m
                       </span>
                     </div>
                     <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
-                      <span className="text-[10px] text-surface-400 block">Floor Factor</span>
+                      <span className="text-[10px] text-fg-secondary block">Floor Factor</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.floorFactor}
                       </span>
                     </div>
                     <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
-                      <span className="text-[10px] text-surface-400 block">Max Permissible GFA</span>
+                      <span className="text-[10px] text-fg-secondary block">Max Permissible GFA</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.permissibleGfaM2.toLocaleString()} m²
                       </span>
                     </div>
                     <div className="p-2.5 rounded-lg bg-muted/50 border border-border-default">
-                      <span className="text-[10px] text-surface-400 block">Max Coverage Footprint</span>
+                      <span className="text-[10px] text-fg-secondary block">Max Coverage Footprint</span>
                       <span className="font-bold text-fg-primary">
                         {dossier.statutoryEnvelope.maxCoverageFootprintM2.toLocaleString()} m²
                       </span>
@@ -751,8 +789,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                       {dossier.zoning.code} ({dossier.zoning.category} • {dossier.zoning.schemeName})
                     </p>
                     <p className="text-[10px] text-surface-500 mt-1">
-                      Dimensional envelope parameters and massing models are excluded in Profile A (Factual Snapshot)
-                      to preserve complete statutory safe harbor under Section 41 of the Planning Profession Act (Act 36 of 2002).
+                      {PROFILE_A_FACTUAL_SAFE_HARBOR_NOTICE}
                     </p>
                   </div>
                 )}
@@ -799,7 +836,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                         ? `R${dossier.municipalRates.promulgatedModel.monthlyRatesZar.toLocaleString()} / mo`
                         : 'Tariff Unavailable'}
                     </span>
-                    <span className="text-caption text-surface-400 block mt-0.5">
+                    <span className="text-caption text-fg-secondary block mt-0.5">
                       {dossier.municipalRates.promulgatedModel.description}
                     </span>
                   </div>
@@ -813,7 +850,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                         ? `R${dossier.municipalRates.interimUniformModel.monthlyRatesZar.toLocaleString()} / mo`
                         : 'Tariff Unavailable'}
                     </span>
-                    <span className="text-caption text-surface-400 block mt-0.5">
+                    <span className="text-caption text-fg-secondary block mt-0.5">
                       {dossier.municipalRates.interimUniformModel.description}
                     </span>
                   </div>
@@ -946,10 +983,20 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 <p className="text-[10px] text-surface-500 leading-tight">
                   {dossier.legalAndProvenance.statutoryDisclaimer}
                 </p>
-                <p className="text-caption text-surface-400 font-mono">
+                <p className="text-caption text-fg-secondary font-mono">
                   {dossier.legalAndProvenance.dataLicenseAttribution}
                 </p>
-                <div className="pt-2 border-t border-border-default text-caption text-surface-400 leading-tight">
+                <div className="pt-2 border-t border-border-default space-y-2">
+                  <DossierPrivacyModeSelector
+                    value={privacyMode}
+                    onChange={setPrivacyMode}
+                  />
+                  <p className="text-[11px] leading-relaxed text-fg-secondary">
+                    {getPopiaWarrantyNotice()}
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-border-default text-caption text-fg-secondary leading-tight">
                   <span className="font-semibold text-surface-500 uppercase tracking-wider block mb-0.5">
                     Statutory Environmental Flood & Coastal Setback Screening Notice (National Water Act & Integrated Coastal Management Act):
                   </span>
@@ -1045,7 +1092,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 ) : (
                   <>
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download Official PDF</span>
+                    <span>
+                      {isCreditPackEntitled ? 'Download Official PDF (Uses 1 Credit)' : 'Download Official PDF'}
+                    </span>
                   </>
                 )}
               </Button>
@@ -1063,8 +1112,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             onClose={() => setIsCommercialCheckoutOpen(false)}
             user={auth.currentUser}
             erfNumber={String(dossier.property.erfNumber || feature.erfNumber || '')}
-            suburb={String(dossier.property.suburb || (feature as any).suburb || 'Cape Town')}
+            suburb={String(dossier.property.suburb || (feature as { suburb?: string }).suburb || 'Cape Town')}
             initialProfile={selectedProfile}
+            initialPrivacyMode={privacyMode}
             onComplete={async (result) => {
               setIsCommercialCheckoutOpen(false);
               setGuestEntitledToken(result.entitlementToken);

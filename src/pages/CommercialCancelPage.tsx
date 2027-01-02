@@ -30,6 +30,8 @@
  *   Output: Retry modal launch or navigation back to /app/map or /
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Preserved erfNumber on the Return to Map link (/app/map?erf=<encodedErf>)
+ *     when present so cancelled single-parcel checkouts return users to their selected parcel.
  *   - 2026-12-26: Parsed and validated profile query param (TIER_1_FACTUAL | TIER_2_FEASIBILITY),
  *     displayed selected tier in parcel summary card, and passed initialProfile to retry modal.
  *   - 2026-12-21: Created to mount /commercial/cancel return route.
@@ -51,7 +53,9 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 
 function parseDossierProfile(raw: string | null): DossierProfile {
-  return raw === 'TIER_2_FEASIBILITY' || raw === 'TIER_1_FACTUAL' ? raw : 'TIER_1_FACTUAL';
+  return raw === 'TIER_3_LIQUOR_SITING' || raw === 'TIER_2_FEASIBILITY' || raw === 'TIER_1_FACTUAL'
+    ? raw
+    : 'TIER_1_FACTUAL';
 }
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
@@ -72,6 +76,10 @@ export const CommercialCancelPage: React.FC = () => {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   const erfNumber = searchParams.get('erfNumber') || '';
+  const trimmedErfNumber = erfNumber.trim();
+  const returnToMapHref = trimmedErfNumber
+    ? `/app/map?erf=${encodeURIComponent(trimmedErfNumber)}`
+    : '/app/map';
   const suburb = searchParams.get('suburb') || '';
   const rawProfile = searchParams.get('profile');
   const selectedProfile = parseDossierProfile(rawProfile);
@@ -137,7 +145,7 @@ export const CommercialCancelPage: React.FC = () => {
             </button>
 
             <Link
-              to="/app/map"
+              to={returnToMapHref}
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-700 bg-surface-800 px-5 py-3 text-sm font-semibold text-surface-100 hover:bg-surface-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <CreditCard className="w-4 h-4 text-primary-400" aria-hidden="true" />

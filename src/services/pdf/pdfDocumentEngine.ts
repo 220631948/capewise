@@ -46,8 +46,13 @@
  * CHANGE NOTES:
  *   - 2026-12-27: Created to replace manual Y-cursor arithmetic and fixed-height
  *     cards in `dossierPdfService.ts` and consolidate WinAnsi sanitization.
+ *   - 2026-12-30: Added aspect-ratio-preserving `contain` and `cover` fit modes
+ *     to `drawMapFrame` with optional injected `clipOperators` (type-only `PDFOperator`).
  *   - 2026-12-28: Delegated sanitizePdfText, truncateTextToWidth, and
  *     wrapTextToWidth to the shared parameterized `pdfTextLayout.ts` module.
+ *   - 2026-12-30: Added 1e-6 pt IEEE-754 right-edge tolerance in drawSafeText
+ *     and drawHeaderBar so exact-width right-aligned metadata renders intact
+ *     without overflowing contentRight.
  *
  * AI AGENT NOTES:
  *   - Never add a runtime `import ... from 'pdf-lib'` in this file; keep all
@@ -57,7 +62,15 @@
  * ============================================================
  */
 
-import type { PDFDocument, PDFFont, PDFImage, PDFPage, RGB, Rotation } from 'pdf-lib';
+import type {
+  PDFDocument,
+  PDFFont,
+  PDFImage,
+  PDFOperator,
+  PDFPage,
+  RGB,
+  Rotation,
+} from 'pdf-lib';
 import {
   sanitizePdfText as sanitizeSharedPdfText,
   truncateText as truncateSharedPdfText,
@@ -69,8 +82,19 @@ export const A4_PAGE_HEIGHT = 841.89;
 export const DEFAULT_MARGIN_X = 36;
 export const DEFAULT_RESERVED_FOOTER_HEIGHT = 56;
 export const DEFAULT_CONTINUATION_TOP_MARGIN = 44;
+const FLOAT_TOLERANCE_PT = 1e-6;
 
 export type PdfRgbFactory = (red: number, green: number, blue: number) => RGB;
+
+export type MapFrameFitMode = 'contain' | 'cover';
+
+export interface PdfClipOperators {
+  pushGraphicsState: () => PDFOperator;
+  rectangle: (x: number, y: number, width: number, height: number) => PDFOperator;
+  clip: () => PDFOperator;
+  endPath: () => PDFOperator;
+  popGraphicsState: () => PDFOperator;
+}
 
 export interface SanitizePdfTextOptions {
   preserveNewlines?: boolean;
@@ -151,6 +175,7 @@ export interface PdfEngineOptions {
   fontRegular: PDFFont;
   fontBold: PDFFont;
   rgb: PdfRgbFactory;
+  clipOperators?: PdfClipOperators;
   pageWidth?: number;
   pageHeight?: number;
   marginX?: number;
@@ -426,6 +451,8 @@ export interface DualRateCardsBlock {
 export interface MapFrameBlock {
   height?: number;
   embeddedImage?: PDFImage | null;
+  /** Aspect-ratio fit mode: 'contain' (matte + centered) or 'cover' (center-cropped with PDF clip path). Defaults to 'contain' and falls back to 'contain' when clipOperators are not supplied. */
+  fit?: MapFrameFitMode;
   fallbackTitle: string;
   fallbackPrimaryLabel: string;
   fallbackSecondaryLabel: string;
@@ -491,6 +518,7 @@ export class PdfDocumentEngine {
   readonly fontRegular: PDFFont;
   readonly fontBold: PDFFont;
   readonly rgb: PdfRgbFactory;
+  readonly clipOperators?: PdfClipOperators;
   readonly pageWidth: number;
   readonly pageHeight: number;
   readonly marginX: number;
@@ -509,6 +537,7 @@ export class PdfDocumentEngine {
     this.fontRegular = options.fontRegular;
     this.fontBold = options.fontBold;
     this.rgb = options.rgb;
+    this.clipOperators = options.clipOperators;
     this.pageWidth = options.pageWidth ?? A4_PAGE_WIDTH;
     this.pageHeight = options.pageHeight ?? A4_PAGE_HEIGHT;
     this.marginX = options.marginX ?? DEFAULT_MARGIN_X;
@@ -723,8 +752,12 @@ export class PdfDocumentEngine {
     const pageIndex = params.pageIndex ?? this.currentPageIndex;
 
     const clampedX = Math.max(this.marginX, params.x);
-    const availableRight = Math.max(0, this.contentRight - clampedX);
-    const effectiveMaxWidth = Math.min(params.maxWidth, availableRight);
+    const rawAvailableRight = this.contentRight - clampedX;
+    const availableRight = rawAvailableRight <= 0 ? 0 : rawAvailableRight;
+    const effectiveMaxWidth =
+      availableRight <= 0
+        ? 0
+        : Math.min(params.maxWidth, availableRight + FLOAT_TOLERANCE_PT);
 
     const safe = truncateTextToWidth(params.text, params.font, params.size, effectiveMaxWidth);
     if (!safe) return 0;
@@ -732,13 +765,14 @@ export class PdfDocumentEngine {
     const measuredWidth = params.font.widthOfTextAtSize(safe, params.size);
     let drawX = clampedX;
     if (params.align === 'right') {
-      drawX = Math.max(clampedX, clampedX + effectiveMaxWidth - measuredWidth);
+      const rightEdge = Math.min(this.contentRight, clampedX + effectiveMaxWidth);
+      drawX = Math.max(clampedX, rightEdge - measuredWidth);
     } else if (params.align === 'center') {
       drawX = Math.max(clampedX, clampedX + (effectiveMaxWidth - measuredWidth) / 2);
     }
 
     // Final hard clamp to content frame
-    if (drawX + measuredWidth > this.contentRight + 0.01) {
+    if (drawX + measuredWidth > this.contentRight) {
       drawX = Math.max(this.marginX, this.contentRight - measuredWidth);
     }
 
@@ -789,7 +823,8 @@ export class PdfDocumentEngine {
       const w = mFont.widthOfTextAtSize(clean, mSize);
       if (w > metaMaxWidth) metaMaxWidth = w;
     }
-    const cappedMetaWidth = metaLines.length > 0 ? Math.min(Math.max(metaMaxWidth, 90), 175) : 0;
+    const cappedMetaWidth =
+      metaLines.length > 0 ? Math.min(Math.max(metaMaxWidth + FLOAT_TOLERANCE_PT, 90), 175) : 0;
     const leftMaxWidth =
       cappedMetaWidth > 0
         ? Math.max(120, this.contentRight - cappedMetaWidth - columnGap - leftX)
@@ -2142,12 +2177,67 @@ export class PdfDocumentEngine {
     const frameBottomY = frameTopY - height;
 
     if (spec.embeddedImage) {
-      page.drawImage(spec.embeddedImage, {
+      const imgWidth = spec.embeddedImage.width;
+      const imgHeight = spec.embeddedImage.height;
+      const hasValidDimensions =
+        Number.isFinite(imgWidth) &&
+        Number.isFinite(imgHeight) &&
+        imgWidth > 0 &&
+        imgHeight > 0 &&
+        this.contentWidth > 0 &&
+        height > 0;
+
+      // Paint neutral matte background for contain letterboxing and transparent PNGs
+      page.drawRectangle({
         x: this.marginX,
         y: frameBottomY,
         width: this.contentWidth,
         height,
+        color: spec.backgroundColor,
       });
+
+      if (hasValidDimensions) {
+        const requestedFit: MapFrameFitMode = spec.fit ?? 'contain';
+        const clipOps = this.clipOperators;
+        const effectiveFit: MapFrameFitMode =
+          requestedFit === 'cover' && clipOps ? 'cover' : 'contain';
+
+        const scale =
+          effectiveFit === 'cover'
+            ? Math.max(this.contentWidth / imgWidth, height / imgHeight)
+            : Math.min(this.contentWidth / imgWidth, height / imgHeight);
+        const drawWidth = imgWidth * scale;
+        const drawHeight = imgHeight * scale;
+        const drawX = this.marginX + (this.contentWidth - drawWidth) / 2;
+        const drawY = frameBottomY + (height - drawHeight) / 2;
+
+        if (effectiveFit === 'cover' && clipOps) {
+          page.pushOperators(
+            clipOps.pushGraphicsState(),
+            clipOps.rectangle(this.marginX, frameBottomY, this.contentWidth, height),
+            clipOps.clip(),
+            clipOps.endPath()
+          );
+          try {
+            page.drawImage(spec.embeddedImage, {
+              x: drawX,
+              y: drawY,
+              width: drawWidth,
+              height: drawHeight,
+            });
+          } finally {
+            page.pushOperators(clipOps.popGraphicsState());
+          }
+        } else {
+          page.drawImage(spec.embeddedImage, {
+            x: drawX,
+            y: drawY,
+            width: drawWidth,
+            height: drawHeight,
+          });
+        }
+      }
+
       page.drawRectangle({
         x: this.marginX,
         y: frameBottomY,

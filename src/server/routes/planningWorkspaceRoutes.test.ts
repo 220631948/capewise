@@ -62,6 +62,19 @@ import {
   type PlanningBigQueryQueryOptions,
 } from './planningWorkspaceRoutes.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
+import { AccessibilityScorecardService, type AccessibilityScorecardRunner } from '../../services/urban/AccessibilityScorecardService.ts';
+import { CachedAccessibilityScorecardService } from '../../services/urban/CachedAccessibilityScorecardService.ts';
+import { LocalAmenityCatalog } from '../../services/urban/LocalAmenityCatalog.ts';
+import type {
+  AccessibilityAmenity,
+  AccessibilityNetworkProvider,
+  NetworkContourSet,
+} from '../../types/accessibilityScorecard.ts';
+import {
+  PlanningAgentRuntime,
+  MAX_ACTIVITY_LOG_PER_TENANT,
+  MAX_ACTIVITY_LOG_TENANTS,
+} from '../../services/planning/PlanningAgentRuntime.ts';
 
 const FIXED_DATE = new Date('2026-12-27T12:00:00.000Z');
 
@@ -201,6 +214,7 @@ interface StartServerOptions {
   suburbs?: SuburbListItem[];
   fetchImpl?: typeof fetch;
   bqRows?: Array<{ feature_count?: number; amenity_count?: number }>;
+  accessibilityScorecardService?: AccessibilityScorecardRunner;
 }
 
 async function startTestServer(opts: StartServerOptions = {}) {
@@ -260,6 +274,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
           headers: { 'Content-Type': 'application/json' },
         })),
     isCommercialClearanceApproved: () => opts.commercialClearanceApproved ?? false,
+    accessibilityScorecardService: opts.accessibilityScorecardService,
     increment: (n: number) => ({ __inc: n }),
     now: () => FIXED_DATE,
   };
@@ -315,6 +330,7 @@ async function startTestServer(opts: StartServerOptions = {}) {
 
 afterEach(async () => {
   resetCommunityRateBucketsForTest();
+  PlanningAgentRuntime.clearActivityLogForTest();
   if (server) {
     const s = server;
     server = undefined;
@@ -703,4 +719,356 @@ test('stripPopiaPii runs in linear time on adversarial inputs without ReDoS', ()
     stripPopiaPii('Contact user+tag@sub.capetown.gov.za. or 082 555 1234, ID 8501015009087.'),
     'Contact [redacted-email]. or [redacted-phone], ID [redacted-id].',
   );
+});
+
+test('GET /api/planning/workspace returns routed-network bands and real categoryCoverage when Valhalla is available', async () => {
+  const makePolygon = (lng: number, lat: number, d: number, minutes: number): GeoJSON.Feature<GeoJSON.Polygon> => ({
+    type: 'Feature',
+    properties: { minutes },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[
+        [lng - d, lat - d],
+        [lng + d, lat - d],
+        [lng + d, lat + d],
+        [lng - d, lat + d],
+        [lng - d, lat - d],
+      ]],
+    },
+  });
+
+  const provider: AccessibilityNetworkProvider = {
+    async getContours({ origin }) {
+      const [lng, lat] = origin;
+      const contours: NetworkContourSet = {
+        minutes5: makePolygon(lng, lat, 0.002, 5),
+        minutes10: makePolygon(lng, lat, 0.004, 10),
+        minutes15: makePolygon(lng, lat, 0.006, 15),
+        networkVersion: 'valhalla-osm-wc-2026-q4',
+      };
+      return { status: 'available', contours };
+    },
+  };
+
+  const amenities: AccessibilityAmenity[] = [
+    {
+      id: 'school-1',
+      category: 'schools',
+      geometry: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [18.3895, -33.9165] } },
+    },
+    {
+      id: 'grocery-1',
+      category: 'groceryRetail',
+      geometry: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [18.3892, -33.9162] } },
+    },
+    {
+      id: 'bus-1',
+      category: 'mycitiBusStops',
+      geometry: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [18.3891, -33.9161] } },
+    },
+  ];
+
+  const scorecardService = new AccessibilityScorecardService({
+    networkProvider: provider,
+    amenityCatalog: new LocalAmenityCatalog({
+      snapshot: {
+        version: 'test-catalog',
+        refreshedAt: FIXED_DATE.toISOString(),
+        sourceAttribution: 'Test',
+        amenities,
+      },
+    }),
+  });
+
+  const { baseUrl } = await startTestServer({
+    accessibilityScorecardService: scorecardService,
+  });
+
+  const res = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point&lng=18.389&lat=-33.916`);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as Record<string, any>;
+
+  const acc = body.studios.accessibility;
+  assert.equal(acc.provenance.availability, 'live');
+  assert.equal(acc.provenance.version, 'valhalla-osm-wc-2026-q4');
+  assert.ok(acc.profile, 'Expected live routed accessibility profile');
+  assert.equal(acc.profile.status, 'available');
+  assert.equal(acc.profile.networkDatasetVersion, 'valhalla-osm-wc-2026-q4');
+  assert.equal(acc.profile.isochroneBands.length, 3);
+  for (const band of acc.profile.isochroneBands) {
+    assert.equal(band.geometryKind, 'routed-network');
+  }
+  const band15 = acc.profile.isochroneBands.find((b: { timeMinutes: number }) => b.timeMinutes === 15);
+  assert.equal(band15.categoryCoverage.school, 1);
+  assert.equal(band15.categoryCoverage.food_grocery, 1);
+  assert.equal(band15.categoryCoverage.public_transport_stop, 1);
+});
+
+test('GET /api/planning/workspace returns explicit unavailable state with no synthetic rings when routing is unavailable', async () => {
+  const { baseUrl } = await startTestServer();
+  const res = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point&lng=18.389&lat=-33.916`);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as Record<string, any>;
+
+  const acc = body.studios.accessibility;
+  assert.equal(acc.profile, null);
+  assert.equal(acc.provenance.availability, 'unavailable');
+  assert.ok(typeof acc.provenance.note === 'string' && acc.provenance.note.length > 0);
+});
+
+test('GET /api/planning/workspace uses injected cached accessibility facade and returns routed contours without synthetic squares', async () => {
+  let providerCalls = 0;
+  const makeOctagon = (center: [number, number], r: number, minutes: number): GeoJSON.Feature<GeoJSON.Polygon> => {
+    const ring: [number, number][] = [];
+    for (let i = 0; i <= 8; i++) {
+      const angle = (i * 2 * Math.PI) / 8;
+      ring.push([center[0] + r * Math.cos(angle), center[1] + r * Math.sin(angle)]);
+    }
+    return {
+      type: 'Feature',
+      properties: { minutes, geometryKind: 'routed-network' },
+      geometry: { type: 'Polygon', coordinates: [ring] },
+    };
+  };
+
+  const provider: AccessibilityNetworkProvider = {
+    async getContours(request) {
+      providerCalls += 1;
+      return {
+        status: 'available',
+        contours: {
+          minutes5: makeOctagon(request.origin, 0.003, 5),
+          minutes10: makeOctagon(request.origin, 0.006, 10),
+          minutes15: makeOctagon(request.origin, 0.009, 15),
+          networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+        },
+      };
+    },
+  };
+
+  const facade = new CachedAccessibilityScorecardService(
+    new AccessibilityScorecardService({
+      networkProvider: provider,
+      networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+    }),
+  );
+
+  const { baseUrl } = await startTestServer({
+    commercialClearanceApproved: false,
+    accessibilityScorecardService: facade,
+  });
+
+  const res1 = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point`);
+  assert.equal(res1.status, 200);
+  const body1 = (await res1.json()) as Record<string, any>;
+
+  assert.equal(body1.studios.accessibility.provenance.availability, 'live');
+  assert.equal(body1.studios.accessibility.provenance.version, 'OSM_WESTERN_CAPE_2026_Q4');
+  assert.ok(body1.studios.accessibility.profile);
+  assert.equal(body1.studios.accessibility.profile.status, 'available');
+  assert.equal(body1.studios.accessibility.profile.networkDatasetVersion, 'OSM_WESTERN_CAPE_2026_Q4');
+  assert.equal(body1.studios.accessibility.profile.isochroneBands.length, 3);
+  for (const band of body1.studios.accessibility.profile.isochroneBands) {
+    assert.equal(band.geometryKind, 'routed-network');
+    assert.equal(band.polygon[0].length, 9, 'Routed contour polygon must be preserved verbatim (not a 5-point square)');
+  }
+
+  // Second request for the same suburb reuses cached scorecard without another Valhalla call
+  const res2 = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point`);
+  assert.equal(res2.status, 200);
+  assert.equal(providerCalls, 1, 'Repeated workspace request for same suburb must hit cached accessibility facade');
+});
+
+test('GET /api/planning/workspace isolates agentActivities by verified tenantId and omits raw tenantId from messages', async () => {
+  const alphaCtx = {
+    tenantId: 'tenant-alpha',
+    userRole: 'tenant_admin' as const,
+    userId: 'uid-alpha',
+  };
+  const betaCtx = {
+    tenantId: 'tenant-beta',
+    userRole: 'tenant_admin' as const,
+    userId: 'uid-beta',
+  };
+
+  const alphaRes = await PlanningAgentRuntime.executeTool(
+    'synthesize_planning_explanation',
+    { evidenceItems: [], subject: 'Alpha Sea Point Parcel' },
+    alphaCtx,
+  );
+  assert.equal(alphaRes.success, true);
+
+  const betaRes = await PlanningAgentRuntime.executeTool(
+    'calculate_spatial_buffer',
+    { coordinates: [18.389, -33.916], radiusMeters: 300 },
+    betaCtx,
+  );
+  assert.equal(betaRes.success, true);
+
+  // Authenticated as tenant-alpha (even when attempting tenantId query spoofing)
+  const { baseUrl: alphaUrl } = await startTestServer();
+  const alphaWorkspaceRes = await fetch(
+    `${alphaUrl}/api/planning/workspace?suburb=Sea+Point&tenantId=tenant-beta`,
+  );
+  assert.equal(alphaWorkspaceRes.status, 200);
+  const alphaBody = (await alphaWorkspaceRes.json()) as {
+    agentActivities: Array<{ toolInvoked: string; status: string; message: string; inputParamsSummary: string }>;
+  };
+
+  assert.equal(alphaBody.agentActivities.length, 1);
+  assert.equal(alphaBody.agentActivities[0].toolInvoked, 'synthesize_planning_explanation');
+  assert.equal(alphaBody.agentActivities[0].status, 'success');
+  assert(!alphaBody.agentActivities[0].message.includes('tenant-alpha'));
+  assert(!alphaBody.agentActivities[0].message.includes('tenant-beta'));
+  assert(!JSON.stringify(alphaBody.agentActivities).includes('calculate_spatial_buffer'));
+
+  // Close alpha server and start one authenticated as tenant-beta
+  if (server) {
+    const s = server;
+    server = undefined;
+    await new Promise<void>((resolve) => s.close(() => resolve()));
+  }
+
+  const { baseUrl: betaUrl } = await startTestServer({
+    auth: {
+      token: 'test-token-beta',
+      decodedToken: { uid: 'uid-beta', tenantId: 'tenant-beta' },
+      identity: {
+        uid: 'uid-beta',
+        tenantId: 'tenant-beta',
+        isSuperAdmin: false,
+        roles: ['planner'],
+        workspaceRole: 'admin',
+      },
+    } as unknown as AuthedRequest['auth'],
+  });
+  const betaWorkspaceRes = await fetch(
+    `${betaUrl}/api/planning/workspace?suburb=Sea+Point&tenantId=tenant-alpha`,
+  );
+  assert.equal(betaWorkspaceRes.status, 200);
+  const betaBody = (await betaWorkspaceRes.json()) as {
+    agentActivities: Array<{ toolInvoked: string; status: string; message: string; inputParamsSummary: string }>;
+  };
+
+  assert.equal(betaBody.agentActivities.length, 1);
+  assert.equal(betaBody.agentActivities[0].toolInvoked, 'calculate_spatial_buffer');
+  assert.equal(betaBody.agentActivities[0].status, 'success');
+  assert(!betaBody.agentActivities[0].message.includes('tenant-alpha'));
+  assert(!betaBody.agentActivities[0].message.includes('tenant-beta'));
+  assert(!JSON.stringify(betaBody.agentActivities).includes('Alpha Sea Point Parcel'));
+});
+
+test('PlanningAgentRuntime isolates denied, unimplemented, and error activity logs per tenant and ignores blank tenantIds', async () => {
+  const alphaCtx = {
+    tenantId: 'tenant-alpha',
+    userRole: 'standard_user' as const,
+    userId: 'uid-alpha',
+  };
+  const betaCtx = {
+    tenantId: 'tenant-beta',
+    userRole: 'standard_user' as const,
+    userId: 'uid-beta',
+  };
+
+  // Denied tool for tenant-alpha
+  const denied = await PlanningAgentRuntime.executeTool('run_shell', { cmd: 'whoami' }, alphaCtx);
+  assert.equal(denied.success, false);
+
+  // Denied tool with blank tenantId must not be logged
+  const deniedBlank = await PlanningAgentRuntime.executeTool(
+    'run_shell',
+    { cmd: 'id' },
+    { tenantId: '   ', userRole: 'standard_user', userId: 'uid-anon' },
+  );
+  assert.equal(deniedBlank.success, false);
+
+  // Runtime error (Null Island) and deferred unimplemented tool for tenant-beta
+  const errored = await PlanningAgentRuntime.executeTool(
+    'calculate_spatial_buffer',
+    { coordinates: [0, 0], radiusMeters: 500 },
+    betaCtx,
+  );
+  assert.equal(errored.success, false);
+
+  const deferred = await PlanningAgentRuntime.executeTool('retrieve_parcel', {}, betaCtx);
+  assert.equal(deferred.success, false);
+  assert.equal(deferred.code, 'NOT_IMPLEMENTED');
+
+  const alphaLog = PlanningAgentRuntime.getActivityLog('tenant-alpha');
+  assert.equal(alphaLog.length, 1);
+  assert.equal(alphaLog[0].toolInvoked, 'run_shell');
+  assert.equal(alphaLog[0].status, 'rejected_policy');
+
+  const betaLog = PlanningAgentRuntime.getActivityLog('tenant-beta');
+  assert.equal(betaLog.length, 2);
+  assert.equal(betaLog[0].toolInvoked, 'retrieve_parcel');
+  assert.equal(betaLog[0].status, 'warning');
+  assert.equal(betaLog[1].toolInvoked, 'calculate_spatial_buffer');
+  assert.equal(betaLog[1].status, 'warning');
+
+  // Blank or unknown tenant keys return an empty array
+  assert.deepEqual(PlanningAgentRuntime.getActivityLog(''), []);
+  assert.deepEqual(PlanningAgentRuntime.getActivityLog('   '), []);
+  assert.deepEqual(PlanningAgentRuntime.getActivityLog('tenant-unknown'), []);
+
+  // Returned array is a fresh shallow copy; mutating it does not mutate runtime state
+  alphaLog.pop();
+  assert.equal(PlanningAgentRuntime.getActivityLog('tenant-alpha').length, 1);
+});
+
+test('PlanningAgentRuntime enforces per-tenant ring buffer cap and LRU tenant eviction', async () => {
+  const capTenant = 'tenant-cap';
+  const totalCalls = MAX_ACTIVITY_LOG_PER_TENANT + 15;
+  for (let i = 0; i < totalCalls; i += 1) {
+    const res = await PlanningAgentRuntime.executeTool(
+      'synthesize_planning_explanation',
+      { evidenceItems: [], subject: `Parcel-${i}` },
+      { tenantId: capTenant, userRole: 'standard_user', userId: 'uid-cap' },
+    );
+    assert.equal(res.success, true);
+  }
+
+  const cappedLog = PlanningAgentRuntime.getActivityLog(capTenant);
+  assert.equal(cappedLog.length, MAX_ACTIVITY_LOG_PER_TENANT);
+  assert(cappedLog[0].inputParamsSummary.includes(`Parcel-${totalCalls - 1}`));
+  assert(
+    cappedLog[cappedLog.length - 1].inputParamsSummary.includes(
+      `Parcel-${totalCalls - MAX_ACTIVITY_LOG_PER_TENANT}`,
+    ),
+  );
+
+  // Reset and verify LRU tenant eviction beyond MAX_ACTIVITY_LOG_TENANTS
+  PlanningAgentRuntime.clearActivityLogForTest();
+  for (let i = 0; i < MAX_ACTIVITY_LOG_TENANTS; i += 1) {
+    const res = await PlanningAgentRuntime.executeTool(
+      'synthesize_planning_explanation',
+      { evidenceItems: [], subject: `T-${i}` },
+      { tenantId: `tenant-${i}`, userRole: 'standard_user', userId: `uid-${i}` },
+    );
+    assert.equal(res.success, true);
+  }
+
+  // Touch tenant-0 so tenant-1 becomes the least-recently-used key
+  const refreshed = await PlanningAgentRuntime.executeTool(
+    'synthesize_planning_explanation',
+    { evidenceItems: [], subject: 'T-0-refresh' },
+    { tenantId: 'tenant-0', userRole: 'standard_user', userId: 'uid-0' },
+  );
+  assert.equal(refreshed.success, true);
+
+  // Adding one more distinct tenant must evict tenant-1 (LRU), preserving tenant-0 and the new tenant
+  const overflow = await PlanningAgentRuntime.executeTool(
+    'synthesize_planning_explanation',
+    { evidenceItems: [], subject: 'T-overflow' },
+    {
+      tenantId: `tenant-${MAX_ACTIVITY_LOG_TENANTS}`,
+      userRole: 'standard_user',
+      userId: `uid-${MAX_ACTIVITY_LOG_TENANTS}`,
+    },
+  );
+  assert.equal(overflow.success, true);
+
+  assert.equal(PlanningAgentRuntime.getActivityLog('tenant-1').length, 0);
+  assert.equal(PlanningAgentRuntime.getActivityLog('tenant-0').length, 2);
+  assert.equal(PlanningAgentRuntime.getActivityLog(`tenant-${MAX_ACTIVITY_LOG_TENANTS}`).length, 1);
 });

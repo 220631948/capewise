@@ -167,102 +167,115 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
       ref={setNodeRef}
       style={style}
       className={cn(
-        "flex items-center gap-3 p-1.5 rounded-xl transition-colors",
+        "flex flex-col gap-1 p-1.5 rounded-xl transition-colors",
         "bg-elevated/60 text-fg-primary border border-border-default/50",
         isSelected && "ring-2 ring-primary-500/50 bg-primary-500/10"
       )}
     >
-      <div {...attributes} {...listeners} aria-label={`Drag to reorder ${name}`} className="cursor-grab hover:bg-muted rounded min-h-[44px] min-w-[44px] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">
-        <GripVertical className="h-3.5 w-3.5 text-surface-400" />
-      </div>
-      {typeof position === 'number' && typeof total === 'number' && onMovePrev && onMoveNext && (
-        <ReorderControls
-          itemLabel={`${name} layer`}
-          orientation="vertical"
-          density="default"
-          position={position}
-          total={total}
-          onMovePrev={onMovePrev}
-          onMoveNext={onMoveNext}
-        />
-      )}
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); onToggle(id); }}
-        aria-label={`Toggle visibility for ${name}`}
-        aria-pressed={Boolean(isActive)}
-        title="Hide layer"
-        className={cn("shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring", layerInfo?.color || "text-surface-700")}
-      >
-        <Eye className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        onClick={() => onSelect(id)}
-        className="flex-1 min-w-0 text-xs font-medium flex flex-col items-start text-left cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring" 
-        title={name}
-      >
-        <div className="flex items-center gap-1.5 w-full min-w-0">
-          <span className="truncate flex-1 min-w-0 font-medium" title={name}>{name}</span>
+      {/* Row 1: drag handle + readable full-width layer name + visibility toggle */}
+      <div className="flex items-center gap-1 min-w-0">
+        <div
+          {...attributes}
+          {...listeners}
+          aria-label={`Drag to reorder ${name}`}
+          className="cursor-grab hover:bg-muted rounded min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        >
+          <GripVertical className="h-3.5 w-3.5 text-surface-400" />
+        </div>
+        <button
+          type="button"
+          onClick={() => onSelect(id)}
+          className="flex-1 min-w-0 text-xs font-medium flex items-center gap-1.5 text-left cursor-pointer rounded px-1 py-2 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          title={name}
+        >
+          <span className="truncate flex-1 min-w-0 font-medium text-fg-primary" title={name}>{name}</span>
           {layerStatus[id]?.loaded !== undefined && (
-              <span className="text-[10px] text-fg-secondary bg-muted px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums ml-1">
-                {layerStatus[id].loaded}{layerStatus[id].total ? ` / ${layerStatus[id].total}` : ''}
-              </span>
+            <span className="text-[10px] text-fg-secondary bg-muted px-1.5 py-0.5 rounded-full shrink-0 font-mono tabular-nums">
+              {layerStatus[id].loaded}{layerStatus[id].total ? `/${layerStatus[id].total}` : ''}
+            </span>
           )}
           {layerStatus[id]?.loading && (
             <Loader2 className="h-3 w-3 animate-spin text-surface-400 shrink-0" aria-hidden="true" />
           )}
           {layerStatus[id]?.error && (
-            <span className="text-[10px] text-state-error shrink-0" title={layerStatus[id]?.error || "Error"}>⚠️</span>
+            <span className="text-[10px] text-state-error shrink-0" title={layerStatus[id]?.error || "Error"}>!</span>
           )}
-        </div>
-      </button>
-      <label htmlFor={`layer-opacity-control-${id}`} className="sr-only">{`Adjust opacity for ${name}`}</label>
-      <span className="flex items-center min-h-[44px] min-w-[48px]" onClick={(e) => e.stopPropagation()}>
-      <input
-        id={`layer-opacity-control-${id}`}
-        name={`layer-opacity-control-${id}`}
-        type="range"
-        min="0"
-        max="1"
-        step="0.05"
-        value={layerOpacities[id] ?? 1}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
-        className="w-12 h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-50 hover:opacity-100 focus-visible:opacity-100 transition-all duration-200 ease-in-out"
-        title="Adjust opacity"
-        aria-label={`Adjust opacity for ${name}`}
-      />
-      </span>
-      {id !== 'user_drawings' && (
+        </button>
         <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onToggle(id); }}
+          aria-label={`Toggle visibility for ${name}`}
+          aria-pressed={Boolean(isActive)}
+          title="Hide layer"
+          className={cn("shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring", layerInfo?.color || "text-surface-700")}
+        >
+          <Eye className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Row 2: reorder + opacity slider + export + symbology */}
+      <div className="flex items-center gap-1 min-w-0 border-t border-border-default/40 pt-1">
+        {typeof position === 'number' && typeof total === 'number' && onMovePrev && onMoveNext && (
+          <div className="shrink-0">
+            <ReorderControls
+              itemLabel={`${name} layer`}
+              orientation="vertical"
+              density="default"
+              position={position}
+              total={total}
+              onMovePrev={onMovePrev}
+              onMoveNext={onMoveNext}
+            />
+          </div>
+        )}
+        <label htmlFor={`layer-opacity-control-${id}`} className="sr-only">{`Adjust opacity for ${name}`}</label>
+        <span className="flex flex-1 min-w-0 items-center px-1 min-h-[44px]" onClick={(e) => e.stopPropagation()}>
+          <input
+            id={`layer-opacity-control-${id}`}
+            name={`layer-opacity-control-${id}`}
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={layerOpacities[id] ?? 1}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => { e.stopPropagation(); onOpacityChange(id, parseFloat(e.target.value)); }}
+            className="w-full h-6 py-2.5 bg-transparent rounded-full appearance-none cursor-pointer accent-primary-500 opacity-75 hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
+            title="Adjust opacity"
+            aria-label={`Adjust opacity for ${name}`}
+          />
+        </span>
+        {id !== 'user_drawings' && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onExport) onExport(id, name);
+            }}
+            title="Export layer as GeoJSON"
+            aria-label={`Export ${name} layer as GeoJSON`}
+            className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-muted text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            <Download className="h-3.5 w-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
-            if (onExport) onExport(id, name);
+            onSymbologyClick?.(id);
           }}
-          title="Export layer as GeoJSON"
-          aria-label={`Export ${name} layer as GeoJSON`}
-          className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded hover:bg-surface-200 text-surface-500 hover:text-surface-700 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          title={`Configure symbology for ${name}${layerRights === 'approved' ? '' : ' (data rights not cleared)'}`}
+          aria-label={`Configure symbology for ${name}${layerRights === 'approved' ? '' : '. Data rights not cleared, symbology is read-only'}`}
+          className={cn(
+            "relative shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+            symbologyConfig
+              ? "bg-primary-500/10 border border-primary-500/30 text-primary-500"
+              : "bg-transparent text-fg-secondary hover:text-fg-primary hover:bg-muted"
+          )}
         >
-          <Download className="h-3.5 w-3.5" />
-        </button>
-      )}
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          onSymbologyClick?.(id);
-        }}
-        title={`Configure symbology for ${name}${layerRights === 'approved' ? '' : ' (data rights not cleared)'}`}
-        aria-label={`Configure symbology for ${name}${layerRights === 'approved' ? '' : '. Data rights not cleared, symbology is read-only'}`}
-        className={cn(
-          "relative shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-          symbologyConfig
-            ? "bg-primary-500/10 border border-primary-500/30 text-primary-500"
-            : "bg-transparent text-surface-500 hover:text-surface-700 hover:bg-surface-100"
-        )}
-      >
-        <Palette className="h-4 w-4" aria-hidden="true" />
-        {layerRights !== 'approved' && (
+          <Palette className="h-4 w-4" aria-hidden="true" />
+          {layerRights !== 'approved' && (
           <StatusBadge
             state="warning"
             appearance="icon"
@@ -270,7 +283,8 @@ const SortableActiveLayerItem = ({ id, name, layerInfo, onToggle, isSelected, on
             className="absolute top-1 right-1"
           />
         )}
-      </button>
+        </button>
+      </div>
     </div>
   );
 };
@@ -827,7 +841,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             variant="ghost"
             size="icon"
             onClick={() => setIsAddLayerOpen(true)}
-            className="text-surface-400 hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
+            className="text-fg-secondary hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
             aria-label="Add custom layer"
             title="Add custom layer"
           >
@@ -840,7 +854,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
             aria-label="Collapse layer panel"
             aria-expanded={isOpen}
             aria-controls="layer-panel-body"
-            className="-mr-2 text-surface-400 hover:text-surface-900"
+            className="-mr-2 text-fg-secondary hover:text-surface-900"
           >
             <ChevronLeft className="h-5 w-5" />
           </Button>
@@ -906,10 +920,10 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                    <SortableContext items={Array.from(new Set(activeLayers))} strategy={verticalListSortingStrategy}>
                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-2 p-2 mb-1 bg-primary-50 border border-primary-100 rounded-lg">
+                        <div className="flex items-center justify-between gap-2 p-2 mb-1 bg-primary-tint border border-primary-tint rounded-lg">
                            <div className="flex items-center gap-2 min-w-0">
                               <div className="w-2 h-2 rounded-full bg-primary-500 animate-ping shrink-0" />
-                              <label htmlFor="layer-panel-project-pulse" className="text-[10px] font-bold text-primary-700 uppercase tracking-tight cursor-pointer">Spatial Project Pulse</label>
+                              <label htmlFor="layer-panel-project-pulse" className="text-[10px] font-bold text-fg-primary-tint uppercase tracking-tight cursor-pointer">Spatial Project Pulse</label>
                            </div>
                            <Switch
                              id="layer-panel-project-pulse"
@@ -1158,7 +1172,7 @@ export const LayerPanel = React.memo<LayerPanelProps>(({
                         />
                         <div className="flex justify-between mt-1 text-[10px] text-surface-500 font-medium font-mono">
                           <span>1984</span>
-                          <span className="text-primary-600 font-bold bg-primary-50 px-1.5 py-0.5 rounded">{historicalYear}</span>
+                          <span className="text-fg-primary-tint font-bold bg-primary-tint px-1.5 py-0.5 rounded">{historicalYear}</span>
                           <span>2023</span>
                         </div>
                       </div>
