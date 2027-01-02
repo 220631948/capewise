@@ -42,6 +42,10 @@
  *     suburb_stress_profile aggregation, Express api-catalog headers, and manifest parity.
  *   - 2027-01-01: Updated expected MCP tool and firebaseIdTokenBearerOnly counts
  *     (41 total, 26 auth-gated) to match registered infrastructure_siting_screen tool.
+ *   - 2027-01-01: Added shared MCP_TOOL_METADATA parity checks, aligned manifest auth
+ *     assertions for cw_live_* API keys + Firebase Bearer tokens, added bounded
+ *     AbortController dossier enrichment test, and verified compute_zoning_envelope
+ *     never fabricates erfNumber for parcelAreaM2=540.
  *
  * AI AGENT NOTES:
  *   - If you add or remove a tool, resource, prompt, or auth requirement in
@@ -63,6 +67,13 @@ import {
   createCapewiseMcpServerWithDeps,
   type CapewiseMcpServerDeps,
 } from '../capewiseMcpServer.ts';
+import {
+  CORE_MCP_TOOL_LIST,
+  MCP_PUBLIC_TOOL_LIST,
+  MCP_REQUIRES_AUTH_TOOL_LIST,
+  MCP_TOOL_METADATA,
+} from '../mcpToolMetadata.ts';
+import { createPropertyDossierEnrichmentHooks } from '../../server/routes/propertyDossierEnrichment.ts';
 import { createDefaultRegistry } from '../../agent-core/index.ts';
 import type { SuburbListItem } from '../../types/suburb.ts';
 
@@ -82,9 +93,14 @@ describe('MCP v2 manifest parity (live server vs public/.well-known/mcp.json)', 
       name: string;
       version: string;
       auth: {
+        caveats: {
+          apiKey: string;
+          firebaseIdTokenBearer: string;
+          unboundStdio: string;
+        };
         toolAuth: {
-          apiKeyOrFirebase: string[];
-          firebaseIdTokenBearerOnly: string[];
+          publicOrUnbound: string[];
+          verifiedApiKeyOrFirebaseBearer: string[];
         };
       };
       tiers: {
@@ -160,31 +176,64 @@ describe('MCP v2 manifest parity (live server vs public/.well-known/mcp.json)', 
         now: () => new Date(),
         newId: () => 'test-id',
       });
-      const expectedFirebaseOnly = registry
+      const expectedRequiresAuth = registry
         .filter((t) => t.requiresAuth)
         .map((t) => t.name)
         .sort();
-      const expectedFirebaseOnlySet = new Set(expectedFirebaseOnly);
-      const expectedApiKeyOrFirebase = liveToolNames
-        .filter((name) => !expectedFirebaseOnlySet.has(name))
+      const expectedRequiresAuthSet = new Set(expectedRequiresAuth);
+      const expectedPublic = liveToolNames
+        .filter((name) => !expectedRequiresAuthSet.has(name))
         .sort();
 
       assert.deepEqual(
-        [...manifest.auth.toolAuth.firebaseIdTokenBearerOnly].sort(),
-        expectedFirebaseOnly,
-        'firebaseIdTokenBearerOnly must match bridged agent-core tools with requiresAuth: true',
+        [...manifest.auth.toolAuth.verifiedApiKeyOrFirebaseBearer].sort(),
+        expectedRequiresAuth,
+        'verifiedApiKeyOrFirebaseBearer must match bridged agent-core tools with requiresAuth: true',
       );
-      assert.equal(expectedFirebaseOnly.length, 26);
+      assert.equal(expectedRequiresAuth.length, 26);
       assert.deepEqual(
-        [...manifest.auth.toolAuth.apiKeyOrFirebase].sort(),
-        expectedApiKeyOrFirebase,
-        'apiKeyOrFirebase must match all remaining non-requiresAuth MCP tools',
+        [...manifest.auth.toolAuth.publicOrUnbound].sort(),
+        expectedPublic,
+        'publicOrUnbound must match all remaining non-requiresAuth MCP tools',
+      );
+      assert.equal(expectedPublic.length, 15);
+      assert.ok(
+        manifest.auth.caveats.apiKey.includes('cw_live_*') &&
+          manifest.auth.caveats.apiKey.includes('26 requiresAuth'),
+        'auth.caveats.apiKey must document cw_live_* API key eligibility for all 26 requiresAuth tools',
+      );
+      assert.ok(
+        manifest.auth.caveats.unboundStdio.includes('Unbound'),
+        'auth.caveats.unboundStdio must document unbound stdio restriction',
       );
 
       // Verify coreTools matches CORE_MCP_TOOL_NAMES
       assert.deepEqual(
         [...manifest.tiers.coreTools].sort(),
         Array.from(CORE_MCP_TOOL_NAMES).sort(),
+      );
+
+      // Verify shared browser-safe MCP_TOOL_METADATA parity with live server, registry, and manifest
+      assert.equal(MCP_TOOL_METADATA.length, 41);
+      assert.deepEqual(
+        MCP_TOOL_METADATA.map((t) => t.name).sort(),
+        liveToolNames,
+        'MCP_TOOL_METADATA must list the exact 41 tools registered on the live MCP server',
+      );
+      assert.deepEqual(
+        [...CORE_MCP_TOOL_LIST].sort(),
+        Array.from(CORE_MCP_TOOL_NAMES).sort(),
+        'CORE_MCP_TOOL_LIST must match CORE_MCP_TOOL_NAMES',
+      );
+      assert.deepEqual(
+        [...MCP_REQUIRES_AUTH_TOOL_LIST].sort(),
+        expectedRequiresAuth,
+        'MCP_REQUIRES_AUTH_TOOL_LIST must match runtime requiresAuth bridged tools',
+      );
+      assert.deepEqual(
+        [...MCP_PUBLIC_TOOL_LIST].sort(),
+        expectedPublic,
+        'MCP_PUBLIC_TOOL_LIST must match runtime non-requiresAuth tools',
       );
     } finally {
       await client.close();
@@ -580,6 +629,147 @@ describe('Express /.well-known/api-catalog header & static discovery manifest hy
         !raw.includes('capewise-fd-dev'),
         `${file} must not contain dev host capewise-fd-dev`,
       );
+    }
+  });
+});
+
+describe('MCP dossier enrichment timeout budget & compute_zoning_envelope hygiene', () => {
+  it('aborts slow Sentinel-2 COG enrichment via per-call AbortController when no custom hooks are injected', async () => {
+    let observedSignal: AbortSignal | null = null;
+    let observedBudgetMs: number | null = null;
+    let cogAborted = false;
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('offline', { status: 503 })) as typeof fetch;
+
+    const client = await connectMcpClient({
+      env: { CAPEWISE_MCP_TIER: 'core' },
+      queryParcelsByCoords: async () => ({
+        features: [
+          {
+            type: 'Feature',
+            id: '1029',
+            geometry: {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [18.423, -33.925],
+                  [18.425, -33.925],
+                  [18.425, -33.923],
+                  [18.423, -33.923],
+                  [18.423, -33.925],
+                ],
+              ],
+            },
+            properties: {
+              PRCL_KEY: '1029',
+              SL_LAND_PRCL_KEY: '1029',
+              ADR_NO: '12',
+              STR_NAME: 'Long Street',
+              OFC_SBRB_NAME: 'CAPE TOWN',
+              ZONING: 'GB7',
+            },
+          },
+        ],
+      }),
+      queryZoningByCoords: async () => ({ zoning: 'GB7', features: [] }),
+      dossierEnrichmentBudgetMs: 120,
+      createDossierEnrichmentHooks: ({ signal, budgetMs }) => {
+        observedSignal = signal;
+        observedBudgetMs = budgetMs;
+        return createPropertyDossierEnrichmentHooks({
+          signal,
+          budgetMs,
+          findNearestFireStationFn: async () => ({
+            status: 'available',
+            name: 'Roeland Street Fire Station',
+            distanceKm: 0.9,
+            distanceMeters: 900,
+            coordinates: [18.428, -33.922],
+            source: 'City of Cape Town Open Data Portal',
+            dataset: 'ODP_SPLIT_5/7',
+            retrievedAt: '2027-01-01T00:00:00.000Z',
+            unavailableReason: null,
+          }),
+          searchAndSampleSentinelCogFn: async (_query, deps) =>
+            new Promise((_resolve, reject) => {
+              const onAbort = () => {
+                cogAborted = true;
+                const err = new Error('Simulated Sentinel-2 COG abort');
+                err.name = 'AbortError';
+                reject(err);
+              };
+              if (deps?.signal?.aborted) {
+                onAbort();
+                return;
+              }
+              deps?.signal?.addEventListener('abort', onAbort, { once: true });
+            }),
+        });
+      },
+    });
+
+    try {
+      const startMs = Date.now();
+      const res = await client.callTool({
+        name: 'get_property_dossier',
+        arguments: { coordinates: [18.4241, -33.9249] },
+      });
+      const elapsedMs = Date.now() - startMs;
+
+      assert.equal(Boolean(res.isError), false);
+      assert.ok(observedSignal, 'Expected per-call AbortController signal to be provided');
+      assert.equal(observedBudgetMs, 120);
+      assert.equal(
+        (observedSignal as AbortSignal).aborted,
+        true,
+        'Per-call AbortController signal must abort when budget expires',
+      );
+      assert.ok(
+        cogAborted || (observedSignal as AbortSignal).aborted,
+        'Stalling Sentinel-2 COG provider must be aborted when budget expires',
+      );
+      assert.ok(elapsedMs < 3000, `Expected bounded dossier response, took ${elapsedMs}ms`);
+
+      const parsed = JSON.parse((res.content[0] as { text: string }).text) as {
+        success: boolean;
+        dossier: {
+          environmentalContext?: {
+            seasonalSpectralDelta?: { status?: string; unavailableReason?: string | null } | null;
+          };
+        };
+      };
+      assert.equal(parsed.success, true);
+      assert.equal(
+        parsed.dossier.environmentalContext?.seasonalSpectralDelta?.status,
+        'unavailable',
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+      await client.close();
+    }
+  });
+
+  it('compute_zoning_envelope with parcelAreaM2=540 and omitted erfNumber returns erfNumber: undefined', async () => {
+    const client = await connectMcpClient({ env: { CAPEWISE_MCP_TIER: 'core' } });
+    try {
+      const res = await client.callTool({
+        name: 'compute_zoning_envelope',
+        arguments: {
+          zoningCode: 'SR1',
+          parcelAreaM2: 540,
+        },
+      });
+      assert.equal(Boolean(res.isError), false);
+      const parsed = JSON.parse((res.content[0] as { text: string }).text) as {
+        success: boolean;
+        zoningEnvelope: { erfNumber?: string; parcelAreaM2: number };
+      };
+      assert.equal(parsed.success, true);
+      assert.equal(parsed.zoningEnvelope.parcelAreaM2, 540);
+      assert.equal(parsed.zoningEnvelope.erfNumber, undefined);
+      assert.equal('erfNumber' in parsed.zoningEnvelope, false);
+    } finally {
+      await client.close();
     }
   });
 });

@@ -69,6 +69,10 @@
  *   - 2026-12-31: Routed createMcpParcelLookup, search_parcels, get_property_dossier,
  *     gemini_area_summary, and all capewise:// resource templates through the shared
  *     live-first cadastre resolver with fail-closed demo gating.
+ *   - 2027-01-01: Backed CORE_MCP_TOOL_NAMES from src/mcp/mcpToolMetadata.ts, enforced
+ *     a per-call 4,500 ms AbortController dossier enrichment budget across all three MCP
+ *     dossier call sites when no custom hooks are injected, and removed the
+ *     parcelAreaM2 === 540 erfNumber fixture fallback in compute_zoning_envelope.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -117,7 +121,11 @@ import {
   PropertySpatialContextService,
   type DossierEnrichmentHooks,
 } from '../services/PropertySpatialContextService.ts';
-import { createServerDossierEnrichmentHooks } from '../server/services/dossierEnrichmentHooks.ts';
+import {
+  PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+  createPropertyDossierEnrichmentHooks,
+} from '../server/routes/propertyDossierEnrichment.ts';
+import { CORE_MCP_TOOL_LIST } from './mcpToolMetadata.ts';
 import { retrieveBylawsAndNotes } from '../server/rag/lexicalRagService.ts';
 import { registerServerGeospatialProviders } from '../services/geospatialProviders/registerServerProviders.ts';
 
@@ -167,15 +175,7 @@ export const COCT_C3_EGRESS_HOSTS: readonly string[] = Object.freeze(['services6
  * Covers server health plus the 6 core spatial tools, omitting extended analytics
  * and non-core bridged agent-core tools to minimize prompt token overhead.
  */
-export const CORE_MCP_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
-  'capewise_health',
-  'search_parcels',
-  'get_property_dossier',
-  'compute_zoning_envelope',
-  'calculate_municipal_rates',
-  'query_overpass_transit',
-  'get_satellite_ndvi',
-]);
+export const CORE_MCP_TOOL_NAMES: ReadonlySet<string> = new Set<string>(CORE_MCP_TOOL_LIST);
 
 export type McpTier = 'core' | 'all';
 
@@ -534,6 +534,11 @@ export interface CapewiseMcpServerDeps {
   searchParcelsByErf?: typeof searchCCTParcels;
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
   dossierEnrichmentHooks?: DossierEnrichmentHooks;
+  createDossierEnrichmentHooks?: (options: {
+    signal: AbortSignal;
+    budgetMs: number;
+  }) => DossierEnrichmentHooks;
+  dossierEnrichmentBudgetMs?: number;
   getSuburbList?: typeof getSuburbList;
   fetch?: typeof fetch;
   resolveHost?: HostResolver;
@@ -545,10 +550,17 @@ export interface CapewiseMcpServerDeps {
 
 /**
  * Builds default v4 dossier enrichment hooks matching POST /api/context/property-dossier:
- * nearest CoCT Fire Station (ODP_SPLIT_5/7) and parallel Sentinel-2 L2A seasonal spectral delta.
+ * nearest CoCT Fire Station (ODP_SPLIT_5/7) and parallel Sentinel-2 L2A seasonal spectral delta
+ * bounded by PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS (4,500 ms) and a caller AbortSignal.
  */
-export function createDefaultDossierEnrichmentHooks(): DossierEnrichmentHooks {
-  return createServerDossierEnrichmentHooks();
+export function createDefaultDossierEnrichmentHooks(options?: {
+  signal?: AbortSignal;
+  budgetMs?: number;
+}): DossierEnrichmentHooks {
+  return createPropertyDossierEnrichmentHooks({
+    signal: options?.signal ?? new AbortController().signal,
+    budgetMs: options?.budgetMs ?? PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS,
+  });
 }
 
 /**
@@ -676,10 +688,10 @@ function getStatutoryDisclaimerForTool(toolName: string): string | null {
  * 3 capewise:// resource templates, and 3 Cape Town statutory workflow prompts.
  *
  * @param actorContext Optional principal/tenant/session context. When present
- *   (Streamable HTTP transport with a verified Firebase ID token), tool results are tagged
- *   with the actor and tenant-scoped data is filtered to the actor's tenantId.
- *   When absent (stdio transport or API-key-only auth), tools operate on public
- *   reference data only and auth-gated tools reject with a structured McpError.
+ *   (Streamable HTTP transport with a verified Firebase ID token or verified cw_live_*
+ *   tenant API key), tool results are tagged with the actor and tenant-scoped data is
+ *   filtered to the actor's tenantId. When absent (unbound stdio transport), tools
+ *   operate on public reference data only and auth-gated tools reject with a structured McpError.
  */
 export function createCapewiseMcpServer(actorContext?: McpActorContext | null): McpServer {
   return createCapewiseMcpServerWithDeps(actorContext);
@@ -711,8 +723,45 @@ export function createCapewiseMcpServerWithDeps(
     deps?.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
   const resolveCoctHubServiceUrlImpl = deps?.resolveCoctHubServiceUrl ?? resolveCoctHubServiceUrl;
   const runtimeEnv = deps?.env ?? process.env;
-  const dossierEnrichmentHooks: DossierEnrichmentHooks | undefined =
+  const injectedDossierEnrichmentHooks: DossierEnrichmentHooks | undefined =
     deps?.dossierEnrichmentHooks ?? deps?.dossierHooks;
+  const dossierEnrichmentBudgetMs =
+    deps?.dossierEnrichmentBudgetMs ?? PROPERTY_DOSSIER_ENRICHMENT_BUDGET_MS;
+  const dossierEnrichmentHookFactory =
+    deps?.createDossierEnrichmentHooks ??
+    ((options: { signal: AbortSignal; budgetMs: number }) =>
+      createDefaultDossierEnrichmentHooks(options));
+
+  const assembleBoundedPropertyDossier = async (
+    params: Parameters<PropertySpatialContextService['assemblePropertyDossier']>[0],
+  ) => {
+    if (injectedDossierEnrichmentHooks) {
+      return PropertySpatialContextService.getInstance().assemblePropertyDossier(
+        params,
+        injectedDossierEnrichmentHooks,
+      );
+    }
+    const enrichmentController = new AbortController();
+    const budgetTimer = setTimeout(() => {
+      const timeoutErr = new Error(
+        `Property dossier enrichment exceeded ${dossierEnrichmentBudgetMs}ms budget`,
+      );
+      timeoutErr.name = 'AbortError';
+      enrichmentController.abort(timeoutErr);
+    }, dossierEnrichmentBudgetMs);
+    try {
+      const hooks = dossierEnrichmentHookFactory({
+        signal: enrichmentController.signal,
+        budgetMs: dossierEnrichmentBudgetMs,
+      });
+      return await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+        params,
+        hooks,
+      );
+    } finally {
+      clearTimeout(budgetTimer);
+    }
+  };
   const defaultBylawRagSearch: NonNullable<AgentEngineDeps['bylawRagSearch']> = async (
     ragInput,
     ragCtx
@@ -1020,17 +1069,14 @@ export function createCapewiseMcpServerWithDeps(
       );
 
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
-          {
-            erfNumber: resolvedIdentity.erfNumber,
-            coordinates: coords,
-            address: resolvedIdentity.address,
-            suburb: resolvedIdentity.suburb,
-            zoningCode: resolvedIdentity.zoningCode,
-            marketValuationZar: resolvedIdentity.marketValuationZar,
-          },
-          dossierEnrichmentHooks,
-        );
+        const dossier = await assembleBoundedPropertyDossier({
+          erfNumber: resolvedIdentity.erfNumber,
+          coordinates: coords,
+          address: resolvedIdentity.address,
+          suburb: resolvedIdentity.suburb,
+          zoningCode: resolvedIdentity.zoningCode,
+          marketValuationZar: resolvedIdentity.marketValuationZar,
+        });
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
@@ -1108,7 +1154,7 @@ export function createCapewiseMcpServerWithDeps(
 
         const envelopeData = {
           ...bulk,
-          erfNumber: erfNumber || (parcelAreaM2 === 540 ? '1029' : undefined),
+          erfNumber: erfNumber || undefined,
           fillExtrusion: {
             heightMeters: heightOption === 'roof' ? bulk.maxPermissibleHeightRoofMeters : bulk.maxPermissibleHeightMeters,
             baseHeightMeters: 0,
@@ -1425,17 +1471,14 @@ export function createCapewiseMcpServerWithDeps(
 
             let dossierSummary: unknown = null;
             try {
-              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
-                {
-                  erfNumber: erfNumber || resolvedIdentity?.erfNumber || null,
-                  coordinates: [lon, lat],
-                  address: resolvedIdentity?.address ?? null,
-                  suburb: resolvedIdentity?.suburb ?? null,
-                  zoningCode: resolvedIdentity?.zoningCode ?? null,
-                  marketValuationZar: resolvedIdentity?.marketValuationZar ?? null,
-                },
-                dossierEnrichmentHooks,
-              );
+              const dossier = await assembleBoundedPropertyDossier({
+                erfNumber: erfNumber || resolvedIdentity?.erfNumber || null,
+                coordinates: [lon, lat],
+                address: resolvedIdentity?.address ?? null,
+                suburb: resolvedIdentity?.suburb ?? null,
+                zoningCode: resolvedIdentity?.zoningCode ?? null,
+                marketValuationZar: resolvedIdentity?.marketValuationZar ?? null,
+              });
               dossierSummary = scrubPayloadDeep(dossier);
             } catch {
               dossierSummary = null;
@@ -1823,17 +1866,14 @@ export function createCapewiseMcpServerWithDeps(
         resolvedIdentity.coordinates[1],
       );
       try {
-        const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
-          {
-            erfNumber: resolvedIdentity.erfNumber ?? erfNumber,
-            coordinates: coords,
-            address: resolvedIdentity.address,
-            suburb: resolvedIdentity.suburb,
-            zoningCode: resolvedIdentity.zoningCode,
-            marketValuationZar: resolvedIdentity.marketValuationZar,
-          },
-          dossierEnrichmentHooks,
-        );
+        const dossier = await assembleBoundedPropertyDossier({
+          erfNumber: resolvedIdentity.erfNumber ?? erfNumber,
+          coordinates: coords,
+          address: resolvedIdentity.address,
+          suburb: resolvedIdentity.suburb,
+          zoningCode: resolvedIdentity.zoningCode,
+          marketValuationZar: resolvedIdentity.marketValuationZar,
+        });
 
         const scrubbedDossier = scrubPayloadDeep(dossier);
 
