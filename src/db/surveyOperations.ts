@@ -10,7 +10,9 @@
  * RESPONSIBILITIES:
  *   - Record imported survey batches (field_import_batches)
  *   - Persist offline field inspections with UUIDs and spatial coordinates (EPSG:4326)
- *   - Store 1:N inspection photos with SHA-256 hashes and Azure Blob paths
+ *   - Store 1:N inspection photos with SHA-256 hashes and local/blob paths
+ *   - Delete tenant-owned inspections and cascaded photo rows while preserving VerifiedEvidenceItems
+ *   - Query and purge expired inspection photo records for POPIA retention sweeps
  *   - Execute QA approval state transitions and mint immutable VerifiedEvidenceItems
  *
  * ARCHITECTURE ROLE:
@@ -19,12 +21,13 @@
  *
  * KEY ELEMENTS:
  *   - createFieldImportBatch(), insertFieldInspections(), insertInspectionPhotos()
- *   - getFieldInspectionsByParcel(), updateFieldInspectionQa()
+ *   - getFieldInspectionsByParcel(), getFieldInspectionById(), getInspectionPhotosByInspectionId()
+ *   - deleteFieldInspection(), deleteExpiredInspectionPhotos(), updateFieldInspectionQa()
  *
  * DEPENDENCIES:
  *   - ./index (db as sqlDb)
  *   - ./schema (fieldImportBatches, fieldInspections, inspectionPhotos)
- *   - drizzle-orm (eq, and, desc)
+ *   - drizzle-orm (eq, and, desc, inArray, lt)
  *   - @/types/evidence (VerifiedEvidenceItem, EvidenceProvenance)
  *
  * AI AGENT NOTES:
@@ -37,7 +40,7 @@
 
 import { db as sqlDb } from './index.ts';
 import * as sqlSchema from './schema.ts';
-import { eq, and, desc, inArray } from 'drizzle-orm';
+import { eq, and, desc, inArray, lt } from 'drizzle-orm';
 import type { VerifiedEvidenceItem, EvidenceProvenance } from '../types/evidence.ts';
 
 const isSqlActive = (): boolean => {
@@ -81,6 +84,14 @@ export interface InspectionPhotoInput {
   compassHeadingDeg?: string;
   sha256Hash: string;
   photoTimestamp?: Date;
+  createdAt?: Date;
+}
+
+export interface ExpiredInspectionPhotoRecord {
+  id: string;
+  inspectionId: string;
+  tenantId: string;
+  blobPath: string;
 }
 
 // In-memory fallback stores for non-SQL / dev environments
@@ -254,7 +265,7 @@ export async function insertInspectionPhotos(
         compassHeadingDeg: p.compassHeadingDeg,
         sha256Hash: p.sha256Hash,
         photoTimestamp: p.photoTimestamp || now,
-        createdAt: now,
+        createdAt: p.createdAt || now,
       }));
 
       await sqlDb.insert(sqlSchema.inspectionPhotos).values(records);
@@ -274,9 +285,86 @@ export async function insertInspectionPhotos(
   }
 
   for (const p of photos) {
-    memPhotos.set(p.id, { ...p, tenantId, createdAt: now });
+    memPhotos.set(p.id, { ...p, tenantId, createdAt: p.createdAt || now });
   }
   return photos.length;
+}
+
+/**
+ * Find and delete expired inspection_photos rows older than cutoffDate
+ * (optionally scoped to a single tenant) and return their metadata so the
+ * caller can safely remove the corresponding blobs or legacy local files.
+ */
+export async function deleteExpiredInspectionPhotos(
+  cutoffDate: Date,
+  tenantId?: string
+): Promise<ExpiredInspectionPhotoRecord[]> {
+  if (!(cutoffDate instanceof Date) || Number.isNaN(cutoffDate.getTime())) {
+    throw new Error('Invalid cutoffDate supplied for retention cleanup');
+  }
+
+  if (isSqlActive()) {
+    try {
+      const conditions = [lt(sqlSchema.inspectionPhotos.createdAt, cutoffDate)];
+      if (tenantId) {
+        conditions.push(eq(sqlSchema.fieldInspections.tenantId, tenantId));
+      }
+
+      const expiredRows = await sqlDb
+        .select({
+          id: sqlSchema.inspectionPhotos.id,
+          inspectionId: sqlSchema.inspectionPhotos.inspectionId,
+          tenantId: sqlSchema.fieldInspections.tenantId,
+          blobPath: sqlSchema.inspectionPhotos.blobPath,
+        })
+        .from(sqlSchema.inspectionPhotos)
+        .innerJoin(
+          sqlSchema.fieldInspections,
+          eq(sqlSchema.inspectionPhotos.inspectionId, sqlSchema.fieldInspections.id)
+        )
+        .where(and(...conditions))
+        .limit(5000);
+
+      if (expiredRows.length > 0) {
+        await sqlDb
+          .delete(sqlSchema.inspectionPhotos)
+          .where(
+            inArray(
+              sqlSchema.inspectionPhotos.id,
+              expiredRows.map((row) => row.id)
+            )
+          );
+      }
+
+      return expiredRows;
+    } catch (err) {
+      console.error('[SURVEY-DB] Error purging expired inspection photos from PostgreSQL:', err);
+      throw err;
+    }
+  }
+
+  const cutoffMs = cutoffDate.getTime();
+  const expired: ExpiredInspectionPhotoRecord[] = [];
+  for (const [photoId, photo] of memPhotos.entries()) {
+    if (tenantId && photo.tenantId !== tenantId) {
+      continue;
+    }
+    const createdMs = photo.createdAt?.getTime() ?? 0;
+    if (createdMs < cutoffMs) {
+      expired.push({
+        id: photoId,
+        inspectionId: photo.inspectionId,
+        tenantId: photo.tenantId,
+        blobPath: photo.blobPath,
+      });
+    }
+  }
+
+  for (const record of expired) {
+    memPhotos.delete(record.id);
+  }
+
+  return expired;
 }
 
 /**
