@@ -27,6 +27,8 @@
  *   Output: TAP assertions on resolved navigation targets
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added unit tests for buildAuthRouteUrl pack/cycle validation,
+ *     buildAuthSwitchPath pack/cycle preservation, and free+cycle / pack_15 assertions.
  *   - 2026-12-31: Added unit tests for parseRequestedCreditPack, parseRequestedBillingCycle,
  *     and pack/cycle preservation across resolveBillingPlanReturnPath,
  *     resolvePostAuthDestination, and resolvePostAuthNavigation.
@@ -247,9 +249,11 @@ test('resolveBillingPlanReturnPath builds billing destination only for valid pai
     '/app/settings?tab=billing&plan=pro&cycle=annual&erf=1029&source=sectional-units',
   );
   assert.equal(resolveBillingPlanReturnPath('?cycle=annual'), null);
+  assert.equal(resolveBillingPlanReturnPath('?pack=invalid'), null);
   assert.equal(resolveBillingPlanReturnPath('?pack=//evil.com'), null);
   assert.equal(resolveBillingPlanReturnPath('?pack=invalid&cycle=annual'), null);
   assert.equal(resolveBillingPlanReturnPath('?plan=free'), null);
+  assert.equal(resolveBillingPlanReturnPath('?plan=free&cycle=annual'), null);
   assert.equal(resolveBillingPlanReturnPath('?plan=unknown'), null);
 });
 
@@ -487,6 +491,19 @@ test('formatReturnPath, buildAuthEntryPath, and buildAuthSwitchPath encode safe 
     buildAuthSwitchPath('/sign-up', '?returnTo=//evil.com&plan=pro', undefined),
     '/sign-up?plan=pro',
   );
+  // Switching between /sign-up and /sign-in keeps pack and cycle intact
+  assert.equal(
+    buildAuthSwitchPath('/sign-in', '?plan=pro&cycle=annual', undefined),
+    '/sign-in?plan=pro&cycle=annual',
+  );
+  assert.equal(
+    buildAuthSwitchPath('/sign-in', '?pack=pack_15', undefined),
+    '/sign-in?pack=pack_15',
+  );
+  assert.equal(
+    buildAuthSwitchPath('/sign-up', '?returnTo=//evil.com&pack=pack_50&cycle=annual', undefined),
+    '/sign-up?pack=pack_50&cycle=annual',
+  );
 });
 
 test('buildAuthRouteUrl builds canonical /sign-in and /sign-up URLs with validated params', () => {
@@ -505,13 +522,89 @@ test('buildAuthRouteUrl builds canonical /sign-in and /sign-up URLs with validat
     }),
     '/sign-up?returnTo=%2Fapp%2Fsettings%3Ftab%3Dbilling%26erf%3D1029%26source%3Dsectional-units&plan=pro&erf=1029&source=sectional-units',
   );
-  // Unsafe returnTo and invalid plan are stripped
+  // Validated pack and cycle params (with uppercase/whitespace normalization)
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      plan: ' PRO ',
+      cycle: ' ANNUAL ',
+      erf: '1029',
+      source: 'pricing',
+    }),
+    '/sign-up?plan=pro&cycle=annual&erf=1029&source=pricing',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      plan: 'team',
+      cycle: 'monthly',
+    }),
+    '/sign-up?plan=team&cycle=monthly',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      pack: 'pack_5',
+    }),
+    '/sign-up?pack=pack_5',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      pack: ' PACK_15 ',
+    }),
+    '/sign-up?pack=pack_15',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-in', {
+      pack: 'pack_50',
+      erf: 1029,
+      source: 'pricing',
+    }),
+    '/sign-in?pack=pack_50&erf=1029&source=pricing',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      plan: 'pro',
+      cycle: 'annual',
+      pack: 'pack_15',
+    }),
+    '/sign-up?plan=pro&cycle=annual&pack=pack_15',
+  );
+  // Cycle is omitted when no valid paid plan is present
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      cycle: 'annual',
+    }),
+    '/sign-up',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      plan: 'free',
+      cycle: 'annual',
+    }),
+    '/sign-up',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      pack: 'pack_15',
+      cycle: 'annual',
+    }),
+    '/sign-up?pack=pack_15',
+  );
+  // Unsafe returnTo and invalid plan/pack/cycle are stripped
   assert.equal(
     buildAuthRouteUrl('/sign-in', {
       returnTo: 'https://evil.com/phish',
       plan: 'free',
+      pack: 'invalid',
+      cycle: 'weekly',
     }),
     '/sign-in',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      plan: 'pro',
+      pack: '//evil.com',
+      cycle: '//evil.com',
+    }),
+    '/sign-up?plan=pro',
   );
   // Self-referencing auth routes are omitted to prevent loops
   assert.equal(
@@ -647,6 +740,10 @@ test('resolvePostAuthNavigation never forwards from.state when destination falls
   assert.deepEqual(
     resolvePostAuthNavigation(undefined, '?plan=pro&cycle=annual'),
     { to: '/app/settings?tab=billing&plan=pro&cycle=annual' },
+  );
+  assert.deepEqual(
+    resolvePostAuthNavigation(undefined, '?pack=pack_15'),
+    { to: '/app/settings?tab=billing&pack=pack_15' },
   );
   assert.deepEqual(
     resolvePostAuthNavigation(undefined, '?pack=pack_50'),
