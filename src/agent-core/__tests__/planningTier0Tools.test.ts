@@ -242,8 +242,12 @@ describe('Tier-0 planning engine agent-core tools', () => {
       AUTH_CTX
     );
     assert.equal(pwRun.plan.intent, 'permitwise_prescreen');
-    assert.equal(pwRun.stepResults[0].toolName, 'permitwise_prescreen');
-    assert.equal(pwRun.stepResults[0].ok, true);
+    assert.deepEqual(
+      pwRun.stepResults.map((s) => s.toolName),
+      ['cct_zoning', 'cct_parcels', 'permitwise_prescreen', 'evidence_compile']
+    );
+    // Optional $step refs allow Tier-0 permitwise_prescreen to succeed even when ArcGIS fetch fails.
+    assert.equal(pwRun.stepResults[2].ok, true);
     assert.ok(pwRun.evidence.some((e) => e.toolName === 'permitwise_prescreen' && e.tier === 0));
 
     const potRun = await engine.run(
@@ -257,5 +261,273 @@ describe('Tier-0 planning engine agent-core tools', () => {
     assert.equal(potRun.stepResults[0].toolName, 'parcel_potential_score');
     assert.equal(potRun.stepResults[0].ok, true);
     assert.ok(potRun.evidence.some((e) => e.toolName === 'parcel_potential_score' && e.tier === 0));
+  });
+
+  it('permitwise_prescreen runs local heritage and environmental sub-screeners on valid center while keeping fail-closed provenance and disclosing omitted proposal defaults', async () => {
+    const registry = createDefaultRegistry(makeDeps());
+    const tool = findTool(registry, 'permitwise_prescreen');
+
+    const res = await tool.handler(
+      {
+        erfNumber: '1029',
+        suburb: 'CLAREMONT',
+        zoningCode: 'GR2',
+        center: [18.465, -33.98],
+      },
+      AUTH_CTX
+    );
+
+    const jsonPart = res.content.find((c) => c.type === 'json');
+    assert.ok(jsonPart && jsonPart.type === 'json');
+    const data = jsonPart.data as {
+      attestedEvidence: {
+        evidenceProvenance: string;
+        layers: {
+          heritage: { status: string; provenance: string; attested: boolean };
+          coastal: { status: string; provenance: string; attested: boolean };
+          flood: { status: string; provenance: string; attested: boolean };
+        };
+        spatialContext: {
+          subScreeners?: {
+            heritageScreener?: { verdict?: string };
+            environmentalScreener?: { verdict?: string };
+          };
+        };
+      };
+      hardBlockerAssessment: { verdict: string };
+      defaultAssumptions: string[];
+    };
+
+    assert.equal(data.attestedEvidence.evidenceProvenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(data.attestedEvidence.layers.heritage.status, 'ATTESTED');
+    assert.equal(data.attestedEvidence.layers.heritage.provenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(data.attestedEvidence.layers.coastal.status, 'ATTESTED');
+    assert.equal(data.attestedEvidence.layers.coastal.provenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(data.attestedEvidence.layers.flood.status, 'ATTESTED');
+    assert.equal(data.attestedEvidence.layers.flood.provenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.ok(data.attestedEvidence.spatialContext.subScreeners?.heritageScreener?.verdict);
+    assert.ok(data.attestedEvidence.spatialContext.subScreeners?.environmentalScreener?.verdict);
+    assert.notEqual(data.hardBlockerAssessment.verdict, 'AUTHORITATIVE_FATAL_BLOCKER');
+
+    // Omitted proposal metrics and areaSqm must be disclosed in payload, assertions, and summary text
+    assert.ok(data.defaultAssumptions.length >= 5);
+    assert.ok(
+      res.evidence[0].assertions.some((a) => /Default assumptions applied/i.test(a)),
+      'Evidence assertions must disclose fallback defaults'
+    );
+    const textPart = res.content.find((c) => c.type === 'text');
+    assert.ok(textPart && textPart.type === 'text');
+    assert.match(textPart.text, /Default Assumptions/i);
+  });
+
+  it('parcel_potential_score discloses 500 sqm fallback when areaSqm is omitted and omits disclosure when provided', async () => {
+    const registry = createDefaultRegistry(makeDeps());
+    const tool = findTool(registry, 'parcel_potential_score');
+
+    const fallbackRes = await tool.handler(
+      {
+        erfNumber: '1042',
+        suburb: 'CLAREMONT',
+        zoningCode: 'GB1',
+        center: [18.465, -33.98],
+      },
+      AUTH_CTX
+    );
+    const fallbackJson = fallbackRes.content.find((c) => c.type === 'json');
+    assert.ok(fallbackJson && fallbackJson.type === 'json');
+    const fallbackData = fallbackJson.data as { defaultAssumptions: string[] };
+    assert.equal(fallbackData.defaultAssumptions.length, 1);
+    assert.match(fallbackData.defaultAssumptions[0], /500 m²/);
+    assert.ok(
+      fallbackRes.evidence[0].assertions.some((a) => /Default assumptions applied.*500 m²/i.test(a))
+    );
+
+    const explicitRes = await tool.handler(
+      {
+        erfNumber: '1042',
+        suburb: 'CLAREMONT',
+        zoningCode: 'GB1',
+        areaSqm: 1200,
+        center: [18.465, -33.98],
+      },
+      AUTH_CTX
+    );
+    const explicitJson = explicitRes.content.find((c) => c.type === 'json');
+    assert.ok(explicitJson && explicitJson.type === 'json');
+    const explicitData = explicitJson.data as { defaultAssumptions: string[] };
+    assert.deepEqual(explicitData.defaultAssumptions, []);
+  });
+
+  it('chains cct_zoning and cct_parcels via optional $step references for map-anchored development charges, PermitWise, and parcel potential plans', async () => {
+    const parcelPolygon = {
+      type: 'Polygon' as const,
+      coordinates: [
+        [
+          [18.4648, -33.9802],
+          [18.4652, -33.9802],
+          [18.4652, -33.9798],
+          [18.4648, -33.9798],
+          [18.4648, -33.9802],
+        ],
+      ],
+    };
+
+    const mockFetch = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('Zoning')) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: { CODE: 'GB1', INT_ZONE_DESC: 'General Business 1' },
+                geometry: parcelPolygon,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (url.includes('Property')) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  SL_LAND_PRCL_KEY: 'LP-1042',
+                  SG26_CODE: 'C01600070000104200000',
+                  PRTY_NMBR: '1042',
+                  OFC_SBRB_NAME: 'CLAREMONT',
+                  ZONING: 'GB1',
+                },
+                geometry: parcelPolygon,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    }) as unknown as typeof fetch;
+
+    const deps: AgentEngineDeps = {
+      fetch: mockFetch,
+      now: () => new Date('2026-12-30T00:00:00.000Z'),
+      newId: () => 'chained-test-id',
+    };
+    const engine = new AgentEngine(createDefaultRegistry(deps), deps);
+
+    // 1. Map-anchored development charges without explicit category or zoning -> chains cct_zoning
+    const dcRun = await engine.run(
+      {
+        query: 'Estimate CoCT development charges for 6 new units under MPBL Item 139',
+        center: [18.465, -33.98],
+      },
+      AUTH_CTX
+    );
+    assert.equal(dcRun.plan.intent, 'development_charges_estimate');
+    assert.deepEqual(
+      dcRun.stepResults.map((s) => s.toolName),
+      ['cct_zoning', 'coct_development_charges', 'evidence_compile']
+    );
+    assert.equal(dcRun.stepResults[1].ok, true);
+    const dcJson = dcRun.stepResults[1].result?.content.find((c) => c.type === 'json');
+    assert.ok(dcJson && dcJson.type === 'json');
+    const dcData = dcJson.data as { landUseSource: string; zoningCode: string | null };
+    assert.equal(dcData.landUseSource, 'zoning_inferred');
+    assert.equal(dcData.zoningCode, 'GB1');
+
+    // 2. Map-anchored parcel potential score without explicit zoningCode or areaSqm -> chains cct_zoning + cct_parcels
+    const potRun = await engine.run(
+      {
+        query: 'Score development potential for this parcel',
+        center: [18.465, -33.98],
+      },
+      AUTH_CTX
+    );
+    assert.equal(potRun.plan.intent, 'parcel_potential_score');
+    assert.deepEqual(
+      potRun.stepResults.map((s) => s.toolName),
+      ['cct_zoning', 'cct_parcels', 'parcel_potential_score', 'evidence_compile']
+    );
+    assert.equal(potRun.stepResults[2].ok, true);
+    const potJson = potRun.stepResults[2].result?.content.find((c) => c.type === 'json');
+    assert.ok(potJson && potJson.type === 'json');
+    const potData = potJson.data as {
+      profile: { currentZoning: string; maxPermissibleFloorAreaM2: number };
+      defaultAssumptions: string[];
+    };
+    assert.equal(potData.profile.currentZoning, 'GB1');
+    // Polygon is ~1640 sqm (far from 500 sqm fallback), and GB1 FAR is 2.5 -> maxPermissibleFloorAreaM2 > 3000
+    assert.ok(potData.profile.maxPermissibleFloorAreaM2 > 3000);
+    assert.deepEqual(potData.defaultAssumptions, []);
+
+    // 3. Map-anchored PermitWise prescreen -> chains cct_zoning + cct_parcels + permitwise_prescreen
+    const pwRun = await engine.run(
+      {
+        query: 'Run PermitWise statutory prescreen for this parcel',
+        center: [18.465, -33.98],
+      },
+      AUTH_CTX
+    );
+    assert.equal(pwRun.plan.intent, 'permitwise_prescreen');
+    assert.deepEqual(
+      pwRun.stepResults.map((s) => s.toolName),
+      ['cct_zoning', 'cct_parcels', 'permitwise_prescreen', 'evidence_compile']
+    );
+    assert.equal(pwRun.stepResults[2].ok, true);
+    const pwJson = pwRun.stepResults[2].result?.content.find((c) => c.type === 'json');
+    assert.ok(pwJson && pwJson.type === 'json');
+    const pwData = pwJson.data as {
+      sg26: string;
+      attestedEvidence: {
+        evidenceProvenance: string;
+        layers: {
+          heritage: { status: string };
+          coastal: { status: string };
+          flood: { status: string };
+        };
+      };
+    };
+    assert.equal(pwData.sg26, 'C01600070000104200000');
+    assert.equal(pwData.attestedEvidence.evidenceProvenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(pwData.attestedEvidence.layers.heritage.status, 'ATTESTED');
+    assert.equal(pwData.attestedEvidence.layers.coastal.status, 'ATTESTED');
+    assert.equal(pwData.attestedEvidence.layers.flood.status, 'ATTESTED');
+    assert.equal(pwRun.stepResults[2].result?.evidence[0].geometryType, 'polygon');
+  });
+
+  it('degrades safely when upstream ArcGIS lookups fail for chained map-anchored plans', async () => {
+    const offlineDeps = makeDeps();
+    const engine = new AgentEngine(createDefaultRegistry(offlineDeps), offlineDeps);
+
+    const dcRun = await engine.run(
+      {
+        query: 'Estimate CoCT development charges for 4 new units under MPBL Item 139',
+        center: [18.465, -33.98],
+      },
+      AUTH_CTX
+    );
+    assert.equal(dcRun.stepResults[0].ok, false);
+    assert.equal(dcRun.stepResults[1].toolName, 'coct_development_charges');
+    assert.equal(dcRun.stepResults[1].ok, true);
+
+    const potRun = await engine.run(
+      {
+        query: 'Score development potential for this parcel',
+        center: [18.465, -33.98],
+      },
+      AUTH_CTX
+    );
+    assert.equal(potRun.stepResults[0].ok, false);
+    assert.equal(potRun.stepResults[1].ok, false);
+    assert.equal(potRun.stepResults[2].toolName, 'parcel_potential_score');
+    assert.equal(potRun.stepResults[2].ok, true);
+    const potJson = potRun.stepResults[2].result?.content.find((c) => c.type === 'json');
+    assert.ok(potJson && potJson.type === 'json');
+    assert.ok((potJson.data as { defaultAssumptions: string[] }).defaultAssumptions.length > 0);
   });
 });

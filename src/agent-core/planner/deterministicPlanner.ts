@@ -1256,40 +1256,133 @@ export function plan(request: RunRequest): AgentPlan {
     const hasDemand =
       dcInputs.proposedUnits !== undefined ||
       dcInputs.proposedCommercialFloorAreaM2 !== undefined;
-    steps.push({
-      stepId: '1',
-      toolName: 'coct_development_charges',
-      input: {
-        ...dcInputs,
-        ...(hasDemand ? {} : { proposedUnits: 1 }),
-      },
-      rationale:
-        'Estimate six-service City of Cape Town Development Charges under MPBL Item 139.',
-    });
+    if (
+      center &&
+      dcInputs.landUseCategory === undefined &&
+      dcInputs.zoningCode === undefined
+    ) {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale:
+          'Resolve parcel DMS zoning code to infer CoCT Development Charges land-use category.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'coct_development_charges',
+        input: {
+          ...dcInputs,
+          ...(hasDemand ? {} : { proposedUnits: 1 }),
+          zoningCode: { $step: '1', field: 'zoneCode', optional: true },
+        },
+        rationale:
+          'Estimate six-service City of Cape Town Development Charges under MPBL Item 139 using the inferred zoning category.',
+      });
+    } else {
+      steps.push({
+        stepId: '1',
+        toolName: 'coct_development_charges',
+        input: {
+          ...dcInputs,
+          ...(hasDemand ? {} : { proposedUnits: 1 }),
+        },
+        rationale:
+          'Estimate six-service City of Cape Town Development Charges under MPBL Item 139.',
+      });
+    }
   } else if (intent === 'permitwise_prescreen') {
     const prescreenInputs = extractPermitwisePrescreenInputs(query, request);
-    steps.push({
-      stepId: '1',
-      toolName: 'permitwise_prescreen',
-      input: {
-        ...prescreenInputs,
-        ...(center ? { center } : {}),
-      },
-      rationale:
-        'Run deterministic PermitWise statutory hard-blocker screening and CoCT DMS 2015 proposal evaluation.',
-    });
+    if (center) {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale: 'Resolve parcel DMS zoning code for PermitWise & DMS 2015 pre-screening.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_parcels',
+        input: { lngLat: center, maxFeatures: 5 },
+        rationale:
+          'Resolve live CoCT parcel geometry, area, and cadastral metadata for PermitWise pre-screening.',
+      });
+      steps.push({
+        stepId: '3',
+        toolName: 'permitwise_prescreen',
+        input: {
+          ...prescreenInputs,
+          center,
+          ...(prescreenInputs.zoningCode === undefined
+            ? { zoningCode: { $step: '1', field: 'zoneCode', optional: true } }
+            : {}),
+          ...(prescreenInputs.areaSqm === undefined
+            ? { areaSqm: { $step: '2', field: 'primaryAreaSqm', optional: true } }
+            : {}),
+          parcels: { $step: '2', field: 'parcels', optional: true },
+        },
+        rationale:
+          'Run deterministic PermitWise statutory hard-blocker screening and CoCT DMS 2015 proposal evaluation with live cadastral context.',
+      });
+    } else {
+      steps.push({
+        stepId: '1',
+        toolName: 'permitwise_prescreen',
+        input: {
+          ...prescreenInputs,
+        },
+        rationale:
+          'Run deterministic PermitWise statutory hard-blocker screening and CoCT DMS 2015 proposal evaluation.',
+      });
+    }
   } else if (intent === 'parcel_potential_score') {
     const potentialInputs = extractParcelPotentialInputs(query, request);
-    steps.push({
-      stepId: '1',
-      toolName: 'parcel_potential_score',
-      input: {
-        ...potentialInputs,
-        ...(center ? { center } : {}),
-      },
-      rationale:
-        'Evaluate composite 0-100 urban development potential score for the target parcel.',
-    });
+    if (
+      center &&
+      (potentialInputs.zoningCode === undefined || potentialInputs.areaSqm === undefined)
+    ) {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale:
+          'Resolve parcel DMS zoning code for composite urban development potential scoring.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_parcels',
+        input: { lngLat: center, maxFeatures: 5 },
+        rationale:
+          'Resolve geodesic parcel area from CoCT Property layer for development potential scoring.',
+      });
+      steps.push({
+        stepId: '3',
+        toolName: 'parcel_potential_score',
+        input: {
+          ...potentialInputs,
+          center,
+          ...(potentialInputs.zoningCode === undefined
+            ? { zoningCode: { $step: '1', field: 'zoneCode', optional: true } }
+            : {}),
+          ...(potentialInputs.areaSqm === undefined
+            ? { areaSqm: { $step: '2', field: 'primaryAreaSqm', optional: true } }
+            : {}),
+        },
+        rationale:
+          'Evaluate composite 0-100 urban development potential score using resolved zoning and parcel area.',
+      });
+    } else {
+      steps.push({
+        stepId: '1',
+        toolName: 'parcel_potential_score',
+        input: {
+          ...potentialInputs,
+          ...(center ? { center } : {}),
+        },
+        rationale:
+          'Evaluate composite 0-100 urban development potential score for the target parcel.',
+      });
+    }
   } else if (intent === 'site_assembly') {
     if (!center) {
       return fallback(query, 'site_assembly', 'center coordinates are required');

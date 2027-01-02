@@ -206,6 +206,10 @@ export interface ScreenParcelOptions {
   includeLiquorSensitiveLayers?: boolean;
   /** Bypass any cached ledger snapshot and trigger live hydration/re-screening. */
   forceRefresh?: boolean;
+  /** Optional EPSG:4326 [lng, lat] coordinates for local sub-screening when no verified parcel exists. Never upgrades provenance. */
+  coordinates?: readonly [number, number];
+  /** Optional GeoJSON Polygon/MultiPolygon feature for local geometry sub-screening. Never upgrades provenance. */
+  geometry?: Feature<Polygon | MultiPolygon>;
 }
 
 export type LiquorSensitiveSubScreenerFn = (
@@ -322,6 +326,33 @@ function extractGeometryFromRecord(record: Record<string, unknown>): Feature<Pol
   return undefined;
 }
 
+function extractCentroidFromGeometry(
+  geomFeature: Feature<Polygon | MultiPolygon>
+): [number, number] | undefined {
+  const ring: Position[] | undefined =
+    geomFeature.geometry.type === 'Polygon'
+      ? geomFeature.geometry.coordinates[0]
+      : geomFeature.geometry.coordinates[0]?.[0];
+  if (ring && ring.length >= 4) {
+    let sumLng = 0;
+    let sumLat = 0;
+    let count = 0;
+    for (let i = 0; i < ring.length - 1; i++) {
+      const pt = extractValidLngLat([ring[i][0], ring[i][1]], NULL_ISLAND_EPSILON_1E4);
+      if (pt) {
+        sumLng += pt[0];
+        sumLat += pt[1];
+        count++;
+      }
+    }
+    if (count > 0) {
+      const centroid = extractValidLngLat([sumLng / count, sumLat / count], NULL_ISLAND_EPSILON_1E4);
+      if (centroid) return centroid;
+    }
+  }
+  return undefined;
+}
+
 function extractCoordinatesFromRecord(
   record: Record<string, unknown>,
   props: Record<string, unknown>
@@ -350,27 +381,7 @@ function extractCoordinatesFromRecord(
   // Fallback: compute simple vertex average from polygon outer ring if valid
   const geomFeature = extractGeometryFromRecord(record);
   if (geomFeature) {
-    const ring: Position[] | undefined =
-      geomFeature.geometry.type === 'Polygon'
-        ? geomFeature.geometry.coordinates[0]
-        : geomFeature.geometry.coordinates[0]?.[0];
-    if (ring && ring.length >= 4) {
-      let sumLng = 0;
-      let sumLat = 0;
-      let count = 0;
-      for (let i = 0; i < ring.length - 1; i++) {
-        const pt = extractValidLngLat([ring[i][0], ring[i][1]], NULL_ISLAND_EPSILON_1E4);
-        if (pt) {
-          sumLng += pt[0];
-          sumLat += pt[1];
-          count++;
-        }
-      }
-      if (count > 0) {
-        const centroid = extractValidLngLat([sumLng / count, sumLat / count], NULL_ISLAND_EPSILON_1E4);
-        if (centroid) return centroid;
-      }
-    }
+    return extractCentroidFromGeometry(geomFeature);
   }
 
   return undefined;
@@ -937,19 +948,43 @@ export class PermitWiseScreeningOrchestrator {
       };
     }
 
-    // Invoke live heritage and environmental sub-screeners only when verified
-    // parcel geometry/coordinates are available (SERVER_VERIFIED_SPATIAL) and
-    // no fresh persisted sub-screener snapshot was served. Keep hasVerifiedGeometry
-    // decoupled so liquor sensitive-site screening still runs on warm cache hits.
+    // Invoke heritage and environmental sub-screeners when verified parcel
+    // geometry/coordinates are available (SERVER_VERIFIED_SPATIAL) OR when
+    // validated caller-supplied coordinates/geometry are provided under
+    // USER_SUPPLIED_UNVERIFIED (never DEMO_FIXTURE_SPATIAL and never upgrading
+    // provenance). Keep hasVerifiedGeometry decoupled so liquor sensitive-site
+    // screening and ledger persistence still require SERVER_VERIFIED_SPATIAL.
+    const suppliedGeometry =
+      options?.geometry && isValidPolygonGeometry(options.geometry.geometry)
+        ? options.geometry
+        : undefined;
+    const suppliedCoords =
+      (options?.coordinates
+        ? extractValidLngLat(
+            [options.coordinates[0], options.coordinates[1]],
+            NULL_ISLAND_EPSILON_1E4
+          ) ?? undefined
+        : undefined) ??
+      (suppliedGeometry ? extractCentroidFromGeometry(suppliedGeometry) : undefined);
+
     const hasVerifiedGeometry =
       isServerVerified && Boolean(parcel?.coordinates || parcel?.geometry);
+    const hasSuppliedLocalGeometry =
+      !isServerVerified &&
+      evidenceProvenance !== 'DEMO_FIXTURE_SPATIAL' &&
+      Boolean(suppliedCoords || suppliedGeometry);
     const shouldRunLiveCoreSubScreeners =
-      hasVerifiedGeometry && !hasFreshPersistedSubScreeners;
+      (hasVerifiedGeometry || hasSuppliedLocalGeometry) && !hasFreshPersistedSubScreeners;
 
-    if (shouldRunLiveCoreSubScreeners && parcel) {
-      const coords: [number, number] | undefined = parcel.coordinates
-        ? [parcel.coordinates[0], parcel.coordinates[1]]
-        : undefined;
+    if (shouldRunLiveCoreSubScreeners) {
+      const coords: [number, number] | undefined = isServerVerified
+        ? parcel?.coordinates
+          ? [parcel.coordinates[0], parcel.coordinates[1]]
+          : undefined
+        : suppliedCoords
+          ? [suppliedCoords[0], suppliedCoords[1]]
+          : undefined;
+      const screeningGeometry = isServerVerified ? parcel?.geometry : suppliedGeometry;
 
       const heritageCheckOpts: HeritageCheckOptions | undefined =
         options?.heritageOptions ??
@@ -965,13 +1000,13 @@ export class PermitWiseScreeningOrchestrator {
             )
           : Promise.resolve<TimedResult<HeritageSubScreenerResult>>({
               status: 'error',
-              reason: 'Missing verified centroid coordinates for heritage screening',
+              reason: 'Missing validated centroid coordinates for heritage screening',
             }),
         runWithBoundedTimeout(
           () =>
             this.screenEnvironmental({
               coordinates: coords,
-              geometry: parcel.geometry,
+              geometry: screeningGeometry,
             }),
           this.subScreenerTimeoutMs
         ),
@@ -1028,7 +1063,7 @@ export class PermitWiseScreeningOrchestrator {
             layer: 'heritage',
             attested: true,
             status: 'ATTESTED',
-            provenance: 'SERVER_VERIFIED_SPATIAL',
+            provenance: evidenceProvenance,
             source: res.dataSource ?? res.datasetId,
           };
         } else {
@@ -1042,7 +1077,7 @@ export class PermitWiseScreeningOrchestrator {
             layer: 'heritage',
             attested: false,
             status: 'UNKNOWN_COVERAGE',
-            provenance: 'SERVER_VERIFIED_SPATIAL',
+            provenance: evidenceProvenance,
             source: res.dataSource ?? res.datasetId,
             reason: `Heritage sub-screener returned ${verdict ?? 'unknown verdict'}`,
           };
@@ -1056,7 +1091,7 @@ export class PermitWiseScreeningOrchestrator {
           layer: 'heritage',
           attested: false,
           status: heritageOutcome.status === 'timed_out' ? 'TIMED_OUT' : 'ERROR',
-          provenance: 'SERVER_VERIFIED_SPATIAL',
+          provenance: evidenceProvenance,
           reason:
             heritageOutcome.status === 'timed_out'
               ? `Heritage sub-screener exceeded ${this.subScreenerTimeoutMs}ms timeout`
@@ -1096,14 +1131,14 @@ export class PermitWiseScreeningOrchestrator {
             layer: 'coastal',
             attested: true,
             status: 'ATTESTED',
-            provenance: 'SERVER_VERIFIED_SPATIAL',
+            provenance: evidenceProvenance,
             source: 'coct-environmental-hazards',
           };
           floodLayer = {
             layer: 'flood',
             attested: true,
             status: 'ATTESTED',
-            provenance: 'SERVER_VERIFIED_SPATIAL',
+            provenance: evidenceProvenance,
             source: 'coct-environmental-hazards',
           };
         } else {
@@ -1119,14 +1154,14 @@ export class PermitWiseScreeningOrchestrator {
             layer: 'coastal',
             attested: false,
             status: 'UNKNOWN_COVERAGE',
-            provenance: 'SERVER_VERIFIED_SPATIAL',
+            provenance: evidenceProvenance,
             reason: `Environmental sub-screener returned ${res.verdict ?? 'UNKNOWN'}`,
           };
           floodLayer = {
             layer: 'flood',
             attested: false,
             status: 'UNKNOWN_COVERAGE',
-            provenance: 'SERVER_VERIFIED_SPATIAL',
+            provenance: evidenceProvenance,
             reason: `Environmental sub-screener returned ${res.verdict ?? 'UNKNOWN'}`,
           };
         }
@@ -1147,20 +1182,22 @@ export class PermitWiseScreeningOrchestrator {
           layer: 'coastal',
           attested: false,
           status: failStatus,
-          provenance: 'SERVER_VERIFIED_SPATIAL',
+          provenance: evidenceProvenance,
           reason: failReason,
         };
         floodLayer = {
           layer: 'flood',
           attested: false,
           status: failStatus,
-          provenance: 'SERVER_VERIFIED_SPATIAL',
+          provenance: evidenceProvenance,
           reason: failReason,
         };
       }
 
       // Persist fully attested SERVER_VERIFIED_SPATIAL snapshot to ledger when supported
       if (
+        isServerVerified &&
+        parcel &&
         this.adapter.persistSnapshot &&
         heritageLayer.attested &&
         coastalLayer.attested &&

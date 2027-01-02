@@ -73,6 +73,7 @@ export interface ParcelPotentialScoreInput {
 export interface ParcelPotentialScorePayload {
   kind: 'parcel_potential_score';
   profile: ParcelPotentialProfile;
+  defaultAssumptions: string[];
   advisoryDisclaimer: string;
 }
 
@@ -162,16 +163,22 @@ export const parcelPotentialScoreTool: CapeWiseTool<ParcelPotentialScoreInput> =
     const erfNumber = input.erfNumber?.trim() || input.parcelId?.trim() || 'UNSPECIFIED';
     const zoning = normalizeZoningCode(input.zoningCode);
 
+    const hasExplicitAreaSqm =
+      typeof input.areaSqm === 'number' && Number.isFinite(input.areaSqm) && input.areaSqm > 0;
+    const defaultAssumptions: string[] = [];
+    if (!hasExplicitAreaSqm) {
+      defaultAssumptions.push(
+        'Assumed default parcel areaSqm: 500 m² (omitted from input and unavailable from cadastral lookup).'
+      );
+    }
+
     const parcel: ErfRecord = {
       id: input.parcelId?.trim() || erfNumber,
       erfNumber,
       suburb: input.suburb?.trim() || undefined,
       address: input.address?.trim() || undefined,
       zoning,
-      areaSqm:
-        typeof input.areaSqm === 'number' && Number.isFinite(input.areaSqm) && input.areaSqm > 0
-          ? input.areaSqm
-          : 500,
+      areaSqm: hasExplicitAreaSqm ? input.areaSqm! : 500,
       center: validatedCenter ? { lng: validatedCenter[0], lat: validatedCenter[1] } : undefined,
       properties: {},
     } as ErfRecord;
@@ -184,6 +191,7 @@ export const parcelPotentialScoreTool: CapeWiseTool<ParcelPotentialScoreInput> =
     const payload: ParcelPotentialScorePayload = {
       kind: 'parcel_potential_score',
       profile,
+      defaultAssumptions,
       advisoryDisclaimer: ADVISORY_DISCLAIMER,
     };
 
@@ -192,6 +200,9 @@ export const parcelPotentialScoreTool: CapeWiseTool<ParcelPotentialScoreInput> =
       `Permissible Envelope: max floor factor ${profile.maxFloorFactor}, up to ${profile.maxPermissibleFloorAreaM2} m² GFA, max height ${profile.maxPermissibleHeightM}m`,
       `Sub-scores — Zoning: ${profile.scoreBreakdown.zoningCapacityScore}, Accessibility: ${profile.scoreBreakdown.accessibilityScore}, Infrastructure: ${profile.scoreBreakdown.infrastructureCapacityScore}, Climate: ${profile.scoreBreakdown.climateResilienceScore}, Demand: ${profile.scoreBreakdown.marketDemandScore}`,
       profile.fifteenMinuteAccessSummary,
+      ...(defaultAssumptions.length > 0
+        ? [`Default assumptions applied: ${defaultAssumptions.join(' ')}`]
+        : []),
       ADVISORY_DISCLAIMER,
     ];
 
@@ -214,6 +225,9 @@ export const parcelPotentialScoreTool: CapeWiseTool<ParcelPotentialScoreInput> =
       `• Envelope: Max FAR ${profile.maxFloorFactor} (${profile.maxPermissibleFloorAreaM2} m² GFA), Max Height ${profile.maxPermissibleHeightM}m`,
       `• Breakdown: Zoning ${profile.scoreBreakdown.zoningCapacityScore} | Accessibility ${profile.scoreBreakdown.accessibilityScore} | Infrastructure ${profile.scoreBreakdown.infrastructureCapacityScore} | Climate ${profile.scoreBreakdown.climateResilienceScore} | Market Demand ${profile.scoreBreakdown.marketDemandScore}`,
       `• ${profile.fifteenMinuteAccessSummary}`,
+      ...(defaultAssumptions.length > 0
+        ? [`• Default Assumptions: ${defaultAssumptions.join(' ')}`]
+        : []),
       `• Advisory Disclaimer: ${ADVISORY_DISCLAIMER}`,
     ];
 
