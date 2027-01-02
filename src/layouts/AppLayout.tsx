@@ -128,7 +128,7 @@
  *   - All header icon buttons min 44px + focus-visible:ring-2 focus-ring; contrast AA via surface-600/700
  * ============================================================
  */
-import React, { useState, useEffect, useId, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useId, useRef, Suspense, lazy } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Link } from 'react-router';
 import { RouteErrorBoundary } from '@/components/layout/RouteErrorBoundary';
@@ -140,17 +140,18 @@ import {
   MapPin,
   HelpCircle
 } from 'lucide-react';
-import { WatchlistAlertsPopover } from '@/components/layout/WatchlistAlertsPopover';
-import { CompareTray } from '@/components/compare/CompareTray';
 import { cn } from '@/lib/utils';
 import { isAuthRequiredPath, useAuth } from '@/contexts/AuthContext';
+import { useCompareState } from '@/contexts/CompareContext';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useNotifications } from '@/hooks/useNotifications';
-import { OmniSearchPalette } from '@/components/search/OmniSearchPalette';
+import {
+  DeferredOmniSearchSlot,
+  DeferredWatchlistAlertsBoundary,
+} from '@/components/layout/DeferredHeaderWidgets';
 import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
 import { useProfile } from '@/contexts/useProfile';
 import { ImpersonationBanner } from '@/components/admin/ImpersonationBanner';
-import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/Sheet';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { MotionToggle } from '@/components/MotionToggle';
@@ -158,13 +159,12 @@ import { MotionToggle } from '@/components/MotionToggle';
 import { useTheme } from '@/contexts/ThemeContext';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/DropdownMenu';
 import { PageLoadingState } from '@/components/ui/PageLoadingState';
-import { signOutUser } from '@/lib/firebase';
+import { loadFirebaseModule } from '@/lib/firebaseLazy';
 import { useToast } from '@/components/ui/useToast';
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext';
 import { useRouteFocusReset } from '@/hooks/useRouteFocusReset';
-import { buildParcelFocusHandoff, extractValidLngLat } from '@/lib/mapNavigationState';
+import { buildParcelFocusHandoff } from '@/lib/mapNavigationState';
 import { mapLayerStore, useMapLayerStore } from '@/store/mapLayerStore';
-import type { ParcelRecord } from '@/types/domain';
 import { AppTitleContext, useAppRouteTitle } from '@/hooks/useAppRouteTitle';
 import { AppScrollContainerContext } from '@/hooks/useAppScrollContainer';
 import { useRouteTitleFallback } from '@/hooks/useRouteMeta';
@@ -173,6 +173,17 @@ import { useApiErrorStore } from '@/lib/apiError';
 import { formatRoleLabel, formatWorkspaceLabel } from '@/utils/displayCopy';
 import { canManageBilling } from '@/lib/roles';
 import { useCommercialCheckoutRouting } from '@/layouts/useCommercialCheckoutRouting';
+
+const WatchlistAlertsPopover = lazy(() =>
+  import('@/components/layout/WatchlistAlertsPopover').then((m) => ({
+    default: m.WatchlistAlertsPopover,
+  })),
+);
+const CompareTray = lazy(() =>
+  import('@/components/compare/CompareTray').then((m) => ({
+    default: m.CompareTray,
+  })),
+);
 
 export type OperationalBannerKind = 'offline' | 'profileError' | 'apiError' | null;
 
@@ -203,6 +214,7 @@ export const AppLayout = () => {
   const mainScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { activeLayers } = useMapLayerStore();
+  const { compareItems } = useCompareState();
   // Collapsed Sidebar state (Jakob's Law) — declared before any early
   // return: hooks after a conditional return change the hook count between
   // renders (React #310). App-map QA 2026-10-04.
@@ -222,6 +234,7 @@ export const AppLayout = () => {
 
   const handleSignOut = async () => {
     try {
+      const { signOutUser } = await loadFirebaseModule();
       await signOutUser();
     } catch {
       // signOutUser already clears claim cache + map local state on its own
@@ -326,7 +339,6 @@ export const AppLayout = () => {
   });
 
   return (
-    <MotionConfigBridge>
     <AppTitleContext.Provider value={titleContextValue}>
     <AppScrollContainerContext.Provider value={mainScrollContainerRef}>
     <div className="flex h-screen w-screen overflow-hidden bg-surface-50 text-surface-900 font-sans selection:bg-primary-500/20 selection:text-primary-700 dark:selection:text-primary-300 transition-colors duration-200">
@@ -475,32 +487,17 @@ export const AppLayout = () => {
               <Menu className="h-5 w-5" />
             </button>
 
-            {/* Unified Omni-Search & Command Palette Bar */}
+            {/* Unified Omni-Search & Command Palette Bar (lazy-loaded on interaction or Cmd/Ctrl+K) */}
             <div className="relative shrink-0 sm:flex-1 sm:min-w-[12rem] max-w-full sm:max-w-md z-50">
-               <OmniSearchPalette
-                  activeLayers={activeLayers}
-                  onToggleLayer={mapLayerStore.toggleLayer}
-                  onSelectResult={(hit) => {
-                    if (isMapRoute) return;
-                    const validCoords = extractValidLngLat(
-                      hit.center ??
-                        (typeof hit.lng === 'number' && typeof hit.lat === 'number'
-                          ? [hit.lng, hit.lat]
-                          : hit.geometry?.coordinates),
-                    );
-                    if (validCoords) {
-                      const [lng, lat] = validCoords;
-                      const parcel: ParcelRecord = {
-                        ...hit,
-                        id: hit.objectID || hit.id,
-                        erfNumber: hit.erfNumber || hit.name || String(hit.objectID || hit.id || ''),
-                        allotmentArea: hit.allotmentArea || hit.suburb || 'Cape Town',
-                        center: { lng, lat },
-                      };
-                      navigate('/app/map', { state: buildParcelFocusHandoff({ parcel }) });
-                    }
-                  }}
-                />
+              <DeferredOmniSearchSlot
+                isMapRoute={isMapRoute}
+                activeLayers={activeLayers}
+                locationState={location.state}
+                onToggleLayer={mapLayerStore.toggleLayer}
+                onNavigateToParcel={(parcel) => {
+                  navigate('/app/map', { state: buildParcelFocusHandoff({ parcel }) });
+                }}
+              />
             </div>
             
           </div>
@@ -551,8 +548,12 @@ export const AppLayout = () => {
             {/* Global Light/Dark Theme Switcher */}
             <ThemeToggle />
 
-            {/* Inline Watchlist Alerts Popover (authenticated users only) */}
-            {user && <WatchlistAlertsPopover unreadCount={unreadCount} />}
+            {/* Inline Watchlist Alerts Popover (lazy-loaded for authenticated users only) */}
+            {Boolean(user) && (
+              <DeferredWatchlistAlertsBoundary>
+                <WatchlistAlertsPopover unreadCount={unreadCount} />
+              </DeferredWatchlistAlertsBoundary>
+            )}
 
             {/* Profiling thumbnail avatar status + account menu (FUNC-002) or Guest auth CTAs */}
             {!user ? (
@@ -652,14 +653,17 @@ export const AppLayout = () => {
             </RouteErrorBoundary>
           </div>
           
-          {/* Spatial compare drawer list slider */}
-          <CompareTray />
+          {/* Spatial compare drawer list slider (lazy-loaded when compare tray has items) */}
+          {compareItems.length > 0 && (
+            <Suspense fallback={null}>
+              <CompareTray />
+            </Suspense>
+          )}
         </main>
       </div>
 
     </div>
     </AppScrollContainerContext.Provider>
     </AppTitleContext.Provider>
-    </MotionConfigBridge>
   );
 };

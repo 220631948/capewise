@@ -60,6 +60,7 @@ import { UserAuthSqlMismatchPanel } from '@/components/admin/UserAuthSqlMismatch
 import { useProfile } from '@/contexts/useProfile';
 import { useToast } from '@/components/ui/useToast';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 
 export const SuperAdminDashboard: React.FC = () => {
   useRouteMeta({ title: 'SuperAdmin Dashboard — CapeWise GIS' });
@@ -103,6 +104,7 @@ export const SuperAdminDashboard: React.FC = () => {
   }, [fetchLogs]);
 
   return (
+    <MotionConfigBridge>
     <div id="superadmin-dashboard-container" className="p-6 max-w-7xl mx-auto space-y-6 font-sans">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
@@ -309,5 +311,6 @@ export const SuperAdminDashboard: React.FC = () => {
         />
       )}
     </div>
+    </MotionConfigBridge>
   );
 };

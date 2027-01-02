@@ -18,8 +18,7 @@
  *   - returned { unreadCount }
  *
  * DEPENDENCIES:
- *   - firebase/firestore (collection, query, where, onSnapshot)
- *   - @/lib/firebase (db)
+ *   - @/lib/firebaseLazy (loadFirebaseModule, loadFirestore)
  *   - @/contexts/AuthContext (user)
  *
  * DATA FLOW:
@@ -29,6 +28,9 @@
  *     unreadCount number derived from the match_logs collection
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Loaded firebase/firestore and @/lib/firebase dynamically via
+ *     firebaseLazy only when userUid is present so AppRouteShell stays free of
+ *     vendor-firebase for guest visitors.
  *   - Count resets to 0 when the user logs out.
  *   - 2026-09-09: Stabilized dependency on user?.uid to prevent subscription churn on user reference changes.
  *   - 2026-09-11: Bypass persistent onSnapshot listener during automated Lighthouse audits to prevent inflight network timeouts.
@@ -38,8 +40,7 @@
  * ============================================================
  */
 import { useState, useEffect } from 'react';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { loadFirebaseModule, loadFirestore } from '@/lib/firebaseLazy';
 import { useAuth } from '@/contexts/AuthContext';
 
 export function useNotifications() {
@@ -54,17 +55,42 @@ export function useNotifications() {
       return;
     }
 
-    const q = query(
-      collection(db, 'match_logs'),
-      where('ownerUid', '==', userUid),
-      where('read', '==', false)
-    );
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
 
-    return onSnapshot(q, (snap) => {
-      setUnreadCount(snap.size);
-    }, (_err) => {
-      setUnreadCount(0);
-    });
+    void Promise.all([loadFirebaseModule(), loadFirestore()])
+      .then(([{ db }, { collection, query, where, onSnapshot }]) => {
+        if (cancelled) return;
+        const q = query(
+          collection(db, 'match_logs'),
+          where('ownerUid', '==', userUid),
+          where('read', '==', false)
+        );
+
+        unsubscribe = onSnapshot(
+          q,
+          (snap) => {
+            if (!cancelled) {
+              setUnreadCount(snap.size);
+            }
+          },
+          (_err) => {
+            if (!cancelled) {
+              setUnreadCount(0);
+            }
+          }
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setUnreadCount(0);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
   }, [userUid]);
 
   return { unreadCount };

@@ -32,6 +32,9 @@
  *     vendor-turf or locationQueryService
  *   - Verify locationQueryWorker is emitted as an ES module with dynamic
  *     import() chunks and without eager BufferOp or SweepEvent symbols
+ *   - Verify AppRouteShell does not statically import (directly or transitively)
+ *     vendor-firebase, vendor-turf, vendor-motion, cctOpenDataClient,
+ *     geminiService, or vendor-algolia
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -128,6 +131,17 @@ export const FORBIDDEN_STATIC_IMPORTS = [
   {
     sourcePrefix: 'WaterResilienceScreenerPage',
     forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService', 'vendor-maplibre', 'vendor-gis'],
+  },
+  {
+    sourcePrefix: 'AppRouteShell',
+    forbiddenPrefixes: [
+      'vendor-firebase',
+      'vendor-turf',
+      'vendor-motion',
+      'cctOpenDataClient',
+      'geminiService',
+      'vendor-algolia',
+    ],
   },
   {
     sourcePrefix: 'SelectionWorkbench',

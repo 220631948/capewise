@@ -46,7 +46,6 @@
 import { ParcelClimateResilienceProfile, HazardRiskFactor } from '@/types/planning';
 import { ErfRecord } from '@/types/spatial';
 import { DatasetAdapterService } from './DatasetAdapterService';
-import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHazardService';
 import { DROUGHT_WATER_STRESS_GUIDANCE } from './droughtGuidance';
 
 export { DROUGHT_WATER_STRESS_GUIDANCE };
@@ -70,6 +69,7 @@ export class ClimateResilienceService {
     const suburb = parcel.suburb || parcel.allotmentArea || 'Cape Town Metro';
 
     // Evaluate statutory riverine floodlines and coastal setback lines via EnvironmentalHazardService
+    const { EnvironmentalHazardService } = await import('@/services/spatial/EnvironmentalHazardService');
     const hazardAssessment = await EnvironmentalHazardService.evaluateCoordinateAsync(coords);
 
     const riverineHazards = hazardAssessment.allHazards.filter((h) => h.category === 'RIVERINE_FLOOD');

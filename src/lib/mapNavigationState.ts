@@ -29,7 +29,7 @@
  * DEPENDENCIES:
  *   - @/types/domain (ParcelRecord, LngLatTuple, isValidLngLat, isNullIsland)
  *   - @/hooks/useDrawings (Drawing type)
- *   - @/source_connectors/cctOpenDataClient (CADASTRE_PARCELS_STORE)
+ *   - @/fixtures/cadastreDemoFixtures (CADASTRE_PARCELS_STORE)
  *
  * DATA FLOW:
  *   Input:
@@ -39,6 +39,9 @@
  *     ResolvedMapHandoff consumed by MapPage.tsx
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Imported CADASTRE_PARCELS_STORE from Turf-free
+ *     `@/fixtures/cadastreDemoFixtures` so callers never pull
+ *     `cctOpenDataClient` or `vendor-turf` into shell/non-map chunks.
  *   - Uses string-literal `mode` discriminant rather than boolean flags so
  *     narrowing remains sound without strictNullChecks in tsconfig.json
  *   - Legacy router state shapes (bare string focusErf, center-only focusErf,
@@ -49,7 +52,7 @@
  *   - Never add suffix matching (endsWith) or loose erfNumber matching against
  *     CADASTRE_PARCELS_STORE
  *   - Always preserve EPSG:4326 [longitude, latitude] ordering and reject [0, 0]
- *   - Keep this module free of React and Firebase imports
+ *   - Keep this module free of React, Firebase, and Turf imports
  * ============================================================
  */
 

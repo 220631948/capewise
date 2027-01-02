@@ -189,6 +189,13 @@ const getSpeechRecognitionCtor = (): (new () => any) | null =>
     ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null)
     : null;
 
+export interface OmniSearchOpenDetail {
+  query?: string;
+  notice?: string | null;
+  requiresAuth?: boolean;
+  mode?: FilterMode;
+}
+
 interface OmniSearchPaletteProps {
   onSelectResult?: (result: any) => void;
   className?: string;
@@ -196,6 +203,10 @@ interface OmniSearchPaletteProps {
   onToggleLayer?: (layerId: string) => void;
   inline?: boolean;
   mapCenter?: { lat: number; lng: number };
+  /** Opens the palette immediately on mount (used when lazy-loaded by AppLayout trigger or Cmd+K). */
+  defaultOpen?: boolean;
+  /** Initial detail payload captured from an `omni:open` event fired before the chunk mounted. */
+  initialOpenDetail?: OmniSearchOpenDetail | null;
 }
 
 export function isDemoFixtureHit(hit: any): boolean {
@@ -295,15 +306,23 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
   activeLayers,
   onToggleLayer,
   inline = false,
-  mapCenter
+  mapCenter,
+  defaultOpen = false,
+  initialOpenDetail = null,
 }) => {
   const { activeLayers: storeActiveLayers } = useMapLayerStore();
   const effectiveActiveLayers = activeLayers ?? storeActiveLayers;
-  const [isOpen, setIsOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [externalNotice, setExternalNotice] = useState<string | null>(null);
-  const [externalRequiresAuth, setExternalRequiresAuth] = useState(false);
-  const [filterMode, setFilterMode] = useState<FilterMode>('all');
+  const [isOpen, setIsOpen] = useState(Boolean(defaultOpen || initialOpenDetail));
+  const [query, setQuery] = useState(
+    typeof initialOpenDetail?.query === 'string' ? initialOpenDetail.query : '',
+  );
+  const [externalNotice, setExternalNotice] = useState<string | null>(
+    initialOpenDetail?.notice ?? null,
+  );
+  const [externalRequiresAuth, setExternalRequiresAuth] = useState(
+    Boolean(initialOpenDetail?.requiresAuth),
+  );
+  const [filterMode, setFilterMode] = useState<FilterMode>(initialOpenDetail?.mode ?? 'all');
   const [instantCadastreResults, setInstantCadastreResults] = useState<any[]>([]);
   const [matchingSuburbs, setMatchingSuburbs] = useState<SuburbListItem[]>([]);
   const [matchingLayers, setMatchingLayers] = useState<VectorLayerConfig[]>([]);

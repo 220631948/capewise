@@ -69,6 +69,7 @@ import {
   Activity
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { AccessibleChartContainer } from '@/components/ui/AccessibleChartContainer';
 import { 
@@ -386,6 +387,7 @@ export const FeatureVerificationPage: React.FC = () => {
   };
 
   return (
+    <MotionConfigBridge>
     <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8 font-sans bg-surface-900/20 rounded-3xl border border-surface-200/50 backdrop-blur-md">
       {/* Header Banner */}
       <div className="bg-elevated text-fg-primary rounded-2xl p-6 sm:p-10 border border-border-default shadow-sm relative overflow-hidden">
@@ -1046,5 +1048,6 @@ export const FeatureVerificationPage: React.FC = () => {
 
       </div>
     </div>
+    </MotionConfigBridge>
   );
 };

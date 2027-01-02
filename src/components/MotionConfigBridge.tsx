@@ -12,10 +12,11 @@
  *   - Wrap children in <MotionConfig reducedMotion={isMotionReduced ? 'always' : 'user'}>
  *
  * ARCHITECTURE ROLE:
- *   Mounted inside lazy-loaded motion routes and layouts (LandingPage,
- *   AppLayout, SignInPage, SignUpPage, RegisterTenantPage, SourcesPage)
- *   so non-motion public routes (/rates, /verify, /privacy) never preload
- *   or download vendor-motion.
+ *   Mounted inside lazy-loaded motion routes and components (LandingPage,
+ *   MapPage, SuperAdminDashboard, FeatureVerificationPage, TasksPage,
+ *   TenantUserRolePage, DrawingsPage, TenantSwitcher, SignInPage, SignUpPage,
+ *   RegisterTenantPage, SourcesPage) so AppRouteShell and non-motion public
+ *   routes (/rates, /verify, /privacy) never preload or download vendor-motion.
  *
  * KEY ELEMENTS:
  *   - MotionConfigBridge (named export)

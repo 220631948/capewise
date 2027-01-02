@@ -100,6 +100,10 @@ function makeCleanAssets() {
       'import{a as r}from"./vendor-react-RRR.js";export function StrScreenerPage(){return r("div",null,"str")}',
     'WaterResilienceScreenerPage-WRS1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function WaterResilienceScreenerPage(){return r("div",null,"water")}',
+    'AppRouteShell-ARS1.js':
+      'const __vite__mapDeps=["assets/vendor-firebase-VF1.js","assets/vendor-turf-T1.js","assets/vendor-motion-VM1.js"];' +
+      'import{a as r}from"./vendor-react-RRR.js";' +
+      'export function AppRouteShell(){return r("div",null,import("./OmniSearchPalette-OS1.js"))}',
     'SelectionWorkbench-SW1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function SelectionWorkbench(){const fb=()=>import("./locationQueryService-LQ1.js");return r("div",null,fb)}',
     'locationQueryService-LQ1.js':
@@ -354,6 +358,35 @@ describe('verify-lazy-chunk-boundaries', () => {
       ),
       `Expected WaterResilienceScreenerPage SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
     );
+  });
+
+  test('verifyDistAssets fails when AppRouteShell statically imports Firebase, Turf, Motion, cctOpenDataClient, geminiService, or Algolia', () => {
+    const forbiddenChunks = [
+      { file: 'vendor-firebase-VF1.js', label: 'vendor-firebase' },
+      { file: 'vendor-turf-T1.js', label: 'vendor-turf' },
+      { file: 'vendor-motion-VM1.js', label: 'vendor-motion' },
+      { file: 'cctOpenDataClient-COD1.js', label: 'cctOpenDataClient' },
+      { file: 'geminiService-G2.js', label: 'geminiService' },
+      { file: 'vendor-algolia-VA1.js', label: 'vendor-algolia' },
+    ];
+
+    for (const target of forbiddenChunks) {
+      const assets = makeCleanAssets();
+      assets[target.file] = 'export const heavy=()=>null;';
+      assets['AppLayout-AL1.js'] =
+        `import{heavy as h}from"./${target.file}";export function AppLayout(){return h()}`;
+      assets['AppRouteShell-ARS1.js'] =
+        'import{AppLayout as a}from"./AppLayout-AL1.js";export function AppRouteShell(){return a()}';
+
+      const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
+      assert.strictEqual(result.ok, false, `Expected AppRouteShell failure for ${target.label}`);
+      assert.ok(
+        result.violations.some(
+          (v) => v.includes('AppRouteShell-ARS1.js') && v.includes(target.file),
+        ),
+        `Expected AppRouteShell ${target.label} leak violation, got: ${result.violations.join('\n')}`,
+      );
+    }
   });
 
   test('isEsModuleWorkerChunk distinguishes ES module workers from IIFE workers', () => {

@@ -24,9 +24,9 @@
  *   - Embedded TenantSwitcher and SignOutButton.
  *
  * DEPENDENCIES:
- *   - react-router (NavLink, useLocation); motion/react; lucide-react.
+ *   - react-router (NavLink, useLocation); lucide-react.
  *   - @/contexts/AuthContext (useAuth), @/contexts/useProfile (role/browse helpers).
- *   - ./TenantSwitcher; ../auth/SignOutButton; @/lib/utils (cn).
+ *   - ./TenantSwitcher (lazy-loaded for authenticated users); ../auth/SignOutButton; @/lib/utils (cn).
  *
  * DATA FLOW:
  *   Input:
@@ -35,6 +35,9 @@
  *     Navigation links; browseMode toggle; context-based rendering.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Replaced motion/react animations with CSS width/opacity transitions
+ *     (motion-reduce:transition-none) and lazy-loaded TenantSwitcher behind Boolean(user)
+ *     so CollapsibleSidebar keeps vendor-motion and vendor-firebase out of AppRouteShell.
  *   - 2026-12-25: Rendered optional route manifest badge chips (e.g. 'Preview' for Lab pre-screeners) on expanded sidebar items.
  *   - 2026-12-21: Aligned sidebar brand header on primary-600 MapPin icon and CapeWise GIS label to match AppLayout; removed animate-spin-slow from Admin Suite Globe icon.
  *   - 2026-12-21: Locked sidebar items (and /app/profile in bottomNavItems) now
@@ -67,9 +70,8 @@
  *   - Lab group is adminOnly; standard users reach diagnostics via direct URL (preserved routes).
  * ============================================================
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router';
-import { motion, AnimatePresence } from 'motion/react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -87,9 +89,12 @@ import {
   NAV_GROUP_DEFINITIONS,
   getSidebarGroups,
 } from '@/config/routeManifest';
-import { TenantSwitcher } from './TenantSwitcher';
 import { SignOutButton } from '../auth/SignOutButton';
 import { Button } from '@/components/ui/Button';
+
+const TenantSwitcher = lazy(() =>
+  import('./TenantSwitcher').then((m) => ({ default: m.TenantSwitcher })),
+);
 
 interface CollapsibleSidebarProps {
   isCollapsed: boolean;
@@ -171,15 +176,17 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
   };
 
   return (
-    <motion.aside
+    <aside
       id="workspace-sidebar"
       aria-label="Workspace Sidebar"
-      initial={fluid ? undefined : { width: isCollapsed ? 64 : 260 }}
-      animate={fluid ? undefined : { width: isCollapsed ? 64 : 260 }}
-      transition={fluid ? undefined : { type: 'spring', stiffness: 300, damping: 30 }}
       className={cn(
         "relative flex flex-col h-full bg-surface-50 dark:bg-surface-100 border-r border-surface-200 dark:border-surface-300 text-surface-900 select-none z-[var(--z-tool-strip,30)] font-sans shadow-2xl",
-        fluid ? "w-full" : "shrink-0",
+        fluid
+          ? "w-full"
+          : cn(
+              "shrink-0 transition-[width] duration-200 ease-out motion-reduce:transition-none",
+              isCollapsed ? "w-16" : "w-[260px]",
+            ),
         className
       )}
     >
@@ -194,24 +201,16 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
             <MapPin className="h-4.5 w-4.5" aria-hidden="true" />
           </div>
           
-          <AnimatePresence initial={false}>
-            {!isCollapsed && (
-              <motion.div
-                initial={{ opacity: 0, x: -12 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -12 }}
-                transition={{ duration: 0.15 }}
-                className="flex flex-col font-display leading-tight min-w-0 flex-1"
-              >
-                <span className="font-bold text-sm tracking-tight text-surface-900 truncate">
-                  CapeWise GIS
-                </span>
-                <span className="font-mono text-caption tracking-wider text-surface-500 mt-0.5 truncate" title="Cape Town property intelligence">
-                  Property intelligence
-                </span>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {!isCollapsed && (
+            <div className="flex flex-col font-display leading-tight min-w-0 flex-1 transition-opacity duration-150 motion-reduce:transition-none">
+              <span className="font-bold text-sm tracking-tight text-surface-900 truncate">
+                CapeWise GIS
+              </span>
+              <span className="font-mono text-caption tracking-wider text-surface-500 mt-0.5 truncate" title="Cape Town property intelligence">
+                Property intelligence
+              </span>
+            </div>
+          )}
         </Link>
 
         {/* Toggle Collapse Button Desktop */}
@@ -289,16 +288,9 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                 <div className="h-px bg-surface-100 dark:bg-surface-200 my-1.5" />
               )}
 
-              {/* Group items wrapper with height animation */}
-              <AnimatePresence initial={false}>
-                {isOpen && (
-                  <motion.div
-                    initial={isCollapsed ? { opacity: 1, height: 'auto' } : { opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.18 }}
-                    className="overflow-hidden flex flex-col gap-0.5 mt-1"
-                  >
+              {/* Group items wrapper */}
+              {isOpen && (
+                <div className="overflow-hidden flex flex-col gap-0.5 mt-1 transition-opacity duration-150 motion-reduce:transition-none">
                     {group.items.map((item) => {
                       const isLocked = !user && item.guard !== 'public';
                       const isActive =
@@ -323,19 +315,11 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                               )}
                             >
                               <item.icon className="h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors text-surface-500 group-hover:text-surface-900" />
-                              <AnimatePresence initial={false}>
-                                {!isCollapsed && (
-                                  <motion.span
-                                    initial={{ opacity: 0, width: 0 }}
-                                    animate={{ opacity: 1, width: 'auto' }}
-                                    exit={{ opacity: 0, width: 0 }}
-                                    transition={{ duration: 0.12 }}
-                                    className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
-                                  >
-                                    {item.label}
-                                  </motion.span>
-                                )}
-                              </AnimatePresence>
+                              {!isCollapsed && (
+                                <span className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs">
+                                  {item.label}
+                                </span>
+                              )}
                               <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" aria-hidden="true" />
                             </button>
                           ) : (
@@ -362,19 +346,11 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                                 isActive ? "text-primary-600 dark:text-primary-400" : "text-surface-500 group-hover:text-surface-900"
                               )} />
 
-                              <AnimatePresence initial={false}>
-                                {!isCollapsed && (
-                                  <motion.span
-                                    initial={{ opacity: 0, width: 0 }}
-                                    animate={{ opacity: 1, width: 'auto' }}
-                                    exit={{ opacity: 0, width: 0 }}
-                                    transition={{ duration: 0.12 }}
-                                    className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
-                                  >
-                                    {item.label}
-                                  </motion.span>
-                                )}
-                              </AnimatePresence>
+                              {!isCollapsed && (
+                                <span className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs">
+                                  {item.label}
+                                </span>
+                              )}
                               {!isCollapsed && item.badge && (
                                 <span className="z-[var(--z-status,10)] ml-auto shrink-0 rounded-full border border-state-warning/30 bg-state-warning/10 px-1.5 py-0.5 font-mono text-caption font-semibold uppercase tracking-wide text-state-warning">
                                   {item.badge}
@@ -385,9 +361,8 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                         </React.Fragment>
                       );
                     })}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                </div>
+              )}
             </div>
           );
         })}
@@ -417,19 +392,11 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                   )}
                 >
                   <item.icon className="h-4 w-4 shrink-0 z-[var(--z-status,10)] transition-colors text-surface-500 group-hover:text-surface-900" />
-                  <AnimatePresence initial={false}>
-                    {!isCollapsed && (
-                      <motion.span
-                        initial={{ opacity: 0, width: 0 }}
-                        animate={{ opacity: 1, width: 'auto' }}
-                        exit={{ opacity: 0, width: 0 }}
-                        transition={{ duration: 0.12 }}
-                        className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
-                      >
-                        {item.label}
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
+                  {!isCollapsed && (
+                    <span className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs">
+                      {item.label}
+                    </span>
+                  )}
                   <Lock className="w-3 h-3 text-surface-500 ml-auto shrink-0 z-[var(--z-status,10)]" aria-hidden="true" />
                 </button>
               );
@@ -455,28 +422,24 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                   isActive ? "text-primary-600 dark:text-primary-400" : "text-surface-500 group-hover:text-surface-900"
                 )} />
 
-                <AnimatePresence initial={false}>
-                  {!isCollapsed && (
-                    <motion.span
-                      initial={{ opacity: 0, width: 0 }}
-                      animate={{ opacity: 1, width: 'auto' }}
-                      exit={{ opacity: 0, width: 0 }}
-                      transition={{ duration: 0.12 }}
-                      className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs"
-                    >
-                      {item.label}
-                    </motion.span>
-                  )}
-                </AnimatePresence>
+                {!isCollapsed && (
+                  <span className="z-[var(--z-status,10)] truncate tracking-wide flex-1 text-xs">
+                    {item.label}
+                  </span>
+                )}
               </NavLink>
             );
           })}
         </div>
 
-        {/* Workspace/Tenant Switcher Partition Selection */}
-        <div className="py-2.5 border-t border-surface-200/60 dark:border-surface-300/60">
-          <TenantSwitcher isCollapsed={isCollapsed} />
-        </div>
+        {/* Workspace/Tenant Switcher Partition Selection (authenticated users only) */}
+        {Boolean(user) && (
+          <div className="py-2.5 border-t border-surface-200/60 dark:border-surface-300/60">
+            <Suspense fallback={null}>
+              <TenantSwitcher isCollapsed={isCollapsed} />
+            </Suspense>
+          </div>
+        )}
 
         {/* User Card */}
         <div
@@ -518,26 +481,18 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
             )
           )}
 
-          <AnimatePresence initial={false}>
-            {!isCollapsed && (
-              <motion.div
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -10 }}
-                transition={{ duration: 0.12 }}
-                className="flex flex-col min-w-0"
-              >
-                <span className="text-xs font-semibold text-surface-900 truncate leading-none mb-1">
-                  {!user ? 'Guest' : user?.displayName || 'Advisory Agent'}
+          {!isCollapsed && (
+            <div className="flex flex-col min-w-0 transition-opacity duration-150 motion-reduce:transition-none">
+              <span className="text-xs font-semibold text-surface-900 truncate leading-none mb-1">
+                {!user ? 'Guest' : user?.displayName || 'Advisory Agent'}
+              </span>
+              {user && (
+                <span className="text-[10px] font-mono text-surface-500 truncate lowercase">
+                  {user?.email || 'portal-default@capewise.gov'}
                 </span>
-                {user && (
-                  <span className="text-[10px] font-mono text-surface-500 truncate lowercase">
-                    {user?.email || 'portal-default@capewise.gov'}
-                  </span>
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Quick actions or Sign Out */}
@@ -548,6 +503,6 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
           />
         )}
       </div>
-    </motion.aside>
+    </aside>
   );
 };

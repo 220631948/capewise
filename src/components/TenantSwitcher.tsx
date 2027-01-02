@@ -109,6 +109,7 @@ import { signInWithCustomToken } from 'firebase/auth';
 import { collection, getDocs } from 'firebase/firestore';
 import { AlertTriangle, Building2, ChevronDown, Check, Loader2, RefreshCw, Shield, UserCheck } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { MotionConfigBridge } from '@/components/MotionConfigBridge';
 import { cn } from '@/lib/utils';
 import { auditService } from '@/services/AuditService';
 import { invalidateTenantBrandingCache } from '@/services/branding/clientBranding';
@@ -397,6 +398,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
   }
 
   return (
+    <MotionConfigBridge>
     <div className="relative w-full px-1" onKeyDown={handleListboxKeyDown}>
       {/* ADM-003: a workspace switch that did not take effect must stay visible.
           A toast is transient and dismissible; this card states which partition is
@@ -564,6 +566,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({ isCollapsed = fa
         )}
       </AnimatePresence>
     </div>
+    </MotionConfigBridge>
   );
 };
 export default TenantSwitcher;
