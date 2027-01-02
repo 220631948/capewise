@@ -466,22 +466,22 @@ describe('Tier-0 planning engine agent-core tools', () => {
     assert.deepEqual(potData.defaultAssumptions, []);
 
     // 3. Map-anchored PermitWise prescreen -> chains cct_zoning + cct_parcels + permitwise_prescreen
-    const pwRun = await engine.run(
+    const prescreenRun = await engine.run(
       {
         query: 'Run PermitWise statutory prescreen for this parcel',
         center: [18.465, -33.98],
       },
       AUTH_CTX
     );
-    assert.equal(pwRun.plan.intent, 'permitwise_prescreen');
+    assert.equal(prescreenRun.plan.intent, 'permitwise_prescreen');
     assert.deepEqual(
-      pwRun.stepResults.map((s) => s.toolName),
+      prescreenRun.stepResults.map((s) => s.toolName),
       ['cct_zoning', 'cct_parcels', 'permitwise_prescreen', 'evidence_compile']
     );
-    assert.equal(pwRun.stepResults[2].ok, true);
-    const pwJson = pwRun.stepResults[2].result?.content.find((c) => c.type === 'json');
-    assert.ok(pwJson && pwJson.type === 'json');
-    const pwData = pwJson.data as {
+    assert.equal(prescreenRun.stepResults[2].ok, true);
+    const prescreenJson = prescreenRun.stepResults[2].result?.content.find((c) => c.type === 'json');
+    assert.ok(prescreenJson && prescreenJson.type === 'json');
+    const prescreenData = prescreenJson.data as {
       sg26: string;
       attestedEvidence: {
         evidenceProvenance: string;
@@ -492,12 +492,12 @@ describe('Tier-0 planning engine agent-core tools', () => {
         };
       };
     };
-    assert.equal(pwData.sg26, 'C01600070000104200000');
-    assert.equal(pwData.attestedEvidence.evidenceProvenance, 'USER_SUPPLIED_UNVERIFIED');
-    assert.equal(pwData.attestedEvidence.layers.heritage.status, 'ATTESTED');
-    assert.equal(pwData.attestedEvidence.layers.coastal.status, 'ATTESTED');
-    assert.equal(pwData.attestedEvidence.layers.flood.status, 'ATTESTED');
-    assert.equal(pwRun.stepResults[2].result?.evidence[0].geometryType, 'polygon');
+    assert.equal(prescreenData.sg26, 'C01600070000104200000');
+    assert.equal(prescreenData.attestedEvidence.evidenceProvenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(prescreenData.attestedEvidence.layers.heritage.status, 'ATTESTED');
+    assert.equal(prescreenData.attestedEvidence.layers.coastal.status, 'ATTESTED');
+    assert.equal(prescreenData.attestedEvidence.layers.flood.status, 'ATTESTED');
+    assert.equal(prescreenRun.stepResults[2].result?.evidence[0].geometryType, 'polygon');
   });
 
   it('degrades safely when upstream ArcGIS lookups fail for chained map-anchored plans', async () => {
