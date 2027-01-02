@@ -161,6 +161,7 @@ export interface ImportRouteDependencies {
   gisUploadRateLimitMax?: number;
   stagedUploadTtlMs?: number;
   jobTtlMs?: number;
+  onLayerMutated?: (layerId: string) => void;
 }
 
 interface StagedGisUpload {
@@ -882,6 +883,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
       });
 
       deps.invalidateLayerTileCache?.([layerId]);
+      deps.onLayerMutated?.(layerId);
       job.resultLayerId = layerId;
     }
 
@@ -1015,6 +1017,8 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     },
   ): Promise<number> {
     const layerDocRef = db.collection('imported_geojson').doc(layerId);
+    const featuresColRef = layerDocRef.collection('features');
+    const writtenIds = new Set<string>();
     let nextFeaturesVersion = metadata.featuresVersion ?? 1;
     if (metadata.incrementVersion && typeof layerDocRef.get === 'function') {
       try {
@@ -1032,17 +1036,18 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         // Fall back to explicit version floor when parent read is unavailable.
       }
     }
-
     for (let start = 0; start < features.length; start += FIRESTORE_BATCH_LIMIT) {
       const slice = features.slice(start, start + FIRESTORE_BATCH_LIMIT);
       const batch = db.batch();
       slice.forEach((f, offset) => {
         const idx = start + offset;
+        const featureDocId = `f-${idx}`;
+        writtenIds.add(featureDocId);
         const spatialBuckets = computeDocumentSpatialBuckets({
           geometry: f.geometry as { type?: unknown; coordinates?: unknown },
         });
-        batch.set(layerDocRef.collection('features').doc(`f-${idx}`), {
-          id: `f-${idx}`,
+        batch.set(featuresColRef.doc(featureDocId), {
+          id: featureDocId,
           type: f.type,
           geometry: f.geometry,
           properties: f.properties ?? {},
@@ -1053,6 +1058,21 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
         });
       });
       await batch.commit();
+    }
+
+    // When overwriting an existing layer, remove stale trailing feature docs
+    // (f-M..N-1) before updating the parent doc so readers never merge old and new features.
+    if (nextFeaturesVersion > 1 && typeof featuresColRef.get === 'function') {
+      const existingSnap = await featuresColRef.get();
+      const staleDocs = existingSnap.docs.filter((doc) => !writtenIds.has(doc.id));
+      for (let start = 0; start < staleDocs.length; start += FIRESTORE_BATCH_LIMIT) {
+        const slice = staleDocs.slice(start, start + FIRESTORE_BATCH_LIMIT);
+        const batch = db.batch();
+        for (const staleDoc of slice) {
+          batch.delete(featuresColRef.doc(staleDoc.id));
+        }
+        await batch.commit();
+      }
     }
 
     // Parent doc last so live snapshot listeners never read a partial layer.
@@ -1078,6 +1098,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
     });
 
     deps.invalidateLayerTileCache?.([layerId]);
+    deps.onLayerMutated?.(layerId);
     return nextFeaturesVersion;
   }
 

@@ -770,6 +770,7 @@ import { propertySpatialContextService } from './src/services/PropertySpatialCon
 import { coctFY2025 } from './src/services/SpatialComputationService.ts';
 import { CAPE_TOWN_RECORDED_PLACES } from './src/services/neighborhood/fixtures.ts';
 import { COCT_UDZ_GEOJSON } from './src/data/coctUdzBoundaries.ts';
+import { COCT_CONTOURS_SEED_GEOJSON } from './src/data/coctContoursSeed.ts';
 import { renderMapShell, warmMapShellCache } from './src/entry-server.tsx';
 import {
   preloadProductionIndexHtml,
@@ -1011,6 +1012,17 @@ const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
+});
+
+// Authenticated vector-tile rate limiter for /api/tiles/:layerId/:z/:x/:y.pbf.
+// Generous per-minute burst budget for MapLibre viewport panning/zooming while
+// protecting Firestore subcollection reads and geojson-vt index builds.
+const layerTileLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many vector tile requests, please try again later.", code: "RATE_LIMITED" },
 });
 
 // Baseline API rate limiter applied to /api/* ahead of route-level auth and
@@ -2073,6 +2085,7 @@ async function startServer() {
     referenceProviders: {
       provincial_cadastre: () => getProvincialCadastreGeoJson() as GeoJSON.FeatureCollection,
       coct_udz: () => COCT_UDZ_GEOJSON as GeoJSON.FeatureCollection,
+      contours: () => COCT_CONTOURS_SEED_GEOJSON as GeoJSON.FeatureCollection,
     },
   });
 
@@ -5438,7 +5451,7 @@ async function startServer() {
   // Kill switch defaults off; any non-200 keeps the client on /api/tiles.
   app.get('/api/tiles/pmtiles/cadastre', pmtilesDescriptorLimiter, createCadastrePmtilesDescriptorHandler());
 
-  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', requireAuth(), async (req, res) => {
+  app.get('/api/tiles/:layerId/:z/:x/:y.pbf', layerTileLimiter, requireAuth(), async (req, res) => {
     // requireAuth() in the chain widens Express's route-param inference to string | string[];
     // this route has no wildcard segment, so every param is always a plain string.
     const { layerId, z, x, y } = req.params as Record<string, string>;
