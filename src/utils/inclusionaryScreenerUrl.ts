@@ -78,11 +78,10 @@ export const INCLUSIONARY_MANUAL_ZONES: readonly InclusionaryManualZoneOption[] 
   { code: 'GB3', label: 'GB3 — General Business Subzone 3' },
   { code: 'GB4', label: 'GB4 — General Business Subzone 4' },
   { code: 'GB5', label: 'GB5 — General Business Subzone 5' },
+  { code: 'GB6', label: 'GB6 — General Business Subzone 6' },
   { code: 'GB7', label: 'GB7 — General Business Subzone 7 (CBD)' },
   { code: 'LB1', label: 'LB1 — Local Business Subzone 1' },
   { code: 'LB2', label: 'LB2 — Local Business Subzone 2' },
-  { code: 'SR1', label: 'SR1 — Single Residential 1' },
-  { code: 'SR2', label: 'SR2 — Single Residential 2' },
 ] as const;
 
 const STRICT_ZONE_CODE_RE = /^[A-Z]{2,4}\d{0,2}$/;

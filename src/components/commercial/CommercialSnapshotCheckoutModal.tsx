@@ -723,6 +723,58 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 </div>
               )}
 
+              {/* Pre-checkout statutory verification summary when structured provenance metadata is supplied */}
+              {metadata &&
+                (typeof metadata.shrzVerificationStatus === 'string' ||
+                  typeof metadata.s13quatScheduleApplied === 'string' ||
+                  typeof metadata.zoningEligible === 'boolean') && (
+                  <div
+                    data-testid="checkout-provenance-summary"
+                    className="rounded-lg border border-border-default bg-muted p-3 text-xs space-y-1.5"
+                  >
+                    <p className="font-semibold text-fg-primary flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+                      Pre-Checkout Statutory Verification Summary
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-fg-secondary">
+                      {typeof metadata.zoningEligible === 'boolean' && (
+                        <div>
+                          <span className="block">DMS 2015 Zoning:</span>
+                          <span className="font-semibold text-fg-primary">
+                            {metadata.zoningEligible
+                              ? `Eligible${typeof metadata.zoningCode === 'string' && metadata.zoningCode ? ` (${metadata.zoningCode})` : ''}`
+                              : `Ineligible${typeof metadata.zoningCode === 'string' && metadata.zoningCode ? ` (${metadata.zoningCode})` : ''}`}
+                          </span>
+                        </div>
+                      )}
+                      {typeof metadata.shrzVerificationStatus === 'string' && (
+                        <div>
+                          <span className="block">SHRZ Status:</span>
+                          <span className="font-semibold text-fg-primary">
+                            {metadata.shrzVerificationStatus === 'gazetted_zone_match'
+                              ? `Gazetted Match${typeof metadata.shrzGazetteNotice === 'string' && metadata.shrzGazetteNotice ? ` (${metadata.shrzGazetteNotice})` : ''}`
+                              : metadata.shrzVerificationStatus === 'outside_gazetted_zones'
+                                ? 'Outside Gazetted SHRZ'
+                                : 'Unverified'}
+                          </span>
+                        </div>
+                      )}
+                      {typeof metadata.s13quatScheduleApplied === 'string' && (
+                        <div>
+                          <span className="block">Section 13quat Schedule:</span>
+                          <span className="font-semibold text-fg-primary">
+                            {metadata.s13quatScheduleApplied === 'low_cost_residential'
+                              ? '7-Yr Low-Cost (s13quat(3A)(a))'
+                              : metadata.s13quatScheduleApplied === 'new_erection'
+                                ? '11-Yr New Erection (s13quat(3)(a))'
+                                : 'R 0 (None Applied)'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
               {/* Prior Tier 1 credit notice when upgrading an eligible parcel */}
               {isTier2Upgrade && (
                 <div

@@ -42,6 +42,10 @@
  * CHANGE NOTES:
  *   - 2026-12-31: Initial creation for public inclusionary SHRZ screener &
  *     parcel inclusionary tab dossier checkout conversion funnel.
+ *   - 2027-01-01: Replaced unverified boolean shrzEligible with structured
+ *     statutory provenance fields (shrzVerificationStatus, shrzGazetteNotice,
+ *     shrzBoundaryQuality, s13quatLowCostEligible, s13quatScheduleApplied,
+ *     zoningEligible, zoningCode) and added a pre-checkout verification summary.
  *
  * AI AGENT NOTES:
  *   - Never hardcode dossier, credit pack, or Team plan prices; always read
@@ -62,7 +66,11 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 import { PLAN_CATALOG, listCreditPacks } from '@/services/billing/planCatalog';
 import { formatZar } from '@/utils/formatters';
-import type { InclusionaryParkingZone } from '@/services/planning/InclusionaryIncentiveService';
+import type {
+  InclusionaryParkingZone,
+  InclusionaryUdzScheduleApplied,
+} from '@/services/planning/InclusionaryIncentiveService';
+import type { ShrzBoundaryQuality } from '@/data/coctShrzBoundaries';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -70,10 +78,21 @@ const CommercialSnapshotCheckoutModal = lazy(() =>
   }))
 );
 
+export type ShrzVerificationStatus =
+  | 'gazetted_zone_match'
+  | 'outside_gazetted_zones'
+  | 'unverified_unavailable';
+
 export interface InclusionaryCheckoutMetadata {
   sourceRoute: string;
+  zoningCode: string | null;
+  zoningEligible: boolean;
   shrzZoneId: string | null;
-  shrzEligible: boolean;
+  shrzVerificationStatus: ShrzVerificationStatus;
+  shrzGazetteNotice: string | null;
+  shrzBoundaryQuality: ShrzBoundaryQuality | null;
+  s13quatLowCostEligible: boolean;
+  s13quatScheduleApplied: InclusionaryUdzScheduleApplied;
   setAsideSharePct: number;
   bonusFloorFactorPct: number;
   parkingZone: InclusionaryParkingZone;
@@ -103,12 +122,32 @@ export const InclusionaryConversionRail: React.FC<InclusionaryConversionRailProp
 
   const checkoutMetadata: Record<string, unknown> = {
     sourceRoute: metadata.sourceRoute,
+    zoningCode: metadata.zoningCode,
+    zoningEligible: metadata.zoningEligible,
     shrzZoneId: metadata.shrzZoneId,
-    shrzEligible: metadata.shrzEligible,
+    shrzVerificationStatus: metadata.shrzVerificationStatus,
+    shrzGazetteNotice: metadata.shrzGazetteNotice,
+    shrzBoundaryQuality: metadata.shrzBoundaryQuality,
+    s13quatLowCostEligible: metadata.s13quatLowCostEligible,
+    s13quatScheduleApplied: metadata.s13quatScheduleApplied,
     setAsideSharePct: metadata.setAsideSharePct,
     bonusFloorFactorPct: metadata.bonusFloorFactorPct,
     parkingZone: metadata.parkingZone,
   };
+
+  const shrzStatusLabel =
+    metadata.shrzVerificationStatus === 'gazetted_zone_match'
+      ? `Gazetted SHRZ Match (${metadata.shrzGazetteNotice ?? 'National Government Gazette'})`
+      : metadata.shrzVerificationStatus === 'outside_gazetted_zones'
+        ? 'Outside Gazetted Cape Town SHRZ Precincts'
+        : 'Unverified (Missing or Ineligible Parcel Data)';
+
+  const s13quatStatusLabel =
+    metadata.s13quatScheduleApplied === 'low_cost_residential'
+      ? 'Section 13quat(3A)(a) 7-Year Low-Cost Schedule'
+      : metadata.s13quatScheduleApplied === 'new_erection'
+        ? 'Section 13quat(3)(a) 11-Year New-Erection Schedule'
+        : 'R 0 — No Section 13quat Schedule Applied';
 
   return (
     <>
@@ -134,9 +173,37 @@ export const InclusionaryConversionRail: React.FC<InclusionaryConversionRailProp
           <p className="text-sm text-fg-secondary leading-relaxed">{tier2Spec.summary}</p>
           <p className="text-xs text-fg-secondary">
             Statutory basis: {tier2Spec.statutoryBasis}. Prefills your active erf
-            {erfNumber ? ` (Erf ${erfNumber}${suburb ? `, ${suburb}` : ''})` : ''} and inclusionary
-            scenario metadata into a sealed feasibility report.
+            {erfNumber ? ` (Erf ${erfNumber}${suburb ? `, ${suburb}` : ''})` : ''} and verified
+            inclusionary statutory provenance metadata into a sealed feasibility report.
           </p>
+        </div>
+
+        {/* Pre-Checkout Statutory Verification Summary */}
+        <div
+          data-testid="inclusionary-precheckout-summary"
+          className="rounded-xl border border-border-default bg-canvas p-3.5 space-y-2 text-xs"
+        >
+          <p className="font-semibold uppercase tracking-wider text-fg-secondary">
+            Pre-Checkout Statutory Verification Summary
+          </p>
+          <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="space-y-0.5 min-w-0">
+              <dt className="text-fg-secondary">DMS 2015 Zoning Gate</dt>
+              <dd className="font-semibold text-fg-primary break-words">
+                {metadata.zoningEligible
+                  ? `Eligible (${metadata.zoningCode ?? 'Multi-Unit'})`
+                  : `Ineligible${metadata.zoningCode ? ` (${metadata.zoningCode})` : ''}`}
+              </dd>
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <dt className="text-fg-secondary">SHRZ Provenance</dt>
+              <dd className="font-semibold text-fg-primary break-words">{shrzStatusLabel}</dd>
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <dt className="text-fg-secondary">Section 13quat Tax Status</dt>
+              <dd className="font-semibold text-fg-primary break-words">{s13quatStatusLabel}</dd>
+            </div>
+          </dl>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

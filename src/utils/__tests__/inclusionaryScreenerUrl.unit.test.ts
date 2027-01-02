@@ -14,6 +14,7 @@ import {
   buildInclusionaryScreenerPath,
   buildInclusionaryScreenerSearchParams,
   getShrzCorridorReferenceCoord,
+  INCLUSIONARY_MANUAL_ZONES,
   parseInclusionaryArea,
   parseInclusionaryBonus,
   parseInclusionaryCorridor,
@@ -92,5 +93,17 @@ describe('inclusionaryScreenerUrl pure helpers', () => {
     assert.strictEqual(getShrzCorridorReferenceCoord('none'), null);
     assert.strictEqual(getShrzCorridorReferenceCoord(''), null);
     assert.strictEqual(getShrzCorridorReferenceCoord('does-not-exist'), null);
+  });
+
+  it('excludes SR1 and SR2 from INCLUSIONARY_MANUAL_ZONES and includes all eligible multi-unit DMS 2015 zones', () => {
+    const codes = INCLUSIONARY_MANUAL_ZONES.map((z) => z.code);
+    assert.strictEqual(codes.includes('SR1'), false, 'SR1 must be excluded from manual zones');
+    assert.strictEqual(codes.includes('SR2'), false, 'SR2 must be excluded from manual zones');
+    assert.deepStrictEqual(codes, [
+      'GR2', 'GR3', 'GR4', 'GR5', 'GR6',
+      'MU1', 'MU2', 'MU3',
+      'GB1', 'GB2', 'GB3', 'GB4', 'GB5', 'GB6', 'GB7',
+      'LB1', 'LB2',
+    ]);
   });
 });

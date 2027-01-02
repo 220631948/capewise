@@ -47,6 +47,10 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Initial creation for Inclusionary Housing and SHRZ
  *     Incentive-Stacking Calculator.
+ *   - 2027-01-01: Added Section 1(1) low-cost rental cap confirmation,
+ *     Section 13quat(5) 31 March 2030 bring-into-use date, explicit 11-year
+ *     Section 13quat(3)(a) new-erection fallback toggle, National Government
+ *     Gazette SHRZ provenance display, and hardened checkout metadata handoff.
  *
  * AI AGENT NOTES:
  *   - Uses strictly semantic CSS tokens from src/index.css (bg-canvas,
@@ -80,8 +84,12 @@ import {
   DEFAULT_INCLUSIONARY_ASSUMPTIONS,
   InclusionaryIncentiveService,
   type InclusionaryParkingZone,
+  type InclusionaryUdzSchedulePreference,
 } from '@/services/planning/InclusionaryIncentiveService';
-import { InclusionaryConversionRail } from '@/components/planning/InclusionaryConversionRail';
+import {
+  InclusionaryConversionRail,
+  type ShrzVerificationStatus,
+} from '@/components/planning/InclusionaryConversionRail';
 
 export interface InclusionaryParcelContext {
   erfNumber?: string | null;
@@ -145,6 +153,16 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
   const [estimatedBuildCostPerSqmZar, setEstimatedBuildCostPerSqmZar] = useState<number>(
     DEFAULT_INCLUSIONARY_ASSUMPTIONS.estimatedBuildCostPerSqmZar
   );
+  const [udzTaxSchedulePreference, setUdzTaxSchedulePreference] =
+    useState<InclusionaryUdzSchedulePreference>(
+      DEFAULT_INCLUSIONARY_ASSUMPTIONS.udzTaxSchedulePreference
+    );
+  const [lowCostRentalCapConfirmed, setLowCostRentalCapConfirmed] = useState<boolean>(
+    DEFAULT_INCLUSIONARY_ASSUMPTIONS.lowCostRentalCapConfirmed
+  );
+  const [bringIntoUseDate, setBringIntoUseDate] = useState<string>(
+    DEFAULT_INCLUSIONARY_ASSUMPTIONS.bringIntoUseDate
+  );
 
   useEffect(() => {
     onAssumptionsChange?.({
@@ -171,6 +189,9 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
         parkingZone,
         applyAffordableDcExemption,
         estimatedBuildCostPerSqmZar,
+        udzTaxSchedulePreference,
+        lowCostRentalCapConfirmed,
+        bringIntoUseDate,
       }),
     [
       parcel?.zoning,
@@ -184,6 +205,9 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
       parkingZone,
       applyAffordableDcExemption,
       estimatedBuildCostPerSqmZar,
+      udzTaxSchedulePreference,
+      lowCostRentalCapConfirmed,
+      bringIntoUseDate,
     ]
   );
 
@@ -194,6 +218,9 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
     setParkingZone(DEFAULT_INCLUSIONARY_ASSUMPTIONS.parkingZone);
     setApplyAffordableDcExemption(DEFAULT_INCLUSIONARY_ASSUMPTIONS.applyAffordableDcExemption);
     setEstimatedBuildCostPerSqmZar(DEFAULT_INCLUSIONARY_ASSUMPTIONS.estimatedBuildCostPerSqmZar);
+    setUdzTaxSchedulePreference(DEFAULT_INCLUSIONARY_ASSUMPTIONS.udzTaxSchedulePreference);
+    setLowCostRentalCapConfirmed(DEFAULT_INCLUSIONARY_ASSUMPTIONS.lowCostRentalCapConfirmed);
+    setBringIntoUseDate(DEFAULT_INCLUSIONARY_ASSUMPTIONS.bringIntoUseDate);
   };
 
   return (
@@ -353,10 +380,12 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
                 </span>
               </div>
 
-              {/* 7-Year UDZ Tax NPV */}
+              {/* UDZ Section 13quat Tax NPV */}
               <div className="p-4 rounded-xl border border-border-default bg-canvas space-y-1 min-w-0">
                 <span className="text-xs font-semibold uppercase tracking-wide text-fg-secondary block">
-                  7-Yr UDZ Tax NPV
+                  {result.udz.s13quatScheduleApplied === 'new_erection'
+                    ? '11-Yr UDZ Tax NPV'
+                    : '7-Yr UDZ Tax NPV'}
                 </span>
                 <div className="text-base font-bold text-fg-primary font-mono break-words">
                   {result.udz.eligibility.isEligible
@@ -364,9 +393,13 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
                     : 'Unavailable'}
                 </div>
                 <span className="text-xs text-fg-secondary block">
-                  {result.udz.eligibility.isEligible
-                    ? 'Section 13quat(3A)(a) NPV'
-                    : `${result.udz.eligibility.distanceMeters.toLocaleString('en-ZA')} m outside UDZ`}
+                  {!result.udz.eligibility.isEligible
+                    ? `${result.udz.eligibility.distanceMeters.toLocaleString('en-ZA')} m outside UDZ`
+                    : result.udz.s13quatScheduleApplied === 'low_cost_residential'
+                      ? 'Section 13quat(3A)(a) NPV'
+                      : result.udz.s13quatScheduleApplied === 'new_erection'
+                        ? 'Section 13quat(3)(a) 11-yr NPV'
+                        : 'Exceeds s13quat(3A)(a) caps (R 0)'}
                 </span>
               </div>
             </div>
@@ -534,6 +567,56 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
                   Rebates all 6 engineering services on {result.scenario.affordableUnits} affordable unit(s)
                 </span>
               </div>
+
+              {/* Bring-into-Use Date (Section 13quat(5) Sunset) */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="inclusionary-bring-into-use-input"
+                  className="block text-xs font-semibold text-fg-primary"
+                >
+                  Projected Bring-Into-Use Date (s13quat(5))
+                </label>
+                <input
+                  id="inclusionary-bring-into-use-input"
+                  type="date"
+                  value={bringIntoUseDate}
+                  onChange={(e) => setBringIntoUseDate(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-border-control bg-elevated px-3 py-2 text-sm font-mono text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                />
+                <span className="block text-xs text-fg-secondary">
+                  Must be on or before 31 March 2030 statutory sunset
+                </span>
+              </div>
+
+              {/* 1% Monthly Rental Cap Confirmation (Section 1(1)) */}
+              <div className="space-y-1.5 flex flex-col justify-between md:col-span-2">
+                <span className="block text-xs font-semibold text-fg-primary">
+                  Income Tax Act Section 1(1) 1% Monthly Rental Cap
+                </span>
+                <label
+                  htmlFor="inclusionary-rental-cap-switch"
+                  className={`w-full min-h-[44px] rounded-lg border px-3 py-2 text-sm font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                    lowCostRentalCapConfirmed
+                      ? 'border-state-success-border bg-state-success-bg text-state-success'
+                      : 'border-border-control bg-elevated text-fg-secondary'
+                  }`}
+                >
+                  <span>
+                    {lowCostRentalCapConfirmed
+                      ? 'Confirmed: Monthly Rental Does Not Exceed 1% of Unit Cost'
+                      : 'Unconfirmed: Confirm 1% Monthly Rental Cap for Low-Cost Relief'}
+                  </span>
+                  <Switch
+                    id="inclusionary-rental-cap-switch"
+                    checked={lowCostRentalCapConfirmed}
+                    onCheckedChange={setLowCostRentalCapConfirmed}
+                    aria-label="Confirm Income Tax Act Section 1(1) 1 percent monthly rental cap"
+                  />
+                </label>
+                <span className="block text-xs text-fg-secondary">
+                  Computed unit cost: {formatZar(result.udz.unitCostZar, WHOLE_ZAR_OPTIONS)} vs R 350,000 Section 1(1) apartment cap
+                </span>
+              </div>
             </div>
           </div>
 
@@ -669,19 +752,30 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
                       : 'bg-muted text-fg-secondary border-border-default text-xs font-semibold'
                   }
                 >
-                  {result.shrz.isEligible ? 'Inside Indicative SHRZ' : 'Outside Indicative SHRZ'}
+                  {result.shrz.isEligible ? 'Inside Gazetted SHRZ' : 'Outside Gazetted SHRZ'}
                 </Badge>
               </div>
 
               <div className="text-sm text-fg-primary space-y-1">
                 {result.shrz.isEligible ? (
-                  <p className="font-medium flex items-center gap-1.5 text-state-success">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    Matched zone: {result.shrz.zoneName}
-                  </p>
+                  <>
+                    <p className="font-medium flex items-center gap-1.5 text-state-success">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      Matched zone: {result.shrz.zoneName}
+                    </p>
+                    {result.shrz.gazetteNotice && (
+                      <p className="text-xs text-fg-secondary">
+                        Gazette reference:{' '}
+                        <span className="font-semibold text-fg-primary">
+                          {result.shrz.gazetteNotice}
+                        </span>
+                        {result.shrz.effectiveDate ? ` (effective ${result.shrz.effectiveDate})` : ''}
+                      </p>
+                    )}
+                  </>
                 ) : (
                   <p className="text-fg-secondary">
-                    Nearest indicative SHRZ:{' '}
+                    Nearest gazetted SHRZ:{' '}
                     <span className="font-semibold text-fg-primary">
                       {result.shrz.nearestZoneName}
                     </span>{' '}
@@ -690,9 +784,9 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
                 )}
               </div>
 
-              <div className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 text-xs text-fg-secondary space-y-1">
-                <span className="font-semibold text-state-warning block">
-                  Indicative approximate boundary ({result.shrz.boundaryQuality})
+              <div className="rounded-lg border border-state-info-border bg-state-info-bg p-3 text-xs text-fg-secondary space-y-1">
+                <span className="font-semibold text-state-info block">
+                  Gazetted SHRZ boundary ({result.shrz.boundaryQuality}) • {result.shrz.authority}
                 </span>
                 <p>{result.shrz.provenanceNote}</p>
               </div>
@@ -835,12 +929,14 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
             </div>
           </div>
 
-          {/* 6. SARS Section 13quat(3A)(a) 7-Year Low-Cost Residential Tax Allowance */}
+          {/* 6. SARS Section 13quat UDZ Tax Allowance */}
           <div className="rounded-xl border border-border-default bg-canvas p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-fg-primary flex items-center gap-2">
                 <Landmark className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-                Section 13quat(3A)(a) 7-Year Low-Cost Residential Tax Relief
+                {result.udz.s13quatScheduleApplied === 'new_erection'
+                  ? 'Section 13quat(3)(a) 11-Year Standard New-Erection Tax Relief'
+                  : 'Section 13quat(3A)(a) 7-Year Low-Cost Residential Tax Relief'}
               </h3>
               <Badge
                 variant="outline"
@@ -849,6 +945,33 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
                 Promulgated Income Tax Act Schedule
               </Badge>
             </div>
+
+            {result.udz.eligibility.isEligible && (
+              <div
+                className="flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label="Select Section 13quat UDZ depreciation schedule"
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={udzTaxSchedulePreference === 'low_cost_residential' ? 'default' : 'outline'}
+                  onClick={() => setUdzTaxSchedulePreference('low_cost_residential')}
+                  className="min-h-[44px]"
+                >
+                  7-Year Low-Cost (s13quat(3A)(a))
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={udzTaxSchedulePreference === 'new_erection' ? 'default' : 'outline'}
+                  onClick={() => setUdzTaxSchedulePreference('new_erection')}
+                  className="min-h-[44px]"
+                >
+                  11-Year Standard New Erection (s13quat(3)(a))
+                </Button>
+              </div>
+            )}
 
             {result.udz.eligibility.isEligible && result.udz.amortization ? (
               <>
@@ -863,7 +986,8 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
                   </div>
                   <div className="rounded-lg border border-border-default bg-elevated p-3">
                     <span className="text-xs text-fg-secondary block">
-                      Total 7-Year Cash Tax Savings (@ {result.assumptions.marginalTaxRatePercent}%)
+                      Total {result.udz.amortization.annualSchedule.length}-Year Cash Tax Savings (@{' '}
+                      {result.assumptions.marginalTaxRatePercent}%)
                     </span>
                     <span className="text-base font-bold font-mono text-fg-primary">
                       {formatZar(result.udz.totalTaxSavingsZar, WHOLE_ZAR_OPTIONS)}
@@ -871,7 +995,8 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
                   </div>
                   <div className="rounded-lg border border-state-success-border bg-state-success-bg p-3">
                     <span className="text-xs text-state-success block">
-                      7-Year Tax Savings NPV (@ {result.assumptions.discountRatePercent}% disc.)
+                      {result.udz.amortization.annualSchedule.length}-Year Tax Savings NPV (@{' '}
+                      {result.assumptions.discountRatePercent}% disc.)
                     </span>
                     <span className="text-base font-bold font-mono text-fg-primary">
                       {formatZar(result.udz.npvTaxSavingsZar, WHOLE_ZAR_OPTIONS)}
@@ -882,8 +1007,9 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm border-collapse">
                     <caption className="sr-only">
-                      Section 13quat(3A)(a) 7-year low-cost residential depreciation and tax savings
-                      schedule
+                      {result.udz.s13quatScheduleApplied === 'new_erection'
+                        ? 'Section 13quat(3)(a) 11-year standard new-erection depreciation and tax savings schedule'
+                        : 'Section 13quat(3A)(a) 7-year low-cost residential depreciation and tax savings schedule'}
                     </caption>
                     <thead>
                       <tr className="border-b border-border-default text-left text-xs uppercase tracking-wider text-fg-secondary">
@@ -928,6 +1054,56 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
 
                 <p className="text-xs text-fg-secondary">{result.udz.amortization.disclaimer}</p>
               </>
+            ) : result.udz.eligibility.isEligible ? (
+              <div
+                role="status"
+                className="rounded-lg border border-state-warning-border bg-state-warning-bg p-4 space-y-3"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle
+                    className="w-4 h-4 text-state-warning shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-sm font-semibold text-fg-primary">
+                      R 0 — Ineligible for Section 13quat(3A)(a) 7-Year Low-Cost Residential Relief
+                    </p>
+                    <p className="text-xs text-fg-secondary">
+                      Computed unit cost is{' '}
+                      <span className="font-mono font-semibold text-fg-primary">
+                        {formatZar(result.udz.unitCostZar, WHOLE_ZAR_OPTIONS)}
+                      </span>{' '}
+                      (Income Tax Act Section 1(1) low-cost apartment cap:{' '}
+                      <span className="font-mono font-semibold text-fg-primary">
+                        {formatZar(result.udz.lowCostEligibility.costCapZar, WHOLE_ZAR_OPTIONS)}
+                      </span>
+                      ; statutory sunset: 31 March 2030).
+                    </p>
+                  </div>
+                </div>
+
+                {result.udz.lowCostEligibility.ineligibleReasons.length > 0 && (
+                  <ul className="list-disc pl-6 space-y-1 text-xs text-fg-primary">
+                    {result.udz.lowCostEligibility.ineligibleReasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                )}
+
+                {result.udz.canFallbackToNewErection && (
+                  <div className="pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setUdzTaxSchedulePreference('new_erection')}
+                      className="min-h-[44px] border-border-control bg-canvas text-fg-primary hover:bg-muted"
+                    >
+                      Model Standard 11-Year Section 13quat(3)(a) New-Erection Schedule Instead
+                    </Button>
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="rounded-lg border border-border-default bg-muted p-4 space-y-1.5">
                 <p className="text-sm font-semibold text-fg-primary">
@@ -972,8 +1148,21 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
           }
           metadata={{
             sourceRoute,
+            zoningCode: result.zoningCode,
+            zoningEligible: result.status === 'available',
             shrzZoneId: result.status === 'available' ? result.shrz.zoneId : null,
-            shrzEligible: result.status === 'available' ? result.shrz.isEligible : false,
+            shrzVerificationStatus: (result.status === 'available'
+              ? result.shrz.isEligible
+                ? 'gazetted_zone_match'
+                : 'outside_gazetted_zones'
+              : 'unverified_unavailable') as ShrzVerificationStatus,
+            shrzGazetteNotice: result.status === 'available' ? result.shrz.gazetteNotice : null,
+            shrzBoundaryQuality:
+              result.status === 'available' ? result.shrz.boundaryQuality : null,
+            s13quatLowCostEligible:
+              result.status === 'available' ? result.udz.s13quatLowCostEligible : false,
+            s13quatScheduleApplied:
+              result.status === 'available' ? result.udz.s13quatScheduleApplied : 'none',
             setAsideSharePct,
             bonusFloorFactorPct,
             parkingZone,

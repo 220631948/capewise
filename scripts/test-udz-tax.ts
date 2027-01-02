@@ -142,12 +142,16 @@ assert(newErectionCalc.annualSchedule[10].ratePercent === 8, 'Year 11 (final) wr
 assert(newErectionCalc.totalWriteOffZar === 50000000, 'Total write-off equals 100% of Capex (R50,000,000)');
 assert(newErectionCalc.totalTaxSavingsZar === 13500000, 'Total tax savings equals R13,500,000 (27% of R50m)');
 
-// Case C: Low-Cost Residential Units (R20,000,000 Capex, 45% Individual Trust)
+// Case C: Low-Cost Residential Units (R20,000,000 Capex, 45% Individual Trust, compliant s1(1) & s13quat(5))
 const lowCostCalc = UdzTaxService.calculateAmortization({
   capexZar: 20000000,
   projectType: 'low_cost_residential',
   marginalTaxRatePercent: 45,
-  discountRatePercent: 10
+  discountRatePercent: 10,
+  unitType: 'apartment',
+  unitCostZar: 300000,
+  lowCostRentalCapConfirmed: true,
+  bringIntoUseDate: '2028-03-31'
 });
 
 // Income Tax Act s13quat(3A)(a): low-cost residential — 25% in year 1, then 13% in each of the 5 succeeding years, then 10% in the following year (7-year schedule).
@@ -239,8 +243,8 @@ console.log('\n--- 4. Statutory SARS Requirements & Disclaimers ---');
 assert(refurbCalc.sarsRequirements.length >= 4, 'Emits SARS statutory compliance requirements');
 assert(refurbCalc.sarsRequirements.some(r => r.code === 'UDZ-LOC-CERT'), 'Requires the municipal UDZ location certificate');
 assert(refurbCalc.sarsRequirements.some(r => r.code === 'TAX-PRAC'), 'Requires registered tax practitioner verification');
-assert(refurbCalc.sarsRequirements.some(r => r.code === 'LAND-EXCL'), 'Requires Statutory Exclusion of Land Cost (§13quad(1))');
-assert(refurbCalc.disclaimer.includes('Section 13quad'), 'Includes advisory statutory disclaimer');
+assert(refurbCalc.sarsRequirements.some(r => r.code === 'LAND-EXCL'), 'Requires Statutory Exclusion of Land Cost (Section 13quat(1))');
+assert(refurbCalc.disclaimer.includes('Section 13quat'), 'Includes advisory statutory disclaimer');
 
 // 5. GeoJSON Boundary Integrity
 console.log('\n--- 5. GeoJSON Boundaries & GIS Layer ---');

@@ -341,8 +341,8 @@ function runTaxSectionTests(): void {
   );
   assert(
     typeof cbd.provenanceNote === 'string' &&
-      cbd.provenanceNote.includes('26860'),
-    'model: provenanceNote points at Gazette No. 26860',
+      cbd.provenanceNote.includes('26866'),
+    'model: provenanceNote points at Gazette No. 26866',
   );
   assert(
     typeof cbd.illustration?.disclaimer === 'string' &&

@@ -103,13 +103,29 @@ describe('InclusionaryIncentiveCalculator integration and token contracts', () =
     assert.ok(codeBody.includes('border-border-default'));
   });
 
-  it('surfaces fail-closed Unavailable state, draft policy labels, statutory provenance, and conversion rail', () => {
+  it('surfaces fail-closed Unavailable state, draft policy labels, statutory provenance, and hardened conversion rail', () => {
+    const railSource = fs.readFileSync(
+      path.join(ROOT, 'src/components/planning/InclusionaryConversionRail.tsx'),
+      'utf8'
+    );
     assert.ok(calcSource.includes('Unavailable'));
     assert.ok(calcSource.includes('Draft Policy Modeling Assumptions'));
     assert.ok(calcSource.includes('MPBL Item 139'));
     assert.ok(calcSource.includes('Section 13quat(3A)(a)'));
+    assert.ok(calcSource.includes('Section 13quat(3)(a)'));
     assert.ok(calcSource.includes('Social Housing Restructuring Zone (SHRZ)'));
     assert.ok(calcSource.includes('Indicative approximate boundary'));
     assert.ok(calcSource.includes('InclusionaryConversionRail'));
+    assert.ok(railSource.includes('shrzVerificationStatus'));
+    assert.ok(railSource.includes('shrzGazetteNotice'));
+    assert.ok(railSource.includes('s13quatLowCostEligible'));
+    assert.ok(railSource.includes('s13quatScheduleApplied'));
+    assert.ok(railSource.includes('zoningEligible'));
+    assert.ok(railSource.includes('Pre-Checkout Statutory Verification Summary'));
+    assert.equal(
+      railSource.replace(/^\/\*[\s\S]*?\*\//, '').includes('shrzEligible'),
+      false,
+      'InclusionaryConversionRail must not forward unverified boolean shrzEligible'
+    );
   });
 });
