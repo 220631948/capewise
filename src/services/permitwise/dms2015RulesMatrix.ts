@@ -41,6 +41,7 @@ export {
   matchLiquorIntents,
   type DmsZoneCategory,
   type DmsScaleMetric,
+  type DmsScaleConditionEnforcement,
   type DmsScaleCondition,
   type DmsUseEntry,
   type DmsZoneRules,

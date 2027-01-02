@@ -101,12 +101,12 @@ export type SocialFacilityParkingUseCategory =
 
 export interface SocialFacilityParkingOptions {
   useCategory: SocialFacilityParkingUseCategory;
-  parkingZone: 'Standard' | 'PT1' | 'PT2';
+  parkingZone?: 'Standard' | 'PT1' | 'PT2';
   /** Number of learners / children (for Home child care and Place of instruction). */
   learners?: number;
-  /** Number of classrooms (for Place of instruction). */
+  /** @deprecated Ignored by canonical learner-based DMS Item 137 Place of instruction schedule; kept for backward compatibility. */
   classrooms?: number;
-  /** Number of administrative offices (for Place of instruction). */
+  /** @deprecated Ignored by canonical learner-based DMS Item 137 Place of instruction schedule; kept for backward compatibility. */
   offices?: number;
   /** Number of consulting rooms (for Clinic and Medical consulting rooms). */
   consultingRooms?: number;
@@ -115,13 +115,18 @@ export interface SocialFacilityParkingOptions {
 export interface SocialFacilityParkingSchedule {
   useCategory: SocialFacilityParkingUseCategory;
   parkingZone: 'Standard' | 'PT1' | 'PT2';
+  unitCount: number;
+  unitLabel: 'learners' | 'consulting rooms';
   stopAndDropBays: number;
+  /** Canonical staff/classroom bays (Place of instruction) or practitioner/patient bays (Clinic / Medical consulting rooms). */
+  staffOrPractitionerBays: number;
   classroomBays: number;
   officeBays: number;
   consultingRoomBays: number;
   ratioPerConsultingRoom: number | null;
   baseDwellingBays: number;
   totalBaysRequired: number;
+  ratioSummary: string;
   policyReference: string;
   rationale: string;
 }
@@ -682,11 +687,13 @@ export class DevelopmentRightsService {
   }
 
   /**
-   * Computes City of Cape Town DMS Item 137 off-street parking and stop-and-drop
-   * bay requirements for social-infrastructure facilities:
+   * Canonical City of Cape Town DMS Item 137 off-street parking and stop-and-drop
+   * bay calculator for all social-infrastructure facilities:
    * - Home child care (<= 6 children): residential base bays + drop-off consideration
+   *   (Standard: 2 dwelling + 1 stop-and-drop; PT1: 1 dwelling; PT2: 0)
    * - Place of instruction (ECD / crèche / school): 1 stop-and-drop bay per 20 learners
-   *   plus 1 bay per classroom and 1 bay per office (Standard); reduced in PT1; 0 in PT2
+   *   (Standard & PT1) plus 1 staff/classroom bay per 20 learners (Standard) or
+   *   1 staff/classroom bay per 30 learners (PT1); 0 minimum bays in PT2
    * - Clinic & Medical consulting rooms: 2.5 to 5 bays per consulting room by PT zone
    *   (Standard: 4 bays/room for Clinic, 5 bays/room for Medical consulting rooms;
    *   PT1: 2.5 bays/room; PT2: 0 minimum bays).
@@ -694,32 +701,36 @@ export class DevelopmentRightsService {
   public static calculateSocialFacilityParking(
     options: SocialFacilityParkingOptions
   ): SocialFacilityParkingSchedule {
-    const { useCategory, parkingZone } = options;
+    const { useCategory } = options;
+    const parkingZone: 'Standard' | 'PT1' | 'PT2' = options.parkingZone ?? 'Standard';
     const safeLearners = Number.isFinite(options.learners)
       ? Math.max(0, Math.floor(options.learners ?? 0))
-      : 0;
-    const safeClassrooms = Number.isFinite(options.classrooms)
-      ? Math.max(0, Math.floor(options.classrooms ?? 0))
-      : 0;
-    const safeOffices = Number.isFinite(options.offices)
-      ? Math.max(0, Math.floor(options.offices ?? 0))
       : 0;
     const safeConsultingRooms = Number.isFinite(options.consultingRooms)
       ? Math.max(0, Math.floor(options.consultingRooms ?? 0))
       : 0;
+    const isMedical =
+      useCategory === 'CLINIC' || useCategory === 'MEDICAL_CONSULTING_ROOMS';
+    const unitCount = isMedical ? safeConsultingRooms : safeLearners;
+    const unitLabel: 'learners' | 'consulting rooms' = isMedical
+      ? 'consulting rooms'
+      : 'learners';
 
     if (parkingZone === 'PT2') {
       return {
         useCategory,
         parkingZone,
+        unitCount,
+        unitLabel,
         stopAndDropBays: 0,
+        staffOrPractitionerBays: 0,
         classroomBays: 0,
         officeBays: 0,
         consultingRoomBays: 0,
-        ratioPerConsultingRoom:
-          useCategory === 'CLINIC' || useCategory === 'MEDICAL_CONSULTING_ROOMS' ? 0 : null,
+        ratioPerConsultingRoom: isMedical ? 0 : null,
         baseDwellingBays: 0,
         totalBaysRequired: 0,
+        ratioSummary: '0 bays (PT2 Public Transport Zone exemption)',
         policyReference: 'CoCT DMS Item 137 (PT2 Zone — zero off-street minimum)',
         rationale:
           'PT2 Public Transport Zone carries zero minimum off-street parking bays under DMS Item 137; safe pedestrian drop-off management remains advisable.',
@@ -730,45 +741,59 @@ export class DevelopmentRightsService {
       const baseDwellingBays = parkingZone === 'Standard' ? 2 : 1;
       const stopAndDropBays = parkingZone === 'Standard' && safeLearners > 0 ? 1 : 0;
       const totalBaysRequired = baseDwellingBays + stopAndDropBays;
+      const ratioSummary =
+        parkingZone === 'Standard'
+          ? '2 base dwelling bays + 1 visitor stop-and-drop bay (Standard)'
+          : '1 base dwelling bay (PT1)';
       return {
         useCategory,
         parkingZone,
+        unitCount: safeLearners,
+        unitLabel: 'learners',
         stopAndDropBays,
+        staffOrPractitionerBays: 0,
         classroomBays: 0,
         officeBays: 0,
         consultingRoomBays: 0,
         ratioPerConsultingRoom: null,
         baseDwellingBays,
         totalBaysRequired,
+        ratioSummary,
         policyReference: `CoCT DMS Item 137 (${parkingZone} Area — Home child care)`,
         rationale: `Home child care in ${parkingZone} area: ${baseDwellingBays} base dwelling bay${baseDwellingBays === 1 ? '' : 's'}${stopAndDropBays > 0 ? ' plus 1 visitor stop-and-drop bay' : ''}.`,
       };
     }
 
     if (useCategory === 'PLACE_OF_INSTRUCTION') {
-      const rawStopAndDrop = safeLearners > 0 ? Math.ceil(safeLearners / 20) : 0;
-      const stopAndDropBays =
+      const stopAndDropBays = safeLearners > 0 ? Math.ceil(safeLearners / 20) : 0;
+      const staffOrPractitionerBays =
+        safeLearners > 0
+          ? parkingZone === 'Standard'
+            ? Math.ceil(safeLearners / 20)
+            : Math.ceil(safeLearners / 30)
+          : 0;
+      const totalBaysRequired = stopAndDropBays + staffOrPractitionerBays;
+      const ratioSummary =
         parkingZone === 'Standard'
-          ? rawStopAndDrop
-          : Math.ceil(rawStopAndDrop * 0.5);
-      const classroomFactor = parkingZone === 'Standard' ? 1.0 : 0.5;
-      const officeFactor = parkingZone === 'Standard' ? 1.0 : 0.5;
-      const classroomBays = Math.ceil(safeClassrooms * classroomFactor);
-      const officeBays = Math.ceil(safeOffices * officeFactor);
-      const totalBaysRequired = stopAndDropBays + classroomBays + officeBays;
+          ? '1 stop-and-drop bay / 20 learners + 1 staff/classroom bay / 20 learners'
+          : '1 stop-and-drop bay / 20 learners + 1 staff/classroom bay / 30 learners (PT1)';
 
       return {
         useCategory,
         parkingZone,
+        unitCount: safeLearners,
+        unitLabel: 'learners',
         stopAndDropBays,
-        classroomBays,
-        officeBays,
+        staffOrPractitionerBays,
+        classroomBays: staffOrPractitionerBays,
+        officeBays: 0,
         consultingRoomBays: 0,
         ratioPerConsultingRoom: null,
         baseDwellingBays: 0,
         totalBaysRequired,
+        ratioSummary,
         policyReference: `CoCT DMS Item 137 (${parkingZone} Area — Place of instruction)`,
-        rationale: `Place of instruction in ${parkingZone} area: ${stopAndDropBays} stop-and-drop bay${stopAndDropBays === 1 ? '' : 's'} (1 per 20 learners${parkingZone === 'PT1' ? ', PT1 reduced' : ''}), ${classroomBays} classroom bay${classroomBays === 1 ? '' : 's'} (${safeClassrooms} classroom${safeClassrooms === 1 ? '' : 's'}), and ${officeBays} office bay${officeBays === 1 ? '' : 's'} (${safeOffices} office${safeOffices === 1 ? '' : 's'}).`,
+        rationale: `Place of instruction (${safeLearners} learner${safeLearners === 1 ? '' : 's'}) in ${parkingZone} area: ${stopAndDropBays} stop-and-drop bay${stopAndDropBays === 1 ? '' : 's'} (1 per 20 learners) plus ${staffOrPractitionerBays} staff/classroom bay${staffOrPractitionerBays === 1 ? '' : 's'}${parkingZone === 'PT1' ? ' (PT1 reduced)' : ''}.`,
       };
     }
 
@@ -779,22 +804,27 @@ export class DevelopmentRightsService {
         : useCategory === 'MEDICAL_CONSULTING_ROOMS'
           ? 5.0
           : 4.0;
-    const consultingRoomBays = Math.ceil(safeConsultingRooms * ratioPerConsultingRoom);
+    const consultingRoomBays =
+      safeConsultingRooms > 0 ? Math.ceil(safeConsultingRooms * ratioPerConsultingRoom) : 0;
     const label =
       useCategory === 'MEDICAL_CONSULTING_ROOMS' ? 'Medical consulting rooms' : 'Clinic';
 
     return {
       useCategory,
       parkingZone,
+      unitCount: safeConsultingRooms,
+      unitLabel: 'consulting rooms',
       stopAndDropBays: 0,
+      staffOrPractitionerBays: consultingRoomBays,
       classroomBays: 0,
       officeBays: 0,
       consultingRoomBays,
       ratioPerConsultingRoom,
       baseDwellingBays: 0,
       totalBaysRequired: consultingRoomBays,
+      ratioSummary: `${ratioPerConsultingRoom} bays / consulting room (${parkingZone})`,
       policyReference: `CoCT DMS Item 137 (${parkingZone} Area — ${label})`,
-      rationale: `${label} in ${parkingZone} area: ${ratioPerConsultingRoom} bays per consulting room across ${safeConsultingRooms} consulting room${safeConsultingRooms === 1 ? '' : 's'} (${consultingRoomBays} off-street bay${consultingRoomBays === 1 ? '' : 's'}).`,
+      rationale: `${label} (${safeConsultingRooms} consulting room${safeConsultingRooms === 1 ? '' : 's'}) in ${parkingZone} area: ${ratioPerConsultingRoom} bays per consulting room (${consultingRoomBays} off-street bay${consultingRoomBays === 1 ? '' : 's'}).`,
     };
   }
 
@@ -852,109 +882,35 @@ export class DevelopmentRightsService {
   }
 
   /**
-   * Computes City of Cape Town DMS Item 137 off-street parking bay requirements
-   * for social-facility uses:
-   *  - Place of instruction (ECD / Crèche / School): stop-and-drop bays (1 per 20 learners)
-   *    plus classroom/staff bays across Standard, PT1, and PT2 zones.
-   *  - Clinic & Medical consulting rooms: 2.5 to 5 bays per consulting room / practitioner
-   *    across Standard, PT1, and PT2 zones.
+   * @deprecated Use `DevelopmentRightsService.calculateSocialFacilityParking()` directly.
+   * Thin backward-compatible wrapper delegating to the canonical DMS Item 137 calculator.
    */
   public static calculateSocialUseParking(options: {
     useCategory: SocialUseParkingCategory;
     unitCount: number;
     parkingZone?: 'Standard' | 'PT1' | 'PT2';
   }): SocialUseParkingSchedule {
-    const safeUnits = Number.isFinite(options.unitCount)
-      ? Math.max(0, Math.floor(options.unitCount))
-      : 0;
     const parkingZone: 'Standard' | 'PT1' | 'PT2' = options.parkingZone ?? 'Standard';
-    const { useCategory } = options;
-
-    if (useCategory === 'PLACE_OF_INSTRUCTION') {
-      if (parkingZone === 'PT2') {
-        return {
-          useCategory,
-          parkingZone,
-          unitCount: safeUnits,
-          unitLabel: 'learners',
-          stopAndDropBays: 0,
-          staffOrPractitionerBays: 0,
-          totalBaysRequired: 0,
-          ratioSummary: '0 bays (PT2 Public Transport Zone exemption)',
-          policyReference: 'CoCT DMS Item 137 (PT2 Zone — zero off-street minimum)',
-          rationale:
-            'PT2 Public Transport Zone carries zero minimum off-street parking bays under DMS Item 137 (safe drop-off access remains subject to municipal transport sign-off).',
-        };
-      }
-
-      const stopAndDropBays = safeUnits > 0 ? Math.ceil(safeUnits / 20) : 0;
-      const staffOrPractitionerBays =
-        safeUnits > 0
-          ? parkingZone === 'Standard'
-            ? Math.ceil(safeUnits / 20)
-            : Math.ceil(safeUnits / 30)
-          : 0;
-      const totalBaysRequired = stopAndDropBays + staffOrPractitionerBays;
-      const ratioSummary =
-        parkingZone === 'Standard'
-          ? '1 stop-and-drop bay / 20 learners + 1 staff/classroom bay / 20 learners'
-          : '1 stop-and-drop bay / 20 learners + 1 staff bay / 30 learners (PT1)';
-
-      return {
-        useCategory,
-        parkingZone,
-        unitCount: safeUnits,
-        unitLabel: 'learners',
-        stopAndDropBays,
-        staffOrPractitionerBays,
-        totalBaysRequired,
-        ratioSummary,
-        policyReference: `CoCT DMS Item 137 (${parkingZone} Area — Place of instruction)`,
-        rationale: `Place of instruction (${safeUnits} learner${safeUnits === 1 ? '' : 's'}) in ${parkingZone} area: ${stopAndDropBays} stop-and-drop bay${stopAndDropBays === 1 ? '' : 's'} (1 per 20 learners) plus ${staffOrPractitionerBays} staff/classroom bay${staffOrPractitionerBays === 1 ? '' : 's'}.`,
-      };
-    }
-
-    // CLINIC or MEDICAL_CONSULTING_ROOMS (DMS Item 137: 2.5 to 5 bays per consulting room)
-    if (parkingZone === 'PT2') {
-      return {
-        useCategory,
-        parkingZone,
-        unitCount: safeUnits,
-        unitLabel: 'consulting rooms',
-        stopAndDropBays: 0,
-        staffOrPractitionerBays: 0,
-        totalBaysRequired: 0,
-        ratioSummary: '0 bays (PT2 Public Transport Zone exemption)',
-        policyReference: 'CoCT DMS Item 137 (PT2 Zone — zero off-street minimum)',
-        rationale:
-          'PT2 Public Transport Zone carries zero minimum off-street parking bays under DMS Item 137.',
-      };
-    }
-
-    const ratioPerRoom =
-      useCategory === 'MEDICAL_CONSULTING_ROOMS'
-        ? parkingZone === 'Standard'
-          ? 5.0
-          : 2.5
-        : parkingZone === 'Standard'
-          ? 4.0
-          : 2.5;
-
-    const practitionerBays = safeUnits > 0 ? Math.ceil(safeUnits * ratioPerRoom) : 0;
-    const label =
-      useCategory === 'MEDICAL_CONSULTING_ROOMS' ? 'Medical consulting rooms' : 'Clinic';
+    const isPlaceOfInstruction = options.useCategory === 'PLACE_OF_INSTRUCTION';
+    const schedule = this.calculateSocialFacilityParking({
+      useCategory: options.useCategory,
+      parkingZone,
+      ...(isPlaceOfInstruction
+        ? { learners: options.unitCount }
+        : { consultingRooms: options.unitCount }),
+    });
 
     return {
-      useCategory,
-      parkingZone,
-      unitCount: safeUnits,
-      unitLabel: 'consulting rooms',
-      stopAndDropBays: 0,
-      staffOrPractitionerBays: practitionerBays,
-      totalBaysRequired: practitionerBays,
-      ratioSummary: `${ratioPerRoom} bays / consulting room (${parkingZone})`,
-      policyReference: `CoCT DMS Item 137 (${parkingZone} Area — ${label})`,
-      rationale: `${label} (${safeUnits} consulting room${safeUnits === 1 ? '' : 's'}) in ${parkingZone} area: ${ratioPerRoom} bays per consulting room (${practitionerBays} bay${practitionerBays === 1 ? '' : 's'} required).`,
+      useCategory: options.useCategory,
+      parkingZone: schedule.parkingZone,
+      unitCount: schedule.unitCount,
+      unitLabel: schedule.unitLabel,
+      stopAndDropBays: schedule.stopAndDropBays,
+      staffOrPractitionerBays: schedule.staffOrPractitionerBays,
+      totalBaysRequired: schedule.totalBaysRequired,
+      ratioSummary: schedule.ratioSummary,
+      policyReference: schedule.policyReference,
+      rationale: schedule.rationale,
     };
   }
 }

@@ -33,6 +33,7 @@ import { JSDOM } from 'jsdom';
 import { MemoryRouter } from 'react-router';
 import { AuthContext } from '@/contexts/AuthContext';
 import { SocialUseCapacityScreenerCard } from '../SocialUseCapacityScreenerCard';
+import { SocialFacilityWorkbenchTab } from '../SocialFacilityWorkbenchTab';
 import { PermitRightsMatrixView } from '@/components/planning/permitwise/PermitRightsMatrixView';
 import type { ErfRecord } from '@/types/spatial';
 
@@ -99,6 +100,15 @@ function setReactInputValue(input: HTMLInputElement, value: string): void {
   )?.set;
   nativeSetter?.call(input, value);
   input.dispatchEvent(new input.ownerDocument.defaultView!.Event('input', { bubbles: true }));
+}
+
+function setReactSelectValue(select: HTMLSelectElement, value: string): void {
+  const nativeSetter = Object.getOwnPropertyDescriptor(
+    select.ownerDocument.defaultView!.HTMLSelectElement.prototype,
+    'value'
+  )?.set;
+  nativeSetter?.call(select, value);
+  select.dispatchEvent(new select.ownerDocument.defaultView!.Event('change', { bubbles: true }));
 }
 
 describe('SocialUseCapacityScreenerCard deterministic UI behavior', () => {
@@ -210,13 +220,17 @@ describe('SocialUseCapacityScreenerCard deterministic UI behavior', () => {
       );
       assert.ok(warningBadge15.textContent?.includes('Capacity Warning'));
 
-      // Lowering to 6 children fits within 10 max recommended -> ok badge shown
+      // Lowering to 6 children in PT2 (0 off-street parking deduction) fits within 10 max recommended -> ok badge shown
+      const parkingSelect = container.querySelector(
+        '#social-screener-parking-zone'
+      ) as HTMLSelectElement;
       await act(async () => {
+        setReactSelectValue(parkingSelect, 'PT2');
         setReactInputValue(input, '6');
       });
       assert.ok(
         container.querySelector('[data-testid="social-use-capacity-ok-badge"]'),
-        '6 children should fit on 100 m² SR1 parcel'
+        '6 children in PT2 should fit on 100 m² SR1 parcel'
       );
 
       // Raising to 40 children re-triggers warning badge
@@ -359,6 +373,161 @@ describe('PermitRightsMatrixView Clinic & Medical Consulting Rooms Search', () =
         parkingReadout.textContent?.includes('20 bays'),
         `Expected 20 bays for 4 medical consulting rooms, got: ${parkingReadout.textContent}`
       );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = origFetch;
+      cleanup();
+    }
+  });
+});
+
+describe('Cross-Tab UI Parity: SocialUseCapacityScreenerCard vs SocialFacilityWorkbenchTab', () => {
+  test('renders identical primary-right verdict, advisory notices, and parking totals for 40-child ECD on CO1 and 500 m² GR4 capacity', async () => {
+    const { container, cleanup } = setupDom();
+    const { createRoot } = await import('react-dom/client');
+
+    let fetchCallCount = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      fetchCallCount += 1;
+      throw new Error('Unexpected network call');
+    }) as unknown as typeof fetch;
+
+    const root = createRoot(container);
+    try {
+      // 1. 40-child ECD on CO1 (600 m²) — both tabs must agree on Primary Right + advisory notice + 4 bays
+      await act(async () => {
+        root.render(
+          React.createElement(
+            'div',
+            null,
+            React.createElement(SocialUseCapacityScreenerCard, {
+              parcelId: 'C01600070000102900000',
+              zoningCode: 'CO1',
+              parcelAreaM2: 600,
+              erfNumber: '1029',
+              suburb: 'Claremont',
+            }),
+            React.createElement(SocialFacilityWorkbenchTab, {
+              zoningCode: 'CO1',
+              parcelAreaM2: 600,
+              erfNumber: '1029',
+              suburb: 'Claremont',
+              initialFacilityType: 'ecd',
+            })
+          )
+        );
+      });
+
+      const screenerChildren = container.querySelector('#social-screener-children-input') as HTMLInputElement;
+      const workbenchChildren = container.querySelector('#sf-child-count') as HTMLInputElement;
+
+      await act(async () => {
+        setReactInputValue(screenerChildren, '40');
+        setReactInputValue(workbenchChildren, '40');
+      });
+
+      const screenerBadge = container.querySelector('[data-testid="social-use-consent-badge"]')?.textContent || '';
+      const workbenchBadge = container.querySelector('[data-testid="sf-status-badge"]')?.textContent || '';
+      assert.ok(screenerBadge.includes('Primary Right'), `Screener must show Primary Right, got: ${screenerBadge}`);
+      assert.ok(workbenchBadge.includes('Primary Right'), `Workbench must show Primary Right, got: ${workbenchBadge}`);
+
+      const screenerAdvisory = container.querySelector('[data-testid="social-use-advisory-notices"]')?.textContent || '';
+      const workbenchAdvisory = container.querySelector('[data-testid="sf-advisory-notices"]')?.textContent || '';
+      assert.ok(screenerAdvisory.includes('Advisory Review'), 'Screener must display advisory notice for 40-child CO1 ECD');
+      assert.ok(workbenchAdvisory.includes('Advisory Review'), 'Workbench must display advisory notice for 40-child CO1 ECD');
+
+      assert.strictEqual(
+        container.querySelector('[data-testid="social-use-stop-drop-bays"]')?.textContent?.trim(),
+        container.querySelector('[data-testid="sf-stop-drop-bays"]')?.textContent?.trim(),
+        'Stop-and-drop bays must match across both tabs'
+      );
+      assert.strictEqual(
+        container.querySelector('[data-testid="social-use-staff-bays"]')?.textContent?.trim(),
+        container.querySelector('[data-testid="sf-staff-bays"]')?.textContent?.trim(),
+        'Staff/classroom bays must match across both tabs'
+      );
+      assert.ok(
+        container.querySelector('[data-testid="social-use-parking-total"]')?.textContent?.includes('4 bays') &&
+          container.querySelector('[data-testid="sf-parking-total"]')?.textContent?.includes('4 bays'),
+        'Total Item 137 parking bays must match (4 bays) across both tabs'
+      );
+
+      // 2. 500 m² GR4 erf — identical indoor & outdoor child limits with visible floor-basis & deduction labels
+      await act(async () => {
+        root.render(
+          React.createElement(
+            'div',
+            null,
+            React.createElement(SocialUseCapacityScreenerCard, {
+              parcelId: 'C01600070000102900000',
+              zoningCode: 'GR4',
+              parcelAreaM2: 500,
+              erfNumber: '1029',
+              suburb: 'Claremont',
+            }),
+            React.createElement(SocialFacilityWorkbenchTab, {
+              zoningCode: 'GR4',
+              parcelAreaM2: 500,
+              erfNumber: '1029',
+              suburb: 'Claremont',
+              initialFacilityType: 'ecd',
+            })
+          )
+        );
+      });
+
+      await act(async () => {
+        setReactInputValue(
+          container.querySelector('#social-screener-children-input') as HTMLInputElement,
+          '15'
+        );
+        setReactInputValue(
+          container.querySelector('#sf-child-count') as HTMLInputElement,
+          '15'
+        );
+      });
+
+      // Single-storey default: 150 indoor, 75 outdoor
+      assert.ok(
+        container.querySelector('[data-testid="social-use-indoor-cap"]')?.textContent?.includes('150 children') &&
+          container.querySelector('[data-testid="sf-indoor-cap"]')?.textContent?.includes('Max 150 children'),
+        'Single-storey GR4 500m² indoor cap must match (150 children) across both tabs'
+      );
+      assert.ok(
+        container.querySelector('[data-testid="social-use-outdoor-cap"]')?.textContent?.includes('75 children') &&
+          container.querySelector('[data-testid="sf-outdoor-cap"]')?.textContent?.includes('Max 75 children'),
+        'GR4 500m² outdoor cap with parking deduction must match (75 children) across both tabs'
+      );
+
+      const screenerAssumptions =
+        container.querySelector('[data-testid="social-use-assumptions-summary"]')?.textContent || '';
+      const workbenchAssumptions =
+        container.querySelector('[data-testid="sf-assumptions-summary"]')?.textContent || '';
+      assert.ok(screenerAssumptions.includes('Single-storey') && screenerAssumptions.includes('75%'));
+      assert.ok(workbenchAssumptions.includes('Single-storey') && workbenchAssumptions.includes('75%'));
+
+      // Multi-storey toggle: 375 indoor, 75 outdoor across both tabs
+      await act(async () => {
+        setReactSelectValue(
+          container.querySelector('[data-testid="social-use-floor-basis-select"]') as HTMLSelectElement,
+          'multi_storey'
+        );
+        setReactSelectValue(
+          container.querySelector('[data-testid="sf-floor-basis-select"]') as HTMLSelectElement,
+          'multi_storey'
+        );
+      });
+
+      assert.ok(
+        container.querySelector('[data-testid="social-use-indoor-cap"]')?.textContent?.includes('375 children') &&
+          container.querySelector('[data-testid="sf-indoor-cap"]')?.textContent?.includes('Max 375 children'),
+        'Multi-storey GR4 500m² indoor cap must match (375 children) across both tabs'
+      );
+
+      assert.strictEqual(fetchCallCount, 0, 'Cross-tab recalculations must make zero network calls');
     } finally {
       await act(async () => {
         root.unmount();

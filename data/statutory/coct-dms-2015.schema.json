@@ -105,6 +105,10 @@
           "type": "number",
           "minimum": 0
         },
+        "enforcement": {
+          "type": "string",
+          "enum": ["STATUTORY_CEILING", "ADVISORY_REVIEW"]
+        },
         "policyNote": {
           "type": "string",
           "minLength": 1

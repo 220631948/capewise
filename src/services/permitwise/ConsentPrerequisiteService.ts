@@ -90,6 +90,8 @@ export interface ConsentPrerequisiteResult {
   primaryVerdict: PrerequisiteVerdict | 'AMBIGUOUS';
   pathways: PrerequisitePathway[];
   conditionAssessment?: 'SATISFIED' | 'EXCEEDED' | 'NOT_ASSESSABLE';
+  /** Advisory operational review notices (traffic, health, SDP) that do not escalate primary rights to Section 42(b) departures. */
+  advisoryNotices?: string[];
   checklist?: ChecklistItem[];
   checklistProvenance?: ChecklistProvenance;
   ambiguity?: {
@@ -438,26 +440,41 @@ export class ConsentPrerequisiteService {
       };
 
       if (primaryEntry.scaleConditions && primaryEntry.scaleConditions.length > 0) {
-        let hasExceededCondition = false;
+        let hasExceededStatutoryCeiling = false;
         let hasSatisfiedCondition = false;
         let hasMissingCondition = false;
         const exceededNotes: string[] = [];
+        const advisoryNotices: string[] = [];
 
         for (const cond of primaryEntry.scaleConditions) {
           const val = effectiveScale?.[cond.metric];
+          const isAdvisory = cond.enforcement === 'ADVISORY_REVIEW';
           if (val === undefined || val === null) {
-            hasMissingCondition = true;
+            if (!isAdvisory) {
+              hasMissingCondition = true;
+            }
           } else if (cond.max !== undefined && val > cond.max) {
-            hasExceededCondition = true;
-            exceededNotes.push(
-              `${cond.metric.replace(/_/g, ' ')} (${val}) exceeds statutory ceiling of ${cond.max}`
-            );
+            if (isAdvisory) {
+              hasSatisfiedCondition = true;
+              const metricLabel = cond.metric.replace(/_/g, ' ');
+              const detail = cond.policyNote
+                ? sanitizeCopy(cond.policyNote)
+                : `Advisory operational review recommended above ${cond.max} ${metricLabel}.`;
+              advisoryNotices.push(
+                `Advisory Review (${metricLabel}: ${val} > ${cond.max}): ${detail}`
+              );
+            } else {
+              hasExceededStatutoryCeiling = true;
+              exceededNotes.push(
+                `${cond.metric.replace(/_/g, ' ')} (${val}) exceeds statutory ceiling of ${cond.max}`
+              );
+            }
           } else {
             hasSatisfiedCondition = true;
           }
         }
 
-        if (hasExceededCondition) {
+        if (hasExceededStatutoryCeiling) {
           const departurePathway: PrerequisitePathway = {
             verdict: 'DEPARTURE_REQUIRED',
             basis: 'USE_SCALE_CEILING',
@@ -496,6 +513,7 @@ export class ConsentPrerequisiteService {
             },
             primaryVerdict,
             conditionAssessment: 'EXCEEDED',
+            ...(advisoryNotices.length > 0 ? { advisoryNotices } : {}),
             pathways: combinedPathways,
             checklist: getChecklistForVerdict(primaryVerdict),
             checklistProvenance: CHECKLIST_PROVENANCE,
@@ -507,6 +525,10 @@ export class ConsentPrerequisiteService {
             statutoryNotice: sanitizeCopy(zoneRules.statutoryNotice),
             evaluatedAt,
           };
+        }
+
+        if (advisoryNotices.length > 0) {
+          pathway.conditions = [...(pathway.conditions ?? []), ...advisoryNotices];
         }
 
         return {
@@ -529,6 +551,7 @@ export class ConsentPrerequisiteService {
             : hasMissingCondition
               ? 'NOT_ASSESSABLE'
               : undefined,
+          ...(advisoryNotices.length > 0 ? { advisoryNotices } : {}),
           pathways: [pathway],
           coverage: {
             zoneCovered: true,

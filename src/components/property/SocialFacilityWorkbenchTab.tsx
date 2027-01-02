@@ -72,6 +72,7 @@ import {
   type SocialFacilityParkingZone,
   type SocialFacilityType,
 } from '@/services/permitwise/SocialFacilityComplianceService';
+import type { SocialFacilityFloorBasis } from '@/services/ZoningEnvelopeMassingService';
 import type { NearestFireStationSummary } from '@/services/infrastructure/nearestFireStationService';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
@@ -99,6 +100,11 @@ const PARKING_ZONE_OPTIONS: Array<{ value: SocialFacilityParkingZone; label: str
   { value: 'PT2', label: 'PT2 (Public Transport 2 — Zero minimum bays)' },
 ];
 
+const FLOOR_BASIS_OPTIONS: Array<{ value: SocialFacilityFloorBasis; label: string }> = [
+  { value: 'single_storey', label: 'Single-storey footprint (Conservative default)' },
+  { value: 'multi_storey', label: 'Multi-storey permissible GFA' },
+];
+
 function getStatusBadge(status: SocialFacilityComplianceStatus): {
   badgeClass: string;
   label: string;
@@ -118,6 +124,11 @@ function getStatusBadge(status: SocialFacilityComplianceStatus): {
       return {
         badgeClass: 'bg-state-warning-bg text-state-warning border border-state-warning-border',
         label: 'Consent Use Required (Section 42(i))',
+      };
+    case 'DEPARTURE_REQUIRED':
+      return {
+        badgeClass: 'bg-state-warning-bg text-state-warning border border-state-warning-border',
+        label: 'Scale Departure Required (Section 42(b))',
       };
     case 'REZONING_REQUIRED':
     case 'PROHIBITED':
@@ -145,8 +156,7 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
 }) => {
   const [facilityType, setFacilityType] = useState<SocialFacilityType>(initialFacilityType);
   const [childCount, setChildCount] = useState<number>(30);
-  const [classrooms, setClassrooms] = useState<number>(2);
-  const [offices, setOffices] = useState<number>(1);
+  const [floorBasis, setFloorBasis] = useState<SocialFacilityFloorBasis>('single_storey');
   const [consultingRooms, setConsultingRooms] = useState<number>(3);
   const [parkingZone, setParkingZone] = useState<SocialFacilityParkingZone>('Standard');
   const [customAreaInput, setCustomAreaInput] = useState<string>('');
@@ -183,11 +193,10 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
         parcelAreaM2: effectiveAreaM2,
         parkingZone,
         childCount,
-        classrooms,
-        offices,
+        floorBasis,
         consultingRooms,
       }),
-    [effectiveZoning, facilityType, effectiveAreaM2, parkingZone, childCount, classrooms, offices, consultingRooms],
+    [effectiveZoning, facilityType, effectiveAreaM2, parkingZone, childCount, floorBasis, consultingRooms],
   );
 
   useEffect(() => {
@@ -292,6 +301,7 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span
+              data-testid="sf-status-badge"
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${badge.badgeClass}`}
             >
               {evaluation.status === 'PERMITTED_PRIMARY' ||
@@ -409,32 +419,22 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
                 />
               </div>
               <div>
-                <label htmlFor="sf-classrooms" className="block text-xs font-medium text-fg-primary mb-1">
-                  Classrooms
+                <label htmlFor="sf-floor-basis" className="block text-xs font-medium text-fg-primary mb-1">
+                  Indoor Floor Basis
                 </label>
-                <input
-                  id="sf-classrooms"
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={classrooms}
-                  onChange={(e) => setClassrooms(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full rounded-md border border-border-control bg-canvas px-3 py-2 min-h-[44px] text-xs text-fg-primary font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
-              </div>
-              <div>
-                <label htmlFor="sf-offices" className="block text-xs font-medium text-fg-primary mb-1">
-                  Admin Offices
-                </label>
-                <input
-                  id="sf-offices"
-                  type="number"
-                  min={0}
-                  max={20}
-                  value={offices}
-                  onChange={(e) => setOffices(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full rounded-md border border-border-control bg-canvas px-3 py-2 min-h-[44px] text-xs text-fg-primary font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                />
+                <select
+                  id="sf-floor-basis"
+                  data-testid="sf-floor-basis-select"
+                  value={floorBasis}
+                  onChange={(e) => setFloorBasis(e.target.value as SocialFacilityFloorBasis)}
+                  className="w-full rounded-md border border-border-control bg-canvas px-3 py-2 min-h-[44px] text-xs text-fg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                >
+                  {FLOOR_BASIS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </>
           ) : (
@@ -487,6 +487,24 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
             Required Application: <span className="text-primary-700">{evaluation.requiredApplication}</span>
           </p>
         </div>
+
+        {/* Advisory Operational Review Notices (Primary Right at Large Scale) */}
+        {evaluation.advisoryNotices.length > 0 && (
+          <div
+            data-testid="sf-advisory-notices"
+            className="rounded-lg border border-state-info-border bg-state-info-bg p-3.5 text-xs text-fg-primary space-y-1.5"
+          >
+            <div className="flex items-center gap-1.5 font-semibold text-state-info">
+              <Info className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Advisory Operational Review Notice (Primary Right Preserved)</span>
+            </div>
+            <ul className="list-disc pl-5 space-y-1 text-fg-primary">
+              {evaluation.advisoryNotices.map((notice, idx) => (
+                <li key={idx}>{notice}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       {/* Children's Act Space Norms (ECD) + DMS Item 137 Parking */}
@@ -512,6 +530,7 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
                       {evaluation.spaceNorms.requiredIndoorSqm} m² / {evaluation.spaceNorms.availableIndoorSqm} m²
                     </p>
                     <p
+                      data-testid="sf-indoor-cap"
                       className={`mt-1 font-semibold ${
                         evaluation.spaceNorms.indoorCompliant ? 'text-state-success' : 'text-state-error'
                       }`}
@@ -526,6 +545,7 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
                       {evaluation.spaceNorms.requiredOutdoorSqm} m² / {evaluation.spaceNorms.availableOutdoorSqm} m²
                     </p>
                     <p
+                      data-testid="sf-outdoor-cap"
                       className={`mt-1 font-semibold ${
                         evaluation.spaceNorms.outdoorCompliant ? 'text-state-success' : 'text-state-error'
                       }`}
@@ -537,11 +557,18 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
                 </div>
                 <p className="text-fg-primary">
                   Maximum compliant site capacity:{' '}
-                  <strong className="font-mono text-fg-primary">
+                  <strong data-testid="sf-max-cap" className="font-mono text-fg-primary">
                     {evaluation.spaceNorms.maxCompliantChildren} children
                   </strong>{' '}
                   (DMS permissible bulk: {evaluation.spaceNorms.statutoryBulkGfaM2} m² GFA; max footprint:{' '}
                   {evaluation.spaceNorms.maxCoverageFootprintM2} m²).
+                </p>
+                <p
+                  data-testid="sf-assumptions-summary"
+                  className="text-[11px] text-fg-secondary"
+                >
+                  <strong className="text-fg-primary">Area-Deduction Basis:</strong>{' '}
+                  {evaluation.spaceNorms.assumptionsSummary}
                 </p>
               </div>
             ) : (
@@ -567,10 +594,32 @@ export const SocialFacilityWorkbenchTab: React.FC<SocialFacilityWorkbenchTabProp
             <div className="space-y-3 text-xs">
               <div className="flex items-baseline justify-between rounded-md border border-border-default bg-muted p-3">
                 <span className="text-fg-secondary font-medium">Total Minimum Off-Street Bays</span>
-                <span className="font-mono text-lg font-bold text-fg-primary">
+                <span data-testid="sf-parking-total" className="font-mono text-lg font-bold text-fg-primary">
                   {evaluation.parking.totalBaysRequired} bay{evaluation.parking.totalBaysRequired === 1 ? '' : 's'}
                 </span>
               </div>
+              {facilityType === 'ecd' && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-md border border-border-default bg-muted p-2.5">
+                    <p className="text-fg-secondary text-[11px]">Stop-and-Drop Bays</p>
+                    <p data-testid="sf-stop-drop-bays" className="font-mono text-sm font-bold text-fg-primary">
+                      {evaluation.parking.stopAndDropBays}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-border-default bg-muted p-2.5">
+                    <p className="text-fg-secondary text-[11px]">
+                      {evaluation.parking.useCategory === 'HOME_CHILD_CARE'
+                        ? 'Base Dwelling Bays'
+                        : 'Staff / Classroom Bays'}
+                    </p>
+                    <p data-testid="sf-staff-bays" className="font-mono text-sm font-bold text-fg-primary">
+                      {evaluation.parking.useCategory === 'HOME_CHILD_CARE'
+                        ? evaluation.parking.baseDwellingBays
+                        : evaluation.parking.staffOrPractitionerBays}
+                    </p>
+                  </div>
+                </div>
+              )}
               <p className="text-fg-primary">{evaluation.parking.rationale}</p>
               <p className="font-mono text-[11px] text-fg-secondary">{evaluation.parking.policyReference}</p>
             </div>

@@ -190,6 +190,14 @@ export interface BuildableFootprintResult {
 
 export const ECD_MIN_INDOOR_SQM_PER_CHILD = 1.5;
 export const ECD_MIN_OUTDOOR_SQM_PER_CHILD = 2.0;
+/** Default fraction of gross indoor area usable for child play/classrooms after walls, ablutions, kitchen, and circulation (25% non-play deduction). */
+export const DEFAULT_ECD_NET_INDOOR_USABLE_RATIO = 0.75;
+/** Default fraction of remaining open yard (after parking/driveway deduction) usable as fenced outdoor play area. */
+export const DEFAULT_ECD_NET_OUTDOOR_PLAY_RATIO = 1.0;
+/** Standard CoCT off-street parking bay + manoeuvring/driveway apron allowance (12.5 m² bay + 12.5 m² aisle). */
+export const PARKING_AND_DRIVEWAY_SQM_PER_BAY = 25;
+
+export type SocialFacilityFloorBasis = 'single_storey' | 'multi_storey';
 
 export interface SocialFacilityCapacityInput {
   parcelAreaM2: number;
@@ -197,18 +205,34 @@ export interface SocialFacilityCapacityInput {
   requestedChildren?: number;
   /** Optional parcel geometry; validated against EPSG:4326 and Null-Island [0,0] rejection when supplied. */
   geometry?: Polygon | MultiPolygon | null;
-  /** Optional fraction of permissible footprint allocated to net indoor play/classroom space (default 1.0). */
+  /** Floor-area basis: 'single_storey' (permissible coverage footprint, default) or 'multi_storey' (permissible GFA). */
+  floorBasis?: SocialFacilityFloorBasis;
+  /** Optional fraction of gross indoor area allocated to net indoor play/classroom space (default 0.75). */
   netIndoorUsableRatio?: number;
-  /** Optional fraction of open yard area allocated to fenced outdoor play space (default 1.0). */
+  /** Optional fraction of open yard area (after parking deduction) allocated to fenced outdoor play space (default 1.0). */
   netOutdoorPlayRatio?: number;
+  /** Required DMS Item 137 off-street parking bays deducted from open yard at parkingAreaPerBayM2 (default 0). */
+  requiredParkingBays?: number;
+  /** Area deducted per off-street parking bay including driveway/manoeuvring apron (default 25 m²/bay). */
+  parkingAreaPerBayM2?: number;
+  /** Optional explicit net usable indoor area override in m² (bypasses derived gross * netIndoorUsableRatio). */
+  availableIndoorSqmOverride?: number | null;
+  /** Optional explicit net usable outdoor play area override in m² (bypasses open yard - parking deduction). */
+  availableOutdoorSqmOverride?: number | null;
 }
 
 export interface SocialFacilityCapacityResult {
   zoningCode: string;
   parcelAreaM2: number;
+  floorBasis: SocialFacilityFloorBasis;
+  grossIndoorBasisM2: number;
   permissibleFootprintM2: number;
   permissibleGfaM2: number;
   openYardAreaM2: number;
+  netIndoorUsableRatio: number;
+  netOutdoorPlayRatio: number;
+  parkingBayCountDeducted: number;
+  parkingDeductionM2: number;
   usableIndoorAreaM2: number;
   usableOutdoorPlayAreaM2: number;
   indoorSqmPerChild: number;
@@ -222,6 +246,7 @@ export interface SocialFacilityCapacityResult {
   exceedsOutdoorCapacity: boolean;
   hasCapacityWarning: boolean;
   warningMessage: string | null;
+  assumptionsSummary: string;
   statutoryDisclaimer: string;
 }
 
@@ -1720,6 +1745,8 @@ export function calculateSocialFacilityCapacity(
     assertValidGeometry(input.geometry);
   }
 
+  const floorBasis: SocialFacilityFloorBasis =
+    input.floorBasis === 'multi_storey' ? 'multi_storey' : 'single_storey';
   const rawArea = Number(input.parcelAreaM2);
   const safeArea = Number.isFinite(rawArea) && rawArea > 0 ? rawArea : 0;
   const safeIndoorRatio =
@@ -1728,28 +1755,53 @@ export function calculateSocialFacilityCapacity(
     input.netIndoorUsableRatio > 0 &&
     input.netIndoorUsableRatio <= 1
       ? input.netIndoorUsableRatio
-      : 1.0;
+      : DEFAULT_ECD_NET_INDOOR_USABLE_RATIO;
   const safeOutdoorRatio =
     typeof input.netOutdoorPlayRatio === 'number' &&
     Number.isFinite(input.netOutdoorPlayRatio) &&
     input.netOutdoorPlayRatio > 0 &&
     input.netOutdoorPlayRatio <= 1
       ? input.netOutdoorPlayRatio
-      : 1.0;
+      : DEFAULT_ECD_NET_OUTDOOR_PLAY_RATIO;
+  const safeParkingBays =
+    typeof input.requiredParkingBays === 'number' &&
+    Number.isFinite(input.requiredParkingBays) &&
+    input.requiredParkingBays > 0
+      ? Math.floor(input.requiredParkingBays)
+      : 0;
+  const safeParkingSqmPerBay =
+    typeof input.parkingAreaPerBayM2 === 'number' &&
+    Number.isFinite(input.parkingAreaPerBayM2) &&
+    input.parkingAreaPerBayM2 >= 0
+      ? input.parkingAreaPerBayM2
+      : PARKING_AND_DRIVEWAY_SQM_PER_BAY;
 
   const requestedChildren =
     typeof input.requestedChildren === 'number' && Number.isFinite(input.requestedChildren)
       ? Math.max(0, Math.floor(input.requestedChildren))
       : null;
 
+  const indoorPctLabel = Math.round(safeIndoorRatio * 100);
+  const nonPlayPctLabel = Math.max(0, 100 - indoorPctLabel);
+  const basisLabel =
+    floorBasis === 'multi_storey'
+      ? 'Multi-storey permissible GFA'
+      : 'Single-storey permissible footprint';
+
   if (safeArea <= 0) {
     const exceeds = requestedChildren !== null && requestedChildren > 0;
     return {
       zoningCode: input.zoningCode || 'UNKNOWN',
       parcelAreaM2: 0,
+      floorBasis,
+      grossIndoorBasisM2: 0,
       permissibleFootprintM2: 0,
       permissibleGfaM2: 0,
       openYardAreaM2: 0,
+      netIndoorUsableRatio: safeIndoorRatio,
+      netOutdoorPlayRatio: safeOutdoorRatio,
+      parkingBayCountDeducted: safeParkingBays,
+      parkingDeductionM2: 0,
       usableIndoorAreaM2: 0,
       usableOutdoorPlayAreaM2: 0,
       indoorSqmPerChild: ECD_MIN_INDOOR_SQM_PER_CHILD,
@@ -1765,6 +1817,7 @@ export function calculateSocialFacilityCapacity(
       warningMessage: exceeds
         ? 'Parcel extent is unavailable; indoor (1.5 m²/child) and outdoor (2.0 m²/child) child capacity cannot be verified.'
         : null,
+      assumptionsSummary: `${basisLabel}; ${indoorPctLabel}% net indoor usable (${nonPlayPctLabel}% deducted for walls, ablutions, kitchen & circulation); parcel extent unavailable.`,
       statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
     };
   }
@@ -1775,9 +1828,27 @@ export function calculateSocialFacilityCapacity(
   });
 
   const permissibleFootprintM2 = Math.min(safeArea, Math.max(0, bulk.maxCoverageFootprintM2));
+  const grossIndoorBasisM2 =
+    floorBasis === 'multi_storey' ? bulk.gfaM2 : permissibleFootprintM2;
   const openYardAreaM2 = Math.max(0, Math.round((safeArea - permissibleFootprintM2) * 100) / 100);
-  const usableIndoorAreaM2 = Math.round(permissibleFootprintM2 * safeIndoorRatio * 100) / 100;
-  const usableOutdoorPlayAreaM2 = Math.round(openYardAreaM2 * safeOutdoorRatio * 100) / 100;
+  const parkingDeductionM2 = Math.round(safeParkingBays * safeParkingSqmPerBay * 100) / 100;
+
+  const hasIndoorOverride =
+    typeof input.availableIndoorSqmOverride === 'number' &&
+    Number.isFinite(input.availableIndoorSqmOverride) &&
+    input.availableIndoorSqmOverride >= 0;
+  const hasOutdoorOverride =
+    typeof input.availableOutdoorSqmOverride === 'number' &&
+    Number.isFinite(input.availableOutdoorSqmOverride) &&
+    input.availableOutdoorSqmOverride >= 0;
+
+  const usableIndoorAreaM2 = hasIndoorOverride
+    ? Math.round(input.availableIndoorSqmOverride! * 10) / 10
+    : Math.round(grossIndoorBasisM2 * safeIndoorRatio * 10) / 10;
+  const netYardAfterParkingM2 = Math.max(0, openYardAreaM2 - parkingDeductionM2);
+  const usableOutdoorPlayAreaM2 = hasOutdoorOverride
+    ? Math.round(input.availableOutdoorSqmOverride! * 10) / 10
+    : Math.round(netYardAfterParkingM2 * safeOutdoorRatio * 10) / 10;
 
   const maxIndoorChildren = Math.floor(usableIndoorAreaM2 / ECD_MIN_INDOOR_SQM_PER_CHILD);
   const maxOutdoorChildren = Math.floor(usableOutdoorPlayAreaM2 / ECD_MIN_OUTDOOR_SQM_PER_CHILD);
@@ -1803,25 +1874,42 @@ export function calculateSocialFacilityCapacity(
     const reasons: string[] = [];
     if (exceedsIndoorCapacity) {
       reasons.push(
-        `indoor footprint (${Math.round(usableIndoorAreaM2)} m² fits max ${maxIndoorChildren} children at 1.5 m²/child)`
+        `net usable indoor space (${Math.round(usableIndoorAreaM2)} m² fits max ${maxIndoorChildren} children at 1.5 m²/child)`
       );
     }
     if (exceedsOutdoorCapacity) {
       reasons.push(
-        `open yard (${Math.round(usableOutdoorPlayAreaM2)} m² fits max ${maxOutdoorChildren} children at 2.0 m²/child)`
+        `net outdoor play yard (${Math.round(usableOutdoorPlayAreaM2)} m² fits max ${maxOutdoorChildren} children at 2.0 m²/child)`
       );
     }
     warningMessage = `Requested ${requestedChildren} children exceeds indicative capacity for ${reasons.join(' and ')}.`;
   }
 
+  const parkingDeductionLabel =
+    hasOutdoorOverride
+      ? 'explicit outdoor play area override'
+      : safeParkingBays > 0
+        ? `${Math.round(parkingDeductionM2)} m² deducted from open yard for ${safeParkingBays} off-street bay${safeParkingBays === 1 ? '' : 's'} & driveway (${safeParkingSqmPerBay} m²/bay)`
+        : '0 m² parking deduction (0 off-street bays required)';
+  const indoorDeductionLabel = hasIndoorOverride
+    ? 'explicit indoor play area override'
+    : `${indoorPctLabel}% net usable indoor ratio (${nonPlayPctLabel}% deducted for walls, ablutions, kitchen & circulation)`;
+  const assumptionsSummary = `${basisLabel}; ${indoorDeductionLabel}; ${parkingDeductionLabel}.`;
+
   return {
     zoningCode: bulk.zoningCode,
     parcelAreaM2: Math.round(safeArea),
+    floorBasis,
+    grossIndoorBasisM2: Math.round(grossIndoorBasisM2),
     permissibleFootprintM2: Math.round(permissibleFootprintM2),
     permissibleGfaM2: bulk.gfaM2,
     openYardAreaM2: Math.round(openYardAreaM2),
-    usableIndoorAreaM2: Math.round(usableIndoorAreaM2),
-    usableOutdoorPlayAreaM2: Math.round(usableOutdoorPlayAreaM2),
+    netIndoorUsableRatio: safeIndoorRatio,
+    netOutdoorPlayRatio: safeOutdoorRatio,
+    parkingBayCountDeducted: safeParkingBays,
+    parkingDeductionM2: Math.round(parkingDeductionM2),
+    usableIndoorAreaM2,
+    usableOutdoorPlayAreaM2,
     indoorSqmPerChild: ECD_MIN_INDOOR_SQM_PER_CHILD,
     outdoorSqmPerChild: ECD_MIN_OUTDOOR_SQM_PER_CHILD,
     maxIndoorChildren,
@@ -1833,6 +1921,7 @@ export function calculateSocialFacilityCapacity(
     exceedsOutdoorCapacity,
     hasCapacityWarning,
     warningMessage,
+    assumptionsSummary,
     statutoryDisclaimer: DMS_STATUTORY_DISCLAIMER,
   };
 }
