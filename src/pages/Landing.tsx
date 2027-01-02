@@ -282,6 +282,7 @@ export const LandingPage: React.FC = () => {
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('CINEMATIC_SCROLL');
   const [isCommercialSectionVisible, setIsCommercialSectionVisible] = useState<boolean>(false);
   const [isCanvasReady, setIsCanvasReady] = useState<boolean>(false);
+  const [isCanvasDegraded, setIsCanvasDegraded] = useState<boolean>(false);
   // Perf (PERF-landing, 2026-10-15): WebGL canvas must not compete with LCP.
   // Mount only after window load + browser idle so the initial trace reaches
   // network idle and LCP lands on the hero copy, not tile fetches.
@@ -525,18 +526,36 @@ export const LandingPage: React.FC = () => {
         <div className="fixed! inset-0 z-0 h-screen w-screen overflow-hidden opacity-40">
           <ReducedMotionFallback />
         </div>
-      ) : canvasMountReady ? (
-        <Suspense fallback={null}>
-          <MapErrorBoundary fallbackTitle="Interactive map unavailable">
-            <CinematicMapCanvas
-              ref={canvasBridgeRef}
-              onReady={() => setIsCanvasReady(true)}
-              interactive={interactionMode === 'USER_EXPLORING'}
-              className={isCanvasReady ? 'opacity-100 transition-opacity duration-1000' : 'opacity-0'}
-            />
-          </MapErrorBoundary>
-        </Suspense>
-      ) : null}
+      ) : (
+        <>
+          {isCanvasDegraded && (
+            <div
+              data-testid="landing-canvas-degraded-fallback"
+              /* eslint-disable-next-line custom-rules/no-raw-fixed-overlay -- Full-bleed z-0 degraded-canvas fallback backdrop while WebGL recovery runs */
+              className="fixed! inset-0 z-0 h-screen w-screen overflow-hidden opacity-40"
+            >
+              <ReducedMotionFallback />
+            </div>
+          )}
+          {canvasMountReady ? (
+            <Suspense fallback={null}>
+              <MapErrorBoundary fallbackTitle="Interactive map unavailable">
+                <CinematicMapCanvas
+                  ref={canvasBridgeRef}
+                  onReady={() => setIsCanvasReady(true)}
+                  onDegradedChange={setIsCanvasDegraded}
+                  interactive={interactionMode === 'USER_EXPLORING'}
+                  className={
+                    isCanvasReady && !isCanvasDegraded
+                      ? 'opacity-100 transition-opacity duration-1000'
+                      : 'opacity-0'
+                  }
+                />
+              </MapErrorBoundary>
+            </Suspense>
+          ) : null}
+        </>
+      )}
 
       {/* ── 2. Cinematic Atmosphere & Vignette Gradient Overlays ────────────── */}
       <div

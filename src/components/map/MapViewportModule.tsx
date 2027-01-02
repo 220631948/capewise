@@ -23,8 +23,8 @@
  *   Input: map options, child layers, callbacks, and MapRefBridge.
  *   Output: mounted MapLibre canvas; onLoad releases queued camera intents.
  * CHANGE NOTES:
- *   - 2026-12-30: Wrapped canvas in shared MapResilienceShell (surface="app-map",
- *     fallbackMode="none"), exposed resilienceRef handle, and removed dual remountKey.
+ *   - 2026-12-30: Hoisted useMapResilience ownership to MapPage; replaced
+ *     internal hook and onResilienceChange with onCanvasChange + remountKey.
  *   - 2026-10-30: MapLibre/CSS stay inside the dynamic chunk; named React
  *     wrappers are used instead of raw MapLibre constructors.
  * AI AGENT NOTES:
@@ -34,12 +34,10 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useCallback } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import Map, { AttributionControl } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibregl, maplibreWorkerUrl, defaultTransformRequest } from "@/utils/maplibreConfig";
-import type { MapResilienceSnapshot } from "@/hooks/useMapResilience";
-import { MapResilienceShell, type MapResilienceHandle } from "./MapResilienceShell";
 import { cn } from "@/lib/utils";
 import type { MapRefBridge } from "./mapRefBridge";
 
@@ -61,8 +59,8 @@ type MapViewportModuleProps = {
   onLoad?: (event: any) => void;
   onIdle?: (event: any) => void;
   onError?: (event: any) => void;
-  onResilienceChange?: (snapshot: MapResilienceSnapshot) => void;
-  resilienceRef?: React.Ref<MapResilienceHandle>;
+  onCanvasChange?: (canvas: EventTarget | null) => void;
+  remountKey?: number;
   mapStyle?: unknown;
   interactiveLayerIds?: string[];
   terrain?: unknown;
@@ -71,99 +69,6 @@ type MapViewportModuleProps = {
 };
 
 const DEFAULT_MAP_STYLE: React.CSSProperties = { width: "100%", height: "100%" };
-
-type MapViewportCanvasProps = Omit<
-  MapViewportModuleProps,
-  "className" | "onResilienceChange" | "resilienceRef"
-> & {
-  attachCanvas: (nextCanvas: EventTarget | null) => void;
-  remountKey: number;
-};
-
-function MapViewportCanvas({
-  bridge,
-  attachCanvas,
-  remountKey,
-  id,
-  attributionControl = false,
-  padding,
-  preserveDrawingBuffer = true,
-  initialViewState,
-  onMove,
-  onMoveEnd,
-  onMouseMove,
-  onMouseLeave,
-  onMouseOut,
-  onClick,
-  onContextMenu,
-  onLoad,
-  onIdle,
-  onError,
-  mapStyle,
-  interactiveLayerIds,
-  terrain,
-  style,
-  children,
-}: MapViewportCanvasProps) {
-  const handleMapRef = useCallback((mapRef: unknown | null) => {
-    bridge.attach(mapRef);
-    const canvas =
-      (mapRef as { getMap?: () => { getCanvas?: () => HTMLCanvasElement } } | null)?.getMap?.()?.getCanvas?.() ??
-      (mapRef as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ??
-      null;
-    attachCanvas(canvas);
-  }, [attachCanvas, bridge]);
-
-  const handleLoad = useCallback((event: any) => {
-    const canvas =
-      event?.target?.getCanvas?.() ??
-      (bridge.getMap() as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ??
-      null;
-    if (canvas) {
-      attachCanvas(canvas);
-    }
-    bridge.markReady();
-    onLoad?.(event);
-  }, [attachCanvas, bridge, onLoad]);
-
-  return (
-    <Map
-      key={remountKey}
-      ref={handleMapRef}
-      id={id}
-      mapLib={maplibregl}
-      workerUrl={maplibreWorkerUrl}
-      transformRequest={defaultTransformRequest}
-      attributionControl={false}
-      padding={padding as never}
-      {...(preserveDrawingBuffer ? { preserveDrawingBuffer: true } : {})}
-      initialViewState={initialViewState as never}
-      onMove={onMove}
-      onMoveEnd={onMoveEnd}
-      onMouseMove={onMouseMove}
-      onMouseLeave={onMouseLeave}
-      onMouseOut={onMouseOut}
-      onClick={onClick}
-      onContextMenu={onContextMenu}
-      onLoad={handleLoad}
-      onIdle={onIdle}
-      onError={onError}
-      mapStyle={mapStyle as never}
-      interactiveLayerIds={interactiveLayerIds}
-      terrain={terrain as never}
-      style={style ?? DEFAULT_MAP_STYLE}
-    >
-      {children}
-      {attributionControl && (
-        <AttributionControl
-          position="bottom-right"
-          compact={false}
-          style={{ marginRight: "8px", marginBottom: "8px" }}
-        />
-      )}
-    </Map>
-  );
-}
 
 const MapViewportModule = React.memo(function MapViewportModule({
   bridge,
@@ -183,32 +88,60 @@ const MapViewportModule = React.memo(function MapViewportModule({
   onLoad,
   onIdle,
   onError,
-  onResilienceChange,
-  resilienceRef,
+  onCanvasChange,
+  remountKey = 0,
   mapStyle,
   interactiveLayerIds,
   terrain,
   style,
   children,
 }: MapViewportModuleProps) {
+  const onCanvasChangeRef = useRef(onCanvasChange);
+
+  useEffect(() => {
+    onCanvasChangeRef.current = onCanvasChange;
+  }, [onCanvasChange]);
+
+  useEffect(() => {
+    return () => {
+      onCanvasChangeRef.current?.(null);
+    };
+  }, []);
+
+  const handleMapRef = useCallback((mapRef: unknown | null) => {
+    bridge.attach(mapRef);
+    const canvas =
+      (mapRef as { getMap?: () => { getCanvas?: () => HTMLCanvasElement } } | null)?.getMap?.()?.getCanvas?.() ??
+      (mapRef as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ??
+      null;
+    onCanvasChange?.(canvas);
+  }, [onCanvasChange, bridge]);
+
+  const handleLoad = useCallback((event: any) => {
+    const canvas =
+      event?.target?.getCanvas?.() ??
+      (bridge.getMap() as { getCanvas?: () => HTMLCanvasElement } | null)?.getCanvas?.() ??
+      null;
+    if (canvas) {
+      onCanvasChange?.(canvas);
+    }
+    bridge.markReady();
+    onLoad?.(event);
+  }, [onCanvasChange, bridge, onLoad]);
+
   return (
-    <MapResilienceShell
-      ref={resilienceRef}
-      surface="app-map"
-      fallbackMode="none"
-      onStateChange={onResilienceChange}
-      className={cn("w-full h-full relative", className)}
-    >
-      {({ attachCanvas, remountKey }) => (
-        <MapViewportCanvas
-          bridge={bridge}
-          attachCanvas={attachCanvas}
-          remountKey={remountKey}
+    <div className={cn("w-full h-full relative", className)}>
+      <Map
+          key={remountKey}
+          ref={handleMapRef}
           id={id}
-          attributionControl={attributionControl}
-          padding={padding}
-          preserveDrawingBuffer={preserveDrawingBuffer}
-          initialViewState={initialViewState}
+          mapLib={maplibregl}
+          workerUrl={maplibreWorkerUrl}
+          transformRequest={defaultTransformRequest}
+          attributionControl={false}
+          padding={padding as never}
+          {...(preserveDrawingBuffer ? { preserveDrawingBuffer: true } : {})}
+          initialViewState={initialViewState as never}
           onMove={onMove}
           onMoveEnd={onMoveEnd}
           onMouseMove={onMouseMove}
@@ -216,18 +149,24 @@ const MapViewportModule = React.memo(function MapViewportModule({
           onMouseOut={onMouseOut}
           onClick={onClick}
           onContextMenu={onContextMenu}
-          onLoad={onLoad}
+          onLoad={handleLoad}
           onIdle={onIdle}
           onError={onError}
-          mapStyle={mapStyle}
+          mapStyle={mapStyle as never}
           interactiveLayerIds={interactiveLayerIds}
-          terrain={terrain}
-          style={style}
+          terrain={terrain as never}
+          style={style ?? DEFAULT_MAP_STYLE}
         >
           {children}
-        </MapViewportCanvas>
-      )}
-    </MapResilienceShell>
+          {attributionControl && (
+            <AttributionControl
+              position="bottom-right"
+              compact={false}
+              style={{ marginRight: "8px", marginBottom: "8px" }}
+            />
+          )}
+      </Map>
+    </div>
   );
 });
 
