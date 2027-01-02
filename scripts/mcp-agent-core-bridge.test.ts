@@ -530,7 +530,7 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
     });
     const { stdout } = await execFileAsync(
       'bash',
-      ['-c', `printf '%s\\n' '${initPayload}' | timeout 25 npx tsx bin/capewise-mcp.ts`],
+      ['-c', `printf '%s\\n' '${initPayload}' | timeout 8 npx tsx bin/capewise-mcp.ts`],
       { cwd: process.cwd() }
     );
     const lines = stdout
