@@ -17,7 +17,7 @@
  * ARCHITECTURE ROLE:
  *   Consumed by the agent-core tool registry and, transitively, the
  *   execution loop and the server.ts /api/agent/gateway surface. Pure
- *   TypeScript with injected fetch so the module stays buildable for
+ *   TypeScript with injected deps.geocoder so the module stays buildable for
  *   Cloud Run (Phase 4) without server-only imports.
  *
  * KEY ELEMENTS:
@@ -27,8 +27,8 @@
  *
  * DEPENDENCIES:
  *   - ../types (CapeWiseTool, ToolResult, EvidenceItem, AgentToolContext,
- *     AgentEngineDeps) -- type-only imports
- *   - ../../server/services/geocodingAdapter (shared provider-agnostic geocoder)
+ *     AgentEngineDeps, AgentGeocoderRecord) -- type-only imports
+ *   - ../../utils/coordinateGuards (assertValidLngLat, NULL_ISLAND_EPSILON_EXACT)
  *
  * DATA FLOW:
  *   Input:
@@ -39,11 +39,13 @@
  *     summary, and a Tier-1 EvidenceItem (source 'osm').
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Decoupled from src/server/services/geocodingAdapter.ts and
+ *     process.env by injecting deps.geocoder via AgentEngineDeps with egress: [].
  *   - 2026-12-30: Migrated from hardcoded public nominatim.openstreetmap.org
  *     to shared provider-agnostic geocodingAdapter.ts (OpenCage / private
  *     GEOCODER_NOMINATIM_BASE_URL) backed by nominatimGateway.ts (shared
  *     1 req/s pacing, compliant User-Agent + Referer, TTL caching + in-flight
- *     coalescing) with dynamic egress host computation.
+ *     coalescing).
  *   - 2026-09-06: Initial Nominatim geocoder for Phase 2.2
  *     osint-capability-map.
  *   - Nominatim is OSM ODbL data; the tool always identifies itself with
@@ -61,6 +63,7 @@
  */
 import type {
   AgentEngineDeps,
+  AgentGeocoderRecord,
   AgentToolContext,
   CapeWiseTool,
   EvidenceItem,
@@ -70,13 +73,6 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat as assertValidLngLatGuard,
 } from '../../utils/coordinateGuards';
-import {
-  forwardGeocode,
-  getConfiguredGeocoderEgressHosts,
-  reverseGeocode,
-  type GeocoderRecord,
-} from '../../server/services/geocodingAdapter';
-import { readBoundedJson } from './boundedFetch';
 
 export interface OsmGeocoderInput {
   query?: string;
@@ -87,7 +83,6 @@ export interface OsmGeocoderInput {
 
 const DEFAULT_LIMIT = 3;
 const MAX_LIMIT = 5;
-const TIMEOUT_MS = 15000;
 export const MAX_GEOCODER_QUERY_LENGTH = 200;
 
 export const OSM_GEOCODER_INPUT_SCHEMA: Record<string, unknown> = {
@@ -119,7 +114,7 @@ function assertValidLngLat(input: LngLatInput): void {
   });
 }
 
-function compactResult(r: GeocoderRecord) {
+function compactResult(r: AgentGeocoderRecord) {
   return {
     display_name: r.address,
     lat: r.lat,
@@ -177,22 +172,20 @@ export function createOsmGeocoderTool(
       throw abortErr;
     }
 
-    const executionOptions = {
-      fetchImpl: deps.fetch,
-      signal: ctx.signal,
-      timeoutMs: TIMEOUT_MS,
-      referer: 'https://capewise-fd-dev.web.app',
-      readJson: <T>(res: Response, label: string) => readBoundedJson<T>(res, { label }),
-    };
+    if (!deps.geocoder) {
+      throw new Error('osm_geocoder is not wired: deps.geocoder is missing');
+    }
 
     const response =
       mode === 'forward'
-        ? await forwardGeocode({ query, limit, ...executionOptions })
-        : await reverseGeocode({
-            lat: input.lat as number,
-            lng: input.lon as number,
-            ...executionOptions,
-          });
+        ? await deps.geocoder.forward({ query, limit }, ctx)
+        : await deps.geocoder.reverse(
+            {
+              lat: input.lat as number,
+              lng: input.lon as number,
+            },
+            ctx
+          );
 
     const results = response.results.slice(0, limit);
 
@@ -215,7 +208,7 @@ export function createOsmGeocoderTool(
       source: 'osm',
       sourceUrl,
       toolName: 'osm_geocoder',
-      capturedAt: new Date().toISOString(),
+      capturedAt: deps.now().toISOString(),
       geometryType: 'point',
       confidence: 'high',
       tier: 1,
@@ -250,7 +243,7 @@ export function createOsmGeocoderTool(
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: getConfiguredGeocoderEgressHosts(),
+    egress: [],
     handler,
   };
 }
