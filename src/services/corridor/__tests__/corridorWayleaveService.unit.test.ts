@@ -33,6 +33,9 @@ import { resetCoctFailoverState } from '../../../registry/gisEndpoints';
 import {
   CORRIDOR_WAYLEAVE_DISCLAIMER,
   MAX_ARCGIS_PAGES_PER_LAYER,
+  MAX_ARCGIS_TOTAL_REQUESTS_PER_LAYER,
+  MAX_CORRIDOR_QUERY_CHUNKS,
+  buildCorridorQueryBboxes,
   computeCorridorGeometry,
   screenCorridorWayleave,
   scrubCorridorSummaryForLlm,
@@ -563,5 +566,159 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
         wetlands.nearestDistanceMeters <= 22,
       `Expected nearestDistanceMeters ~20 m, got ${wetlands?.nearestDistanceMeters}`,
     );
+  });
+
+  it('computes accurate nearest boundary distance (~25 m) for a non-intersecting railway polyline', async () => {
+    // At latitude -33.9645, 1 degree longitude ≈ 92,430 m, so 25 m ≈ 0.0002705 deg.
+    // Construct a long railway polyline whose closest vertex sits ~25 m east of the
+    // centerline while its midpoint is ~500 m east.
+    const nearLng = 18.4702705;
+    const farLng = 18.4810;
+    const railPolyline = {
+      type: 'Feature',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [nearLng, -33.9645],
+          [farLng, -33.9645],
+          [farLng, -33.9720],
+        ],
+      },
+      properties: { LINE_NAME: 'Cape Flats Branch' },
+    };
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('ODP_SPLIT_12') && url.includes('/5/query')) {
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          features: [railPolyline],
+        });
+      }
+      return makeJsonResponse({ type: 'FeatureCollection', features: [] });
+    };
+
+    const res = await screenCorridorWayleave(
+      { coordinates: CAPE_TOWN_CORRIDOR, halfWidthMeters: 15 },
+      { fetchImpl: mockFetch, useProxy: false },
+    );
+
+    const rail = res.conflicts.find((c) => c.key === 'railway');
+    assert.equal(rail?.status, 'clear');
+    assert.ok(
+      rail?.nearestDistanceMeters !== null &&
+        rail.nearestDistanceMeters >= 24 &&
+        rail.nearestDistanceMeters <= 26,
+      `Expected nearestDistanceMeters ~25 m, got ${rail?.nearestDistanceMeters}`,
+    );
+  });
+
+  it('splits multi-kilometer corridors into overlapping chunk bboxes, sends orderByFields, deduplicates overlaps, and bounds total requests', async () => {
+    // ~3.5 km diagonal corridor across Cape Town
+    const longDiagonalCorridor: ReadonlyArray<readonly [number, number]> = [
+      [18.4500, -33.9500],
+      [18.4650, -33.9620],
+      [18.4800, -33.9740],
+    ];
+    const geom = computeCorridorGeometry(longDiagonalCorridor, 25);
+    const bboxes = buildCorridorQueryBboxes(geom.lineFeature, geom.halfWidthMeters);
+    assert.ok(bboxes.length >= 3 && bboxes.length <= MAX_CORRIDOR_QUERY_CHUNKS);
+    // Adjacent chunk bboxes must overlap so features near split points are not missed
+    for (let i = 0; i < bboxes.length - 1; i += 1) {
+      const a = bboxes[i];
+      const b = bboxes[i + 1];
+      const overlapsLng = a[0] <= b[2] && a[2] >= b[0];
+      const overlapsLat = a[1] <= b[3] && a[3] >= b[1];
+      assert.ok(overlapsLng && overlapsLat, `Expected chunk ${i} and ${i + 1} bboxes to overlap`);
+    }
+
+    const addressGeometriesSeen = new Set<string>();
+    const orderByValues = new Set<string>();
+    let railRequests = 0;
+
+    const mockFetch: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      const orderBy = url.searchParams.get('orderByFields');
+      if (orderBy) orderByValues.add(orderBy);
+      const geomParam = url.searchParams.get('geometry') ?? '';
+      const offset = Number(url.searchParams.get('resultOffset') ?? '0');
+
+      // Address points: each chunk returns an overlapping OBJECTID=100 + a chunk-unique point
+      if (url.href.includes('ODP_SPLIT_6') && url.href.includes('/1/query')) {
+        addressGeometriesSeen.add(geomParam);
+        const chunkIdx = addressGeometriesSeen.size;
+        if (chunkIdx === 1 && offset === 0) {
+          return makeJsonResponse({
+            type: 'FeatureCollection',
+            exceededTransferLimit: true,
+            features: [
+              { type: 'Feature', geometry: { type: 'Point', coordinates: [18.4500, -33.9500] }, properties: { OBJECTID: 100 } },
+              { type: 'Feature', geometry: { type: 'Point', coordinates: [18.4550, -33.9540] }, properties: { OBJECTID: 101 } },
+            ],
+          });
+        }
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          exceededTransferLimit: false,
+          features: [
+            // Repeated OBJECTID=100 across chunks/pages must be deduplicated
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [18.4500, -33.9500] }, properties: { OBJECTID: 100 } },
+            // Unique point per chunk
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [18.4650, -33.9620] }, properties: { OBJECTID: 200 + chunkIdx } },
+          ],
+        });
+      }
+
+      // Wetlands: duplicate feature with NO OBJECTID/FID/id across adjacent chunks -> geometry fallback dedup
+      if (url.href.includes('Wetlands/FeatureServer/0/query')) {
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4650, -33.9620] },
+              properties: { WETLAND_NAME: 'Shared Boundary Wetland' },
+            },
+          ],
+        });
+      }
+
+      // Railway: always exceeds transfer limit to verify bounded total request cap & fail-closed truncation
+      if (url.href.includes('ODP_SPLIT_12') && url.href.includes('/5/query')) {
+        railRequests += 1;
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: [
+            { type: 'Feature', geometry: { type: 'Point', coordinates: [18.5000, -33.9500] }, properties: { OBJECTID: railRequests } },
+          ],
+        });
+      }
+
+      return makeJsonResponse({ type: 'FeatureCollection', features: [] });
+    };
+
+    const res = await screenCorridorWayleave(
+      { coordinates: longDiagonalCorridor, halfWidthMeters: 25, corridorName: 'Diagonal Trunk' },
+      { fetchImpl: mockFetch, useProxy: false },
+    );
+
+    assert.equal(addressGeometriesSeen.size, bboxes.length);
+    assert.ok(orderByValues.has('OBJECTID ASC'), 'Expected deterministic orderByFields=OBJECTID ASC');
+    // 1 shared OBJECTID=100 + 1 OBJECTID=101 + bboxes.length unique points (201..200+n)
+    assert.equal(res.homesPassedStatus, 'verified');
+    assert.equal(res.homesPassedCount, 2 + bboxes.length);
+
+    // Geometry-only duplicate wetland across all chunks must count once
+    const wetlands = res.conflicts.find((c) => c.key === 'wetlands');
+    assert.equal(wetlands?.status, 'conflict');
+    assert.equal(wetlands?.overlapCount, 1);
+
+    // Railway must be capped by MAX_ARCGIS_TOTAL_REQUESTS_PER_LAYER and never reported 'clear'
+    assert.ok(railRequests <= MAX_ARCGIS_TOTAL_REQUESTS_PER_LAYER);
+    const rail = res.conflicts.find((c) => c.key === 'railway');
+    assert.equal(rail?.status, 'truncated');
+    assert.equal(rail?.truncated, true);
+    assert.equal(res.hasUnverifiedLayers, true);
   });
 });

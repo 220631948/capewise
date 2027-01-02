@@ -285,4 +285,55 @@ describe('createCadDxfRouter HTTP routes', () => {
       }
     }
   });
+
+  it('forwards lo19AxisOrientation on POST /api/cad/dxf/corridor/preview and /api/cad/dxf/corridor', async () => {
+    const router = createCadDxfRouter(createFakeAuthMiddleware());
+    const corridorCoords = [
+      [18.4700, -33.9600],
+      [18.4700, -33.9650],
+    ];
+
+    await withTestServer(router, async (baseUrl) => {
+      const previewRes = await fetch(`${baseUrl}/api/cad/dxf/corridor/preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          coordinates: corridorCoords,
+          halfWidthMeters: 15,
+          corridorName: 'Main Rd FTTH',
+          coordinateMode: 'georeferenced_lo19',
+          lo19AxisOrientation: 'cad_right_handed',
+        }),
+      });
+      assert.equal(previewRes.status, 200);
+      const previewBody = (await previewRes.json()) as {
+        data: {
+          dxf: string;
+          summary: { lo19AxisOrientation: string | null; crsConvention: string };
+        };
+      };
+      assert.equal(previewBody.data.summary.lo19AxisOrientation, 'cad_right_handed');
+      assert.match(previewBody.data.summary.crsConvention, /CAD North-Up/i);
+      assert.ok(previewBody.data.dxf.includes('CAD Easting=-Y(Westing), Northing=-X(Southing)'));
+
+      const downloadRes = await fetch(`${baseUrl}/api/cad/dxf/corridor`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer architect-1',
+        },
+        body: JSON.stringify({
+          coordinates: corridorCoords,
+          halfWidthMeters: 15,
+          corridorName: 'Main Rd FTTH',
+          coordinateMode: 'georeferenced_lo19',
+          lo19AxisOrientation: 'cad_right_handed',
+        }),
+      });
+      assert.equal(downloadRes.status, 200);
+      assert.equal(downloadRes.headers.get('content-type'), 'application/dxf; charset=utf-8');
+      const dxfText = await downloadRes.text();
+      assert.ok(dxfText.includes('CAD Easting=-Y(Westing), Northing=-X(Southing)'));
+    });
+  });
 });

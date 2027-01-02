@@ -45,6 +45,8 @@
  *   Output: ASCII DXF string + summary metrics + 2D SVG schematic paths
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added lo19AxisOrientation and crsConvention to DxfCorridorSummary
+ *     in exportCorridorDxfAlignment to match DxfEnvelopeSummary.
  *   - 2026-12-30: Unified Lo19 EPSG:2048 projection on wgs84ToLo19 (+Westing Y,
  *     +Southing X), switched setbacks to area-resolved bulk.setbacks, enforced
  *     fail-closed findExactDmsZoningParams validation, and imported canonical
@@ -1130,6 +1132,8 @@ export interface DxfCorridorInput {
 export interface DxfCorridorSummary {
   corridorName: string;
   coordinateMode: DxfCoordinateMode;
+  lo19AxisOrientation: Lo19AxisOrientation | null;
+  crsConvention: string;
   epsg: number | null;
   units: 'meters';
   dxfVersion: 'AC1015';
@@ -1415,6 +1419,14 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
           ? 'EPSG:2048 (Lo19 CAD Right-Handed: -Y Easting, -X Northing, m)'
           : 'EPSG:2048 (Lo19 South-Oriented: +Y Westing, +X Southing, m)'
         : 'Local Metric (m, alignment origin)';
+  const crsConvention =
+    mode === 'utm_34s'
+      ? 'EPSG:32734 (WGS84 UTM Zone 34S, Easting +X / Northing +Y, m)'
+      : mode === 'georeferenced_lo19'
+        ? lo19AxisOrientation === 'cad_right_handed'
+          ? 'Lo19 CAD North-Up (derived from EPSG:2048: Easting=-Y Westing, Northing=-X Southing, m)'
+          : 'EPSG:2048 (Hartebeesthoek94 Lo19 South-Oriented, +Y Westing / +X Southing, m)'
+        : 'Local Metric (m, right-handed Easting/Northing alignment origin)';
   const densityLabel =
     typeof input.homesPassedCount === 'number' && Number.isFinite(input.homesPassedCount)
       ? ` | Homes Passed: ${input.homesPassedCount}` +
@@ -1495,6 +1507,8 @@ export function exportCorridorDxfAlignment(input: DxfCorridorInput): DxfCorridor
     summary: {
       corridorName,
       coordinateMode: mode,
+      lo19AxisOrientation: mode === 'georeferenced_lo19' ? lo19AxisOrientation : null,
+      crsConvention,
       epsg: mode === 'utm_34s' ? 32734 : mode === 'georeferenced_lo19' ? 2048 : null,
       units: 'meters',
       dxfVersion: 'AC1015',
