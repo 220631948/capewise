@@ -32,6 +32,8 @@
  *   Output: GridCapacityResult with evidence tier, MVA/breaker attributes & provenance
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Preserved truncated and failedSources provenance fields in
+ *                 projectPublicGridCapacityPreview alongside partialWarning.
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-032).
  *   - 2026-12-31: Consolidated onto shared coctOdpQueryClient with 30s degraded TTL,
  *                 shared circuit breaker failover, and bounded pagination.
@@ -555,6 +557,10 @@ export function projectPublicGridCapacityPreview(
       sourcesQueried: [...result.provenance.sourcesQueried],
       ...(result.provenance.partialWarning
         ? { partialWarning: result.provenance.partialWarning }
+        : {}),
+      ...(result.provenance.truncated ? { truncated: true } : {}),
+      ...(result.provenance.failedSources && result.provenance.failedSources.length > 0
+        ? { failedSources: [...result.provenance.failedSources] }
         : {}),
     },
     telemetryLocked: true,

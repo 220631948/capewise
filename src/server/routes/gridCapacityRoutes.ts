@@ -27,6 +27,9 @@
  *   Output: { data: GridCapacityResult } (private) or { data: PublicGridCapacityPreview } (public).
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Preserved partialWarning, failedSources, and truncated in
+ *     redactGridCapacitySummary and capped degraded server and HTTP cache TTLs
+ *     to DEGRADED_CACHE_TTL_MS (30s) on public grid endpoints.
  *   - 2026-12-30: Added GET /api/public/infrastructure/grid-capacity bounded preview
  *     endpoint behind rate limiting while keeping GET /api/infrastructure/grid-capacity 401-only.
  *   - 2026-12-26: Created for Beyond Limits Cycle 3.
@@ -41,6 +44,7 @@ import type {
   GridCapacityResult,
   GridCapacityTeaserSummary,
 } from '../../types/gridCapacity.ts';
+import { DEGRADED_CACHE_TTL_MS } from '../../services/coctOdpQueryClient.ts';
 import {
   GridCapacityInputError,
   projectPublicGridCapacityPreview,
@@ -69,10 +73,21 @@ function parseGridQueryParams(req: Request): { lng: number; lat: number; sg26: s
 
 const SUMMARY_CACHE_TTL_MS = 5 * 60 * 1000;
 const SUMMARY_CACHE_MAX_ENTRIES = 256;
+const HEALTHY_CACHE_CONTROL = 'public, max-age=300';
+const DEGRADED_CACHE_CONTROL = 'public, max-age=30';
 
 interface GridSummaryCacheEntry {
   expiresAt: number;
+  degraded: boolean;
   summary: GridCapacityTeaserSummary;
+}
+
+function isDegradedGridCapacityResult(result: GridCapacityResult): boolean {
+  return Boolean(
+    result.provenance.partialWarning ||
+      result.provenance.truncated ||
+      result.provenance.failedSources?.length,
+  );
 }
 
 const gridSummaryCache = new Map<string, GridSummaryCacheEntry>();
@@ -131,6 +146,13 @@ export function redactGridCapacitySummary(
     supplyAreaNote: result.supplyAreaNote,
     commercialClearanceApproved: COCT_COMMERCIAL_CLEARANCE_APPROVED,
     statutoryNotice: result.statutoryNotice,
+    ...(result.provenance.partialWarning
+      ? { partialWarning: result.provenance.partialWarning }
+      : {}),
+    ...(result.provenance.truncated ? { truncated: true } : {}),
+    ...(result.provenance.failedSources && result.provenance.failedSources.length > 0
+      ? { failedSources: [...result.provenance.failedSources] }
+      : {}),
   };
 }
 
@@ -156,7 +178,10 @@ export async function handleGridCapacitySummaryRequest(
   if (cacheKey) {
     const cached = gridSummaryCache.get(cacheKey);
     if (cached && cached.expiresAt > nowDate.getTime()) {
-      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader(
+        'Cache-Control',
+        cached.degraded ? DEGRADED_CACHE_CONTROL : HEALTHY_CACHE_CONTROL,
+      );
       return res.status(200).json({ data: cached.summary });
     }
   }
@@ -175,16 +200,18 @@ export async function handleGridCapacitySummaryRequest(
       });
     }
 
+    const degraded = isDegradedGridCapacityResult(result);
     const summary = redactGridCapacitySummary(result);
     if (cacheKey) {
       evictGridSummaryCacheIfFull();
       gridSummaryCache.set(cacheKey, {
-        expiresAt: nowDate.getTime() + SUMMARY_CACHE_TTL_MS,
+        expiresAt: nowDate.getTime() + (degraded ? DEGRADED_CACHE_TTL_MS : SUMMARY_CACHE_TTL_MS),
+        degraded,
         summary,
       });
     }
 
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Cache-Control', degraded ? DEGRADED_CACHE_CONTROL : HEALTHY_CACHE_CONTROL);
     return res.status(200).json({ data: summary });
   } catch (error) {
     if (error instanceof GridCapacityInputError) {
@@ -240,7 +267,8 @@ export async function handlePublicGridCapacityRequest(
       });
     }
 
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    const degraded = isDegradedGridCapacityResult(result);
+    res.setHeader('Cache-Control', degraded ? DEGRADED_CACHE_CONTROL : HEALTHY_CACHE_CONTROL);
     return res.status(200).json({ data: preview });
   } catch (error) {
     if (error instanceof GridCapacityInputError) {

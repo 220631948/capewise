@@ -28,6 +28,8 @@
  *   Output: typed contracts across backend, agent-core, and UI
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added optional partialWarning, failedSources, and truncated
+ *     degradation fields to GridCapacityTeaserSummary.
  *   - 2026-12-30: Added GridEnergizabilityTier and PublicGridCapacityPreview
  *     bounded preview contracts for the public /grid-capacity screener.
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-032).
@@ -169,4 +171,7 @@ export interface GridCapacityTeaserSummary {
   supplyAreaNote: string;
   commercialClearanceApproved: boolean;
   statutoryNotice: string;
+  partialWarning?: string;
+  failedSources?: string[];
+  truncated?: boolean;
 }
