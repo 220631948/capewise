@@ -236,6 +236,11 @@ const InclusionaryIncentiveCalculator = lazy(() =>
     default: m.InclusionaryIncentiveCalculator,
   }))
 );
+const GeotechnicalScreeningCard = lazy(() =>
+  import('@/components/planning/GeotechnicalScreeningCard').then((m) => ({
+    default: m.GeotechnicalScreeningCard,
+  }))
+);
 const PropertyWorkspacePanel = lazy(() =>
   import('@/components/workspace/PropertyWorkspacePanel').then((m) => ({ default: m.PropertyWorkspacePanel }))
 );
@@ -1755,6 +1760,25 @@ const ParcelDetailPageContent = () => {
                     </div>
                  </div>
               </div>
+
+              <Suspense fallback={<TabPanelSkeleton heightClass="h-72" />}>
+                <GeotechnicalScreeningCard
+                  embedded
+                  initialCoordinates={
+                    isValidCoordinate(parcelCenterLat, parcelCenterLng)
+                      ? [parcelCenterLng!, parcelCenterLat!]
+                      : null
+                  }
+                  initialSuburb={parcelData?.allotmentArea || parcelData?.suburb || undefined}
+                  initialSg26={
+                    (typeof (parcelData as { sg26Code?: unknown } | null)?.sg26Code === 'string'
+                      ? ((parcelData as { sg26Code?: string }).sg26Code)
+                      : undefined) ||
+                    (typeof parcelData?.prclKey === 'string' ? parcelData.prclKey : undefined)
+                  }
+                  initialErf={parcelData?.erfNumber || parcelId || undefined}
+                />
+              </Suspense>
           </TabsContent>
           <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <div className="flex items-center justify-between border-b border-surface-100 pb-4">

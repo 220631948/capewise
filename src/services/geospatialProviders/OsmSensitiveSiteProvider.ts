@@ -37,6 +37,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-31: Initial creation following OsmTransportProvider.ts pattern.
+ *   - 2027-01-01: Enforce timeoutMs as a total budget across sequential Overpass
+ *     mirror failover so worst-case latency never multiplies by mirror count.
  * ============================================================
  */
 
@@ -208,6 +210,7 @@ export class OsmSensitiveSiteProvider {
       {
         ttlMs: 15 * 60 * 1000, // 15 minutes TTL
         staleWhileRevalidateMs: 2 * 60 * 60 * 1000, // 2 hours SWR
+        maxRetries: 0, // Multi-mirror failover is already bounded inside queryNearbySensitiveSites(timeoutMs)
         sourceAttribution: this.defaultAttribution,
       },
     );
@@ -231,9 +234,18 @@ export class OsmSensitiveSiteProvider {
       out center 60;
     `.trim();
 
+    const deadlineMs = Date.now() + this.timeoutMs;
     const errors: string[] = [];
 
-    for (const mirror of this.mirrors) {
+    for (let i = 0; i < this.mirrors.length; i += 1) {
+      const mirror = this.mirrors[i];
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs <= 0) {
+        errors.push(`${mirror}: timed out (${this.timeoutMs}ms total budget exhausted)`);
+        break;
+      }
+      const remainingMirrors = this.mirrors.length - i;
+      const perMirrorTimeoutMs = Math.max(1, Math.ceil(remainingMs / remainingMirrors));
       try {
         const res = await this.fetchFn(mirror, {
           method: 'POST',
@@ -242,7 +254,7 @@ export class OsmSensitiveSiteProvider {
             'User-Agent': 'CapeWise-GIS/2.0',
           },
           body: `data=${encodeURIComponent(qlQuery)}`,
-          signal: AbortSignal.timeout(this.timeoutMs),
+          signal: AbortSignal.timeout(perMirrorTimeoutMs),
         });
 
         if (!res.ok) {

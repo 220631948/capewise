@@ -75,6 +75,16 @@ export interface SubScreenerAdapters {
     requiredApplicationType?: 'REZONING' | 'CONSENT_USE' | 'DEPARTURE' | 'PRIMARY_RIGHT';
     hasFatalRestriction?: boolean;
   };
+  geotechnicalScreener?: {
+    status?: 'MAPPED' | 'UNKNOWN_COVERAGE';
+    geologicalUnit?: string | null;
+    siteClass?: string;
+    excavationDepthM?: number;
+    retainingHeightM?: number;
+    dewateringTriggered?: boolean;
+    isHighRiskFoundation?: boolean;
+    shoringMethod?: string;
+  };
 }
 
 export interface StatutoryHardBlockerFinding {
@@ -108,6 +118,11 @@ export interface SpatialBlockerContext {
   hasCriticalInfrastructureMoratorium?: boolean;
   infrastructureTier?: string;
   slopePercentage?: number;
+  retainingStructureHeightM?: number;
+  plannedExcavationDepthM?: number;
+  basementLevels?: number;
+  nhbrcSiteClass?: string;
+  requiresDewatering?: boolean;
   isProtectedNatureReserve?: boolean;
   evidenceProvenance?: BlockerEvidenceStatus;
   subScreeners?: SubScreenerAdapters;
@@ -150,6 +165,7 @@ export class StatutoryHardBlockerService {
     // raw boolean flags, so the gate works before those layers are ingested.
     const heritageScreener = context?.subScreeners?.heritageScreener;
     const environmentalScreener = context?.subScreeners?.environmentalScreener;
+    const geotechnicalScreener = context?.subScreeners?.geotechnicalScreener;
     const isDeclaredGrade = (grade?: string) =>
       grade === 'Grade 1' || grade === 'Grade 2' || grade === '1' || grade === '2';
     const screenerHazardTypes = environmentalScreener?.hazardTypes ?? [];
@@ -391,6 +407,83 @@ export class StatutoryHardBlockerService {
       statutoryNotice: formatStatutoryNotice(
         'STEEP_SLOPE_GEOTECHNICAL',
         'Slopes exceeding 25% require certified geotechnical foundation engineering investigation and earthworks compliance review.'
+      ),
+    });
+
+    // 10. Retaining Structure / Earth Bank > 1.5 m (DMS Item 126 CONDITIONAL_GATE)
+    const effectiveRetainingHeightM =
+      context?.retainingStructureHeightM ?? geotechnicalScreener?.retainingHeightM;
+    const isRetainingTrigger = Boolean(
+      !isReserveFatal &&
+        effectiveRetainingHeightM !== undefined &&
+        Number.isFinite(effectiveRetainingHeightM) &&
+        effectiveRetainingHeightM > 1.5
+    );
+
+    findings.push({
+      key: 'RETAINING_STRUCTURE_DMS_126',
+      name: 'Retaining Structure / Earth Bank Exceeds 1.5 m (DMS Item 126)',
+      statute: getStatutoryCitation('DMS_ITEM_126_RETAINING_STRUCTURES').fullCitation,
+      severity: 'CONDITIONAL_GATE',
+      reason:
+        'Planned retaining structure or earth bank exceeds 1.5 m above natural ground level. Municipal planning compliance under DMS Item 126 and certified PrEng structural design are required.',
+      active: isRetainingTrigger,
+      scoreDeduction: 10,
+      statutoryNotice: formatStatutoryNotice(
+        'DMS_ITEM_126_RETAINING_STRUCTURES',
+        'Retaining structures or earth banks exceeding 1.5 m above natural ground level require municipal approval and PrEng structural certification.'
+      ),
+    });
+
+    // 11. High-Risk Foundation Site Class (NHBRC / SANS 10400-H CONDITIONAL_GATE)
+    const resolvedSiteClass = (
+      context?.nhbrcSiteClass ??
+      geotechnicalScreener?.siteClass ??
+      ''
+    )
+      .trim()
+      .toUpperCase();
+    const HIGH_RISK_SITE_CLASSES = new Set(['H2', 'C2', 'S2', 'P']);
+    const isHighRiskFoundation = Boolean(
+      !isReserveFatal &&
+        (geotechnicalScreener?.isHighRiskFoundation === true ||
+          HIGH_RISK_SITE_CLASSES.has(resolvedSiteClass))
+    );
+
+    findings.push({
+      key: 'HIGH_RISK_FOUNDATION_SITE_CLASS',
+      name: 'High-Risk Foundation Site Class (NHBRC / SANS 10400-H)',
+      statute: getStatutoryCitation('NHBRC_SITE_CLASSIFICATION').fullCitation,
+      severity: 'CONDITIONAL_GATE',
+      reason:
+        'Indicative geotechnical site class (heaving H2, collapsible C2, compressible soft-soil S-2, or problem soil P) indicates elevated heave, collapse, settlement, or slope-stability risk requiring a competent-person geotechnical investigation and rational foundation design.',
+      active: isHighRiskFoundation,
+      scoreDeduction: 15,
+      statutoryNotice: formatStatutoryNotice(
+        'NHBRC_SITE_CLASSIFICATION',
+        'High-risk foundation site class requires formal PrEng/PrSciNat geotechnical investigation and rational foundation design under SANS 10400-H.'
+      ),
+    });
+
+    // 12. Basement Excavation Dewatering & Lateral Support (SANS 10400-H CONDITIONAL_GATE)
+    const isDewateringTrigger = Boolean(
+      !isReserveFatal &&
+        (context?.requiresDewatering === true ||
+          geotechnicalScreener?.dewateringTriggered === true)
+    );
+
+    findings.push({
+      key: 'BASEMENT_EXCAVATION_DEWATERING',
+      name: 'Basement Excavation Dewatering & Lateral Support Trigger',
+      statute: getStatutoryCitation('NBR_PART_H_FOUNDATIONS').fullCitation,
+      severity: 'CONDITIONAL_GATE',
+      reason:
+        'Planned basement excavation approaches or intersects the estimated water table. Engineered shoring, wellpoint/deep-well dewatering, and neighbouring settlement monitoring are required under SANS 10400-H.',
+      active: isDewateringTrigger,
+      scoreDeduction: 15,
+      statutoryNotice: formatStatutoryNotice(
+        'NBR_PART_H_FOUNDATIONS',
+        'Basement excavation approaching or intersecting groundwater requires engineered lateral support, dewatering design, and settlement monitoring.'
       ),
     });
 

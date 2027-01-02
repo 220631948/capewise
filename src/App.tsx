@@ -167,6 +167,9 @@ const SecondDwellingScreenerPage = lazy(() =>
 const MicroDeveloperScreenerPage = lazy(() =>
   import('@/pages/MicroDeveloperScreenerPage').then(m => ({ default: m.MicroDeveloperScreenerPage }))
 );
+const GeotechnicalScreenerPage = lazy(() =>
+  import('@/pages/GeotechnicalScreenerPage').then(m => ({ default: m.GeotechnicalScreenerPage }))
+);
 const StrScreenerPage = lazy(() =>
   import('@/pages/StrScreenerPage').then(m => ({ default: m.StrScreenerPage }))
 );
@@ -476,6 +479,7 @@ export default function App() {
                     <Route path="/rates" element={<RatesCalculatorPage />} />
                     <Route path="/second-dwelling" element={<SecondDwellingScreenerPage />} />
                     <Route path="/micro-developer" element={<MicroDeveloperScreenerPage />} />
+                    <Route path="/geotechnical" element={<GeotechnicalScreenerPage />} />
                     <Route path="/str-screener" element={<StrScreenerPage />} />
                     <Route path="/hospitality-screener" element={<HospitalityScreenerPage />} />
                     <Route path="/liquor-screener" element={<LiquorScreenerPage />} />
