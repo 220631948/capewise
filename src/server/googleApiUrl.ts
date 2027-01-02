@@ -66,6 +66,7 @@
 import crypto from 'node:crypto';
 
 const SINGLE_SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/;
+const OPEN_STAC_SEARCH_ID_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 const NON_NEGATIVE_INT_PATTERN = /^\d+$/;
 const STRICT_NUMBER_PATTERN = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const FOUR_DIGIT_YEAR_PATTERN = /^\d{4}$/;
@@ -200,6 +201,23 @@ export function validateSingleSegmentId(
   }
   if (!SINGLE_SEGMENT_PATTERN.test(raw)) {
     throw new GoogleApiValidationError(`Invalid ${fieldName}: contains disallowed characters.`);
+  }
+  return raw;
+}
+
+/**
+ * Validate a Planetary Computer / titiler-pgstac registered mosaic search ID.
+ * Accepts Planetary Computer IDs such as `pc1.<epoch>.<hex>` while rejecting
+ * path traversal (`..`), slashes, query/fragment characters, and leading/trailing dots.
+ */
+export function validateOpenStacSearchId(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 256) {
+    throw new GoogleApiValidationError(
+      'Invalid searchId: must be a non-empty string up to 256 characters.',
+    );
+  }
+  if (raw.includes('..') || !OPEN_STAC_SEARCH_ID_PATTERN.test(raw)) {
+    throw new GoogleApiValidationError('Invalid searchId: contains disallowed characters.');
   }
   return raw;
 }
@@ -581,7 +599,7 @@ export function buildPlanetaryComputerMosaicTileUrl(params: {
   baseUrl?: string;
 }): string {
   const spec = resolveOpenStacTileSpec(params.mapId);
-  const searchId = validateSingleSegmentId(params.searchId, 'searchId', 128);
+  const searchId = validateOpenStacSearchId(params.searchId);
   const { z, x, y } = validateTileCoords(params.z, params.x, params.y);
   const validatedBase = validateOpenStacTileBaseUrl(
     params.baseUrl ?? DEFAULT_OPEN_STAC_TILE_BASE_URL,
@@ -595,14 +613,13 @@ export function buildPlanetaryComputerMosaicTileUrl(params: {
 
   const baseParsed = new URL(validatedBase);
   const basePath = baseParsed.pathname.replace(/\/+$/, '');
-  const expectedPrefix = `${basePath}/mosaic/tiles/${encodeURIComponent(searchId)}/WebMercatorQuad/`;
+  const expectedPrefix = `${basePath}/mosaic/${encodeURIComponent(searchId)}/tiles/WebMercatorQuad/`;
 
   const url = new URL(
     `${expectedPrefix}${encodeURIComponent(String(z))}/${encodeURIComponent(String(x))}/${encodeURIComponent(String(y))}@1x.png`,
     baseParsed.origin,
   );
 
-  url.searchParams.set('collection', spec.collection);
   for (const asset of spec.assets) {
     url.searchParams.append('assets', asset);
   }

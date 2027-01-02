@@ -38,6 +38,7 @@
  *   - 2026-12-26 (Beyond Limits Cycle 3): Upgraded to real zero-cost Sentinel-2
  *     L2A COG pixel sampling (NDVI, NDWI, NBR + SCL cloud masking), added
  *     createStacSentinelNdviTool(deps) factory and optional center/bufferMeters.
+ *   - 2026-12-31: Mirrored optional degradedBands telemetry on StacSentinelNdviOutput.
  *
  * AI AGENT NOTES:
  *   - Never synthesize NDVI/NDWI/NBR numbers when validPixels === 0 or reads fail.
@@ -78,6 +79,7 @@ export interface StacSentinelNdviOutput {
   ndwi: SpectralIndexStats | null;
   nbr: SpectralIndexStats | null;
   scl: SclQualitySummary | null;
+  degradedBands?: Array<'green' | 'swir22'>;
   radiometricOffsetApplied?: number;
   projEpsg?: number;
   assetUrls: {
@@ -180,6 +182,9 @@ export function createStacSentinelNdviTool(
         ndwi: sampled.ndwi,
         nbr: sampled.nbr,
         scl: sampled.scl,
+        ...(sampled.degradedBands && sampled.degradedBands.length > 0
+          ? { degradedBands: sampled.degradedBands }
+          : {}),
         radiometricOffsetApplied: sampled.radiometricOffsetApplied,
         projEpsg: sampled.projEpsg,
         assetUrls: {
@@ -217,6 +222,11 @@ export function createStacSentinelNdviTool(
       const assertions = [summary];
       if (isMarginalCloud) {
         assertions.push('[cloud-degraded] Marginal scene cloud cover (>15%) over observation sector');
+      }
+      if (sampled.degradedBands && sampled.degradedBands.length > 0) {
+        assertions.push(
+          `[band-degraded] Optional band read failed (${sampled.degradedBands.join(', ')})`,
+        );
       }
 
       const evidence: EvidenceItem = {
