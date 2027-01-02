@@ -101,10 +101,7 @@ import {
   queryCCTZoningByCoords,
   searchCCTParcels,
 } from '../source_connectors/cctOpenDataClient.ts';
-import {
-  createAgentGeocoderAdapter,
-  getConfiguredGeocoderEgressHosts,
-} from '../server/services/geocodingAdapter.ts';
+import { createAgentGeocoderAdapter } from '../server/services/geocodingAdapter.ts';
 import {
   DEMO_CADASTRE_PROVENANCE_FIELDS,
   listGatedDemoParcels,
@@ -850,14 +847,6 @@ export function createCapewiseMcpServerWithDeps(
     : `mcp-${crypto.randomUUID()}`;
   let sessionBudgetRemainingCent = DEFAULT_MCP_BUDGET_CAP_CENT;
 
-  const geocoderEgressFetch: typeof fetch = (input, init) =>
-    createToolEgressFetch({
-      toolName: 'osm_geocoder',
-      allowedHosts: getConfiguredGeocoderEgressHosts(runtimeEnv),
-      baseFetch,
-      resolveHost,
-    })(input, init);
-
   const engineDeps: AgentEngineDeps = {
     fetch: baseFetch,
     resolveHost,
@@ -865,10 +854,7 @@ export function createCapewiseMcpServerWithDeps(
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(resolverDeps),
     bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
-    geocoder: createAgentGeocoderAdapter({
-      fetchImpl: geocoderEgressFetch,
-      env: runtimeEnv,
-    }),
+    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
   };
 
   // ==========================================================================
