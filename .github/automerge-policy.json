@@ -1,0 +1,33 @@
+{
+  "optOutLabels": [
+    "do-not-merge",
+    "hold",
+    "no-automerge"
+  ],
+  "branchUpdateOptOutLabels": [
+    "do-not-merge",
+    "hold",
+    "no-autoupdate"
+  ],
+  "dependabotOnlyBlockingLabels": [
+    "manual-review"
+  ],
+  "verifiedDependabotAuthor": {
+    "isBot": true,
+    "graphqlType": "Bot",
+    "graphqlLogin": "dependabot",
+    "restLogin": "app/dependabot"
+  },
+  "competingTriageLabels": {
+    "competing": {
+      "name": "pr:competing",
+      "description": "PR has confirmed pairwise merge conflicts with another open PR",
+      "color": "D93F0B"
+    },
+    "duplicateCandidate": {
+      "name": "pr:duplicate-candidate",
+      "description": "Competing PR likely duplicates another open PR for the same task",
+      "color": "B60205"
+    }
+  }
+}

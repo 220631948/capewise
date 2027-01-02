@@ -45,29 +45,68 @@
  *   - 2026-12-31: Parse task URLs with `new URL()` and validate exact
  *     hostnames/pathnames instead of substring matching (CodeQL
  *     `js/incomplete-url-substring-sanitization`).
+ *   - 2027-01-01: Lowered GraphQL page size to 20 (`--page-size`, 1..50),
+ *     removed nested `statusCheckRollup` from list query with lazy check-run
+ *     lookups for conflict clusters, added 3-attempt transient retry with
+ *     3s/6s backoff and repeated-cursor guard, and migrated eligibility and
+ *     triage label metadata to shared `.github/automerge-policy.json`.
  * ============================================================
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_BASE_BRANCH = 'master';
 export const DEFAULT_JACCARD_THRESHOLD = 0.5;
 export const DEFAULT_REQUIRED_CHECK_NAME = 'CI & Security Checks';
+export const DEFAULT_PAGE_SIZE = 20;
+export const MIN_PAGE_SIZE = 1;
+export const MAX_PAGE_SIZE = 50;
+export const DEFAULT_MAX_RETRIES = 3;
+export const DEFAULT_RETRY_BASE_MS = 3000;
+export const MAX_PAGINATION_PAGES = 500;
 export const MAX_OUTPUT_FILES = 15;
 export const MAX_COMMENT_FILES = 15;
 
-export const LABEL_COMPETING = 'pr:competing';
-export const LABEL_DUPLICATE_CANDIDATE = 'pr:duplicate-candidate';
+export const AUTOMERGE_POLICY_PATH = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../.github/automerge-policy.json',
+);
+
+/**
+ * Load and validate the shared `.github/automerge-policy.json` contract.
+ */
+export function loadAutoMergePolicy(policyPath = AUTOMERGE_POLICY_PATH) {
+  const parsed = JSON.parse(readFileSync(policyPath, 'utf8'));
+  if (
+    !parsed ||
+    !Array.isArray(parsed.optOutLabels) ||
+    !Array.isArray(parsed.dependabotOnlyBlockingLabels) ||
+    !parsed.verifiedDependabotAuthor ||
+    !parsed.competingTriageLabels?.competing?.name ||
+    !parsed.competingTriageLabels?.duplicateCandidate?.name
+  ) {
+    throw new Error(`Invalid auto-merge policy contract at ${policyPath}.`);
+  }
+  return parsed;
+}
+
+export const AUTOMERGE_POLICY = loadAutoMergePolicy();
+
+export const LABEL_COMPETING = AUTOMERGE_POLICY.competingTriageLabels.competing.name;
+export const LABEL_DUPLICATE_CANDIDATE =
+  AUTOMERGE_POLICY.competingTriageLabels.duplicateCandidate.name;
 export const COMPETING_TRIAGE_LABELS = [LABEL_COMPETING, LABEL_DUPLICATE_CANDIDATE];
-export const BLOCKING_AUTOMERGE_LABELS = new Set([
-  'do-not-merge',
-  'manual-review',
-  'no-automerge',
-]);
+export const OPT_OUT_LABELS = new Set(AUTOMERGE_POLICY.optOutLabels);
+export const DEPENDABOT_ONLY_BLOCKING_LABELS = new Set(
+  AUTOMERGE_POLICY.dependabotOnlyBlockingLabels,
+);
+export const VERIFIED_DEPENDABOT_AUTHOR = AUTOMERGE_POLICY.verifiedDependabotAuthor;
+// Backwards-compatible alias pointing to the shared opt-out label set.
+export const BLOCKING_AUTOMERGE_LABELS = OPT_OUT_LABELS;
 
 export const COMPETING_COMMENT_MARKER = '<!-- jules-competing-pr-triage -->';
 export const AUTOMERGE_BLOCK_COMMENT_MARKER = '<!-- jules-automerge-competing-block -->';
@@ -93,11 +132,11 @@ const TITLE_STOP_WORDS = new Set([
   'use',
 ]);
 
-const OPEN_PRS_GRAPHQL_QUERY = `
-query($owner: String!, $name: String!, $baseRef: String!, $endCursor: String) {
+export const OPEN_PRS_GRAPHQL_QUERY = `
+query($owner: String!, $name: String!, $baseRef: String!, $pageSize: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(
-      first: 100
+      first: $pageSize
       states: OPEN
       baseRefName: $baseRef
       after: $endCursor
@@ -113,41 +152,23 @@ query($owner: String!, $name: String!, $baseRef: String!, $endCursor: String) {
         body
         state
         isDraft
+        isCrossRepository
         headRefName
         baseRefName
         headRefOid
         mergeable
         mergeStateStatus
         changedFiles
+        author {
+          __typename
+          login
+        }
         autoMergeRequest {
           enabledAt
         }
-        labels(first: 50) {
+        labels(first: 30) {
           nodes {
             name
-          }
-        }
-        commits(last: 1) {
-          nodes {
-            commit {
-              oid
-              statusCheckRollup {
-                contexts(first: 100) {
-                  nodes {
-                    __typename
-                    ... on CheckRun {
-                      name
-                      status
-                      conclusion
-                    }
-                    ... on StatusContext {
-                      context
-                      state
-                    }
-                  }
-                }
-              }
-            }
           }
         }
       }
@@ -155,6 +176,52 @@ query($owner: String!, $name: String!, $baseRef: String!, $endCursor: String) {
   }
 }
 `;
+
+/**
+ * Normalize PR author metadata from either GraphQL (`{ __typename, login }`)
+ * or REST / `gh pr view` (`{ is_bot, login }`) shapes.
+ */
+export function normalizePrAuthor(rawAuthor) {
+  if (!rawAuthor || typeof rawAuthor !== 'object') {
+    return null;
+  }
+  if (typeof rawAuthor.isBot === 'boolean') {
+    return {
+      isBot: rawAuthor.isBot,
+      login: String(rawAuthor.login ?? ''),
+    };
+  }
+  if (typeof rawAuthor.is_bot === 'boolean') {
+    return {
+      isBot: rawAuthor.is_bot,
+      login: String(rawAuthor.login ?? ''),
+    };
+  }
+  const login = String(rawAuthor.login ?? '');
+  if (rawAuthor.__typename === 'Bot') {
+    return {
+      isBot: true,
+      login: login.startsWith('app/') ? login : `app/${login}`,
+    };
+  }
+  return {
+    isBot: false,
+    login,
+  };
+}
+
+/**
+ * Return true when a PR is authored by the verified Dependabot GitHub App bot.
+ */
+export function isVerifiedDependabotPr(pr, policy = AUTOMERGE_POLICY) {
+  const normalized = normalizePrAuthor(pr?.author);
+  if (!normalized) return false;
+  const expected = policy?.verifiedDependabotAuthor ?? VERIFIED_DEPENDABOT_AUTHOR;
+  return (
+    normalized.isBot === Boolean(expected.isBot) &&
+    normalized.login === String(expected.restLogin)
+  );
+}
 
 /**
  * Normalize a raw PR record (from GraphQL or fixture) into a consistent shape.
@@ -204,6 +271,8 @@ export function normalizePrRecord(raw, requiredCheckName = DEFAULT_REQUIRED_CHEC
     body: String(raw.body ?? ''),
     state: String(raw.state ?? 'OPEN').toUpperCase(),
     isDraft: Boolean(raw.isDraft),
+    isCrossRepository: Boolean(raw.isCrossRepository),
+    author: normalizePrAuthor(raw.author),
     headRefName: String(raw.headRefName ?? ''),
     baseRefName: String(raw.baseRefName ?? DEFAULT_BASE_BRANCH),
     headRefOid: String(raw.headRefOid ?? ''),
@@ -222,21 +291,67 @@ export function normalizePrRecord(raw, requiredCheckName = DEFAULT_REQUIRED_CHEC
 }
 
 /**
- * Fetch all open PRs targeting `baseRef` using cursor-based GraphQL pagination.
- * Supports dependency injection (`fetchPage`) for unit testing.
+ * Synchronous sleep helper backed by Atomics.wait so retry backoff stays
+ * dependency-free and testable via an injected `sleep` hook.
+ */
+function defaultSleep(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return;
+  const view = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(view, 0, 0, Math.trunc(ms));
+}
+
+/**
+ * Determine whether a `gh api graphql` failure is transient (HTTP 502/503/504
+ * or network/socket timeout error) and eligible for bounded retry.
+ */
+export function isTransientGraphqlError(err) {
+  const text = [
+    err?.message ?? '',
+    typeof err?.stderr === 'string' ? err.stderr : Buffer.isBuffer(err?.stderr) ? err.stderr.toString('utf8') : '',
+    err?.code ?? '',
+  ]
+    .join('\n')
+    .toLowerCase();
+
+  return (
+    /\b(502|503|504)\b/.test(text) ||
+    /bad gateway|service unavailable|gateway timeout/.test(text) ||
+    /econnreset|etimedout|econnrefused|enotfound|eai_again|socket hang up|network|timed out|timeout|tls|eof|connection reset/.test(
+      text,
+    )
+  );
+}
+
+/**
+ * Fetch all open PRs targeting `baseRef` using cursor-based GraphQL pagination
+ * with bounded retry/backoff on transient failures. Never returns partial PR
+ * lists on error (fail-closed).
+ * Supports dependency injection (`fetchPage`, `sleep`) for unit testing.
  */
 export function fetchOpenPullRequests({
   repo,
   baseRef = DEFAULT_BASE_BRANCH,
   requiredCheckName = DEFAULT_REQUIRED_CHECK_NAME,
+  pageSize = DEFAULT_PAGE_SIZE,
+  maxRetries = DEFAULT_MAX_RETRIES,
+  retryBaseMs = DEFAULT_RETRY_BASE_MS,
+  sleep = defaultSleep,
   fetchPage,
 }) {
   const [owner, name] = String(repo).split('/');
   if (!owner || !name) {
     throw new Error(`Invalid repository format "${repo}"; expected "owner/repo".`);
   }
+  if (!Number.isInteger(pageSize) || pageSize < MIN_PAGE_SIZE || pageSize > MAX_PAGE_SIZE) {
+    throw new Error(
+      `Invalid pageSize "${pageSize}"; expected an integer between ${MIN_PAGE_SIZE} and ${MAX_PAGE_SIZE}.`,
+    );
+  }
+  if (!Number.isInteger(maxRetries) || maxRetries < 1) {
+    throw new Error(`Invalid maxRetries "${maxRetries}"; expected a positive integer.`);
+  }
 
-  const defaultFetchPage = (cursor) => {
+  const defaultFetchPage = (cursor, limit) => {
     const args = [
       'api',
       'graphql',
@@ -248,6 +363,8 @@ export function fetchOpenPullRequests({
       `name=${name}`,
       '-f',
       `baseRef=${baseRef}`,
+      '-F',
+      `pageSize=${limit}`,
     ];
     if (cursor) {
       args.push('-f', `endCursor=${cursor}`);
@@ -261,11 +378,38 @@ export function fetchOpenPullRequests({
 
   const pageLoader = fetchPage ?? defaultFetchPage;
   const allPrs = [];
+  const seenCursors = new Set();
   let cursor = null;
   let pagesFetched = 0;
 
   while (true) {
-    const response = pageLoader(cursor);
+    const nextPageNumber = pagesFetched + 1;
+    let response;
+    let lastError = null;
+
+    for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+      try {
+        response = pageLoader(cursor, pageSize);
+        lastError = null;
+        break;
+      } catch (err) {
+        lastError = err;
+        const transient = isTransientGraphqlError(err);
+        if (!transient || attempt >= maxRetries) {
+          break;
+        }
+        const delayMs = attempt * retryBaseMs;
+        process.stderr.write(
+          `::warning::detect-competing-prs: GraphQL page ${nextPageNumber} attempt ${attempt}/${maxRetries} failed (${err?.message ?? String(err)}); retrying in ${delayMs}ms.\n`,
+        );
+        sleep(delayMs);
+      }
+    }
+
+    if (lastError) {
+      throw lastError;
+    }
+
     const connection = response?.data?.repository?.pullRequests;
     if (!connection || !Array.isArray(connection.nodes)) {
       throw new Error('Unexpected GraphQL response while paginating open pull requests.');
@@ -277,17 +421,140 @@ export function fetchOpenPullRequests({
     if (!connection.pageInfo?.hasNextPage) {
       break;
     }
-    cursor = connection.pageInfo.endCursor;
-    if (!cursor) {
+    const nextCursor = connection.pageInfo.endCursor;
+    if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) {
       break;
     }
-    if (pagesFetched > 100) {
-      throw new Error('Pagination safety limit exceeded (>10,000 open PRs).');
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+    if (pagesFetched >= MAX_PAGINATION_PAGES) {
+      throw new Error(`Pagination safety limit exceeded (>${MAX_PAGINATION_PAGES} pages).`);
     }
   }
 
   allPrs.sort((a, b) => a.number - b.number);
   return { prs: allPrs, pagesFetched };
+}
+
+/**
+ * Fetch the required check conclusion for a single commit SHA via GitHub REST API.
+ * Falls back to `'unknown'` if the lookup fails or the check is absent.
+ */
+export function fetchPrCheckConclusion({
+  repo,
+  headRefOid,
+  requiredCheckName = DEFAULT_REQUIRED_CHECK_NAME,
+  fetchCheckRuns,
+}) {
+  if (!headRefOid) {
+    return 'unknown';
+  }
+  const [owner, name] = String(repo).split('/');
+  if (!owner || !name) {
+    return 'unknown';
+  }
+
+  const defaultFetchCheckRuns = (sha) => {
+    const stdout = execFileSync(
+      'gh',
+      ['api', `repos/${owner}/${name}/commits/${sha}/check-runs?per_page=100`],
+      {
+        encoding: 'utf8',
+        maxBuffer: 8 * 1024 * 1024,
+      },
+    );
+    return JSON.parse(stdout);
+  };
+
+  const loader = fetchCheckRuns ?? defaultFetchCheckRuns;
+  const payload = loader(headRefOid);
+  const runs = Array.isArray(payload?.check_runs)
+    ? payload.check_runs
+    : Array.isArray(payload)
+      ? payload
+      : [];
+
+  for (const run of runs) {
+    if (run?.name === requiredCheckName) {
+      if (run.conclusion) {
+        return String(run.conclusion).toLowerCase();
+      }
+      if (run.status) {
+        return String(run.status).toLowerCase();
+      }
+    }
+  }
+  return 'unknown';
+}
+
+/**
+ * Lazily populate `ciConclusion` only for eligible PRs belonging to confirmed
+ * conflict clusters that have two or more eligible members. Any lookup failure
+ * degrades cleanly to `'unknown'` with a warning.
+ */
+export function populateConflictClusterChecks({
+  repo,
+  prs,
+  pairConflicts,
+  requiredCheckName = DEFAULT_REQUIRED_CHECK_NAME,
+  policy = AUTOMERGE_POLICY,
+  fetchCheckRuns,
+}) {
+  const warnings = [];
+  const confirmedPairs = [];
+  for (const [key, info] of (pairConflicts ?? new Map()).entries()) {
+    if (!info?.hasConflict) continue;
+    const [aStr, bStr] = String(key).split(':');
+    const prA = Number(aStr);
+    const prB = Number(bStr);
+    if (Number.isInteger(prA) && Number.isInteger(prB)) {
+      confirmedPairs.push({ prA, prB });
+    }
+  }
+
+  if (confirmedPairs.length === 0) {
+    return { lookedUpPrs: [], warnings };
+  }
+
+  const prByNumber = new Map(prs.map((pr) => [pr.number, pr]));
+  const clusters = buildConnectedClusters(confirmedPairs);
+  const lookedUpPrs = [];
+
+  for (const cluster of clusters) {
+    const eligible = cluster.members
+      .map((num) => prByNumber.get(num))
+      .filter((pr) => pr && isPrEligibleForAutoMerge(pr, policy));
+
+    if (eligible.length < 2) {
+      continue;
+    }
+
+    for (const pr of eligible) {
+      if (pr.ciConclusion && pr.ciConclusion !== 'unknown') {
+        continue;
+      }
+      if (!pr.headRefOid) {
+        pr.ciConclusion = 'unknown';
+        continue;
+      }
+      try {
+        pr.ciConclusion = fetchPrCheckConclusion({
+          repo,
+          headRefOid: pr.headRefOid,
+          requiredCheckName,
+          fetchCheckRuns,
+        });
+        lookedUpPrs.push(pr.number);
+      } catch (err) {
+        pr.ciConclusion = 'unknown';
+        warnings.push(
+          `Unable to fetch check-runs for conflicting PR #${pr.number} (${pr.headRefOid.slice(0, 8)}): ${err?.message ?? String(err)}`,
+        );
+      }
+    }
+  }
+
+  return { lookedUpPrs, warnings };
 }
 
 /**
@@ -752,17 +1019,26 @@ export function inspectLiveRepository({
 }
 
 /**
- * Determine whether a PR is eligible for native auto-merge.
+ * Determine whether a PR is eligible for native auto-merge under the shared
+ * opt-out policy in `.github/automerge-policy.json`.
  */
-export function isPrEligibleForAutoMerge(pr) {
+export function isPrEligibleForAutoMerge(pr, policy = AUTOMERGE_POLICY) {
   if (pr.state !== 'OPEN') return false;
   if (pr.baseRefName !== DEFAULT_BASE_BRANCH) return false;
   if (pr.isDraft) return false;
+  if (pr.isCrossRepository) return false;
   if (pr.mergeable === 'CONFLICTING') return false;
-  const labelSet = new Set(pr.labels);
-  if (!labelSet.has('auto-merge')) return false;
-  for (const blocked of BLOCKING_AUTOMERGE_LABELS) {
+  const labelSet = new Set(pr.labels ?? []);
+  const optOutLabels = policy?.optOutLabels ?? AUTOMERGE_POLICY.optOutLabels;
+  for (const blocked of optOutLabels) {
     if (labelSet.has(blocked)) return false;
+  }
+  if (isVerifiedDependabotPr(pr, policy)) {
+    const depBlocked =
+      policy?.dependabotOnlyBlockingLabels ?? AUTOMERGE_POLICY.dependabotOnlyBlockingLabels;
+    for (const blocked of depBlocked) {
+      if (labelSet.has(blocked)) return false;
+    }
   }
   return true;
 }
@@ -1128,6 +1404,12 @@ export function evaluatePrGate(analysis, prNumber) {
   };
 }
 
+function formatOptOutLabelsMarkdown(optOutLabels = AUTOMERGE_POLICY.optOutLabels) {
+  const formatted = optOutLabels.map((lbl) => `\`${lbl}\``);
+  if (formatted.length <= 1) return formatted.join('');
+  return `${formatted.slice(0, -1).join(', ')}, or ${formatted[formatted.length - 1]}`;
+}
+
 /**
  * Format an idempotent triage comment for a PR in a competing cluster.
  */
@@ -1142,7 +1424,7 @@ export function formatClusterComment(cluster, prNumber) {
       : 'Overlapping feature PRs';
   const winnerText =
     cluster.winner === null
-      ? 'None (no eligible `auto-merge` PR in cluster)'
+      ? 'None (no auto-merge-eligible PR in cluster)'
       : cluster.winner === prNumber
         ? `**#${cluster.winner} (this PR)**`
         : `#${cluster.winner}`;
@@ -1155,6 +1437,8 @@ export function formatClusterComment(cluster, prNumber) {
           ? `\n- _...and ${cluster.conflictingFilesCount - files.length} more file(s)_`
           : '')
       : '- _Confirmed via `git merge-tree`._';
+
+  const optOutMd = formatOptOutLabelsMarkdown();
 
   return [
     COMPETING_COMMENT_MARKER,
@@ -1170,7 +1454,7 @@ export function formatClusterComment(cluster, prNumber) {
     '**Conflicting files:**',
     filesMd,
     '',
-    'Only the deterministic winner may hold native auto-merge until it merges or closes. To override priority, add `do-not-merge` or remove `auto-merge` on the unwanted PR.',
+    `Only the deterministic winner may hold native auto-merge until it merges or closes. To override priority, add ${optOutMd} on the unwanted PR.`,
   ].join('\n');
 }
 
@@ -1187,6 +1471,8 @@ export function formatAutoMergeBlockComment(gateResult) {
           : '')
       : '- _Confirmed via pairwise `git merge-tree`._';
 
+  const optOutMd = formatOptOutLabelsMarkdown();
+
   return [
     AUTOMERGE_BLOCK_COMMENT_MARKER,
     `⏸️ **Auto-merge deferred — competing PR conflict with #${gateResult.blockedBy}**`,
@@ -1196,7 +1482,7 @@ export function formatAutoMergeBlockComment(gateResult) {
     '**Conflicting files:**',
     filesMd,
     '',
-    `To merge this PR instead, add \`do-not-merge\` or remove \`auto-merge\` on #${gateResult.blockedBy}; the next workflow run will promote this PR automatically.`,
+    `To merge this PR instead, add ${optOutMd} on #${gateResult.blockedBy}; the next workflow run will promote this PR automatically.`,
   ].join('\n');
 }
 
@@ -1275,7 +1561,7 @@ export function analyzeFixtureObject(fixture, options = {}) {
   });
 }
 
-function parseCliArgs(argv) {
+export function parseCliArgs(argv) {
   const opts = {
     repo: process.env.GITHUB_REPOSITORY || '',
     baseRef: DEFAULT_BASE_BRANCH,
@@ -1285,6 +1571,7 @@ function parseCliArgs(argv) {
     format: 'json',
     compact: false,
     jaccardThreshold: DEFAULT_JACCARD_THRESHOLD,
+    pageSize: DEFAULT_PAGE_SIZE,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -1307,6 +1594,14 @@ function parseCliArgs(argv) {
       opts.format = argv[++i];
     } else if (arg === '--compact') {
       opts.compact = true;
+    } else if (arg === '--page-size' && argv[i + 1]) {
+      const val = Number(argv[++i]);
+      if (!Number.isInteger(val) || val < MIN_PAGE_SIZE || val > MAX_PAGE_SIZE) {
+        throw new Error(
+          `Invalid --page-size value: ${argv[i]} (expected integer ${MIN_PAGE_SIZE}-${MAX_PAGE_SIZE})`,
+        );
+      }
+      opts.pageSize = val;
     } else if (arg === '--jaccard-threshold' && argv[i + 1]) {
       const val = Number(argv[++i]);
       if (!Number.isFinite(val) || val < 0 || val > 1) {
@@ -1326,7 +1621,7 @@ function main() {
   const opts = parseCliArgs(process.argv.slice(2));
   if (opts.help) {
     process.stdout.write(
-      'Usage: node scripts/qa/detect-competing-prs.mjs [--repo owner/repo | --fixture path.json] [--pr N] [--base master] [--summary-file path] [--format json|markdown]\n',
+      'Usage: node scripts/qa/detect-competing-prs.mjs [--repo owner/repo | --fixture path.json] [--pr N] [--base master] [--page-size 20] [--summary-file path] [--format json|markdown]\n',
     );
     return;
   }
@@ -1344,6 +1639,7 @@ function main() {
     const { prs, pagesFetched } = fetchOpenPullRequests({
       repo: opts.repo,
       baseRef: opts.baseRef,
+      pageSize: opts.pageSize,
     });
     const inspected = inspectLiveRepository({
       repo: opts.repo,
@@ -1351,7 +1647,12 @@ function main() {
       baseRef: opts.baseRef,
       targetPrNumber: opts.pr,
     });
-    warnings = inspected.warnings;
+    const checkLookup = populateConflictClusterChecks({
+      repo: opts.repo,
+      prs,
+      pairConflicts: inspected.pairConflicts,
+    });
+    warnings = [...inspected.warnings, ...checkLookup.warnings];
     analysis = analyzeCompetingPrs({
       prs,
       filesByPr: inspected.filesByPr,
