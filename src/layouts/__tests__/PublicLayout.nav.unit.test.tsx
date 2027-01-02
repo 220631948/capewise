@@ -51,6 +51,7 @@ import type { User } from 'firebase/auth';
 import { PublicLayout, type PublicLayoutProps } from '../PublicLayout';
 import { AuthContext } from '@/contexts/AuthContext';
 import { MotionPreferenceProvider } from '@/contexts/MotionPreferenceContext';
+import { PublicParcelProvider, PUBLIC_PARCEL_STORAGE_KEY } from '@/contexts/PublicParcelContext';
 
 const EXPECTED_READY_EXPLORER_PATHS = [
   '/app/heritage',
@@ -478,5 +479,60 @@ describe('PublicLayout cross-shell explorers navigation', () => {
     assert.equal(latestLocation?.pathname, '/sign-up');
     assert.equal(latestLocation?.search, '?returnTo=%2Fapp%2Fplanning');
     assert.deepEqual(latestLocation?.state, preservedState);
+  });
+
+  it('forwards active PublicParcelContext parameters into PublicLayout tool links for newly wired screeners', async () => {
+    env = setupDom();
+    env.dom.window.sessionStorage.setItem(
+      PUBLIC_PARCEL_STORAGE_KEY,
+      JSON.stringify({
+        erf: '4567',
+        suburb: 'WOODSTOCK',
+        zoning: 'GB1',
+        extentM2: 650,
+      }),
+    );
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+    unmountRoot = async () => {
+      await act(async () => {
+        root.unmount();
+      });
+    };
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/rates']}>
+          <MotionPreferenceProvider>
+            <AuthContext.Provider value={makeAuthValue(null)}>
+              <PublicParcelProvider>
+                <Routes>
+                  <Route element={<PublicLayout />}>
+                    <Route path="/rates" element={<div>Rates Content</div>} />
+                  </Route>
+                </Routes>
+              </PublicParcelProvider>
+            </AuthContext.Provider>
+          </MotionPreferenceProvider>
+        </MemoryRouter>,
+      );
+    });
+
+    const footerHrefs = Array.from(env.container.querySelectorAll('footer a')).map(
+      (a) => a.getAttribute('href') ?? '',
+    );
+
+    assert.ok(
+      footerHrefs.some((h) => h.startsWith('/semigration-screener?') && h.includes('erf=4567')),
+      `Expected /semigration-screener footer link to preserve active parcel, got: ${footerHrefs.join(', ')}`,
+    );
+    assert.ok(
+      footerHrefs.some((h) => h.startsWith('/inclusionary-housing?') && h.includes('erf=4567')),
+      `Expected /inclusionary-housing footer link to preserve active parcel`,
+    );
+    assert.ok(
+      footerHrefs.some((h) => h.startsWith('/liquor-screener?') && h.includes('erf=4567')),
+      `Expected /liquor-screener footer link to preserve active parcel`,
+    );
   });
 });

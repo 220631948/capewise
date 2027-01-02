@@ -112,6 +112,12 @@ const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
     buildRatesLink,
     buildSecondDwellingLink,
     buildStrScreenerLink,
+    buildWaterResilienceLink,
+    buildSemigrationScreenerLink,
+    buildInclusionaryScreenerLink,
+    buildMicroDeveloperLink,
+    buildLiquorScreenerLink,
+    buildGridCapacityScreenerLink,
   } = usePublicParcel();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openMenu, setOpenMenu] = useState<'explorers' | 'tools' | null>(null);
@@ -231,6 +237,12 @@ const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
   const ratesHref = buildRatesLink();
   const secondDwellingHref = buildSecondDwellingLink();
   const strScreenerHref = buildStrScreenerLink();
+  const waterResilienceHref = buildWaterResilienceLink();
+  const semigrationScreenerHref = buildSemigrationScreenerLink();
+  const inclusionaryScreenerHref = buildInclusionaryScreenerLink();
+  const microDeveloperHref = buildMicroDeveloperLink();
+  const liquorScreenerHref = buildLiquorScreenerLink();
+  const gridCapacityHref = buildGridCapacityScreenerLink();
   const resolveToolHref = (canonicalTarget: string): string => {
     switch (canonicalTarget) {
       case '/rates':
@@ -239,6 +251,18 @@ const PublicLayoutShell: React.FC<PublicLayoutProps> = ({
         return secondDwellingHref;
       case '/str-screener':
         return strScreenerHref;
+      case '/water-resilience':
+        return waterResilienceHref;
+      case '/semigration-screener':
+        return semigrationScreenerHref;
+      case '/inclusionary-housing':
+        return inclusionaryScreenerHref;
+      case '/micro-developer':
+        return microDeveloperHref;
+      case '/liquor-screener':
+        return liquorScreenerHref;
+      case '/grid-capacity':
+        return gridCapacityHref;
       default:
         return canonicalTarget;
     }

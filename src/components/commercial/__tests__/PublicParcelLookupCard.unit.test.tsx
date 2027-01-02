@@ -373,4 +373,161 @@ describe('PublicParcelLookupCard', () => {
       restore();
     }
   });
+
+  it('supports requireZoning={false} without fabricating SR1 and passes validated WGS84 coordinates while rejecting [0, 0]', async () => {
+    const { dom, setNativeValue, restore } = setupJsdom();
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const resolvedCalls: ResolvedPublicParcel[] = [];
+    const missingCalls: MissingZoningNotice[] = [];
+    let ctxRef: PublicParcelContextValue | null = null;
+    let lookupMode: 'valid_no_zoning' | 'null_island' = 'valid_no_zoning';
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/address')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                address: '5 Grove Ave, Claremont',
+                erfNumber: '2201',
+                suburb: 'CLAREMONT',
+                sg26Code: 'C01600070000220100000',
+                zoning: '',
+                extentM2: 610,
+                coordinates: [18.465, -33.983],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('erfNumber=2201')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '2201',
+            suburb: 'CLAREMONT',
+            sg26Code: 'C01600070000220100000',
+            zoning: '',
+            extentM2: 610,
+            coordinates: [18.465, -33.983],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (lookupMode === 'null_island') {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '8888',
+            suburb: 'WOODSTOCK',
+            sg26Code: 'C01600070000888800000',
+            zoning: '',
+            extentM2: 450,
+            coordinates: [0, 0],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          erfNumber: '7777',
+          suburb: 'RETREAT',
+          sg26Code: 'C01600070000777700000',
+          zoning: '',
+          extentM2: 520,
+          coordinates: [18.4735, -34.0583],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const ContextProbe: React.FC = () => {
+      ctxRef = usePublicParcel();
+      return null;
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            PublicParcelProvider,
+            null,
+            React.createElement(ContextProbe),
+            React.createElement(PublicParcelLookupCard, {
+              idPrefix: 'non-zoning',
+              heading: 'Look up Cape Town parcel',
+              description: 'Search by street address or Erf number.',
+              requireZoning: false,
+              onParcelResolved: (p) => resolvedCalls.push(p),
+              onMissingZoning: (n) => missingCalls.push(n),
+            })
+          )
+        );
+      });
+
+      const erfInput = container.querySelector('#non-zoning-erf-input') as HTMLInputElement;
+      const erfBtn = (
+        Array.from(container.querySelectorAll('button')) as HTMLButtonElement[]
+      ).find((b) => (b.textContent || '').includes('Look up Erf'))!;
+
+      // 1. Missing zoning resolves cleanly when requireZoning={false}, with valid coordinates and zoning=null in context
+      await act(async () => {
+        setNativeValue(erfInput, '7777');
+      });
+      await act(async () => {
+        erfBtn.click();
+      });
+
+      assert.strictEqual(missingCalls.length, 0);
+      assert.strictEqual(resolvedCalls.length, 1);
+      assert.strictEqual(resolvedCalls[0].erfNumber, '7777');
+      assert.strictEqual(resolvedCalls[0].zoning, '');
+      assert.deepStrictEqual(resolvedCalls[0].coordinates, [18.4735, -34.0583]);
+      assert.strictEqual(ctxRef?.parcel.zoning, null, 'Must never fabricate SR1');
+
+      // 2. Null Island [0, 0] coordinates are rejected as null
+      lookupMode = 'null_island';
+      await act(async () => {
+        setNativeValue(erfInput, '8888');
+      });
+      await act(async () => {
+        erfBtn.click();
+      });
+
+      assert.strictEqual(resolvedCalls.length, 2);
+      assert.strictEqual(resolvedCalls[1].coordinates, null);
+
+      // 3. Street-address autocomplete passes validated WGS84 coordinates through
+      const addrInput = container.querySelector(
+        '#non-zoning-street-address-input'
+      ) as HTMLInputElement;
+      await act(async () => {
+        setNativeValue(addrInput, '5 Grove Ave');
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 350));
+      });
+      const optionBtn = container.querySelector('[role="option"]') as HTMLElement | null;
+      assert.ok(optionBtn, 'Expected address autocomplete option');
+      await act(async () => {
+        optionBtn.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+        optionBtn.click();
+      });
+
+      assert.strictEqual(resolvedCalls.length, 3);
+      assert.strictEqual(resolvedCalls[2].erfNumber, '2201');
+      assert.strictEqual(resolvedCalls[2].zoning, '');
+      assert.deepStrictEqual(resolvedCalls[2].coordinates, [18.465, -33.983]);
+      assert.strictEqual(ctxRef?.parcel.erf, '2201');
+      assert.strictEqual(ctxRef?.parcel.zoning, null);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      restore();
+    }
+  });
 });

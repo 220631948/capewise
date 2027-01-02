@@ -144,6 +144,60 @@ describe('PublicParcelContext', () => {
     const overriddenRates = builders.buildRatesLink({ val: 6_500_000 });
     assert.ok(overriddenRates.includes('val=6500000'));
     assert.ok(overriddenRates.includes('erf=1029'));
+
+    // Canonical link builders for the 6 newly connected public screeners
+    const waterHref = builders.buildWaterResilienceLink();
+    assert.ok(waterHref.startsWith('/water-resilience?'));
+    assert.ok(waterHref.includes('erf=1029'));
+    assert.ok(waterHref.includes('suburb=Retreat'));
+
+    const semigrationHref = builders.buildSemigrationScreenerLink();
+    assert.ok(semigrationHref.startsWith('/semigration-screener?'));
+    assert.ok(semigrationHref.includes('erf=1029'));
+    assert.ok(semigrationHref.includes('suburb=Retreat'));
+
+    const inclusionaryHref = builders.buildInclusionaryScreenerLink();
+    assert.ok(inclusionaryHref.startsWith('/inclusionary-housing?'));
+    assert.ok(inclusionaryHref.includes('erf=1029'));
+    assert.ok(inclusionaryHref.includes('suburb=Retreat'));
+    assert.ok(inclusionaryHref.includes('zone=SR1'));
+    assert.ok(inclusionaryHref.includes('area=720'));
+
+    const microDevHref = builders.buildMicroDeveloperLink();
+    assert.ok(microDevHref.startsWith('/micro-developer?'));
+    assert.ok(microDevHref.includes('erf=1029'));
+    assert.ok(microDevHref.includes('suburb=Retreat'));
+    assert.ok(microDevHref.includes('sg26=C01600070000102900000'));
+    assert.ok(microDevHref.includes('zone=SR1'));
+    assert.ok(microDevHref.includes('area=720'));
+
+    const liquorHref = builders.buildLiquorScreenerLink();
+    assert.ok(liquorHref.startsWith('/liquor-screener?'));
+    assert.ok(liquorHref.includes('erf=1029'));
+    assert.ok(liquorHref.includes('suburb=Retreat'));
+    assert.ok(liquorHref.includes('zone=SR1'));
+
+    const gridHref = builders.buildGridCapacityScreenerLink();
+    assert.ok(gridHref.startsWith('/grid-capacity?'));
+    assert.ok(gridHref.includes('erf=1029'));
+    assert.ok(gridHref.includes('suburb=Retreat'));
+    assert.ok(gridHref.includes('sg26=C01600070000102900000'));
+
+    // Empty parcel state returns bare paths
+    const emptyBuilders = createPublicParcelLinkBuilders({
+      erf: null,
+      suburb: null,
+      sg26: null,
+      zoning: null,
+      extentM2: null,
+      valuationZar: null,
+    });
+    assert.strictEqual(emptyBuilders.buildWaterResilienceLink(), '/water-resilience');
+    assert.strictEqual(emptyBuilders.buildSemigrationScreenerLink(), '/semigration-screener');
+    assert.strictEqual(emptyBuilders.buildInclusionaryScreenerLink(), '/inclusionary-housing');
+    assert.strictEqual(emptyBuilders.buildMicroDeveloperLink(), '/micro-developer');
+    assert.strictEqual(emptyBuilders.buildLiquorScreenerLink(), '/liquor-screener');
+    assert.strictEqual(emptyBuilders.buildGridCapacityScreenerLink(), '/grid-capacity');
   });
 
   it('renders safely via SSR without window or sessionStorage', () => {

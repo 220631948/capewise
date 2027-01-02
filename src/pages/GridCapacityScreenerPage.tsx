@@ -36,6 +36,8 @@
  *   Output: Bounded PublicGridCapacityPreview card + R450 TIER_2_FEASIBILITY checkout modal
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Connected PublicParcelContext hydration via resolveInitialPublicParcel,
+ *     address/parcel sync, and Clear parcel action.
  *   - 2026-12-30: Created for public /grid-capacity screener launch.
  *
  * AI AGENT NOTES:
@@ -53,10 +55,15 @@ import {
   RefreshCw,
   Search,
   WifiOff,
+  X,
   Zap,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 import { Button } from '@/components/ui/Button';
 import {
   CoctAddressAutocompleteInput,
@@ -126,14 +133,26 @@ export const GridCapacityScreenerPage: React.FC<GridCapacityScreenerPageProps> =
 
   const [searchParams, setSearchParams] = useSearchParams();
   const user = useOptionalAuth()?.user ?? null;
+  const publicParcel = useOptionalPublicParcel();
 
   const initialCoords = parseGridScreenerCoords(
     searchParams.get('lng'),
     searchParams.get('lat'),
   );
-  const initialErf = searchParams.get('erf')?.trim() ?? '';
-  const initialSuburb = searchParams.get('suburb')?.trim() ?? '';
-  const initialSg26 = searchParams.get('sg26')?.trim().toUpperCase() ?? '';
+  const urlErf = searchParams.get('erf')?.trim() ?? '';
+  const urlSuburb = searchParams.get('suburb')?.trim() ?? '';
+  const urlSg26 = searchParams.get('sg26')?.trim().toUpperCase() ?? '';
+  const resolvedInitial = resolveInitialPublicParcel(
+    {
+      erf: urlErf || null,
+      suburb: urlSuburb || null,
+      sg26: urlSg26 || null,
+    },
+    publicParcel?.parcel,
+  );
+  const initialErf = resolvedInitial.parcel.erf ?? '';
+  const initialSuburb = resolvedInitial.parcel.suburb ?? '';
+  const initialSg26 = resolvedInitial.parcel.sg26 ?? '';
 
   const [lngInput, setLngInput] = useState<string>(
     initialCoords ? String(initialCoords[0]) : '18.4241',
@@ -159,6 +178,19 @@ export const GridCapacityScreenerPage: React.FC<GridCapacityScreenerPageProps> =
   const [reloadTick, setReloadTick] = useState(0);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const runIdRef = useRef(0);
+  const syncedInitialUrlRef = useRef(false);
+
+  useEffect(() => {
+    if (syncedInitialUrlRef.current || !publicParcel) return;
+    syncedInitialUrlRef.current = true;
+    if (urlErf || urlSuburb || urlSg26) {
+      publicParcel.replaceParcel({
+        erf: urlErf,
+        suburb: urlSuburb,
+        sg26: urlSg26 || null,
+      });
+    }
+  }, [publicParcel, urlErf, urlSuburb, urlSg26]);
 
   const syncUrlParams = useCallback(
     (next: {
@@ -182,6 +214,8 @@ export const GridCapacityScreenerPage: React.FC<GridCapacityScreenerPageProps> =
     },
     [setSearchParams],
   );
+
+  const setPublicParcel = publicParcel?.setParcel;
 
   useEffect(() => {
     if (!activeQuery) {
@@ -213,6 +247,9 @@ export const GridCapacityScreenerPage: React.FC<GridCapacityScreenerPageProps> =
           case 'ok':
           case 'unavailable':
             setFetchState({ kind: 'ready', preview: outcome.preview });
+            if (outcome.preview.parcelSg26) {
+              setPublicParcel?.({ sg26: outcome.preview.parcelSg26 });
+            }
             break;
           case 'offline':
             setFetchState({ kind: 'offline' });
@@ -235,7 +272,7 @@ export const GridCapacityScreenerPage: React.FC<GridCapacityScreenerPageProps> =
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [activeQuery, reloadTick, clientDeps]);
+  }, [activeQuery, reloadTick, clientDeps, setPublicParcel]);
 
   const runScreening = useCallback(
     (lng: number, lat: number, erf: string, suburb: string, sg26: string) => {
@@ -248,6 +285,13 @@ export const GridCapacityScreenerPage: React.FC<GridCapacityScreenerPageProps> =
       }
       setValidationError(null);
       setActiveQuery({ lng: valid[0], lat: valid[1], sg26: sg26.trim() || null });
+      if (erf.trim() || suburb.trim() || sg26.trim()) {
+        publicParcel?.setParcel({
+          erf: erf.trim(),
+          suburb: suburb.trim(),
+          sg26: sg26.trim().toUpperCase() || null,
+        });
+      }
       syncUrlParams({
         lng: valid[0],
         lat: valid[1],
@@ -256,7 +300,7 @@ export const GridCapacityScreenerPage: React.FC<GridCapacityScreenerPageProps> =
         sg26,
       });
     },
-    [syncUrlParams],
+    [publicParcel, syncUrlParams],
   );
 
   const handleSubmit = useCallback(
@@ -278,6 +322,16 @@ export const GridCapacityScreenerPage: React.FC<GridCapacityScreenerPageProps> =
       setSuburbInput(nextSuburb);
       setSg26Input(nextSg26);
 
+      if (nextErf || nextSuburb || nextSg26) {
+        publicParcel?.setParcel({
+          erf: nextErf,
+          suburb: nextSuburb,
+          sg26: nextSg26 || null,
+          zoning: match.zoning ?? null,
+          extentM2: typeof match.extentM2 === 'number' ? match.extentM2 : null,
+        });
+      }
+
       if (match.coordinates) {
         const valid = extractValidLngLat(match.coordinates, NULL_ISLAND_EPSILON_1E4);
         if (valid) {
@@ -295,8 +349,23 @@ export const GridCapacityScreenerPage: React.FC<GridCapacityScreenerPageProps> =
         sg26: nextSg26,
       });
     },
-    [activeQuery, runScreening, syncUrlParams],
+    [activeQuery, publicParcel, runScreening, syncUrlParams],
   );
+
+  const handleClearParcel = useCallback(() => {
+    setErfInput('');
+    setSuburbInput('');
+    setSg26Input('');
+    setValidationError(null);
+    syncUrlParams({
+      lng: activeQuery?.lng ?? null,
+      lat: activeQuery?.lat ?? null,
+      erf: '',
+      suburb: '',
+      sg26: '',
+    });
+    publicParcel?.clearParcel();
+  }, [activeQuery, publicParcel, syncUrlParams]);
 
   const handlePresetClick = useCallback(
     (preset: GridCapacityPreset) => {
@@ -360,17 +429,32 @@ export const GridCapacityScreenerPage: React.FC<GridCapacityScreenerPageProps> =
           aria-labelledby="grid-screener-form-heading"
           className="rounded-xl border border-border-default bg-elevated p-5 sm:p-6 space-y-5"
         >
-          <div className="space-y-1">
-            <h2
-              id="grid-screener-form-heading"
-              className="text-base font-semibold text-fg-primary"
-            >
-              Screen by Cape Town Address, Parcel, or Coordinate
-            </h2>
-            <p className="text-xs text-fg-secondary">
-              Search a street address to auto-fill parcel coordinates, pick a quick metro node, or
-              enter EPSG:4326 longitude and latitude directly.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <h2
+                id="grid-screener-form-heading"
+                className="text-base font-semibold text-fg-primary"
+              >
+                Screen by Cape Town Address, Parcel, or Coordinate
+              </h2>
+              <p className="text-xs text-fg-secondary">
+                Search a street address to auto-fill parcel coordinates, pick a quick metro node, or
+                enter EPSG:4326 longitude and latitude directly.
+              </p>
+            </div>
+            {(erfInput.trim() ||
+              suburbInput.trim() ||
+              sg26Input.trim() ||
+              publicParcel?.hasActiveParcel) && (
+              <button
+                type="button"
+                onClick={handleClearParcel}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-muted hover:bg-canvas px-3 py-1.5 text-xs font-semibold text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Clear parcel
+              </button>
+            )}
           </div>
 
           <CoctAddressAutocompleteInput

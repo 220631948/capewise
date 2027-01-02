@@ -48,6 +48,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { LiquorScreenerPage } from '@/pages/LiquorScreenerPage';
+import {
+  PUBLIC_PARCEL_STORAGE_KEY,
+  PublicParcelProvider,
+  usePublicParcel,
+  type PublicParcelState,
+} from '@/contexts/PublicParcelContext';
 import { LIQUOR_STATUTORY_DISCLAIMER } from '@/services/permitwise/LiquorComplianceService';
 import {
   DOSSIER_TIERS,
@@ -312,5 +318,127 @@ describe('LiquorScreenerPage Unit & Interactive Suite', () => {
         source.includes('CREDIT_PACK_CATALOG.pack_15'),
       'Page must read pricing and labels from DOSSIER_TIERS and CREDIT_PACK_CATALOG',
     );
+  });
+
+  it('hydrates from PublicParcelContext, syncs resolved lookup, and clears via Clear parcel', async () => {
+    const { dom, restore } = setupJsdom('http://localhost/liquor-screener');
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/commercial/lookup/erf')) {
+        if (url.includes('erfNumber=9001')) {
+          return new Response(
+            JSON.stringify({
+              erfNumber: '9001',
+              suburb: 'WOODSTOCK',
+              zoning: 'MU2',
+              extentM2: 520,
+              coordinates: [18.4481, -33.9278],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            erfNumber: '1029',
+            suburb: 'SEA POINT',
+            zoning: 'GB1',
+            extentM2: 450,
+            coordinates: [18.3892, -33.9178],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/commercial/liquor/sensitive-sites')) {
+        return new Response(
+          JSON.stringify({
+            radiusMeters: 500,
+            summaryCounts: { total: 0, schools: 0, healthFacilities: 0, placesOfWorship: 0, agedCare: 0, rehabilitationCentres: 0 },
+            wardBoundary: { wardNumber: '54', subcouncil: '16' },
+            layers: {
+              schools: { attested: true, status: 'ATTESTED', source: 'City of Cape Town Open Data Portal', featureCount: 0 },
+              health: { attested: true, status: 'ATTESTED', source: 'City of Cape Town Open Data Portal', featureCount: 0 },
+              suburbWards: { attested: true, status: 'ATTESTED', source: 'City of Cape Town Open Data Portal', featureCount: 1 },
+              overpassSensitiveSites: { attested: true, status: 'ATTESTED', source: 'OpenStreetMap Overpass', featureCount: 0 },
+            },
+            completenessStatus: 'complete',
+            clearApprovalBlocked: false,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    dom.window.sessionStorage.setItem(
+      PUBLIC_PARCEL_STORAGE_KEY,
+      JSON.stringify({ erf: '9001', suburb: 'WOODSTOCK', zoning: 'MU2' }),
+    );
+
+    let latestParcel: Partial<PublicParcelState> = {};
+    const ParcelProbe: React.FC = () => {
+      const ctx = usePublicParcel();
+      latestParcel = ctx.parcel;
+      return null;
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/liquor-screener'] },
+            React.createElement(
+              PublicParcelProvider,
+              null,
+              React.createElement(ParcelProbe),
+              React.createElement(LiquorScreenerPage),
+            ),
+          ),
+        );
+      });
+
+      const erfInput = container.querySelector('#liquor-erf-input') as HTMLInputElement;
+      assert.equal(erfInput.value, '9001', 'Expected initial erf hydrated from PublicParcelContext');
+
+      await act(async () => {
+        setNativeInputValue(dom, erfInput, '1029');
+      });
+      const lookupBtn = Array.from(
+        container.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+      ).find((b) => b.textContent?.includes('Screen Erf & 500m Radius'));
+      assert.ok(lookupBtn, 'Expected lookup button');
+
+      await act(async () => {
+        lookupBtn.click();
+        await new Promise((r) => setTimeout(r, 40));
+      });
+
+      assert.equal(latestParcel.erf, '1029');
+      assert.equal(latestParcel.suburb, 'SEA POINT');
+      assert.equal(latestParcel.zoning, 'GB1');
+
+      const clearBtn = Array.from(
+        container.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+      ).find((b) => b.textContent?.trim() === 'Clear parcel');
+      assert.ok(clearBtn, 'Expected Clear parcel button');
+
+      await act(async () => {
+        clearBtn.click();
+      });
+
+      assert.equal(latestParcel.erf, null, 'Expected Clear parcel to clear PublicParcelContext');
+      assert.equal(erfInput.value, '');
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => {
+        root.unmount();
+      });
+      restore();
+    }
   });
 });

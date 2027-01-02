@@ -46,6 +46,9 @@
  *           lazy dossier checkout modal, and Starter 5-Pack shortlist CTA
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Adopted shared PublicParcelLookupCard (requireZoning={false})
+ *     and PublicParcelContext with resolveInitialPublicParcel hydration, and
+ *     updated signed-in non-admin Starter 5-Pack CTA label and helper copy.
  *   - 2026-12-31: Created public /semigration-screener page with guest accessibility summary API.
  *
  * AI AGENT NOTES:
@@ -58,7 +61,6 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
-  AlertCircle,
   AlertTriangle,
   ArrowRight,
   Bus,
@@ -73,18 +75,20 @@ import {
   Link2,
   Link as LinkIcon,
   Loader2,
-  MapPin,
   RefreshCw,
-  Search,
   ShoppingBag,
   Train,
   Trees,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
-  useCommercialErfLookup,
-  type CommercialErfLookupMessages,
-} from '@/hooks/useCommercialErfLookup';
+  PublicParcelLookupCard,
+  type ResolvedPublicParcel,
+} from '@/components/commercial/PublicParcelLookupCard';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/useToast';
 import {
@@ -116,22 +120,6 @@ const CommercialSnapshotCheckoutModal = lazy(() =>
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 const DEFAULT_NETWORK_VERSION = 'OSM_WESTERN_CAPE_2026_Q4';
-
-const SEMIGRATION_ERF_LOOKUP_MESSAGES: CommercialErfLookupMessages = {
-  missingErf: 'Enter an Erf number to screen 15-minute school, clinic, park, and transit access.',
-  fetchUnavailable:
-    'Live parcel lookup is unavailable in this environment. Please try again from a supported browser.',
-  ambiguousFallback:
-    'Multiple suburbs match this Erf number. Enter a suburb name and try again.',
-  notFound: (erfQuery, suburbQuery) =>
-    suburbQuery
-      ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. Check the Erf number or suburb spelling and try again.`
-      : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number and try again.`,
-  serviceUnavailable:
-    'City of Cape Town cadastre lookup is temporarily unavailable. You can still order an official property dossier below or retry shortly.',
-  networkError:
-    'Unable to reach City of Cape Town cadastre lookup right now. Please check your connection and try again.',
-};
 
 interface AmenityMetricTile {
   key: keyof PublicAccessibilityAmenityCounts;
@@ -210,18 +198,32 @@ export const SemigrationScreenerPage: React.FC = () => {
   const user = auth?.user ?? null;
   const userRole = auth?.claims?.role ?? null;
   const isBillingAdmin = userRole === 'tenant_admin' || userRole === 'super_admin';
+  const publicParcel = useOptionalPublicParcel();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const initialErf = parseSemigrationErf(searchParams.get('erf'));
-  const initialSuburb = parseSemigrationSuburb(searchParams.get('suburb'));
+  const urlErf = parseSemigrationErf(searchParams.get('erf'));
+  const urlSuburb = parseSemigrationSuburb(searchParams.get('suburb'));
 
-  const [erfInput, setErfInput] = useState<string>(initialErf);
-  const [suburbInput, setSuburbInput] = useState<string>(initialSuburb);
+  const initialResolutionRef = useRef<ReturnType<typeof resolveInitialPublicParcel> | null>(null);
+  if (initialResolutionRef.current === null) {
+    initialResolutionRef.current = resolveInitialPublicParcel(
+      {
+        erf: urlErf || null,
+        suburb: urlSuburb || null,
+      },
+      publicParcel?.parcel
+    );
+  }
+  const initialResolved = initialResolutionRef.current;
+
+  const initialErf = initialResolved.parcel.erf ?? '';
+  const initialSuburb = initialResolved.parcel.suburb ?? '';
+
   const [activeErfNumber, setActiveErfNumber] = useState<string>(initialErf);
   const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb);
   const [activeOrigin, setActiveOrigin] = useState<Wgs84Coord | null>(null);
-  const [activeSg26, setActiveSg26] = useState<string>('');
+  const [activeSg26, setActiveSg26] = useState<string>(initialResolved.parcel.sg26 ?? '');
 
   const [summary, setSummary] = useState<PublicAccessibilitySummary | null>(null);
   const [isLoadingSummary, setIsLoadingSummary] = useState<boolean>(false);
@@ -231,8 +233,16 @@ export const SemigrationScreenerPage: React.FC = () => {
   const [selectedDossierProfile, setSelectedDossierProfile] =
     useState<DossierProfile>('TIER_1_FACTUAL');
 
-  const didAutoLookupRef = useRef<boolean>(false);
   const summaryRequestIdRef = useRef<number>(0);
+
+  const hasSyncedInitialUrlRef = useRef(false);
+  useEffect(() => {
+    if (hasSyncedInitialUrlRef.current || !publicParcel) return;
+    hasSyncedInitialUrlRef.current = true;
+    if (initialResolved.hasExplicitParcelIdentityInUrl) {
+      publicParcel.replaceParcel(initialResolved.parcel);
+    }
+  }, [publicParcel, initialResolved]);
 
   const syncUrlParams = useCallback(
     (erf: string, suburb: string) => {
@@ -316,39 +326,25 @@ export const SemigrationScreenerPage: React.FC = () => {
     []
   );
 
-  const isCurrentRequestRef = useRef<(requestId: number) => boolean>(() => true);
+  const handleLookupStart = useCallback(() => {
+    summaryRequestIdRef.current += 1;
+    setSummary(null);
+    setSummaryError(null);
+    setIsLoadingSummary(false);
+    setActiveOrigin(null);
+    setActiveSg26('');
+  }, []);
 
-  const {
-    isLookingUpErf,
-    erfLookupError,
-    ambiguousSuburbs,
-    resolvedParcel,
-    handleErfLookup,
-    isCurrentRequest,
-  } = useCommercialErfLookup({
-    erfInput,
-    suburbInput,
-    messages: SEMIGRATION_ERF_LOOKUP_MESSAGES,
-    onLookupStart: () => {
-      setSummary(null);
-      setSummaryError(null);
-      setActiveOrigin(null);
-      setActiveSg26('');
-    },
-    onResolved: (parcel, requestId, payload) => {
+  const handleParcelResolved = useCallback(
+    (parcel: ResolvedPublicParcel) => {
       setActiveErfNumber(parcel.erfNumber);
       setActiveSuburb(parcel.suburb);
-      setErfInput(parcel.erfNumber);
-      setSuburbInput(parcel.suburb);
       syncUrlParams(parcel.erfNumber, parcel.suburb);
 
-      const sg26Code =
-        typeof payload.sg26Code === 'string' && payload.sg26Code.trim().length > 0
-          ? payload.sg26Code.trim()
-          : `ERF-${parcel.erfNumber}`;
+      const sg26Code = parcel.sg26Code || (parcel.erfNumber ? `ERF-${parcel.erfNumber}` : '');
       setActiveSg26(sg26Code);
 
-      const origin = extractValidWgs84Origin(payload.coordinates);
+      const origin = extractValidWgs84Origin(parcel.coordinates);
       setActiveOrigin(origin);
 
       if (!origin) {
@@ -359,25 +355,22 @@ export const SemigrationScreenerPage: React.FC = () => {
         return;
       }
 
-      void fetchPublicAccessibilitySummary(sg26Code, origin, () =>
-        isCurrentRequestRef.current(requestId)
-      );
+      void fetchPublicAccessibilitySummary(sg26Code, origin, () => true);
     },
-  });
+    [syncUrlParams, fetchPublicAccessibilitySummary]
+  );
 
-  isCurrentRequestRef.current = isCurrentRequest;
-
-  useEffect(() => {
-    if (didAutoLookupRef.current) return;
-    if (!initialErf) return;
-    didAutoLookupRef.current = true;
-    void handleErfLookup(initialErf, initialSuburb);
-  }, [initialErf, initialSuburb, handleErfLookup]);
-
-  const handleSelectAmbiguousSuburb = (selectedSuburb: string) => {
-    setSuburbInput(selectedSuburb);
-    void handleErfLookup(erfInput, selectedSuburb);
-  };
+  const handleParcelCleared = useCallback(() => {
+    summaryRequestIdRef.current += 1;
+    setActiveErfNumber('');
+    setActiveSuburb('');
+    setActiveOrigin(null);
+    setActiveSg26('');
+    setSummary(null);
+    setSummaryError(null);
+    setIsLoadingSummary(false);
+    syncUrlParams('', '');
+  }, [syncUrlParams]);
 
   const handleRetrySummary = () => {
     if (!activeOrigin || !activeSg26) return;
@@ -391,8 +384,8 @@ export const SemigrationScreenerPage: React.FC = () => {
 
   const handleCopyShareableLink = async () => {
     const sharePath = buildSemigrationScreenerPath({
-      erf: activeErfNumber || erfInput || null,
-      suburb: activeSuburb || suburbInput || null,
+      erf: activeErfNumber || null,
+      suburb: activeSuburb || null,
     });
     const shareUrl =
       typeof window !== 'undefined' && window.location?.origin
@@ -435,7 +428,7 @@ export const SemigrationScreenerPage: React.FC = () => {
   const starterPackCtaLabel = isBillingAdmin
     ? `Buy ${starterPack.name} (${formatZar(starterPack.priceZar, WHOLE_ZAR_OPTIONS)})`
     : user
-      ? 'Open Workspace Billing'
+      ? 'Open Live Map'
       : `Get ${starterPack.name} (${formatZar(starterPack.priceZar, WHOLE_ZAR_OPTIONS)})`;
 
   const isUnavailableStatus =
@@ -475,29 +468,23 @@ export const SemigrationScreenerPage: React.FC = () => {
           </p>
         </header>
 
-        {/* Parcel Lookup Form */}
-        <section
-          aria-labelledby="semigration-lookup-heading"
-          className="rounded-2xl border border-border-default bg-elevated p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <h2
-                id="semigration-lookup-heading"
-                className="text-base font-bold text-fg-primary flex items-center gap-2"
-              >
-                <MapPin
-                  className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0"
-                  aria-hidden="true"
-                />
-                Screen a Cape Town Erf by Number &amp; Suburb
-              </h2>
-              <p className="text-xs text-fg-secondary">
-                Enter an erf number and optional suburb to resolve the live City of Cape Town
-                cadastre parcel and compute its 15-minute walking amenity summary.
-              </p>
-            </div>
-            {(activeErfNumber || erfInput) && (
+        {/* Shared Public Parcel Lookup Card */}
+        <PublicParcelLookupCard
+          idPrefix="semigration"
+          heading="Screen a Cape Town Property by Street Address or Erf"
+          description="Search by Cape Town street address or enter an erf number and optional suburb to resolve the live City of Cape Town cadastre parcel and compute its 15-minute walking amenity summary."
+          variant="default"
+          requireZoning={false}
+          autoLookupInitialErf={Boolean(initialErf)}
+          erfSubmitLabel="Screen Parcel"
+          initialErf={activeErfNumber}
+          initialSuburb={activeSuburb}
+          hasActiveParcel={Boolean(activeErfNumber || publicParcel?.hasActiveParcel)}
+          onLookupStart={handleLookupStart}
+          onParcelResolved={handleParcelResolved}
+          onParcelCleared={handleParcelCleared}
+          headerAction={
+            activeErfNumber ? (
               <button
                 type="button"
                 onClick={() => void handleCopyShareableLink()}
@@ -506,136 +493,9 @@ export const SemigrationScreenerPage: React.FC = () => {
                 <Link2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 Copy Share Link
               </button>
-            )}
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleErfLookup();
-            }}
-            className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end"
-          >
-            <div className="space-y-1.5">
-              <label
-                htmlFor="semigration-erf-input"
-                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
-              >
-                Erf Number
-              </label>
-              <input
-                id="semigration-erf-input"
-                type="text"
-                value={erfInput}
-                onChange={(e) => setErfInput(e.target.value)}
-                placeholder="e.g. 1029"
-                autoComplete="off"
-                className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="semigration-suburb-input"
-                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
-              >
-                Suburb (Optional)
-              </label>
-              <input
-                id="semigration-suburb-input"
-                type="text"
-                value={suburbInput}
-                onChange={(e) => setSuburbInput(e.target.value)}
-                placeholder="e.g. Retreat, Sea Point, Claremont"
-                autoComplete="off"
-                className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLookingUpErf || isLoadingSummary}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover disabled:opacity-60 px-5 py-2.5 text-sm font-bold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              {isLookingUpErf || isLoadingSummary ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-                  Screening...
-                </>
-              ) : (
-                <>
-                  <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  Screen Parcel
-                </>
-              )}
-            </button>
-          </form>
-
-          {erfLookupError && (
-            <div
-              role="alert"
-              data-testid="erf-lookup-error"
-              className="rounded-xl border border-state-error/30 bg-state-error-bg p-3.5 text-xs text-state-error flex items-start gap-2.5"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span className="min-w-0 whitespace-normal break-words">{erfLookupError}</span>
-            </div>
-          )}
-
-          {ambiguousSuburbs.length > 0 && (
-            <div
-              data-testid="ambiguous-suburbs-panel"
-              className="rounded-xl border border-state-warning/30 bg-state-warning-bg p-4 space-y-2.5"
-            >
-              <p className="text-xs font-semibold text-state-warning flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Multiple suburbs share Erf {erfInput.trim()}. Select the exact suburb to continue:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {ambiguousSuburbs.map((suburbOption) => (
-                  <button
-                    key={suburbOption}
-                    type="button"
-                    onClick={() => handleSelectAmbiguousSuburb(suburbOption)}
-                    className="inline-flex min-h-[44px] items-center rounded-lg border border-border-control bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-300 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                  >
-                    {suburbOption}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {resolvedParcel && (
-            <div
-              data-testid="resolved-parcel-banner"
-              className="rounded-xl border border-state-success/30 bg-state-success-bg p-3.5 text-xs text-fg-primary flex flex-wrap items-center justify-between gap-2"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" aria-hidden="true" />
-                <span className="font-semibold min-w-0 whitespace-normal break-words">
-                  Erf {resolvedParcel.erfNumber}
-                  {resolvedParcel.suburb ? `, ${resolvedParcel.suburb}` : ''}
-                </span>
-                {resolvedParcel.zoning && (
-                  <span className="rounded-md border border-border-default bg-elevated px-2 py-0.5 font-mono text-[11px] text-fg-primary">
-                    Zone: {resolvedParcel.zoning}
-                  </span>
-                )}
-                {resolvedParcel.extentM2 !== null && (
-                  <span className="font-mono text-[11px] text-fg-secondary">
-                    {Math.round(resolvedParcel.extentM2).toLocaleString('en-ZA')} m&sup2;
-                  </span>
-                )}
-              </div>
-              {resolvedParcel.address && (
-                <span className="text-[11px] text-fg-secondary min-w-0 whitespace-normal break-words">
-                  {resolvedParcel.address}
-                </span>
-              )}
-            </div>
-          )}
-        </section>
+            ) : undefined
+          }
+        />
 
         {/* Accessibility Summary Results Panel */}
         <section
@@ -996,7 +856,9 @@ export const SemigrationScreenerPage: React.FC = () => {
               <p className="text-[11px] text-fg-secondary text-center">
                 {isBillingAdmin
                   ? 'Self-serve PayFast checkout in Settings > Billing. No recurring subscription.'
-                  : 'Create a free workspace to activate your prepaid 5-pack via PayFast.'}
+                  : user
+                    ? 'Ask a workspace billing admin to purchase prepaid 5-packs in Settings > Billing, or explore parcels on the Live Map.'
+                    : 'Create a free workspace to activate your prepaid 5-pack via PayFast.'}
               </p>
             </div>
           </section>

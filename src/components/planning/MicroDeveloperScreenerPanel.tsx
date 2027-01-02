@@ -55,6 +55,8 @@
  *           yield payback, URL sync, Tier 2 checkout modal, and workspace CTAs
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Migrated parcel lookup to shared PublicParcelLookupCard with
+ *     street-address autocomplete, Erf + Suburb lookup, and PublicParcelContext sync.
  *   - 2026-12-31: Created for public /micro-developer SSRU & PT1/PT2 yield screener launch.
  *
  * AI AGENT NOTES:
@@ -67,20 +69,16 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
-  AlertTriangle,
   ArrowRight,
   Building2,
   Calculator,
   Car,
-  CheckCircle2,
   Copy,
   FileDown,
   Info,
   Layers,
-  Loader2,
   MapPin,
   Maximize2,
-  Search,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -103,10 +101,11 @@ import {
 import { buildScreenerMapHref } from '@/utils/secondDwellingScreenerUrl';
 import { formatZar } from '@/utils/formatters';
 import {
-  useCommercialErfLookup,
-  type CommercialErfLookupMessages,
-  type NormalizedCommercialErfParcel,
-} from '@/hooks/useCommercialErfLookup';
+  PublicParcelLookupCard,
+  type MissingZoningNotice,
+  type ResolvedPublicParcel,
+} from '@/components/commercial/PublicParcelLookupCard';
+import { useOptionalPublicParcel } from '@/contexts/PublicParcelContext';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { canManageBilling } from '@/lib/roles';
 import { listCreditPacks, listPublicPlans } from '@/services/billing/planCatalog';
@@ -166,21 +165,6 @@ const PARKING_ZONE_OPTIONS: ReadonlyArray<{
   { value: 'PT2', label: 'PT2 High-Access', summary: '0 off-street bays required' },
 ];
 
-const MICRO_DEV_ERF_LOOKUP_MESSAGES: CommercialErfLookupMessages = {
-  missingErf: 'Enter a Cape Town Erf number to prefill site extent and zoning.',
-  fetchUnavailable:
-    'Live parcel lookup is unavailable in this environment. Select your zoning and erf area manually below.',
-  ambiguousFallback: 'Multiple suburbs match this Erf number. Select the correct suburb below.',
-  notFound: (erfQuery, suburbQuery) =>
-    suburbQuery
-      ? `No indexed parcel found for Erf ${erfQuery} in ${suburbQuery}. You can still model your site manually below.`
-      : `No indexed parcel found for Erf ${erfQuery}. Try adding a suburb or model your site manually below.`,
-  serviceUnavailable:
-    'Live City of Cape Town parcel lookup is temporarily unavailable. Manual screening below remains fully active.',
-  networkError:
-    'Could not reach the parcel lookup service. Manual screening below remains fully active.',
-};
-
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
 
 export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelProps> = ({
@@ -196,6 +180,7 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
   authOverride,
 }) => {
   const contextAuth = useOptionalAuth();
+  const publicParcel = useOptionalPublicParcel();
   const activeUser = authOverride ? authOverride.user : (contextAuth?.user ?? null);
   const activeRole = authOverride ? authOverride.role : (contextAuth?.role ?? null);
   const hasPermission = authOverride?.hasPermission ?? contextAuth?.hasPermission;
@@ -239,23 +224,22 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
     DEFAULT_MICRO_DEVELOPER_INPUT.ssruOrAffordableExemption
   );
 
-  // Optional parcel lookup inputs & active parcel context
-  const [erfInput, setErfInput] = useState<string>(initialErf ?? '');
-  const [suburbInput, setSuburbInput] = useState<string>(initialSuburb ?? '');
-  const activeSg26 = initialSg26;
+  // Active parcel context synced with PublicParcelLookupCard & URL
+  const [activeSg26, setActiveSg26] = useState<string | undefined>(initialSg26);
   const [activeErf, setActiveErf] = useState<string | undefined>(initialErf);
   const [activeSuburb, setActiveSuburb] = useState<string | undefined>(initialSuburb);
+  const [resolvedParcel, setResolvedParcel] = useState<ResolvedPublicParcel | null>(null);
   const [unsupportedZoneNotice, setUnsupportedZoneNotice] = useState<string | null>(null);
 
   // Share link & checkout modal state
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
-  const handleParcelResolved = useCallback((parcel: NormalizedCommercialErfParcel) => {
+  const handleParcelResolved = useCallback((parcel: ResolvedPublicParcel) => {
+    setResolvedParcel(parcel);
     setActiveErf(parcel.erfNumber || undefined);
     setActiveSuburb(parcel.suburb || undefined);
-    if (parcel.erfNumber) setErfInput(parcel.erfNumber);
-    if (parcel.suburb) setSuburbInput(parcel.suburb);
+    setActiveSg26(parcel.sg26Code || undefined);
     if (typeof parcel.extentM2 === 'number' && parcel.extentM2 > 0) {
       setErfAreaInput(String(Math.round(parcel.extentM2)));
     }
@@ -275,19 +259,22 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
     }
   }, []);
 
-  const {
-    isLookingUpErf,
-    erfLookupError,
-    ambiguousSuburbs,
-    resolvedParcel,
-    handleErfLookup,
-  } = useCommercialErfLookup({
-    erfInput,
-    suburbInput,
-    messages: MICRO_DEV_ERF_LOOKUP_MESSAGES,
-    onResolved: handleParcelResolved,
-    useResolvedApiUrl: true,
-  });
+  const handleMissingZoning = useCallback((notice: MissingZoningNotice) => {
+    setResolvedParcel(null);
+    setActiveErf(notice.erfNumber || undefined);
+    setActiveSuburb(notice.suburb || undefined);
+    setUnsupportedZoneNotice(
+      'Parcel lookup did not return an indexed zoning code. Select your parcel zoning manually below.'
+    );
+  }, []);
+
+  const handleParcelCleared = useCallback(() => {
+    setResolvedParcel(null);
+    setActiveErf(undefined);
+    setActiveSuburb(undefined);
+    setActiveSg26(undefined);
+    setUnsupportedZoneNotice(null);
+  }, []);
 
   // Parsed numeric values
   const parsedErfArea = useMemo(() => {
@@ -443,14 +430,6 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
     }
   }, [sharePath]);
 
-  const handleLookupSubmit = useCallback(
-    (e: React.SyntheticEvent<HTMLFormElement>) => {
-      e.preventDefault();
-      void handleErfLookup();
-    },
-    [handleErfLookup]
-  );
-
   const tier2 = DOSSIER_TIERS.TIER_2_FEASIBILITY;
   const popiaNotice = getPopiaWarrantyNotice();
   const creditPacks = useMemo(() => listCreditPacks(), []);
@@ -484,21 +463,24 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
 
   return (
     <div className="space-y-6">
-      {/* 1. Optional Guest Erf + Suburb Lookup */}
-      <section
-        aria-labelledby="micro-dev-lookup-heading"
-        className="rounded-xl border border-border-default bg-elevated text-fg-primary p-5 sm:p-6 space-y-4"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h2 id="micro-dev-lookup-heading" className="text-base font-bold text-fg-primary">
-              Optional Parcel Lookup (Erf + Suburb)
-            </h2>
-            <p className="text-xs text-fg-secondary">
-              Prefill site extent and City of Cape Town base zoning from an Erf number, or adjust
-              the residential parameters directly below without signing in.
-            </p>
-          </div>
+      {/* 1. Optional Guest Street Address or Erf + Suburb Lookup */}
+      <PublicParcelLookupCard
+        idPrefix="micro-dev"
+        heading="Optional Parcel Lookup (Address or Erf + Suburb)"
+        description="Search by Cape Town street address or erf number to prefill site extent and City of Cape Town base zoning, or adjust the residential parameters directly below without signing in."
+        variant="default"
+        erfSubmitLabel="Lookup Erf"
+        requireZoning={true}
+        useResolvedApiUrl={true}
+        initialErf={activeErf}
+        initialSuburb={activeSuburb}
+        hasActiveParcel={Boolean(
+          resolvedParcel || activeErf || activeSg26 || publicParcel?.hasActiveParcel
+        )}
+        onParcelResolved={handleParcelResolved}
+        onMissingZoning={handleMissingZoning}
+        onParcelCleared={handleParcelCleared}
+        headerAction={
           <button
             type="button"
             onClick={handleCopyShareLink}
@@ -511,128 +493,29 @@ export const MicroDeveloperScreenerPanel: React.FC<MicroDeveloperScreenerPanelPr
               ? 'Copy unavailable'
               : 'Copy share link'}
           </button>
-        </div>
-
-        <form onSubmit={handleLookupSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-          <div className="sm:col-span-4 space-y-1.5">
-            <label htmlFor="micro-dev-erf" className="block text-xs font-semibold text-fg-secondary">
-              Erf Number
-            </label>
-            <input
-              id="micro-dev-erf"
-              name="erf"
-              type="text"
-              autoComplete="off"
-              placeholder="e.g. 1029"
-              value={erfInput}
-              onChange={(e) => {
-                setErfInput(e.target.value);
-                setActiveErf(e.target.value.trim() || undefined);
-              }}
-              className="w-full min-h-[44px] rounded-lg border border-border-control bg-muted px-3.5 py-2 text-sm text-fg-primary placeholder:text-fg-secondary/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            />
-          </div>
-
-          <div className="sm:col-span-5 space-y-1.5">
-            <label htmlFor="micro-dev-suburb" className="block text-xs font-semibold text-fg-secondary">
-              Suburb (optional)
-            </label>
-            <input
-              id="micro-dev-suburb"
-              name="suburb"
-              type="text"
-              autoComplete="address-level2"
-              placeholder="e.g. Salt River, Woodstock, Retreat"
-              value={suburbInput}
-              onChange={(e) => {
-                setSuburbInput(e.target.value);
-                setActiveSuburb(e.target.value.trim() || undefined);
-              }}
-              className="w-full min-h-[44px] rounded-lg border border-border-control bg-muted px-3.5 py-2 text-sm text-fg-primary placeholder:text-fg-secondary/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            />
-          </div>
-
-          <div className="sm:col-span-3">
-            <button
-              type="submit"
-              disabled={isLookingUpErf}
-              className="w-full inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover disabled:opacity-60 px-4 py-2 text-sm font-semibold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              {isLookingUpErf ? (
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-              ) : (
-                <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
-              )}
-              {isLookingUpErf ? 'Looking up…' : 'Lookup Erf'}
-            </button>
-          </div>
-        </form>
-
-        {erfLookupError && (
-          <div
-            role="alert"
-            className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3 text-xs text-fg-primary flex items-start gap-2"
-          >
-            <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
-            <span>{erfLookupError}</span>
-          </div>
-        )}
-
-        {ambiguousSuburbs.length > 0 && (
-          <div className="rounded-lg border border-border-default bg-muted/60 p-3 space-y-2">
-            <p className="text-xs font-semibold text-fg-primary">
-              Select matching suburb for Erf {erfInput.trim()}:
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {ambiguousSuburbs.map((suburbOption) => (
-                <button
-                  key={suburbOption}
-                  type="button"
-                  onClick={() => {
-                    setSuburbInput(suburbOption);
-                    void handleErfLookup(erfInput, suburbOption);
-                  }}
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-border-control bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:border-primary-500 hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  {suburbOption}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {resolvedParcel && !unsupportedZoneNotice && (
-          <div
-            role="status"
-            className="rounded-lg border border-state-success/40 bg-state-success/10 p-3 text-xs text-fg-primary flex flex-wrap items-center justify-between gap-2"
-          >
-            <span className="inline-flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" aria-hidden="true" />
-              Prefilled Erf {resolvedParcel.erfNumber}
-              {resolvedParcel.suburb ? ` (${resolvedParcel.suburb})` : ''}
-              {resolvedParcel.zoning ? ` · Zoning ${resolvedParcel.zoning}` : ''}
-              {resolvedParcel.extentM2 ? ` · ${Math.round(resolvedParcel.extentM2)}m²` : ''}
-            </span>
+        }
+        renderResolvedExtras={() =>
+          !unsupportedZoneNotice ? (
             <Link
               to={mapHref}
-              className="inline-flex min-h-[44px] items-center gap-1.5 text-primary-600 dark:text-primary-400 hover:underline font-semibold"
+              className="inline-flex min-h-[44px] items-center gap-1.5 text-xs text-primary-600 dark:text-primary-400 hover:underline font-semibold"
             >
               <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
               View on Live Map
             </Link>
-          </div>
-        )}
+          ) : null
+        }
+      />
 
-        {unsupportedZoneNotice && (
-          <div
-            role="status"
-            className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3 text-xs text-fg-primary flex items-start gap-2"
-          >
-            <Info className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
-            <span>{unsupportedZoneNotice}</span>
-          </div>
-        )}
-      </section>
+      {unsupportedZoneNotice && (
+        <div
+          role="status"
+          className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3 text-xs text-fg-primary flex items-start gap-2"
+        >
+          <Info className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{unsupportedZoneNotice}</span>
+        </div>
+      )}
 
       {/* 2. Zoning, Site & Parking Zone Controls */}
       <section
