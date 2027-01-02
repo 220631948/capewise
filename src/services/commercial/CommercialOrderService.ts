@@ -187,11 +187,13 @@ function parseTransactionDoc(
   const sealId = typeof raw.sealId === 'string' ? raw.sealId.trim() : '';
   const rawProfile = typeof raw.profile === 'string' ? raw.profile.trim() : '';
   const profile: DossierProfile =
-    rawProfile === 'TIER_3_LIQUOR_SITING'
-      ? 'TIER_3_LIQUOR_SITING'
-      : rawProfile === 'TIER_2_FEASIBILITY'
-        ? 'TIER_2_FEASIBILITY'
-        : 'TIER_1_FACTUAL';
+    rawProfile === 'EPC_COMPLIANCE_PACK'
+      ? 'EPC_COMPLIANCE_PACK'
+      : rawProfile === 'TIER_3_LIQUOR_SITING'
+        ? 'TIER_3_LIQUOR_SITING'
+        : rawProfile === 'TIER_2_FEASIBILITY'
+          ? 'TIER_2_FEASIBILITY'
+          : 'TIER_1_FACTUAL';
   const amountZar = Number(raw.amountZar ?? 0);
 
   return {

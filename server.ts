@@ -3532,11 +3532,13 @@ async function startServer() {
         verifiedEmail,
       };
       const resolvedProfile = (
-        profile === 'TIER_3_LIQUOR_SITING'
-          ? 'TIER_3_LIQUOR_SITING'
-          : profile === 'TIER_2_FEASIBILITY'
-            ? 'TIER_2_FEASIBILITY'
-            : 'TIER_1_FACTUAL'
+        profile === 'EPC_COMPLIANCE_PACK'
+          ? 'EPC_COMPLIANCE_PACK'
+          : profile === 'TIER_3_LIQUOR_SITING'
+            ? 'TIER_3_LIQUOR_SITING'
+            : profile === 'TIER_2_FEASIBILITY'
+              ? 'TIER_2_FEASIBILITY'
+              : 'TIER_1_FACTUAL'
       ) as DossierProfile;
       let priorPaidAmountZar = 0;
       let upgradeFromOrderId: string | undefined;
@@ -7514,9 +7516,11 @@ async function startServer() {
     const token = typeof rawToken === 'string' ? rawToken.trim() : '';
     const requestedSg26 = typeof req.body?.sg26 === 'string' ? req.body.sg26 : undefined;
     const requestedProfile: DossierProfile =
-      req.body?.reportType === 'liquor_siting_dossier'
-        ? 'TIER_3_LIQUOR_SITING'
-        : ((req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile);
+      req.body?.reportType === 'epc_energy_compliance_pack'
+        ? 'EPC_COMPLIANCE_PACK'
+        : req.body?.reportType === 'liquor_siting_dossier'
+          ? 'TIER_3_LIQUOR_SITING'
+          : ((req.body?.profile || req.body?.dossierProfile || 'TIER_1_FACTUAL') as DossierProfile);
 
     const paymentService = getPaymentGatewayService(db);
     const subStore = new SubscriptionStore({ db });
@@ -8715,6 +8719,7 @@ async function startServer() {
         'TIER_1_FACTUAL',
         'TIER_2_FEASIBILITY',
         'TIER_3_LIQUOR_SITING',
+        'EPC_COMPLIANCE_PACK',
       ];
       if (!allowedProfiles.includes(profile as DossierProfile)) {
         return res.status(400).json({
@@ -8739,6 +8744,25 @@ async function startServer() {
                 : {}),
               ...(typeof metadata.sundayTradingRequested === 'boolean'
                 ? { sundayTradingRequested: metadata.sundayTradingRequested }
+                : {}),
+              ...(metadata.occupancyClass === 'A1' ||
+              metadata.occupancyClass === 'A2' ||
+              metadata.occupancyClass === 'A3' ||
+              metadata.occupancyClass === 'G1'
+                ? { occupancyClass: metadata.occupancyClass }
+                : {}),
+              ...(metadata.ownershipType === 'public' || metadata.ownershipType === 'private'
+                ? { ownershipType: metadata.ownershipType }
+                : {}),
+              ...(typeof metadata.netFloorAreaM2 === 'number' &&
+              Number.isFinite(metadata.netFloorAreaM2) &&
+              metadata.netFloorAreaM2 > 0
+                ? { netFloorAreaM2: Math.min(500_000, Math.round(metadata.netFloorAreaM2)) }
+                : {}),
+              ...(typeof metadata.annualElectricityKwh === 'number' &&
+              Number.isFinite(metadata.annualElectricityKwh) &&
+              metadata.annualElectricityKwh > 0
+                ? { annualElectricityKwh: Math.min(50_000_000, Math.round(metadata.annualElectricityKwh)) }
                 : {}),
             }
           : undefined;

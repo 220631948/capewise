@@ -67,6 +67,10 @@ import {
   buildSecondDwellingPath,
   type SecondDwellingQueryInput,
 } from '@/utils/secondDwellingScreenerUrl';
+import {
+  buildEpcScreenerPath,
+  type EpcScreenerUrlParams,
+} from '@/utils/epcScreenerUrl';
 
 export const PUBLIC_PARCEL_STORAGE_KEY = 'capewise:public-parcel-context:v1';
 
@@ -101,6 +105,7 @@ export interface PublicParcelContextValue {
   buildRatesLink: (overrides?: Partial<RatesCalculatorQueryInput>) => string;
   buildStrScreenerLink: (overrides?: Partial<StrScreenerQueryInput>) => string;
   buildSecondDwellingLink: (overrides?: Partial<SecondDwellingQueryInput>) => string;
+  buildEpcScreenerLink: (overrides?: Partial<EpcScreenerUrlParams>) => string;
   buildMapLink: (overrides?: PublicParcelMapLinkInput) => string;
 }
 
@@ -342,6 +347,19 @@ export function createPublicParcelLinkBuilders(parcel: PublicParcelState) {
     });
   };
 
+  const buildEpcScreenerLink = (overrides: Partial<EpcScreenerUrlParams> = {}): string => {
+    const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
+    const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
+    return buildEpcScreenerPath({
+      erf,
+      suburb,
+      occupancy: overrides.occupancy,
+      ownership: overrides.ownership,
+      nfa: overrides.nfa,
+      kwh: overrides.kwh,
+    });
+  };
+
   const buildMapLink = (overrides: PublicParcelMapLinkInput = {}): string => {
     const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
     const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
@@ -357,6 +375,7 @@ export function createPublicParcelLinkBuilders(parcel: PublicParcelState) {
     buildRatesLink,
     buildStrScreenerLink,
     buildSecondDwellingLink,
+    buildEpcScreenerLink,
     buildMapLink,
   };
 }

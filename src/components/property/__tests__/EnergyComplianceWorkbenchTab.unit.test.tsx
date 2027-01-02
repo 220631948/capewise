@@ -24,40 +24,66 @@ function installDomGlobals() {
     url: 'http://localhost/app/parcel/cct-104958',
   });
   const g = globalThis as Record<string, unknown>;
-  const saved = {
-    window: g.window,
-    document: g.document,
-    navigator: g.navigator,
-    HTMLElement: g.HTMLElement,
-    HTMLInputElement: g.HTMLInputElement,
-    HTMLFormElement: g.HTMLFormElement,
-    HTMLButtonElement: g.HTMLButtonElement,
-    SVGElement: g.SVGElement,
-    IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
-  };
+  const keys = [
+    'window',
+    'document',
+    'EventTarget',
+    'Event',
+    'CustomEvent',
+    'NodeFilter',
+    'Node',
+    'Element',
+    'HTMLElement',
+    'HTMLInputElement',
+    'HTMLFormElement',
+    'HTMLButtonElement',
+    'SVGElement',
+    'MutationObserver',
+    'getComputedStyle',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'IS_REACT_ACT_ENVIRONMENT',
+  ] as const;
+
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  for (const key of keys) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+  }
+  const prevNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
 
   g.window = dom.window;
   g.document = dom.window.document;
+  g.EventTarget = dom.window.EventTarget;
+  g.Event = dom.window.Event;
+  g.CustomEvent = dom.window.CustomEvent;
+  g.NodeFilter = dom.window.NodeFilter;
+  g.Node = dom.window.Node;
+  g.Element = dom.window.Element;
   g.HTMLElement = dom.window.HTMLElement;
   g.HTMLInputElement = dom.window.HTMLInputElement;
   g.HTMLFormElement = dom.window.HTMLFormElement;
   g.HTMLButtonElement = dom.window.HTMLButtonElement;
   g.SVGElement = dom.window.SVGElement;
+  g.MutationObserver = dom.window.MutationObserver;
+  g.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+  g.requestAnimationFrame = (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0);
+  g.cancelAnimationFrame = (id: number) => clearTimeout(id);
   Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
   g.IS_REACT_ACT_ENVIRONMENT = true;
 
   return {
     dom,
     restore() {
-      g.window = saved.window;
-      g.document = saved.document;
-      g.HTMLElement = saved.HTMLElement;
-      g.HTMLInputElement = saved.HTMLInputElement;
-      g.HTMLFormElement = saved.HTMLFormElement;
-      g.HTMLButtonElement = saved.HTMLButtonElement;
-      g.SVGElement = saved.SVGElement;
-      Object.defineProperty(globalThis, 'navigator', { value: saved.navigator, configurable: true });
-      g.IS_REACT_ACT_ENVIRONMENT = saved.IS_REACT_ACT_ENVIRONMENT;
+      for (const [key, desc] of saved.entries()) {
+        if (desc) {
+          Object.defineProperty(globalThis, key, desc);
+        } else {
+          delete g[key];
+        }
+      }
+      if (prevNavigator) {
+        Object.defineProperty(globalThis, 'navigator', prevNavigator);
+      }
       dom.window.close();
     },
   };
@@ -211,6 +237,62 @@ describe('EnergyComplianceWorkbenchTab', () => {
         root.unmount();
       });
       globalThis.fetch = prevFetch;
+      env.restore();
+    }
+  });
+
+  test('routes unauthenticated guests to lazy CommercialSnapshotCheckoutModal preselected to EPC_COMPLIANCE_PACK', async () => {
+    const env = installDomGlobals();
+    const { createRoot } = await import('react-dom/client');
+    const container = env.dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <MemoryRouter>
+            <EnergyComplianceWorkbenchTab
+              parcelId="cct-104958"
+              erfNumber="104958"
+              suburb="Claremont"
+              zoningCode="GB5"
+              parcelAreaM2={1200}
+              coordinates={[18.4241, -33.9249]}
+              isAuthenticated={false}
+            />
+          </MemoryRouter>
+        );
+      });
+
+      const checkoutBtn = container.querySelector(
+        '[data-testid="epc-workbench-checkout-cta"]'
+      ) as HTMLButtonElement | null;
+      assert.ok(checkoutBtn, 'Guest view must render active EPC checkout CTA instead of disabled export buttons');
+      assert.strictEqual(checkoutBtn.disabled, false);
+
+      await act(async () => {
+        checkoutBtn.click();
+      });
+
+      let dialog = env.dom.window.document.querySelector('[role="dialog"]');
+      const deadline = Date.now() + 5000;
+      while (!dialog && Date.now() < deadline) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 25));
+        });
+        dialog = env.dom.window.document.querySelector('[role="dialog"]');
+      }
+
+      assert.ok(dialog, 'Clicking guest checkout CTA must open lazy CommercialSnapshotCheckoutModal');
+      const dialogText = dialog.textContent || '';
+      assert.ok(
+        dialogText.includes('EPC Pack (R399)') || dialogText.includes('EPC Certificate-Readiness'),
+        'Checkout modal must be preselected to EPC_COMPLIANCE_PACK'
+      );
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
       env.restore();
     }
   });

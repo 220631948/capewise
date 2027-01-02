@@ -65,6 +65,12 @@ import {
 } from '../../services/permitwise/LiquorSensitiveSiteScreener.js';
 import { buildAndSealLiquorSitingDossier } from '../../services/reports/liquorSitingDossierSeal.js';
 import {
+  screenParcelEpcCompliance,
+  type EpcOccupancyClass,
+  type EpcOwnershipType,
+} from '../../services/permitwise/epcComplianceScreener.js';
+import { generateEpcCompliancePdf } from '../../services/permitwise/epcReportPdfService.js';
+import {
   canonicalizeObject,
   computeArtifactDigest,
 } from '../../services/reports/ReportSealEngine.js';
@@ -218,6 +224,13 @@ export interface LiquorDossierFulfillmentConfig {
   sensitiveScreening?: LiquorSensitiveScreeningResult | null;
 }
 
+export interface EpcDossierFulfillmentConfig {
+  occupancyClass?: EpcOccupancyClass;
+  ownershipType?: EpcOwnershipType;
+  netFloorAreaM2?: number | null;
+  annualElectricityKwh?: number | null;
+}
+
 export interface FulfillSealedDossierParams {
   erfNumber: string;
   suburb: string;
@@ -232,6 +245,7 @@ export interface FulfillSealedDossierParams {
   generatedByUserId?: string;
   fixedTimestamp?: string;
   liquorConfig?: LiquorDossierFulfillmentConfig;
+  epcConfig?: EpcDossierFulfillmentConfig;
 }
 
 export interface FulfillSealedDossierResult {
@@ -275,6 +289,84 @@ export async function fulfillAndStoreSealedDossier(
   const coordinates = resolveSafeCoordinates(params.coordinates);
   const sg26Code =
     params.sg26Code || `C01600000000${erfNumber.replace(/[^0-9]/g, '').padStart(8, '0')}00000`;
+
+  if (params.profile === 'EPC_COMPLIANCE_PACK') {
+    const generatedAt = params.fixedTimestamp || new Date().toISOString();
+    const cfg = params.epcConfig;
+    const occupancyClass: EpcOccupancyClass =
+      cfg?.occupancyClass === 'A1' ||
+      cfg?.occupancyClass === 'A2' ||
+      cfg?.occupancyClass === 'A3' ||
+      cfg?.occupancyClass === 'G1'
+        ? cfg.occupancyClass
+        : 'G1';
+    const ownershipType: EpcOwnershipType =
+      cfg?.ownershipType === 'public' ? 'public' : 'private';
+    const netFloorAreaM2Override =
+      typeof cfg?.netFloorAreaM2 === 'number' && Number.isFinite(cfg.netFloorAreaM2) && cfg.netFloorAreaM2 > 0
+        ? Math.round(cfg.netFloorAreaM2)
+        : null;
+    const annualElectricityKwh =
+      typeof cfg?.annualElectricityKwh === 'number' &&
+      Number.isFinite(cfg.annualElectricityKwh) &&
+      cfg.annualElectricityKwh > 0
+        ? Math.round(cfg.annualElectricityKwh)
+        : null;
+
+    // Deliberately omit suburbBillingSeries so commercial EPC packs use zone4_occupancy_benchmark
+    // fallback when user kWh is absent and never redistribute CoCT ODP suburb telemetry.
+    const screening = screenParcelEpcCompliance({
+      occupancyClass,
+      ownershipType,
+      netFloorAreaM2Override,
+      parcelAreaM2: params.extentM2 && params.extentM2 > 0 ? params.extentM2 : 1000,
+      zoningCode: params.zoningCode || 'GB1',
+      annualElectricityKwh,
+    });
+
+    const epcPdf = await generateEpcCompliancePdf(
+      {
+        parcelId: sg26Code,
+        erfNumber,
+        allotmentArea: suburb,
+        zoningCode: params.zoningCode || 'GB1',
+        valuationZar: params.valuationZar && params.valuationZar > 0 ? params.valuationZar : 0,
+        monthlyRatesZar: 0,
+        coordinates,
+        tenantId: params.tenantId || 'public',
+      },
+      screening,
+      {
+        tier: 'SEALED',
+        generatedAt,
+        generatedByUserId: params.generatedByUserId,
+      }
+    );
+
+    if (!epcPdf.sealRecord) {
+      throw new Error('EPC_COMPLIANCE_PACK sealing failed to produce a seal record');
+    }
+
+    const pdfBinarySha256 =
+      epcPdf.sealRecord.pdfBinarySha256 ?? computeArtifactDigest(epcPdf.pdfBytes);
+    const blobPath = await deps.blobStore.uploadPdf(epcPdf.sealRecord.id, epcPdf.pdfBytes, {
+      sealId: epcPdf.sealRecord.id,
+      shortCode: epcPdf.sealRecord.shortCode,
+      pdfBinarySha256,
+      erfNumber: epcPdf.sealRecord.erfNumber,
+      suburb: epcPdf.sealRecord.allotmentArea,
+      profile: params.profile,
+    });
+
+    await deps.sealStore.saveSeal(epcPdf.sealRecord);
+
+    return {
+      sealRecord: epcPdf.sealRecord,
+      pdfBytes: epcPdf.pdfBytes,
+      pdfBinarySha256,
+      blobPath,
+    };
+  }
 
   if (params.profile === 'TIER_3_LIQUOR_SITING') {
     const generatedAt = params.fixedTimestamp || new Date().toISOString();
