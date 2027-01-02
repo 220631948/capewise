@@ -80,6 +80,7 @@ import {
 import type { ProvenanceType, GeospatialLayerSource } from '@/types/geospatialProvider';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { cn } from '@/lib/utils';
 import { DataAttributionModal } from '@/components/gis/DataAttributionModal';
 import { useListDeletionFocus } from '@/hooks/useListDeletionFocus';
@@ -315,10 +316,10 @@ export const LayerAttributionBar: React.FC<LayerAttributionBarProps> = ({
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h4 className="font-semibold text-fg-primary text-xs flex items-center gap-1.5">
+                  <SectionHeading className="font-semibold text-fg-primary text-xs flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-state-success" />
                     <span>{selectedLayer.title}</span>
-                  </h4>
+                  </SectionHeading>
                   <p className="text-[11px] text-fg-secondary mt-0.5">
                     Attribution: <span className="text-fg-primary">{selectedLayer.attribution}</span>
                   </p>

@@ -76,6 +76,7 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
 import {
@@ -705,9 +706,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                     <span className="text-[10px] font-bold uppercase tracking-wider text-primary-600">
                       CapeWise Property Intelligence
                     </span>
-                    <h2 className="text-lg font-black text-surface-900 mt-0.5">
+                    <SectionHeading className="text-lg font-black text-surface-900 mt-0.5">
                       ERF {dossier.property.erfNumber} • {dossier.property.suburb}
-                    </h2>
+                    </SectionHeading>
                     <p className="text-[11px] text-surface-600 font-mono">
                       SG26: {dossier.property.sg26Code} · Extent: {dossier.property.extentM2.toLocaleString()} m²
                     </p>
@@ -744,10 +745,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               {/* 1. Cadastral & Zoning Schedule */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between border-b border-border-default pb-1">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5">
+                  <SectionHeading className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5">
                     <Building2 className="w-3.5 h-3.5 text-primary-600" />
                     1. Statutory Zoning Schedule (DMS 2015)
-                  </h4>
+                  </SectionHeading>
                   <span className="text-[10px] font-mono text-surface-500 font-bold">
                     Zone: {dossier.zoning.code}
                   </span>
@@ -817,10 +818,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               {/* 2. Municipal Rates & Dual-Model Judicial Notice */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between border-b border-border-default pb-1">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5">
+                  <SectionHeading className="text-xs font-bold uppercase tracking-wider text-fg-primary flex items-center gap-1.5">
                     <Scale className="w-3.5 h-3.5 text-primary-600" />
                     2. Municipal Rates Assessment & Judicial Notice
-                  </h4>
+                  </SectionHeading>
                   <span className="text-[10px] font-mono text-surface-500">
                     Valuation: {dossier.municipalRates.valuationZar ? `R${dossier.municipalRates.valuationZar.toLocaleString()}` : 'Unvalued'}
                   </span>
@@ -865,9 +866,9 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
               {/* 3. Section 42 Departure Variance Status (Profile B Only) */}
               {dossier.dossierProfile === 'TIER_2_FEASIBILITY' && dossier.departures ? (
                 <div className="space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary border-b border-border-default pb-1">
+                  <SectionHeading className="text-xs font-bold uppercase tracking-wider text-fg-primary border-b border-border-default pb-1">
                     3. Section 42 Departure Variance Assessment
-                  </h4>
+                  </SectionHeading>
                   <div className="p-3 rounded-lg bg-muted/50 border border-border-default flex items-center justify-between">
                     <div>
                       <span className="font-semibold block text-fg-primary">

@@ -73,6 +73,7 @@
 
 import React from 'react';
 import { Link } from 'react-router';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { Info, Filter, Calculator, MapPin, Building2, ChevronRight, AlertCircle } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfidenceBadge } from '@/components/ui/ConfidenceBadge';
@@ -375,9 +376,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
       {/* Historical Valuation Trend Chart */}
       {memoizedValuationTrends && memoizedValuationTrends.length > 0 && (
         <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-2 shadow-xs">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
+          <SectionHeading className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
             Valuation History & Trends
-          </h4>
+          </SectionHeading>
           <ValuationTrendChart data={memoizedValuationTrends} />
         </div>
       )}
@@ -385,9 +386,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
       {/* Transaction Timeline & Anomalies */}
       {memoizedTransactionHistory && memoizedTransactionHistory.length > 0 && (
         <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
+          <SectionHeading className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
             Transaction History
-          </h4>
+          </SectionHeading>
           <TransactionTimeline transactions={memoizedTransactionHistory} />
           {anomalyResult && <TransactionAnomalyPanel anomaly={anomalyResult} />}
         </div>
@@ -403,10 +404,10 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         data-testid="cma-studio-card"
       >
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5">
+          <SectionHeading className="text-xs font-bold uppercase tracking-wider text-fg-secondary flex items-center gap-1.5">
             <Filter className="h-3.5 w-3.5 text-primary-500" aria-hidden="true" />
             Comparable Sales (CMA Studio)
-          </h4>
+          </SectionHeading>
           <div className="flex items-center gap-2">
             <span className="text-[10px] tabular-nums font-mono text-primary-700 dark:text-primary-300 bg-primary-500/10 border border-primary-500/20 px-2 py-0.5 rounded-full font-semibold">
               {compSummary.comparableCount} {compSummary.comparableCount === 1 ? 'match' : 'matches'}
@@ -625,9 +626,9 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
         <div className="bg-elevated/80 backdrop-blur-xs p-4 rounded-xl border border-border-default/80 space-y-3 shadow-xs">
           <div className="flex items-center gap-2">
             <Calculator className="h-4 w-4 text-primary-600 dark:text-primary-400" />
-            <h4 className="text-xs font-bold uppercase tracking-wider text-fg-primary">
+            <SectionHeading className="text-xs font-bold uppercase tracking-wider text-fg-primary">
               SARS Section 13quat UDZ Tax Studio
-            </h4>
+            </SectionHeading>
           </div>
           <UdzTaxSimulatorStudio
             feature={feature}

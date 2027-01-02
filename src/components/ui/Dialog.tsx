@@ -58,6 +58,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cn } from "@/lib/utils";
 import { X } from "lucide-react";
 import { IconButton } from "@/components/ui/IconButton";
+import { HeadingSection } from "@/components/ui/SectionHeading";
 import { usePortalContainer } from "@/contexts/PortalContainerContext";
 
 export const Dialog = DialogPrimitive.Root;
@@ -134,7 +135,7 @@ export const DialogContent = ({
         )}
         {...props}
       >
-        {children}
+        <HeadingSection level={3}>{children}</HeadingSection>
         {!hideCloseButton && (
           <DialogPrimitive.Close asChild>
             <IconButton

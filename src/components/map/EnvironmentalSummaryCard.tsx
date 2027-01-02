@@ -50,6 +50,7 @@ import { Card } from '@/components/ui/Card';
 import { EarthEngineStatusBanner } from './EarthEngineStatusBanner';
 import { Activity, Droplets, Mountain, ThermometerSun, Info, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { SolarPotentialPanel } from '../env/SolarPotentialPanel';
 import { ElevationPanel } from '../env/ElevationPanel';
 import { cn } from '@/lib/utils';
@@ -232,7 +233,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
         <Card className="p-3 bg-elevated border border-border-default shadow-none">
           <div className="flex items-center gap-2 mb-2 text-fg-secondary">
             <Activity className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <h4 className="text-[10px] font-bold uppercase tracking-wider">Vegetation (NDVI)</h4>
+            <SectionHeading className="text-[10px] font-bold uppercase tracking-wider">Vegetation (NDVI)</SectionHeading>
           </div>
           {isLoading ? (
             <p className="text-sm font-semibold text-fg-secondary">Sampling…</p>
@@ -256,7 +257,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
         <Card className="p-3 bg-elevated border border-border-default shadow-none">
           <div className="flex items-center gap-2 mb-2 text-fg-secondary">
             <ThermometerSun className="h-4 w-4 text-state-warning shrink-0" aria-hidden="true" />
-            <h4 className="text-[10px] font-bold uppercase tracking-wider">Heat Resilience</h4>
+            <SectionHeading className="text-[10px] font-bold uppercase tracking-wider">Heat Resilience</SectionHeading>
           </div>
           {isLoading ? (
             <p className="text-sm font-semibold text-fg-secondary">Sampling…</p>
@@ -278,7 +279,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
         <Card className="p-3 bg-elevated border border-border-default shadow-none">
           <div className="flex items-center gap-2 mb-2 text-fg-secondary">
             <Droplets className="h-4 w-4 text-primary-500 shrink-0" aria-hidden="true" />
-            <h4 className="text-[10px] font-bold uppercase tracking-wider">Water Context</h4>
+            <SectionHeading className="text-[10px] font-bold uppercase tracking-wider">Water Context</SectionHeading>
           </div>
           <p className="text-sm font-semibold text-fg-secondary">Unavailable</p>
           <div className="mt-2 text-caption text-fg-secondary">
@@ -290,7 +291,7 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
         <Card className="p-3 bg-elevated border border-border-default shadow-none">
           <div className="flex items-center gap-2 mb-2 text-fg-secondary">
             <Mountain className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <h4 className="text-[10px] font-bold uppercase tracking-wider">Terrain Slope</h4>
+            <SectionHeading className="text-[10px] font-bold uppercase tracking-wider">Terrain Slope</SectionHeading>
           </div>
           <p className="text-sm font-semibold text-fg-secondary">Unavailable</p>
           <div className="mt-2 text-caption text-fg-secondary">
@@ -312,10 +313,10 @@ export const EnvironmentalSummaryCard: React.FC<EnvironmentalSummaryCardProps> =
       )}
 
       <div className="bg-muted p-4 border border-border-default rounded-lg">
-        <h4 className="text-sm font-semibold text-fg-primary mb-2 flex items-center gap-1.5">
+        <SectionHeading className="text-sm font-semibold text-fg-primary mb-2 flex items-center gap-1.5">
           <Info className="h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
           Provenance
-        </h4>
+        </SectionHeading>
         <p className="text-xs text-fg-secondary leading-relaxed mb-3">
           Vegetation (NDVI) and canopy-based heat resilience are sampled on demand from Copernicus Sentinel-2 L2A (10m)
           Cloud-Optimized GeoTIFFs via Element84 Earth Search STAC when parcel coordinates are available. Landsat thermal

@@ -79,6 +79,7 @@ import { Ruler, Layers, X } from "lucide-react";
 import bbox from "@turf/bbox";
 import { cn } from "@/lib/utils";
 import { InlineAlert } from "@/components/ui/InlineAlert";
+import { SectionHeading } from "@/components/ui/SectionHeading";
 import type { PausableDismissContainerProps } from "@/hooks/usePausableDismiss";
 import { SpatialActionPill } from "@/components/map/toolbars/SpatialActionPill";
 const ParametricBufferPanel = lazy(() => import("@/components/map/buffer/ParametricBufferPanel").then(m => ({ default: m.ParametricBufferPanel })));
@@ -547,10 +548,10 @@ export const MapToolsZone: React.FC<MapToolsZoneProps> = ({
                 <Layers className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="font-bold text-xs text-state-warning dark:text-state-warning flex items-center gap-1.5">
+                <SectionHeading className="font-bold text-xs text-state-warning dark:text-state-warning flex items-center gap-1.5">
                   Similar Parcels Highlighted (
                   <span className="font-mono tabular-nums">{similarParcelsState.matches.length}</span> Matches)
-                </h4>
+                </SectionHeading>
                 <p className="text-[10px] text-fg-secondary">
                   Anchor: ERF <span className="font-mono tabular-nums">{similarParcelsState.anchor.erfNo}</span> (
                   {similarParcelsState.anchor.suburb}) • Zoning:{" "}

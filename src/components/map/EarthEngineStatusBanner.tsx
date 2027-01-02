@@ -42,6 +42,7 @@
  */
 import React from 'react';
 import { AlertTriangle, Lock } from 'lucide-react';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { useEarthEngineAccess } from '@/hooks/useEarthEngineAccess';
 
 export const EarthEngineStatusBanner: React.FC<{ className?: string }> = ({ className = '' }) => {
@@ -64,7 +65,7 @@ export const EarthEngineStatusBanner: React.FC<{ className?: string }> = ({ clas
       <div className={`p-4 bg-surface-50 border border-surface-200 rounded-lg flex items-start gap-3 ${className}`}>
         <Lock className="h-5 w-5 text-surface-400 shrink-0 mt-0.5" />
         <div>
-          <h4 className="text-sm font-semibold text-surface-900 mb-1">Environmental Intelligence not enabled</h4>
+          <SectionHeading className="text-sm font-semibold text-surface-900 mb-1">Environmental Intelligence not enabled</SectionHeading>
           <p className="text-xs text-surface-600">
             Sign in with an Earth Engine-enabled Google account to activate environmental layers.
           </p>
@@ -77,7 +78,7 @@ export const EarthEngineStatusBanner: React.FC<{ className?: string }> = ({ clas
     <div className={`p-4 bg-state-warning-bg border border-state-warning-border rounded-lg flex items-start gap-3 ${className}`}>
       <AlertTriangle className="h-5 w-5 text-state-warning shrink-0 mt-0.5" />
       <div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-state-warning mb-1">Dataset Status</h4>
+        <SectionHeading className="text-xs font-bold uppercase tracking-wider text-state-warning mb-1">Dataset Status</SectionHeading>
         <p className="text-xs text-state-warning leading-relaxed font-medium">
           Environmental layers are derived from satellite and remote-sensing analysis. 
           These layers are analytical and do not replace official cadastral, zoning, or planning records.

@@ -53,6 +53,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Clock, Home, Pencil, Map, Navigation, Trash2, X } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
 import { ACTIVITY_EVENT_NAME, type RecentActivity } from './RecentActivityUtils';
@@ -176,7 +177,7 @@ export const RecentActivityPanel: React.FC<RecentActivityPanelProps> = ({ onRest
       <div className="flex items-center justify-between pb-2.5 border-b border-border-subtle shrink-0">
         <div className="flex items-center gap-1.5 font-bold tracking-tight text-fg-primary">
           <Clock className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-          <h4 className="text-sm font-mono">Recent Interactions</h4>
+          <SectionHeading className="text-sm font-mono">Recent Interactions</SectionHeading>
         </div>
         <div className="flex items-center gap-2">
           {activities.length > 0 && (

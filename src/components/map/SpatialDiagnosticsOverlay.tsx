@@ -87,6 +87,7 @@ import { db } from '../../lib/firebase';
 import { cn } from '@/lib/utils';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { StatusBadge, type StatusBadgeState } from '@/components/ui/StatusBadge';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import {
   useOverlayRegistry,
   useHudExclusiveExpandSubscription,
@@ -426,10 +427,10 @@ export const SpatialDiagnosticsOverlay: React.FC<SpatialDiagnosticsOverlayProps>
       <div className="flex items-center justify-between pb-2 shrink-0 border-b border-border-default/70">
         <div className="flex items-center gap-1.5">
           <span className={`w-2 h-2 rounded-full ${getStatusBlfColor()}`} />
-          <h4 className="font-bold tracking-tight text-fg-primary flex items-center gap-1 text-xs">
+          <SectionHeading className="font-bold tracking-tight text-fg-primary flex items-center gap-1 text-xs">
             <Gauge className="w-3.5 h-3.5 text-state-success" />
             GIS & Security HUD
-          </h4>
+          </SectionHeading>
         </div>
         <button
           onClick={() => setIsOpen(false)}

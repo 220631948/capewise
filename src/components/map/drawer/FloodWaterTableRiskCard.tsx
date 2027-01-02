@@ -57,6 +57,7 @@
  */
 
 import React, { useMemo } from 'react';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import {
   Waves,
   Droplets,
@@ -213,11 +214,11 @@ export const FloodWaterTableRiskCard: React.FC<FloodWaterTableRiskCardProps> = (
             <Waves className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="text-xs font-bold text-fg-primary uppercase tracking-wider leading-tight">
+            <SectionHeading className="text-xs font-bold text-fg-primary uppercase tracking-wider leading-tight">
               {risk.isProvincialScreening
                 ? 'Provincial Catchment & Groundwater'
                 : 'Stormwater Basin & Groundwater'}
-            </h4>
+            </SectionHeading>
             <p className="text-[10px] text-fg-secondary">
               {risk.isProvincialScreening
                 ? 'Western Cape Provincial Catchment & DWS Screening'

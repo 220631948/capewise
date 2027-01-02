@@ -65,6 +65,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/Label';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { Switch } from '@/components/ui/Switch';
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -242,7 +243,7 @@ const TAB_ORDER = [
 const Section = ({ title, description, children, className = '' }: { title: string; description?: string; children: React.ReactNode; className?: string }) => (
   <div className={cn('space-y-4', className)}>
     <div className="flex items-center justify-between">
-      <h4 className="text-sm font-semibold text-fg-primary">{title}</h4>
+      <SectionHeading className="text-sm font-semibold text-fg-primary">{title}</SectionHeading>
       {description && <span className="text-xs text-fg-secondary">{description}</span>}
     </div>
     {children}
