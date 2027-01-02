@@ -2,21 +2,27 @@
  * ============================================================
  * FILE: src/services/permitwise/__tests__/epcComplianceScreener.unit.test.ts
  * PURPOSE:
- *   Unit test suite for parcel EPC & SANS 10400-XA compliance screener,
- *   statutory citations, cryptographic sealing, verification decoupled
- *   claims, PII scrubbing, and Express pack route handler.
+ *   Unit test suite for parcel EPC (GN R700) & SANS 10400-XA compliance
+ *   screener, statutory citations, cryptographic sealing, verification
+ *   decoupled claims, PII scrubbing, and Express pack route handler.
  *
  * RESPONSIBILITIES:
- *   - Verify DMRE EPC thresholds: public > 1,000 m² and private A1/A2/A3/G1 > 2,000 m²
+ *   - Verify inclusive DMRE GN R700 thresholds: public >= 1,000 m² and
+ *     private A1/A2/A3/G1 >= 2,000 m² with two-year operational and
+ *     major-renovation eligibility checks
+ *   - Verify fail-closed handling for missing zoningCode (no GB1 fallback)
+ *     and omitted netFloorAreaM2Override (no statutory bulk GFA substitution)
  *   - Verify rejection of invalid or non-positive floor areas and electricity inputs
- *   - Verify deterministic SANS 1544 A-G band classification and UTM 34S solar offset + EDGE 20% math
+ *   - Verify deterministic SANS 1544 A-G band classification and unmodulated
+ *     Zone 4 benchmark intensity independent of suburb billing scale
+ *   - Verify fail-closed rooftop PV state when roof polygon and roof-area
+ *     override are omitted, plus SANS 10400-XA Regulation XA2 checklist
  *   - Verify statutoryCitationRegistry resolution for SANS 1544 and SANS 10400-XA
- *   - Verify createReportSealRecordWithArtifact with epc_energy_compliance_pack,
- *     deterministic SHA-256 digests, and ReportVerificationService decoupled claims
+ *   - Verify SEALED export gating in both generateEpcCompliancePdf and
+ *     createEpcCompliancePackHandler, plus deterministic SHA-256 sealing and
+ *     ReportVerificationService decoupled claims
  *   - Verify buildScrubbedEpcAiSummaryPayload invokes geminiService.scrubParcelData
  *     and COCT_COMMERCIAL_CLEARANCE_APPROVED remains false
- *   - Verify createEpcCompliancePackHandler validates EPSG:4326 Cape Town coordinates,
- *     rejects Null Island [0, 0], and produces PLAIN and SEALED PDF packs
  *
  * ARCHITECTURE ROLE:
  *   Automated unit test suite discovered by npm run test:discover / npm run gates.
@@ -42,60 +48,166 @@ import { COCT_COMMERCIAL_CLEARANCE_APPROVED } from '../../../config/complianceFl
 import type { CanonicalSealPayload } from '../../reports/types';
 import type { CctSuburbBillingSeries } from '../../../source_connectors/cctOpenDataClient';
 
-describe('epcComplianceScreener', () => {
-  test('flags public buildings above 1,000 m² and not at or below 1,000 m²', () => {
-    const triggered = screenParcelEpcCompliance({
-      occupancyClass: 'A3',
-      ownershipType: 'public',
-      netFloorAreaM2Override: 1001,
-      annualElectricityKwh: 200_000,
-    });
-    assert.strictEqual(triggered.mandatoryEpcTriggered, true);
-    assert.strictEqual(triggered.applicableThresholdM2, 1000);
+function buildSuburbSeries(suburb: string, monthlyKwh: number): CctSuburbBillingSeries {
+  return {
+    suburb,
+    service: 'electricity',
+    unit: 'kWh',
+    available: true,
+    source: 'cct-odp-suburb-billing-electricity',
+    retrievedAt: '2026-12-30T00:00:00.000Z',
+    provenance: 'cct-odp-suburb-billing-electricity',
+    note: null,
+    billingClasses: [],
+    byBillingClass: {},
+    redactedQuantityCount: 0,
+    points: [
+      {
+        period: '2026-01',
+        consumption: monthlyKwh,
+        consumptionKwh: monthlyKwh,
+        consumptionKl: null,
+        billedAmountZar: monthlyKwh * 2.8,
+      },
+      {
+        period: '2026-02',
+        consumption: monthlyKwh,
+        consumptionKwh: monthlyKwh,
+        consumptionKl: null,
+        billedAmountZar: monthlyKwh * 2.8,
+      },
+    ],
+  };
+}
 
-    const boundary = screenParcelEpcCompliance({
+describe('epcComplianceScreener', () => {
+  test('applies inclusive GN R700 threshold (>= 1,000 m²) for public buildings with 2-year operational eligibility', () => {
+    const exactBoundary = screenParcelEpcCompliance({
       occupancyClass: 'A3',
       ownershipType: 'public',
       netFloorAreaM2Override: 1000,
+      inOperationAtLeast2Years: true,
+      majorRenovationWithin2Years: false,
       annualElectricityKwh: 200_000,
     });
-    assert.strictEqual(boundary.mandatoryEpcTriggered, false);
+    assert.strictEqual(exactBoundary.mandatoryStatus, 'mandatory_triggered');
+    assert.strictEqual(exactBoundary.mandatoryEpcTriggered, true);
+    assert.strictEqual(exactBoundary.applicableThresholdM2, 1000);
+
+    const belowBoundary = screenParcelEpcCompliance({
+      occupancyClass: 'A3',
+      ownershipType: 'public',
+      netFloorAreaM2Override: 999,
+      inOperationAtLeast2Years: true,
+      majorRenovationWithin2Years: false,
+      annualElectricityKwh: 200_000,
+    });
+    assert.strictEqual(belowBoundary.mandatoryStatus, 'below_threshold');
+    assert.strictEqual(belowBoundary.mandatoryEpcTriggered, false);
   });
 
-  test('flags private A1, A2, A3, and G1 buildings above 2,000 m² and not at or below 2,000 m²', () => {
+  test('applies inclusive GN R700 threshold (>= 2,000 m²) for private A1, A2, A3, and G1 buildings', () => {
     const classes: EpcOccupancyClass[] = ['A1', 'A2', 'A3', 'G1'];
     for (const occupancyClass of classes) {
-      const above = screenParcelEpcCompliance({
-        occupancyClass,
-        ownershipType: 'private',
-        netFloorAreaM2Override: 2500,
-        annualElectricityKwh: 400_000,
-      });
-      assert.strictEqual(above.mandatoryEpcTriggered, true, `${occupancyClass} above 2,000 m² must trigger`);
-      assert.strictEqual(above.applicableThresholdM2, 2000);
-
-      const atLimit = screenParcelEpcCompliance({
+      const exactBoundary = screenParcelEpcCompliance({
         occupancyClass,
         ownershipType: 'private',
         netFloorAreaM2Override: 2000,
+        inOperationAtLeast2Years: true,
+        majorRenovationWithin2Years: false,
         annualElectricityKwh: 320_000,
       });
-      assert.strictEqual(atLimit.mandatoryEpcTriggered, false, `${occupancyClass} at 2,000 m² must not trigger`);
+      assert.strictEqual(
+        exactBoundary.mandatoryStatus,
+        'mandatory_triggered',
+        `${occupancyClass} at exact 2,000 m² must trigger`
+      );
+      assert.strictEqual(exactBoundary.mandatoryEpcTriggered, true);
+      assert.strictEqual(exactBoundary.applicableThresholdM2, 2000);
+
+      const belowBoundary = screenParcelEpcCompliance({
+        occupancyClass,
+        ownershipType: 'private',
+        netFloorAreaM2Override: 1999,
+        inOperationAtLeast2Years: true,
+        majorRenovationWithin2Years: false,
+        annualElectricityKwh: 320_000,
+      });
+      assert.strictEqual(
+        belowBoundary.mandatoryStatus,
+        'below_threshold',
+        `${occupancyClass} at 1,999 m² must be below_threshold`
+      );
+      assert.strictEqual(belowBoundary.mandatoryEpcTriggered, false);
     }
   });
 
-  test('derives permissible GFA from calculateStatutoryBulk when netFloorAreaM2Override is omitted', () => {
-    const result = screenParcelEpcCompliance({
+  test('returns exempt_operational_period for buildings under 2 years old or renovated within 2 years, and indeterminate when unconfirmed', () => {
+    const underTwoYears = screenParcelEpcCompliance({
+      occupancyClass: 'G1',
+      ownershipType: 'private',
+      netFloorAreaM2Override: 2500,
+      inOperationAtLeast2Years: false,
+      majorRenovationWithin2Years: false,
+      zoningCode: 'GB5',
+    });
+    assert.strictEqual(underTwoYears.mandatoryStatus, 'exempt_operational_period');
+    assert.strictEqual(underTwoYears.mandatoryEpcTriggered, false);
+    assert.strictEqual(underTwoYears.sealedExportEligible, true);
+
+    const recentRenovation = screenParcelEpcCompliance({
+      occupancyClass: 'G1',
+      ownershipType: 'private',
+      netFloorAreaM2Override: 2500,
+      inOperationAtLeast2Years: true,
+      majorRenovationWithin2Years: true,
+      zoningCode: 'GB5',
+    });
+    assert.strictEqual(recentRenovation.mandatoryStatus, 'exempt_operational_period');
+    assert.strictEqual(recentRenovation.mandatoryEpcTriggered, false);
+    assert.strictEqual(recentRenovation.sealedExportEligible, true);
+
+    const unconfirmed = screenParcelEpcCompliance({
+      occupancyClass: 'G1',
+      ownershipType: 'private',
+      netFloorAreaM2Override: 2500,
+      zoningCode: 'GB5',
+    });
+    assert.strictEqual(unconfirmed.mandatoryStatus, 'indeterminate');
+    assert.strictEqual(unconfirmed.mandatoryEpcTriggered, false);
+    assert.strictEqual(unconfirmed.sealedExportEligible, false);
+  });
+
+  test('fails closed when zoningCode or netFloorAreaM2Override is missing without fabricating GB1 or copying statutory bulk', () => {
+    // Unzoned 2,000 m² vacant parcel must NOT default to GB1 or trigger a 3,000 m² EPC
+    const unzoned = screenParcelEpcCompliance({
       occupancyClass: 'G1',
       ownershipType: 'private',
       parcelAreaM2: 2000,
-      zoningCode: 'GB3', // floorFactor 2.0 -> 4,000 m² GFA
-      annualElectricityKwh: 640_000,
     });
-    assert.strictEqual(result.floorAreaSource, 'statutory_bulk_gfa');
-    assert.ok(result.statutoryBulkGfaM2 !== null && result.statutoryBulkGfaM2 > 2000);
-    assert.strictEqual(result.netFloorAreaM2, result.statutoryBulkGfaM2);
-    assert.strictEqual(result.mandatoryEpcTriggered, true);
+    assert.strictEqual(unzoned.verifiedZoningCode, null);
+    assert.strictEqual(unzoned.statutoryBulkGfaM2, null);
+    assert.strictEqual(unzoned.netFloorAreaM2, null);
+    assert.strictEqual(unzoned.floorAreaSource, 'unverified_missing');
+    assert.strictEqual(unzoned.mandatoryStatus, 'indeterminate');
+    assert.strictEqual(unzoned.mandatoryEpcTriggered, false);
+    assert.strictEqual(unzoned.sealedExportEligible, false);
+    assert.strictEqual(unzoned.solarOffset.available, false);
+
+    // Verified zoning provides statutoryBulkGfaM2 ONLY as a reference hint, never copied into netFloorAreaM2
+    const verifiedZoneNoNfa = screenParcelEpcCompliance({
+      occupancyClass: 'G1',
+      ownershipType: 'private',
+      parcelAreaM2: 2000,
+      zoningCode: 'GB3',
+    });
+    assert.strictEqual(verifiedZoneNoNfa.verifiedZoningCode, 'GB3');
+    assert.ok(verifiedZoneNoNfa.statutoryBulkGfaM2 !== null && verifiedZoneNoNfa.statutoryBulkGfaM2 > 2000);
+    assert.strictEqual(verifiedZoneNoNfa.netFloorAreaM2, null);
+    assert.strictEqual(verifiedZoneNoNfa.floorAreaSource, 'unverified_missing');
+    assert.strictEqual(verifiedZoneNoNfa.mandatoryStatus, 'indeterminate');
+    assert.strictEqual(verifiedZoneNoNfa.mandatoryEpcTriggered, false);
+    assert.strictEqual(verifiedZoneNoNfa.sealedExportEligible, false);
   });
 
   test('rejects invalid or non-positive floor areas and electricity values', () => {
@@ -148,7 +260,19 @@ describe('epcComplianceScreener', () => {
     assert.strictEqual(classifySans1544Band(320, 'G1').band, 'G');
   });
 
-  test('computes UTM Zone 34S roof area solar offset and EDGE 20% readiness deterministically', () => {
+  test('fails closed on rooftop PV when roof polygon and override are omitted, and computes UTM 34S offset when provided', () => {
+    const unavailable = calculateSolarRenewableOffset({
+      annualElectricityKwh: 380_000,
+      netFloorAreaM2: 2500,
+      zone4ReferenceKwhM2Yr: 190,
+    });
+    assert.strictEqual(unavailable.available, false);
+    assert.strictEqual(unavailable.roofAreaSource, 'unavailable');
+    assert.strictEqual(unavailable.roofAreaM2, null);
+    assert.strictEqual(unavailable.edge20PercentReady, null);
+    assert.strictEqual('sans10400XaSolarOffsetScore' in unavailable, false);
+    assert.strictEqual('sans10400XaIndicativeAligned' in unavailable, false);
+
     // ~50m x 40m Cape Town roof polygon in EPSG:4326 [lng, lat]
     const roofPolygon: [number, number][][] = [[
       [18.4240, -33.9250],
@@ -166,76 +290,85 @@ describe('epcComplianceScreener', () => {
       zone4ReferenceKwhM2Yr: 190,
     });
 
+    assert.strictEqual(offset.available, true);
     assert.strictEqual(offset.roofAreaSource, 'utm34s_polygon');
     assert.strictEqual(offset.irradianceSource, 'pvgis_tmy');
-    assert.ok(offset.roofAreaM2 > 1500 && offset.roofAreaM2 < 2500, `Expected ~2000m² roof, got ${offset.roofAreaM2}`);
-    assert.ok(offset.estimatedAnnualPvKwh > 100_000);
-    assert.ok(offset.solarOffsetPercent > 25);
+    assert.ok(
+      offset.roofAreaM2 !== null && offset.roofAreaM2 > 1500 && offset.roofAreaM2 < 2500,
+      `Expected ~2000m² roof, got ${offset.roofAreaM2}`
+    );
+    assert.ok(offset.estimatedAnnualPvKwh !== null && offset.estimatedAnnualPvKwh > 100_000);
+    assert.ok(offset.solarOffsetPercent !== null && offset.solarOffsetPercent > 25);
     assert.strictEqual(offset.edge20PercentReady, true);
-    assert.strictEqual(offset.sans10400XaIndicativeAligned, true);
   });
 
-  test('supports CoCT suburb electricity billing proxy while respecting COCT_COMMERCIAL_CLEARANCE_APPROVED = false', () => {
+  test('produces identical unmodulated building benchmark intensity for small and large suburbs while surfacing suburb telemetry as context', () => {
     assert.strictEqual(COCT_COMMERCIAL_CLEARANCE_APPROVED, false);
 
-    const mockSeries: CctSuburbBillingSeries = {
-      suburb: 'CLAREMONT',
-      service: 'electricity',
-      unit: 'kWh',
-      available: true,
-      source: 'cct-odp-suburb-billing-electricity',
-      retrievedAt: '2026-12-30T00:00:00.000Z',
-      provenance: 'cct-odp-suburb-billing-electricity',
-      note: null,
-      billingClasses: [],
-      byBillingClass: {},
-      redactedQuantityCount: 0,
-      points: [
-        {
-          period: '2026-01',
-          consumption: 12_500_000,
-          consumptionKwh: 12_500_000,
-          consumptionKl: null,
-          billedAmountZar: 35_000_000,
-        },
-        {
-          period: '2026-02',
-          consumption: 11_800_000,
-          consumptionKwh: 11_800_000,
-          consumptionKl: null,
-          billedAmountZar: 33_000_000,
-        },
-      ],
-    };
+    const smallSuburb = buildSuburbSeries('SMALL_SUBURB', 50_000);
+    const largeSuburb = buildSuburbSeries('LARGE_SUBURB', 120_000_000);
 
-    const result = screenParcelEpcCompliance({
+    const smallResult = screenParcelEpcCompliance({
       occupancyClass: 'G1',
       ownershipType: 'private',
-      netFloorAreaM2Override: 2400,
-      suburbBillingSeries: mockSeries,
+      netFloorAreaM2Override: 2500,
+      inOperationAtLeast2Years: true,
+      majorRenovationWithin2Years: false,
+      zoningCode: 'GB5',
+      suburbBillingSeries: smallSuburb,
     });
 
-    assert.strictEqual(result.electricitySource, 'coct_suburb_proxy');
-    assert.strictEqual(result.commercialClearanceApproved, false);
-    assert.ok(result.suburbBenchmark !== null);
-    assert.strictEqual(result.suburbBenchmark.commercialRedistributionAllowed, false);
-    assert.strictEqual(result.citations.sans1544.key, 'DMRE_EPC_SANS_1544');
-    assert.strictEqual(result.citations.sans10400Xa.key, 'SANS_10400_XA_ENERGY_USAGE');
+    const largeResult = screenParcelEpcCompliance({
+      occupancyClass: 'G1',
+      ownershipType: 'private',
+      netFloorAreaM2Override: 2500,
+      inOperationAtLeast2Years: true,
+      majorRenovationWithin2Years: false,
+      zoningCode: 'GB5',
+      suburbBillingSeries: largeSuburb,
+    });
+
+    assert.strictEqual(smallResult.electricitySource, 'zone4_occupancy_benchmark');
+    assert.strictEqual(largeResult.electricitySource, 'zone4_occupancy_benchmark');
+    assert.strictEqual(smallResult.annualElectricityKwh, 437_500);
+    assert.strictEqual(largeResult.annualElectricityKwh, 437_500);
+    assert.strictEqual(smallResult.energyIntensityKwhM2Yr, 175);
+    assert.strictEqual(largeResult.energyIntensityKwhM2Yr, 175);
+
+    assert.ok(smallResult.suburbBenchmark !== null);
+    assert.ok(largeResult.suburbBenchmark !== null);
+    assert.strictEqual(smallResult.suburbBenchmark.commercialRedistributionAllowed, false);
+    assert.strictEqual(largeResult.suburbBenchmark.commercialRedistributionAllowed, false);
+    assert.strictEqual(smallResult.suburbBenchmark.annualizedSuburbTotalKwh, 600_000);
+    assert.strictEqual(largeResult.suburbBenchmark.annualizedSuburbTotalKwh, 1_440_000_000);
+
+    // SANS 10400-XA Regulation XA2 advisory checklist is attached
+    assert.ok(
+      smallResult.sans10400XaChecklist.some((item) => item.id === 'hot_water_50_percent_non_resistance'),
+      'Regulation XA2 50% non-electrical-resistance hot-water checklist item must be present'
+    );
+    assert.ok(
+      smallResult.sans10400XaChecklist.some((item) => item.id === 'thermal_envelope_fenestration'),
+      'Thermal envelope verification checklist item must be present'
+    );
   });
 
-  test('resolves SANS 1544 and SANS 10400-XA citations from statutoryCitationRegistry', () => {
+  test('resolves SANS 1544 and SANS 10400-XA citations from statutoryCitationRegistry with inclusive GN R700 wording', () => {
     const sans1544 = getStatutoryCitation('DMRE_EPC_SANS_1544');
     const sans10400Xa = getStatutoryCitation('SANS_10400_XA_ENERGY_USAGE');
     assert.ok(sans1544.fullCitation.includes('SANS 1544'));
+    assert.ok(sans1544.verificationNote.includes('at least 1,000 m2'));
+    assert.ok(sans1544.verificationNote.includes('at least 2,000 m2'));
+    assert.ok(sans1544.verificationNote.includes('at least two years'));
+    assert.ok(sans1544.verificationNote.includes('major renovation'));
     assert.ok(sans10400Xa.fullCitation.includes('SANS 10400-XA'));
   });
 
-  test('seals epc_energy_compliance_pack deterministically and exposes decoupled advisory claims via ReportVerificationService', async () => {
-    const screening = screenParcelEpcCompliance({
+  test('gates SEALED PDF generation on verified inputs and seals deterministically when complete', async () => {
+    const incompleteScreening = screenParcelEpcCompliance({
       occupancyClass: 'G1',
       ownershipType: 'private',
-      netFloorAreaM2Override: 3000,
-      annualElectricityKwh: 450_000,
+      parcelAreaM2: 2000,
     });
 
     const parcel = {
@@ -250,6 +383,27 @@ describe('epcComplianceScreener', () => {
     };
 
     const generatedAt = '2026-12-30T10:00:00.000Z';
+
+    await assert.rejects(
+      () =>
+        generateEpcCompliancePdf(
+          { ...parcel, zoningCode: null },
+          incompleteScreening,
+          { tier: 'SEALED', generatedAt, generatedByUserId: 'uid-tester' }
+        ),
+      /Cannot generate SEALED EPC compliance pack/i
+    );
+
+    const screening = screenParcelEpcCompliance({
+      occupancyClass: 'G1',
+      ownershipType: 'private',
+      netFloorAreaM2Override: 3000,
+      inOperationAtLeast2Years: true,
+      majorRenovationWithin2Years: false,
+      zoningCode: 'GB5',
+      annualElectricityKwh: 450_000,
+    });
+
     const pdf1 = await generateEpcCompliancePdf(parcel, screening, {
       tier: 'SEALED',
       generatedAt,
@@ -285,9 +439,9 @@ describe('epcComplianceScreener', () => {
       epcAdvisoryIncluded: true,
       epcOccupancyClass: 'G1',
       epcOwnershipType: 'private',
-      epcIndicativeBand: screening.indicativeBand,
+      epcIndicativeBand: screening.indicativeBand!,
       epcMandatoryTriggered: true,
-      epcEnergyIntensityKwhM2Yr: screening.energyIntensityKwhM2Yr,
+      epcEnergyIntensityKwhM2Yr: screening.energyIntensityKwhM2Yr!,
     };
     const directSeal = createReportSealRecordWithArtifact(
       payload,
@@ -327,6 +481,9 @@ describe('epcComplianceScreener', () => {
         occupancyClass: 'G1',
         ownershipType: 'private',
         netFloorAreaM2Override: 2500,
+        inOperationAtLeast2Years: true,
+        majorRenovationWithin2Years: false,
+        zoningCode: 'GB5',
         annualElectricityKwh: 400_000,
       });
 
@@ -355,7 +512,7 @@ describe('epcComplianceScreener', () => {
     }
   });
 
-  test('createEpcCompliancePackHandler rejects Null Island and seals valid Cape Town EPC packs', async () => {
+  test('createEpcCompliancePackHandler rejects Null Island, gates SEALED on verified inputs, and seals valid packs', async () => {
     const savedSeals: Array<{ id: string; data: unknown }> = [];
     const mockDb = {
       collection: () => ({
@@ -412,13 +569,36 @@ describe('epcComplianceScreener', () => {
           occupancyClass: 'G1',
           ownershipType: 'private',
           netFloorAreaM2: 2500,
+          inOperationAtLeast2Years: true,
+          majorRenovationWithin2Years: false,
+          zoningCode: 'GB5',
         },
         auth: { identity: { tenantId: 'tenant-1', uid: 'uid-1' } },
       },
       nullRes.res
     );
     assert.strictEqual(nullRes.state.statusCode, 400);
-    assert.strictEqual(nullRes.state.body.code, 'NULL_ISLAND_REJECTED');
+    assert.strictEqual(nullRes.state.body?.code, 'NULL_ISLAND_REJECTED');
+
+    // SEALED rejected when zoningCode, netFloorAreaM2, or operational eligibility is missing
+    const unzonedSealedRes = createMockRes();
+    await handler(
+      {
+        body: {
+          tier: 'SEALED',
+          parcelId: 'cct-104958',
+          coordinates: [18.4241, -33.9249],
+          occupancyClass: 'G1',
+          ownershipType: 'private',
+          parcelAreaM2: 2000,
+        },
+        auth: { identity: { tenantId: 'tenant-1', uid: 'uid-1' } },
+      },
+      unzonedSealedRes.res
+    );
+    assert.strictEqual(unzonedSealedRes.state.statusCode, 400);
+    assert.strictEqual(unzonedSealedRes.state.body?.code, 'SEALED_EXPORT_PREREQUISITES_UNMET');
+    assert.strictEqual(savedSeals.length, 0);
 
     // Valid Cape Town SEALED pack succeeds
     const okRes = createMockRes();
@@ -434,6 +614,8 @@ describe('epcComplianceScreener', () => {
           occupancyClass: 'G1',
           ownershipType: 'private',
           netFloorAreaM2: 2600,
+          inOperationAtLeast2Years: true,
+          majorRenovationWithin2Years: false,
           annualElectricityKwh: 420_000,
         },
         auth: { identity: { tenantId: 'tenant-1', uid: 'uid-1' } },
@@ -441,10 +623,10 @@ describe('epcComplianceScreener', () => {
       okRes.res
     );
     assert.strictEqual(okRes.state.statusCode, 200);
-    assert.strictEqual(okRes.state.body.isSealed, true);
-    assert.strictEqual(okRes.state.body.reportType, 'epc_energy_compliance_pack');
-    assert.ok(String(okRes.state.body.shortCode).startsWith('CW-'));
-    assert.ok(typeof okRes.state.body.pdfBase64 === 'string' && okRes.state.body.pdfBase64.length > 100);
+    assert.strictEqual(okRes.state.body?.isSealed, true);
+    assert.strictEqual(okRes.state.body?.reportType, 'epc_energy_compliance_pack');
+    assert.ok(String(okRes.state.body?.shortCode).startsWith('CW-'));
+    assert.ok(typeof okRes.state.body?.pdfBase64 === 'string' && okRes.state.body.pdfBase64.length > 100);
     assert.strictEqual(savedSeals.length, 1);
   });
 

@@ -304,17 +304,17 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
   DMRE_EPC_SANS_1544: {
     key: 'DMRE_EPC_SANS_1544',
     statuteName:
-      'National Energy Act 34 of 2008 & DMRE Regulations for the Mandatory Display and Submission of Energy Performance Certificates for Buildings (GN 700 of 2020, as amended)',
+      'National Energy Act 34 of 2008 & DMRE Regulations for the Mandatory Display and Submission of Energy Performance Certificates for Buildings (GN R700 of 8 December 2020, as amended)',
     sectionRef:
-      'National Energy Act 34 of 2008; DMRE EPC Regulations (GN 700 of 2020, as amended); SANS 1544',
+      'National Energy Act 34 of 2008; DMRE EPC Regulations (GN R700 of 8 December 2020, as amended); SANS 1544',
     fullCitation:
-      'National Energy Act 34 of 2008, DMRE Regulations for the Mandatory Display and Submission of Energy Performance Certificates for Buildings (GN 700 of 2020, as amended), and SANS 1544',
-    noticePrefix: 'DMRE EPC Regulations (GN 700 of 2020) / SANS 1544',
+      'National Energy Act 34 of 2008, DMRE Regulations for the Mandatory Display and Submission of Energy Performance Certificates for Buildings (GN R700 of 8 December 2020, as amended), and SANS 1544',
+    noticePrefix: 'DMRE EPC Regulations (GN R700 of 2020) / SANS 1544',
     checklistLabel: 'Mandatory Energy Performance Certificate (EPC) Display & SANEDI Submission',
     sourceRef:
-      'National Energy Act 34 of 2008; DMRE EPC Regulations (GN 700 of 2020, as amended); SANS 1544',
+      'National Energy Act 34 of 2008; DMRE EPC Regulations (GN R700 of 8 December 2020, as amended); SANS 1544',
     verificationNote:
-      'Primary source: DMRE Regulations for the Mandatory Display and Submission of Energy Performance Certificates for Buildings (GN 700 of 2020, as amended) under the National Energy Act 34 of 2008 require organs of state occupying buildings with net floor area over 1,000 m2 and private owners of A1, A2, A3, and G1 occupancy buildings over 2,000 m2 to display an Energy Performance Certificate issued by a SANAS-accredited inspection body under SANS 1544.',
+      'Primary source: DMRE Regulations for the Mandatory Display and Submission of Energy Performance Certificates for Buildings (GN R700 of 8 December 2020, as amended) under the National Energy Act 34 of 2008 require organs of state occupying buildings with net floor area of at least 1,000 m2 and private owners of A1, A2, A3, and G1 occupancy buildings of at least 2,000 m2 that have been in operation for at least two years without a major renovation within the past two years to display an Energy Performance Certificate issued by a SANAS-accredited inspection body under SANS 1544.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

@@ -3,12 +3,16 @@
  * FILE: src/components/property/__tests__/EnergyComplianceWorkbenchTab.unit.test.tsx
  * PURPOSE:
  *   JSDOM unit test suite for EnergyComplianceWorkbenchTab verifying:
+ *   - Missing zoning or omitted net floor area fails closed without
+ *     fabricating GB1 bulk, keeps status indeterminate, and disables
+ *     sealed PDF export
  *   - Non-positive net floor area input (0 or negative) displays an inline
- *     role="alert" validation error instead of silently falling back to
- *     the statutory bulk proxy
- *   - Clearing the floor area input restores the statutory bulk proxy
- *   - Exporting a sealed energy pack surfaces a verification link using
- *     the canonical /verify/:sealId route path
+ *     role="alert" validation error instead of silently falling back
+ *   - Rooftop PV fails closed when roof polygon/area is omitted and
+ *     displays the SANS 10400-XA Regulation XA2 hot-water & thermal
+ *     envelope checklist instead of an invented 15% PV alignment claim
+ *   - Confirming measured net floor area and operational eligibility
+ *     enables sealed export and generates canonical /verify/:sealId link
  * ============================================================
  */
 
@@ -72,8 +76,13 @@ function setInputValue(dom: JSDOM, input: HTMLInputElement, value: string) {
   input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 }
 
+function findButtonByText(container: HTMLElement, text: string): HTMLButtonElement | undefined {
+  const buttons = Array.from(container.querySelectorAll('button')) as HTMLButtonElement[];
+  return buttons.find((btn) => (btn.textContent || '').includes(text));
+}
+
 describe('EnergyComplianceWorkbenchTab', () => {
-  test('shows inline validation alert for 0 or negative net floor area instead of silently falling back', async () => {
+  test('fails closed on unzoned parcel without net floor area, renders Regulation XA2 checklist, and validates non-positive floor area', async () => {
     const env = installDomGlobals();
     const { createRoot } = await import('react-dom/client');
     const container = env.dom.window.document.getElementById('app')!;
@@ -84,10 +93,10 @@ describe('EnergyComplianceWorkbenchTab', () => {
         root.render(
           <MemoryRouter>
             <EnergyComplianceWorkbenchTab
-              parcelId="cct-104958"
-              erfNumber="104958"
-              zoningCode="GB5"
-              parcelAreaM2={1200}
+              parcelId="cct-unzoned"
+              erfNumber="99999"
+              zoningCode={null}
+              parcelAreaM2={2000}
               coordinates={[18.4241, -33.9249]}
               isAuthenticated={true}
             />
@@ -95,17 +104,24 @@ describe('EnergyComplianceWorkbenchTab', () => {
         );
       });
 
-      // Baseline renders statutory bulk proxy screening with no error alert
-      assert.ok(
-        container.querySelector('#epc-results-heading'),
-        'Baseline statutory bulk screening should render when floor area input is blank'
-      );
-      assert.strictEqual(container.querySelector('[role="alert"]'), null);
+      const bodyText = container.textContent || '';
+      assert.match(bodyText, /Indeterminate — Measured Net Floor Area Required/i);
+      assert.match(bodyText, /Zoning: Unverified/i);
+      assert.doesNotMatch(bodyText, /GB1/i, 'Must not fabricate GB1 zoning');
+      assert.match(bodyText, /Measured net floor area is required before estimating rooftop PV offset/i);
+      assert.match(bodyText, /Regulation XA2/i);
+      assert.match(bodyText, /50%.*non-electrical-resistance/i);
+      assert.match(bodyText, /Thermal Envelope/i);
+      assert.doesNotMatch(bodyText, /SANS 10400-XA Solar Offset Score/i);
+
+      const sealedButton = findButtonByText(container, 'Export Sealed Energy Pack');
+      assert.ok(sealedButton, 'Export Sealed Energy Pack button must exist');
+      assert.strictEqual(sealedButton.disabled, true, 'Sealed export must be disabled without required inputs');
 
       const floorInput = container.querySelector('#epc-net-floor-area') as HTMLInputElement;
       assert.ok(floorInput, 'Net floor area input must exist');
 
-      // Enter 0 -> inline validation error alert, no fallback screening output
+      // Enter 0 -> inline validation error alert
       await act(async () => {
         setInputValue(env.dom, floorInput, '0');
       });
@@ -114,13 +130,9 @@ describe('EnergyComplianceWorkbenchTab', () => {
       assert.ok(zeroAlert, 'Entering 0 must render an inline role="alert" validation error');
       assert.match(zeroAlert.textContent || '', /positive number greater than 0/i);
       assert.strictEqual(floorInput.getAttribute('aria-invalid'), 'true');
-      assert.strictEqual(
-        container.querySelector('#epc-results-heading'),
-        null,
-        'Entering 0 must not silently fall back to statutory bulk proxy results'
-      );
+      assert.strictEqual(container.querySelector('#epc-results-heading'), null);
 
-      // Enter negative value -> inline validation error alert, no fallback screening output
+      // Enter negative value -> inline validation error alert
       await act(async () => {
         setInputValue(env.dom, floorInput, '-250');
       });
@@ -130,16 +142,14 @@ describe('EnergyComplianceWorkbenchTab', () => {
       assert.match(negAlert.textContent || '', /positive number greater than 0/i);
       assert.strictEqual(container.querySelector('#epc-results-heading'), null);
 
-      // Clear input -> restores statutory bulk proxy screening
+      // Clear input -> returns to indeterminate fail-closed state (still no fabricated bulk)
       await act(async () => {
         setInputValue(env.dom, floorInput, '');
       });
 
       assert.strictEqual(container.querySelector('[role="alert"]'), null);
-      assert.ok(
-        container.querySelector('#epc-results-heading'),
-        'Clearing net floor area input should restore statutory bulk proxy screening'
-      );
+      assert.ok(container.querySelector('#epc-results-heading'));
+      assert.match(container.textContent || '', /Indeterminate — Measured Net Floor Area Required/i);
     } finally {
       await act(async () => {
         root.unmount();
@@ -148,12 +158,16 @@ describe('EnergyComplianceWorkbenchTab', () => {
     }
   });
 
-  test('Export Sealed Energy Pack generates canonical /verify/:sealId link', async () => {
+  test('enables Export Sealed Energy Pack once measured net floor area and operational eligibility are confirmed and generates /verify/:sealId link', async () => {
     const env = installDomGlobals();
     const prevFetch = globalThis.fetch;
+    let capturedPayload: Record<string, unknown> | null = null;
 
-    globalThis.fetch = (async () =>
-      ({
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      if (init?.body && typeof init.body === 'string') {
+        capturedPayload = JSON.parse(init.body) as Record<string, unknown>;
+      }
+      return {
         ok: true,
         status: 200,
         json: async () => ({
@@ -164,7 +178,8 @@ describe('EnergyComplianceWorkbenchTab', () => {
           sha256Digest: 'c'.repeat(64),
           generatedAt: '2026-12-31T10:00:00.000Z',
         }),
-      }) as unknown as Response) as typeof fetch;
+      } as unknown as Response;
+    }) as typeof fetch;
 
     const { createRoot } = await import('react-dom/client');
     const container = env.dom.window.document.getElementById('app')!;
@@ -186,16 +201,38 @@ describe('EnergyComplianceWorkbenchTab', () => {
         );
       });
 
-      const buttons = Array.from(container.querySelectorAll('button')) as HTMLButtonElement[];
-      const sealedButton = buttons.find((btn) =>
-        (btn.textContent || '').includes('Export Sealed Energy Pack')
-      );
-      assert.ok(sealedButton, 'Export Sealed Energy Pack button must exist');
+      // Permissible bulk shown as non-binding reference hint, sealed export initially disabled
+      assert.match(container.textContent || '', /Reference hint only/i);
+      const sealedButton = findButtonByText(container, 'Export Sealed Energy Pack')!;
+      assert.ok(sealedButton);
+      assert.strictEqual(sealedButton.disabled, true);
+
+      // Enter exact 2,000 m² measured net floor area and confirm operational eligibility
+      const floorInput = container.querySelector('#epc-net-floor-area') as HTMLInputElement;
+      const inOpYesBtn = findButtonByText(container, 'Yes (≥2 years)')!;
+      const noRenoBtn = findButtonByText(container, 'No Major Renovation')!;
+      assert.ok(inOpYesBtn && noRenoBtn);
+
+      await act(async () => {
+        setInputValue(env.dom, floorInput, '2000');
+        inOpYesBtn.click();
+        noRenoBtn.click();
+      });
+
+      assert.match(container.textContent || '', /Mandatory DMRE EPC Triggered/i);
+      assert.match(container.textContent || '', /Rooftop PV estimate unavailable/i);
+      assert.strictEqual(sealedButton.disabled, false, 'Sealed export should enable after required inputs are confirmed');
 
       await act(async () => {
         sealedButton.click();
         await Promise.resolve();
       });
+
+      assert.ok(capturedPayload !== null, 'Export request payload must be sent');
+      assert.strictEqual(capturedPayload.zoningCode, 'GB5');
+      assert.strictEqual(capturedPayload.netFloorAreaM2, 2000);
+      assert.strictEqual(capturedPayload.inOperationAtLeast2Years, true);
+      assert.strictEqual(capturedPayload.majorRenovationWithin2Years, false);
 
       const verifyLink = (Array.from(container.querySelectorAll('a')) as HTMLAnchorElement[]).find((a) =>
         (a.textContent || '').includes('Verify Seal')

@@ -101,6 +101,10 @@ describe('statutoryCitationRegistry', () => {
     assert.ok(sans1544.fullCitation.includes('National Energy Act 34 of 2008'));
     assert.ok(sans1544.fullCitation.includes('SANS 1544'));
     assert.ok(!sans1544.fullCitation.includes('§'));
+    assert.ok(sans1544.verificationNote.includes('at least 1,000 m2'));
+    assert.ok(sans1544.verificationNote.includes('at least 2,000 m2'));
+    assert.ok(sans1544.verificationNote.includes('at least two years'));
+    assert.ok(sans1544.verificationNote.includes('major renovation'));
 
     const sans10400Xa = getStatutoryCitation('SANS_10400_XA_ENERGY_USAGE');
     assert.ok(

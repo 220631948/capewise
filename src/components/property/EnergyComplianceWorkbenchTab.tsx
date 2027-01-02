@@ -2,23 +2,26 @@
  * ============================================================
  * FILE: src/components/property/EnergyComplianceWorkbenchTab.tsx
  * PURPOSE:
- *   Lazy-loaded Energy Compliance (DMRE EPC & SANS 10400-XA / EDGE)
+ *   Lazy-loaded Energy Compliance (DMRE EPC GN R700 & SANS 10400-XA / EDGE)
  *   screening workbench tab mounted inside ParcelDetailPage.
  *
  * RESPONSIBILITIES:
- *   - Pre-populate permissible gross floor area (gfaM2) from
- *     calculateStatutoryBulk(), optional roof area from
- *     calculateRoofAreaM2() (UTM Zone 34S), and suburb electricity
- *     context from queryCctSuburbElectricityBilling()
- *   - Let users pick occupancy class (A1, A2, A3, G1), ownership
- *     (Public / Organ of State vs Private Commercial), net floor area
- *     override, and annual electricity consumption (or accept suburb proxy)
- *   - Display deterministic DMRE EPC threshold status, kWh/m2/yr intensity,
- *     indicative SANS 1544 A-G band, SANS 10400-XA solar offset score,
- *     EDGE 20% energy reduction estimate, and verified statutory citations
- *   - Allow authenticated users to export a Plain or Cryptographically
- *     Sealed advisory EPC PDF pack via POST /api/epc/reports/pack and
- *     surface the verifiable CW- short code
+ *   - Require explicit measured net floor area and GN R700 operational
+ *     eligibility confirmation (in operation >= 2 years, no major renovation
+ *     within 2 years); display permissible zoning bulk strictly as a
+ *     non-binding reference hint only when verified DMS zoning exists
+ *   - Never silently fall back missing zoningCode to 'GB1' or copy
+ *     permissible statutory bulk GFA into measured net floor area
+ *   - Display deterministic DMRE EPC status ('mandatory_triggered',
+ *     'exempt_operational_period', 'below_threshold', or 'indeterminate'),
+ *     kWh/m2/yr intensity, indicative SANS 1544 A-G band, standalone CoCT
+ *     suburb telemetry context, fail-closed rooftop PV / EDGE 20% estimates,
+ *     SANS 10400-XA Regulation XA2 hot-water & thermal envelope checklist,
+ *     and verified statutory citations
+ *   - Gate Cryptographically Sealed advisory EPC PDF export via
+ *     POST /api/epc/reports/pack until measured net floor area, operational
+ *     eligibility, and verified zoning are confirmed; surface the verifiable
+ *     CW- short code
  *   - Display explicit fail-closed advisory disclaimers on screen
  *
  * ARCHITECTURE ROLE:
@@ -27,19 +30,23 @@
  *
  * DEPENDENCIES:
  *   - @/services/permitwise/epcComplianceScreener
- *   - @/services/ZoningEnvelopeMassingService (calculateStatutoryBulk)
+ *   - @/services/ZoningEnvelopeMassingService (calculateStatutoryBulk, findExactDmsZoningParams)
  *   - @/source_connectors/cctOpenDataClient (queryCctSuburbElectricityBilling)
  *   - @/utils/apiConfig (fetchWithAuthRetry)
  *   - @/utils/blobDownload (downloadBlob)
  *   - lucide-react
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Rebuilt for GN R700 inclusive thresholds (>= 1,000 / >= 2,000 m²),
+ *     operational eligibility inputs, fail-closed zoning/NFA/PV handling, standalone
+ *     suburb telemetry context, SANS 10400-XA Regulation XA2 checklist, and gated
+ *     sealed PDF export.
  *   - 2026-12-30: Created for parcel EPC & SANS 10400-XA compliance screener.
  *
  * AI AGENT NOTES:
  *   - Styled exclusively with semantic design tokens from src/index.css
  *     (bg-canvas/elevated/muted/primary-fill, text-fg-primary/secondary/on-primary,
- *     border-border-default, state-*). Zero raw hex, slate/indigo/zinc/white/black.
+ *     border-border-default/control, state-*). Zero raw hex, slate/indigo/zinc/white/black.
  *   - Never present indicative screening outputs as a legal SANAS EPC.
  * ============================================================
  */
@@ -50,6 +57,7 @@ import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  ClipboardCheck,
   Download,
   FileCheck2,
   Info,
@@ -66,10 +74,14 @@ import {
   SANS_1544_BAND_SCALE,
   screenParcelEpcCompliance,
   type EpcEnergyBand,
+  type EpcMandatoryStatus,
   type EpcOccupancyClass,
   type EpcOwnershipType,
 } from '@/services/permitwise/epcComplianceScreener';
-import { calculateStatutoryBulk } from '@/services/ZoningEnvelopeMassingService';
+import {
+  calculateStatutoryBulk,
+  findExactDmsZoningParams,
+} from '@/services/ZoningEnvelopeMassingService';
 import {
   queryCctSuburbElectricityBilling,
   type CctSuburbBillingSeries,
@@ -110,6 +122,19 @@ function getBandStyle(band: EpcEnergyBand): string {
   }
 }
 
+function getMandatoryStatusBadgeStyle(status: EpcMandatoryStatus): string {
+  switch (status) {
+    case 'mandatory_triggered':
+      return 'bg-state-warning-bg text-state-warning border-state-warning-border';
+    case 'exempt_operational_period':
+    case 'below_threshold':
+      return 'bg-state-success-bg text-state-success border-state-success-border';
+    case 'indeterminate':
+    default:
+      return 'bg-state-info-bg text-state-info border-state-info-border';
+  }
+}
+
 function parsePositiveNumber(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -141,6 +166,10 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
 }) => {
   const [occupancyClass, setOccupancyClass] = useState<EpcOccupancyClass>('G1');
   const [ownershipType, setOwnershipType] = useState<EpcOwnershipType>('private');
+  const [inOperationAtLeast2Years, setInOperationAtLeast2Years] = useState<boolean | null>(null);
+  const [majorRenovationWithin2Years, setMajorRenovationWithin2Years] = useState<boolean | null>(
+    null
+  );
   const [netFloorAreaInput, setNetFloorAreaInput] = useState<string>('');
   const [annualKwhInput, setAnnualKwhInput] = useState<string>('');
   const [roofAreaOverrideInput, setRoofAreaOverrideInput] = useState<string>('');
@@ -148,7 +177,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
     String(CAPE_TOWN_ZONE4_BASELINE_GHI_KWH_M2)
   );
 
-  // CoCT suburb electricity billing context (fail-closed)
+  // CoCT suburb electricity billing context (fail-closed, standalone contextual telemetry only)
   const [suburbBilling, setSuburbBilling] = useState<CctSuburbBillingSeries | null>(null);
   const [suburbLoading, setSuburbLoading] = useState<boolean>(false);
 
@@ -161,20 +190,32 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
     generatedAt: string;
   } | null>(null);
 
-  // Compute permissible statutory bulk GFA to pre-populate floor area placeholder/default
-  const statutoryBulk = useMemo(() => {
-    if (typeof parcelAreaM2 !== 'number' || !Number.isFinite(parcelAreaM2) || parcelAreaM2 <= 0) {
+  // Verify zoning strictly without falling back to 'GB1'
+  const verifiedZoningCode = useMemo(() => {
+    if (typeof zoningCode !== 'string' || !zoningCode.trim()) return null;
+    const match = findExactDmsZoningParams(zoningCode.trim());
+    return match ? match.code : null;
+  }, [zoningCode]);
+
+  // Compute permissible statutory bulk strictly as a non-binding reference hint when verified zoning exists
+  const statutoryBulkHint = useMemo(() => {
+    if (
+      verifiedZoningCode === null ||
+      typeof parcelAreaM2 !== 'number' ||
+      !Number.isFinite(parcelAreaM2) ||
+      parcelAreaM2 <= 0
+    ) {
       return null;
     }
     try {
       return calculateStatutoryBulk({
         parcelAreaM2,
-        zoningCode: zoningCode || 'GB1',
+        zoningCode: verifiedZoningCode,
       });
     } catch {
       return null;
     }
-  }, [parcelAreaM2, zoningCode]);
+  }, [parcelAreaM2, verifiedZoningCode]);
 
   // Load CoCT suburb electricity billing context when suburb is known
   useEffect(() => {
@@ -212,7 +253,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
   const parsedRoofOverride = parsePositiveNumber(roofAreaOverrideInput);
   const parsedAnnualGhi = parsePositiveNumber(annualGhiInput);
 
-  // Deterministic EPC & SANS 10400-XA screening
+  // Deterministic EPC & SANS 10400-XA screening (fail-closed)
   const screeningState = useMemo(() => {
     if (isFloorAreaInvalid) {
       return {
@@ -226,20 +267,15 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
         ? parcelAreaM2
         : null;
 
-    if (parsedFloorOverride === null && effectiveParcelArea === null) {
-      return {
-        result: null,
-        error: 'Enter a positive net floor area in square metres to run the EPC screening.',
-      };
-    }
-
     try {
       const result = screenParcelEpcCompliance({
         occupancyClass,
         ownershipType,
         netFloorAreaM2Override: parsedFloorOverride,
+        inOperationAtLeast2Years,
+        majorRenovationWithin2Years,
         parcelAreaM2: effectiveParcelArea,
-        zoningCode: zoningCode || 'GB1',
+        zoningCode: zoningCode ?? null,
         annualElectricityKwh: parsedAnnualKwh,
         suburbBillingSeries: suburbBilling,
         roofPolygonCoordinates,
@@ -258,6 +294,8 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
     occupancyClass,
     ownershipType,
     parsedFloorOverride,
+    inOperationAtLeast2Years,
+    majorRenovationWithin2Years,
     parcelAreaM2,
     zoningCode,
     parsedAnnualKwh,
@@ -269,14 +307,15 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
 
   const screening = screeningState.result;
 
-  const handleUseSuburbProxy = () => {
-    if (screening?.suburbBenchmark) {
-      setAnnualKwhInput(String(screening.suburbBenchmark.estimatedBuildingAnnualKwh));
-    }
-  };
-
   const handleExportPack = async (tier: 'PLAIN' | 'SEALED') => {
     if (!screening) return;
+    if (tier === 'SEALED' && !screening.sealedExportEligible) {
+      setExportError(
+        `Cannot seal advisory pack: ${screening.sealedExportBlockers.join(' ')}`
+      );
+      return;
+    }
+
     setExportingTier(tier);
     setExportError(null);
     if (tier === 'SEALED') {
@@ -300,17 +339,20 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
           parcelId,
           erfNumber: erfNumber || parcelId,
           allotmentArea: suburb || 'Cape Town',
-          zoningCode: zoningCode || 'GB1',
+          zoningCode: screening.verifiedZoningCode ?? undefined,
           valuationZar: typeof officialRollValue === 'number' ? officialRollValue : 0,
           monthlyRatesZar: typeof monthlyRatesZar === 'number' ? monthlyRatesZar : 0,
           coordinates: resolvedCoords,
           occupancyClass: screening.occupancyClass,
           ownershipType: screening.ownershipType,
-          netFloorAreaM2: screening.netFloorAreaM2,
+          netFloorAreaM2: screening.netFloorAreaM2 ?? undefined,
+          inOperationAtLeast2Years: screening.inOperationAtLeast2Years,
+          majorRenovationWithin2Years: screening.majorRenovationWithin2Years,
           parcelAreaM2: typeof parcelAreaM2 === 'number' ? parcelAreaM2 : undefined,
-          annualElectricityKwh: screening.annualElectricityKwh,
-          roofAreaM2: screening.solarOffset.roofAreaM2,
-          annualGhKwhM2: screening.solarOffset.annualGhKwhM2,
+          annualElectricityKwh: screening.annualElectricityKwh ?? undefined,
+          roofPolygonCoordinates,
+          roofAreaM2: screening.solarOffset.roofAreaM2 ?? undefined,
+          annualGhKwhM2: screening.solarOffset.annualGhKwhM2 ?? undefined,
         }),
       });
 
@@ -375,24 +417,25 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
               className="text-lg font-semibold text-fg-primary flex items-center gap-2"
             >
               <Zap className="w-5 h-5 text-primary-600 shrink-0" aria-hidden="true" />
-              <span>DMRE EPC &amp; SANS 10400-XA Compliance Screener</span>
+              <span>DMRE EPC (GN R700) &amp; SANS 10400-XA Compliance Screener</span>
             </h2>
             <p className="text-xs text-fg-secondary mt-1">
               Cape Town Climatic Zone 4 (Temperate Coastal)
               {erfNumber ? ` — ERF ${erfNumber}` : ''}
-              {suburb ? ` (${suburb})` : ''}.
+              {suburb ? ` (${suburb})` : ''}
+              {verifiedZoningCode ? ` · Zoning: ${verifiedZoningCode}` : ' · Zoning: Unverified'}.
             </p>
           </div>
           {screening && (
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
-                screening.mandatoryEpcTriggered
-                  ? 'bg-state-warning-bg text-state-warning border-state-warning-border'
-                  : 'bg-state-success-bg text-state-success border-state-success-border'
-              }`}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${getMandatoryStatusBadgeStyle(
+                screening.mandatoryStatus
+              )}`}
             >
-              {screening.mandatoryEpcTriggered ? (
+              {screening.mandatoryStatus === 'mandatory_triggered' ? (
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : screening.mandatoryStatus === 'indeterminate' ? (
+                <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               ) : (
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               )}
@@ -400,6 +443,20 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
             </span>
           )}
         </div>
+
+        {verifiedZoningCode === null && (
+          <div
+            role="note"
+            className="rounded-md border border-state-info-border bg-state-info-bg p-3 text-xs text-fg-primary flex items-start gap-2"
+          >
+            <Info className="w-4 h-4 text-state-info shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Parcel zoning is missing or unverified. CapeWise will not assume a fallback zone or
+              fabricate permissible bulk, and sealed PDF export remains disabled until verified DMS
+              zoning metadata is available.
+            </span>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Occupancy Class */}
@@ -444,7 +501,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                     : 'bg-canvas text-fg-primary border-border-control hover:bg-muted'
                 }`}
               >
-                Private (&gt;2,000 m²)
+                Private (≥2,000 m²)
               </button>
               <button
                 type="button"
@@ -456,18 +513,99 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                     : 'bg-canvas text-fg-primary border-border-control hover:bg-muted'
                 }`}
               >
-                Public (&gt;1,000 m²)
+                Public (≥1,000 m²)
               </button>
             </div>
             <p className="text-xs text-fg-secondary">
-              DMRE GN 700 thresholds: &gt;1,000 m² for organs of state, &gt;2,000 m² for private A1/A2/A3/G1.
+              DMRE GN R700 inclusive thresholds: at least 1,000 m² for organs of state, at least
+              2,000 m² for private A1/A2/A3/G1 buildings.
             </p>
           </div>
 
-          {/* Net Floor Area (m2) */}
+          {/* Operational Eligibility: In Operation >= 2 Years */}
+          <div className="space-y-1.5">
+            <span id="epc-operation-age-label" className="block text-sm font-medium text-fg-primary">
+              In Operation for at Least 2 Years?
+            </span>
+            <div
+              role="group"
+              aria-labelledby="epc-operation-age-label"
+              className="grid grid-cols-2 gap-2"
+            >
+              <button
+                type="button"
+                aria-pressed={inOperationAtLeast2Years === true}
+                onClick={() => setInOperationAtLeast2Years(true)}
+                className={`min-h-[44px] rounded-md border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                  inOperationAtLeast2Years === true
+                    ? 'bg-primary-fill text-fg-on-primary border-primary-600'
+                    : 'bg-canvas text-fg-primary border-border-control hover:bg-muted'
+                }`}
+              >
+                Yes (≥2 years)
+              </button>
+              <button
+                type="button"
+                aria-pressed={inOperationAtLeast2Years === false}
+                onClick={() => setInOperationAtLeast2Years(false)}
+                className={`min-h-[44px] rounded-md border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                  inOperationAtLeast2Years === false
+                    ? 'bg-primary-fill text-fg-on-primary border-primary-600'
+                    : 'bg-canvas text-fg-primary border-border-control hover:bg-muted'
+                }`}
+              >
+                No (&lt;2 years)
+              </button>
+            </div>
+            <p className="text-xs text-fg-secondary">
+              GN R700 applies to buildings in operation for 2 years or longer.
+            </p>
+          </div>
+
+          {/* Operational Eligibility: Major Renovation Within 2 Years */}
+          <div className="space-y-1.5">
+            <span id="epc-renovation-label" className="block text-sm font-medium text-fg-primary">
+              Major Renovation Within Past 2 Years?
+            </span>
+            <div
+              role="group"
+              aria-labelledby="epc-renovation-label"
+              className="grid grid-cols-2 gap-2"
+            >
+              <button
+                type="button"
+                aria-pressed={majorRenovationWithin2Years === false}
+                onClick={() => setMajorRenovationWithin2Years(false)}
+                className={`min-h-[44px] rounded-md border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                  majorRenovationWithin2Years === false
+                    ? 'bg-primary-fill text-fg-on-primary border-primary-600'
+                    : 'bg-canvas text-fg-primary border-border-control hover:bg-muted'
+                }`}
+              >
+                No Major Renovation
+              </button>
+              <button
+                type="button"
+                aria-pressed={majorRenovationWithin2Years === true}
+                onClick={() => setMajorRenovationWithin2Years(true)}
+                className={`min-h-[44px] rounded-md border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                  majorRenovationWithin2Years === true
+                    ? 'bg-primary-fill text-fg-on-primary border-primary-600'
+                    : 'bg-canvas text-fg-primary border-border-control hover:bg-muted'
+                }`}
+              >
+                Yes (Within 2 yrs)
+              </button>
+            </div>
+            <p className="text-xs text-fg-secondary">
+              Buildings renovated within the past 2 years are exempt during the post-renovation period.
+            </p>
+          </div>
+
+          {/* Measured Net Floor Area (m2) */}
           <div className="space-y-1.5">
             <label htmlFor="epc-net-floor-area" className="block text-sm font-medium text-fg-primary">
-              Net Floor Area (m²)
+              Measured Net Floor Area (m²)
             </label>
             <input
               id="epc-net-floor-area"
@@ -478,36 +616,21 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
               onChange={(e) => setNetFloorAreaInput(e.target.value)}
               aria-invalid={isFloorAreaInvalid}
               aria-describedby={isFloorAreaInvalid ? 'epc-screening-error' : undefined}
-              placeholder={
-                statutoryBulk
-                  ? `Permissible GFA proxy: ${statutoryBulk.gfaM2.toLocaleString('en-ZA')} m²`
-                  : 'Enter net floor area in m²'
-              }
+              placeholder="Enter measured net floor area in m² (required)"
               className="w-full min-h-[44px] rounded-md border border-border-control bg-canvas px-3 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
             <p className="text-xs text-fg-secondary">
-              {statutoryBulk
-                ? `Pre-populated from permissible statutory bulk (${statutoryBulk.zoningCode}: ${statutoryBulk.gfaM2.toLocaleString('en-ZA')} m² GFA). Enter measured net floor area to override.`
-                : 'Enter measured building net floor area in square metres.'}
+              {statutoryBulkHint
+                ? `Reference hint only (not used as net floor area): permissible ${statutoryBulkHint.zoningCode} zoning bulk is ${statutoryBulkHint.gfaM2.toLocaleString('en-ZA')} m² GFA. Enter measured net floor area above.`
+                : 'Enter measured building net floor area in square metres. Permissible zoning bulk is never substituted.'}
             </p>
           </div>
 
           {/* Annual Electricity Consumption (kWh/yr) */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="epc-annual-kwh" className="block text-sm font-medium text-fg-primary">
-                Annual Electricity Consumption (kWh/yr)
-              </label>
-              {screening?.suburbBenchmark && (
-                <button
-                  type="button"
-                  onClick={handleUseSuburbProxy}
-                  className="inline-flex min-h-6 items-center text-xs font-semibold text-primary-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  Use {screening.suburbBenchmark.suburb} proxy
-                </button>
-              )}
-            </div>
+            <label htmlFor="epc-annual-kwh" className="block text-sm font-medium text-fg-primary">
+              Annual Electricity Consumption (kWh/yr)
+            </label>
             <input
               id="epc-annual-kwh"
               type="number"
@@ -516,25 +639,23 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
               value={annualKwhInput}
               onChange={(e) => setAnnualKwhInput(e.target.value)}
               placeholder={
-                screening
-                  ? `Default benchmark: ${screening.annualElectricityKwh.toLocaleString('en-ZA')} kWh/yr`
-                  : 'Enter 12-month electricity total in kWh'
+                screening?.annualElectricityKwh !== null && screening?.annualElectricityKwh !== undefined
+                  ? `Zone 4 benchmark: ${screening.annualElectricityKwh.toLocaleString('en-ZA')} kWh/yr`
+                  : 'Enter 12-month metered electricity total in kWh'
               }
               className="w-full min-h-[44px] rounded-md border border-border-control bg-canvas px-3 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
             <p className="text-xs text-fg-secondary">
               {suburbLoading
-                ? `Loading ${suburb} municipal electricity baseline...`
-                : screening?.suburbBenchmark
-                  ? `Suburb electricity baseline available for ${screening.suburbBenchmark.suburb} (${screening.suburbBenchmark.monthsSampled} months sampled).`
-                  : 'Leave blank to use Cape Town Climatic Zone 4 occupancy benchmark.'}
+                ? `Loading ${suburb} municipal electricity telemetry context...`
+                : 'Leave blank to use the unmodulated Cape Town Climatic Zone 4 occupancy benchmark.'}
             </p>
           </div>
 
           {/* Optional Roof Area Override */}
           <div className="space-y-1.5">
             <label htmlFor="epc-roof-area" className="block text-sm font-medium text-fg-primary">
-              Rooftop Area for PV Offset (m², optional)
+              Measured Rooftop Area for PV Estimate (m², optional)
             </label>
             <input
               id="epc-roof-area"
@@ -544,9 +665,9 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
               value={roofAreaOverrideInput}
               onChange={(e) => setRoofAreaOverrideInput(e.target.value)}
               placeholder={
-                screening
-                  ? `Auto: ${screening.solarOffset.roofAreaM2.toLocaleString('en-ZA')} m²`
-                  : 'Auto-calculated from parcel footprint'
+                screening?.solarOffset.available && screening.solarOffset.roofAreaM2 !== null
+                  ? `Roof polygon: ${screening.solarOffset.roofAreaM2.toLocaleString('en-ZA')} m²`
+                  : 'Enter measured roof area (required if no roof polygon)'
               }
               className="w-full min-h-[44px] rounded-md border border-border-control bg-canvas px-3 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             />
@@ -593,7 +714,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
               className="text-lg font-semibold text-fg-primary flex items-center gap-2"
             >
               <Building2 className="w-5 h-5 text-primary-600 shrink-0" aria-hidden="true" />
-              <span>Indicative SANS 1544 Energy Rating &amp; Threshold Summary</span>
+              <span>Indicative SANS 1544 Energy Rating &amp; GN R700 Threshold Summary</span>
             </h2>
 
             <p className="text-sm text-fg-primary leading-relaxed">
@@ -606,18 +727,24 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                 <span className="text-xs font-medium text-fg-secondary block">
                   Indicative SANS 1544 Band
                 </span>
-                <div className="flex items-baseline gap-2">
-                  <span
-                    className={`inline-flex items-center justify-center rounded-md border px-2.5 py-0.5 text-2xl font-bold ${getBandStyle(
-                      screening.indicativeBand
-                    )}`}
-                  >
-                    {screening.indicativeBand}
+                {screening.indicativeBand !== null && screening.referenceRatio !== null ? (
+                  <div className="flex items-baseline gap-2">
+                    <span
+                      className={`inline-flex items-center justify-center rounded-md border px-2.5 py-0.5 text-2xl font-bold ${getBandStyle(
+                        screening.indicativeBand
+                      )}`}
+                    >
+                      {screening.indicativeBand}
+                    </span>
+                    <span className="text-xs text-fg-secondary">
+                      ({screening.referenceRatio}× Zone 4 ref)
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-sm font-semibold text-fg-secondary block">
+                    Indeterminate — enter measured net floor area
                   </span>
-                  <span className="text-xs text-fg-secondary">
-                    ({screening.referenceRatio}× Zone 4 ref)
-                  </span>
-                </div>
+                )}
                 <span className="text-xs text-fg-secondary block">
                   Advisory only — not a SANAS EPC
                 </span>
@@ -628,8 +755,16 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                   Annual Energy Intensity
                 </span>
                 <span className="text-2xl font-bold text-fg-primary font-mono block">
-                  {screening.energyIntensityKwhM2Yr}{' '}
-                  <span className="text-xs font-normal text-fg-secondary">kWh/m²/yr</span>
+                  {screening.energyIntensityKwhM2Yr !== null ? (
+                    <>
+                      {screening.energyIntensityKwhM2Yr}{' '}
+                      <span className="text-xs font-normal text-fg-secondary">kWh/m²/yr</span>
+                    </>
+                  ) : (
+                    <span className="text-sm font-semibold text-fg-secondary font-sans">
+                      Unavailable
+                    </span>
+                  )}
                 </span>
                 <span className="text-xs text-fg-secondary block">
                   Zone 4 Reference: {screening.zone4ReferenceKwhM2Yr} kWh/m²/yr
@@ -638,18 +773,44 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
 
               <div className="rounded-lg border border-border-default bg-muted p-4 space-y-1">
                 <span className="text-xs font-medium text-fg-secondary block">
-                  Screened Net Floor Area
+                  Measured Net Floor Area
                 </span>
                 <span className="text-2xl font-bold text-fg-primary font-mono block">
-                  {screening.netFloorAreaM2.toLocaleString('en-ZA')}{' '}
-                  <span className="text-xs font-normal text-fg-secondary">m²</span>
+                  {screening.netFloorAreaM2 !== null ? (
+                    <>
+                      {screening.netFloorAreaM2.toLocaleString('en-ZA')}{' '}
+                      <span className="text-xs font-normal text-fg-secondary">m²</span>
+                    </>
+                  ) : (
+                    <span className="text-sm font-semibold text-fg-secondary font-sans">
+                      Not entered
+                    </span>
+                  )}
                 </span>
                 <span className="text-xs text-fg-secondary block">
-                  Threshold: &gt;{screening.applicableThresholdM2.toLocaleString('en-ZA')} m² (
+                  Threshold: ≥{screening.applicableThresholdM2.toLocaleString('en-ZA')} m² (
                   {screening.ownershipType})
                 </span>
               </div>
             </div>
+
+            {/* Standalone CoCT Suburb Electricity Context (never modulates building intensity) */}
+            {screening.suburbBenchmark && (
+              <div className="rounded-md border border-border-default bg-muted p-3 text-xs text-fg-secondary space-y-1">
+                <p className="font-semibold text-fg-primary">
+                  Suburb Electricity Context — {screening.suburbBenchmark.suburb} (Standalone Telemetry)
+                </p>
+                <p>
+                  Annualized suburb municipal billing:{' '}
+                  <span className="font-mono text-fg-primary">
+                    {screening.suburbBenchmark.annualizedSuburbTotalKwh.toLocaleString('en-ZA')} kWh/yr
+                  </span>{' '}
+                  ({screening.suburbBenchmark.monthsSampled} months sampled). Displayed for area
+                  context only; does not modify building energy intensity.
+                </p>
+                <p>{screening.suburbBenchmark.notice}</p>
+              </div>
+            )}
 
             {/* Visual A-G Band Scale */}
             <div className="space-y-2">
@@ -678,7 +839,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
             </div>
           </section>
 
-          {/* Section 3: SANS 10400-XA Solar Offset & EDGE 20% Readiness */}
+          {/* Section 3: Rooftop PV Estimate (Separate) & SANS 10400-XA Regulation XA2 Checklist */}
           <section
             aria-labelledby="epc-solar-heading"
             className="rounded-lg border border-border-default bg-elevated p-6 shadow-elevation-1 space-y-5"
@@ -688,56 +849,97 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
               className="text-lg font-semibold text-fg-primary flex items-center gap-2"
             >
               <Sun className="w-5 h-5 text-state-warning shrink-0" aria-hidden="true" />
-              <span>SANS 10400-XA Rooftop Solar Offset &amp; EDGE 20% Readiness</span>
+              <span>Rooftop PV Potential &amp; EDGE 20% Readiness (Separate from Regulation XA2)</span>
             </h2>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="rounded-lg border border-border-default bg-muted p-4 space-y-1">
-                <span className="text-xs font-medium text-fg-secondary block">
-                  SANS 10400-XA Solar Offset Score
-                </span>
-                <span className="text-2xl font-bold text-fg-primary font-mono block">
-                  {screening.solarOffset.sans10400XaSolarOffsetScore}/100
-                </span>
-                <span className="text-xs text-fg-secondary block">
-                  {screening.solarOffset.solarOffsetPercent}% of annual demand offset (
-                  {screening.solarOffset.estimatedAnnualPvKwh.toLocaleString('en-ZA')} kWh/yr PV)
-                </span>
-              </div>
+            {screening.solarOffset.available ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="rounded-lg border border-border-default bg-muted p-4 space-y-1">
+                  <span className="text-xs font-medium text-fg-secondary block">
+                    Estimated Rooftop PV Offset
+                  </span>
+                  <span className="text-2xl font-bold text-fg-primary font-mono block">
+                    {screening.solarOffset.solarOffsetPercent}%
+                  </span>
+                  <span className="text-xs text-fg-secondary block">
+                    {screening.solarOffset.estimatedAnnualPvKwh?.toLocaleString('en-ZA')} kWh/yr PV
+                    estimate
+                  </span>
+                </div>
 
-              <div className="rounded-lg border border-border-default bg-muted p-4 space-y-1">
-                <span className="text-xs font-medium text-fg-secondary block">
-                  Net Intensity After PV Offset
-                </span>
-                <span className="text-2xl font-bold text-fg-primary font-mono block">
-                  {screening.solarOffset.netEnergyIntensityKwhM2Yr}{' '}
-                  <span className="text-xs font-normal text-fg-secondary">kWh/m²/yr</span>
-                </span>
-                <span className="text-xs text-fg-secondary block">
-                  Usable roof: {screening.solarOffset.usableRoofAreaM2.toLocaleString('en-ZA')} m² @{' '}
-                  {screening.solarOffset.annualGhKwhM2} kWh/m²/yr
-                </span>
-              </div>
+                <div className="rounded-lg border border-border-default bg-muted p-4 space-y-1">
+                  <span className="text-xs font-medium text-fg-secondary block">
+                    Net Intensity After PV Offset
+                  </span>
+                  <span className="text-2xl font-bold text-fg-primary font-mono block">
+                    {screening.solarOffset.netEnergyIntensityKwhM2Yr}{' '}
+                    <span className="text-xs font-normal text-fg-secondary">kWh/m²/yr</span>
+                  </span>
+                  <span className="text-xs text-fg-secondary block">
+                    Usable roof: {screening.solarOffset.usableRoofAreaM2?.toLocaleString('en-ZA')} m²
+                    @ {screening.solarOffset.annualGhKwhM2} kWh/m²/yr
+                  </span>
+                </div>
 
-              <div className="rounded-lg border border-border-default bg-muted p-4 space-y-1">
-                <span className="text-xs font-medium text-fg-secondary block">
-                  EDGE 20% Energy Reduction Estimate
-                </span>
-                <span
-                  className={`text-2xl font-bold font-mono block ${
-                    screening.solarOffset.edge20PercentReady
-                      ? 'text-state-success'
-                      : 'text-state-warning'
-                  }`}
-                >
-                  {screening.solarOffset.edgeEnergyReductionPercent}%
-                </span>
-                <span className="text-xs text-fg-secondary block">
-                  {screening.solarOffset.edge20PercentReady
-                    ? 'Indicatively meets 20% EDGE energy threshold'
-                    : 'Additional envelope / HVAC efficiency needed for 20% target'}
+                <div className="rounded-lg border border-border-default bg-muted p-4 space-y-1">
+                  <span className="text-xs font-medium text-fg-secondary block">
+                    EDGE 20% Energy Reduction Estimate
+                  </span>
+                  <span
+                    className={`text-2xl font-bold font-mono block ${
+                      screening.solarOffset.edge20PercentReady
+                        ? 'text-state-success'
+                        : 'text-state-warning'
+                    }`}
+                  >
+                    {screening.solarOffset.edgeEnergyReductionPercent}%
+                  </span>
+                  <span className="text-xs text-fg-secondary block">
+                    {screening.solarOffset.edge20PercentReady
+                      ? 'Indicatively meets 20% EDGE energy threshold'
+                      : 'Additional envelope / HVAC efficiency needed for 20% target'}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div
+                role="note"
+                className="rounded-md border border-state-info-border bg-state-info-bg p-4 text-sm text-fg-primary flex items-start gap-2.5"
+              >
+                <Info className="w-4 h-4 text-state-info shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  {screening.solarOffset.unavailableReason ??
+                    'Rooftop PV estimate unavailable — provide a verified roof polygon or enter measured rooftop area (m²).'}
                 </span>
               </div>
+            )}
+
+            {/* SANS 10400-XA Regulation XA2 Advisory Checklist */}
+            <div className="space-y-3 pt-2 border-t border-border-default">
+              <h3 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
+                <ClipboardCheck className="w-4 h-4 text-primary-600 shrink-0" aria-hidden="true" />
+                <span>SANS 10400-XA Regulation XA2 Advisory Verification Checklist</span>
+              </h3>
+              <ul className="space-y-2.5">
+                {screening.sans10400XaChecklist.map((item) => (
+                  <li
+                    key={item.id}
+                    className="rounded-md border border-border-default bg-muted p-3 space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-fg-primary">
+                        {item.regulationRef} — {item.title}
+                      </span>
+                      <span className="inline-flex items-center rounded-full border border-state-info-border bg-state-info-bg px-2 py-0.5 text-xs font-medium text-state-info">
+                        Manual Verification Required
+                      </span>
+                    </div>
+                    <p className="text-xs text-fg-secondary leading-relaxed">
+                      {item.requirementSummary}
+                    </p>
+                  </li>
+                ))}
+              </ul>
             </div>
 
             <p className="text-xs text-fg-secondary flex items-start gap-2">
@@ -762,7 +964,7 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                 </h2>
                 <p className="text-xs text-fg-secondary mt-1">
                   Generate an unsealed exploratory PDF or a cryptographically sealed advisory pack
-                  with a verifiable CapeWise short code.
+                  with a verifiable CapeWise short code once all required inputs are confirmed.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -781,7 +983,11 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                 </button>
                 <button
                   type="button"
-                  disabled={!isAuthenticated || exportingTier !== null}
+                  disabled={
+                    !isAuthenticated ||
+                    exportingTier !== null ||
+                    !screening.sealedExportEligible
+                  }
                   onClick={() => handleExportPack('SEALED')}
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-fill px-4 py-2 text-sm font-semibold text-fg-on-primary hover:bg-primary-hover disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
@@ -794,6 +1000,22 @@ export const EnergyComplianceWorkbenchTab: React.FC<EnergyComplianceWorkbenchTab
                 </button>
               </div>
             </div>
+
+            {!screening.sealedExportEligible && (
+              <div
+                role="note"
+                className="rounded-md border border-state-warning-border bg-state-warning-bg p-3 text-xs text-fg-primary space-y-1"
+              >
+                <p className="font-semibold text-state-warning">
+                  Sealed PDF export requires the following confirmed inputs:
+                </p>
+                <ul className="list-disc pl-5 space-y-0.5">
+                  {screening.sealedExportBlockers.map((blocker) => (
+                    <li key={blocker}>{blocker}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {!isAuthenticated && (
               <p className="text-xs text-fg-secondary">
