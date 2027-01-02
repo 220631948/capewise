@@ -2,26 +2,32 @@
  * ============================================================
  * FILE: src/services/planning/droughtGuidance.ts
  * PURPOSE:
- *   Pure, Turf-free static drought water-stress guidance constant shared by
- *   ClimateResilienceService.ts and waterResilienceScreenerService.ts without
- *   pulling spatial @turf/* dependencies into public screener bundles.
+ *   Lightweight, Turf-free constant module exporting Cape Town drought and
+ *   bulk water stress resilience guidance shared by ClimateResilienceService
+ *   and public water resilience screeners without pulling spatial libraries
+ *   into public route chunks.
  *
  * RESPONSIBILITIES:
- *   - Export canonical DROUGHT_WATER_STRESS_GUIDANCE HazardRiskFactor constant
+ *   - Export frozen DROUGHT_WATER_STRESS_GUIDANCE HazardRiskFactor constant
  *
  * ARCHITECTURE ROLE:
- *   Pure leaf constant module consumed by ClimateResilienceService and
- *   waterResilienceScreenerService. Zero I/O, zero @turf/* or MapLibre imports.
+ *   Pure domain constant module consumed by ClimateResilienceService and
+ *   waterResilienceScreenerService. Zero I/O, zero spatial/Turf dependencies.
  *
  * KEY ELEMENTS:
  *   - DROUGHT_WATER_STRESS_GUIDANCE
  *
  * DEPENDENCIES:
- *   - @/types/planning (type-only: HazardRiskFactor)
+ *   - @/types/planning (HazardRiskFactor type only)
  *
  * CHANGE NOTES:
- *   - 2027-01-01: Extracted from ClimateResilienceService.ts so
- *     WaterResilienceScreenerPage stays free of static vendor-turf imports.
+ *   - 2027-01-01: Extracted from ClimateResilienceService.ts so public
+ *     screeners (WaterResilienceScreenerPage) do not statically pull
+ *     EnvironmentalHazardService / vendor-turf into their route chunk.
+ *
+ * AI AGENT NOTES:
+ *   - Keep this module strictly free of @turf/*, MapLibre, and spatial
+ *     service imports so lazy chunk boundaries remain clean.
  * ============================================================
  */
 
