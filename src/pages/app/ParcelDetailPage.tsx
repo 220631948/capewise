@@ -867,7 +867,7 @@ const ParcelDetailPageContent = () => {
     undefined  // improvementValue
   ) : null;
 
-  // Municipal rates estimate delegated to coctFY2025() in SpatialComputationService
+  // Municipal rates estimate delegated to coctFY2025() in municipalRatesService
   const fy2025Rates = useMemo(() => {
     if (typeof officialRollValue !== 'number' || !Number.isFinite(officialRollValue) || officialRollValue <= 0) {
       return null;
