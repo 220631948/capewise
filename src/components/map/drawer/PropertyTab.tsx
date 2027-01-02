@@ -59,7 +59,7 @@
  * ============================================================
  */
 
-import React from 'react';
+import React, { useContext } from 'react';
 import { 
   Building2, 
   Map, 
@@ -83,6 +83,8 @@ import { detectOwnershipChange } from '@/services/ownershipService';
 import { cn, scrubPopiaData } from '@/lib/utils';
 import { DossierTierComparisonTable } from '@/components/commercial/DossierTierComparisonTable';
 import { useToast } from '@/components/ui/useToast';
+import { AuthContext } from '@/contexts/AuthContext';
+import { auth } from '@/lib/firebase';
 import type { DrawerTabComponentProps } from './types';
 
 export function resolveParcelAreaSqm(feature: DrawerTabComponentProps['feature']): number | null {
@@ -161,6 +163,7 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   className,
 }) => {
   const { toast } = useToast();
+  const authCtx = useContext(AuthContext);
   const erfLabel = feature ? `ERF ${feature.erfNumber || feature.id}` : 'this parcel';
   const featAny = feature as unknown as Record<string, unknown>;
   const resolvedAreaSqm = resolveParcelAreaSqm(feature);
@@ -180,6 +183,11 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
     return candidate ? String(candidate) : null;
   }, [featAny.sg26, feature.erfNumber, feature.id, feature.properties]);
 
+  const activeUser = authCtx?.user ?? auth?.currentUser ?? null;
+  const isAuthenticatedUser = Boolean(
+    activeUser && typeof activeUser.getIdToken === 'function',
+  );
+
   const {
     scorecard: accessibilityScorecard,
     isLoading: isAccessibilityLoading,
@@ -188,7 +196,17 @@ export const PropertyTab: React.FC<DrawerTabComponentProps> = ({
   } = useParcelAccessibility({
     parcelSg26,
     origin: parcelCoordinates,
-    enabled: Boolean(parcelSg26 && parcelCoordinates),
+    enabled: Boolean(parcelSg26 && parcelCoordinates && isAuthenticatedUser),
+    getIdToken: async () => {
+      if (!activeUser || typeof activeUser.getIdToken !== 'function') {
+        return null;
+      }
+      try {
+        return await activeUser.getIdToken();
+      } catch {
+        return null;
+      }
+    },
   });
   return (
     <div className={cn("space-y-4", className)}>
