@@ -117,7 +117,56 @@ test('queryOpenDatasetTable throws OpenDataQueryError with status on 401/403 and
 
   await assert.rejects(
     () => queryOpenDatasetTable(dataset, { fetchFn: arcgisErrFetch }),
-    (err: unknown) => err instanceof OpenDataQueryError && err.message.includes('Invalid where clause')
+    (err: unknown) =>
+      err instanceof OpenDataQueryError &&
+      err.code === 'UPSTREAM_ERROR' &&
+      err.arcgisCode === 400 &&
+      err.message.includes('Invalid where clause')
+  );
+
+  // Normalized non-2xx ArcGIS JSON error envelope from /api/proxy
+  const normalizedArcgisErrFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        error: {
+          code: 400,
+          message: 'Unable to complete operation.',
+          details: ['Field ERF_NO does not exist'],
+        },
+      }),
+      {
+        status: 400,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Capewise-Upstream-Error-Code': '400',
+        },
+      }
+    )) as typeof fetch;
+
+  await assert.rejects(
+    () => queryOpenDatasetTable(dataset, { fetchFn: normalizedArcgisErrFetch }),
+    (err: unknown) => {
+      assert.ok(err instanceof OpenDataQueryError);
+      assert.equal(err.code, 'UPSTREAM_ERROR');
+      assert.equal(err.arcgisCode, 400);
+      assert.deepEqual(err.details, ['Field ERF_NO does not exist']);
+      assert.match(err.message, /Unable to complete operation/);
+      return true;
+    }
+  );
+
+  // Non-JSON proxy 503 failure remains HTTP_ERROR
+  const proxy503Fetch = (async () =>
+    new Response('<html>503 Service Unavailable</html>', {
+      status: 503,
+      statusText: 'Service Unavailable',
+      headers: { 'Content-Type': 'text/html' },
+    })) as typeof fetch;
+
+  await assert.rejects(
+    () => queryOpenDatasetTable(dataset, { fetchFn: proxy503Fetch }),
+    (err: unknown) =>
+      err instanceof OpenDataQueryError && err.code === 'HTTP_ERROR' && err.status === 503
   );
 });
 

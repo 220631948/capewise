@@ -35,6 +35,7 @@
  *     Sanitized EPSG:4326 GeoJSON FeatureCollection and client download blobs
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Parsed non-2xx /api/proxy JSON error envelopes and X-Capewise-Upstream-Error-Code headers in queryOpenDatasetTable, queryOpenDatasetGeoJson, and searchLiveArcGisHub; added AbortSignal support and typed OpenDataQueryError throwing to searchLiveArcGisHub.
  *   - 2026-12-29: Migrated retired CoCT /arcgis/Hosted/ and WCG /server/ URLs to live /agsext/Theme_Based/ and /server2/ endpoints; reclassified 4 tabular FeatureServers to geometryType 'table'; preserved null geometries for table queries and replaced silent error swallowing with typed OpenDatasetQueryError.
  *   - Connects to verified CoCT ArcGIS Online org nyYfO9SxHU2ChQd9 and esapqa.capetown.gov.za
  *   - Strict Hartebeesthoek94 / WGS84 outSR=4326 enforcement
@@ -74,6 +75,7 @@ export class OpenDataQueryError extends Error {
   readonly datasetId: string;
   readonly status?: number;
   readonly arcgisCode?: number;
+  readonly details?: string[];
   readonly cause?: unknown;
 
   constructor(
@@ -83,6 +85,7 @@ export class OpenDataQueryError extends Error {
       datasetId: string;
       status?: number;
       arcgisCode?: number;
+      details?: string[];
       cause?: unknown;
     },
   ) {
@@ -92,12 +95,124 @@ export class OpenDataQueryError extends Error {
     this.datasetId = options.datasetId;
     this.status = options.status;
     this.arcgisCode = options.arcgisCode;
+    this.details = options.details;
     this.cause = options.cause;
   }
 }
 
 export { OpenDataQueryError as OpenDatasetQueryError };
 export type OpenDatasetQueryErrorCode = OpenDataQueryErrorCode;
+
+const UPSTREAM_ERROR_CODE_HEADER = 'X-Capewise-Upstream-Error-Code';
+const LIVE_CATALOG_DATASET_ID = 'cct-live-arcgis-catalog';
+
+function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  return Boolean(
+    signal?.aborted ||
+      (error instanceof Error && error.name === 'AbortError') ||
+      (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError'),
+  );
+}
+
+function parseUpstreamErrorCodeHeader(res: Response): number | undefined {
+  const raw =
+    res.headers?.get?.(UPSTREAM_ERROR_CODE_HEADER) ??
+    res.headers?.get?.(UPSTREAM_ERROR_CODE_HEADER.toLowerCase());
+  if (!raw) return undefined;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+async function tryParseJsonBody(res: Response): Promise<unknown | null> {
+  try {
+    const text = await res.text();
+    if (!text || !text.trim()) return null;
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function extractArcGisUpstreamError(
+  data: unknown,
+  res: Response,
+  datasetId: string,
+  contextLabel: string,
+): OpenDataQueryError | null {
+  const headerCode = parseUpstreamErrorCodeHeader(res);
+  const hasUpstreamHeader = Boolean(
+    res.headers?.get?.(UPSTREAM_ERROR_CODE_HEADER) ??
+      res.headers?.get?.(UPSTREAM_ERROR_CODE_HEADER.toLowerCase()),
+  );
+
+  if (data && typeof data === 'object' && 'error' in data && (data as { error?: unknown }).error) {
+    const rawError = (data as { error: unknown }).error;
+    if (typeof rawError === 'object' && rawError !== null) {
+      const arcErr = rawError as { code?: unknown; message?: unknown; details?: unknown };
+      const arcgisCode = typeof arcErr.code === 'number' ? arcErr.code : headerCode;
+      const details = Array.isArray(arcErr.details)
+        ? arcErr.details.filter((d): d is string => typeof d === 'string' && d.trim().length > 0)
+        : [];
+      const detailSuffix = details.length > 0 ? ` (${details.join('; ')})` : '';
+      const baseMessage =
+        typeof arcErr.message === 'string' && arcErr.message.trim().length > 0
+          ? arcErr.message.trim()
+          : 'Unknown ArcGIS error';
+      const codeLabel = arcgisCode !== undefined ? ` [${arcgisCode}]` : '';
+
+      return new OpenDataQueryError(
+        `Upstream service error for "${contextLabel}"${codeLabel}: ${baseMessage}${detailSuffix}`,
+        {
+          code: 'UPSTREAM_ERROR',
+          datasetId,
+          status: arcgisCode ?? res.status,
+          arcgisCode,
+          details: details.length > 0 ? details : undefined,
+        },
+      );
+    }
+
+    if (typeof rawError === 'string' && rawError.trim().length > 0 && (res.ok || hasUpstreamHeader)) {
+      const codeLabel = headerCode !== undefined ? ` [${headerCode}]` : '';
+      return new OpenDataQueryError(
+        `Upstream service error for "${contextLabel}"${codeLabel}: ${rawError.trim()}`,
+        {
+          code: 'UPSTREAM_ERROR',
+          datasetId,
+          status: headerCode ?? res.status,
+          arcgisCode: headerCode,
+        },
+      );
+    }
+  }
+
+  if (!res.ok && hasUpstreamHeader) {
+    const codeLabel = headerCode !== undefined ? ` [${headerCode}]` : '';
+    return new OpenDataQueryError(
+      `Upstream service error for "${contextLabel}"${codeLabel}: HTTP ${res.status}${res.statusText ? ` (${res.statusText})` : ''}`,
+      {
+        code: 'UPSTREAM_ERROR',
+        datasetId,
+        status: headerCode ?? res.status,
+        arcgisCode: headerCode,
+      },
+    );
+  }
+
+  return null;
+}
+
+function extractHttpErrorDetail(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  const record = data as { error?: unknown; message?: unknown };
+  if (typeof record.error === 'string' && record.error.trim().length > 0) {
+    return record.error.trim();
+  }
+  if (typeof record.message === 'string' && record.message.trim().length > 0) {
+    return record.message.trim();
+  }
+  return null;
+}
 
 export const CURATED_OPEN_DATASETS: OpenDatasetItem[] = [
   {
@@ -455,25 +570,50 @@ export async function queryOpenDatasetTable(
   const proxyUrl = `/api/proxy?url=${encodeURIComponent(endpoint)}`;
   const fetchImpl = options.fetchFn ?? fetch;
 
-  const res = await fetchImpl(proxyUrl, { signal: options.signal });
-  if (!res.ok) {
+  let res: Response;
+  try {
+    res = await fetchImpl(proxyUrl, { signal: options.signal });
+  } catch (err) {
+    if (isAbortError(err, options.signal)) {
+      throw err;
+    }
     throw new OpenDataQueryError(
-      `Municipal open data request failed (HTTP ${res.status}${res.statusText ? `: ${res.statusText}` : ''})`,
+      `Network failure querying dataset "${dataset.title}": ${err instanceof Error ? err.message : 'Unable to reach proxy'}`,
+      {
+        code: 'NETWORK_ERROR',
+        datasetId: dataset.id,
+        cause: err,
+      },
+    );
+  }
+
+  if (!res.ok) {
+    const errorBody = await tryParseJsonBody(res);
+    const upstreamError = extractArcGisUpstreamError(errorBody, res, dataset.id, dataset.title);
+    if (upstreamError) {
+      throw upstreamError;
+    }
+    const detail = extractHttpErrorDetail(errorBody);
+    const suffix = detail || res.statusText;
+    throw new OpenDataQueryError(
+      `Municipal open data request failed (HTTP ${res.status}${suffix ? `: ${suffix}` : ''})`,
       { code: 'HTTP_ERROR', datasetId: dataset.id, status: res.status },
     );
   }
 
-  const data = await res.json();
-  if (data && typeof data === 'object' && 'error' in data && data.error) {
-    const errObj = data.error as { code?: number; message?: string };
+  let data: Record<string, unknown> | null;
+  try {
+    data = (await res.json()) as Record<string, unknown> | null;
+  } catch (err) {
     throw new OpenDataQueryError(
-      errObj.message || `ArcGIS table query error for ${dataset.id}`,
-      {
-        code: 'UPSTREAM_ERROR',
-        datasetId: dataset.id,
-        status: typeof errObj.code === 'number' ? errObj.code : undefined,
-      },
+      `Invalid JSON payload received for dataset "${dataset.title}"`,
+      { code: 'INVALID_RESPONSE', datasetId: dataset.id, cause: err },
     );
+  }
+
+  const upstreamError = extractArcGisUpstreamError(data, res, dataset.id, dataset.title);
+  if (upstreamError) {
+    throw upstreamError;
   }
 
   const rawFeatures = Array.isArray(data?.features) ? data.features : [];
@@ -574,6 +714,9 @@ export async function queryOpenDatasetGeoJson(
   try {
     res = await fetchImpl(proxyUrl, { signal: options.signal });
   } catch (err) {
+    if (isAbortError(err, options.signal)) {
+      throw err;
+    }
     throw new OpenDataQueryError(
       `Network failure querying dataset "${dataset.title}": ${err instanceof Error ? err.message : 'Unable to reach proxy'}`,
       {
@@ -585,8 +728,15 @@ export async function queryOpenDatasetGeoJson(
   }
 
   if (res.ok === false) {
+    const errorBody = await tryParseJsonBody(res);
+    const upstreamError = extractArcGisUpstreamError(errorBody, res, dataset.id, dataset.title);
+    if (upstreamError) {
+      throw upstreamError;
+    }
+    const detail = extractHttpErrorDetail(errorBody);
+    const suffix = detail || res.statusText;
     throw new OpenDataQueryError(
-      `Upstream dataset "${dataset.title}" returned HTTP ${res.status}${res.statusText ? `: ${res.statusText}` : ''}`,
+      `Upstream dataset "${dataset.title}" returned HTTP ${res.status}${suffix ? `: ${suffix}` : ''}`,
       {
         code: 'HTTP_ERROR',
         datasetId: dataset.id,
@@ -609,26 +759,9 @@ export async function queryOpenDatasetGeoJson(
     );
   }
 
-  if (
-    data &&
-    typeof data === 'object' &&
-    'error' in data &&
-    (data as { error?: unknown }).error
-  ) {
-    const arcErr = (data as { error: { code?: number; message?: string; details?: string[] } }).error;
-    const detail = Array.isArray(arcErr.details) && arcErr.details.length > 0
-      ? ` (${arcErr.details.join('; ')})`
-      : '';
-    const arcCode = typeof arcErr.code === 'number' ? arcErr.code : undefined;
-    throw new OpenDataQueryError(
-      `Upstream service error for "${dataset.title}": ${arcErr.message || 'Unknown ArcGIS error'}${detail}`,
-      {
-        code: 'UPSTREAM_ERROR',
-        datasetId: dataset.id,
-        status: arcCode,
-        arcgisCode: arcCode
-      }
-    );
+  const upstreamError = extractArcGisUpstreamError(data, res, dataset.id, dataset.title);
+  if (upstreamError) {
+    throw upstreamError;
   }
 
   const featureCollection = data as { type?: string; features?: unknown[] } | null;
@@ -677,61 +810,147 @@ export async function queryOpenDatasetGeoJson(
   };
 }
 
+export interface SearchLiveArcGisHubOptions {
+  signal?: AbortSignal;
+  fetchFn?: typeof fetch;
+}
+
 /**
  * Searches the live City of Cape Town ArcGIS Online organization services catalog.
+ * Throws OpenDataQueryError on proxy, upstream, malformed, or network failures,
+ * and rethrows AbortError when cancelled via AbortSignal.
  */
-export async function searchLiveArcGisHub(query: string): Promise<OpenDatasetItem[]> {
+export async function searchLiveArcGisHub(
+  query: string,
+  options?: AbortSignal | SearchLiveArcGisHubOptions,
+): Promise<OpenDatasetItem[]> {
+  const normalizedOptions: SearchLiveArcGisHubOptions =
+    options instanceof AbortSignal
+      ? { signal: options }
+      : (options ?? {});
+  const signal = normalizedOptions.signal;
+  const fetchImpl = normalizedOptions.fetchFn ?? fetch;
+
+  const catalogEndpoint = COCT_AGOL_SERVICES_CATALOG_URL;
+  const proxyUrl = `/api/proxy?url=${encodeURIComponent(catalogEndpoint)}`;
+
+  let res: Response;
   try {
-    const catalogEndpoint = COCT_AGOL_SERVICES_CATALOG_URL;
-    const proxyUrl = `/api/proxy?url=${encodeURIComponent(catalogEndpoint)}`;
-
-    const res = await fetch(proxyUrl);
-    if (!res.ok) return [];
-
-    const data = await res.json();
-    if (!data.services || !Array.isArray(data.services)) return [];
-
-    const lowerQuery = query.toLowerCase().trim();
-    
-    // Filter matching service names
-    const matches = data.services
-      .filter((s: { name: string; type: string }) => 
-        s.type === 'FeatureServer' && (!lowerQuery || s.name.toLowerCase().includes(lowerQuery))
-      )
-      .slice(0, 15);
-
-    return matches.map((s: { name: string; url?: string }) => {
-      const cleanTitle = s.name.replace(/_/g, ' ');
-      let category: OpenDatasetCategory = 'civic';
-      if (s.name.toLowerCase().includes('valuation') || s.name.toLowerCase().includes('rates')) category = 'valuation';
-      else if (s.name.toLowerCase().includes('zoning') || s.name.toLowerCase().includes('plan')) category = 'zoning';
-      else if (s.name.toLowerCase().includes('water') || s.name.toLowerCase().includes('electric') || s.name.toLowerCase().includes('service')) category = 'services';
-      else if (s.name.toLowerCase().includes('tree') || s.name.toLowerCase().includes('wetland') || s.name.toLowerCase().includes('air')) category = 'environmental';
-      else if (s.name.toLowerCase().includes('property') || s.name.toLowerCase().includes('parcels')) category = 'cadastre';
-
-      return {
-        id: `cct-live-${s.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-        title: cleanTitle,
-        category,
-        description: `Live official City of Cape Town ArcGIS FeatureServer for ${cleanTitle}. Available for spatial querying and vector overlay.`,
-        serviceUrl: s.url || coctAgolFeatureServer(s.name),
-        layerId: 0,
-        geometryType: s.name.toLowerCase().includes('station') || s.name.toLowerCase().includes('vendor') ? 'point' : 'polygon',
-        attribution: 'City of Cape Town — Live ArcGIS REST Directory',
-        updateCycle: 'Dynamic',
-        license: 'City of Cape Town Open Data Policy',
-        color: '#0e98d9',
-        recordCountEstimate: 'Dynamic remote feed',
-        featured: false,
-        tags: [cleanTitle.toLowerCase(), 'live', 'cct', 'arcgis'],
-        keyFields: ['OBJECTID', 'NAME'],
-        sourcePortal: 'City of Cape Town ODP' as const
-      };
-    });
+    res = await fetchImpl(proxyUrl, { signal });
   } catch (err) {
-    console.error('[OpenDataCatalogService] Failed to search live ArcGIS Hub:', err);
-    return [];
+    if (isAbortError(err, signal)) {
+      throw err;
+    }
+    throw new OpenDataQueryError(
+      `Unable to reach City of Cape Town live ArcGIS catalog: ${err instanceof Error ? err.message : 'Network error'}`,
+      {
+        code: 'NETWORK_ERROR',
+        datasetId: LIVE_CATALOG_DATASET_ID,
+        cause: err,
+      },
+    );
   }
+
+  if (!res.ok) {
+    const errorBody = await tryParseJsonBody(res);
+    const upstreamError = extractArcGisUpstreamError(
+      errorBody,
+      res,
+      LIVE_CATALOG_DATASET_ID,
+      'City of Cape Town ArcGIS catalog',
+    );
+    if (upstreamError) {
+      throw upstreamError;
+    }
+    const detail = extractHttpErrorDetail(errorBody);
+    const suffix = detail || res.statusText;
+    const message =
+      res.status === 429
+        ? `Live ArcGIS catalog search was rate-limited (HTTP 429${suffix ? `: ${suffix}` : ''}). Please retry shortly.`
+        : `Live ArcGIS catalog search failed (HTTP ${res.status}${suffix ? `: ${suffix}` : ''})`;
+    throw new OpenDataQueryError(message, {
+      code: 'HTTP_ERROR',
+      datasetId: LIVE_CATALOG_DATASET_ID,
+      status: res.status,
+    });
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch (err) {
+    throw new OpenDataQueryError(
+      'Invalid JSON payload received from City of Cape Town live ArcGIS catalog',
+      {
+        code: 'INVALID_RESPONSE',
+        datasetId: LIVE_CATALOG_DATASET_ID,
+        cause: err,
+      },
+    );
+  }
+
+  const upstreamError = extractArcGisUpstreamError(
+    data,
+    res,
+    LIVE_CATALOG_DATASET_ID,
+    'City of Cape Town ArcGIS catalog',
+  );
+  if (upstreamError) {
+    throw upstreamError;
+  }
+
+  const services =
+    data && typeof data === 'object' && 'services' in data
+      ? (data as { services?: unknown }).services
+      : null;
+
+  if (!Array.isArray(services)) {
+    throw new OpenDataQueryError(
+      'Unexpected catalog payload from City of Cape Town live ArcGIS directory: missing services list',
+      {
+        code: 'INVALID_RESPONSE',
+        datasetId: LIVE_CATALOG_DATASET_ID,
+      },
+    );
+  }
+
+  const lowerQuery = query.toLowerCase().trim();
+
+  // Filter matching service names
+  const matches = services
+    .filter((s: { name: string; type: string }) =>
+      s.type === 'FeatureServer' && (!lowerQuery || s.name.toLowerCase().includes(lowerQuery))
+    )
+    .slice(0, 15);
+
+  return matches.map((s: { name: string; url?: string }) => {
+    const cleanTitle = s.name.replace(/_/g, ' ');
+    let category: OpenDatasetCategory = 'civic';
+    if (s.name.toLowerCase().includes('valuation') || s.name.toLowerCase().includes('rates')) category = 'valuation';
+    else if (s.name.toLowerCase().includes('zoning') || s.name.toLowerCase().includes('plan')) category = 'zoning';
+    else if (s.name.toLowerCase().includes('water') || s.name.toLowerCase().includes('electric') || s.name.toLowerCase().includes('service')) category = 'services';
+    else if (s.name.toLowerCase().includes('tree') || s.name.toLowerCase().includes('wetland') || s.name.toLowerCase().includes('air')) category = 'environmental';
+    else if (s.name.toLowerCase().includes('property') || s.name.toLowerCase().includes('parcels')) category = 'cadastre';
+
+    return {
+      id: `cct-live-${s.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+      title: cleanTitle,
+      category,
+      description: `Live official City of Cape Town ArcGIS FeatureServer for ${cleanTitle}. Available for spatial querying and vector overlay.`,
+      serviceUrl: s.url || coctAgolFeatureServer(s.name),
+      layerId: 0,
+      geometryType: s.name.toLowerCase().includes('station') || s.name.toLowerCase().includes('vendor') ? 'point' : 'polygon',
+      attribution: 'City of Cape Town — Live ArcGIS REST Directory',
+      updateCycle: 'Dynamic',
+      license: 'City of Cape Town Open Data Policy',
+      color: '#0e98d9',
+      recordCountEstimate: 'Dynamic remote feed',
+      featured: false,
+      tags: [cleanTitle.toLowerCase(), 'live', 'cct', 'arcgis'],
+      keyFields: ['OBJECTID', 'NAME'],
+      sourcePortal: 'City of Cape Town ODP' as const
+    };
+  });
 }
 
 /**

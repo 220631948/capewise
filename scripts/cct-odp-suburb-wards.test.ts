@@ -586,4 +586,129 @@ describe('cct-odp-suburb-wards (Tier 3 suburb/ward boundaries)', () => {
       console.warn = originalWarn;
     }
   });
+
+  test('AC-13: proxiedFetch classifies proxy-normalized non-2xx ArcGIS JSON errors as arcgis-error and triggers on-error field negotiation', async () => {
+    // 1. Direct queryArcGisFeatureLayer rejects normalized HTTP 400 ArcGIS error as kind: 'arcgis-error'
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 400,
+            message: 'Unable to complete operation.',
+            details: ['Invalid field in outFields: OLD_FIELD'],
+          },
+        }),
+        {
+          status: 400,
+          headers: {
+            'content-type': 'application/json',
+            'X-Capewise-Upstream-Error-Code': '400',
+          },
+        },
+      )) as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        queryArcGisFeatureLayer({
+          endpoint: SUBURB_WARDS_ENDPOINT,
+          outFields: 'OBJECTID,OLD_FIELD',
+          requiredFields: ['OBJECTID'],
+          fieldNegotiation: 'on-error',
+          queryParams: { f: 'geojson', where: '1=1' },
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof ArcGisConnectorError);
+        assert.equal(err.kind, 'arcgis-error');
+        assert.equal(err.arcgisCode, 400);
+        assert.equal(err.httpStatus, 400);
+        assert.deepEqual(err.details, ['Invalid field in outFields: OLD_FIELD']);
+        return true;
+      },
+    );
+
+    // 2. queryArcGisFeatureLayer with fieldNegotiation: 'on-error' recovers when /api/proxy returns normalized HTTP 400
+    clearArcGisMetadataCache();
+    const requests: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const upstream = new URL(new URL(String(input)).searchParams.get('url')!);
+      requests.push(upstream.pathname + upstream.search);
+
+      if (!upstream.pathname.endsWith('/query')) {
+        return new Response(
+          JSON.stringify({
+            name: 'StreetAddress',
+            fields: STREET_ADDRESS_OUT_FIELDS.split(',')
+              .filter((f) => f !== 'LU_ADR_TYPE_KEY')
+              .map((name) => ({ name })),
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+
+      const outFields = upstream.searchParams.get('outFields') ?? '';
+      if (outFields.includes('LU_ADR_TYPE_KEY')) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 400,
+              message: 'Unable to complete operation.',
+              details: ['Invalid field: LU_ADR_TYPE_KEY'],
+            },
+          }),
+          {
+            status: 400,
+            headers: {
+              'content-type': 'application/json',
+              'X-Capewise-Upstream-Error-Code': '400',
+            },
+          },
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [18.4241, -33.9249] },
+              properties: { OBJECTID: 202, FULL_ADR: '20 Long St', OFC_SBRB_NAME: 'Cape Town' },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/geo+json' } },
+      );
+    }) as typeof fetch;
+
+    const recovered = await queryCctStreetAddressNumbers(18.4241, -33.9249, 250);
+    assert.equal(recovered.length, 1);
+    assert.equal(recovered[0].objectId, 202);
+    assert.equal(requests.length, 3, 'should run failed HTTP 400 /query, ?f=json metadata probe, and retried /query');
+    assert.ok(!requests[2].includes('LU_ADR_TYPE_KEY'), 'retried query must omit dropped optional field');
+
+    // 3. Non-JSON HTTP 502 proxy error remains kind: 'transport'
+    clearArcGisMetadataCache();
+    globalThis.fetch = (async () =>
+      new Response('<html>502 Bad Gateway</html>', {
+        status: 502,
+        headers: { 'content-type': 'text/html' },
+      })) as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        queryArcGisFeatureLayer({
+          endpoint: SUBURB_WARDS_ENDPOINT,
+          outFields: SUBURB_WARDS_OUT_FIELDS,
+          requiredFields: ['OBJECTID'],
+          fieldNegotiation: 'on-error',
+          queryParams: { f: 'geojson', where: '1=1' },
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof ArcGisConnectorError);
+        assert.equal(err.kind, 'transport');
+        assert.equal(err.httpStatus, 502);
+        return true;
+      },
+    );
+  });
 });

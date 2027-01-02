@@ -28,6 +28,7 @@
  *   Output: live search results markup
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added liveSearchError banner with Retry button so proxy and network failures are surfaced instead of showing zero live FeatureServices.
  *   - 2026-11-17: Extracted verbatim from OpenDataPortalExplorerModal.
  *     Markup and classes unchanged; receives shared state as flat props.
  *
@@ -36,13 +37,15 @@
  * ============================================================
  */
 import React from 'react';
-import { Loader2, Layers } from 'lucide-react';
+import { Loader2, Layers, AlertCircle, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { OpenDatasetItem } from '@/types/openData';
 
 export interface LiveSearchTabProps {
   liveSearchResults: OpenDatasetItem[];
   isSearchingLive: boolean;
+  liveSearchError?: string | null;
+  onRetryLiveSearch?: () => void;
   handleInspect: (dataset: OpenDatasetItem) => void;
   handleAddToMap: (dataset: OpenDatasetItem) => void | Promise<void>;
   activeActionId: string | null;
@@ -52,6 +55,8 @@ export interface LiveSearchTabProps {
 export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
   liveSearchResults,
   isSearchingLive,
+  liveSearchError = null,
+  onRetryLiveSearch,
   handleInspect,
   handleAddToMap,
   activeActionId,
@@ -59,11 +64,45 @@ export const LiveSearchTab: React.FC<LiveSearchTabProps> = ({
 }) => {
   return (
     <div className="space-y-3">
-<div className="space-y-3">
-  <div className="flex items-center justify-between text-xs text-fg-secondary">
-    <span>Found {liveSearchResults.length} live FeatureServices from City of Cape Town ArcGIS Online Organization.</span>
-    {isSearchingLive && <span className="flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Querying remote REST...</span>}
-  </div>
+      <div className="space-y-3">
+        {liveSearchError ? (
+          <div
+            role="alert"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-state-error-border bg-state-error-bg text-fg-primary"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <AlertCircle className="w-5 h-5 text-state-error shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-semibold text-state-error">
+                  Live ArcGIS catalog search unavailable
+                </p>
+                <p className="text-xs text-fg-secondary break-words">
+                  {liveSearchError}
+                </p>
+              </div>
+            </div>
+            {onRetryLiveSearch && (
+              <button
+                type="button"
+                onClick={onRetryLiveSearch}
+                disabled={isSearchingLive}
+                className="min-h-[44px] shrink-0 px-4 py-2 text-xs font-semibold rounded-lg bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50"
+              >
+                {isSearchingLive ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                )}
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center justify-between text-xs text-fg-secondary">
+            <span>Found {liveSearchResults.length} live FeatureServices from City of Cape Town ArcGIS Online Organization.</span>
+            {isSearchingLive && <span className="flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Querying remote catalog...</span>}
+          </div>
+        )}
 
   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
     {liveSearchResults.map(item => (

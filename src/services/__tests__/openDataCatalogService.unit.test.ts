@@ -40,6 +40,7 @@ import {
   CURATED_OPEN_DATASETS,
   getOpenDatasetById,
   queryOpenDatasetGeoJson,
+  searchLiveArcGisHub,
   OpenDataQueryError,
 } from '@/services/openDataCatalogService';
 import { WesternCapeProvider } from '@/services/geospatialProviders/WesternCapeProvider';
@@ -347,6 +348,178 @@ describe('openDataCatalogService & WesternCapeProvider catalog contracts', () =>
         const decoded = decodeURIComponent(requestedUrl.split('?url=')[1] ?? '');
         assert.equal(decoded, 'https://gis.westerncape.gov.za/server2/rest/services?f=json');
       },
+    );
+  });
+
+  it('throws OpenDataQueryError with UPSTREAM_ERROR on normalized non-2xx ArcGIS JSON error responses', async () => {
+    const parks = getOpenDatasetById('cct-public-parks');
+    assert.ok(parks);
+
+    await withMockFetch(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 400,
+              message: 'Unable to complete operation.',
+              details: ['Invalid field in outFields: OLD_FIELD'],
+            },
+          }),
+          {
+            status: 400,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Capewise-Upstream-Error-Code': '400',
+            },
+          },
+        ),
+      async () => {
+        await assert.rejects(
+          () => queryOpenDatasetGeoJson(parks),
+          (err: unknown) => {
+            assert.ok(err instanceof OpenDataQueryError);
+            assert.equal(err.code, 'UPSTREAM_ERROR');
+            assert.equal(err.arcgisCode, 400);
+            assert.deepEqual(err.details, ['Invalid field in outFields: OLD_FIELD']);
+            assert.match(err.message, /Unable to complete operation/);
+            assert.match(err.message, /OLD_FIELD/);
+            return true;
+          },
+        );
+      },
+    );
+
+    // Falls back to X-Capewise-Upstream-Error-Code header when body error omits numeric code
+    await withMockFetch(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message: 'Token Required',
+              details: ['Upstream session expired'],
+            },
+          }),
+          {
+            status: 502,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Capewise-Upstream-Error-Code': '499',
+            },
+          },
+        ),
+      async () => {
+        await assert.rejects(
+          () => queryOpenDatasetGeoJson(parks),
+          (err: unknown) => {
+            assert.ok(err instanceof OpenDataQueryError);
+            assert.equal(err.code, 'UPSTREAM_ERROR');
+            assert.equal(err.arcgisCode, 499);
+            assert.deepEqual(err.details, ['Upstream session expired']);
+            assert.match(err.message, /Token Required/);
+            return true;
+          },
+        );
+      },
+    );
+  });
+
+  it('searchLiveArcGisHub throws OpenDataQueryError on 429, 502, 503, ArcGIS errors, missing services, and network errors, and rethrows AbortError', async () => {
+    // Non-JSON proxy 429
+    await assert.rejects(
+      () =>
+        searchLiveArcGisHub('parks', {
+          fetchFn: (async () => new Response('Too Many Requests', { status: 429, statusText: 'Too Many Requests' })) as typeof fetch,
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof OpenDataQueryError);
+        assert.equal(err.code, 'HTTP_ERROR');
+        assert.equal(err.status, 429);
+        assert.match(err.message, /429/);
+        return true;
+      },
+    );
+
+    // Non-JSON proxy 502/503
+    for (const status of [502, 503]) {
+      await assert.rejects(
+        () =>
+          searchLiveArcGisHub('zoning', {
+            fetchFn: (async () => new Response('Bad Gateway', { status, statusText: 'Gateway Error' })) as typeof fetch,
+          }),
+        (err: unknown) => {
+          assert.ok(err instanceof OpenDataQueryError);
+          assert.equal(err.code, 'HTTP_ERROR');
+          assert.equal(err.status, status);
+          return true;
+        },
+      );
+    }
+
+    // Normalized non-2xx ArcGIS error envelope
+    await assert.rejects(
+      () =>
+        searchLiveArcGisHub('zoning', {
+          fetchFn: (async () =>
+            new Response(
+              JSON.stringify({ error: { code: 500, message: 'Service not started', details: ['Catalog offline'] } }),
+              {
+                status: 503,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Capewise-Upstream-Error-Code': '500',
+                },
+              },
+            )) as typeof fetch,
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof OpenDataQueryError);
+        assert.equal(err.code, 'UPSTREAM_ERROR');
+        assert.equal(err.arcgisCode, 500);
+        assert.deepEqual(err.details, ['Catalog offline']);
+        assert.match(err.message, /Service not started/);
+        return true;
+      },
+    );
+
+    // Missing services array
+    await assert.rejects(
+      () =>
+        searchLiveArcGisHub('parks', {
+          fetchFn: (async () =>
+            new Response(JSON.stringify({ folders: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            })) as typeof fetch,
+        }),
+      (err: unknown) => err instanceof OpenDataQueryError && err.code === 'INVALID_RESPONSE',
+    );
+
+    // Network failure
+    await assert.rejects(
+      () =>
+        searchLiveArcGisHub('parks', {
+          fetchFn: (async () => {
+            throw new TypeError('Failed to fetch');
+          }) as typeof fetch,
+        }),
+      (err: unknown) => err instanceof OpenDataQueryError && err.code === 'NETWORK_ERROR',
+    );
+
+    // AbortSignal cancellation rethrows AbortError (not wrapped as OpenDataQueryError)
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(
+      () =>
+        searchLiveArcGisHub('parks', {
+          signal: controller.signal,
+          fetchFn: (async (_input, init) => {
+            if (init?.signal?.aborted) {
+              throw new DOMException('Aborted', 'AbortError');
+            }
+            return new Response(JSON.stringify({ services: [] }), { status: 200 });
+          }) as typeof fetch,
+        }),
+      (err: unknown) => !(err instanceof OpenDataQueryError) && err instanceof Error && err.name === 'AbortError',
     );
   });
 
