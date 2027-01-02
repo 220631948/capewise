@@ -8,14 +8,16 @@
  *   ordering verification in server.ts.
  *
  * RESPONSIBILITIES:
- *   - Verify GET /api/account/export compiles only uid-scoped records and sets
- *     downloadable JSON headers with zero PII in server logs
+ *   - Verify GET /api/account/export compiles only uid-scoped and current-tenant/personal
+ *     records and sets downloadable JSON headers with zero PII in server logs
  *   - Verify GET /api/account/deletion-preflight blocks solo paid plans and
  *     sole workspace admins while allowing canceled paid, multi-admin, and free solo users
  *   - Verify DELETE /api/account enforces auth_time <= 5 minutes (403 REAUTH_REQUIRED)
  *     and pre-flight blockers (409 ACTIVE_PAID_SUBSCRIPTION / SOLE_WORKSPACE_ADMIN)
  *   - Verify DELETE /api/account removes Firestore docs, decrements tenants/{tenantId}.currentUsers
- *     atomically (clamped at 0), removes collections/blobs/avatars, revokes tokens, and deletes Auth user
+ *     atomically (clamped at 0), reassigns shared multi-member tenant saved_projects and bookmarks
+ *     to surviving members while deleting solo/personal records, removes watchlists/blobs/avatars,
+ *     revokes tokens, and deletes Auth user
  *   - Verify partial cleanup failure returns 500 without deleting Auth credentials
  *     and retry idempotency does not decrement currentUsers twice
  *   - Verify server.ts mounts accountLimiter ahead of requireAuth() on all account routes
@@ -35,6 +37,9 @@
  *   Output: HTTP status, headers, JSON bodies, and side-effect assertions
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added regression tests for multi-member tenant reassignment,
+ *     solo tenant deletion, cross-tenant ownership resolution, and tenant-scoped
+ *     account export filtering.
  *   - 2026-12-31: Added deletion pre-flight, HTTP 409 blocker enforcement, and
  *     transactional tenant currentUsers decrement regression tests.
  *   - 2026-12-30: Created test suite for POPIA export and self-serve account deletion.
@@ -153,6 +158,15 @@ function createFakeDb(seed: Record<string, Record<string, Record<string, unknown
                     async delete() {
                       colMap.delete(id);
                       deletedPaths.push(`${name}/${id}`);
+                    },
+                    async update(updates: Record<string, unknown>) {
+                      const existing = colMap.get(id);
+                      if (!existing) {
+                        const err = new Error('NOT_FOUND') as Error & { code?: string };
+                        err.code = 'not-found';
+                        throw err;
+                      }
+                      colMap.set(id, { ...existing, ...updates });
                     },
                   },
                 }));
@@ -738,6 +752,238 @@ describe('Account POPIA Export & Self-Serve Deletion APIs', () => {
     await createAccountDeleteHandler(deps)(req, res2 as unknown as Response);
     assert.strictEqual(res2.statusCode, 200);
     assert.strictEqual(store.tenants.get('tenant-team')?.currentUsers, 2);
+  });
+
+  it('DELETE /api/account reassigns shared multi-member tenant saved_projects and bookmarks to a surviving admin while deleting personal records and watchlists', async () => {
+    const { db, store, deletedPaths } = createFakeDb({
+      users: {
+        'uid-member': { email: 'member@example.com', tenantId: 'tenant-team', role: 'standard_user' },
+        'uid-teammate': { email: 'teammate@example.com', tenantId: 'tenant-team', role: 'standard_user' },
+        'uid-admin': { email: 'admin@example.com', tenantId: 'tenant-team', role: 'tenant_admin' },
+      },
+      tenants: {
+        'tenant-team': { id: 'tenant-team', currentUsers: 3, maxUsers: 15 },
+      },
+      saved_projects: {
+        'proj-shared': { ownerUid: 'uid-member', tenantId: 'tenant-team', name: 'Shared Team Project' },
+        'proj-personal-no-tenant': { ownerUid: 'uid-member', name: 'Legacy Personal Project' },
+        'proj-personal-uid-tenant': { ownerUid: 'uid-member', tenantId: 'uid-member', name: 'Personal Workspace Project' },
+      },
+      bookmarks: {
+        'bm-shared': { ownerUid: 'uid-member', tenantId: 'tenant-team', label: 'Shared Erf 42' },
+        'bm-personal': { ownerUid: 'uid-member', tenantId: 'uid-member', label: 'Personal Erf 7' },
+      },
+      watchlists: {
+        'wl-1': { ownerUid: 'uid-member', tenantId: 'tenant-team', name: 'Personal Watchlist' },
+      },
+    });
+
+    const deps: AccountRoutesDeps = {
+      getDb: () => db,
+      getAdminAuth: () => ({
+        revokeRefreshTokens: async () => {},
+        deleteUser: async () => {},
+      }),
+      listUserBlobs: async () => [],
+      purgeUserBlobs: async () => ({ deletedCount: 0, configured: false }),
+      purgeUserAvatars: async () => ({ deletedCount: 0, configured: false }),
+      nowSeconds: () => 2000,
+    };
+
+    const req = {
+      auth: { decodedToken: { uid: 'uid-member', auth_time: 1990 } },
+    } as unknown as Request;
+    const res = createMockRes();
+
+    await createAccountDeleteHandler(deps)(req, res as unknown as Response);
+
+    assert.strictEqual(res.statusCode, 200);
+    const body = res.body as {
+      deleted: boolean;
+      summary: {
+        savedProjectsDeleted: number;
+        savedProjectsReassigned: number;
+        bookmarksDeleted: number;
+        bookmarksReassigned: number;
+        watchlistsDeleted: number;
+      };
+    };
+    assert.strictEqual(body.deleted, true);
+    assert.strictEqual(body.summary.savedProjectsReassigned, 1);
+    assert.strictEqual(body.summary.savedProjectsDeleted, 2);
+    assert.strictEqual(body.summary.bookmarksReassigned, 1);
+    assert.strictEqual(body.summary.bookmarksDeleted, 1);
+    assert.strictEqual(body.summary.watchlistsDeleted, 1);
+
+    // Shared tenant records are preserved and reassigned to surviving workspace admin
+    assert.strictEqual(store.saved_projects.get('proj-shared')?.ownerUid, 'uid-admin');
+    assert.strictEqual(store.bookmarks.get('bm-shared')?.ownerUid, 'uid-admin');
+    assert.ok(!deletedPaths.includes('saved_projects/proj-shared'));
+    assert.ok(!deletedPaths.includes('bookmarks/bm-shared'));
+
+    // Personal records and watchlists are deleted
+    assert.ok(deletedPaths.includes('saved_projects/proj-personal-no-tenant'));
+    assert.ok(deletedPaths.includes('saved_projects/proj-personal-uid-tenant'));
+    assert.ok(deletedPaths.includes('bookmarks/bm-personal'));
+    assert.ok(deletedPaths.includes('watchlists/wl-1'));
+  });
+
+  it('DELETE /api/account falls back to the first surviving member when no surviving admin exists and resolves per-document tenantId', async () => {
+    const { db, store, deletedPaths } = createFakeDb({
+      users: {
+        'uid-departing': { email: 'dep@example.com', tenantId: 'tenant-solo', role: 'standard_user' },
+        'uid-former-peer': { email: 'peer@example.com', tenantId: 'tenant-former', role: 'standard_user' },
+      },
+      tenants: {
+        'tenant-solo': { id: 'tenant-solo', currentUsers: 1, maxUsers: 5 },
+        'tenant-former': { id: 'tenant-former', currentUsers: 2, maxUsers: 5 },
+      },
+      saved_projects: {
+        'proj-solo': { ownerUid: 'uid-departing', tenantId: 'tenant-solo', name: 'Solo Tenant Project' },
+        'proj-former': { ownerUid: 'uid-departing', tenantId: 'tenant-former', name: 'Former Org Project' },
+      },
+      bookmarks: {
+        'bm-solo': { ownerUid: 'uid-departing', tenantId: 'tenant-solo', label: 'Solo Erf' },
+        'bm-former': { ownerUid: 'uid-departing', tenantId: 'tenant-former', label: 'Former Org Erf' },
+      },
+    });
+
+    const deps: AccountRoutesDeps = {
+      getDb: () => db,
+      getAdminAuth: () => ({
+        revokeRefreshTokens: async () => {},
+        deleteUser: async () => {},
+      }),
+      listUserBlobs: async () => [],
+      purgeUserBlobs: async () => ({ deletedCount: 0, configured: false }),
+      purgeUserAvatars: async () => ({ deletedCount: 0, configured: false }),
+      nowSeconds: () => 2000,
+    };
+
+    const req = {
+      auth: { decodedToken: { uid: 'uid-departing', auth_time: 1990 } },
+    } as unknown as Request;
+    const res = createMockRes();
+
+    await createAccountDeleteHandler(deps)(req, res as unknown as Response);
+
+    assert.strictEqual(res.statusCode, 200);
+    const body = res.body as {
+      summary: {
+        savedProjectsDeleted: number;
+        savedProjectsReassigned: number;
+        bookmarksDeleted: number;
+        bookmarksReassigned: number;
+      };
+    };
+    assert.strictEqual(body.summary.savedProjectsDeleted, 1);
+    assert.strictEqual(body.summary.savedProjectsReassigned, 1);
+    assert.strictEqual(body.summary.bookmarksDeleted, 1);
+    assert.strictEqual(body.summary.bookmarksReassigned, 1);
+
+    // Solo tenant documents deleted
+    assert.ok(deletedPaths.includes('saved_projects/proj-solo'));
+    assert.ok(deletedPaths.includes('bookmarks/bm-solo'));
+
+    // Former multi-member tenant documents reassigned to surviving non-admin peer
+    assert.strictEqual(store.saved_projects.get('proj-former')?.ownerUid, 'uid-former-peer');
+    assert.strictEqual(store.bookmarks.get('bm-former')?.ownerUid, 'uid-former-peer');
+  });
+
+  it('DELETE /api/account deletes saved_projects and bookmarks for a solo tenant with zero reassignments', async () => {
+    const { db, deletedPaths } = createFakeDb({
+      users: {
+        'uid-solo': { email: 'solo@example.com', tenantId: 'tenant-solo', role: 'tenant_admin' },
+      },
+      tenants: {
+        'tenant-solo': { id: 'tenant-solo', currentUsers: 1, maxUsers: 2 },
+      },
+      saved_projects: {
+        'proj-1': { ownerUid: 'uid-solo', tenantId: 'tenant-solo', name: 'Solo Project' },
+      },
+      bookmarks: {
+        'bm-1': { ownerUid: 'uid-solo', tenantId: 'tenant-solo', label: 'Solo Bookmark' },
+      },
+    });
+
+    const deps: AccountRoutesDeps = {
+      getDb: () => db,
+      getAdminAuth: () => ({
+        revokeRefreshTokens: async () => {},
+        deleteUser: async () => {},
+      }),
+      listUserBlobs: async () => [],
+      purgeUserBlobs: async () => ({ deletedCount: 0, configured: false }),
+      purgeUserAvatars: async () => ({ deletedCount: 0, configured: false }),
+      nowSeconds: () => 2000,
+    };
+
+    const req = {
+      auth: { decodedToken: { uid: 'uid-solo', auth_time: 1990 } },
+    } as unknown as Request;
+    const res = createMockRes();
+
+    await createAccountDeleteHandler(deps)(req, res as unknown as Response);
+
+    assert.strictEqual(res.statusCode, 200);
+    const body = res.body as {
+      summary: {
+        savedProjectsDeleted: number;
+        savedProjectsReassigned: number;
+        bookmarksDeleted: number;
+        bookmarksReassigned: number;
+      };
+    };
+    assert.strictEqual(body.summary.savedProjectsDeleted, 1);
+    assert.strictEqual(body.summary.savedProjectsReassigned, 0);
+    assert.strictEqual(body.summary.bookmarksDeleted, 1);
+    assert.strictEqual(body.summary.bookmarksReassigned, 0);
+    assert.ok(deletedPaths.includes('saved_projects/proj-1'));
+    assert.ok(deletedPaths.includes('bookmarks/bm-1'));
+  });
+
+  it('GET /api/account/export scopes saved_projects and bookmarks to current tenant or personal records', async () => {
+    const { db } = createFakeDb({
+      users: {
+        'uid-1': { email: 'alice@example.com', tenantId: 'tenant-current', role: 'standard_user' },
+      },
+      saved_projects: {
+        'proj-current': { ownerUid: 'uid-1', tenantId: 'tenant-current', name: 'Current Tenant Project' },
+        'proj-personal-none': { ownerUid: 'uid-1', name: 'Personal Project Without Tenant' },
+        'proj-personal-uid': { ownerUid: 'uid-1', tenantId: 'uid-1', name: 'Personal Project UID Tenant' },
+        'proj-former': { ownerUid: 'uid-1', tenantId: 'tenant-former', name: 'Former Tenant Confidential' },
+      },
+      bookmarks: {
+        'bm-current': { ownerUid: 'uid-1', tenantId: 'tenant-current', label: 'Current Tenant Erf' },
+        'bm-personal': { ownerUid: 'uid-1', tenantId: 'uid-1', label: 'Personal Erf' },
+        'bm-former': { ownerUid: 'uid-1', tenantId: 'tenant-former', label: 'Former Tenant Erf' },
+      },
+    });
+
+    const deps: AccountRoutesDeps = {
+      getDb: () => db,
+      getAdminAuth: () => null,
+      listUserBlobs: async () => [],
+      purgeUserBlobs: async () => ({ deletedCount: 0, configured: false }),
+      purgeUserAvatars: async () => ({ deletedCount: 0, configured: false }),
+    };
+
+    const req = {
+      auth: { decodedToken: { uid: 'uid-1', auth_time: 1000 } },
+    } as unknown as Request;
+    const res = createMockRes();
+
+    await createAccountExportHandler(deps)(req, res as unknown as Response);
+
+    assert.strictEqual(res.statusCode, 200);
+    const parsed = JSON.parse(res.rawText!) as {
+      savedProjects: Array<{ id: string }>;
+      bookmarks: Array<{ id: string }>;
+    };
+    const projectIds = parsed.savedProjects.map((p) => p.id).sort();
+    const bookmarkIds = parsed.bookmarks.map((b) => b.id).sort();
+    assert.deepStrictEqual(projectIds, ['proj-current', 'proj-personal-none', 'proj-personal-uid']);
+    assert.deepStrictEqual(bookmarkIds, ['bm-current', 'bm-personal']);
   });
 
   it('server.ts mounts accountLimiter ahead of requireAuth() on all /api/account routes', () => {

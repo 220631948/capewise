@@ -9,15 +9,18 @@
  *
  * RESPONSIBILITIES:
  *   - Compile a strictly uid-scoped JSON archive covering users/{uid},
- *     user_profiles/{uid}, layer_preferences/{uid}, saved_projects,
- *     bookmarks, watchlists, user-linked support_tickets, and users/{uid}/
- *     Azure Blob metadata inventory
+ *     user_profiles/{uid}, layer_preferences/{uid}, tenant-scoped saved_projects
+ *     and bookmarks (current tenant or personal records), watchlists,
+ *     user-linked support_tickets, and users/{uid}/ Azure Blob metadata inventory
  *   - Evaluate pre-flight deletion blockers (SOLE_WORKSPACE_ADMIN and
  *     ACTIVE_PAID_SUBSCRIPTION) for the authenticated user's tenant
  *   - Enforce recent authentication (auth_time <= 5 minutes) and pre-flight
  *     blockers (HTTP 409) before executing account deletion
  *   - Atomically and idempotently remove users/{uid} and decrement
  *     tenants/{tenantId}.currentUsers (clamped at 0) in a Firestore transaction
+ *   - Preserve shared multi-member tenant saved_projects and bookmarks by
+ *     reassigning ownerUid to a surviving workspace admin (or surviving member)
+ *     while deleting personal or solo-tenant records
  *   - Idempotently purge Firestore user documents, user-owned collections,
  *     Azure Blob users/{uid}/ files, Firebase Storage avatars/{uid}/ objects,
  *     revoke refresh tokens, and delete the Firebase Auth user
@@ -47,6 +50,10 @@
  *     DELETE /api/account -> JSON summary of deleted resources or 403/409/500 structured error
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Reassign shared multi-member tenant saved_projects and
+ *     bookmarks to a surviving tenant member on account deletion instead of
+ *     deleting them, and scope account export saved_projects/bookmarks to the
+ *     user's current tenant or personal records.
  *   - 2026-12-31: Added GET /api/account/deletion-preflight, HTTP 409 blocker
  *     enforcement for SOLE_WORKSPACE_ADMIN and ACTIVE_PAID_SUBSCRIPTION, and
  *     atomic transactional decrement of tenants/{tenantId}.currentUsers.
@@ -121,7 +128,10 @@ export interface FirestoreQuerySnapLike {
   empty: boolean;
   docs: Array<{
     id: string;
-    ref: { delete: () => Promise<unknown> };
+    ref: {
+      delete: () => Promise<unknown>;
+      update?: (data: Record<string, unknown>) => Promise<unknown>;
+    };
     data: () => Record<string, unknown>;
   }>;
 }
@@ -199,6 +209,29 @@ function serializeQueryDocs(snap: FirestoreQuerySnapLike): Array<Record<string, 
   return snap.docs.map((docSnap) => serializeValue({ id: docSnap.id, ...docSnap.data() }) as Record<string, unknown>);
 }
 
+function isRecordInExportScope(
+  docData: Record<string, unknown>,
+  uid: string,
+  currentTenantId: string,
+): boolean {
+  const docTenantId = typeof docData.tenantId === 'string' ? docData.tenantId.trim() : '';
+  if (!docTenantId || docTenantId === uid) {
+    return true;
+  }
+  return currentTenantId !== '' && docTenantId === currentTenantId;
+}
+
+function serializeScopedQueryDocs(
+  snap: FirestoreQuerySnapLike,
+  uid: string,
+  currentTenantId: string,
+): Array<Record<string, unknown>> {
+  if (!snap || snap.empty || !Array.isArray(snap.docs)) return [];
+  return snap.docs
+    .filter((docSnap) => isRecordInExportScope(docSnap.data() ?? {}, uid, currentTenantId))
+    .map((docSnap) => serializeValue({ id: docSnap.id, ...docSnap.data() }) as Record<string, unknown>);
+}
+
 async function deleteDocIfExists(db: FirestoreDbLike, collectionName: string, docId: string): Promise<boolean> {
   try {
     await db.collection(collectionName).doc(docId).delete();
@@ -227,6 +260,80 @@ async function deleteOwnedCollectionDocs(
     deleted += 1;
   }
   return deleted;
+}
+
+async function resolveTenantSuccessorUid(
+  db: FirestoreDbLike,
+  tenantId: string,
+  departingUid: string,
+  cache: Map<string, string | null>,
+): Promise<string | null> {
+  if (cache.has(tenantId)) {
+    return cache.get(tenantId) ?? null;
+  }
+
+  const membersSnap = await db.collection('users').where('tenantId', '==', tenantId).get();
+  const survivingMembers =
+    membersSnap && !membersSnap.empty && Array.isArray(membersSnap.docs)
+      ? membersSnap.docs.filter((docSnap) => docSnap.id !== departingUid)
+      : [];
+
+  if (survivingMembers.length === 0) {
+    cache.set(tenantId, null);
+    return null;
+  }
+
+  const survivingAdmin = survivingMembers.find((docSnap) => {
+    const role = docSnap.data()?.role;
+    return typeof role === 'string' && WORKSPACE_ADMIN_ROLES.has(role.trim());
+  });
+
+  const successorUid = survivingAdmin ? survivingAdmin.id : survivingMembers[0].id;
+  cache.set(tenantId, successorUid);
+  return successorUid;
+}
+
+async function cleanupOrReassignTenantCollectionDocs(
+  db: FirestoreDbLike,
+  collectionName: string,
+  ownerField: string,
+  uid: string,
+  successorCache: Map<string, string | null>,
+): Promise<{ deleted: number; reassigned: number }> {
+  const snap = await db.collection(collectionName).where(ownerField, '==', uid).get();
+  if (!snap || snap.empty || !Array.isArray(snap.docs)) {
+    return { deleted: 0, reassigned: 0 };
+  }
+
+  let deleted = 0;
+  let reassigned = 0;
+
+  for (const docSnap of snap.docs) {
+    const data = docSnap.data() ?? {};
+    const docTenantId = typeof data.tenantId === 'string' ? data.tenantId.trim() : '';
+
+    if (docTenantId && docTenantId !== uid) {
+      const successorUid = await resolveTenantSuccessorUid(db, docTenantId, uid, successorCache);
+      if (successorUid) {
+        if (typeof docSnap.ref.update === 'function') {
+          await docSnap.ref.update({ [ownerField]: successorUid });
+        } else {
+          const docRef = db.collection(collectionName).doc(docSnap.id);
+          if (typeof docRef.update !== 'function') {
+            throw new Error(`Unable to reassign ${collectionName}/${docSnap.id}: update not supported`);
+          }
+          await docRef.update({ [ownerField]: successorUid });
+        }
+        reassigned += 1;
+        continue;
+      }
+    }
+
+    await docSnap.ref.delete();
+    deleted += 1;
+  }
+
+  return { deleted, reassigned };
 }
 
 function resolvePlanDisplayName(planId: string): string {
@@ -432,6 +539,19 @@ export function createAccountExportHandler(deps: AccountRoutesDeps): AccountRout
         deps.listUserBlobs(uid).catch(() => [] as AccountBlobItem[]),
       ]);
 
+      const authedReq = req as AuthedRequest;
+      const claimTenantId =
+        typeof authedReq.auth?.identity?.tenantId === 'string' && authedReq.auth.identity.tenantId.trim()
+          ? authedReq.auth.identity.tenantId.trim()
+          : typeof authedReq.auth?.decodedToken?.tenantId === 'string' && authedReq.auth.decodedToken.tenantId.trim()
+            ? authedReq.auth.decodedToken.tenantId.trim()
+            : '';
+      const profileTenantId =
+        userSnap && userSnap.exists && typeof userSnap.data()?.tenantId === 'string'
+          ? String(userSnap.data()?.tenantId).trim()
+          : '';
+      const currentTenantId = claimTenantId || profileTenantId;
+
       const exportedAt = new Date().toISOString();
       const archive: AccountExportArchive = {
         schemaVersion: '1.0',
@@ -440,8 +560,8 @@ export function createAccountExportHandler(deps: AccountRoutesDeps): AccountRout
         account: serializeDocData(userSnap),
         profile: serializeDocData(profileSnap),
         layerPreferences: serializeDocData(layerPrefsSnap),
-        savedProjects: serializeQueryDocs(projectsSnap),
-        bookmarks: serializeQueryDocs(bookmarksSnap),
+        savedProjects: serializeScopedQueryDocs(projectsSnap, uid, currentTenantId),
+        bookmarks: serializeScopedQueryDocs(bookmarksSnap, uid, currentTenantId),
         watchlists: serializeQueryDocs(watchlistsSnap),
         supportTickets: serializeQueryDocs(ticketsSnap),
         uploadedFiles,
@@ -527,7 +647,9 @@ export function createAccountDeleteHandler(deps: AccountRoutesDeps): AccountRout
         firestoreDocsDeleted: 0,
         tenantSeatDecremented: false,
         savedProjectsDeleted: 0,
+        savedProjectsReassigned: 0,
         bookmarksDeleted: 0,
+        bookmarksReassigned: 0,
         watchlistsDeleted: 0,
         azureBlobsDeleted: 0,
         avatarsDeleted: 0,
@@ -554,14 +676,31 @@ export function createAccountDeleteHandler(deps: AccountRoutesDeps): AccountRout
         }
       }
 
-      // Step 2: Remove user-owned collections (idempotent).
+      // Step 2: Reassign shared multi-member tenant collections or delete personal/solo-tenant docs (idempotent).
+      const successorCache = new Map<string, string | null>();
       try {
-        summary.savedProjectsDeleted = await deleteOwnedCollectionDocs(db, 'saved_projects', 'ownerUid', uid);
+        const projectsResult = await cleanupOrReassignTenantCollectionDocs(
+          db,
+          'saved_projects',
+          'ownerUid',
+          uid,
+          successorCache,
+        );
+        summary.savedProjectsDeleted = projectsResult.deleted;
+        summary.savedProjectsReassigned = projectsResult.reassigned;
       } catch {
         failedSteps.push('firestore:saved_projects');
       }
       try {
-        summary.bookmarksDeleted = await deleteOwnedCollectionDocs(db, 'bookmarks', 'ownerUid', uid);
+        const bookmarksResult = await cleanupOrReassignTenantCollectionDocs(
+          db,
+          'bookmarks',
+          'ownerUid',
+          uid,
+          successorCache,
+        );
+        summary.bookmarksDeleted = bookmarksResult.deleted;
+        summary.bookmarksReassigned = bookmarksResult.reassigned;
       } catch {
         failedSteps.push('firestore:bookmarks');
       }
@@ -631,7 +770,7 @@ export function createAccountDeleteHandler(deps: AccountRoutesDeps): AccountRout
 
       // PII discipline: log only non-PII deletion counts.
       log.log(
-        `[ACCOUNT] account deletion completed docs=${summary.firestoreDocsDeleted} projects=${summary.savedProjectsDeleted} bookmarks=${summary.bookmarksDeleted} watchlists=${summary.watchlistsDeleted} blobs=${summary.azureBlobsDeleted} avatars=${summary.avatarsDeleted}`,
+        `[ACCOUNT] account deletion completed docs=${summary.firestoreDocsDeleted} projects=${summary.savedProjectsDeleted} projectsReassigned=${summary.savedProjectsReassigned} bookmarks=${summary.bookmarksDeleted} bookmarksReassigned=${summary.bookmarksReassigned} watchlists=${summary.watchlistsDeleted} blobs=${summary.azureBlobsDeleted} avatars=${summary.avatarsDeleted}`,
       );
 
       return res.status(200).json({
