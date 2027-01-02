@@ -18,8 +18,9 @@
  *     whenever any required layer is unverified
  *   - Request a server-sealed WCLA Public-Interest Siting Dossier PDF via
  *     POST /api/planning/dossier/generate (reportType: 'liquor_siting_dossier')
- *     for entitled workspace users, or open CommercialSnapshotCheckoutModal
- *     pre-selected to TIER_3_LIQUOR_SITING when unentitled or quota-exhausted
+ *     for entitled workspace users with actionable error recovery, or open
+ *     CommercialSnapshotCheckoutModal pre-selected to TIER_3_LIQUOR_SITING when
+ *     unentitled or quota-exhausted
  *   - Display statutory disclaimer stating results are indicative intelligence
  *     and do not replace a zoning certificate, DLO report, or WCLA adjudication
  *
@@ -35,9 +36,10 @@
  *   - @/services/permitwise/LiquorComplianceService
  *   - @/services/permitwise/LiquorSensitiveSiteScreener
  *   - @/contexts/AuthContext (useOptionalAuth)
- *   - @/utils/apiConfig (resolveApiUrl)
+ *   - @/utils/apiConfig (fetchWithAuthRetry, resolveApiUrl)
  *   - @/utils/blobDownload (downloadBlob)
  *   - @/utils/coordinateGuards (extractValidLngLat, NULL_ISLAND_EPSILON_1E4)
+ *   - @/utils/dossierExportErrors (mapDossierExportError)
  *   - Lazy modal import: @/components/commercial/CommercialSnapshotCheckoutModal
  *
  * DATA FLOW:
@@ -46,15 +48,15 @@
  *           card, and server-sealed WCLA siting dossier PDF or checkout modal
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Removed client-side preview-seal PDF generation; routed
- *     entitled workspace exports to POST /api/planning/dossier/generate and
- *     opened CommercialSnapshotCheckoutModal (TIER_3_LIQUOR_SITING) on
- *     unentitled or 402 QUOTA_EXHAUSTED responses.
+ *   - 2027-01-01: Routed sealed PDF export through POST /api/planning/dossier/generate
+ *     via fetchWithAuthRetry with mapDossierExportError recovery and preserved
+ *     CommercialSnapshotCheckoutModal (TIER_3_LIQUOR_SITING) on unentitled or
+ *     402 QUOTA_EXHAUSTED responses.
  *   - 2026-12-31: Initial creation for Western Cape liquor licensing siting workbench.
  *
  * AI AGENT NOTES:
  *   - Use only Tailwind v4 semantic design tokens from src/index.css.
- *   - Never generate unbilled preview-seal PDFs in the browser.
+ *   - Never generate client-side CW- seals or fall back to unsealed browser PDFs.
  *   - Never render governance markers (§N) or internal jargon in UI copy.
  * ============================================================
  */
@@ -88,8 +90,9 @@ import {
 } from '@/services/permitwise/LiquorSensitiveSiteScreener';
 import type { LayerAttestation } from '@/services/permitwise/PermitWiseScreeningOrchestrator';
 import { extractValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
+import { fetchWithAuthRetry, resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
-import { resolveApiUrl } from '@/utils/apiConfig';
+import { mapDossierExportError, type DossierExportErrorPayload } from '@/utils/dossierExportErrors';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 
@@ -228,6 +231,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
 
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [exportStatusMessage, setExportStatusMessage] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [lastSealShortCode, setLastSealShortCode] = useState<string | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
 
@@ -289,11 +293,12 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
     setScreeningError(null);
     setLastSealShortCode(null);
     setExportStatusMessage(null);
+    setExportError(null);
   }, [validLng, validLat, parcelId]);
 
   const handleExportSealedPdf = async () => {
     if (!validCoords) {
-      setExportStatusMessage(
+      setExportError(
         'Cannot seal a WCLA siting dossier without valid Cape Town parcel coordinates.',
       );
       return;
@@ -301,6 +306,8 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
 
     setIsExportingPdf(true);
     setExportStatusMessage(null);
+    setExportError(null);
+    setLastSealShortCode(null);
     try {
       const idToken =
         user && typeof user.getIdToken === 'function'
@@ -315,82 +322,86 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
         return;
       }
 
-      const response = await fetch(resolveApiUrl('/api/planning/dossier/generate'), {
+      const requestBody: Record<string, unknown> = {
+        reportType: 'liquor_siting_dossier',
+        profile: 'TIER_3_LIQUOR_SITING',
+        parcelId: parcelId || `cct-${erfNumber || 'parcel'}`,
+        erfNumber: erfNumber || parcelId || '',
+        suburb: suburb || 'Cape Town Metro',
+        zoningCode: compliance.normalizedZoneCode || zoningCode || '',
+        valuationZar:
+          typeof officialRollValue === 'number' && Number.isFinite(officialRollValue)
+            ? officialRollValue
+            : 0,
+        coordinates: [validCoords[0], validCoords[1]],
+        licenceType,
+        venueSubtype,
+        proposedTradingWindow: {
+          closingHour24,
+          sundayTradingRequested,
+        },
+      };
+      if (screeningResult) {
+        requestBody.sensitiveScreening = screeningResult;
+      }
+
+      const response = await fetchWithAuthRetry(resolveApiUrl('/api/planning/dossier/generate'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
         },
-        body: JSON.stringify({
-          reportType: 'liquor_siting_dossier',
-          profile: 'TIER_3_LIQUOR_SITING',
-          parcelId: parcelId || `cct-${erfNumber || 'parcel'}`,
-          erfNumber: erfNumber || parcelId || 'Unverified',
-          suburb: suburb || 'Cape Town Metro',
-          zoningCode: compliance.normalizedZoneCode || zoningCode || 'UNVERIFIED',
-          coordinates: [validCoords[0], validCoords[1]],
-          ...(typeof officialRollValue === 'number' && Number.isFinite(officialRollValue)
-            ? { valuationZar: officialRollValue }
-            : {}),
-          licenceType,
-          venueSubtype,
-          proposedTradingWindow: {
-            closingHour24,
-            sundayTradingRequested,
-          },
-          ...(screeningResult ? { sensitiveScreening: screeningResult } : {}),
-        }),
+        body: JSON.stringify(requestBody),
       });
 
+      const payload = (await response.json().catch(() => null)) as
+        | (DossierExportErrorPayload & {
+            pdfBase64?: string;
+            shortCode?: string;
+            filename?: string;
+          })
+        | null;
+
       if (!response.ok) {
-        const errBody = (await response.json().catch(() => ({}))) as {
-          error?: string;
-          code?: string;
-        };
+        const mapped = mapDossierExportError(response.status, payload);
         if (
           response.status === 401 ||
           response.status === 402 ||
           response.status === 403 ||
-          errBody.code === 'QUOTA_EXHAUSTED'
+          payload?.code === 'QUOTA_EXHAUSTED'
         ) {
-          setExportStatusMessage(
-            errBody.error ||
-              'Workspace export quota exhausted or entitlement required. Purchase a standalone WCLA Liquor Siting Dossier to continue.',
-          );
+          setExportStatusMessage(mapped.message);
           setCheckoutOpen(true);
           return;
         }
-        throw new Error(
-          errBody.error || `Failed to generate server-sealed WCLA siting dossier (HTTP ${response.status}).`,
-        );
+        setExportError(mapped.message);
+        return;
       }
 
-      const payload = (await response.json()) as {
-        pdfBase64?: string;
-        filename?: string;
-        shortCode?: string;
-      };
-      if (!payload.pdfBase64) {
-        throw new Error('Server returned an empty sealed WCLA dossier payload.');
+      if (!payload?.pdfBase64 || !payload?.shortCode) {
+        setExportError(
+          'The server did not return a sealed PDF document. Please try again in a moment.',
+        );
+        return;
       }
 
       const pdfBytes = decodeBase64PdfBytes(payload.pdfBase64);
-      const shortCode = payload.shortCode || 'SEALED';
       const safeSlug = (erfNumber || parcelId || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const filename =
-        payload.filename || `CapeWise_WCLA_Liquor_Siting_Dossier_${safeSlug}_${shortCode}.pdf`;
       const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+      const filename =
+        payload.filename ||
+        `CapeWise_WCLA_Liquor_Siting_Dossier_${safeSlug}_${payload.shortCode}.pdf`;
       downloadBlob(blob, filename);
 
-      setLastSealShortCode(shortCode);
+      setLastSealShortCode(payload.shortCode);
       setExportStatusMessage(
-        `Server-sealed WCLA public-interest siting dossier exported (Seal ${shortCode}).`,
+        `Server-sealed WCLA public-interest siting dossier exported (Seal ${payload.shortCode}).`,
       );
     } catch (err) {
-      setExportStatusMessage(
+      setExportError(
         err instanceof Error
           ? err.message
-          : 'Failed to generate sealed WCLA siting dossier PDF.',
+          : 'Unable to reach the sealing service. Check your connection and try again.',
       );
     } finally {
       setIsExportingPdf(false);
@@ -525,6 +536,16 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
             </label>
           </div>
         </div>
+
+        {exportError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 px-3.5 py-2.5 rounded-lg bg-state-error-bg border border-state-error-border text-xs text-state-error"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="min-w-0 whitespace-normal break-words">{exportError}</span>
+          </div>
+        )}
 
         {exportStatusMessage && (
           <div
