@@ -88,6 +88,7 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 import { CAD_DXF_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import { PublicScreenerHandoffStrip } from '@/components/commercial/PublicScreenerHandoffStrip';
 import {
   CAD_PREVIEW_ZONING_OPTIONS,
   buildCadPreviewPath,
@@ -1151,6 +1152,16 @@ export const CadPreviewPage: React.FC = () => {
             </div>
           </aside>
         </div>
+
+        <PublicScreenerHandoffStrip
+          currentRoute="/cad-preview"
+          parcelOverride={{
+            erf: activeParcel.erfNumber || null,
+            suburb: activeParcel.suburb || null,
+            zoning: zoningCode || null,
+            sg26: activeParcel.sg26Code || null,
+          }}
+        />
 
         {/* Canonical Statutory Disclaimer & Related Tools Footer */}
         <footer className="rounded-xl border border-border-default bg-elevated p-5 space-y-3 text-xs text-fg-secondary">

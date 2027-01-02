@@ -144,6 +144,46 @@ describe('PublicParcelContext', () => {
     const overriddenRates = builders.buildRatesLink({ val: 6_500_000 });
     assert.ok(overriddenRates.includes('val=6500000'));
     assert.ok(overriddenRates.includes('erf=1029'));
+
+    // Newer public screeners receive non-PII parcel parameters cleanly via builders and resolveToolHref
+    const microDevHref = builders.resolveToolHref('/micro-developer');
+    assert.ok(microDevHref.startsWith('/micro-developer?'));
+    assert.ok(microDevHref.includes('zone=SR1'));
+    assert.ok(microDevHref.includes('area=720'));
+    assert.ok(microDevHref.includes('erf=1029'));
+    assert.ok(microDevHref.includes('suburb=Retreat'));
+    assert.ok(microDevHref.includes('sg26=C01600070000102900000'));
+
+    const hospitalityHref = builders.resolveToolHref('/hospitality-screener');
+    assert.ok(hospitalityHref.startsWith('/hospitality-screener?'));
+    assert.ok(hospitalityHref.includes('zone=SR1'));
+    assert.ok(hospitalityHref.includes('erf=1029'));
+    assert.ok(hospitalityHref.includes('suburb=Retreat'));
+
+    const waterHref = builders.resolveToolHref('/water-resilience');
+    assert.ok(waterHref.startsWith('/water-resilience?'));
+    assert.ok(waterHref.includes('erf=1029'));
+    assert.ok(waterHref.includes('suburb=Retreat'));
+
+    const semigrationHref = builders.resolveToolHref('/semigration-screener');
+    assert.ok(semigrationHref.startsWith('/semigration-screener?'));
+    assert.ok(semigrationHref.includes('erf=1029'));
+    assert.ok(semigrationHref.includes('suburb=Retreat'));
+
+    const cadHref = builders.resolveToolHref('/cad-preview');
+    assert.ok(cadHref.startsWith('/cad-preview?'));
+    assert.ok(cadHref.includes('erf=1029'));
+    assert.ok(cadHref.includes('suburb=Retreat'));
+    assert.ok(cadHref.includes('zone=SR1'));
+    assert.ok(cadHref.includes('sg26=C01600070000102900000'));
+
+    const sellReadyHref = builders.resolveToolHref('/sell-ready');
+    assert.ok(sellReadyHref.startsWith('/sell-ready?'));
+    assert.ok(sellReadyHref.includes('val=5200000'));
+    assert.ok(sellReadyHref.includes('erf=1029'));
+    assert.ok(sellReadyHref.includes('suburb=Retreat'));
+
+    assert.strictEqual(builders.resolveToolHref('/developers'), '/developers');
   });
 
   it('renders safely via SSR without window or sessionStorage', () => {

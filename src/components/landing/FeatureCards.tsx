@@ -130,6 +130,7 @@ import {
   LayerChip,
   SpatialSectionHeader,
 } from "@/components/landing/spatial/SpatialPrimitives";
+import { PUBLIC_ACQUISITION_ROUTES } from "@/config/publicNavCatalog";
 
 type AccentVariant = "primary" | "cyan" | "emerald" | "amber";
 type LayerColor = "primary" | "cyan" | "emerald" | "amber";
@@ -378,6 +379,52 @@ export const FeatureCards: React.FC = () => {
               </SpatialCard>
             );
           })}
+        </div>
+
+        {/* Catalog-backed strip exposing all specialized public acquisition tools */}
+        <div
+          aria-label="Specialized public screeners and developer tools"
+          className="mt-10 rounded-2xl border border-border-default bg-elevated/70 p-6"
+        >
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-primary-400">
+                Public Screeners &amp; Tools — Guest Access
+              </p>
+              <h3 className="mt-1 font-display text-lg font-semibold text-fg-primary">
+                Run indicative Cape Town checks directly without signing in
+              </h3>
+            </div>
+            <p className="text-xs text-fg-secondary max-w-md">
+              Advisory screening only — confirm statutory determinations, tariffs, and compliance certificates with the City or a registered professional.
+            </p>
+          </div>
+          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {PUBLIC_ACQUISITION_ROUTES.filter(
+              (route) =>
+                route.canonicalTarget !== "/rates" &&
+                route.canonicalTarget !== "/second-dwelling" &&
+                route.canonicalTarget !== "/str-screener" &&
+                route.canonicalTarget !== "/verify",
+            ).map((route) => (
+              <Link
+                key={route.canonicalTarget}
+                to={route.canonicalTarget}
+                className="group flex min-h-[44px] flex-col justify-between gap-1.5 rounded-xl border border-border-default bg-canvas/80 p-4 transition-colors hover:border-primary-500/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <span className="flex items-center justify-between gap-2 text-sm font-semibold text-fg-primary group-hover:text-primary-300">
+                  <span>{route.label}</span>
+                  <ArrowRight
+                    className="h-4 w-4 shrink-0 text-primary-400 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+                    aria-hidden="true"
+                  />
+                </span>
+                <span className="text-xs leading-relaxed text-fg-secondary line-clamp-2">
+                  {route.description}
+                </span>
+              </Link>
+            ))}
+          </div>
         </div>
       </div>
     </section>

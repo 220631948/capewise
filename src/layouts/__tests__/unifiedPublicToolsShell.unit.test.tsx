@@ -11,26 +11,20 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  PUBLIC_ACQUISITION_ROUTES,
+  PUBLIC_EXPLORER_ROUTES,
+  PUBLIC_TOOL_ROUTES,
+} from '@/config/publicNavCatalog';
 
 const REPO_ROOT = path.resolve(process.cwd());
 
-const FIVE_PUBLIC_EXPLORERS = [
-  '/app/heritage',
-  '/app/suburbs',
-  '/app/services/billing',
-  '/app/services/arrears',
-  '/app/services/valuations',
-] as const;
-
-const FOUR_PUBLIC_TOOLS = [
-  '/rates',
-  '/second-dwelling',
-  '/str-screener',
-  '/verify',
-] as const;
+const CATALOG_PUBLIC_EXPLORERS = PUBLIC_EXPLORER_ROUTES.map((entry) => entry.fullPath);
+const CATALOG_PUBLIC_TOOLS = PUBLIC_TOOL_ROUTES.map((entry) => entry.fullPath);
+const CATALOG_PUBLIC_ACQUISITION = PUBLIC_ACQUISITION_ROUTES.map((entry) => entry.fullPath);
 
 describe('Unified interactive tools shell and public navigation contracts', () => {
-  it('mounts all four public interactive tools under AppRouteShell without forcing auth hydration', () => {
+  it('mounts all catalog-backed public interactive tools under AppRouteShell without forcing auth hydration', () => {
     const appSource = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
     const appRouteShellSource = fs.readFileSync(path.join(REPO_ROOT, 'src/layouts/AppRouteShell.tsx'), 'utf8');
     const appLayoutSource = fs.readFileSync(path.join(REPO_ROOT, 'src/layouts/AppLayout.tsx'), 'utf8');
@@ -41,7 +35,10 @@ describe('Unified interactive tools shell and public navigation contracts', () =
     assert.ok(publicToolsShellBlock, 'src/App.tsx must mount top-level public tools inside <Route element={<AppRouteShell />}>');
     const blockBody = publicToolsShellBlock[1];
 
-    for (const routePath of [...FOUR_PUBLIC_TOOLS, '/verify/:sealId']) {
+    assert.ok(CATALOG_PUBLIC_TOOLS.includes('/micro-developer'), 'PUBLIC_TOOL_ROUTES must include /micro-developer');
+    assert.ok(CATALOG_PUBLIC_TOOLS.includes('/water-resilience'), 'PUBLIC_TOOL_ROUTES must include /water-resilience');
+
+    for (const routePath of [...CATALOG_PUBLIC_TOOLS, '/verify/:sealId']) {
       assert.ok(
         blockBody.includes(`path="${routePath}"`),
         `Expected ${routePath} to be mounted inside <Route element={<AppRouteShell />}>`,
@@ -58,7 +55,7 @@ describe('Unified interactive tools shell and public navigation contracts', () =
     );
   });
 
-  it('exposes all 5 public /app/* explorers and 4 public tools in PublicLayout without Radix imports', () => {
+  it('exposes all catalog public explorers and acquisition routes in PublicLayout without Radix imports or hardcoded duplicates', () => {
     const publicLayoutSource = fs.readFileSync(path.join(REPO_ROOT, 'src/layouts/PublicLayout.tsx'), 'utf8');
     const publicNavCatalogSource = fs.readFileSync(path.join(REPO_ROOT, 'src/config/publicNavCatalog.ts'), 'utf8');
 
@@ -67,21 +64,31 @@ describe('Unified interactive tools shell and public navigation contracts', () =
       'PublicLayout must remain free of @radix-ui imports to preserve landing chunk budget',
     );
     assert.ok(
-      publicLayoutSource.includes('PUBLIC_EXPLORER_ROUTES') && publicLayoutSource.includes('PUBLIC_TOOL_ROUTES'),
-      'PublicLayout must consume shared PUBLIC_EXPLORER_ROUTES and PUBLIC_TOOL_ROUTES from publicNavCatalog',
+      publicLayoutSource.includes('getReadyPublicExplorerRoutes') &&
+        publicLayoutSource.includes('PUBLIC_TOOLS_MENU_ROUTES') &&
+        publicLayoutSource.includes('PUBLIC_HEADER_PRIMARY_ACQUISITION_ROUTES'),
+      'PublicLayout must consume shared explorer and acquisition catalogs from publicNavCatalog',
     );
 
-    for (const explorerPath of FIVE_PUBLIC_EXPLORERS) {
+    for (const duplicateTarget of ['/cad-preview', '/sell-ready', '/developers']) {
+      assert.ok(
+        !publicLayoutSource.includes(`to="${duplicateTarget}"`) &&
+          !publicLayoutSource.includes(`to='${duplicateTarget}'`),
+        `PublicLayout must not hardcode duplicate Link to="${duplicateTarget}"`,
+      );
+    }
+
+    for (const explorerPath of CATALOG_PUBLIC_EXPLORERS) {
       assert.ok(
         publicLayoutSource.includes(`'${explorerPath}'`) || publicNavCatalogSource.includes(`'${explorerPath}'`),
         `PublicLayout (or publicNavCatalog) must expose public explorer ${explorerPath}`,
       );
     }
 
-    for (const toolPath of FOUR_PUBLIC_TOOLS) {
+    for (const toolPath of CATALOG_PUBLIC_ACQUISITION) {
       assert.ok(
         publicLayoutSource.includes(`'${toolPath}'`) || publicNavCatalogSource.includes(`'${toolPath}'`),
-        `PublicLayout (or publicNavCatalog) must expose public tool ${toolPath}`,
+        `PublicLayout (or publicNavCatalog) must expose public acquisition route ${toolPath}`,
       );
     }
 

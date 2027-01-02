@@ -59,16 +59,199 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { XMLParser } from 'fast-xml-parser';
 import ts from 'typescript';
-import { APP_ROUTE_TABLE } from '../../src/config/appRouteTable.ts';
+import { APP_ROUTE_TABLE, PUBLIC_TOOL_ROUTE_TABLE } from '../../src/config/appRouteTable.ts';
 import {
   getReadyPublicExplorerRoutes,
+  PUBLIC_ACQUISITION_ROUTES,
   PUBLIC_EXPLORER_ROUTES,
+  PUBLIC_HEADER_PRIMARY_ACQUISITION_ROUTES,
   PUBLIC_TOOL_ROUTES,
+  PUBLIC_TOOLS_MENU_ROUTES,
 } from '../../src/config/publicNavCatalog.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-const PROMOTED_PUBLIC_SCREENERS = ['/rates', '/second-dwelling', '/str-screener'];
+/**
+ * Explicit allowlist of mounted routes under PublicLayout / top-level AppRouteShell
+ * that are NOT public acquisition pages (root, auth, redirects, legal, support,
+ * commercial payment callbacks, data catalog, parameterized detail, or wildcard 404).
+ */
+const NON_ACQUISITION_PUBLIC_ROUTE_ALLOWLIST = new Set([
+  '/',
+  '/sign-in',
+  '/signin',
+  '/login',
+  '/sign-up',
+  '/signup',
+  '/join',
+  '/register-tenant',
+  '/sources',
+  '/sources/:sourceId',
+  '/pricing',
+  '/privacy',
+  '/paia',
+  '/terms',
+  '/support',
+  '/support/report-recovery',
+  '/commercial/success',
+  '/commercial/cancel',
+  '/pilot',
+  '/verify/:sealId',
+  '*',
+]);
+
+const SEVEN_NEWER_ACQUISITION_ROUTES = [
+  '/micro-developer',
+  '/water-resilience',
+  '/hospitality-screener',
+  '/semigration-screener',
+  '/sell-ready',
+  '/cad-preview',
+  '/developers',
+];
+
+/**
+ * Extract mounted public <Route path="..."> declarations under <Route element={<PublicLayout />}>
+ * and top-level <Route element={<AppRouteShell />}> (excluding path="/app") from src/App.tsx
+ * via the TypeScript compiler AST.
+ */
+function extractMountedPublicRoutes(appSourceText) {
+  const sourceFile = ts.createSourceFile(
+    'App.tsx',
+    appSourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+
+  const publicLayoutRoutes = [];
+  const appShellPublicRoutes = [];
+
+  function getJsxTagName(openingOrSelfClosing) {
+    return openingOrSelfClosing.tagName.getText(sourceFile);
+  }
+
+  function getStringAttr(attrs, attrName) {
+    for (const prop of attrs.properties) {
+      if (!ts.isJsxAttribute(prop)) continue;
+      if (prop.name.getText(sourceFile) !== attrName) continue;
+      if (!prop.initializer) return null;
+      if (ts.isStringLiteral(prop.initializer)) {
+        return prop.initializer.text;
+      }
+      if (
+        ts.isJsxExpression(prop.initializer) &&
+        prop.initializer.expression &&
+        (ts.isStringLiteral(prop.initializer.expression) ||
+          ts.isNoSubstitutionTemplateLiteral(prop.initializer.expression))
+      ) {
+        return prop.initializer.expression.text;
+      }
+    }
+    return null;
+  }
+
+  function getElementComponentName(attrs) {
+    for (const prop of attrs.properties) {
+      if (!ts.isJsxAttribute(prop)) continue;
+      if (prop.name.getText(sourceFile) !== 'element') continue;
+      if (!prop.initializer || !ts.isJsxExpression(prop.initializer)) continue;
+      const expr = prop.initializer.expression;
+      if (!expr) continue;
+      if (ts.isJsxSelfClosingElement(expr)) {
+        return expr.tagName.getText(sourceFile);
+      }
+      if (ts.isJsxElement(expr)) {
+        return expr.openingElement.tagName.getText(sourceFile);
+      }
+    }
+    return null;
+  }
+
+  function collectChildRoutePaths(node, targetList) {
+    if (ts.isJsxSelfClosingElement(node) && getJsxTagName(node) === 'Route') {
+      const routePath = getStringAttr(node.attributes, 'path');
+      if (routePath) {
+        targetList.push(routePath);
+      }
+      return;
+    }
+    if (ts.isJsxElement(node) && getJsxTagName(node.openingElement) === 'Route') {
+      const routePath = getStringAttr(node.openingElement.attributes, 'path');
+      if (routePath) {
+        targetList.push(routePath);
+      }
+      for (const child of node.children) {
+        collectChildRoutePaths(child, targetList);
+      }
+      return;
+    }
+    ts.forEachChild(node, (child) => collectChildRoutePaths(child, targetList));
+  }
+
+  function visit(node) {
+    if (ts.isJsxElement(node) && getJsxTagName(node.openingElement) === 'Route') {
+      const attrs = node.openingElement.attributes;
+      const routePath = getStringAttr(attrs, 'path');
+      const elementName = getElementComponentName(attrs);
+
+      if (elementName === 'PublicLayout' && !routePath) {
+        for (const child of node.children) {
+          collectChildRoutePaths(child, publicLayoutRoutes);
+        }
+        return;
+      }
+
+      if (elementName === 'AppRouteShell' && !routePath) {
+        for (const child of node.children) {
+          collectChildRoutePaths(child, appShellPublicRoutes);
+        }
+        return;
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return {
+    publicLayoutRoutes,
+    appShellPublicRoutes,
+    allPublicRoutes: [...publicLayoutRoutes, ...appShellPublicRoutes],
+  };
+}
+
+/**
+ * Evaluate parity between AST-extracted mounted public routes in src/App.tsx
+ * and public/sitemap.xml + publicNavCatalog.ts + appRouteTable.ts.
+ */
+function findPublicRouteParityGaps({
+  appSourceText,
+  sitemapPaths,
+  catalogPaths,
+  publicToolRouteTablePaths,
+}) {
+  const { publicLayoutRoutes, appShellPublicRoutes, allPublicRoutes } =
+    extractMountedPublicRoutes(appSourceText);
+
+  const acquisitionRoutes = allPublicRoutes.filter(
+    (routePath) => !NON_ACQUISITION_PUBLIC_ROUTE_ALLOWLIST.has(routePath),
+  );
+
+  const missingFromSitemap = acquisitionRoutes.filter((p) => !sitemapPaths.has(p));
+  const missingFromCatalog = acquisitionRoutes.filter((p) => !catalogPaths.has(p));
+  const missingFromRouteTable = appShellPublicRoutes.filter(
+    (p) => !publicToolRouteTablePaths.has(p),
+  );
+
+  return {
+    publicLayoutRoutes,
+    appShellPublicRoutes,
+    acquisitionRoutes,
+    missingFromSitemap,
+    missingFromCatalog,
+    missingFromRouteTable,
+  };
+}
 
 /**
  * Materialize parameterized route templates (e.g. `/app/areas/:areaId`) into
@@ -281,10 +464,50 @@ describe('Public SEO, crawler, header, and landing-link parity drift guard', () 
       );
     }
 
-    for (const screenerPath of PROMOTED_PUBLIC_SCREENERS) {
+    const appSourceText = readFileSync(resolve(ROOT, 'src/App.tsx'), 'utf8');
+    const catalogPaths = new Set(PUBLIC_ACQUISITION_ROUTES.map((entry) => entry.canonicalTarget));
+    const publicToolTablePaths = new Set(PUBLIC_TOOL_ROUTE_TABLE.map((entry) => entry.fullPath));
+    const publicToolNavPaths = new Set(PUBLIC_TOOL_ROUTES.map((entry) => entry.canonicalTarget));
+
+    const parity = findPublicRouteParityGaps({
+      appSourceText,
+      sitemapPaths,
+      catalogPaths,
+      publicToolRouteTablePaths: publicToolTablePaths,
+    });
+
+    assert.ok(
+      parity.acquisitionRoutes.length >= SEVEN_NEWER_ACQUISITION_ROUTES.length,
+      'AST extractor must discover mounted public acquisition routes from src/App.tsx',
+    );
+    assert.deepEqual(
+      parity.missingFromSitemap,
+      [],
+      `Mounted public acquisition routes missing from public/sitemap.xml: ${parity.missingFromSitemap.join(', ')}`,
+    );
+    assert.deepEqual(
+      parity.missingFromCatalog,
+      [],
+      `Mounted public acquisition routes missing from PUBLIC_ACQUISITION_ROUTES in src/config/publicNavCatalog.ts: ${parity.missingFromCatalog.join(', ')}`,
+    );
+    assert.deepEqual(
+      parity.missingFromRouteTable,
+      [],
+      `AppRouteShell public tool routes missing from PUBLIC_TOOL_ROUTE_TABLE in src/config/appRouteTable.ts: ${parity.missingFromRouteTable.join(', ')}`,
+    );
+
+    for (const appShellRoute of parity.appShellPublicRoutes) {
+      if (appShellRoute.includes(':')) continue;
       assert.ok(
-        sitemapPaths.has(screenerPath),
-        `Promoted public screener ${screenerPath} is missing from public/sitemap.xml`,
+        publicToolNavPaths.has(appShellRoute),
+        `AppRouteShell public tool route ${appShellRoute} is missing from PUBLIC_TOOL_ROUTES in src/config/publicNavCatalog.ts`,
+      );
+    }
+
+    for (const routePath of SEVEN_NEWER_ACQUISITION_ROUTES) {
+      assert.ok(
+        sitemapPaths.has(routePath),
+        `Public acquisition route ${routePath} is missing from public/sitemap.xml`,
       );
     }
 
@@ -435,9 +658,27 @@ describe('Public SEO, crawler, header, and landing-link parity drift guard', () 
         featureCardsSrc.includes(`"${target}"`) || featureCardsSrc.includes(`'${target}'`),
         `FeatureCards.tsx must link to ${target}`,
       );
+    }
+
+    assert.ok(
+      featureCardsSrc.includes('PUBLIC_ACQUISITION_ROUTES'),
+      'FeatureCards.tsx must surface newer public acquisition routes from PUBLIC_ACQUISITION_ROUTES',
+    );
+    assert.ok(
+      solutionsSrc.includes('PUBLIC_ACQUISITION_ROUTES'),
+      'CustomerSolutionsSection.tsx must surface public acquisition routes from PUBLIC_ACQUISITION_ROUTES',
+    );
+    assert.ok(
+      solutionsSrc.includes('"/app/suburbs"') || solutionsSrc.includes("'/app/suburbs'"),
+      'CustomerSolutionsSection.tsx must link to /app/suburbs',
+    );
+
+    // PublicLayout must consume catalog-backed arrays with zero hardcoded duplicate links
+    for (const duplicateTarget of ['/cad-preview', '/sell-ready', '/developers']) {
       assert.ok(
-        solutionsSrc.includes(`"${target}"`) || solutionsSrc.includes(`'${target}'`),
-        `CustomerSolutionsSection.tsx must link to ${target}`,
+        !publicLayoutSrc.includes(`to="${duplicateTarget}"`) &&
+          !publicLayoutSrc.includes(`to='${duplicateTarget}'`),
+        `PublicLayout.tsx must not hardcode duplicate Link to="${duplicateTarget}"; render from publicNavCatalog.ts instead`,
       );
     }
 
@@ -460,18 +701,81 @@ describe('Public SEO, crawler, header, and landing-link parity drift guard', () 
         footerTargets.add(entry.canonicalTarget);
       }
     }
-    if (footerSection.includes('PUBLIC_TOOL_ROUTES.map')) {
+    if (footerSection.includes('PUBLIC_TOOLS_MENU_ROUTES.map')) {
+      for (const entry of PUBLIC_TOOLS_MENU_ROUTES) {
+        footerTargets.add(entry.canonicalTarget);
+      }
+    } else if (footerSection.includes('PUBLIC_TOOL_ROUTES.map')) {
       for (const entry of PUBLIC_TOOL_ROUTES) {
         footerTargets.add(entry.canonicalTarget);
       }
     }
+    if (footerSection.includes('PUBLIC_HEADER_PRIMARY_ACQUISITION_ROUTES.map')) {
+      for (const entry of PUBLIC_HEADER_PRIMARY_ACQUISITION_ROUTES) {
+        footerTargets.add(entry.canonicalTarget);
+      }
+    }
 
-    for (const footerTarget of ['/second-dwelling', '/str-screener', '/app/suburbs', '/app/heritage']) {
+    for (const footerTarget of [
+      '/second-dwelling',
+      '/str-screener',
+      '/app/suburbs',
+      '/app/heritage',
+      ...SEVEN_NEWER_ACQUISITION_ROUTES,
+    ]) {
       assert.ok(
         footerTargets.has(footerTarget),
         `PublicLayout.tsx footer must link to ${footerTarget} directly or via publicNavCatalog`,
       );
     }
+  });
+
+  it('AST drift guard fails when an unregistered public route is added to App.tsx or removed from sitemap.xml', () => {
+    const appSourceText = readFileSync(resolve(ROOT, 'src/App.tsx'), 'utf8');
+    const xmlRaw = readFileSync(resolve(ROOT, 'public/sitemap.xml'), 'utf8');
+    const parser = new XMLParser({ ignoreAttributes: false });
+    const parsed = parser.parse(xmlRaw);
+    const sitemapPaths = new Set(parsed.urlset.url.map((entry) => new URL(entry.loc).pathname));
+    const catalogPaths = new Set(PUBLIC_ACQUISITION_ROUTES.map((entry) => entry.canonicalTarget));
+    const publicToolTablePaths = new Set(PUBLIC_TOOL_ROUTE_TABLE.map((entry) => entry.fullPath));
+
+    // 1. Simulate adding an unregistered public route inside <Route element={<AppRouteShell />}>
+    const mutatedApp = appSourceText.replace(
+      '<Route path="/water-resilience"',
+      '<Route path="/unregistered-test-screener" element={<div />} />\n                    <Route path="/water-resilience"',
+    );
+    const addedRouteCheck = findPublicRouteParityGaps({
+      appSourceText: mutatedApp,
+      sitemapPaths,
+      catalogPaths,
+      publicToolRouteTablePaths: publicToolTablePaths,
+    });
+    assert.ok(
+      addedRouteCheck.missingFromSitemap.includes('/unregistered-test-screener'),
+      'AST drift guard must flag unregistered public routes missing from sitemap.xml',
+    );
+    assert.ok(
+      addedRouteCheck.missingFromCatalog.includes('/unregistered-test-screener'),
+      'AST drift guard must flag unregistered public routes missing from publicNavCatalog.ts',
+    );
+    assert.ok(
+      addedRouteCheck.missingFromRouteTable.includes('/unregistered-test-screener'),
+      'AST drift guard must flag unregistered AppRouteShell tools missing from appRouteTable.ts',
+    );
+
+    // 2. Simulate removing /water-resilience from sitemap.xml
+    const degradedSitemap = new Set(sitemapPaths);
+    degradedSitemap.delete('/water-resilience');
+    const removedSitemapCheck = findPublicRouteParityGaps({
+      appSourceText,
+      sitemapPaths: degradedSitemap,
+      catalogPaths,
+      publicToolRouteTablePaths: publicToolTablePaths,
+    });
+    assert.ok(
+      removedSitemapCheck.missingFromSitemap.includes('/water-resilience'),
+      'AST drift guard must fail when any of the seven newer acquisition routes is removed from sitemap.xml',
+    );
   });
 
   it('Drift-guard evaluators detect regressions when public overrides are removed', () => {

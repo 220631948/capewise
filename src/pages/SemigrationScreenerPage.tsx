@@ -87,6 +87,7 @@ import {
 } from '@/hooks/useCommercialErfLookup';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/useToast';
+import { PublicScreenerHandoffStrip } from '@/components/commercial/PublicScreenerHandoffStrip';
 import {
   DEFAULT_DOSSIER_PRIVACY_MODE,
   DOSSIER_TIERS,
@@ -1001,6 +1002,14 @@ export const SemigrationScreenerPage: React.FC = () => {
             </div>
           </section>
         </div>
+
+        <PublicScreenerHandoffStrip
+          currentRoute="/semigration-screener"
+          parcelOverride={{
+            erf: activeErfNumber || null,
+            suburb: activeSuburb || null,
+          }}
+        />
 
         <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
           <span>

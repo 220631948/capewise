@@ -148,9 +148,11 @@ export const APP_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
 export const PUBLIC_TOOL_ROUTE_TABLE: readonly AppRouteTableEntry[] = [
   { path: 'rates', fullPath: '/rates', canonicalTarget: '/rates', disposition: 'nav', guard: 'public' },
   { path: 'second-dwelling', fullPath: '/second-dwelling', canonicalTarget: '/second-dwelling', disposition: 'nav', guard: 'public' },
+  { path: 'micro-developer', fullPath: '/micro-developer', canonicalTarget: '/micro-developer', disposition: 'nav', guard: 'public' },
   { path: 'str-screener', fullPath: '/str-screener', canonicalTarget: '/str-screener', disposition: 'nav', guard: 'public' },
   { path: 'hospitality-screener', fullPath: '/hospitality-screener', canonicalTarget: '/hospitality-screener', disposition: 'nav', guard: 'public' },
   { path: 'liquor-screener', fullPath: '/liquor-screener', canonicalTarget: '/liquor-screener', disposition: 'nav', guard: 'public' },
+  { path: 'water-resilience', fullPath: '/water-resilience', canonicalTarget: '/water-resilience', disposition: 'nav', guard: 'public' },
   { path: 'semigration-screener', fullPath: '/semigration-screener', canonicalTarget: '/semigration-screener', disposition: 'nav', guard: 'public' },
   { path: 'wayleave-screener', fullPath: '/wayleave-screener', canonicalTarget: '/wayleave-screener', disposition: 'nav', guard: 'public' },
   { path: 'inclusionary-housing', fullPath: '/inclusionary-housing', canonicalTarget: '/inclusionary-housing', disposition: 'nav', guard: 'public' },
