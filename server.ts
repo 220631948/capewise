@@ -525,6 +525,7 @@ import { getLiveErfRecordById } from './src/source_connectors/cctOpenDataClient.
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { createEngine, parseCorridorInput } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
+import { recordPlanningAgentActivity } from './src/server/services/planningAgentActivityStore.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
 import { createAgentGeocoderAdapter } from './src/server/services/geocodingAdapter.ts';
 import { ReportSealStore, type ReportSealStoreDeps } from "./src/services/reports/ReportSealStore.ts";
@@ -5720,6 +5721,7 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    getDb,
     geocoder: createAgentGeocoderAdapter(),
     bylawRagSearch: async (ragInput, ragCtx) => {
       const ragResult = await retrieveBylawsAndNotes(
@@ -7377,9 +7379,10 @@ async function startServer() {
     }
   });
 
-  // 10. Bounded Planning Agent Execution Endpoint
+  // 10. Bounded Planning Agent Execution Endpoint (Deprecated — use POST /api/agent/stream)
   // Roles come from verified token (resolvePlanningTenant); header role ignored when authenticated.
   app.post('/api/planning/agent/execute', planningLimiter, requireAuth(), async (req, res) => {
+    res.setHeader('Deprecation', 'true');
     try {
       const { toolName, params } = req.body || {};
       if (!toolName || typeof toolName !== 'string' || toolName.length > 64) {
@@ -7390,6 +7393,13 @@ async function startServer() {
       }
       const context = await resolvePlanningTenant(req);
       const output = await PlanningAgentRuntime.executeTool(toolName, params || {}, context);
+      const latestEntry = PlanningAgentRuntime.getActivityLog(context.tenantId)[0];
+      if (latestEntry) {
+        void recordPlanningAgentActivity(getDb(), context.tenantId, latestEntry, {
+          userId: context.userId,
+          source: 'legacy_execute',
+        }).catch(() => {});
+      }
       res.json(output);
     } catch (err) {
       planningError(res, err);

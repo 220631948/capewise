@@ -43,6 +43,8 @@
  *     AbortController cancellation.
  *   - 2026-12-31: Added WGS84/Null-Island corridor geometry parsing, vertex cap
  *     validation, fingerprinting, and forwarding into AgentEngine.run.
+ *   - 2027-01-01: Added durable tenant-scoped Firestore activity persistence
+ *     on run completion, error, and cancellation.
  *
  * AI AGENT NOTES:
  *   - Keep the 5-minute TTL pruning bound to prevent unbounded memory growth.
@@ -54,6 +56,7 @@
 import crypto from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import type { Request, Response } from 'express';
+import type { Firestore } from 'firebase-admin/firestore';
 import {
   createEngine,
   parseCorridorInput,
@@ -63,7 +66,12 @@ import {
   type LngLat,
 } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
+import type { PlanningAgentActivity } from '../../types/planning.ts';
 import { createAgentGeocoderAdapter } from '../services/geocodingAdapter.ts';
+import {
+  recordPlanningAgentActivity,
+  type RecordPlanningAgentActivityMeta,
+} from '../services/planningAgentActivityStore.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -92,6 +100,11 @@ export interface AgentRunSession {
   runId: string;
   userId: string;
   tenantId: string;
+  query: string;
+  suburb?: string;
+  erfNo?: string;
+  toolsInvoked: string[];
+  activityRecorded: boolean;
   fingerprint: string;
   createdAt: number;
   events: BufferedAgentEvent[];
@@ -111,6 +124,12 @@ export interface AgentStreamRouteDeps {
   ttlMs?: number;
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
   geocoder?: AgentEngineDeps['geocoder'];
+  getDb?: () => Firestore | null;
+  recordActivity?: (
+    tenantId: string,
+    entry: PlanningAgentActivity,
+    meta?: RecordPlanningAgentActivityMeta
+  ) => Promise<void>;
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -240,6 +259,50 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
   const resolveHost: HostResolver =
     deps.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
   const ttlMs = deps.ttlMs ?? AGENT_SESSION_TTL_MS;
+  const persistActivity =
+    deps.recordActivity ??
+    (deps.getDb
+      ? (tenantId: string, entry: PlanningAgentActivity, meta?: RecordPlanningAgentActivityMeta) =>
+          recordPlanningAgentActivity(deps.getDb!(), tenantId, entry, meta)
+      : null);
+
+  const recordSessionActivity = (
+    session: AgentRunSession,
+    status: PlanningAgentActivity['status'],
+    message: string,
+    evidenceRefId?: string
+  ) => {
+    if (!persistActivity || session.activityRecorded) {
+      return;
+    }
+    session.activityRecorded = true;
+    const uniqueTools = Array.from(new Set(session.toolsInvoked.filter(Boolean)));
+    const toolLabel =
+      uniqueTools.length > 0 ? uniqueTools.slice(0, 4).join(', ') : 'agent_stream';
+    const contextParts = [session.erfNo ? `Erf ${session.erfNo}` : '', session.suburb || ''].filter(
+      Boolean
+    );
+    const summaryPrefix = contextParts.length > 0 ? `[${contextParts.join(' · ')}] ` : '';
+    const entry: PlanningAgentActivity = {
+      id: `stream-${session.runId}`,
+      timestamp: new Date(now()).toISOString(),
+      action:
+        status === 'success'
+          ? 'Completed planning agent stream'
+          : 'Planning agent stream ended with warning',
+      toolInvoked: toolLabel,
+      inputParamsSummary: `${summaryPrefix}${session.query}`.slice(0, 160),
+      status,
+      message: message.slice(0, 300),
+      ...(evidenceRefId ? { evidenceRefId } : {}),
+    };
+    void persistActivity(session.tenantId, entry, {
+      userId: session.userId,
+      source: 'agent_stream',
+    }).catch(() => {
+      // Never fail or abort an SSE response due to audit log persistence errors
+    });
+  };
 
   const sessions = new Map<string, AgentRunSession>();
 
@@ -521,6 +584,11 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         runId,
         userId: verifiedUserId,
         tenantId: verifiedTenantId,
+        query: safeQuery,
+        suburb: safeSuburb,
+        erfNo: safeErfNo,
+        toolsInvoked: [],
+        activityRecorded: false,
         fingerprint,
         createdAt: now(),
         events: [],
@@ -562,6 +630,13 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
       const onStreamEvent = (event: AgentStreamEvent) => {
         if (session.canceled || session.abortController.signal.aborted) {
           return;
+        }
+        if (event.type === 'step_complete' && event.toolName) {
+          session.toolsInvoked.push(event.toolName);
+        } else if (event.type === 'run_start' && Array.isArray(event.plan?.steps)) {
+          for (const step of event.plan.steps) {
+            if (step.toolName) session.toolsInvoked.push(step.toolName);
+          }
         }
         eventSeq += 1;
         const buffered: BufferedAgentEvent = {
@@ -609,11 +684,35 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
           if (!session.canceled) {
             session.completed = true;
             session.finalResult = run;
+            if (Array.isArray(run?.stepResults)) {
+              for (const stepRes of run.stepResults) {
+                if (stepRes.toolName) session.toolsInvoked.push(stepRes.toolName);
+              }
+            }
+            const firstEvidenceId = Array.isArray(run?.evidence) ? run.evidence[0]?.id : undefined;
+            const stepCount = Array.isArray(run?.stepResults) ? run.stepResults.length : 0;
+            const failedSteps = Array.isArray(run?.stepResults)
+              ? run.stepResults.filter((s) => !s.ok).length
+              : 0;
+            const status: PlanningAgentActivity['status'] =
+              failedSteps > 0 && failedSteps === stepCount ? 'warning' : 'success';
+            const areaSuffix = safeSuburb ? ` for ${safeSuburb}` : '';
+            recordSessionActivity(
+              session,
+              status,
+              `Completed ${stepCount} step(s)${areaSuffix}`,
+              firstEvidenceId
+            );
           }
         } catch (err) {
           session.completed = true;
           if (!session.canceled) {
             session.error = err instanceof Error ? err.message : String(err);
+            recordSessionActivity(
+              session,
+              'warning',
+              `Stream failed: ${session.error}`
+            );
           }
         } finally {
           primaryListener.close();
@@ -678,6 +777,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
     session.completed = true;
     session.error = 'Canceled by user';
     session.abortController.abort(new Error('Canceled by user'));
+    recordSessionActivity(session, 'warning', 'Agent run canceled by user.');
 
     const cancelFrame = formatSseFrame(null, {
       type: 'session_status',
