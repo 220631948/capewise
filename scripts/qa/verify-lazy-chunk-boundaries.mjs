@@ -32,6 +32,8 @@
  *     vendor-turf or locationQueryService
  *   - Verify locationQueryWorker is emitted as an ES module with dynamic
  *     import() chunks and without eager BufferOp or SweepEvent symbols
+ *   - Verify CadPreviewPage does not statically import (directly or transitively)
+ *     vendor-firebase
  *
  * ARCHITECTURE ROLE:
  *   Build-artifact regression gate. Invoked by CI (`validate` job right
@@ -128,6 +130,10 @@ export const FORBIDDEN_STATIC_IMPORTS = [
   {
     sourcePrefix: 'WaterResilienceScreenerPage',
     forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService', 'vendor-maplibre', 'vendor-gis'],
+  },
+  {
+    sourcePrefix: 'CadPreviewPage',
+    forbiddenPrefixes: ['vendor-firebase'],
   },
   {
     sourcePrefix: 'SelectionWorkbench',

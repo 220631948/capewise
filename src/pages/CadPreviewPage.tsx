@@ -33,7 +33,7 @@
  *   - lucide-react
  *   - @/hooks/useRouteMeta
  *   - @/contexts/AuthContext (useOptionalAuth)
- *   - @/lib/firebase (auth)
+ *   - @/lib/firebaseLazy (getLoadedFirebaseModule, hasFirebaseSessionHint, loadFirebaseModule)
  *   - @/components/ui/Button
  *   - @/components/commercial/CoctAddressAutocompleteInput
  *   - @/components/commercial/CommercialSnapshotCheckoutModal (lazy)
@@ -49,6 +49,7 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created public /cad-preview page with dual subscription and Site Pack gating.
+ *   - 2027-01-01: Resolved 3D export user via AuthContext and firebaseLazy to exclude vendor-firebase from initial /cad-preview bundle.
  * ============================================================
  */
 
@@ -74,7 +75,11 @@ import {
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
-import { auth as firebaseAuth } from '@/lib/firebase';
+import {
+  getLoadedFirebaseModule,
+  hasFirebaseSessionHint,
+  loadFirebaseModule,
+} from '@/lib/firebaseLazy';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl, resolveApiUrl } from '@/utils/apiConfig';
@@ -488,7 +493,15 @@ export const CadPreviewPage: React.FC = () => {
   const executeExport3D = useCallback(
     async (sitePackOverride?: { entitlementToken: string; buyerEmail?: string }) => {
       setMassingMessage(null);
-      const currentUser = firebaseAuth?.currentUser;
+      let currentUser = signedInUser ?? getLoadedFirebaseModule()?.auth?.currentUser ?? null;
+      if (!currentUser && !sitePackOverride?.entitlementToken && hasFirebaseSessionHint()) {
+        try {
+          const firebaseMod = await loadFirebaseModule();
+          currentUser = firebaseMod.auth?.currentUser ?? null;
+        } catch {
+          currentUser = null;
+        }
+      }
       if (!currentUser && !sitePackOverride?.entitlementToken) {
         setMassingStatus('auth_required');
         setMassingMessage(
@@ -570,7 +583,7 @@ export const CadPreviewPage: React.FC = () => {
         setMassingMessage('Network error while downloading 3D Massing DXF.');
       }
     },
-    [activeParcel, coordinateMode, erfSlug, zoningCode],
+    [activeParcel, coordinateMode, erfSlug, signedInUser, zoningCode],
   );
 
   const openCheckout = useCallback((profile: DossierProfile) => {
