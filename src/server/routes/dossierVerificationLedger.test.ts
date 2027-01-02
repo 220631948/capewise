@@ -36,6 +36,8 @@
  *   Output: Assertions on eviction order, index counts, fallback records, and latency.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated outage tests to assert VerificationStoreUnavailableError and
+ *     telemetry capture on null db and Firestore errors while preserving warm cache hits.
  *   - 2026-12-24: Created alongside DossierVerificationLedger implementation.
  *
  * AI AGENT NOTES:
@@ -53,6 +55,7 @@ import {
   type VerificationLedgerRecord,
 } from './dossierVerificationLedger.ts';
 import { deriveShortCode } from '../../services/reports/ReportSealEngine.ts';
+import { VerificationStoreUnavailableError } from '../../services/reports/ReportVerificationService.ts';
 import type { ReportSealRecord } from '../../services/reports/types.ts';
 
 function makeDigest(prefix: string, fillChar = '0'): string {
@@ -342,7 +345,7 @@ test('resolveDossierVerificationRecord hits cache first and falls back to Firest
   assert.equal(rejectedPrefix, undefined);
 });
 
-test('Firestore fallback handles malformed canonicalJson, undefined db, and Firestore errors gracefully', async () => {
+test('Firestore fallback handles malformed canonicalJson and throws VerificationStoreUnavailableError on undefined db and Firestore errors', async () => {
   const dBadJson = makeDigest('bad10001aaaa');
   const malformedSeal = makeSealRecord(dBadJson, {
     canonicalJson: '{not-valid-json',
@@ -357,20 +360,79 @@ test('Firestore fallback handles malformed canonicalJson, undefined db, and Fire
   assert.equal(converted.metadata.erfNumber, '9001');
   assert.equal(converted.metadata.suburb, 'Sea Point');
 
-  // Undefined db returns undefined (route responds 404)
-  const missingDbRes = await resolveDossierVerificationRecord(dBadJson, {
-    ledger: new DossierVerificationLedger(10, 60_000),
+  // Warm cache hit still returns cached record even when getDb() is undefined or Firestore fails
+  const warmLedger = new DossierVerificationLedger(10, 60_000);
+  warmLedger.set(dBadJson, converted);
+  const cachedOnNullDb = await resolveDossierVerificationRecord(dBadJson, {
+    ledger: warmLedger,
     getDb: () => undefined,
   });
-  assert.equal(missingDbRes, undefined);
+  assert.equal(cachedOnNullDb?.sha256Digest, dBadJson);
 
-  // Firestore error falls back cleanly to undefined (route responds 404)
   const failingMock = createMockSealDb([malformedSeal], { shouldThrow: true });
-  const errorRes = await resolveDossierVerificationRecord(dBadJson, {
-    ledger: new DossierVerificationLedger(10, 60_000),
+  const cachedOnFirestoreError = await resolveDossierVerificationRecord(dBadJson, {
+    ledger: warmLedger,
     getDb: () => failingMock.db,
   });
-  assert.equal(errorRes, undefined);
+  assert.equal(cachedOnFirestoreError?.sha256Digest, dBadJson);
+
+  // Undefined db on cache miss throws VerificationStoreUnavailableError and emits telemetry
+  const capturedNullDb: Array<{ error: unknown; context?: unknown }> = [];
+  const loggedErrors: unknown[][] = [];
+  const originalConsoleError = console.error;
+  console.error = (...args: unknown[]) => {
+    loggedErrors.push(args);
+  };
+
+  try {
+    await assert.rejects(
+      () =>
+        resolveDossierVerificationRecord(dBadJson, {
+          ledger: new DossierVerificationLedger(10, 60_000),
+          getDb: () => undefined,
+          captureException: ((err: unknown, ctx?: unknown) => {
+            capturedNullDb.push({ error: err, context: ctx });
+            return 'event-null-db';
+          }) as unknown as typeof import('../sentry.ts').captureServerException,
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof VerificationStoreUnavailableError);
+        assert.equal(err.status, 503);
+        assert.equal(err.code, 'VERIFICATION_STORE_UNAVAILABLE');
+        assert.equal(err.reason, 'db_uninitialized');
+        return true;
+      }
+    );
+    assert.equal(capturedNullDb.length, 1);
+    assert.equal(loggedErrors.length, 1);
+
+    // Firestore error on cache miss throws VerificationStoreUnavailableError with cause and emits telemetry
+    const capturedFirestoreErr: Array<{ error: unknown; context?: unknown }> = [];
+    await assert.rejects(
+      () =>
+        resolveDossierVerificationRecord(dBadJson, {
+          ledger: new DossierVerificationLedger(10, 60_000),
+          getDb: () => failingMock.db,
+          captureException: ((err: unknown, ctx?: unknown) => {
+            capturedFirestoreErr.push({ error: err, context: ctx });
+            return 'event-firestore-err';
+          }) as unknown as typeof import('../sentry.ts').captureServerException,
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof VerificationStoreUnavailableError);
+        assert.equal(err.status, 503);
+        assert.equal(err.code, 'VERIFICATION_STORE_UNAVAILABLE');
+        assert.equal(err.reason, 'firestore_error');
+        assert.ok(err.cause instanceof Error);
+        assert.match(err.cause.message, /FIRESTORE_UNAVAILABLE/i);
+        return true;
+      }
+    );
+    assert.equal(capturedFirestoreErr.length, 1);
+    assert.equal(loggedErrors.length, 2);
+  } finally {
+    console.error = originalConsoleError;
+  }
 });
 
 test('benchmark: 404 miss latency remains flat O(1) across 1,000 entries', () => {

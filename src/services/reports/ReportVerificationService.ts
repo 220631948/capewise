@@ -21,6 +21,9 @@
  *     advisory are presented separately, never conflated into a generic approval.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added VerificationStoreUnavailableError and HTTP 503 + Cache-Control: no-store
+ *     fail-closed handling across handleReportVerification, handleArtifactLookup, and
+ *     handleArtifactVerification so storage outages never masquerade as 404 unregistered seals.
  *   - 2026-12-31: Added handleArtifactLookup and optional getSealByPdfBinarySha256
  *     dependency for direct PDF binary digest verification (POST /api/reports/verify/artifact).
  * ============================================================
@@ -75,6 +78,59 @@ export interface SanitizedPublicVerification {
 export interface ReportVerificationDeps {
   getSeal: (sealIdOrShortCode: string) => Promise<ReportSealRecord | null>;
   getSealByPdfBinarySha256?: (pdfBinarySha256: string) => Promise<ReportSealRecord | null>;
+}
+
+export type VerificationStoreOutageReason = 'db_uninitialized' | 'firestore_error';
+
+export const VERIFICATION_STORE_UNAVAILABLE_CODE = 'VERIFICATION_STORE_UNAVAILABLE' as const;
+
+export const VERIFICATION_STORE_UNAVAILABLE_BODY = {
+  status: 'error',
+  error: 'Verification service is temporarily unavailable. Please try again shortly.',
+  code: VERIFICATION_STORE_UNAVAILABLE_CODE,
+} as const;
+
+/**
+ * Typed error thrown when the backing cryptographic verification store is unavailable
+ * (uninitialized database handle or Firestore error) on a cache miss.
+ * Route handlers fail closed with HTTP 503 and Cache-Control: no-store.
+ */
+export class VerificationStoreUnavailableError extends Error {
+  readonly status = 503 as const;
+  readonly code = VERIFICATION_STORE_UNAVAILABLE_CODE;
+  readonly reason: VerificationStoreOutageReason;
+  readonly cause?: unknown;
+
+  constructor(
+    reason: VerificationStoreOutageReason,
+    options?: { message?: string; cause?: unknown }
+  ) {
+    super(
+      options?.message ||
+        (reason === 'db_uninitialized'
+          ? 'Verification store database handle is uninitialized'
+          : 'Verification store lookup failed')
+    );
+    this.name = 'VerificationStoreUnavailableError';
+    this.reason = reason;
+    if (options?.cause !== undefined) {
+      this.cause = options.cause;
+    }
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+/**
+ * Sends a standardized, non-cacheable HTTP 503 response without exposing internal
+ * storage details or stack traces.
+ */
+export function sendVerificationStoreUnavailable(res: Response): void {
+  if (typeof res.setHeader === 'function') {
+    res.setHeader('Cache-Control', 'no-store');
+  } else if (typeof res.set === 'function') {
+    res.set('Cache-Control', 'no-store');
+  }
+  res.status(503).json({ ...VERIFICATION_STORE_UNAVAILABLE_BODY });
 }
 
 // ---------------------------------------------------------------------------
@@ -331,6 +387,10 @@ export async function handleReportVerification(
     const sanitized = sanitizePublicVerification(record, verification);
     res.json(sanitized);
   } catch (err: any) {
+    if (err instanceof VerificationStoreUnavailableError) {
+      sendVerificationStoreUnavailable(res);
+      return;
+    }
     res.status(500).json({
       status: 'error',
       error: 'An internal error occurred during report seal verification',
@@ -450,6 +510,10 @@ export async function handleArtifactLookup(
 
     res.json(sanitized);
   } catch (err: unknown) {
+    if (err instanceof VerificationStoreUnavailableError) {
+      sendVerificationStoreUnavailable(res);
+      return;
+    }
     res.status(500).json({
       status: 'error',
       error: 'An internal error occurred during artifact lookup',
@@ -569,6 +633,10 @@ export async function handleArtifactVerification(
 
     res.json(sanitized);
   } catch (err: any) {
+    if (err instanceof VerificationStoreUnavailableError) {
+      sendVerificationStoreUnavailable(res);
+      return;
+    }
     res.status(500).json({
       status: 'error',
       error: 'An internal error occurred during artifact verification',
