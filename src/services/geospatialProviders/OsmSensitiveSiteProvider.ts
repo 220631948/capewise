@@ -208,6 +208,7 @@ export class OsmSensitiveSiteProvider {
       {
         ttlMs: 15 * 60 * 1000, // 15 minutes TTL
         staleWhileRevalidateMs: 2 * 60 * 60 * 1000, // 2 hours SWR
+        maxRetries: 0, // Multi-mirror failover already runs inside queryNearbySensitiveSites within timeoutMs
         sourceAttribution: this.defaultAttribution,
       },
     );
@@ -232,8 +233,28 @@ export class OsmSensitiveSiteProvider {
     `.trim();
 
     const errors: string[] = [];
+    const deadline = Date.now() + this.timeoutMs;
 
-    for (const mirror of this.mirrors) {
+    for (let i = 0; i < this.mirrors.length; i += 1) {
+      const mirror = this.mirrors[i];
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        errors.push(`${mirror}: skipped (overall ${this.timeoutMs}ms timeout budget exhausted)`);
+        break;
+      }
+
+      const remainingMirrors = this.mirrors.length - i;
+      const attemptTimeoutMs = Math.max(1, Math.ceil(remainingMs / remainingMirrors));
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => {
+        controller.abort(
+          new DOMException(
+            `Overpass mirror timed out after ${attemptTimeoutMs}ms`,
+            'TimeoutError',
+          ),
+        );
+      }, attemptTimeoutMs);
+
       try {
         const res = await this.fetchFn(mirror, {
           method: 'POST',
@@ -242,7 +263,7 @@ export class OsmSensitiveSiteProvider {
             'User-Agent': 'CapeWise-GIS/2.0',
           },
           body: `data=${encodeURIComponent(qlQuery)}`,
-          signal: AbortSignal.timeout(this.timeoutMs),
+          signal: controller.signal,
         });
 
         if (!res.ok) {
@@ -328,6 +349,8 @@ export class OsmSensitiveSiteProvider {
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
         errors.push(`${mirror}: ${detail}`);
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
 
