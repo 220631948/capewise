@@ -338,6 +338,74 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'centerline',
     'centreline',
   ],
+  inclusionary_housing: [
+    'inclusionary',
+    'shrz',
+    'restructuring zone',
+    'social housing',
+    'inclusionary housing',
+    'density bonus',
+    'affordable set-aside',
+    'set-aside',
+  ],
+  parcel_signage_control: [
+    'signage',
+    'outdoor advertising',
+    'billboard',
+    'area of control',
+    'signage control',
+    'advertising by-law',
+    'signage by-law',
+    'sanral signage',
+  ],
+  adaptive_reuse: [
+    'adaptive reuse',
+    'office-to-residential',
+    'office to residential',
+    'office conversion',
+    'commercial conversion',
+    'convert office',
+    'building conversion',
+    'floor-plate',
+    'floor plate',
+  ],
+  industrial_siting: [
+    'industrial siting',
+    'industrial scorecard',
+    'data centre',
+    'data center',
+    'cold-chain',
+    'cold chain',
+    'warehouse siting',
+    'freight corridor',
+    'nema eia',
+    'ammonia refrigeration',
+    'major hazard installation',
+  ],
+  micro_developer_yield: [
+    'micro-developer',
+    'micro developer',
+    'ssru',
+    'small-scale rental',
+    'small scale rental',
+    'backyard rental',
+    'rental yield',
+    'micro-dev',
+  ],
+  social_facility_siting: [
+    'social facility',
+    'ecd',
+    'early childhood',
+    'creche',
+    'crèche',
+    'daycare',
+    'primary clinic',
+    'clinic siting',
+    'health clinic',
+    'underserved ward',
+    'ward gap',
+    'nearest fire station',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
@@ -364,6 +432,12 @@ export function classifyIntent(query: string): AgentIntent {
     site_assembly: 0,
     parcel_comparison: 0,
     corridor_screening: 0,
+    inclusionary_housing: 0,
+    parcel_signage_control: 0,
+    adaptive_reuse: 0,
+    industrial_siting: 0,
+    micro_developer_yield: 0,
+    social_facility_siting: 0,
   };
   for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
     Exclude<AgentIntent, 'unknown'>,
@@ -374,6 +448,25 @@ export function classifyIntent(query: string): AgentIntent {
         scores[intent] += 1;
       }
     }
+  }
+  // Vertical planning workflows outrank generic due-diligence, zoning, and buffer intents.
+  if (scores.inclusionary_housing > 0) {
+    return 'inclusionary_housing';
+  }
+  if (scores.parcel_signage_control > 0) {
+    return 'parcel_signage_control';
+  }
+  if (scores.adaptive_reuse > 0) {
+    return 'adaptive_reuse';
+  }
+  if (scores.industrial_siting > 0) {
+    return 'industrial_siting';
+  }
+  if (scores.micro_developer_yield > 0) {
+    return 'micro_developer_yield';
+  }
+  if (scores.social_facility_siting > 0) {
+    return 'social_facility_siting';
   }
   // Linear corridor / wayleave screening outranks generic circular buffer matching.
   if (scores.corridor_screening > 0) {
@@ -966,6 +1059,92 @@ export function extractMcdaWeights(query: string): {
   return undefined;
 }
 
+export function extractVerticalPlanningHints(query: string): {
+  zoningCode?: string;
+  areaSqm?: number;
+  parkingZone?: 'STANDARD' | 'PT1' | 'PT2';
+  proposedUnits?: number;
+  officeGlaM2?: number;
+  floorPlateDepthMeters?: number;
+  proposedGeneratorMw?: number;
+  proposedFuelStorageM3?: number;
+  proposedAmmoniaTonnes?: number;
+  facilityFocus: 'all' | 'ecd' | 'clinic';
+} {
+  const bylaw = extractBylawHints(query);
+  const riMatch = query.match(/\b(RI)\b/);
+  const zoningCode = bylaw.zoningCodes?.[0] ?? (riMatch ? 'RI' : undefined);
+
+  const areaMatch = query.match(
+    /\b(\d[\d,]{0,9}(?:\.\d{1,2})?)\s*(?:m2|m²|sqm|sq\.?\s*m|square\s*met(?:er|re)s?)\b/i
+  );
+  let areaSqm: number | undefined;
+  if (areaMatch) {
+    const parsed = Number(areaMatch[1].replace(/,/g, ''));
+    if (Number.isFinite(parsed) && parsed > 0) {
+      areaSqm = parsed;
+    }
+  }
+
+  let parkingZone: 'STANDARD' | 'PT1' | 'PT2' | undefined;
+  if (/\bPT2\b/i.test(query)) {
+    parkingZone = 'PT2';
+  } else if (/\bPT1\b/i.test(query)) {
+    parkingZone = 'PT1';
+  } else if (/\bstandard\s+parking\b/i.test(query)) {
+    parkingZone = 'STANDARD';
+  }
+
+  const unitsMatch = query.match(/\b(\d{1,4})\s*(?:units?|flats?|apartments?|dwellings?|ssrus?)\b/i);
+  const proposedUnits = unitsMatch ? Number(unitsMatch[1]) : undefined;
+
+  const officeGlaMatch = query.match(
+    /\b(\d[\d,]{0,8})\s*(?:m2|m²|sqm)\s+(?:office|commercial|gla)\b/i
+  );
+  const officeGlaM2 = officeGlaMatch ? Number(officeGlaMatch[1].replace(/,/g, '')) : undefined;
+
+  const depthMatch = query.match(
+    /\b(\d{1,2}(?:\.\d)?)\s*(?:m|meters|metres)\s+(?:floor[- ]?plate|depth)\b|\b(?:floor[- ]?plate|depth)\s+(?:of\s+)?(\d{1,2}(?:\.\d)?)\s*(?:m|meters|metres)\b/i
+  );
+  const floorPlateDepthMeters = depthMatch ? Number(depthMatch[1] ?? depthMatch[2]) : undefined;
+
+  const genMatch = query.match(/\b(\d{1,3}(?:\.\d{1,2})?)\s*(?:mw|mwe)\b/i);
+  const proposedGeneratorMw = genMatch ? Number(genMatch[1]) : undefined;
+
+  const fuelMatch = query.match(/\b(\d{1,5}(?:\.\d{1,2})?)\s*(?:m3|m³|cubic\s*met(?:er|re)s?)\b/i);
+  const proposedFuelStorageM3 = fuelMatch ? Number(fuelMatch[1]) : undefined;
+
+  const ammoniaMatch = query.match(/\b(\d{1,4}(?:\.\d{1,2})?)\s*(?:t|tonnes?|tons?)\s+(?:of\s+)?(?:ammonia|nh3)\b/i);
+  const proposedAmmoniaTonnes = ammoniaMatch ? Number(ammoniaMatch[1]) : undefined;
+
+  const norm = query.toLowerCase();
+  const hasEcd = /\b(ecd|early childhood|creche|crèche|daycare)\b/.test(norm);
+  const hasClinic = /\b(clinic|health|healthcare)\b/.test(norm);
+  const facilityFocus: 'all' | 'ecd' | 'clinic' =
+    hasEcd && !hasClinic ? 'ecd' : hasClinic && !hasEcd ? 'clinic' : 'all';
+
+  return {
+    ...(zoningCode ? { zoningCode } : {}),
+    ...(areaSqm !== undefined ? { areaSqm } : {}),
+    ...(parkingZone ? { parkingZone } : {}),
+    ...(proposedUnits !== undefined && Number.isFinite(proposedUnits) ? { proposedUnits } : {}),
+    ...(officeGlaM2 !== undefined && Number.isFinite(officeGlaM2) ? { officeGlaM2 } : {}),
+    ...(floorPlateDepthMeters !== undefined && Number.isFinite(floorPlateDepthMeters)
+      ? { floorPlateDepthMeters }
+      : {}),
+    ...(proposedGeneratorMw !== undefined && Number.isFinite(proposedGeneratorMw)
+      ? { proposedGeneratorMw }
+      : {}),
+    ...(proposedFuelStorageM3 !== undefined && Number.isFinite(proposedFuelStorageM3)
+      ? { proposedFuelStorageM3 }
+      : {}),
+    ...(proposedAmmoniaTonnes !== undefined && Number.isFinite(proposedAmmoniaTonnes)
+      ? { proposedAmmoniaTonnes }
+      : {}),
+    facilityFocus,
+  };
+}
+
 export function plan(request: RunRequest): AgentPlan {
   const query = request.query.trim();
   const intent = classifyIntent(query);
@@ -1455,6 +1634,261 @@ export function plan(request: RunRequest): AgentPlan {
         rationale: 'Screen intersecting Cape Town cadastral parcels along the buffered corridor.',
       });
     }
+  } else if (intent === 'inclusionary_housing') {
+    if (!center) {
+      return fallback(query, 'inclusionary_housing', 'center coordinates are required');
+    }
+    const hints = extractVerticalPlanningHints(query);
+    const { erfNo, suburb } = extractErfAndSuburb(query, request);
+    const parkingZone =
+      hints.parkingZone === 'PT1' || hints.parkingZone === 'PT2'
+        ? hints.parkingZone
+        : hints.parkingZone === 'STANDARD'
+          ? 'Standard'
+          : undefined;
+
+    if (hints.zoningCode && hints.areaSqm !== undefined) {
+      steps.push({
+        stepId: '1',
+        toolName: 'inclusionary_incentive',
+        input: {
+          center,
+          zoningCode: hints.zoningCode,
+          erfAreaSqm: hints.areaSqm,
+          ...(erfNo ? { parcelLabel: `Erf ${erfNo}` } : {}),
+          ...(suburb ? { suburb } : {}),
+          ...(parkingZone ? { parkingZone } : {}),
+        },
+        rationale:
+          'Evaluate SHRZ eligibility, inclusionary housing density bonuses, PT1/PT2 parking relief, DC rebates, and UDZ incentives.',
+      });
+    } else {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_parcels',
+        input: { lngLat: center, maxFeatures: 5 },
+        rationale: 'Resolve subject parcel geometry and geodesic area from CoCT Property layer.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale: 'Resolve official CoCT DMS 2015 zoning designation for inclusionary bonus modeling.',
+      });
+      steps.push({
+        stepId: '3',
+        toolName: 'inclusionary_incentive',
+        input: {
+          center,
+          zoningCode: hints.zoningCode ?? { $step: '2', field: 'zoneCode', optional: true },
+          erfAreaSqm: hints.areaSqm ?? { $step: '1', field: 'primaryAreaSqm', optional: true },
+          ...(erfNo ? { parcelLabel: `Erf ${erfNo}` } : {}),
+          ...(suburb ? { suburb } : {}),
+          ...(parkingZone ? { parkingZone } : {}),
+        },
+        rationale:
+          'Evaluate SHRZ eligibility and stacked inclusionary housing incentives using resolved parcel zoning and area.',
+      });
+    }
+  } else if (intent === 'parcel_signage_control') {
+    if (!center) {
+      return fallback(query, 'parcel_signage_control', 'center coordinates are required');
+    }
+    const hints = extractVerticalPlanningHints(query);
+    const { erfNo } = extractErfAndSuburb(query, request);
+    if (hints.zoningCode) {
+      steps.push({
+        stepId: '1',
+        toolName: 'parcel_signage_screen',
+        input: {
+          center,
+          zoningCode: hints.zoningCode,
+          ...(erfNo ? { erfNumber: erfNo } : {}),
+        },
+        rationale:
+          'Screen parcel outdoor advertising Area of Control, statutory overlay prohibitions, and SANRAL road frontage.',
+      });
+    } else {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale: 'Resolve official CoCT DMS 2015 zoning code for signage Area of Control classification.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'parcel_signage_screen',
+        input: {
+          center,
+          zoningCode: { $step: '1', field: 'zoneCode', optional: true },
+          ...(erfNo ? { erfNumber: erfNo } : {}),
+        },
+        rationale:
+          'Screen parcel outdoor advertising Area of Control, statutory overlays, and road frontage using resolved zoning.',
+      });
+    }
+  } else if (intent === 'adaptive_reuse') {
+    const hints = extractVerticalPlanningHints(query);
+    const commonReuseInput: Record<string, unknown> = {
+      ...(hints.officeGlaM2 !== undefined ? { baselineOfficeGlaM2: hints.officeGlaM2 } : {}),
+      ...(hints.proposedUnits !== undefined ? { proposedResidentialUnits: hints.proposedUnits } : {}),
+      ...(hints.floorPlateDepthMeters !== undefined
+        ? { floorPlateDepthMeters: hints.floorPlateDepthMeters }
+        : {}),
+      ...(hints.parkingZone ? { parkingZone: hints.parkingZone } : {}),
+    };
+
+    if (center && !hints.zoningCode) {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_parcels',
+        input: { lngLat: center, maxFeatures: 5 },
+        rationale: 'Resolve subject parcel extent from CoCT Property layer.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale: 'Resolve CoCT DMS 2015 zoning code to verify office-to-residential conversion rights.',
+      });
+      steps.push({
+        stepId: '3',
+        toolName: 'adaptive_reuse_feasibility',
+        input: {
+          ...commonReuseInput,
+          center,
+          zoningCode: { $step: '2', field: 'zoneCode', optional: true },
+          siteAreaSqm: hints.areaSqm ?? { $step: '1', field: 'primaryAreaSqm', optional: true },
+        },
+        rationale:
+          'Evaluate office-to-residential adaptive reuse feasibility using resolved parcel zoning and extent.',
+      });
+    } else {
+      steps.push({
+        stepId: '1',
+        toolName: 'adaptive_reuse_feasibility',
+        input: {
+          ...commonReuseInput,
+          ...(center ? { center } : {}),
+          ...(hints.zoningCode ? { zoningCode: hints.zoningCode } : {}),
+          ...(hints.areaSqm !== undefined ? { siteAreaSqm: hints.areaSqm } : {}),
+        },
+        rationale:
+          'Evaluate office-to-residential adaptive reuse feasibility across DMS 2015, parking, DC credit, and UDZ.',
+      });
+    }
+  } else if (intent === 'industrial_siting') {
+    if (!center) {
+      return fallback(query, 'industrial_siting', 'center coordinates are required');
+    }
+    const hints = extractVerticalPlanningHints(query);
+    const industrialExtras: Record<string, unknown> = {
+      ...(hints.proposedGeneratorMw !== undefined
+        ? { proposedGeneratorMw: hints.proposedGeneratorMw }
+        : {}),
+      ...(hints.proposedFuelStorageM3 !== undefined
+        ? { proposedFuelStorageM3: hints.proposedFuelStorageM3 }
+        : {}),
+      ...(hints.proposedAmmoniaTonnes !== undefined
+        ? { proposedAmmoniaTonnes: hints.proposedAmmoniaTonnes }
+        : {}),
+    };
+
+    if (hints.zoningCode && hints.areaSqm !== undefined) {
+      steps.push({
+        stepId: '1',
+        toolName: 'industrial_siting_scorecard',
+        input: {
+          center,
+          zoningCode: hints.zoningCode,
+          erfAreaSqm: hints.areaSqm,
+          ...industrialExtras,
+        },
+        rationale:
+          'Assemble Cape Town industrial and data-centre siting scorecard with substation, freight, PM10, and EIA checks.',
+      });
+    } else {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_parcels',
+        input: { lngLat: center, maxFeatures: 5 },
+        rationale: 'Resolve subject parcel area from CoCT Property layer for industrial yard screening.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale: 'Resolve official CoCT DMS 2015 industrial zoning code (GI1/GI2/RI).',
+      });
+      steps.push({
+        stepId: '3',
+        toolName: 'industrial_siting_scorecard',
+        input: {
+          center,
+          zoningCode: hints.zoningCode ?? { $step: '2', field: 'zoneCode', optional: true },
+          erfAreaSqm: hints.areaSqm ?? { $step: '1', field: 'primaryAreaSqm', optional: true },
+          ...industrialExtras,
+        },
+        rationale:
+          'Assemble industrial and data-centre siting scorecard using resolved parcel zoning and area.',
+      });
+    }
+  } else if (intent === 'micro_developer_yield') {
+    const hints = extractVerticalPlanningHints(query);
+    if (center && (!hints.zoningCode || hints.areaSqm === undefined)) {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_parcels',
+        input: { lngLat: center, maxFeatures: 5 },
+        rationale: 'Resolve subject parcel erf area from CoCT Property layer for SSRU capacity modeling.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale: 'Resolve official CoCT residential DMS 2015 zoning code (SR1/SR2/GR1-GR6).',
+      });
+      steps.push({
+        stepId: '3',
+        toolName: 'micro_developer_yield',
+        input: {
+          center,
+          zoningCode: hints.zoningCode ?? { $step: '2', field: 'zoneCode', optional: true },
+          erfAreaSqm: hints.areaSqm ?? { $step: '1', field: 'primaryAreaSqm', optional: true },
+          ...(hints.parkingZone ? { parkingZone: hints.parkingZone } : {}),
+        },
+        rationale:
+          'Screen SSRU micro-developer unit capacity, PT1/PT2 parking relief, DC rebate, and rental yield payback.',
+      });
+    } else {
+      steps.push({
+        stepId: '1',
+        toolName: 'micro_developer_yield',
+        input: {
+          ...(center ? { center } : {}),
+          ...(hints.zoningCode ? { zoningCode: hints.zoningCode } : {}),
+          ...(hints.areaSqm !== undefined ? { erfAreaSqm: hints.areaSqm } : {}),
+          ...(hints.parkingZone ? { parkingZone: hints.parkingZone } : {}),
+        },
+        rationale:
+          'Screen SSRU micro-developer unit capacity, PT1/PT2 parking relief, DC rebate, and rental yield payback.',
+      });
+    }
+  } else if (intent === 'social_facility_siting') {
+    const hints = extractVerticalPlanningHints(query);
+    const { suburb } = extractErfAndSuburb(query, request);
+    steps.push({
+      stepId: '1',
+      toolName: 'social_facility_siting',
+      input: {
+        ...(center ? { center } : {}),
+        ...(suburb ? { search: suburb } : {}),
+        facilityFocus: hints.facilityFocus,
+        limit: 15,
+      },
+      rationale:
+        'Evaluate ECD centre / primary clinic siting using nearest CoCT Fire Station proximity and underserved-ward catchment density.',
+    });
   } else {
     return fallback(query, intent, undefined);
   }

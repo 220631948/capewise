@@ -47,6 +47,10 @@ import {
   ENVIRONMENTAL_DISCLAIMERS,
   type EnvironmentalHazardResult,
 } from '../../types/environmentalHazard.ts';
+import {
+  EnvironmentalHazardRepository,
+  POSTGIS_HAZARD_PROVENANCE,
+} from '../../services/spatial/EnvironmentalHazardRepository.ts';
 
 const ctx = {
   userId: '',
@@ -338,5 +342,106 @@ describe('flood_risk tool — promulgated polygon delegation', () => {
     assert.equal(result.evidence[0].confidence, 'low');
     assert.ok(result.evidence[0].assertions.some((a) => a.includes('UNKNOWN')));
     assertNoForbiddenClearLanguage(data, text);
+  });
+
+  it('invokes EnvironmentalHazardService.evaluateCoordinateAsync and emits POSTGIS_HAZARD_PROVENANCE when PostGIS is configured', async () => {
+    const prevSqlHost = process.env.SQL_HOST;
+    process.env.SQL_HOST = '127.0.0.1';
+    EnvironmentalHazardRepository.setPostgisExecutor(async () => [
+      {
+        verdict: 'HAZARD_INTERSECTS',
+        hazard_id: 'pg-diep-100',
+        hazard_type: 'flood_1_100',
+        recurrence_interval: 100,
+        watercourse_or_reach: 'Diep River (PostGIS)',
+        source_authority: 'City of Cape Town',
+        distance_meters: 0,
+        development_restricted: true,
+        statutory_notice: ENVIRONMENTAL_DISCLAIMERS.HAZARD_INTERSECTS_NOTICE,
+      },
+    ]);
+
+    try {
+      const result = await floodRiskTool.handler(
+        { center: [18.4912, -33.9249], includeCoastalSetback: true },
+        ctx
+      );
+      const { data, text } = extractOutput(result);
+
+      assert.equal(data.verdict, 'HAZARD_INTERSECTS');
+      assert.equal(data.floodVulnerabilityIndex, 'HIGH');
+      assert.equal(data.datasetProvenance.source, POSTGIS_HAZARD_PROVENANCE.source);
+      assert.equal(data.datasetProvenance.mode, 'postgis');
+      assert.equal(data.datasetProvenance.authoritative, true);
+      assert.equal(result.evidence.length, 1);
+      assert.equal(result.evidence[0].source, POSTGIS_HAZARD_PROVENANCE.source);
+      assert.equal(result.evidence[0].sourceUrl, POSTGIS_HAZARD_PROVENANCE.source);
+      assert.equal(result.evidence[0].confidence, 'high');
+      assert.ok(
+        result.evidence[0].assertions.some((a) => a.includes(POSTGIS_HAZARD_PROVENANCE.source))
+      );
+      assertNoForbiddenClearLanguage(data, text);
+    } finally {
+      EnvironmentalHazardRepository.setPostgisExecutor(null);
+      if (prevSqlHost === undefined) {
+        delete process.env.SQL_HOST;
+      } else {
+        process.env.SQL_HOST = prevSqlHost;
+      }
+    }
+  });
+
+  it('fails closed to UNKNOWN with ELEVATED vulnerability when PostGIS throws a database error', async () => {
+    const prevSqlHost = process.env.SQL_HOST;
+    process.env.SQL_HOST = '127.0.0.1';
+    EnvironmentalHazardRepository.setPostgisExecutor(async () => {
+      throw new Error('ECONNREFUSED postgis');
+    });
+
+    try {
+      const result = await floodRiskTool.handler(
+        { center: [18.4833, -33.95], includeCoastalSetback: true },
+        ctx
+      );
+      const { data, text } = extractOutput(result);
+
+      assert.equal(data.verdict, 'UNKNOWN');
+      assert.equal(data.floodVulnerabilityIndex, 'ELEVATED');
+      assert.equal(data.datasetProvenance.source, POSTGIS_HAZARD_PROVENANCE.source);
+      assert.equal(data.datasetProvenance.mode, 'postgis_error');
+      assert.equal(data.datasetProvenance.authoritative, false);
+      assert.equal(result.evidence[0].confidence, 'low');
+      assert.equal(result.evidence[0].source, POSTGIS_HAZARD_PROVENANCE.source);
+      assertNoForbiddenClearLanguage(data, text);
+    } finally {
+      EnvironmentalHazardRepository.setPostgisExecutor(null);
+      if (prevSqlHost === undefined) {
+        delete process.env.SQL_HOST;
+      } else {
+        process.env.SQL_HOST = prevSqlHost;
+      }
+    }
+  });
+
+  it('supports injectable async evaluators in createFloodRiskTool', async () => {
+    const asyncTool = createFloodRiskTool(async () => ({
+      verdict: 'BUFFER_PROXIMITY',
+      hazardIntersects: false,
+      bufferProximity: true,
+      primaryHazard: null,
+      allHazards: [],
+      nearestDistanceMeters: 42,
+      statutoryNotice: ENVIRONMENTAL_DISCLAIMERS.BUFFER_PROXIMITY_NOTICE,
+      citations: [],
+      evaluatedAt: '2027-01-02T00:00:00.000Z',
+      datasetProvenance: { ...POSTGIS_HAZARD_PROVENANCE },
+    }));
+
+    const result = await asyncTool.handler({ center: [18.49, -33.92] }, ctx);
+    const { data } = extractOutput(result);
+    assert.equal(data.verdict, 'BUFFER_PROXIMITY');
+    assert.equal(data.floodVulnerabilityIndex, 'ELEVATED');
+    assert.equal(data.datasetProvenance.source, POSTGIS_HAZARD_PROVENANCE.source);
+    assert.equal(result.evidence[0].source, POSTGIS_HAZARD_PROVENANCE.source);
   });
 });

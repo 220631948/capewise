@@ -4,8 +4,9 @@ PURPOSE: Canonical contract for the dependency-free rule-based spatial agent - e
   loop semantics, evidence tiers, tool contracts, egress enforcement, and build gates
   (AGENTS.md §13 and §14 detail layer).
 CANONICAL-FOR: src/agent-core/**, server.ts (agent routes), scripts/poc6-demo.ts
-LAST-VERIFIED: 2026-12-26
+LAST-VERIFIED: 2027-01-02
 CHANGE NOTES:
+  - 2027-01-02: Wired PostGIS async flood evaluation (flood_risk) and registered six vertical planning tool adapters (inclusionary_incentive, adaptive_reuse_feasibility, micro_developer_yield, parcel_signage_screen, industrial_siting_scorecard, social_facility_siting); total registered tools = 37.
   - 2026-12-26: Updated registered tool count to 21 (added development_pipeline and grid_capacity; upgraded stac_sentinel_ndvi to real server-side COG sampling) and inventoried direct COG egress hosts (Beyond Limits Cycle 3).
   - 2026-12-06: Updated registered tool count to 19 (added development_precedent and heritage_lookup) per Beyond Limits Cycle 2.
   - 2026-11-11: Updated §1 /api/proxy allowlist and SSRF controls to match server.ts:977-1047 (exact 20-host Set, HTTPS-only, DNS private-IP block, redirect: 'manual', 10s timeout, proxyLimiter).
@@ -60,17 +61,22 @@ External wire data is always Tier 1, never Tier 0. Label answers as evidence-bac
 ## Tool registry
 
 `src/agent-core/tools/registry.ts` is the canonical and complete list of registered tools
-(`createDefaultRegistry(deps)`, `findTool(registry, name)`). **Count as of 2026-12-26: 21**,
+(`createDefaultRegistry(deps)`, `findTool(registry, name)`). **Count as of 2027-01-02: 37**,
 established by constructing the registry at runtime rather than by reading prose:
 
 ```bash
 npx tsx -e "import {createDefaultRegistry} from './src/agent-core/tools/registry.ts';
   const r = createDefaultRegistry({fetch: globalThis.fetch, now: () => new Date(), newId: () => 'x'});
   console.log(r.length, r.map(t => t.name).join(','));"
-# 21 spatial_buffer,spatial_intersection,cct_parcels,cct_zoning,cct_valuations,parcel_lookup,
-#    osm_query,osm_geocoder,stac_sentinel_ndvi,env_solar,env_airquality,gemini_area_summary,
-#    neighborhood_profile,tax_udz_simulator,evidence_compile,cct_comparables,flood_risk,
-#    development_precedent,heritage_lookup,development_pipeline,grid_capacity
+# 37 spatial_buffer,spatial_corridor_buffer,spatial_intersection,cct_parcels,cct_zoning,
+#    cct_valuations,parcel_lookup,osm_query,osm_geocoder,stac_sentinel_ndvi,env_solar,
+#    env_airquality,gemini_area_summary,neighborhood_profile,tax_udz_simulator,evidence_compile,
+#    cct_comparables,flood_risk,development_precedent,heritage_lookup,development_pipeline,
+#    grid_capacity,infrastructure_siting_screen,coct_municipal_rates,bylaw_rag_search,
+#    valuation_estimate,site_assembly_evaluate,parcel_mcda_compare,coct_development_charges,
+#    permitwise_prescreen,parcel_potential_score,inclusionary_incentive,
+#    adaptive_reuse_feasibility,micro_developer_yield,parcel_signage_screen,
+#    industrial_siting_scorecard,social_facility_siting
 ```
 
 `cct_parcels`/`cct_zoning`/`cct_valuations` arrive via a spread (`...createCctFeatureTools()`), so
@@ -168,6 +174,14 @@ Direct-egress inventory (verified 2026-12-26):
 A new direct-egress host must be declared in the owning tool's `tool.egress` (when an agent tool
 represents it) **and** recorded in this inventory. It must not be added to `/api/proxy` unless
 the browser itself is meant to reach it, which requires an explicit decision.
+
+The three Tier-1 vertical planning tool adapters (`parcel_signage_screen`,
+`industrial_siting_scorecard`, and `social_facility_siting`) only declare hosts already in the
+`/api/proxy` allowlist (`esapqa.capetown.gov.za`, `citymaps.capetown.gov.za`, and
+`services6.arcgis.com`) and are wrapped with `buildToolWithEgressGuard` in `registry.ts`; they
+introduce no new direct server-side egress hosts. The three Tier-0 vertical planning adapters
+(`inclusionary_incentive`, `adaptive_reuse_feasibility`, `micro_developer_yield`) declare
+`egress: []`.
 
 ## Build gate
 

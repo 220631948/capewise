@@ -267,10 +267,10 @@ describe('validateDagPlan', () => {
     assert.match(result.error ?? '', /future or non-existent step.*s2/i);
   });
 
-  it('builds 31 tools matching REGISTERED_TOOL_NAMES including infrastructure_siting_screen, spatial_corridor_buffer, the 3 underwriting adapters, coct_municipal_rates, bylaw_rag_search, and 3 Tier-0 planning engines', () => {
+  it('builds 37 tools matching REGISTERED_TOOL_NAMES including vertical planning adapters, infrastructure_siting_screen, spatial_corridor_buffer, underwriting adapters, coct_municipal_rates, bylaw_rag_search, and Tier-0 planning engines', () => {
     const registry = createDefaultRegistry(stubDeps);
-    assert.strictEqual(registry.length, 31);
-    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 31);
+    assert.strictEqual(registry.length, 37);
+    assert.strictEqual(REGISTERED_TOOL_NAMES.size, 37);
     assert.ok(REGISTERED_TOOL_NAMES.has('infrastructure_siting_screen'), 'infrastructure_siting_screen must be in REGISTERED_TOOL_NAMES');
     for (const name of [
       'spatial_corridor_buffer',

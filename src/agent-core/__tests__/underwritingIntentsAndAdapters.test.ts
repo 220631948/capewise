@@ -227,12 +227,18 @@ describe('SUPPORTED_PLANNER_INTENTS exhaustiveness', () => {
       permitwise_prescreen: true,
       parcel_potential_score: true,
       corridor_screening: true,
+      inclusionary_housing: true,
+      parcel_signage_control: true,
+      adaptive_reuse: true,
+      industrial_siting: true,
+      micro_developer_yield: true,
+      social_facility_siting: true,
       unknown: true,
     };
 
     const allExpected = Object.keys(exhaustiveMap) as AgentIntent[];
     const nonUnknownExpected = allExpected.filter((i) => i !== 'unknown');
-    assert.strictEqual(nonUnknownExpected.length, 21);
+    assert.strictEqual(nonUnknownExpected.length, 27);
 
     assert.deepStrictEqual(
       new Set(AGENT_INTENTS),
