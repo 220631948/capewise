@@ -143,4 +143,30 @@ describe('firmsLoader — timestamp normalization and CSV parsing', () => {
       }
     }
   });
+
+  test('loadFirmsRecords aborts in-flight fetch when external AbortSignal fires', async () => {
+    const controller = new AbortController();
+    let observedAborted = false;
+
+    const promise = loadFirmsRecords({
+      apiKey: 'TESTKEY',
+      timeoutMs: 10_000,
+      signal: controller.signal,
+      fetchImpl: (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            observedAborted = true;
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    });
+
+    controller.abort(new Error('caller cancelled'));
+
+    await assert.rejects(
+      promise,
+      (err: unknown) => err instanceof FirmsLoaderError && err.reason === 'timeout',
+    );
+    assert.equal(observedAborted, true, 'Combined fetch signal must abort when external signal fires');
+  });
 });

@@ -51,8 +51,10 @@ import { rateLimit } from 'express-rate-limit';
 import type { Server } from 'node:http';
 import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import {
+  buildWildfireSnapshotFromFirmsRecords,
   createPlanningDossierHandler,
   createPermitwiseDossierCompileHandler,
+  mapFirmsRiskToWildfireSnapshot,
   sanitizeProvincialFarmNdviInput,
   sanitizeProvincialFarmWildfireInput,
 } from './planningDossierRoutes.ts';
@@ -2800,4 +2802,380 @@ test('dossier generate hashes provenance into canonicalObject and prints assumpt
     !overrideText.includes('PARCEL EXTENT [USER OVERRIDE]'),
     'Cadastral extent must not be marked as user override'
   );
+});
+
+test('buildWildfireSnapshotFromFirmsRecords filters true 10 km Haversine hotspots and mapFirmsRiskToWildfireSnapshot never copies activeFireCountRegional', () => {
+  // Farm parcel in Beaufort West: [22.5829, -32.3567]
+  const farmLon = 22.5829;
+  const farmLat = -32.3567;
+
+  const mixedHotspots = [
+    // ~3.1 km north of farm (within 10 km)
+    {
+      latitude: -32.3288,
+      longitude: 22.5829,
+      bright_ti4: 345,
+      brightness: 345,
+      confidence: 'high',
+      satellite: 'N20',
+      acq_date: '2026-09-15',
+      acq_time: '0800',
+      acq_datetime: '2026-09-15T08:00:00.000Z',
+    },
+    // ~8.0 km east of farm (within 10 km)
+    {
+      latitude: -32.3567,
+      longitude: 22.6680,
+      bright_ti4: 332,
+      brightness: 332,
+      confidence: 'nominal',
+      satellite: 'N20',
+      acq_date: '2026-09-15',
+      acq_time: '0815',
+      acq_datetime: '2026-09-15T08:15:00.000Z',
+    },
+    // Distant Western Cape hotspots (> 100 km away: Cape Town, George, Worcester)
+    {
+      latitude: -33.9249,
+      longitude: 18.4241,
+      bright_ti4: 350,
+      brightness: 350,
+      confidence: 'high',
+      satellite: 'N20',
+      acq_date: '2026-09-15',
+      acq_time: '0700',
+      acq_datetime: '2026-09-15T07:00:00.000Z',
+    },
+    {
+      latitude: -33.9630,
+      longitude: 22.4617,
+      bright_ti4: 340,
+      brightness: 340,
+      confidence: 'high',
+      satellite: 'N20',
+      acq_date: '2026-09-15',
+      acq_time: '0730',
+      acq_datetime: '2026-09-15T07:30:00.000Z',
+    },
+    {
+      latitude: -33.6465,
+      longitude: 19.4485,
+      bright_ti4: 330,
+      brightness: 330,
+      confidence: 'nominal',
+      satellite: 'NPP',
+      acq_date: '2026-09-15',
+      acq_time: '0745',
+      acq_datetime: '2026-09-15T07:45:00.000Z',
+    },
+  ];
+
+  const withinSnapshot = buildWildfireSnapshotFromFirmsRecords(
+    mixedHotspots,
+    farmLon,
+    farmLat,
+    '2026-09-15T09:00:00Z'
+  );
+  assert.equal(withinSnapshot.activeFiresWithin10km, 2, 'Only hotspots within 10 km must be counted');
+  assert.equal(withinSnapshot.riskTier, 'EXTREME', 'Hotspot < 5 km must trigger EXTREME tier');
+  assert.ok(
+    typeof withinSnapshot.nearestFireDistanceMeters === 'number' &&
+      withinSnapshot.nearestFireDistanceMeters > 2900 &&
+      withinSnapshot.nearestFireDistanceMeters < 3300,
+    `Expected nearest distance ~3100 m, got ${withinSnapshot.nearestFireDistanceMeters}`
+  );
+
+  // Only distant Western Cape hotspots (> 10 km away)
+  const distantOnlySnapshot = buildWildfireSnapshotFromFirmsRecords(
+    mixedHotspots.slice(2),
+    farmLon,
+    farmLat,
+    '2026-09-15T09:00:00Z'
+  );
+  assert.equal(distantOnlySnapshot.activeFiresWithin10km, 0);
+  assert.equal(distantOnlySnapshot.nearestFireDistanceMeters, null);
+  assert.equal(distantOnlySnapshot.riskTier, 'LOW');
+
+  // mapFirmsRiskToWildfireSnapshot must never copy activeFireCountRegional into activeFiresWithin10km
+  const mappedRegional = mapFirmsRiskToWildfireSnapshot({
+    state: 'LIVE',
+    retrievedAt: Date.now(),
+    expiresAt: Date.now() + 60_000,
+    latencyMs: 10,
+    fromCache: false,
+    data: {
+      activeFireCountRegional: 47,
+      nearestFireDistanceKm: 180.5,
+      wuiRiskTier: 'LOW',
+      seasonalContext: 'Winter Wet Season',
+      retrievedAt: '2026-09-15T09:00:00Z',
+      attribution: 'NASA FIRMS',
+    },
+  });
+  assert.ok(mappedRegional);
+  assert.equal(
+    mappedRegional.activeFiresWithin10km,
+    null,
+    'Regional Western Cape count must never be copied into activeFiresWithin10km'
+  );
+  assert.equal(mappedRegional.nearestFireDistanceMeters, 180_500);
+});
+
+test('provincial farm dossier hydrates FIRMS in-process without API_BASE_URL, aborts timed-out telemetry with AbortController, and seals accurate eoSource provenance', async () => {
+  const prevApiBase = process.env.API_BASE_URL;
+  const prevViteApiBase = process.env.VITE_API_BASE_URL;
+  const prevFirmsKey = process.env.FIRMS_MAP_KEY;
+  const prevFetch = globalThis.fetch;
+  const prevWarn = console.warn;
+
+  delete process.env.API_BASE_URL;
+  delete process.env.VITE_API_BASE_URL;
+
+  const warnings: unknown[][] = [];
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args);
+  };
+
+  // Farm in Beaufort West [22.5829, -32.3567]:
+  // 1 hotspot at ~4.0 km away + 2 distant Western Cape hotspots (> 150 km away)
+  const firmsCsvFixture = [
+    'latitude,longitude,bright_ti4,acq_date,acq_time,satellite,confidence',
+    '-32.3207,22.5829,348.5,2026-09-15,0815,N20,high',
+    '-33.9249,18.4241,341.0,2026-09-15,0700,N20,high',
+    '-33.9630,22.4617,335.2,2026-09-15,0730,N20,nominal',
+  ].join('\n');
+
+  let firmsFetchCalls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.startsWith('https://firms.modaps.eosdis.nasa.gov/api/area/csv/')) {
+      firmsFetchCalls += 1;
+      return new Response(firmsCsvFixture, {
+        status: 200,
+        headers: { 'content-type': 'text/csv' },
+      });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+
+  const farmPayloadBase = {
+    jurisdictionMode: 'provincial_farm',
+    isProvincialFarm: true,
+    PRCL_KEY: 'W053C009000000000162000440',
+    FARM_NAME: 'BEAUFORT WEST Farm',
+    PORTION_NO: '44/162',
+    RD_name: 'BEAUFORT WEST',
+    DISTRICT: 'Central Karoo',
+    MUNICNAME: 'Beaufort West',
+    AREA_M2: 450_000,
+    coordinates: [22.5829, -32.3567],
+  };
+
+  try {
+    // 1. Default in-process FIRMS hydration without API_BASE_URL + client NDVI -> eoSource: 'server_hydrated'
+    process.env.FIRMS_MAP_KEY = 'UNIT_TEST_FIRMS_KEY';
+    const inProcessLedger = new Map<string, { canonicalPayload: string }>();
+    const inProcessApp = express();
+    inProcessApp.use(express.json());
+    inProcessApp.post(
+      '/api/planning/dossier/generate',
+      createPlanningDossierHandler({
+        getDb: () => undefined,
+        sanitizeAgentText,
+        clampInt: (v, def, min, max) => {
+          const n = v === undefined ? def : Number(v);
+          if (!Number.isFinite(n)) return def;
+          return Math.min(max, Math.max(min, Math.floor(n)));
+        },
+        planningError: (res, err) => {
+          res.status(err?.status || 500).json({
+            success: false,
+            error: err?.message || 'Planning request failed',
+            code: err?.code || 'PLANNING_ERROR',
+          });
+        },
+        resolvePlanningTenant: async () => ({ tenantId: 'inprocess-firms-tenant' }),
+        verificationLedger: inProcessLedger,
+      })
+    );
+
+    const srv1 = await new Promise<Server>((resolve) => {
+      const s = inProcessApp.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr1 = srv1.address();
+    if (!addr1 || typeof addr1 === 'string') throw new Error('no ephemeral port');
+
+    try {
+      const res = await realFetch(`http://127.0.0.1:${addr1.port}/api/planning/dossier/generate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...farmPayloadBase,
+          // Client supplies NDVI, server hydrates wildfire in-process via loadFirmsRecords
+          ndvi: {
+            sceneId: 'S2A_34HBH_20260914_0_L2A',
+            acquisitionDate: '2026-09-14',
+            cloudCoverPercent: 5.0,
+            ndviScore: 0.58,
+          },
+        }),
+      });
+      assert.equal(res.status, 200);
+      const json = (await res.json()) as { sha256Digest: string; pdfBase64: string };
+      assert.equal(firmsFetchCalls, 1, 'Default handler must call NASA FIRMS in-process without API_BASE_URL');
+
+      const ledgerEntry = inProcessLedger.get(json.sha256Digest.toLowerCase());
+      assert.ok(ledgerEntry, 'Ledger entry must be recorded');
+      const canonical = JSON.parse(ledgerEntry.canonicalPayload);
+      assert.equal(
+        canonical.eoSource,
+        'server_hydrated',
+        'Mixed client NDVI + server-hydrated wildfire must seal eoSource as server_hydrated'
+      );
+      assert.equal(
+        canonical.eoWildfireSummary.activeFiresWithin10km,
+        1,
+        'Only the 1 hotspot within 10 km must be counted (excluding distant Western Cape hotspots)'
+      );
+      assert.equal(canonical.eoWildfireSummary.riskTier, 'EXTREME');
+
+      const pdfPages = await extractPdfPageTextOps(Uint8Array.from(Buffer.from(json.pdfBase64, 'base64')));
+      const pdfText = pdfPages.flat().map((op) => op.text).join(' ');
+      assert.ok(
+        pdfText.includes('Active (72h within 10km): 1'),
+        'PDF must print the true 10 km hotspot count rather than regional Western Cape count'
+      );
+
+      // 2. Missing FIRMS_MAP_KEY degrades wildfire to null without fabricating 0 fires,
+      //    and preserves 'client_submitted' when only client NDVI is sealed
+      delete process.env.FIRMS_MAP_KEY;
+      const missingKeyClientNdviRes = await realFetch(
+        `http://127.0.0.1:${addr1.port}/api/planning/dossier/generate`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            ...farmPayloadBase,
+            ndvi: {
+              sceneId: 'S2A_34HBH_20260914_0_L2A',
+              acquisitionDate: '2026-09-14',
+              cloudCoverPercent: 5.0,
+              ndviScore: 0.58,
+            },
+          }),
+        }
+      );
+      assert.equal(missingKeyClientNdviRes.status, 200);
+      const missingKeyJson = (await missingKeyClientNdviRes.json()) as { sha256Digest: string };
+      const missingKeyEntry = inProcessLedger.get(missingKeyJson.sha256Digest.toLowerCase());
+      assert.ok(missingKeyEntry, 'Ledger entry must be recorded when FIRMS_MAP_KEY is missing');
+      const missingKeyCanonical = JSON.parse(missingKeyEntry.canonicalPayload);
+      assert.equal(
+        missingKeyCanonical.eoWildfireSummary,
+        null,
+        'Missing FIRMS_MAP_KEY must degrade wildfire to null rather than fabricating zero fires'
+      );
+      assert.equal(
+        missingKeyCanonical.eoSource,
+        'client_submitted',
+        'When server wildfire fails and only client NDVI is sealed, eoSource must remain client_submitted'
+      );
+    } finally {
+      await new Promise<void>((resolve) => srv1.close(() => resolve()));
+    }
+
+    // 3. Timeout aborts both AbortSignals via AbortController, logs structured warnings, and seals eoSource: 'unavailable'
+    let ndviSignal: AbortSignal | undefined;
+    let wildfireSignal: AbortSignal | undefined;
+    warnings.length = 0;
+
+    const abortLedger = new Map<string, { canonicalPayload: string }>();
+    const abortApp = express();
+    abortApp.use(express.json());
+    abortApp.post(
+      '/api/planning/dossier/generate',
+      createPlanningDossierHandler({
+        getDb: () => undefined,
+        sanitizeAgentText,
+        clampInt: (v, def, min, max) => {
+          const n = v === undefined ? def : Number(v);
+          if (!Number.isFinite(n)) return def;
+          return Math.min(max, Math.max(min, Math.floor(n)));
+        },
+        planningError: (res, err) => {
+          res.status(err?.status || 500).json({
+            success: false,
+            error: err?.message || 'Planning request failed',
+            code: err?.code || 'PLANNING_ERROR',
+          });
+        },
+        resolvePlanningTenant: async () => ({ tenantId: 'abort-timeout-tenant' }),
+        verificationLedger: abortLedger,
+        provincialFarmTelemetry: {
+          telemetryTimeoutMs: 40,
+          getParcelObservation: (_lon, _lat, signal) => {
+            ndviSignal = signal;
+            return new Promise(() => {});
+          },
+          getPropertyFireRisk: (_lon, _lat, signal) => {
+            wildfireSignal = signal;
+            return new Promise(() => {});
+          },
+        },
+      })
+    );
+
+    const srv2 = await new Promise<Server>((resolve) => {
+      const s = abortApp.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr2 = srv2.address();
+    if (!addr2 || typeof addr2 === 'string') throw new Error('no ephemeral port');
+
+    try {
+      const res = await realFetch(`http://127.0.0.1:${addr2.port}/api/planning/dossier/generate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(farmPayloadBase),
+      });
+      assert.equal(res.status, 200);
+      const json = (await res.json()) as { sha256Digest: string };
+
+      assert.ok(ndviSignal, 'AbortSignal must be passed to getParcelObservation');
+      assert.ok(wildfireSignal, 'AbortSignal must be passed to getPropertyFireRisk');
+      assert.equal(ndviSignal.aborted, true, 'NDVI AbortSignal must be aborted on timeout');
+      assert.equal(wildfireSignal.aborted, true, 'Wildfire AbortSignal must be aborted on timeout');
+
+      const abortEntry = abortLedger.get(json.sha256Digest.toLowerCase());
+      assert.ok(abortEntry, 'Degraded dossier must still be recorded in ledger');
+      const canonical = JSON.parse(abortEntry.canonicalPayload);
+      assert.equal(canonical.eoNdviSummary, null);
+      assert.equal(canonical.eoWildfireSummary, null);
+      assert.equal(
+        canonical.eoSource,
+        'unavailable',
+        'When both NDVI and wildfire degrade to null, eoSource must be unavailable'
+      );
+
+      const warningMessages = warnings.map((args) => String(args[0]));
+      assert.ok(
+        warningMessages.some((msg) => msg.includes('Sentinel-2 STAC NDVI degraded')),
+        'Expected structured degradation warning for timed-out NDVI telemetry'
+      );
+      assert.ok(
+        warningMessages.some((msg) => msg.includes('NASA FIRMS wildfire degraded')),
+        'Expected structured degradation warning for timed-out wildfire telemetry'
+      );
+    } finally {
+      await new Promise<void>((resolve) => srv2.close(() => resolve()));
+    }
+  } finally {
+    globalThis.fetch = prevFetch;
+    console.warn = prevWarn;
+    if (prevApiBase !== undefined) process.env.API_BASE_URL = prevApiBase;
+    else delete process.env.API_BASE_URL;
+    if (prevViteApiBase !== undefined) process.env.VITE_API_BASE_URL = prevViteApiBase;
+    else delete process.env.VITE_API_BASE_URL;
+    if (prevFirmsKey !== undefined) process.env.FIRMS_MAP_KEY = prevFirmsKey;
+    else delete process.env.FIRMS_MAP_KEY;
+  }
 });

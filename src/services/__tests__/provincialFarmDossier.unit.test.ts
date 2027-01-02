@@ -618,4 +618,75 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
       'Expected Western Cape Provincial Cadastre attribution in body disclaimer banner'
     );
   });
+
+  it('seals accurate eoSource provenance for server_hydrated, client_submitted, and unavailable EO states', async () => {
+    const baseInput = {
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      ndvi: {
+        ndviScore: 0.64,
+        acquisitionDate: '2026-09-14',
+        cloudCoverPercent: 4.2,
+        sceneId: 'S2A_34HBH_20260914_0_L2A',
+      },
+      wildfire: {
+        riskTier: 'MODERATE',
+        activeFiresWithin10km: 1,
+        nearestFireDistanceMeters: 6200,
+        historicalFiresWithin5km: null,
+        wuiDistanceMeters: null,
+        queriedAt: '2026-09-15T08:00:00Z',
+      },
+    };
+
+    const clientSealed = await buildAndSealProvincialFarmDossier(baseInput, {
+      tenantId: 'tenant-eo-provenance',
+      eoSource: 'client_submitted',
+    });
+    assert.equal(JSON.parse(clientSealed.sealRecord.canonicalJson).eoSource, 'client_submitted');
+
+    const serverSealed = await buildAndSealProvincialFarmDossier(baseInput, {
+      tenantId: 'tenant-eo-provenance',
+      eoSource: 'server_hydrated',
+    });
+    assert.equal(JSON.parse(serverSealed.sealRecord.canonicalJson).eoSource, 'server_hydrated');
+    assert.notEqual(
+      serverSealed.sealRecord.id,
+      clientSealed.sealRecord.id,
+      'Different eoSource provenance must produce distinct SHA-256 seal digests'
+    );
+
+    // When both ndvi and wildfire are null, eoSource must always derive to 'unavailable'
+    const unavailableDefault = await buildAndSealProvincialFarmDossier(
+      {
+        properties: farmProps,
+        coordinates: farmCoords,
+        generatedAt: '2026-09-15T08:00:00Z',
+        ndvi: null,
+        wildfire: null,
+      },
+      { tenantId: 'tenant-eo-provenance' }
+    );
+    const unavailablePayload = JSON.parse(unavailableDefault.sealRecord.canonicalJson);
+    assert.equal(unavailablePayload.eoSource, 'unavailable');
+    assert.equal(unavailablePayload.eoNdviSummary, null);
+    assert.equal(unavailablePayload.eoWildfireSummary, null);
+
+    const unavailableExplicitOverride = await buildAndSealProvincialFarmDossier(
+      {
+        properties: farmProps,
+        coordinates: farmCoords,
+        generatedAt: '2026-09-15T08:00:00Z',
+        ndvi: null,
+        wildfire: null,
+      },
+      { tenantId: 'tenant-eo-provenance', eoSource: 'server_hydrated' }
+    );
+    assert.equal(
+      JSON.parse(unavailableExplicitOverride.sealRecord.canonicalJson).eoSource,
+      'unavailable',
+      'Null NDVI and null wildfire must seal as unavailable even if caller passes another eoSource'
+    );
+  });
 });

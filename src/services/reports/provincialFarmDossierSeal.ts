@@ -34,6 +34,8 @@
  *     { pdfBytes, sealRecord, model } with pdfBinarySha256 bound to pdfBytes
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Accepted optional eoSource in SealProvincialFarmDossierOptions and
+ *     derived 'unavailable' when both ndvi and wildfire snapshots are null.
  *   - 2026-12-29: Created to seal Western Cape provincial farm PDF dossiers
  *     using ReportSealEngine.createReportSealRecordWithArtifact.
  *
@@ -53,7 +55,11 @@ import {
   type DossierSealQuotaOptions,
 } from '@/services/reports/DossierSealService';
 import type { ReportSealStoreDeps } from '@/services/reports/ReportSealStore';
-import type { CanonicalSealPayload, ReportSealRecord } from '@/services/reports/types';
+import type {
+  CanonicalSealPayload,
+  ProvincialFarmEoSource,
+  ReportSealRecord,
+} from '@/services/reports/types';
 
 export interface SealProvincialFarmDossierOptions {
   tenantId: string;
@@ -61,6 +67,7 @@ export interface SealProvincialFarmDossierOptions {
   expiresAt?: string | null;
   sealStoreDb?: ReportSealStoreDeps['db'] | null;
   quota?: DossierSealQuotaOptions | null;
+  eoSource?: ProvincialFarmEoSource;
 }
 
 export interface SealedProvincialFarmDossierResult {
@@ -131,6 +138,11 @@ export async function buildAndSealProvincialFarmDossier(
         totalCount: 0,
       };
 
+  const hasAnyEoData = eoNdviSummary !== null || eoWildfireSummary !== null;
+  const resolvedEoSource: ProvincialFarmEoSource = !hasAnyEoData
+    ? 'unavailable'
+    : options.eoSource ?? 'client_submitted';
+
   const canonicalPayload: CanonicalSealPayload = {
     erfNumber: model.farmMetadata?.portionNo || model.erfNumber,
     allotmentArea: model.allotmentArea,
@@ -140,7 +152,7 @@ export async function buildAndSealProvincialFarmDossier(
     coordinates: [input.coordinates[0], input.coordinates[1]],
     generatedAt,
     tenantId: options.tenantId,
-    eoSource: 'client_submitted',
+    eoSource: resolvedEoSource,
     eoNdviSummary,
     eoWildfireSummary,
     salaComplianceStatus,

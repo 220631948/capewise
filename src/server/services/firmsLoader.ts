@@ -34,6 +34,8 @@
  *   Output: normalized FirmsNormalizedRecord[] with UTC acq_datetime.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added optional signal?: AbortSignal to LoadFirmsOptions and
+ *     combined it with AbortSignal.timeout(timeoutMs) via AbortSignal.any.
  *   - 2026-12-30: Extracted shared server-side FIRMS loader so both
  *     contextRoutes.ts and wildfireRiskService.ts share one CSV parser
  *     and in-process fetch path without exposing FIRMS_MAP_KEY.
@@ -96,6 +98,7 @@ export interface LoadFirmsOptions {
   timeoutMs?: number;
   maxBytes?: number;
   fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
 }
 
 function parseFiniteFloat(value: unknown): number | null {
@@ -260,7 +263,10 @@ export async function loadFirmsRecords(
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 
   const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${apiKey}/${dataset}/${bbox}/${dayRange}`;
-  const signal = AbortSignal.timeout(timeoutMs);
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = options.signal
+    ? AbortSignal.any([timeoutSignal, options.signal])
+    : timeoutSignal;
 
   let response: Response;
   try {

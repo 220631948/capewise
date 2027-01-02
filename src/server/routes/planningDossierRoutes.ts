@@ -41,6 +41,11 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Replaced default server-side FIRMS loopback with in-process
+ *     loadFirmsRecords and true 10 km Haversine hotspot counting, wired
+ *     AbortController into withFailSoftTimeout with structured degradation
+ *     warnings, prevented mapFirmsRiskToWildfireSnapshot from copying regional
+ *     counts into activeFiresWithin10km, and recorded accurate eoSource provenance.
  *   - 2026-12-31: Removed silent synthetic parcel defaults (Erf 1042, GB1, 750 m2, R3.5M).
  *     Enforced HTTP 400 MISSING_PARCEL_ATTRIBUTES validation before credit reservation,
  *     included per-field provenance in canonicalObject before SHA-256 hashing, and
@@ -98,7 +103,10 @@ import {
   hasWritableSealStoreDb,
   SealPersistenceError,
 } from '../../services/reports/DossierSealService.ts';
-import type { CanonicalSealPayload } from '../../services/reports/types.ts';
+import type {
+  CanonicalSealPayload,
+  ProvincialFarmEoSource,
+} from '../../services/reports/types.ts';
 import { buildAndSealProvincialFarmDossier } from '../../services/reports/provincialFarmDossierSeal.ts';
 import type {
   ProvincialFarmNdviSnapshot,
@@ -109,10 +117,12 @@ import {
   stacSentinelProvider,
   type PropertyEarthObservationSummary,
 } from '../../services/geospatialProviders/StacSentinelProvider.ts';
+import type { PropertyFireRiskSummary } from '../../services/geospatialProviders/FirmsFireProvider.ts';
 import {
-  FirmsFireProvider,
-  type PropertyFireRiskSummary,
-} from '../../services/geospatialProviders/FirmsFireProvider.ts';
+  loadFirmsRecords,
+  type FirmsNormalizedRecord,
+} from '../services/firmsLoader.ts';
+import { haversineKilometers } from '../../utils/haversine.ts';
 import { buildAndSealLiquorSitingDossier } from '../../services/reports/liquorSitingDossierSeal.ts';
 import {
   evaluateLiquorCompliance,
@@ -147,11 +157,13 @@ import type { VerificationLedgerWritable } from './dossierVerificationLedger.ts'
 export interface ProvincialFarmTelemetryDeps {
   getParcelObservation?: (
     lon: number,
-    lat: number
+    lat: number,
+    signal?: AbortSignal
   ) => Promise<GovernedResponse<PropertyEarthObservationSummary>>;
   getPropertyFireRisk?: (
     lon: number,
-    lat: number
+    lat: number,
+    signal?: AbortSignal
   ) => Promise<GovernedResponse<PropertyFireRiskSummary>>;
   telemetryTimeoutMs?: number;
 }
@@ -259,17 +271,32 @@ export interface PlanningDossierDependencies {
 }
 
 const DEFAULT_TELEMETRY_TIMEOUT_MS = 4000;
-const defaultFirmsFireProvider = new FirmsFireProvider();
+const WILDFIRE_PROXIMITY_RADIUS_KM = 10;
 
-function withFailSoftTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+function withFailSoftTimeout<T>(
+  factory: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  const controller = new AbortController();
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+      const timeoutErr = new Error(`${label} timed out after ${timeoutMs}ms`);
+      controller.abort(timeoutErr);
+      reject(timeoutErr);
     }, timeoutMs);
     if (typeof timer === 'object' && typeof (timer as NodeJS.Timeout).unref === 'function') {
       (timer as NodeJS.Timeout).unref();
     }
-    promise.then(
+    let task: Promise<T>;
+    try {
+      task = factory(controller.signal);
+    } catch (syncErr) {
+      clearTimeout(timer);
+      reject(syncErr);
+      return;
+    }
+    task.then(
       (value) => {
         clearTimeout(timer);
         resolve(value);
@@ -280,6 +307,58 @@ function withFailSoftTimeout<T>(promise: Promise<T>, timeoutMs: number, label: s
       }
     );
   });
+}
+
+export function buildWildfireSnapshotFromFirmsRecords(
+  records: readonly FirmsNormalizedRecord[],
+  lon: number,
+  lat: number,
+  queriedAt: string = new Date().toISOString()
+): ProvincialFarmWildfireSnapshot {
+  let activeFiresWithin10km = 0;
+  let nearestWithin10kmKm: number | null = null;
+
+  for (const record of records) {
+    const distKm = haversineKilometers(lat, lon, record.latitude, record.longitude);
+    if (distKm <= WILDFIRE_PROXIMITY_RADIUS_KM) {
+      activeFiresWithin10km += 1;
+      if (nearestWithin10kmKm === null || distKm < nearestWithin10kmKm) {
+        nearestWithin10kmKm = distKm;
+      }
+    }
+  }
+
+  const parsedQueriedMs = Date.parse(queriedAt);
+  const referenceDate = Number.isFinite(parsedQueriedMs) ? new Date(parsedQueriedMs) : new Date();
+  const month = referenceDate.getUTCMonth() + 1;
+  const isFireSeason = month >= 11 || month <= 4;
+
+  let riskTier: 'LOW' | 'MODERATE' | 'HIGH' | 'EXTREME';
+  if (nearestWithin10kmKm !== null) {
+    riskTier = nearestWithin10kmKm < 5 ? 'EXTREME' : 'HIGH';
+  } else {
+    riskTier = isFireSeason ? 'MODERATE' : 'LOW';
+  }
+
+  return {
+    riskTier,
+    activeFiresWithin10km,
+    historicalFiresWithin5km: null,
+    nearestFireDistanceMeters:
+      nearestWithin10kmKm !== null ? Math.round(nearestWithin10kmKm * 1000) : null,
+    wuiDistanceMeters: null,
+    queriedAt,
+  };
+}
+
+async function fetchServerWildfireSnapshot(
+  lon: number,
+  lat: number,
+  timeoutMs: number,
+  signal: AbortSignal
+): Promise<ProvincialFarmWildfireSnapshot> {
+  const records = await loadFirmsRecords({ timeoutMs, signal });
+  return buildWildfireSnapshotFromFirmsRecords(records, lon, lat);
 }
 
 export function mapStacObservationToNdviSnapshot(
@@ -308,7 +387,10 @@ export function mapStacObservationToNdviSnapshot(
 }
 
 export function mapFirmsRiskToWildfireSnapshot(
-  governed: GovernedResponse<PropertyFireRiskSummary> | null | undefined
+  governed:
+    | GovernedResponse<PropertyFireRiskSummary & { activeFiresWithin10km?: number | null }>
+    | null
+    | undefined
 ): ProvincialFarmWildfireSnapshot | null {
   if (!governed || governed.state === 'UNAVAILABLE' || !governed.data) {
     return null;
@@ -321,12 +403,13 @@ export function mapFirmsRiskToWildfireSnapshot(
     typeof fire.nearestFireDistanceKm === 'number' && Number.isFinite(fire.nearestFireDistanceKm)
       ? Math.round(fire.nearestFireDistanceKm * 1000)
       : null;
+  const activeWithin10km =
+    typeof fire.activeFiresWithin10km === 'number' && Number.isFinite(fire.activeFiresWithin10km)
+      ? Math.max(0, Math.round(fire.activeFiresWithin10km))
+      : null;
   return {
     riskTier: fire.wuiRiskTier,
-    activeFiresWithin10km:
-      typeof fire.activeFireCountRegional === 'number' && Number.isFinite(fire.activeFireCountRegional)
-        ? fire.activeFireCountRegional
-        : null,
+    activeFiresWithin10km: activeWithin10km,
     historicalFiresWithin5km: null,
     nearestFireDistanceMeters: nearestMeters,
     wuiDistanceMeters: null,
@@ -591,11 +674,15 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
   const fetchParcelObservation =
     provincialFarmTelemetry?.getParcelObservation ??
     ((lon: number, lat: number) => stacSentinelProvider.getParcelObservation(lon, lat));
-  const fetchPropertyFireRisk =
-    provincialFarmTelemetry?.getPropertyFireRisk ??
-    ((lon: number, lat: number) => defaultFirmsFireProvider.getPropertyFireRisk(lon, lat));
   const telemetryTimeoutMs =
     provincialFarmTelemetry?.telemetryTimeoutMs ?? DEFAULT_TELEMETRY_TIMEOUT_MS;
+  const fetchPropertyFireRisk = provincialFarmTelemetry?.getPropertyFireRisk
+    ? (lon: number, lat: number, signal: AbortSignal) =>
+        provincialFarmTelemetry
+          .getPropertyFireRisk!(lon, lat, signal)
+          .then((governed) => mapFirmsRiskToWildfireSnapshot(governed))
+    : (lon: number, lat: number, signal: AbortSignal) =>
+        fetchServerWildfireSnapshot(lon, lat, telemetryTimeoutMs, signal);
   return async (req, res) => {
     let activeCreditReservation: {
       db: CreditBalanceStoreDeps['db'];
@@ -859,7 +946,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
               })
             : Promise.allSettled([
                 withFailSoftTimeout(
-                  fetchParcelObservation(coordLng, coordLat),
+                  (signal) => fetchParcelObservation(coordLng, coordLat, signal),
                   telemetryTimeoutMs,
                   'Sentinel-2 STAC NDVI'
                 ).then((governed) => mapStacObservationToNdviSnapshot(governed)),
@@ -871,17 +958,50 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
               })
             : Promise.allSettled([
                 withFailSoftTimeout(
-                  fetchPropertyFireRisk(coordLng, coordLat),
+                  (signal) => fetchPropertyFireRisk(coordLng, coordLat, signal),
                   telemetryTimeoutMs,
                   'NASA FIRMS wildfire'
-                ).then((governed) => mapFirmsRiskToWildfireSnapshot(governed)),
+                ),
               ]).then((results) => results[0]),
         ]);
+
+        if (ndviSettled.status === 'rejected') {
+          const reason =
+            ndviSettled.reason instanceof Error
+              ? ndviSettled.reason.message
+              : String(ndviSettled.reason);
+          console.warn('[PROVINCIAL_FARM_TELEMETRY] Sentinel-2 STAC NDVI degraded to unavailable:', {
+            tenantId,
+            provider: 'sentinel2_stac',
+            reason,
+          });
+        }
+        if (wildfireSettled.status === 'rejected') {
+          const reason =
+            wildfireSettled.reason instanceof Error
+              ? wildfireSettled.reason.message
+              : String(wildfireSettled.reason);
+          console.warn('[PROVINCIAL_FARM_TELEMETRY] NASA FIRMS wildfire degraded to unavailable:', {
+            tenantId,
+            provider: 'nasa_firms',
+            reason,
+          });
+        }
 
         const resolvedNdvi =
           ndviSettled.status === 'fulfilled' ? ndviSettled.value : null;
         const resolvedWildfire =
           wildfireSettled.status === 'fulfilled' ? wildfireSettled.value : null;
+
+        const ndviHydratedOnServer = validatedProvincialFarmNdvi === null && resolvedNdvi !== null;
+        const wildfireHydratedOnServer =
+          validatedProvincialFarmWildfire === null && resolvedWildfire !== null;
+        const hasAnyResolvedEo = resolvedNdvi !== null || resolvedWildfire !== null;
+        const resolvedEoSource: ProvincialFarmEoSource = !hasAnyResolvedEo
+          ? 'unavailable'
+          : ndviHydratedOnServer || wildfireHydratedOnServer
+            ? 'server_hydrated'
+            : 'client_submitted';
 
         const sealed = await runWithCreditFallback((quota) =>
           buildAndSealProvincialFarmDossier(
@@ -898,6 +1018,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
               generatedByUserId: authReq.auth?.identity?.uid,
               sealStoreDb: writableSealDb,
               quota,
+              eoSource: resolvedEoSource,
             },
           ),
         );

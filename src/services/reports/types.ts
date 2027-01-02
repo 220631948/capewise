@@ -11,6 +11,8 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Widened CanonicalSealPayload.eoSource to ProvincialFarmEoSource
+ *     ('server_hydrated' | 'client_submitted' | 'unavailable') for truthful EO provenance.
  *   - 2027-01-01: Added optional provenance, hasUserOverrides, and overriddenFields
  *     to CanonicalPlanningSealMetrics so urban planning seals hash field provenance.
  *   - 2026-12-30: Added optional domain payload extensions (solarMetrics,
@@ -56,6 +58,8 @@ export interface CanonicalPlanningSealMetrics {
   hasUserOverrides?: boolean;
   overriddenFields?: DossierOverridableField[];
 }
+
+export type ProvincialFarmEoSource = 'server_hydrated' | 'client_submitted' | 'unavailable';
 
 export interface CanonicalEoNdviSummary {
   sceneId: string | null;
@@ -120,7 +124,7 @@ export interface CanonicalSealPayload {
   solarRadiationKwhM2Year?: number;
   solarMainCircuitBreakerRatingKva?: number;
   /** Optional EO provenance marker for provincial farm dossiers (omitted on urban dossiers). */
-  eoSource?: 'client_submitted';
+  eoSource?: ProvincialFarmEoSource;
   /** Optional validated Sentinel-2 NDVI snapshot summary for provincial farm dossiers. */
   eoNdviSummary?: CanonicalEoNdviSummary | null;
   /** Optional validated NASA FIRMS wildfire snapshot summary for provincial farm dossiers. */
