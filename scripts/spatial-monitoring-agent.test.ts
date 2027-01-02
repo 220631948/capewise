@@ -35,6 +35,9 @@
  *   Output: Verified MonitoringRunSummary, persisted snapshots, and match_logs entries
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Added unit tests for enqueue failure logging, scheduler handler
+ *     throw on `enqueueErrors > 0`, worker upstream error logging, and Cloud Tasks
+ *     handler throw on `upstreamErrors > 0`.
  *   - 2026-12-30: Added tests for watchlist_monitor_state sync, paginated dispatcher,
  *     parallel Cloud Tasks worker, deterministic match_logs IDs + legacy rollout
  *     dedup, (tenantId, spatialBuckets) erfs queries + cached fallback, and backfill.
@@ -60,6 +63,8 @@ import {
   compactAndBoundSnapshotRecords,
   createSpatialMonitoringFirestoreAdapter,
   dispatchDueWatchlists,
+  handleProcessSpatialMonitoringWatchlist,
+  handleScheduledSpatialMonitoring,
   handleWatchlistWritten,
   MAX_SNAPSHOT_BYTES,
   MAX_SNAPSHOT_RECORDS,
@@ -1214,6 +1219,224 @@ test('runWatchlistMonitoringWorker polls registers in parallel, uses determinist
     (states.get('wl-parallel')?.nextDueAt ?? '') <= day3.toISOString(),
     'nextDueAt must stay due for retry when a register fails'
   );
+});
+
+test('dispatchDueWatchlists logs enqueue failures and handleScheduledSpatialMonitoring throws when enqueueErrors > 0', async () => {
+  const dueStates: WatchlistMonitorStateDoc[] = [
+    {
+      watchlistId: 'wl-ok-1',
+      ownerUid: 'user-1',
+      active: true,
+      cadence: 'daily',
+      nextDueAt: '2026-12-30T05:00:00.000Z',
+      updatedAt: '2026-12-29T05:00:00.000Z',
+    },
+    {
+      watchlistId: 'wl-fail-2',
+      ownerUid: 'user-2',
+      active: true,
+      cadence: 'daily',
+      nextDueAt: '2026-12-30T05:05:00.000Z',
+      updatedAt: '2026-12-29T05:05:00.000Z',
+    },
+  ];
+
+  const adapter: SpatialMonitoringDbAdapter = {
+    getWatchlists: async () => [],
+    getUserDoc: async () => ({ exists: false, data: () => undefined }),
+    getSnapshot: async () => null,
+    saveSnapshot: async () => {},
+    getErfsForTenant: async () => [],
+    getExistingChangeHashes: async () => new Set(),
+    commitMatchLogs: async () => {},
+    getDueMonitorStatesPage: async () => ({
+      docs: dueStates.map((s) => ({ id: s.watchlistId, data: s })),
+      nextCursor: null,
+    }),
+  };
+
+  const errorLogs: unknown[][] = [];
+  const infoLogs: unknown[][] = [];
+  const originalError = console.error;
+  const originalInfo = console.info;
+  console.error = (...args: unknown[]) => {
+    errorLogs.push(args);
+  };
+  console.info = (...args: unknown[]) => {
+    infoLogs.push(args);
+  };
+
+  try {
+    const summary = await dispatchDueWatchlists({
+      dbAdapter: adapter,
+      now: () => new Date('2026-12-30T06:00:00.000Z'),
+      enqueueWatchlistTask: async (payload) => {
+        if (payload.watchlistId === 'wl-fail-2') {
+          throw new Error('Cloud Tasks quota exceeded');
+        }
+      },
+    });
+
+    assert.equal(summary.dueWatchlists, 2);
+    assert.equal(summary.tasksEnqueued, 1);
+    assert.equal(summary.enqueueErrors, 1);
+    assert.equal(errorLogs.length, 1);
+    assert.match(String(errorLogs[0]?.[0] ?? ''), /wl-fail-2/);
+    assert.match(String(errorLogs[0]?.[0] ?? ''), /Cloud Tasks quota exceeded/);
+
+    await assert.rejects(
+      () =>
+        handleScheduledSpatialMonitoring({
+          dbAdapter: adapter,
+          now: () => new Date('2026-12-30T06:00:00.000Z'),
+          enqueueWatchlistTask: async (payload) => {
+            if (payload.watchlistId === 'wl-fail-2') {
+              throw new Error('Cloud Tasks transient 503');
+            }
+          },
+        }),
+      /failed to enqueue 1 of 2/i
+    );
+    assert.equal(infoLogs.length, 1);
+    assert.deepEqual(infoLogs[0]?.[1], {
+      pagesRead: 1,
+      dueWatchlists: 2,
+      tasksEnqueued: 1,
+      enqueueErrors: 1,
+    });
+
+    // Zero enqueue errors resolves cleanly and returns the summary
+    const okSummary = await handleScheduledSpatialMonitoring({
+      dbAdapter: adapter,
+      now: () => new Date('2026-12-30T06:00:00.000Z'),
+      enqueueWatchlistTask: async () => {},
+    });
+    assert.equal(okSummary.tasksEnqueued, 2);
+    assert.equal(okSummary.enqueueErrors, 0);
+  } finally {
+    console.error = originalError;
+    console.info = originalInfo;
+  }
+});
+
+test('runWatchlistMonitoringWorker logs upstream errors and handleProcessSpatialMonitoringWatchlist throws on upstreamErrors > 0', async () => {
+  const snapshots = new Map<string, MonitorSnapshotDoc>();
+  const states = new Map<string, WatchlistMonitorStateDoc>();
+
+  const adapter: SpatialMonitoringDbAdapter = {
+    getWatchlists: async () => [],
+    getWatchlistDoc: async (id) =>
+      id === 'wl-upstream-err'
+        ? {
+            id: 'wl-upstream-err',
+            data: () => ({
+              ownerUid: 'user-1',
+              alertsEnabled: true,
+              monitoringCadence: 'daily',
+              monitoredRegisters: ['hpoz_gazette'],
+              spatialAoi: CAMPS_BAY_POLYGON_AOI,
+            }),
+          }
+        : null,
+    getMonitorState: async (id) => states.get(id) ?? null,
+    saveMonitorState: async (id, state) => {
+      states.set(id, state);
+    },
+    getUserDoc: async () => ({ exists: true, data: () => ({ tenantId: 'tenant-alpha' }) }),
+    getSnapshot: async (id) => snapshots.get(id) ?? null,
+    saveSnapshot: async (id, snap) => {
+      snapshots.set(id, snap);
+    },
+    getErfsForTenant: async () => [],
+    getExistingChangeHashes: async () => new Set(),
+    createMatchLogIfAbsent: async () => true,
+    commitMatchLogs: async () => {},
+  };
+
+  let failUpstream = true;
+  const fetchImpl = (async () => {
+    if (failUpstream) {
+      return new Response('Service Unavailable', { status: 503 });
+    }
+    return new Response(
+      JSON.stringify({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: { OBJECTID: 77, CNSR_AREA: 'Camps Bay HPOZ', STTS: 'Gazetted' },
+            geometry: { type: 'Point', coordinates: [18.378, -33.952] },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  }) as typeof fetch;
+
+  const errorLogs: unknown[][] = [];
+  const originalError = console.error;
+  console.error = (...args: unknown[]) => {
+    errorLogs.push(args);
+  };
+
+  try {
+    const now = new Date('2026-12-30T08:00:00.000Z');
+
+    // Direct worker call logs upstream errors, persists retry-eligible state, and resolves with WorkerRunResult
+    const workerRes = await runWatchlistMonitoringWorker('wl-upstream-err', {
+      dbAdapter: adapter,
+      fetchImpl,
+      now: () => now,
+    });
+    assert.equal(workerRes.upstreamErrors, 1);
+    assert.equal(states.has('wl-upstream-err'), true);
+    assert.ok(
+      errorLogs.some(
+        (entry) =>
+          String(entry[0] ?? '').includes('wl-upstream-err') &&
+          Array.isArray(entry[1]) &&
+          entry[1].length === 1
+      ),
+      'runWatchlistMonitoringWorker must log upstreamErrors with watchlistId via console.error'
+    );
+
+    // Cloud Tasks handler throws when workerResult.upstreamErrors > 0 so Cloud Tasks retries
+    await assert.rejects(
+      () =>
+        handleProcessSpatialMonitoringWatchlist(
+          { watchlistId: 'wl-upstream-err', scheduledAt: now.toISOString() },
+          {
+            dbAdapter: adapter,
+            fetchImpl,
+            now: () => now,
+          }
+        ),
+      /wl-upstream-err.*1 upstream error/i
+    );
+
+    // Blank/missing watchlistId returns null without throwing
+    const blankRes = await handleProcessSpatialMonitoringWatchlist({ watchlistId: '   ' }, {
+      dbAdapter: adapter,
+      fetchImpl,
+      now: () => now,
+    });
+    assert.equal(blankRes, null);
+
+    // Successful run resolves with WorkerRunResult
+    failUpstream = false;
+    const okRes = await handleProcessSpatialMonitoringWatchlist(
+      { watchlistId: 'wl-upstream-err', scheduledAt: now.toISOString() },
+      {
+        dbAdapter: adapter,
+        fetchImpl,
+        now: () => now,
+      }
+    );
+    assert.equal(okRes?.status, 'evaluated');
+    assert.equal(okRes?.upstreamErrors, 0);
+  } finally {
+    console.error = originalError;
+  }
 });
 
 test('pollErfValuations queries (tenantId, spatialBuckets) when present and falls back to single cached tenant read for legacy erfs', async () => {

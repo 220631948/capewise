@@ -40,6 +40,8 @@
 #     `npm run test:all` (which delegates to `npm run test:discover`).
 #   - 2026-12-26: validate_and_test delegates ESLint and TypeScript typecheck to
 #     `./.github/actions/run-gates` to stay aligned with `.github/workflows/ci.yml`.
+#   - 2027-01-02: updated deploy_functions to deploy `firestore:indexes,functions`
+#     so composite indexes in `firestore.indexes.json` are published with Cloud Functions.
 #   - 2026-12-30: scoped jobs.smoke_test to `environment: production`, materialized
 #     BigQuery service account credentials into `$RUNNER_TEMP` with an `if: always()`
 #     cleanup step, and enabled fail-closed connector contract probes
@@ -187,7 +189,7 @@ jobs:
       - name: Install Firebase CLI
         run: npm install -g firebase-tools
 
-      - name: Deploy Cloud Functions to Firebase
+      - name: Deploy Firestore Indexes and Cloud Functions to Firebase
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -201,7 +203,7 @@ jobs:
           chmod 600 "${CREDS_FILE}"
           printf '%s' "${FIREBASE_SERVICE_ACCOUNT}" > "${CREDS_FILE}"
           GOOGLE_APPLICATION_CREDENTIALS="${CREDS_FILE}" \
-            firebase deploy --only functions --project capewise-fd-dev --non-interactive
+            firebase deploy --only firestore:indexes,functions --project capewise-fd-dev --non-interactive
 
   smoke_test:
     name: Post-Deployment Smoke Verification Gate

@@ -32,6 +32,9 @@ DATA FLOW:
     Deployed SPA, API, and Cloud Functions verified by the smoke gates in section 5
 
 CHANGE NOTES:
+  - 2027-01-02: Documented `firestore:indexes,functions` deployment in `deploy_functions`
+    and `scripts/deploy-functions.sh`, and added the required `roles/datastore.indexAdmin`
+    IAM permission on `FIREBASE_SERVICE_ACCOUNT` and local operator credentials.
   - 2026-12-30: Added Firebase Cloud Functions automated CI/CD (`deploy_functions`,
     `functions-only` target), `npm run deploy:functions`, IAM prerequisites,
     and Cloud Functions rollback instructions.
@@ -48,7 +51,7 @@ AI AGENT NOTES:
 
 # CapeWise Production Deployment Guide & Runbook
 
-**Last Updated:** 2026-12-30  
+**Last Updated:** 2027-01-02  
 **Status:** Active Production  
 **Governing Architecture:** Dual-Cloud Split Topology (Firebase Hosting SPA + Firebase Cloud Functions Gen 2 + Azure App Service API + Azure Blob Storage)
 
@@ -115,8 +118,9 @@ Continuous deployment is orchestrated via **`.github/workflows/deploy-production
    - Deploys `dist/` to `capewise-fd-dev` using `FirebaseExtended/action-hosting-deploy@v0`.
 4. **`deploy_functions`**:
    - Runs after `validate_and_test` when `target` is `all` or `functions-only`.
-   - Authenticates with `FIREBASE_SERVICE_ACCOUNT` (`GOOGLE_APPLICATION_CREDENTIALS`) and executes `firebase deploy --only functions --project capewise-fd-dev --non-interactive`.
-   - Automatically invokes the `firebase.json` `functions.predeploy` hooks (`npm --prefix functions ci` and `npm --prefix functions run build`) and deploys all five exports in `functions/src/index.ts` (`onPropertyCreated`, `onPropertyUpdated`, `scheduledSpatialMonitoringAgent`, `gisAgent`, `validateInviteCode`).
+   - Authenticates with `FIREBASE_SERVICE_ACCOUNT` (`GOOGLE_APPLICATION_CREDENTIALS`) and executes `firebase deploy --only firestore:indexes,functions --project capewise-fd-dev --non-interactive`.
+   - Publishes composite indexes declared in `firestore.indexes.json` (including `watchlist_monitor_state(active ASC, nextDueAt ASC)` required by `getDueMonitorStatesPage`) without deploying `firestore:rules`.
+   - Automatically invokes the `firebase.json` `functions.predeploy` hooks (`npm --prefix functions ci` and `npm --prefix functions run build`) and deploys all exports in `functions/src/index.ts` (`onPropertyCreated`, `onPropertyUpdated`, `scheduledSpatialMonitoringAgent`, `processSpatialMonitoringWatchlist`, `syncWatchlistMonitorState`, `gisAgent`, `validateInviteCode`).
 5. **`smoke_test`**:
    - Runs after `deploy_azure`, `deploy_firebase`, and `deploy_functions`.
    - Executes `scripts/smoke-test-deployment.ts` to assert that live API and SPA endpoints are healthy, responsive, and serving expected responses.
@@ -127,7 +131,7 @@ Configure the following secrets under **GitHub Repo → Settings → Secrets and
 
 | Secret Name | Description | Source & IAM Prerequisites |
 |---|---|---|
-| `FIREBASE_SERVICE_ACCOUNT` | Firebase Hosting & Cloud Functions deployment service account JSON | Generated in Google Cloud Console for project `capewise-fd-dev`. Required IAM roles: **Firebase Hosting Admin**, **Cloud Functions Admin** (`roles/cloudfunctions.admin`), **Service Account User** (`roles/iam.serviceAccountUser`), and **Cloud Scheduler Admin** (`roles/cloudscheduler.admin`) for Gen 2 functions and `scheduledSpatialMonitoringAgent`. |
+| `FIREBASE_SERVICE_ACCOUNT` | Firebase Hosting, Firestore indexes & Cloud Functions deployment service account JSON | Generated in Google Cloud Console for project `capewise-fd-dev`. Required IAM roles: **Firebase Hosting Admin**, **Cloud Functions Admin** (`roles/cloudfunctions.admin`), **Service Account User** (`roles/iam.serviceAccountUser`), **Cloud Scheduler Admin** (`roles/cloudscheduler.admin`), and **Cloud Datastore Index Admin** (`roles/datastore.indexAdmin`) for Gen 2 functions, `scheduledSpatialMonitoringAgent`, and `firestore.indexes.json` index deployment. |
 | `AZURE_WEBAPP_PUBLISH_PROFILE` | Azure App Service XML Publish Profile | Exported via Azure Portal (**App Service → Get publish profile**) or `az webapp deployment list-publishing-profiles`. |
 
 ---
@@ -151,7 +155,7 @@ npm run deploy:azure
 npm run deploy:hosting
 # or: ./scripts/deploy-firebase.sh
 
-# 4. Deploy Firebase Cloud Functions only:
+# 4. Deploy Firestore indexes and Firebase Cloud Functions:
 npm run deploy:functions
 # or: ./scripts/deploy-functions.sh
 
@@ -161,7 +165,7 @@ npx tsx scripts/smoke-test-deployment.ts
 
 ### Preconditions
 - **Azure CLI**: Must be logged in (`az login`) with access to subscription `Azure for Students` (`8257a4f5-94fd-452d-8e84-f26f82e50bfc`).
-- **Firebase CLI**: Must be logged in (`firebase login`) with access to project `capewise-fd-dev` and IAM roles for Hosting and Cloud Functions Gen 2 (**Cloud Functions Admin**, **Service Account User**, **Cloud Scheduler Admin**).
+- **Firebase CLI**: Must be logged in (`firebase login`) with access to project `capewise-fd-dev` and IAM roles for Hosting, Firestore indexes, and Cloud Functions Gen 2 (**Cloud Functions Admin**, **Service Account User**, **Cloud Scheduler Admin**, and **Cloud Datastore Index Admin** `roles/datastore.indexAdmin`).
 - **Node.js**: Version 24 LTS (`>=24.15.0`, see `.nvmrc`).
 
 ---
