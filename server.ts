@@ -804,6 +804,7 @@ import { createFirestoreWatchlistMonitorStore } from './src/server/services/watc
 import { registerPlacesRoutes } from './src/server/routes/placesRoutes.ts';
 import { registerHealthRoute } from './src/server/routes/healthRoute.ts';
 import { createAccessibilityRouter } from './src/server/routes/accessibilityRoutes.ts';
+import { createAccessibilityHealthHandler } from './src/server/routes/accessibilityHealthRoute.ts';
 import { createConfiguredAccessibilityScorecardService } from './src/server/accessibilityServiceFactory.ts';
 import type { AccessibilityHealthMonitor } from './src/server/accessibilityHealthMonitor.ts';
 import { createIndustrialScorecardHandler } from './src/server/routes/industrialScorecardRoutes.ts';
@@ -3240,6 +3241,8 @@ async function startServer() {
     service: accessibilityScorecardService,
     healthMonitor: configuredAccessibilityHealthMonitor,
     routingProvider: valhallaRoutingProvider,
+    amenityCatalog: accessibilityAmenityCatalog,
+    metadata: accessibilityStartupMetadata,
   } = createConfiguredAccessibilityScorecardService();
   accessibilityHealthMonitor = configuredAccessibilityHealthMonitor;
 
@@ -4595,6 +4598,9 @@ async function startServer() {
       res.setHeader('x-capewise-provenance', resolveDossierProvenanceHeader(dossier.provenanceTrail));
       return res.json(dossier);
     } catch (err) {
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
       return sendSafeError(res, err, { message: "Failed to assemble spatial property dossier" });
     }
@@ -6456,6 +6462,15 @@ async function startServer() {
         return db ? createFirestoreWatchlistMonitorStore(db) : null;
       },
       requireAuthMiddleware: requireAuth(),
+    }),
+  );
+  app.get(
+    '/api/accessibility/health',
+    mapsLimiter,
+    createAccessibilityHealthHandler({
+      routingProvider: valhallaRoutingProvider,
+      amenityCatalog: accessibilityAmenityCatalog,
+      startupMetadata: accessibilityStartupMetadata,
     }),
   );
   app.use('/api/accessibility/scorecard', mapsLimiter);
