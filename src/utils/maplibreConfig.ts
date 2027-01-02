@@ -26,12 +26,15 @@
  *   - maplibregl (named and default export)
  *   - maplibreWorkerUrl (resolved worker asset URL string)
  *   - pmtilesProtocol (Protocol instance handling pmtiles:// range requests)
- *   - defaultTransformRequest (request transform for authenticated & guest tile calls)
+ *   - defaultTransformRequest (request transform for API origin resolution, auth & guest tile calls)
+ *   - transformMapLibreRequest (testable core transform accepting an optional token provider)
  *
  * DEPENDENCIES:
  *   - maplibre-gl
  *   - pmtiles (Protocol)
  *   - maplibre-gl/dist/maplibre-gl-worker.mjs?url
+ *   - @/lib/firebase (getCurrentIdToken)
+ *   - @/utils/apiConfig (getApiBaseUrl, resolveApiUrl)
  *
  * DATA FLOW:
  *   Input:
@@ -40,6 +43,10 @@
  *     Configured maplibregl module with functional worker thread pool and PMTiles protocol.
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Updated defaultTransformRequest to resolve relative /api/ and
+ *     mismatched same-origin /api/ URLs against getApiBaseUrl()/resolveApiUrl()
+ *     so MapLibre Web Worker tile fetches route to the Azure API origin on
+ *     Firebase Hosting instead of hitting static 404 rewrites.
  *   - 2026-09-08: Resolved critical bug where defaultWorkerUrl() returned 404
  *     under Vite module pre-bundling, hanging all GeoJSON worker pipelines.
  *   - 2026-09-08: Configured static public /maplibre-gl-worker.mjs and /maplibre-gl-shared.mjs
@@ -58,6 +65,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { PMTiles, Protocol } from 'pmtiles';
 import { getCurrentIdToken } from '@/lib/firebase';
+import { getApiBaseUrl, resolveApiUrl } from '@/utils/apiConfig';
 
 const maplibreWorkerUrl = '/maplibre-gl-worker.mjs';
 
@@ -119,30 +127,70 @@ async function addPmtilesArchive(archiveUrl: string, archiveName?: string): Prom
 }
 
 /**
- * Standard MapLibre request transform for CapeWise GIS.
- * Injects Authorization Bearer token when an authenticated session is active.
- * For unauthenticated sessions, replaces /api/tiles requests with an empty
- * protobuf vector tile to cleanly prevent 401 Unauthorized console errors.
+ * Resolve relative `/api/` URLs and same-origin canonicalized `/api/` URLs
+ * against the active API origin (`getApiBaseUrl()` / `resolveApiUrl()`).
+ * External tile URLs (OpenAerialMap, basemaps, etc.) and `pmtiles://` URLs
+ * are returned unchanged.
  */
-export function defaultTransformRequest(url: string): { url: string; headers?: Record<string, string> } {
-  if (url.includes('/api/tiles') || url.includes('/api/')) {
-    const token = getCurrentIdToken();
+function resolveMapLibreApiUrl(url: string): string {
+  if (url.startsWith('/api/')) {
+    return resolveApiUrl(url);
+  }
+  if (
+    typeof window !== 'undefined' &&
+    window.location?.origin &&
+    window.location.origin !== 'null'
+  ) {
+    const sameOriginApiPrefix = `${window.location.origin}/api/`;
+    if (url.startsWith(sameOriginApiPrefix)) {
+      const apiBase = getApiBaseUrl();
+      if (apiBase && apiBase !== window.location.origin) {
+        return resolveApiUrl(url.slice(window.location.origin.length));
+      }
+    }
+  }
+  return url;
+}
+
+/**
+ * Core MapLibre request transform accepting an optional ID token provider
+ * so unit tests can exercise authenticated and unauthenticated flows
+ * deterministically.
+ */
+export function transformMapLibreRequest(
+  url: string,
+  getIdToken: () => string | null = getCurrentIdToken,
+): { url: string; headers?: Record<string, string> } {
+  const resolvedUrl = resolveMapLibreApiUrl(url);
+  if (resolvedUrl.includes('/api/tiles') || resolvedUrl.includes('/api/')) {
+    const token = getIdToken();
     if (token) {
       return {
-        url,
+        url: resolvedUrl,
         headers: {
-          Authorization: `Bearer ${token}`
-        }
+          Authorization: `Bearer ${token}`,
+        },
       };
     }
     // For unauthenticated sessions, suppress 401 console errors on vector tiles
-    if (url.includes('/api/tiles')) {
+    if (resolvedUrl.includes('/api/tiles')) {
       return {
-        url: 'data:application/x-protobuf;base64,'
+        url: 'data:application/x-protobuf;base64,',
       };
     }
   }
-  return { url };
+  return { url: resolvedUrl };
+}
+
+/**
+ * Standard MapLibre request transform for CapeWise GIS.
+ * Resolves relative `/api/` and same-origin `/api/` URLs to the active API
+ * origin before worker dispatch, injects Authorization Bearer token when an
+ * authenticated session is active, and replaces unauthenticated `/api/tiles`
+ * requests with an empty protobuf vector tile to prevent 401 console errors.
+ */
+export function defaultTransformRequest(url: string): { url: string; headers?: Record<string, string> } {
+  return transformMapLibreRequest(url, getCurrentIdToken);
 }
 
 export { maplibregl, maplibreWorkerUrl, pmtilesProtocol, pmtilesArchiveConfigured };

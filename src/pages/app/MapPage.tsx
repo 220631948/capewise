@@ -6939,7 +6939,7 @@ export const MapPage = () => {
             <Source
               id={getRasterSourceId(rasterLayer.id)}
               type="raster"
-              tiles={[rasterLayer.tileUrlTemplate]}
+              tiles={[resolveApiUrl(rasterLayer.tileUrlTemplate)]}
               tileSize={rasterLayer.tileSize}
               maxzoom={rasterLayer.maxzoom}
               attribution={rasterLayer.attribution}
