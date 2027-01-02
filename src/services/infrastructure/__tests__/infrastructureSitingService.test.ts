@@ -5,6 +5,10 @@
  *   Unit tests for DMS 2015 telecom/EV/BESS schedule coverage across all 28
  *   zones, infrastructureSitingService deterministic scorecards & fail-closed
  *   caveats, and the infrastructure_siting_screen agent-core tool.
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Updated DMS 2015 zone count assertion from 27 to 28 to match
+ *     REQUIRED_DMS_ZONE_CODES after Risk Industry (RI) zone addition.
  * ============================================================
  */
 
