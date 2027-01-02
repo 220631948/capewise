@@ -97,6 +97,8 @@ import { createRequireEntitlement } from '../../server/requireEntitlement';
 import { SubscriptionStore } from '../billing/SubscriptionStore';
 import type { SubscriptionRecord } from '../billing/types';
 import { isWithinCapeTownBounds, type Position2D, type SolarSite } from '../../types/solar';
+import { fetchPvgisTmy, type TmyDataset } from './pvgisAdapter';
+import { PvgisCache } from './pvgisCache';
 import {
   DEFAULT_SIMULATION_SEED,
   DEFAULT_SYSTEM_CAPEX_ZAR,
@@ -191,6 +193,16 @@ export interface SolarReportHandlerDeps {
    */
   generatePdf?: typeof generateDossierPdf;
   /**
+   * Optional PVGIS TMY resolver used to derive annual solar radiation when
+   * SEALED requests omit solarRadiationKwhM2Year. Defaults to `fetchPvgisTmy`
+   * with a shared `PvgisCache` instance.
+   */
+  fetchPvgisTmy?: (options: { lat: number; lon: number }) => Promise<Pick<TmyDataset, 'annualGhKwhM2'>>;
+  /**
+   * Optional PVGIS cache passed to the default `fetchPvgisTmy` lookup.
+   */
+  pvgisCache?: PvgisCache;
+  /**
    * Express-compatible error responder. server.ts passes its `planningError`,
    * preserving the `{ success: false, error, code }` contract exactly.
    */
@@ -261,6 +273,12 @@ function isValidBreakerRating(value: unknown): value is number {
 export function createSolarDossierHandler(
   deps: SolarReportHandlerDeps
 ): (req: any, res: any) => Promise<void> {
+  const pvgisCache = deps.pvgisCache ?? new PvgisCache();
+  const resolvePvgisTmy =
+    deps.fetchPvgisTmy ??
+    ((coords: { lat: number; lon: number }) =>
+      fetchPvgisTmy({ lat: coords.lat, lon: coords.lon, cache: pvgisCache }));
+
   return async (req: any, res: any): Promise<void> => {
     try {
       const body = req.body || {};
@@ -353,7 +371,9 @@ export function createSolarDossierHandler(
       }
 
       // Resolve solarRadiationKwhM2Year: prefer persisted site, else caller-supplied.
-      // SEALED requests fail closed if neither supplies a valid value; PLAIN falls back to demo fixture.
+      // For SEALED requests, derive from cached PVGIS TMY when omitted, failing closed
+      // with HTTP 400 MISSING_SOLAR_RADIATION if meteorological data is unavailable.
+      // PLAIN falls back to demo fixture.
       let resolvedSolarRadiation: number;
       let usedDemoSolarRadiation = false;
 
@@ -369,11 +389,24 @@ export function createSolarDossierHandler(
         }
         resolvedSolarRadiation = body.solarRadiationKwhM2Year;
       } else if (tier === 'SEALED') {
-        res.status(400).json({
-          error: 'A valid positive solarRadiationKwhM2Year is required for sealed dossiers.',
-          code: 'MISSING_SOLAR_RADIATION',
-        });
-        return;
+        try {
+          const [lon, lat] = resolvedCoordinates;
+          const tmyDataset = await resolvePvgisTmy({ lat, lon });
+          if (!isValidSolarRadiation(tmyDataset?.annualGhKwhM2)) {
+            res.status(400).json({
+              error: 'A valid positive solarRadiationKwhM2Year is required for sealed dossiers.',
+              code: 'MISSING_SOLAR_RADIATION',
+            });
+            return;
+          }
+          resolvedSolarRadiation = tmyDataset.annualGhKwhM2;
+        } catch {
+          res.status(400).json({
+            error: 'Annual solar radiation could not be derived from PVGIS for these coordinates. Provide solarRadiationKwhM2Year manually to generate a sealed dossier.',
+            code: 'MISSING_SOLAR_RADIATION',
+          });
+          return;
+        }
       } else {
         resolvedSolarRadiation = SOLAR_DEMO_FIXTURE.solarRadiationKwhM2Year;
         usedDemoSolarRadiation = true;

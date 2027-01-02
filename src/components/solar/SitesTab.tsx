@@ -41,6 +41,12 @@ import {
   type SolarSite,
   type RoofCapture,
 } from '@/types/solar';
+import {
+  MIN_SOLAR_RADIATION_KWH_M2_YEAR,
+  MAX_SOLAR_RADIATION_KWH_M2_YEAR,
+  MIN_BREAKER_RATING_KVA,
+  MAX_BREAKER_RATING_KVA,
+} from '@/services/solar/solarReportDefaults';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
 
@@ -113,6 +119,8 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
   const [planeName, setPlaneName] = useState('Main North Roof Plane');
   const [pitchDegrees, setPitchDegrees] = useState('20');
   const [azimuthDegrees, setAzimuthDegrees] = useState('0');
+  const [breakerRatingKva, setBreakerRatingKva] = useState('');
+  const [solarRadiationKwhM2Year, setSolarRadiationKwhM2Year] = useState('');
   const [verticesText, setVerticesText] = useState(DEFAULT_VERTEX_TEXT);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -144,6 +152,34 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
       return;
     }
 
+    let parsedBreaker: number | undefined;
+    if (breakerRatingKva.trim() !== '') {
+      const val = Number(breakerRatingKva);
+      if (!Number.isFinite(val) || val < MIN_BREAKER_RATING_KVA || val > MAX_BREAKER_RATING_KVA) {
+        setFormError(
+          `Main circuit breaker rating must be between ${MIN_BREAKER_RATING_KVA} and ${MAX_BREAKER_RATING_KVA.toLocaleString()} kVA.`
+        );
+        return;
+      }
+      parsedBreaker = val;
+    }
+
+    let parsedRadiation: number | undefined;
+    if (solarRadiationKwhM2Year.trim() !== '') {
+      const val = Number(solarRadiationKwhM2Year);
+      if (
+        !Number.isFinite(val) ||
+        val < MIN_SOLAR_RADIATION_KWH_M2_YEAR ||
+        val > MAX_SOLAR_RADIATION_KWH_M2_YEAR
+      ) {
+        setFormError(
+          `Annual solar radiation must be between ${MIN_SOLAR_RADIATION_KWH_M2_YEAR} and ${MAX_SOLAR_RADIATION_KWH_M2_YEAR.toLocaleString()} kWh/m²/year.`
+        );
+        return;
+      }
+      parsedRadiation = val;
+    }
+
     setSubmitting(true);
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -161,6 +197,8 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
           erfNumber: erfNumber.trim() || undefined,
           primaryCrs: 'EPSG:32734',
           centerCoordinate: parsed.center,
+          ...(parsedBreaker !== undefined ? { mainCircuitBreakerRatingKva: parsedBreaker } : {}),
+          ...(parsedRadiation !== undefined ? { solarRadiationKwhM2Year: parsedRadiation } : {}),
           roofCaptures: [
             {
               name: planeName.trim() || 'Primary Rooftop',
@@ -186,6 +224,8 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
       setPlaneName('Main North Roof Plane');
       setPitchDegrees('20');
       setAzimuthDegrees('0');
+      setBreakerRatingKva('');
+      setSolarRadiationKwhM2Year('');
       setVerticesText(DEFAULT_VERTEX_TEXT);
       onClose();
     } catch (err: unknown) {
@@ -310,6 +350,42 @@ export const RoofCaptureDialog: React.FC<RoofCaptureDialogProps> = ({ open, onCl
                 max={360}
                 value={azimuthDegrees}
                 onChange={(e) => setAzimuthDegrees(e.target.value)}
+                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label htmlFor="solar-site-breaker" className="text-xs font-semibold text-surface-700">
+                Main Circuit Breaker (kVA, optional)
+              </label>
+              <input
+                id="solar-site-breaker"
+                type="number"
+                min={MIN_BREAKER_RATING_KVA}
+                max={MAX_BREAKER_RATING_KVA}
+                step="any"
+                value={breakerRatingKva}
+                onChange={(e) => setBreakerRatingKva(e.target.value)}
+                placeholder="e.g. 13.8 (60A single-phase)"
+                className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="solar-site-radiation" className="text-xs font-semibold text-surface-700">
+                Annual Solar Radiation (kWh/m²/yr, optional)
+              </label>
+              <input
+                id="solar-site-radiation"
+                type="number"
+                min={MIN_SOLAR_RADIATION_KWH_M2_YEAR}
+                max={MAX_SOLAR_RADIATION_KWH_M2_YEAR}
+                step="any"
+                value={solarRadiationKwhM2Year}
+                onChange={(e) => setSolarRadiationKwhM2Year(e.target.value)}
+                placeholder="Auto-derived from PVGIS if blank"
                 className="w-full px-3 py-2 bg-surface-50 border border-border-control rounded-lg text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               />
             </div>
@@ -525,6 +601,18 @@ export const SitesTab: React.FC = () => {
                       </span>
                       <span>•</span>
                       <span>{selectedSite.erfNumber || 'Cadastral Parcel'}</span>
+                      {selectedSite.mainCircuitBreakerRatingKva !== undefined && (
+                        <>
+                          <span>•</span>
+                          <span>Breaker: {selectedSite.mainCircuitBreakerRatingKva} kVA</span>
+                        </>
+                      )}
+                      {selectedSite.solarRadiationKwhM2Year !== undefined && (
+                        <>
+                          <span>•</span>
+                          <span>Irradiance: {selectedSite.solarRadiationKwhM2Year} kWh/m²/yr</span>
+                        </>
+                      )}
                     </CardDescription>
                   </div>
                   <div className="text-right">

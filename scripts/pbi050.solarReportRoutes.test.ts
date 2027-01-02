@@ -555,6 +555,9 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
     const handler = createSolarDossierHandler({
       errorHandler,
       getSealStoreDb: () => store.db,
+      fetchPvgisTmy: async () => {
+        throw new Error('NO_METEOROLOGICAL_DATA: offline');
+      },
     });
     const auth = {
       decodedToken: { uid: 'verified-principal-1' },
@@ -585,6 +588,35 @@ describe('PBI-050 routes: POST /api/solar/reports/dossier', () => {
 
     assert.equal(store.saved.length, 0);
     assert.equal(store.subscriptions['tenant-pro-1'].exportsUsed, 3);
+  });
+
+  test('SEALED request derives solarRadiationKwhM2Year from PVGIS when omitted and seals without DEMO_FIXTURE', async () => {
+    const store = createCapturingSealStore({ 'tenant-pro-1': { ...ACTIVE_PRO_SUB } });
+    const pvgisCalls: Array<{ lat: number; lon: number }> = [];
+    const handler = createSolarDossierHandler({
+      errorHandler,
+      getSealStoreDb: () => store.db as any,
+      fetchPvgisTmy: async (coords) => {
+        pvgisCalls.push(coords);
+        return { annualGhKwhM2: 1894.5 };
+      },
+    });
+    const auth = {
+      decodedToken: { uid: 'verified-principal-1' },
+      identity: { uid: 'verified-principal-1', tenantId: 'tenant-pro-1', role: 'standard_user' },
+    };
+
+    const { solarRadiationKwhM2Year: _r, ...withoutRad } = VALID_SEALED_BODY;
+    const { res, captured } = createFakeRes();
+    await handler({ body: withoutRad, query: {}, auth }, res);
+
+    assert.equal(captured.status, 200);
+    assert.equal(captured.body.isSealed, true);
+    assert.equal(captured.body.dataQuality.status, 'CALLER_SUPPLIED');
+    assert.equal(captured.body.dataQuality.notice, null);
+    assert.equal(captured.body.dataQuality.siteInputs.solarRadiationKwhM2Year, 1894.5);
+    assert.deepEqual(pvgisCalls, [{ lat: -33.9189, lon: 18.4233 }]);
+    assert.equal(store.saved.length, 1);
   });
 
   test('PLAIN request omitting radiation/breaker defaults reports DEMO_FIXTURE with SOLAR_DEMO_FIXTURE_NOTICE', async () => {

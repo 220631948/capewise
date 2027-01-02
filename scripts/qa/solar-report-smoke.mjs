@@ -142,6 +142,10 @@ async function main() {
     body: JSON.stringify({
       siteId: 'smoke-site-1',
       pv: { systemCapacityKwp: 5.0, derateFactor: 0.85 },
+      coordinates: [18.4241, -33.9249],
+      systemCapexZar: 140_000,
+      solarRadiationKwhM2Year: 1895,
+      mainCircuitBreakerRatingKva: 13.8,
       tier: 'SEALED',
     }),
   });

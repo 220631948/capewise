@@ -543,7 +543,9 @@ import {
   handleCreateSolarSiteRequest,
   handleListSolarSitesRequest,
   handleGetSolarSiteRequest,
+  handleUpdateSolarSiteRequest,
 } from './src/services/solar/SolarSiteService.ts';
+import { PvgisCache } from './src/services/solar/pvgisCache.ts';
 import { handleGetScreeningMetricsRequest } from './src/services/solar/screeningTileService.ts';
 import { handleDepartureEvaluationRequest } from './src/services/permitwise/DepartureDeltaService.ts';
 import { handleStatutoryBlockerRequest } from './src/services/permitwise/StatutoryHardBlockerService.ts';
@@ -7871,6 +7873,10 @@ async function startServer() {
     await handleGetSolarSiteRequest(req, res, solarSiteService);
   });
 
+  app.patch('/api/solar/sites/:siteId', planningLimiter, requireAuth({ structuredErrors: true }), async (req, res) => {
+    await handleUpdateSolarSiteRequest(req, res, solarSiteService);
+  });
+
   // ---------------------------------------------------------------------------
   // PermitWise Multi-Parcel Cadastral Union & Contiguity (PBI-030 / FEAT-PERM-003)
   // Stateless Rook-contiguity evaluation of a site assemblage (QDR-111..119)
@@ -8141,12 +8147,14 @@ async function startServer() {
   // ---------------------------------------------------------------------------
   // Handlers live in src/services/solar/solarReportHandlers.ts so their
   // behaviour is exercised in-process by pbi050.solarReportRoutes.test.ts.
+  const solarPvgisCache = new PvgisCache();
   const solarDossierEntitlementMiddleware = createSolarDossierEntitlementMiddleware({
     getDb,
   });
   const handleSolarDossierRequest = createSolarDossierHandler({
     getSealStoreDb: getDb,
     getSite: (tenantId, siteId) => solarSiteService.getSite(tenantId, siteId),
+    pvgisCache: solarPvgisCache,
     errorHandler: planningError,
   });
   const handleTariffStalenessRequest = createTariffStalenessHandler({
