@@ -9,7 +9,8 @@
  * RESPONSIBILITIES:
  *   - Render walk score and transit accessibility indicators
  *   - Display categorized amenity counts (schools, clinics, grocery, parks, bus, rail)
- *   - Enforce mandatory statutory disclosure: "Straight-Line Estimate (~5/10/15 min; unrouted)"
+ *   - Display provenance-driven routed street-network dataset notice when available
+ *   - Surface explicit unavailable or error notices when routing data cannot be loaded
  *   - Full WCAG AA contrast and surface-50..950 token discipline
  *
  * ARCHITECTURE ROLE:
