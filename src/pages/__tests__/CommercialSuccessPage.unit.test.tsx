@@ -686,4 +686,160 @@ describe('CommercialSuccessPage', () => {
       }
     );
   });
+
+  it('delivers 3D Massing DXF with coordinate mode selection, persists entitlement to sessionStorage, and renders clean CAD Preview return link', async () => {
+    const requestedUrls: string[] = [];
+    let dxfAttempt = 0;
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('/api/commercial/orders/pf_ord_dxf199/status')) {
+        return new Response(
+          JSON.stringify({
+            status: 'PAID',
+            sealId: 'seal-dxf-199',
+            shortCode: 'CW-DXF199',
+            entitlementToken: 'signed-sitepack-grant-199',
+            erfNumber: '1029',
+            suburb: 'Retreat',
+            sg26: 'C01600070000102900000',
+            profile: 'TIER_1_FACTUAL',
+            amountZar: 199,
+            subtotalZar: 173.04,
+            vatZar: 25.96,
+            downloadUrl: '/api/commercial/artifacts/seal-dxf-199/download?token=signed-sitepack-grant-199',
+            massingDownloadUrl:
+              '/api/commercial/artifacts/seal-dxf-199/massing.dxf?token=signed-sitepack-grant-199',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/massing.dxf')) {
+        dxfAttempt += 1;
+        if (dxfAttempt === 1) {
+          return new Response(
+            JSON.stringify({
+              code: 'COCT_CADASTRE_UNAVAILABLE',
+              error: 'City of Cape Town cadastre lookup is temporarily unavailable.',
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n', {
+          status: 200,
+          headers: { 'Content-Type': 'application/dxf; charset=utf-8' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withSuccessPageDom(
+      '/commercial/success?session_id=pf_ord_dxf199',
+      mockFetch,
+      async ({ dom, container }) => {
+        // Seed checkout context as if user came from /cad-preview
+        dom.window.sessionStorage.setItem(
+          'capewise:sitepack:checkout-context:v1',
+          JSON.stringify({
+            originPath: '/cad-preview',
+            erfNumber: '1029',
+            suburb: 'Retreat',
+            sg26: 'C01600070000102900000',
+            zoningCode: 'GR4',
+            coordinateMode: 'georeferenced_lo19',
+            buyerEmail: 'architect@studio.co.za',
+            savedAt: Date.now(),
+          })
+        );
+
+        const dxfBtn = container.querySelector(
+          '[data-testid="download-3d-massing-dxf-btn"]'
+        ) as HTMLButtonElement | null;
+        assert.ok(dxfBtn, 'Download 3D Massing DXF button must render on PAID card');
+
+        // Verify sessionStorage persisted the verified entitlement
+        const rawStored = dom.window.sessionStorage.getItem('capewise:sitepack:entitlements:v1');
+        assert.ok(rawStored, 'Verified entitlement must be persisted to sessionStorage');
+        assert.ok(rawStored.includes('signed-sitepack-grant-199'));
+        assert.ok(rawStored.includes('C01600070000102900000'));
+
+        // Switch coordinate mode to Lo19
+        const lo19Btn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Lo19 (EPSG:2048)')
+        );
+        assert.ok(lo19Btn, 'Lo19 coordinate mode button must render');
+        await act(async () => {
+          lo19Btn.click();
+        });
+
+        // Verify Return to CAD Preview link has parcel params and NO secrets
+        const returnLink = container.querySelector(
+          '[data-testid="return-to-cad-preview-link"]'
+        ) as HTMLAnchorElement | null;
+        assert.ok(returnLink, 'Return to CAD Preview link must render');
+        const href = returnLink.getAttribute('href') || '';
+        assert.match(href, /^\/cad-preview\?/);
+        assert.ok(href.includes('erf=1029'));
+        assert.ok(href.includes('sg26=C01600070000102900000'));
+        assert.ok(href.includes('mode=georeferenced_lo19'));
+        assert.ok(!href.includes('signed-sitepack-grant-199'), 'URL must never contain entitlementToken');
+        assert.ok(!href.includes('architect@studio.co.za'), 'URL must never contain buyerEmail');
+
+        // First click hits 503 -> shows retry button while PDF button stays visible
+        await act(async () => {
+          dxfBtn.click();
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        assert.ok(
+          container.textContent?.includes('temporarily unavailable'),
+          '503 error message must display inline'
+        );
+        const retryBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Retry 3D DXF download')
+        );
+        assert.ok(retryBtn, 'Retry 3D DXF download button must render on 503');
+        assert.ok(
+          container.textContent?.includes('Download Sealed PDF Dossier'),
+          'PDF download button must remain available during 3D DXF failure'
+        );
+
+        // Retry succeeds -> downloads .dxf file
+        let downloadedName = '';
+        const origCreateElement = dom.window.document.createElement.bind(dom.window.document);
+        dom.window.URL.createObjectURL = () => 'blob:mock-dxf';
+        dom.window.URL.revokeObjectURL = () => {};
+        const prevGlobalUrl = globalThis.URL;
+        (globalThis as unknown as { URL: typeof dom.window.URL }).URL = dom.window.URL;
+        dom.window.document.createElement = ((tag: string, options?: ElementCreationOptions) => {
+          const el = origCreateElement(tag, options);
+          if (tag.toLowerCase() === 'a') {
+            el.click = () => {
+              downloadedName = (el as HTMLAnchorElement).download;
+            };
+          }
+          return el;
+        }) as typeof dom.window.document.createElement;
+
+        try {
+          await act(async () => {
+            retryBtn.click();
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+          assert.equal(downloadedName, 'capewise-erf-1029-massing.dxf');
+          assert.ok(
+            requestedUrls.some(
+              (u) => u.includes('/massing.dxf') && u.includes('coordinateMode=georeferenced_lo19')
+            ),
+            '3D DXF request must include selected coordinateMode'
+          );
+          assert.ok(container.textContent?.includes('4-layer 3D Massing DXF downloaded.'));
+        } finally {
+          (globalThis as unknown as { URL: typeof prevGlobalUrl }).URL = prevGlobalUrl;
+        }
+      }
+    );
+  });
 });

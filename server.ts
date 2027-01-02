@@ -609,6 +609,7 @@ import {
   createBillingInvoicePdfHandler,
   createCommercialOrderInvoicePdfHandler,
 } from './src/server/routes/taxInvoiceRoutes.ts';
+import { createCommercialMassingDxfHandler } from './src/server/routes/commercialMassingDxfRoute.ts';
 
 async function dispatchCommercialReceiptEmailSafely(params: {
   db: CommercialRecoveryEmailServiceDeps['db'] & ReportSealStoreDeps['db'];
@@ -8967,7 +8968,7 @@ async function startServer() {
         entitlementToken: txData.entitlementToken,
         erfNumber: txData.erfNumber,
         suburb: txData.suburb,
-        sg26: txData.sg26 || undefined,
+        sg26: txData.sg26 ? String(txData.sg26) : undefined,
         profile: txData.profile,
         amountZar: vatBreakdown.grossZar,
         subtotalZar: vatBreakdown.subtotalZar,
@@ -8975,6 +8976,10 @@ async function startServer() {
         downloadUrl:
           sealId && txData.entitlementToken
             ? `/api/commercial/artifacts/${sealId}/download?token=${encodeURIComponent(txData.entitlementToken)}`
+            : undefined,
+        massingDownloadUrl:
+          sealId && txData.entitlementToken
+            ? `/api/commercial/artifacts/${sealId}/massing.dxf?token=${encodeURIComponent(txData.entitlementToken)}`
             : undefined,
         invoiceDownloadUrl:
           txData.status === 'PAID' && txData.entitlementToken
@@ -9234,6 +9239,17 @@ async function startServer() {
       planningError(res, err);
     }
   });
+
+  // 4e-ii. 4-layer 3D Massing DXF artifact download — validates 24hr entitlement token,
+  // confirms sealId binding and TIER_1_FACTUAL coverage, resolves live parcel polygon & DMS zoning,
+  // and streams the 4-layer 3D Massing DXF. Mounted on both /massing.dxf and /dxf aliases.
+  const commercialMassingDxfHandler = createCommercialMassingDxfHandler({
+    getDb,
+    getPaymentGateway,
+    planningError,
+  });
+  app.get('/api/commercial/artifacts/:sealId/massing.dxf', planningLimiter, commercialMassingDxfHandler);
+  app.get('/api/commercial/artifacts/:sealId/dxf', planningLimiter, commercialMassingDxfHandler);
 
   // 4f. Report recovery — verifies buyer email + seal against paid orders and
   // delivers a short-lived (1-hour) download link strictly out of band to the

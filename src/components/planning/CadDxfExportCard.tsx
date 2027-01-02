@@ -37,6 +37,9 @@
  *   - @/lib/utils (cn)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Consumed verified 24-hour Site Pack entitlements from sessionStorage for
+ *     matching parcels, added secondary Redeem Site Pack token form with TOKEN_EXPIRED
+ *     recovery links, and forwarded parcel/mode context to CommercialSnapshotCheckoutModal.
  *   - 2026-12-30: Replaced silent SR1 zoning fallback with fail-closed validation
  *     state and imported canonical CAD_DXF_STATUTORY_DISCLAIMER.
  *   - 2026-12-30: Replaced static auth_required warning with actionable Sign In, Pro/Team upgrade,
@@ -52,7 +55,19 @@
 
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Download, Eye, Lock, Compass, AlertTriangle, Sparkles, LogIn, ShoppingBag, Loader2 } from 'lucide-react';
+import {
+  Download,
+  Eye,
+  KeyRound,
+  Lock,
+  Compass,
+  AlertTriangle,
+  Sparkles,
+  LogIn,
+  ShoppingBag,
+  Loader2,
+  Unlock,
+} from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import { CAD_DXF_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
 import {
@@ -71,6 +86,12 @@ import {
   DMS_ZONING_DATABASE,
   resolveExactDmsZoningParams,
 } from '@/services/ZoningEnvelopeMassingService';
+import {
+  findSitePackEntitlementForParcel,
+  removeSitePackEntitlement,
+  saveSitePackEntitlement,
+  type StoredSitePackEntitlement,
+} from '@/utils/sitePackSessionHandoff';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -227,6 +248,12 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   const previewRequestIdRef = useRef<number>(0);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutProfile, setCheckoutProfile] = useState<DossierProfile>('TIER_1_FACTUAL');
+  const [sessionEntitlementVersion, setSessionEntitlementVersion] = useState(0);
+  const [tokenExpired, setTokenExpired] = useState(false);
+  const [redeemOpen, setRedeemOpen] = useState(false);
+  const [redeemTokenInput, setRedeemTokenInput] = useState('');
+  const [redeemEmailInput, setRedeemEmailInput] = useState(() => auth?.currentUser?.email ?? '');
+  const [redeemValidationError, setRedeemValidationError] = useState<string | null>(null);
 
   const { ring, hasExtraRingsOrParts } = useMemo(() => extractParcelRing(feature), [feature]);
   const ringKey = useMemo(() => (ring ? JSON.stringify(ring) : ''), [ring]);
@@ -239,6 +266,16 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   }, [rawZoning]);
   const sg26Code = useMemo(() => extractSg26Code(feature), [feature]);
   const erfSlug = (feature.erfNumber || feature.id || 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-');
+  const activeSessionEntitlement: StoredSitePackEntitlement | null = useMemo(
+    () =>
+      findSitePackEntitlementForParcel({
+        sg26: sg26Code,
+        erfNumber: feature.erfNumber ?? null,
+        suburb: feature.suburb ?? null,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sg26Code, feature.erfNumber, feature.suburb, sessionEntitlementVersion],
+  );
   const activeMode = useMemo(
     () => MODE_LABELS.find((item) => item.id === mode) ?? MODE_LABELS[0],
     [mode],
@@ -344,13 +381,37 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   }, [activeMode.slug, erfSlug, fetchPreview2D, preview, resolvedZoningCode, ring]);
 
   const executeExport3D = useCallback(
-    async (sitePackOverride?: { entitlementToken: string; buyerEmail?: string }) => {
+    async (sitePackOverride?: {
+      entitlementToken: string;
+      buyerEmail?: string;
+      persistOnSuccess?: boolean;
+    }) => {
       if (!ring || !resolvedZoningCode) return;
       setErrorMsg(null);
       setGateState(null);
+      setTokenExpired(false);
 
       const currentUser = getCurrentUser ? getCurrentUser() : auth?.currentUser;
-      if (!currentUser && !sitePackOverride?.entitlementToken) {
+      const storedEntitlement = !sitePackOverride?.entitlementToken
+        ? findSitePackEntitlementForParcel({
+            sg26: sg26Code,
+            erfNumber: feature.erfNumber ?? null,
+            suburb: feature.suburb ?? null,
+          })
+        : null;
+      const effectiveToken =
+        sitePackOverride?.entitlementToken?.trim() || storedEntitlement?.entitlementToken || '';
+      const userEmail =
+        currentUser && 'email' in currentUser && typeof currentUser.email === 'string'
+          ? currentUser.email.trim()
+          : undefined;
+      const effectiveBuyerEmail =
+        sitePackOverride?.buyerEmail?.trim() ||
+        storedEntitlement?.buyerEmail?.trim() ||
+        userEmail ||
+        undefined;
+
+      if (!currentUser && !effectiveToken) {
         setStatus('auth_required');
         setGateState({
           reason: 'AUTH_REQUIRED',
@@ -370,11 +431,11 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           const idToken = await currentUser.getIdToken();
           headers.Authorization = `Bearer ${idToken}`;
         }
-        if (sitePackOverride?.entitlementToken) {
-          headers['X-Entitlement-Token'] = sitePackOverride.entitlementToken;
+        if (effectiveToken) {
+          headers['X-Entitlement-Token'] = effectiveToken;
         }
-        if (sitePackOverride?.buyerEmail) {
-          headers['X-Buyer-Email'] = sitePackOverride.buyerEmail;
+        if (effectiveBuyerEmail) {
+          headers['X-Buyer-Email'] = effectiveBuyerEmail;
         }
 
         const base = getApiBaseUrl();
@@ -384,12 +445,23 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           headers,
           body: JSON.stringify({
             ...requestBody,
-            ...(sitePackOverride?.buyerEmail ? { buyerEmail: sitePackOverride.buyerEmail } : {}),
+            ...(effectiveBuyerEmail ? { buyerEmail: effectiveBuyerEmail } : {}),
           }),
         });
 
         if (res.status === 401) {
           const json = (await res.json().catch(() => ({}))) as { code?: string; error?: string; message?: string };
+          const expired = json.code === 'TOKEN_EXPIRED';
+          if (effectiveToken && (expired || json.code === 'INVALID_ENTITLEMENT_TOKEN')) {
+            removeSitePackEntitlement({
+              sg26: sg26Code,
+              erfNumber: feature.erfNumber ?? null,
+              suburb: feature.suburb ?? null,
+              entitlementToken: effectiveToken,
+            });
+            setSessionEntitlementVersion((v) => v + 1);
+          }
+          setTokenExpired(expired);
           setStatus('auth_required');
           setGateState({
             reason: 'AUTH_REQUIRED',
@@ -453,6 +525,19 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         }
 
         const dxfText = await res.text();
+        if (sitePackOverride?.persistOnSuccess && effectiveToken) {
+          saveSitePackEntitlement({
+            entitlementToken: effectiveToken,
+            sg26: sg26Code,
+            erfNumber: feature.erfNumber ?? null,
+            suburb: feature.suburb ?? null,
+            buyerEmail: effectiveBuyerEmail ?? null,
+          });
+          setSessionEntitlementVersion((v) => v + 1);
+          setRedeemOpen(false);
+          setRedeemTokenInput('');
+          setRedeemValidationError(null);
+        }
         setStatus('idle');
         setGateState(null);
         triggerDxfDownload(dxfText, `capewise-erf-${erfSlug}-${activeMode.slug}-3d-massing.dxf`);
@@ -463,7 +548,30 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         setActiveAction(null);
       }
     },
-    [activeMode.slug, erfSlug, fetchImpl, getCurrentUser, requestBody, resolvedZoningCode, ring],
+    [activeMode.slug, erfSlug, feature.erfNumber, feature.suburb, fetchImpl, getCurrentUser, requestBody, resolvedZoningCode, ring, sg26Code],
+  );
+
+  const handleRedeemSubmit = useCallback(
+    (e: React.SyntheticEvent) => {
+      e.preventDefault();
+      const trimmedToken = redeemTokenInput.trim();
+      const trimmedEmail = redeemEmailInput.trim();
+      if (!trimmedToken) {
+        setRedeemValidationError('Enter the Site Pack entitlement token from your receipt.');
+        return;
+      }
+      if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        setRedeemValidationError('Enter the buyer email address used at checkout.');
+        return;
+      }
+      setRedeemValidationError(null);
+      void executeExport3D({
+        entitlementToken: trimmedToken,
+        buyerEmail: trimmedEmail,
+        persistOnSuccess: true,
+      });
+    },
+    [executeExport3D, redeemEmailInput, redeemTokenInput],
   );
 
   const handleExport3D = useCallback(() => {
@@ -712,7 +820,17 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           >
             <div className="flex items-start gap-2 text-state-warning">
               <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-              <p className="leading-relaxed">{gateState.message}</p>
+              <div className="space-y-1">
+                <p className="leading-relaxed">{gateState.message}</p>
+                {tokenExpired && (
+                  <Link
+                    to="/support/report-recovery?reason=TOKEN_EXPIRED"
+                    className="inline-flex min-h-[28px] items-center font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    Recover an expired Site Pack link
+                  </Link>
+                )}
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {status === 'auth_required' ? (
@@ -793,6 +911,16 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         </div>
       )}
 
+      {activeSessionEntitlement && (
+        <div
+          data-testid="cad-dxf-active-entitlement-badge"
+          className="rounded-lg border border-state-success-border bg-state-success-bg px-2.5 py-2 text-[11px] text-state-success flex items-center gap-2"
+        >
+          <Unlock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Site Pack 24h unlock active for this parcel.</span>
+        </div>
+      )}
+
       {/* Action Buttons */}
       <div className="grid grid-cols-2 gap-2">
         <Button
@@ -851,6 +979,11 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
               <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
               Generating…
             </>
+          ) : activeSessionEntitlement ? (
+            <>
+              <Unlock className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              3D Massing DXF
+            </>
           ) : (
             <>
               <Lock className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
@@ -858,6 +991,85 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
             </>
           )}
         </Button>
+      </div>
+
+      {/* Secondary: Cross-device / receipt-email token redemption */}
+      <div className="rounded-lg border border-border-default bg-muted/40 px-3 py-2 space-y-2">
+        <button
+          type="button"
+          onClick={() => {
+            setRedeemOpen((prev) => !prev);
+            setRedeemValidationError(null);
+          }}
+          aria-expanded={redeemOpen}
+          data-testid="cad-dxf-redeem-toggle"
+          className="w-full min-h-[32px] flex items-center justify-between gap-2 text-[11px] font-semibold text-fg-primary hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <KeyRound className="h-3.5 w-3.5 text-primary-400" aria-hidden="true" />
+            Redeem Site Pack token
+          </span>
+          <span className="text-[10px] font-normal text-fg-secondary">
+            {redeemOpen ? 'Hide' : 'Have a token?'}
+          </span>
+        </button>
+
+        {redeemOpen && (
+          <form
+            onSubmit={handleRedeemSubmit}
+            data-testid="cad-dxf-redeem-form"
+            className="space-y-2 pt-1.5 border-t border-border-default"
+          >
+            <div className="space-y-1">
+              <label
+                htmlFor="cad-dxf-redeem-token"
+                className="block text-[10px] font-medium text-fg-primary"
+              >
+                Entitlement token
+              </label>
+              <input
+                id="cad-dxf-redeem-token"
+                type="text"
+                autoComplete="off"
+                value={redeemTokenInput}
+                onChange={(e) => setRedeemTokenInput(e.target.value)}
+                placeholder="Paste 24-hour entitlement token"
+                className="w-full min-h-[36px] rounded-md border border-border-control bg-elevated px-2.5 py-1.5 text-[11px] text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor="cad-dxf-redeem-email"
+                className="block text-[10px] font-medium text-fg-primary"
+              >
+                Buyer email
+              </label>
+              <input
+                id="cad-dxf-redeem-email"
+                type="email"
+                autoComplete="email"
+                value={redeemEmailInput}
+                onChange={(e) => setRedeemEmailInput(e.target.value)}
+                placeholder="you@studio.co.za"
+                className="w-full min-h-[36px] rounded-md border border-border-control bg-elevated px-2.5 py-1.5 text-[11px] text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              />
+            </div>
+            {redeemValidationError && (
+              <p role="alert" className="text-[10px] text-state-error">
+                {redeemValidationError}
+              </p>
+            )}
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              disabled={actionsDisabled}
+              className="w-full min-h-[36px] text-[11px] font-semibold cursor-pointer"
+            >
+              {activeAction === '3d' ? 'Verifying…' : 'Redeem & Download 3D DXF'}
+            </Button>
+          </form>
+        )}
       </div>
 
       {/* Statutory Advisory Disclaimer */}
@@ -872,6 +1084,10 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
             onClose={() => setCheckoutOpen(false)}
             erfNumber={feature.erfNumber ?? ''}
             suburb={feature.suburb ?? ''}
+            sg26={sg26Code}
+            zoningCode={resolvedZoningCode}
+            coordinateMode={mode}
+            originPath="/app/map"
             user={auth?.currentUser ? { email: auth.currentUser.email } : null}
             initialProfile={checkoutProfile}
             onComplete={handleSitePackComplete}

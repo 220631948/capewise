@@ -48,6 +48,10 @@
  *   Output: Live 2D SVG setback schematic, 2D DXF preview download, and dual-gated 3D DXF export
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Consumed verified 24-hour Site Pack entitlements from sessionStorage for
+ *     matching parcels, added secondary Redeem Site Pack token form for cross-device /
+ *     receipt-email redemption with TOKEN_EXPIRED recovery links, and forwarded parcel/mode
+ *     context into CommercialSnapshotCheckoutModal.
  *   - 2026-12-30: Created public /cad-preview page with dual subscription and Site Pack gating.
  * ============================================================
  */
@@ -62,6 +66,7 @@ import {
   Compass,
   Copy,
   Download,
+  KeyRound,
   Layers,
   Link as LinkIcon,
   Loader2,
@@ -71,6 +76,7 @@ import {
   Search,
   ShoppingBag,
   Sparkles,
+  Unlock,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -99,6 +105,12 @@ import {
   parseCadPreviewZone,
   type CadPreviewCoordinateMode,
 } from '@/utils/cadPreviewUrl';
+import {
+  findSitePackEntitlementForParcel,
+  removeSitePackEntitlement,
+  saveSitePackEntitlement,
+  type StoredSitePackEntitlement,
+} from '@/utils/sitePackSessionHandoff';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -286,12 +298,30 @@ export const CadPreviewPage: React.FC = () => {
     'idle' | 'loading' | 'auth_required' | 'upgrade_required' | 'error' | 'downloaded'
   >('idle');
   const [massingMessage, setMassingMessage] = useState<string | null>(null);
+  const [massingTokenExpired, setMassingTokenExpired] = useState(false);
+
+  const [sessionEntitlementVersion, setSessionEntitlementVersion] = useState(0);
+  const [redeemOpen, setRedeemOpen] = useState(false);
+  const [redeemTokenInput, setRedeemTokenInput] = useState('');
+  const [redeemEmailInput, setRedeemEmailInput] = useState(() => signedInUser?.email ?? '');
+  const [redeemValidationError, setRedeemValidationError] = useState<string | null>(null);
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutProfile, setCheckoutProfile] = useState<DossierProfile>('TIER_1_FACTUAL');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied'>('idle');
 
   const initialLookupRanRef = useRef(false);
+
+  const activeSessionEntitlement: StoredSitePackEntitlement | null = useMemo(
+    () =>
+      findSitePackEntitlementForParcel({
+        sg26: activeParcel.sg26Code,
+        erfNumber: activeParcel.erfNumber,
+        suburb: activeParcel.suburb,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeParcel.sg26Code, activeParcel.erfNumber, activeParcel.suburb, sessionEntitlementVersion],
+  );
 
   // Sync URL query params cleanly whenever parcel, zoning, or coordinate mode changes
   useEffect(() => {
@@ -486,13 +516,33 @@ export const CadPreviewPage: React.FC = () => {
   }, [erfSlug, preview]);
 
   const executeExport3D = useCallback(
-    async (sitePackOverride?: { entitlementToken: string; buyerEmail?: string }) => {
+    async (sitePackOverride?: {
+      entitlementToken: string;
+      buyerEmail?: string;
+      persistOnSuccess?: boolean;
+    }) => {
       setMassingMessage(null);
+      setMassingTokenExpired(false);
       const currentUser = firebaseAuth?.currentUser;
-      if (!currentUser && !sitePackOverride?.entitlementToken) {
+      const storedEntitlement = !sitePackOverride?.entitlementToken
+        ? findSitePackEntitlementForParcel({
+            sg26: activeParcel.sg26Code,
+            erfNumber: activeParcel.erfNumber,
+            suburb: activeParcel.suburb,
+          })
+        : null;
+      const effectiveToken =
+        sitePackOverride?.entitlementToken?.trim() || storedEntitlement?.entitlementToken || '';
+      const effectiveBuyerEmail =
+        sitePackOverride?.buyerEmail?.trim() ||
+        storedEntitlement?.buyerEmail?.trim() ||
+        signedInUser?.email?.trim() ||
+        undefined;
+
+      if (!currentUser && !effectiveToken) {
         setMassingStatus('auth_required');
         setMassingMessage(
-          'Unlock the 4-layer 3D Massing DXF by purchasing a one-off Site Pack below, or sign in with a Pro or Team subscription.',
+          'Unlock the 4-layer 3D Massing DXF by purchasing a one-off Site Pack below, redeeming a Site Pack token, or signing in with a Pro or Team subscription.',
         );
         return;
       }
@@ -506,11 +556,11 @@ export const CadPreviewPage: React.FC = () => {
           const idToken = await currentUser.getIdToken();
           headers.Authorization = `Bearer ${idToken}`;
         }
-        if (sitePackOverride?.entitlementToken) {
-          headers['X-Entitlement-Token'] = sitePackOverride.entitlementToken;
+        if (effectiveToken) {
+          headers['X-Entitlement-Token'] = effectiveToken;
         }
-        if (sitePackOverride?.buyerEmail) {
-          headers['X-Buyer-Email'] = sitePackOverride.buyerEmail;
+        if (effectiveBuyerEmail) {
+          headers['X-Buyer-Email'] = effectiveBuyerEmail;
         }
 
         const base = getApiBaseUrl();
@@ -524,12 +574,27 @@ export const CadPreviewPage: React.FC = () => {
             sg26Code: activeParcel.sg26Code,
             suburb: activeParcel.suburb,
             coordinateMode,
-            ...(sitePackOverride?.buyerEmail ? { buyerEmail: sitePackOverride.buyerEmail } : {}),
+            ...(effectiveBuyerEmail ? { buyerEmail: effectiveBuyerEmail } : {}),
           }),
         });
 
         if (res.status === 401) {
-          const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+          const json = (await res.json().catch(() => ({}))) as {
+            code?: string;
+            error?: string;
+            message?: string;
+          };
+          const expired = json.code === 'TOKEN_EXPIRED';
+          if (effectiveToken && (expired || json.code === 'INVALID_ENTITLEMENT_TOKEN')) {
+            removeSitePackEntitlement({
+              sg26: activeParcel.sg26Code,
+              erfNumber: activeParcel.erfNumber,
+              suburb: activeParcel.suburb,
+              entitlementToken: effectiveToken,
+            });
+            setSessionEntitlementVersion((v) => v + 1);
+          }
+          setMassingTokenExpired(expired);
           setMassingStatus('auth_required');
           setMassingMessage(
             json.error ||
@@ -562,6 +627,19 @@ export const CadPreviewPage: React.FC = () => {
         }
 
         const dxfText = await res.text();
+        if (sitePackOverride?.persistOnSuccess && effectiveToken) {
+          saveSitePackEntitlement({
+            entitlementToken: effectiveToken,
+            sg26: activeParcel.sg26Code,
+            erfNumber: activeParcel.erfNumber,
+            suburb: activeParcel.suburb,
+            buyerEmail: effectiveBuyerEmail ?? null,
+          });
+          setSessionEntitlementVersion((v) => v + 1);
+          setRedeemOpen(false);
+          setRedeemTokenInput('');
+          setRedeemValidationError(null);
+        }
         setMassingStatus('downloaded');
         setMassingMessage('4-layer 3D Massing DXF downloaded.');
         triggerDxfDownload(dxfText, `capewise-erf-${erfSlug}-3d-massing.dxf`);
@@ -570,7 +648,30 @@ export const CadPreviewPage: React.FC = () => {
         setMassingMessage('Network error while downloading 3D Massing DXF.');
       }
     },
-    [activeParcel, coordinateMode, erfSlug, zoningCode],
+    [activeParcel, coordinateMode, erfSlug, signedInUser?.email, zoningCode],
+  );
+
+  const handleRedeemSubmit = useCallback(
+    (e: React.SyntheticEvent) => {
+      e.preventDefault();
+      const trimmedToken = redeemTokenInput.trim();
+      const trimmedEmail = redeemEmailInput.trim();
+      if (!trimmedToken) {
+        setRedeemValidationError('Enter the Site Pack entitlement token from your receipt.');
+        return;
+      }
+      if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        setRedeemValidationError('Enter the buyer email address used at checkout.');
+        return;
+      }
+      setRedeemValidationError(null);
+      void executeExport3D({
+        entitlementToken: trimmedToken,
+        buyerEmail: trimmedEmail,
+        persistOnSuccess: true,
+      });
+    },
+    [executeExport3D, redeemEmailInput, redeemTokenInput],
   );
 
   const openCheckout = useCallback((profile: DossierProfile) => {
@@ -1051,6 +1152,19 @@ export const CadPreviewPage: React.FC = () => {
               </li>
             </ul>
 
+            {activeSessionEntitlement && (
+              <div
+                data-testid="cad-preview-active-entitlement-badge"
+                className="rounded-lg border border-state-success-border bg-state-success-bg px-3 py-2 text-xs text-state-success flex items-center gap-2"
+              >
+                <Unlock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Site Pack 24h unlock active for this parcel — switch coordinate projections and
+                  download anytime.
+                </span>
+              </div>
+            )}
+
             <Button
               type="button"
               disabled={massingStatus === 'loading'}
@@ -1059,6 +1173,8 @@ export const CadPreviewPage: React.FC = () => {
             >
               {massingStatus === 'loading' ? (
                 <Loader2 className="w-4 h-4 animate-spin mr-2" aria-hidden="true" />
+              ) : activeSessionEntitlement ? (
+                <Unlock className="w-4 h-4 mr-2" aria-hidden="true" />
               ) : (
                 <Lock className="w-4 h-4 mr-2" aria-hidden="true" />
               )}
@@ -1069,7 +1185,7 @@ export const CadPreviewPage: React.FC = () => {
               <div
                 role={massingStatus === 'error' ? 'alert' : 'status'}
                 className={cn(
-                  'rounded-lg border p-3 text-xs leading-relaxed',
+                  'rounded-lg border p-3 text-xs leading-relaxed space-y-2',
                   massingStatus === 'downloaded'
                     ? 'border-state-success-border bg-state-success-bg text-state-success'
                     : massingStatus === 'error'
@@ -1077,9 +1193,99 @@ export const CadPreviewPage: React.FC = () => {
                       : 'border-state-warning-border bg-state-warning-bg text-state-warning',
                 )}
               >
-                {massingMessage}
+                <p>{massingMessage}</p>
+                {massingTokenExpired && (
+                  <Link
+                    to="/support/report-recovery?reason=TOKEN_EXPIRED"
+                    className="inline-flex min-h-[36px] items-center font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    Recover an expired Site Pack link
+                  </Link>
+                )}
               </div>
             )}
+
+            {/* Secondary: Cross-device / receipt-email token redemption */}
+            <div className="rounded-xl border border-border-default bg-canvas p-3.5 space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setRedeemOpen((prev) => !prev);
+                  setRedeemValidationError(null);
+                }}
+                aria-expanded={redeemOpen}
+                data-testid="cad-preview-redeem-toggle"
+                className="w-full min-h-[36px] flex items-center justify-between gap-2 text-xs font-semibold text-fg-primary hover:text-primary-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-primary-400" aria-hidden="true" />
+                  Redeem Site Pack token
+                </span>
+                <span className="text-[11px] font-normal text-fg-secondary">
+                  {redeemOpen ? 'Hide' : 'Already purchased?'}
+                </span>
+              </button>
+
+              {redeemOpen && (
+                <form
+                  onSubmit={handleRedeemSubmit}
+                  data-testid="cad-preview-redeem-form"
+                  className="space-y-2.5 pt-1 border-t border-border-default"
+                >
+                  <p className="text-[11px] text-fg-secondary leading-relaxed">
+                    Purchased a Site Pack on another browser or from your receipt email? Enter your
+                    24-hour entitlement token and checkout email to unlock this parcel.
+                  </p>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="cad-preview-redeem-token"
+                      className="block text-[11px] font-medium text-fg-primary"
+                    >
+                      Entitlement token
+                    </label>
+                    <input
+                      id="cad-preview-redeem-token"
+                      type="text"
+                      autoComplete="off"
+                      value={redeemTokenInput}
+                      onChange={(e) => setRedeemTokenInput(e.target.value)}
+                      placeholder="Paste your 24-hour entitlement token"
+                      className="w-full min-h-[40px] rounded-lg border border-border-control bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="cad-preview-redeem-email"
+                      className="block text-[11px] font-medium text-fg-primary"
+                    >
+                      Buyer email
+                    </label>
+                    <input
+                      id="cad-preview-redeem-email"
+                      type="email"
+                      autoComplete="email"
+                      value={redeemEmailInput}
+                      onChange={(e) => setRedeemEmailInput(e.target.value)}
+                      placeholder="you@studio.co.za"
+                      className="w-full min-h-[40px] rounded-lg border border-border-control bg-elevated px-3 py-2 text-xs text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    />
+                  </div>
+                  {redeemValidationError && (
+                    <p role="alert" className="text-[11px] text-state-error">
+                      {redeemValidationError}
+                    </p>
+                  )}
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={massingStatus === 'loading'}
+                    className="w-full min-h-[40px] text-xs font-semibold cursor-pointer"
+                  >
+                    {massingStatus === 'loading' ? 'Verifying…' : 'Redeem & Download 3D DXF'}
+                  </Button>
+                </form>
+              )}
+            </div>
 
             {/* Path B: One-Off Site Pack Checkout */}
             <div className="rounded-xl border border-border-default bg-canvas p-4 space-y-3">
@@ -1206,6 +1412,10 @@ export const CadPreviewPage: React.FC = () => {
             onClose={() => setCheckoutOpen(false)}
             erfNumber={activeParcel.erfNumber}
             suburb={activeParcel.suburb}
+            sg26={activeParcel.sg26Code}
+            zoningCode={zoningCode}
+            coordinateMode={coordinateMode}
+            originPath="/cad-preview"
             user={signedInUser ? { email: signedInUser.email } : null}
             initialProfile={checkoutProfile}
             onComplete={handleCheckoutComplete}

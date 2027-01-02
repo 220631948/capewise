@@ -69,6 +69,9 @@
  *   - 2026-12-31: Routed createMcpParcelLookup, search_parcels, get_property_dossier,
  *     gemini_area_summary, and all capewise:// resource templates through the shared
  *     live-first cadastre resolver with fail-closed demo gating.
+ *   - 2027-01-02: Wrapped createAgentGeocoderAdapter fetchImpl with createToolEgressFetch
+ *     and resolveHost so bridged osm_geocoder calls enforce HTTPS, private-IP/DNS SSRF
+ *     blocking, and manual redirect rejection.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -847,6 +850,41 @@ export function createCapewiseMcpServerWithDeps(
     : `mcp-${crypto.randomUUID()}`;
   let sessionBudgetRemainingCent = DEFAULT_MCP_BUDGET_CAP_CENT;
 
+  const geocoderEgressFetch: typeof fetch = async (input, init) => {
+    const rawUrl =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input && typeof input === 'object' && 'url' in input && typeof input.url === 'string'
+            ? input.url
+            : null;
+    if (!rawUrl) {
+      throw new EgressPolicyError(
+        'EGRESS_INVALID_URL',
+        'osm_geocoder',
+        'Tool "osm_geocoder" attempted outbound request with unsupported URL input',
+      );
+    }
+    let allowedHost: string;
+    try {
+      allowedHost = new URL(rawUrl).hostname.toLowerCase();
+    } catch {
+      throw new EgressPolicyError(
+        'EGRESS_INVALID_URL',
+        'osm_geocoder',
+        `Tool "osm_geocoder" blocked non-absolute or invalid URL "${rawUrl}"`,
+      );
+    }
+    const guardedFetch = createToolEgressFetch({
+      toolName: 'osm_geocoder',
+      allowedHosts: [allowedHost],
+      baseFetch,
+      resolveHost,
+    });
+    return guardedFetch(input, init);
+  };
+
   const engineDeps: AgentEngineDeps = {
     fetch: baseFetch,
     resolveHost,
@@ -854,7 +892,7 @@ export function createCapewiseMcpServerWithDeps(
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(resolverDeps),
     bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
-    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
+    geocoder: createAgentGeocoderAdapter({ fetchImpl: geocoderEgressFetch }),
   };
 
   // ==========================================================================
