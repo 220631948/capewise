@@ -35,6 +35,10 @@
  *     Team directory UI; impersonation; member removal
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Gated member role Edit action behind canManageTeamMembers
+ *     (matching the server-mediated PATCH /api/tenants/members/:uid/role API),
+ *     hiding Edit on super_admin rows for non-super-admins while keeping
+ *     Delete and global directory view restricted to super_admin.
  *   - 2026-12-31: Added try/catch/finally error handling with InlineAlert and Retry
  *     button on initial directory load, and displayed customRoleName when assigned.
  *   - 2026-12-28: Aligned /app/roles link with canManageTeamMembers (matching
@@ -128,7 +132,8 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('all');
 
   const canManage = canManageTeamMembers(profile?.role);
-  const canEditMembers = canManageRoles(profile?.role);
+  const canEditMemberRoles = canManageTeamMembers(profile?.role);
+  const canRemoveMembers = canManageRoles(profile?.role);
 
   const handleImpersonateClick = (targetUid: string, targetLabel: string) => {
     if (!profile || isImpersonating) return;
@@ -160,12 +165,12 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
 
   const handleRemoveUserConfirm = async () => {
     const targetTenantId = userToRemove?.tenantId || profile?.tenantId;
-    if (!targetTenantId || !userToRemove || !canEditMembers || isRemovingUser) return;
+    if (!targetTenantId || !userToRemove || !canRemoveMembers || isRemovingUser) return;
     const target = userToRemove;
     setIsRemovingUser(true);
     try {
       await removeMember(targetTenantId, target.uid);
-      const u = await loadUsers(canEditMembers ? null : profile?.tenantId);
+      const u = await loadUsers(canRemoveMembers ? null : profile?.tenantId);
       prepareUserDeleteFocus(target.uid);
       setUsers(u);
       toast({
@@ -396,13 +401,6 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
             />
           </div>
 
-          {/* Read-only member mutation notice for tenant admins */}
-          {canManage && !canEditMembers && (
-            <InlineAlert variant="info" title="Member Role Changes Restricted" className="text-xs">
-              Member role reassignment and account removal are restricted to Super Admins. You can still invite new members, define custom roles, and inspect workspace access.
-            </InlineAlert>
-          )}
-
           {/* Members Table */}
           <div className="bg-surface-50 rounded-2xl border border-surface-200 overflow-hidden shadow-sm">
             <div className="px-6 py-4 bg-surface-50 border-b border-surface-200 flex flex-col sm:flex-row gap-2 justify-between items-start sm:items-center">
@@ -504,7 +502,9 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                                   <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
-                              {canEditMembers && u.uid !== profile?.uid && (
+                              {canEditMemberRoles &&
+                                u.uid !== profile?.uid &&
+                                (canRemoveMembers || normalizeRole(u.role) !== 'super_admin') && (
                                 <button 
                                   type="button"
                                   onClick={() => navigate('/app/team/' + u.uid + '/edit')}
@@ -517,7 +517,7 @@ export const TenantUsersPage: React.FC<TenantUsersPageProps> = ({
                                   <ActionItemContext itemName={userLabel} />
                                 </button>
                               )}
-                              {canEditMembers && u.uid !== profile?.uid && (
+                              {canRemoveMembers && u.uid !== profile?.uid && (
                                 <button 
                                   ref={registerUserRef(u.uid)}
                                   type="button"

@@ -546,20 +546,37 @@ export const updateMemberRole = async (
   newRole: string,
   crudPermissions?: string[],
   customRole?: UpdateMemberRoleCustomOptions
-) => {
-  const userRef = doc(db, 'users', userId);
-  const data: Record<string, unknown> = {
+): Promise<void> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('You must be signed in to update member roles.');
+  }
+
+  const idToken = await currentUser.getIdToken();
+  const body: Record<string, unknown> = {
     role: newRole,
-    updatedAt: serverTimestamp(),
   };
   if (crudPermissions !== undefined) {
-    data.crudPermissions = crudPermissions;
+    body.crudPermissions = crudPermissions;
   }
   if (customRole !== undefined) {
-    data.customRoleId = customRole.customRoleId ?? null;
-    data.customRoleName = customRole.customRoleId ? (customRole.customRoleName ?? null) : null;
+    body.customRoleId = customRole.customRoleId ?? null;
+    body.customRoleName = customRole.customRoleId ? (customRole.customRoleName ?? null) : null;
   }
-  await updateDoc(userRef, data);
+
+  const response = await fetch(`/api/tenants/members/${encodeURIComponent(userId)}/role`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to update member role.');
+  }
 };
 
 export const removeMemberFromTenant = async (tenantId: string, userId: string) => {

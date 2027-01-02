@@ -37,6 +37,11 @@
  *     updateMemberRole write (super_admin only); navigation to /app/team
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Gated member role editing behind canManageTeamMembers so
+ *     same-tenant tenant_admin users can promote teammates and assign active
+ *     workspace custom roles via the server-mediated role API, while hiding
+ *     super_admin assignment and blocking super_admin target edits for
+ *     non-super-admins.
  *   - 2026-12-31: Loaded workspace custom roles alongside CANONICAL_ROLE_CATALOG,
  *     enabled custom role assignment (persisting standard_user + customRoleId +
  *     permissions) with effective-permissions preview, added deleted-custom-role
@@ -60,7 +65,7 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { PageLoadingState } from '@/components/ui/PageLoadingState';
 import { auth } from '@/lib/firebase';
 import { useProfile } from '@/contexts/useProfile';
-import { canManageRoles, normalizeRole } from '@/lib/roles';
+import { canManageRoles, canManageTeamMembers, normalizeRole } from '@/lib/roles';
 import {
   ALL_PERMISSIONS,
   CANONICAL_ROLE_CATALOG,
@@ -97,9 +102,12 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
   const { uid } = useParams();
   const navigate = useNavigate();
   const { profile } = useProfile();
-  const canEditMemberRole = canManageRoles(profile?.role);
-  
+  const isSuperAdmin = canManageRoles(profile?.role);
+  const canManageTeam = canManageTeamMembers(profile?.role);
+
   const [user, setUser] = useState<any>(null);
+  const targetIsSuperAdmin = normalizeRole(user?.role) === 'super_admin';
+  const canEditMemberRole = canManageTeam && (isSuperAdmin || !targetIsSuperAdmin);
   useRouteMeta({
     title: user?.fullName
       ? `${canEditMemberRole ? 'Edit' : 'View'} ${user.fullName} Role — CapeWise GIS`
@@ -117,14 +125,14 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
   const [showSelfDemotionConfirm, setShowSelfDemotionConfirm] = useState(false);
 
   const loadUserData = useCallback(async () => {
-    if (!uid || (!canEditMemberRole && !profile?.tenantId)) {
+    if (!uid || (!isSuperAdmin && !profile?.tenantId)) {
       setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const uLists = await loadUsers(canEditMemberRole ? null : profile?.tenantId);
+      const uLists = await loadUsers(isSuperAdmin ? null : profile?.tenantId);
       const targetUser = uLists.find(u => u.uid === uid);
       if (targetUser) {
         setUser(targetUser);
@@ -139,7 +147,7 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [profile?.tenantId, uid, canEditMemberRole, loadUsers]);
+  }, [profile?.tenantId, uid, isSuperAdmin, loadUsers]);
 
   useEffect(() => {
     void loadUserData();
@@ -182,6 +190,11 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
     }
   }, [user, roleTenantId, loadWorkspaceRoles]);
 
+  const visibleCanonicalRoles = useMemo(
+    () => CANONICAL_ROLE_CATALOG.filter((role) => isSuperAdmin || role.id !== 'super_admin'),
+    [isSuperAdmin]
+  );
+
   const selectedCustomRole = useMemo(
     () => customRoles.find((r) => r.id === selectedRoleId) ?? null,
     [customRoles, selectedRoleId]
@@ -191,18 +204,28 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
     if (!uid) return;
     
     if (!canEditMemberRole) {
-      setError('Only a super admin can modify member roles.');
+      setError(
+        targetIsSuperAdmin && !isSuperAdmin
+          ? 'Only a Super Admin can modify a Super Admin account.'
+          : 'You do not have permission to modify this member\'s role.'
+      );
       return;
     }
 
     const effectiveCanonicalRole = selectedCustomRole ? 'standard_user' : normalizeRole(selectedRoleId);
 
-    if (
-      !force &&
+    if (!isSuperAdmin && effectiveCanonicalRole === 'super_admin') {
+      setError('Only a Super Admin can assign the Super Admin role.');
+      return;
+    }
+
+    const currentCallerRole = normalizeRole(profile?.role);
+    const isSelfDemotion =
       user?.uid === profile?.uid &&
-      normalizeRole(profile?.role) === 'super_admin' &&
-      effectiveCanonicalRole !== 'super_admin'
-    ) {
+      ((currentCallerRole === 'super_admin' && effectiveCanonicalRole !== 'super_admin') ||
+        (currentCallerRole === 'tenant_admin' && effectiveCanonicalRole !== 'tenant_admin'));
+
+    if (!force && isSelfDemotion) {
       setShowSelfDemotionConfirm(true);
       return;
     }
@@ -292,7 +315,9 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
 
       {!canEditMemberRole && (
         <InlineAlert variant="info" title="Read-Only Permission View" className="p-4 text-sm">
-          Member role reassignment and user-level dataset overrides are restricted to Super Admins. You can inspect this member&apos;s current canonical role and effective permissions below.
+          {targetIsSuperAdmin && !isSuperAdmin
+            ? 'Super Admin accounts can only be modified by a Super Admin. You can inspect this member\'s current canonical role and effective permissions below.'
+            : 'Member role reassignment and user-level dataset overrides require Workspace Admin or Super Admin access. You can inspect this member\'s current canonical role and effective permissions below.'}
         </InlineAlert>
       )}
 
@@ -322,7 +347,7 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
               </p>
             </div>
             <div className="p-4 space-y-2 max-h-[500px] overflow-y-auto">
-              {CANONICAL_ROLE_CATALOG.map(role => {
+              {visibleCanonicalRoles.map(role => {
                 const isSelected = selectedRoleId === role.id;
                 return (
                   <button
@@ -553,7 +578,11 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
               <>
                 <div>
                   <p className="text-sm font-bold text-surface-900">Read-only access</p>
-                  <p className="text-xs text-surface-500 mt-1">Contact a Super Admin to change this member&apos;s canonical role.</p>
+                  <p className="text-xs text-surface-500 mt-1">
+                    {targetIsSuperAdmin && !isSuperAdmin
+                      ? 'Contact a Super Admin to change this Super Admin account.'
+                      : 'Contact a Workspace Admin or Super Admin to change this member\'s role.'}
+                  </p>
                 </div>
                 <Button type="button" variant="outline" onClick={() => navigate('/app/team')}>
                   Back to Team
@@ -569,7 +598,11 @@ export const TenantUserRolePage: React.FC<TenantUserRolePageProps> = ({
         onOpenChange={setShowSelfDemotionConfirm}
         onConfirm={handleSelfDemotionConfirm}
         title="Confirm Self-Demotion"
-        description="You are changing your own role away from Super Admin. You may lose access to these settings. Continue?"
+        description={
+          isSuperAdmin
+            ? 'You are changing your own role away from Super Admin. You may lose access to these settings. Continue?'
+            : 'You are changing your own role away from Workspace Admin. You may lose access to team management settings. Continue?'
+        }
         confirmText="Continue"
         variant="destructive"
       />

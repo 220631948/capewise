@@ -245,12 +245,18 @@ service cloud.firestore {
     // isSuperAdmin), so a genuine super-admin creating a document is unaffected.
     function isSelfEscalatingCreate() {
       let tenant = request.resource.data.get('tenantId', null);
+      let crudPerms = request.resource.data.get('crudPermissions', []);
+      let customRoleId = request.resource.data.get('customRoleId', null);
+      let customRoleName = request.resource.data.get('customRoleName', null);
       return isAuth() && (
         request.resource.data.get('isSuperAdmin', false) == true ||
         request.resource.data.get('superadmin', false) == true ||
         isPrivilegedRoleValue(request.resource.data.get('role', 'standard_user')) ||
         request.resource.data.get('roles', []).hasAny(['super_admin', 'superadmin', 'tenant_admin', 'owner']) ||
-        (tenant != null && tenant != '')
+        (tenant != null && tenant != '') ||
+        (crudPerms != null && crudPerms != []) ||
+        (customRoleId != null && customRoleId != '') ||
+        (customRoleName != null && customRoleName != '')
       );
     }
 
@@ -309,7 +315,10 @@ service cloud.firestore {
         request.resource.data.get('isSuperAdmin', false) == resource.data.get('isSuperAdmin', false) &&
         request.resource.data.get('superadmin', false) == resource.data.get('superadmin', false) &&
         request.resource.data.get('roles', []) == resource.data.get('roles', []) &&
-        request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')
+        request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '') &&
+        request.resource.data.get('crudPermissions', []) == resource.data.get('crudPermissions', []) &&
+        request.resource.data.get('customRoleId', null) == resource.data.get('customRoleId', null) &&
+        request.resource.data.get('customRoleName', null) == resource.data.get('customRoleName', null)
       );
       allow delete: if isSuperAdmin();
     }
@@ -324,7 +333,10 @@ service cloud.firestore {
         request.resource.data.get('isSuperAdmin', false) == resource.data.get('isSuperAdmin', false) &&
         request.resource.data.get('superadmin', false) == resource.data.get('superadmin', false) &&
         request.resource.data.get('roles', []) == resource.data.get('roles', []) &&
-        request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '')
+        request.resource.data.get('tenantId', '') == resource.data.get('tenantId', '') &&
+        request.resource.data.get('crudPermissions', []) == resource.data.get('crudPermissions', []) &&
+        request.resource.data.get('customRoleId', null) == resource.data.get('customRoleId', null) &&
+        request.resource.data.get('customRoleName', null) == resource.data.get('customRoleName', null)
       );
       allow delete: if isSuperAdmin();
     }

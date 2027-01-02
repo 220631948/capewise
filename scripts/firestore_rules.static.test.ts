@@ -396,6 +396,18 @@ test('Firestore Rules: isSelfEscalatingCreate() blocks superadmin: true alongsid
     body.includes("request.resource.data.get('roles', []).hasAny(['super_admin', 'superadmin', 'tenant_admin', 'owner'])"),
     'isSelfEscalatingCreate() must block privileged roles entries'
   );
+  assert.ok(
+    body.includes("request.resource.data.get('crudPermissions', [])") && body.includes('(crudPerms != null && crudPerms != [])'),
+    'isSelfEscalatingCreate() must block non-empty crudPermissions'
+  );
+  assert.ok(
+    body.includes("request.resource.data.get('customRoleId', null)") && body.includes("(customRoleId != null && customRoleId != '')"),
+    'isSelfEscalatingCreate() must block non-empty customRoleId'
+  );
+  assert.ok(
+    body.includes("request.resource.data.get('customRoleName', null)") && body.includes("(customRoleName != null && customRoleName != '')"),
+    'isSelfEscalatingCreate() must block non-empty customRoleName'
+  );
 });
 
 test('Firestore Rules: /users/{uid} and /user_profiles/{uid} freeze superadmin, roles, role, isSuperAdmin, and tenantId on update', () => {
@@ -431,6 +443,18 @@ test('Firestore Rules: /users/{uid} and /user_profiles/{uid} freeze superadmin, 
     assert.ok(
       updateRule.includes("request.resource.data.get('role', resource.data.get('role', 'standard_user')) == resource.data.get('role', 'standard_user')"),
       `${col.name} update must freeze role`
+    );
+    assert.ok(
+      updateRule.includes("request.resource.data.get('crudPermissions', []) == resource.data.get('crudPermissions', [])"),
+      `${col.name} update must freeze crudPermissions`
+    );
+    assert.ok(
+      updateRule.includes("request.resource.data.get('customRoleId', null) == resource.data.get('customRoleId', null)"),
+      `${col.name} update must freeze customRoleId`
+    );
+    assert.ok(
+      updateRule.includes("request.resource.data.get('customRoleName', null) == resource.data.get('customRoleName', null)"),
+      `${col.name} update must freeze customRoleName`
     );
   }
 });
