@@ -17,6 +17,9 @@
  *   - Never synthesize radial fallback polygons or default GI2/RI back to SR1
  *   - Attach mandatory advisory notices (DMS zoning, grid capacity, Eskom direct-supply, NEMA EIA)
  *   - Provide PII-scrubbing helper via llmPayloadScrubber before any LLM/agent consumption
+ *   - Cache upstream GIS & Valhalla fetch bundles in a bounded two-tier TTL cache
+ *     (15m healthy / 30s degraded) with in-flight coalescing while recomputing
+ *     synchronous zoning, EIA flags, and caller metadata on cache hits
  *
  * ARCHITECTURE ROLE:
  *   Framework-free domain service invoked by Express route
@@ -24,12 +27,14 @@
  *
  * KEY ELEMENTS:
  *   - evaluateIndustrialSitingScorecard()
+ *   - clearIndustrialScorecardCache()
  *   - evaluateIndustrialEiaFlags()
  *   - scrubIndustrialScorecardForLlm()
  *   - IndustrialScorecardInputError
  *
  * DEPENDENCIES:
  *   - @turf/distance, @turf/helpers
+ *   - ../coctOdpQueryClient (createTwoTierTtlCache, DEGRADED_CACHE_TTL_MS)
  *   - ../infrastructure/gridCapacityService
  *   - ../urban/ValhallaNetworkProvider
  *   - ./DevelopmentRightsService
@@ -44,6 +49,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for Industrial and Data-Centre Parcel Scorecard.
+ *   - 2027-01-01: Added bounded two-tier TTL cache (15m healthy / 30s degraded)
+ *                 and in-flight coalescing for upstream GIS + Valhalla fetches.
  * ============================================================
  */
 
@@ -58,6 +65,10 @@ import {
   NULL_ISLAND_EPSILON_1E4,
 } from '../../utils/coordinateGuards';
 import { getZoningDetails } from '../../utils/zoningLookup';
+import {
+  DEGRADED_CACHE_TTL_MS,
+  createTwoTierTtlCache,
+} from '../coctOdpQueryClient';
 import {
   GRID_CAPACITY_STATUTORY_NOTICE,
   GRID_UNMAPPED_SUPPLY_NOTE,
@@ -91,6 +102,24 @@ export const NEMA_EIA_ENGINEERING_NOTICE =
 
 const DEFAULT_GIS_TIMEOUT_MS = 6_000;
 const DEFAULT_ROUTING_TIMEOUT_MS = 3_000;
+const CACHE_TTL_MS = 15 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 256;
+
+interface ScorecardUpstreamBundle {
+  gridRaw: GridCapacityResult;
+  freight: IndustrialFreightSummary;
+  airQualityPm10: AirQualityPm10Context;
+}
+
+const scorecardCache = createTwoTierTtlCache<ScorecardUpstreamBundle>({
+  healthyTtlMs: CACHE_TTL_MS,
+  degradedTtlMs: DEGRADED_CACHE_TTL_MS,
+  maxEntries: CACHE_MAX_ENTRIES,
+});
+
+export function clearIndustrialScorecardCache(): void {
+  scorecardCache.clear();
+}
 
 export class IndustrialScorecardInputError extends Error {
   public readonly code = 'INVALID_INDUSTRIAL_SCORECARD_QUERY' as const;
@@ -557,10 +586,14 @@ export async function evaluateIndustrialSitingScorecard(
 
   const fetchImpl = deps.fetchImpl ?? fetch;
   const nowDate = (deps.now ?? (() => new Date()))();
+  const nowMs = nowDate.getTime();
   const gisTimeoutMs = deps.gisTimeoutMs ?? DEFAULT_GIS_TIMEOUT_MS;
   const routingTimeoutMs = deps.routingTimeoutMs ?? DEFAULT_ROUTING_TIMEOUT_MS;
   const gridCapacityFn = deps.gridCapacityFn ?? queryGridCapacity;
   const costing: 'truck' | 'auto' = request.costing === 'auto' ? 'auto' : 'truck';
+  const parcelSg26 = request.parcelSg26 ?? null;
+  const hasRoutingProvider = Boolean(deps.routingProvider);
+  const cacheKey = `${coords[0].toFixed(4)},${coords[1].toFixed(4)}|${costing}|${hasRoutingProvider ? 'routing' : 'no-routing'}`;
 
   // 1. Zoning & Industrial Yard / Turning Envelope (synchronous, deterministic, never defaults GI2/RI to SR1)
   const rawZoningCode = (request.zoningCode ?? '').trim();
@@ -599,147 +632,190 @@ export async function evaluateIndustrialSitingScorecard(
     dmsScheduleVersion: devRights.dmsScheduleVersion ?? null,
   };
 
-  // 2. Live Grid Capacity + CoCT Railway / Road Centerline / PM10 GIS queries in parallel
-  const [gridRaw, nearestRailway, nearestRoadCenterline, airQualityPm10] = await Promise.all([
-    gridCapacityFn(
-      { coordinates: coords, parcelSg26: request.parcelSg26 ?? null },
-      { ...(deps.gridDeps ?? {}), fetchImpl }
-    ),
-    queryNearestInfrastructureFeature(
-      COCT_ODP_LAYERS.railway.url,
-      'CoCT Railway Network',
-      coords,
-      5_000,
-      ['LINE_NAME', 'NAME', 'RAIL_NAME', 'CORRIDOR', 'DESCRIPTION'],
-      ['CLASS', 'TYPE', 'STATUS', 'OWNER'],
-      fetchImpl,
-      gisTimeoutMs
-    ),
-    queryNearestInfrastructureFeature(
-      COCT_ODP_LAYERS.roadCenterline.url,
-      'CoCT Road Centerline Network',
-      coords,
-      2_000,
-      ['ROAD_NAME', 'STR_NAME', 'NAME', 'FULL_NAME', 'ROUTE_NO'],
-      ['ROAD_CLASS', 'CLASS', 'FUNC_CLASS', 'SURFACE'],
-      fetchImpl,
-      gisTimeoutMs
-    ),
-    queryAirQualityPm10(coords, fetchImpl, gisTimeoutMs),
-  ]);
-
-  const grid = summarizeGridCapacity(gridRaw);
-
-  // 3. Freight Destinations + Truck Travel Matrix & 15/30/45 Contours (fail-closed)
-  const originPt = point(coords);
-  const portStraightKm = Math.round(distance(originPt, point(PORT_OF_CAPE_TOWN_COORD), { units: 'kilometers' }) * 100) / 100;
-  const airportStraightKm = Math.round(distance(originPt, point(CAPE_TOWN_INTL_AIRPORT_COORD), { units: 'kilometers' }) * 100) / 100;
-
-  const matrixTargets: Array<{ id: FreightDestinationDriveTime['id']; coordinates: [number, number] }> = [
-    { id: 'port_of_cape_town', coordinates: PORT_OF_CAPE_TOWN_COORD },
-    { id: 'cape_town_international_airport', coordinates: CAPE_TOWN_INTL_AIRPORT_COORD },
-  ];
-  if (nearestRailway.nearestCoordinate) {
-    matrixTargets.push({ id: 'nearest_railway', coordinates: nearestRailway.nearestCoordinate });
-  }
-  if (nearestRoadCenterline.nearestCoordinate) {
-    matrixTargets.push({ id: 'nearest_arterial_road', coordinates: nearestRoadCenterline.nearestCoordinate });
-  }
-
-  let freightStatus: IndustrialFreightSummary['status'] = 'unavailable';
-  let networkVersion: string | null = null;
-  let unavailableReason: string | undefined =
-    'Freight routing engine is not configured; truck drive times and 15/30/45-minute contours are unavailable.';
-  let availableContourBandsMinutes: readonly (15 | 30 | 45)[] = [];
-  const driveByTarget = new Map<string, { durationMinutes: number | null; distanceKm: number | null }>();
-
-  if (deps.routingProvider) {
-    const [matrixResult, contourResult] = await Promise.all([
-      deps.routingProvider.getTravelMatrix({
-        origin: coords,
-        targets: matrixTargets,
-        costing,
-        timeoutMs: routingTimeoutMs,
-      }),
-      deps.routingProvider.getFreightContours({
-        origin: coords,
-        minutes: [15, 30, 45],
-        costing,
-        timeoutMs: routingTimeoutMs,
-      }),
-    ]);
-
-    if (matrixResult.status === 'available') {
-      freightStatus = 'available';
-      networkVersion = matrixResult.networkVersion;
-      unavailableReason = undefined;
-      for (const entry of matrixResult.entries) {
-        driveByTarget.set(entry.targetId, {
-          durationMinutes: entry.durationMinutes,
-          distanceKm: entry.distanceKm,
-        });
-      }
+  // 2 & 3. Cached/coalesced upstream Grid Capacity, CoCT GIS, and Valhalla Freight fetch bundle
+  let upstreamBundle = scorecardCache.get(cacheKey, nowMs);
+  if (!upstreamBundle) {
+    const existing = scorecardCache.getInFlight(cacheKey);
+    if (existing) {
+      upstreamBundle = await existing;
     } else {
-      freightStatus = matrixResult.status;
-      networkVersion = matrixResult.networkVersion ?? null;
-      unavailableReason = matrixResult.reason;
-    }
+      const task = (async (): Promise<ScorecardUpstreamBundle> => {
+        const [gridRaw, nearestRailway, nearestRoadCenterline, airQualityPm10] = await Promise.all([
+          gridCapacityFn(
+            { coordinates: coords, parcelSg26 },
+            {
+              ...(deps.now ? { now: deps.now } : {}),
+              ...(deps.gridDeps ?? {}),
+              fetchImpl,
+            }
+          ),
+          queryNearestInfrastructureFeature(
+            COCT_ODP_LAYERS.railway.url,
+            'CoCT Railway Network',
+            coords,
+            5_000,
+            ['LINE_NAME', 'NAME', 'RAIL_NAME', 'CORRIDOR', 'DESCRIPTION'],
+            ['CLASS', 'TYPE', 'STATUS', 'OWNER'],
+            fetchImpl,
+            gisTimeoutMs
+          ),
+          queryNearestInfrastructureFeature(
+            COCT_ODP_LAYERS.roadCenterline.url,
+            'CoCT Road Centerline Network',
+            coords,
+            2_000,
+            ['ROAD_NAME', 'STR_NAME', 'NAME', 'FULL_NAME', 'ROUTE_NO'],
+            ['ROAD_CLASS', 'CLASS', 'FUNC_CLASS', 'SURFACE'],
+            fetchImpl,
+            gisTimeoutMs
+          ),
+          queryAirQualityPm10(coords, fetchImpl, gisTimeoutMs),
+        ]);
 
-    if (contourResult.status === 'available') {
-      availableContourBandsMinutes = [15, 30, 45];
-      if (!networkVersion) {
-        networkVersion = contourResult.contours.networkVersion;
+        // 3. Freight Destinations + Truck Travel Matrix & 15/30/45 Contours (fail-closed)
+        const originPt = point(coords);
+        const portStraightKm = Math.round(distance(originPt, point(PORT_OF_CAPE_TOWN_COORD), { units: 'kilometers' }) * 100) / 100;
+        const airportStraightKm = Math.round(distance(originPt, point(CAPE_TOWN_INTL_AIRPORT_COORD), { units: 'kilometers' }) * 100) / 100;
+
+        const matrixTargets: Array<{ id: FreightDestinationDriveTime['id']; coordinates: [number, number] }> = [
+          { id: 'port_of_cape_town', coordinates: PORT_OF_CAPE_TOWN_COORD },
+          { id: 'cape_town_international_airport', coordinates: CAPE_TOWN_INTL_AIRPORT_COORD },
+        ];
+        if (nearestRailway.nearestCoordinate) {
+          matrixTargets.push({ id: 'nearest_railway', coordinates: nearestRailway.nearestCoordinate });
+        }
+        if (nearestRoadCenterline.nearestCoordinate) {
+          matrixTargets.push({ id: 'nearest_arterial_road', coordinates: nearestRoadCenterline.nearestCoordinate });
+        }
+
+        let freightStatus: IndustrialFreightSummary['status'] = 'unavailable';
+        let networkVersion: string | null = null;
+        let unavailableReason: string | undefined =
+          'Freight routing engine is not configured; truck drive times and 15/30/45-minute contours are unavailable.';
+        let availableContourBandsMinutes: readonly (15 | 30 | 45)[] = [];
+        const driveByTarget = new Map<string, { durationMinutes: number | null; distanceKm: number | null }>();
+
+        if (deps.routingProvider) {
+          const [matrixResult, contourResult] = await Promise.all([
+            deps.routingProvider.getTravelMatrix({
+              origin: coords,
+              targets: matrixTargets,
+              costing,
+              timeoutMs: routingTimeoutMs,
+            }),
+            deps.routingProvider.getFreightContours({
+              origin: coords,
+              minutes: [15, 30, 45],
+              costing,
+              timeoutMs: routingTimeoutMs,
+            }),
+          ]);
+
+          if (matrixResult.status === 'available') {
+            freightStatus = 'available';
+            networkVersion = matrixResult.networkVersion;
+            unavailableReason = undefined;
+            for (const entry of matrixResult.entries) {
+              driveByTarget.set(entry.targetId, {
+                durationMinutes: entry.durationMinutes,
+                distanceKm: entry.distanceKm,
+              });
+            }
+          } else {
+            freightStatus = matrixResult.status;
+            networkVersion = matrixResult.networkVersion ?? null;
+            unavailableReason = matrixResult.reason;
+          }
+
+          if (contourResult.status === 'available') {
+            availableContourBandsMinutes = [15, 30, 45];
+            if (!networkVersion) {
+              networkVersion = contourResult.contours.networkVersion;
+            }
+          }
+        }
+
+        const destinations: FreightDestinationDriveTime[] = [
+          {
+            id: 'port_of_cape_town',
+            label: 'Port of Cape Town',
+            coordinates: PORT_OF_CAPE_TOWN_COORD,
+            straightLineKm: portStraightKm,
+            truckDriveMinutes: driveByTarget.get('port_of_cape_town')?.durationMinutes ?? null,
+            truckDistanceKm: driveByTarget.get('port_of_cape_town')?.distanceKm ?? null,
+          },
+          {
+            id: 'cape_town_international_airport',
+            label: 'Cape Town International Airport',
+            coordinates: CAPE_TOWN_INTL_AIRPORT_COORD,
+            straightLineKm: airportStraightKm,
+            truckDriveMinutes: driveByTarget.get('cape_town_international_airport')?.durationMinutes ?? null,
+            truckDistanceKm: driveByTarget.get('cape_town_international_airport')?.distanceKm ?? null,
+          },
+          {
+            id: 'nearest_railway',
+            label: 'Nearest Railway Line',
+            coordinates: nearestRailway.nearestCoordinate,
+            straightLineKm: nearestRailway.distanceKm,
+            truckDriveMinutes: driveByTarget.get('nearest_railway')?.durationMinutes ?? null,
+            truckDistanceKm: driveByTarget.get('nearest_railway')?.distanceKm ?? null,
+            featureName: nearestRailway.featureName,
+          },
+          {
+            id: 'nearest_arterial_road',
+            label: 'Nearest Road Centerline',
+            coordinates: nearestRoadCenterline.nearestCoordinate,
+            straightLineKm: nearestRoadCenterline.distanceKm,
+            truckDriveMinutes: driveByTarget.get('nearest_arterial_road')?.durationMinutes ?? null,
+            truckDistanceKm: driveByTarget.get('nearest_arterial_road')?.distanceKm ?? null,
+            featureName: nearestRoadCenterline.featureName,
+          },
+        ];
+
+        const freight: IndustrialFreightSummary = {
+          status: freightStatus,
+          costing,
+          networkVersion,
+          availableContourBandsMinutes,
+          destinations,
+          nearestRailway,
+          nearestRoadCenterline,
+          ...(unavailableReason ? { unavailableReason } : {}),
+        };
+
+        const bundle: ScorecardUpstreamBundle = {
+          gridRaw,
+          freight,
+          airQualityPm10,
+        };
+
+        const degraded =
+          gridRaw.evidenceTier === 'UPSTREAM_UNAVAILABLE' ||
+          Boolean(gridRaw.provenance.partialWarning) ||
+          nearestRailway.status !== 'available' ||
+          nearestRoadCenterline.status !== 'available' ||
+          airQualityPm10.status !== 'available' ||
+          (hasRoutingProvider &&
+            (freightStatus !== 'available' || availableContourBandsMinutes.length === 0));
+
+        scorecardCache.set(cacheKey, bundle, nowMs, { degraded });
+        return bundle;
+      })();
+
+      scorecardCache.setInFlight(cacheKey, task);
+      try {
+        upstreamBundle = await task;
+      } finally {
+        scorecardCache.deleteInFlight(cacheKey);
       }
     }
   }
 
-  const destinations: FreightDestinationDriveTime[] = [
-    {
-      id: 'port_of_cape_town',
-      label: 'Port of Cape Town',
-      coordinates: PORT_OF_CAPE_TOWN_COORD,
-      straightLineKm: portStraightKm,
-      truckDriveMinutes: driveByTarget.get('port_of_cape_town')?.durationMinutes ?? null,
-      truckDistanceKm: driveByTarget.get('port_of_cape_town')?.distanceKm ?? null,
-    },
-    {
-      id: 'cape_town_international_airport',
-      label: 'Cape Town International Airport',
-      coordinates: CAPE_TOWN_INTL_AIRPORT_COORD,
-      straightLineKm: airportStraightKm,
-      truckDriveMinutes: driveByTarget.get('cape_town_international_airport')?.durationMinutes ?? null,
-      truckDistanceKm: driveByTarget.get('cape_town_international_airport')?.distanceKm ?? null,
-    },
-    {
-      id: 'nearest_railway',
-      label: 'Nearest Railway Line',
-      coordinates: nearestRailway.nearestCoordinate,
-      straightLineKm: nearestRailway.distanceKm,
-      truckDriveMinutes: driveByTarget.get('nearest_railway')?.durationMinutes ?? null,
-      truckDistanceKm: driveByTarget.get('nearest_railway')?.distanceKm ?? null,
-      featureName: nearestRailway.featureName,
-    },
-    {
-      id: 'nearest_arterial_road',
-      label: 'Nearest Road Centerline',
-      coordinates: nearestRoadCenterline.nearestCoordinate,
-      straightLineKm: nearestRoadCenterline.distanceKm,
-      truckDriveMinutes: driveByTarget.get('nearest_arterial_road')?.durationMinutes ?? null,
-      truckDistanceKm: driveByTarget.get('nearest_arterial_road')?.distanceKm ?? null,
-      featureName: nearestRoadCenterline.featureName,
-    },
-  ];
-
-  const freight: IndustrialFreightSummary = {
-    status: freightStatus,
-    costing,
-    networkVersion,
-    availableContourBandsMinutes,
-    destinations,
-    nearestRailway,
-    nearestRoadCenterline,
-    ...(unavailableReason ? { unavailableReason } : {}),
-  };
+  const grid = summarizeGridCapacity({
+    ...upstreamBundle.gridRaw,
+    parcelSg26,
+  });
+  const { freight, airQualityPm10 } = upstreamBundle;
 
   // 4. Deterministic NEMA EIA & Hazardous-Substance Screening Flags
   const eiaFlags = evaluateIndustrialEiaFlags({
@@ -761,7 +837,7 @@ export async function evaluateIndustrialSitingScorecard(
 
   return {
     parcelId: request.parcelId,
-    parcelSg26: request.parcelSg26 ?? null,
+    parcelSg26,
     coordinates: coords,
     evaluatedAt: nowDate.toISOString(),
     zoning,

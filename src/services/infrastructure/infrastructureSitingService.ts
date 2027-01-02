@@ -17,6 +17,8 @@
  *     heritage, roadCenterline, schools, health).
  *   - Compute deterministic 0-100 site scorecards with explicit sub-scores
  *     for grid headroom, statutory consent, road access, and buffer clearance.
+ *   - Cache siting results in a bounded two-tier TTL cache (15m healthy / 30s
+ *     degraded) with in-flight request coalescing.
  *   - Never invent missing MVA, spare breaker, or distance values (null/unknown).
  *
  * ARCHITECTURE ROLE:
@@ -26,6 +28,7 @@
  *
  * KEY ELEMENTS:
  *   - screenParcelInfrastructureSiting()
+ *   - clearInfrastructureSitingCache()
  *   - InfrastructureSitingInputError
  *   - VALID_INFRASTRUCTURE_PROFILES
  *   - isInfrastructureAssetProfile()
@@ -35,6 +38,7 @@
  *   - ../../utils/coordinateGuards
  *   - ../../registry/gisEndpoints (COCT_ODP_LAYERS)
  *   - ../../agent-core/tools/spatialBuffer (spatialBufferTool)
+ *   - ../coctOdpQueryClient (createTwoTierTtlCache, DEGRADED_CACHE_TTL_MS)
  *   - ./gridCapacityService
  *   - ../permitwise/dms2015Registry
  *   - ../../types/infrastructureSiting
@@ -45,6 +49,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created for parcel-level telecom, EV, and BESS siting screener.
+ *   - 2027-01-01: Added bounded two-tier TTL cache (15m healthy / 30s degraded)
+ *                 and in-flight request coalescing via createTwoTierTtlCache.
  *
  * AI AGENT NOTES:
  *   - Keep free of Express, Firebase, and Node Buffer-only imports.
@@ -65,6 +71,10 @@ import {
   spatialBufferTool,
   type SpatialBufferOutput,
 } from '../../agent-core/tools/spatialBuffer';
+import {
+  DEGRADED_CACHE_TTL_MS,
+  createTwoTierTtlCache,
+} from '../coctOdpQueryClient';
 import {
   GRID_CAPACITY_STATUTORY_NOTICE,
   GRID_MAPPED_SUPPLY_NOTE,
@@ -221,6 +231,18 @@ const BUFFER_LAYER_META: Record<
 
 const DEFAULT_BUFFER_TIMEOUT_MS = 8_000;
 const MAX_BUFFER_RESPONSE_BYTES = 1_500_000;
+const CACHE_TTL_MS = 15 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 256;
+
+const sitingCache = createTwoTierTtlCache<InfrastructureSitingResult>({
+  healthyTtlMs: CACHE_TTL_MS,
+  degradedTtlMs: DEGRADED_CACHE_TTL_MS,
+  maxEntries: CACHE_MAX_ENTRIES,
+});
+
+export function clearInfrastructureSitingCache(): void {
+  sitingCache.clear();
+}
 
 interface EsriGeometry {
   x?: number;
@@ -836,6 +858,32 @@ export async function screenParcelInfrastructureSiting(
       : null;
 
   const nowDate = (deps.now ?? (() => new Date()))();
+  const nowMs = nowDate.getTime();
+  const normalizedZoning =
+    typeof request.zoningCode === 'string' && request.zoningCode.trim() !== ''
+      ? request.zoningCode.trim().toUpperCase()
+      : 'UNMAPPED';
+  const cacheKey = `${coords[0].toFixed(4)},${coords[1].toFixed(4)}|${request.profile}|${normalizedZoning}`;
+
+  const cached = sitingCache.get(cacheKey, nowMs);
+  if (cached) {
+    return {
+      ...cached,
+      parcelSg26,
+      gridCapacity: { ...cached.gridCapacity, parcelSg26 },
+    };
+  }
+
+  const existing = sitingCache.getInFlight(cacheKey);
+  if (existing) {
+    const shared = await existing;
+    return {
+      ...shared,
+      parcelSg26,
+      gridCapacity: { ...shared.gridCapacity, parcelSg26 },
+    };
+  }
+
   const fetchImpl = deps.fetchImpl ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_BUFFER_TIMEOUT_MS;
   const config = PROFILE_CONFIGS[request.profile];
@@ -849,80 +897,96 @@ export async function screenParcelInfrastructureSiting(
     'health',
   ];
 
-  const [gridCapacity, ...buffers] = await Promise.all([
-    gridQueryFn(
-      { coordinates: coords, parcelSg26 },
-      {
-        fetchImpl,
-        now: deps.now,
-        timeoutMs: deps.timeoutMs,
-        ...(deps.gridCapacityDeps ?? {}),
-      },
-    ),
-    ...bufferLayerKeys.map((layerKey) =>
-      querySpatialBufferLayer(
-        layerKey,
-        coords,
-        config.radiiMeters[layerKey],
-        fetchImpl,
-        timeoutMs,
+  const task = (async (): Promise<InfrastructureSitingResult> => {
+    const [gridCapacity, ...buffers] = await Promise.all([
+      gridQueryFn(
+        { coordinates: coords, parcelSg26 },
+        {
+          fetchImpl,
+          now: deps.now,
+          timeoutMs: deps.timeoutMs,
+          ...(deps.gridCapacityDeps ?? {}),
+        },
       ),
-    ),
-  ]);
+      ...bufferLayerKeys.map((layerKey) =>
+        querySpatialBufferLayer(
+          layerKey,
+          coords,
+          config.radiiMeters[layerKey],
+          fetchImpl,
+          timeoutMs,
+        ),
+      ),
+    ]);
 
-  const substationSummary = summarizeSubstation(gridCapacity);
-  const statutory = evaluateStatutory(request.profile, request.zoningCode);
-  const scorecard = buildScorecard(
-    request.profile,
-    substationSummary,
-    statutory,
-    buffers,
-  );
-
-  const unmappedSupplyNoteApplied =
-    gridCapacity.evidenceTier !== 'TIER_1_OFFICIAL_GRID_CAPACITY';
-  const gridSupplyNote = unmappedSupplyNoteApplied
-    ? GRID_UNMAPPED_SUPPLY_NOTE
-    : GRID_MAPPED_SUPPLY_NOTE;
-
-  const partialWarnings: string[] = [];
-  if (gridCapacity.provenance.partialWarning) {
-    partialWarnings.push(gridCapacity.provenance.partialWarning);
-  }
-  if (gridCapacity.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
-    partialWarnings.push(
-      `Electricity capacity register unavailable (${gridCapacity.unavailableReason ?? 'upstream_error'}).`,
+    const substationSummary = summarizeSubstation(gridCapacity);
+    const statutory = evaluateStatutory(request.profile, request.zoningCode);
+    const scorecard = buildScorecard(
+      request.profile,
+      substationSummary,
+      statutory,
+      buffers,
     );
-  }
-  for (const buf of buffers) {
-    if (buf.status === 'UNAVAILABLE') {
-      partialWarnings.push(buf.note);
-    }
-  }
 
-  return {
-    profile: request.profile,
-    profileLabel: config.label,
-    coordinates: coords,
-    parcelSg26,
-    scorecard,
-    substationSummary,
-    gridCapacity,
-    statutory,
-    buffers,
-    notices: {
-      statutoryDisclaimer: STATUTORY_DISCLAIMER,
-      gridCapacityNotice: GRID_CAPACITY_STATUTORY_NOTICE,
-      gridSupplyNote,
-      unmappedSupplyNoteApplied,
-    },
-    provenance: {
-      evaluatedAt: nowDate.toISOString(),
-      sourcesQueried: [
-        ...gridCapacity.provenance.sourcesQueried,
-        ...buffers.map((b) => b.sourceUrl),
-      ],
-      partialWarnings,
-    },
-  };
+    const unmappedSupplyNoteApplied =
+      gridCapacity.evidenceTier !== 'TIER_1_OFFICIAL_GRID_CAPACITY';
+    const gridSupplyNote = unmappedSupplyNoteApplied
+      ? GRID_UNMAPPED_SUPPLY_NOTE
+      : GRID_MAPPED_SUPPLY_NOTE;
+
+    const partialWarnings: string[] = [];
+    if (gridCapacity.provenance.partialWarning) {
+      partialWarnings.push(gridCapacity.provenance.partialWarning);
+    }
+    if (gridCapacity.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+      partialWarnings.push(
+        `Electricity capacity register unavailable (${gridCapacity.unavailableReason ?? 'upstream_error'}).`,
+      );
+    }
+    for (const buf of buffers) {
+      if (buf.status === 'UNAVAILABLE') {
+        partialWarnings.push(buf.note);
+      }
+    }
+
+    const result: InfrastructureSitingResult = {
+      profile: request.profile,
+      profileLabel: config.label,
+      coordinates: coords,
+      parcelSg26,
+      scorecard,
+      substationSummary,
+      gridCapacity,
+      statutory,
+      buffers,
+      notices: {
+        statutoryDisclaimer: STATUTORY_DISCLAIMER,
+        gridCapacityNotice: GRID_CAPACITY_STATUTORY_NOTICE,
+        gridSupplyNote,
+        unmappedSupplyNoteApplied,
+      },
+      provenance: {
+        evaluatedAt: nowDate.toISOString(),
+        sourcesQueried: [
+          ...gridCapacity.provenance.sourcesQueried,
+          ...buffers.map((b) => b.sourceUrl),
+        ],
+        partialWarnings,
+      },
+    };
+
+    const degraded =
+      partialWarnings.length > 0 ||
+      buffers.some((buf) => buf.status === 'UNAVAILABLE') ||
+      gridCapacity.evidenceTier === 'UPSTREAM_UNAVAILABLE';
+    sitingCache.set(cacheKey, result, nowMs, { degraded });
+    return result;
+  })();
+
+  sitingCache.setInFlight(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    sitingCache.deleteInFlight(cacheKey);
+  }
 }
