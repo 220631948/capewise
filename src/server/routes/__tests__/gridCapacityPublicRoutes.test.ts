@@ -27,11 +27,18 @@ import {
   projectPublicGridCapacityPreview,
 } from '@/services/infrastructure/gridCapacityService';
 import {
+  clearGridCapacitySummaryCache,
   createGridCapacityRouter,
   handleGridCapacityRequest,
+  handleGridCapacitySummaryRequest,
   handlePublicGridCapacityRequest,
+  redactGridCapacitySummary,
 } from '@/server/routes/gridCapacityRoutes';
-import type { GridCapacityResult, PublicGridCapacityPreview } from '@/types/gridCapacity';
+import type {
+  GridCapacityResult,
+  GridCapacityTeaserSummary,
+  PublicGridCapacityPreview,
+} from '@/types/gridCapacity';
 
 const FORBIDDEN_TELEMETRY_KEYS = [
   'installedMva',
@@ -195,6 +202,53 @@ describe('projectPublicGridCapacityPreview & deriveEnergizabilityTier', () => {
     assert.equal(preview.telemetryLocked, true);
     assertZeroRawTelemetry(preview);
   });
+
+  it('preserves partialWarning, failedSources, and truncated in projectPublicGridCapacityPreview without leaking telemetry', () => {
+    const degraded = makeFullResult({
+      provenance: {
+        ...BASE_PROVENANCE,
+        partialWarning: 'Transmission capacity layer (132kV/66kV) was unreachable; showing distribution only.',
+        failedSources: ['ODP_SPLIT_12/FeatureServer/36'],
+        truncated: true,
+      },
+    });
+    const preview = projectPublicGridCapacityPreview(degraded);
+    assert.equal(
+      preview.provenance.partialWarning,
+      'Transmission capacity layer (132kV/66kV) was unreachable; showing distribution only.',
+    );
+    assert.deepEqual(preview.provenance.failedSources, ['ODP_SPLIT_12/FeatureServer/36']);
+    assert.equal(preview.provenance.truncated, true);
+    assertZeroRawTelemetry(preview);
+  });
+
+  it('preserves partialWarning, failedSources, and truncated in redactGridCapacitySummary without leaking telemetry', () => {
+    const healthySummary = redactGridCapacitySummary(makeFullResult());
+    assert.equal('partialWarning' in healthySummary, false);
+    assert.equal('failedSources' in healthySummary, false);
+    assert.equal('truncated' in healthySummary, false);
+    assertZeroRawTelemetry(healthySummary);
+
+    const degraded = makeFullResult({
+      provenance: {
+        ...BASE_PROVENANCE,
+        partialWarning: 'Distribution substation layer was unreachable; showing transmission only.',
+        failedSources: ['ODP_SPLIT_12/FeatureServer/37'],
+        truncated: true,
+      },
+    });
+    const summary = redactGridCapacitySummary(degraded);
+    assert.equal(
+      summary.partialWarning,
+      'Distribution substation layer was unreachable; showing transmission only.',
+    );
+    assert.deepEqual(summary.failedSources, ['ODP_SPLIT_12/FeatureServer/37']);
+    assert.equal(summary.truncated, true);
+    assertZeroRawTelemetry(summary);
+    const serialized = JSON.stringify(summary);
+    assert.ok(!serialized.includes('Maitland Main'), 'Substation name must not leak');
+    assert.ok(!serialized.includes('Maitland Switching Station'), 'TX substation name must not leak');
+  });
 });
 
 describe('handlePublicGridCapacityRequest & handleGridCapacityRequest', () => {
@@ -256,6 +310,7 @@ describe('handlePublicGridCapacityRequest & handleGridCapacityRequest', () => {
     );
 
     assert.equal(mock.out.statusCode, 200);
+    assert.equal(mock.out.headers['cache-control'], 'public, max-age=300');
     const body = mock.out.body as { data: PublicGridCapacityPreview };
     assert.equal(body.data.energizabilityTier, 'ENERGIZABLE');
     assert.equal(body.data.primaryMainSubstation, 'Roggebaai Main');
@@ -305,7 +360,202 @@ describe('handlePublicGridCapacityRequest & handleGridCapacityRequest', () => {
     const body = outage.out.body as { code: string; data: PublicGridCapacityPreview };
     assert.equal(body.code, 'UPSTREAM_UNAVAILABLE');
     assert.equal(body.data.energizabilityTier, 'UPSTREAM_UNAVAILABLE');
+    assert.equal(outage.out.headers['cache-control'], undefined);
     assertZeroRawTelemetry(body);
+  });
+
+  it('emits Cache-Control: public, max-age=30 for degraded public previews and max-age=300 when healthy', async () => {
+    clearGridCapacityCache();
+    const partialOutageFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/36/query')) {
+        return new Response('tx down', { status: 503 });
+      }
+      if (url.includes('/37/query')) {
+        return new Response(
+          JSON.stringify({
+            exceededTransferLimit: true,
+            features: [
+              {
+                attributes: {
+                  OBJECTID: 2,
+                  MAINSUBSTATION: 'Roggebaai Main',
+                  VOLTAGE: '132/11 kV',
+                  Instld_MVA: 120,
+                  Firm_MVA: 60,
+                  Firm: 60,
+                  Spare: 1,
+                  Year: 2024,
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const degradedRes = makeMockRes();
+    await handlePublicGridCapacityRequest(
+      { query: { lng: '18.4311', lat: '-33.9189' } } as unknown as Request,
+      degradedRes.res,
+      {
+        fetchImpl: partialOutageFetch,
+        hosts: ['https://stub.capetown.local/FeatureServer'],
+        now: () => new Date('2027-01-01T10:00:00.000Z'),
+      },
+    );
+
+    assert.equal(degradedRes.out.statusCode, 200);
+    assert.equal(degradedRes.out.headers['cache-control'], 'public, max-age=30');
+    const degradedBody = degradedRes.out.body as { data: PublicGridCapacityPreview };
+    assert.ok(degradedBody.data.provenance.partialWarning);
+    assert.deepEqual(degradedBody.data.provenance.failedSources, ['ODP_SPLIT_12/FeatureServer/36']);
+    assert.equal(degradedBody.data.provenance.truncated, true);
+    assertZeroRawTelemetry(degradedBody);
+
+    // Substation-only failure sets failedSources without partialWarning; must still cap max-age=30
+    clearGridCapacityCache();
+    const substationOnlyFailFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/0/query')) {
+        return new Response('substations down', { status: 503 });
+      }
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const subFailRes = makeMockRes();
+    await handlePublicGridCapacityRequest(
+      { query: { lng: '18.4322', lat: '-33.9199' } } as unknown as Request,
+      subFailRes.res,
+      {
+        fetchImpl: substationOnlyFailFetch,
+        hosts: ['https://stub.capetown.local/FeatureServer'],
+        now: () => new Date('2027-01-01T10:00:00.000Z'),
+      },
+    );
+
+    assert.equal(subFailRes.out.statusCode, 200);
+    assert.equal(subFailRes.out.headers['cache-control'], 'public, max-age=30');
+    const subFailBody = subFailRes.out.body as { data: PublicGridCapacityPreview };
+    assert.equal(subFailBody.data.provenance.partialWarning, undefined);
+    assert.deepEqual(subFailBody.data.provenance.failedSources, ['ODP_SPLIT_1/FeatureServer/0']);
+  });
+
+  it('expires degraded gridSummaryCache entries after 30s and emits max-age=30 on both misses and hits', async () => {
+    clearGridCapacityCache();
+    clearGridCapacitySummaryCache();
+
+    let currentMs = Date.parse('2027-01-01T12:00:00.000Z');
+    let upstreamHealthy = false;
+    let fetchCalls = 0;
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      fetchCalls += 1;
+      const url = String(input);
+      if (!upstreamHealthy && url.includes('/36/query')) {
+        return new Response('tx unavailable', { status: 503 });
+      }
+      if (url.includes('/37/query')) {
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                attributes: {
+                  OBJECTID: 10,
+                  MAINSUBSTATION: 'Century City Main',
+                  VOLTAGE: '132/11 kV',
+                  Instld_MVA: 80,
+                  Firm_MVA: 40,
+                  Spare: 1,
+                  NumSpreBkr: 2,
+                  Year: 2025,
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const req = { query: { lng: '18.5112', lat: '-33.8923' } } as unknown as Request;
+    const deps = {
+      fetchImpl: mockFetch,
+      hosts: ['https://stub.capetown.local/FeatureServer'],
+      now: () => new Date(currentMs),
+    };
+
+    // 1. Degraded cache miss at t=0
+    const missRes = makeMockRes();
+    await handleGridCapacitySummaryRequest(req, missRes.res, deps);
+    assert.equal(missRes.out.statusCode, 200);
+    assert.equal(missRes.out.headers['cache-control'], 'public, max-age=30');
+    const missBody = missRes.out.body as { data: GridCapacityTeaserSummary };
+    assert.ok(missBody.data.partialWarning);
+    assert.deepEqual(missBody.data.failedSources, ['ODP_SPLIT_12/FeatureServer/36']);
+    assertZeroRawTelemetry(missBody);
+    const callsAfterMiss = fetchCalls;
+
+    // 2. Degraded cache hit at t=+15s must still emit max-age=30 and not re-fetch
+    currentMs += 15_000;
+    const hitRes = makeMockRes();
+    await handleGridCapacitySummaryRequest(req, hitRes.res, deps);
+    assert.equal(hitRes.out.statusCode, 200);
+    assert.equal(hitRes.out.headers['cache-control'], 'public, max-age=30');
+    assert.equal(fetchCalls, callsAfterMiss, 'Degraded entry should serve from cache within 30s');
+    const hitBody = hitRes.out.body as { data: GridCapacityTeaserSummary };
+    assert.deepEqual(hitBody.data.failedSources, ['ODP_SPLIT_12/FeatureServer/36']);
+
+    // 3. After 30s expiry (t=+31s), upstream recovers and summary returns healthy max-age=300
+    upstreamHealthy = true;
+    currentMs += 16_000; // total +31s from t=0
+    const recoveredRes = makeMockRes();
+    await handleGridCapacitySummaryRequest(req, recoveredRes.res, deps);
+    assert.equal(recoveredRes.out.statusCode, 200);
+    assert.equal(recoveredRes.out.headers['cache-control'], 'public, max-age=300');
+    assert.ok(fetchCalls > callsAfterMiss, 'Expired degraded cache entry must re-query upstream');
+    const recoveredBody = recoveredRes.out.body as { data: GridCapacityTeaserSummary };
+    assert.equal(recoveredBody.data.partialWarning, undefined);
+    assert.equal(recoveredBody.data.failedSources, undefined);
+    assert.equal(recoveredBody.data.truncated, undefined);
+  });
+
+  it('treats substation-only failure (failedSources without partialWarning) as degraded in summary cache', async () => {
+    clearGridCapacityCache();
+    clearGridCapacitySummaryCache();
+
+    let currentMs = Date.parse('2027-01-01T13:00:00.000Z');
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/0/query')) {
+        return new Response('substations unavailable', { status: 503 });
+      }
+      return new Response(JSON.stringify({ features: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const req = { query: { lng: '18.5222', lat: '-33.8833' } } as unknown as Request;
+    const deps = {
+      fetchImpl: mockFetch,
+      hosts: ['https://stub.capetown.local/FeatureServer'],
+      now: () => new Date(currentMs),
+    };
+
+    const res1 = makeMockRes();
+    await handleGridCapacitySummaryRequest(req, res1.res, deps);
+    assert.equal(res1.out.statusCode, 200);
+    assert.equal(res1.out.headers['cache-control'], 'public, max-age=30');
+    const body1 = res1.out.body as { data: GridCapacityTeaserSummary };
+    assert.equal(body1.data.partialWarning, undefined);
+    assert.deepEqual(body1.data.failedSources, ['ODP_SPLIT_1/FeatureServer/0']);
+
+    currentMs += 10_000;
+    const res2 = makeMockRes();
+    await handleGridCapacitySummaryRequest(req, res2.res, deps);
+    assert.equal(res2.out.statusCode, 200);
+    assert.equal(res2.out.headers['cache-control'], 'public, max-age=30');
   });
 });
 
