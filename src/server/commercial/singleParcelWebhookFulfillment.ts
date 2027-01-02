@@ -110,6 +110,7 @@ export interface SingleParcelWebhookFulfillmentDeps {
     deps: { sealStore: ReportSealStore; blobStore: ArtifactBlobStore }
   ) => Promise<FulfillSealedDossierResult>;
   firestoreTimeoutMs?: number;
+  rethrowTimeout?: boolean;
 }
 
 export interface SingleParcelWebhookHttpResult {
@@ -403,20 +404,23 @@ export async function fulfillSingleParcelWebhookPayment(
     // Record in TransactionLedger for append-only audit trail (idempotent on gatewayPaymentId)
     try {
       const ledger = new TransactionLedger({ db: deps.db });
-      await ledger.recordTransaction({
-        id: `tx_${paymentPayload.pspReference}`,
-        gatewayPaymentId: paymentPayload.pspReference,
-        tenantId: paymentPayload.uid ? `tenant_${paymentPayload.uid}` : 'unknown',
-        amountZar: paymentPayload.amountZar,
-        currency: 'ZAR',
-        status: paymentPayload.status,
-        buyerEmail: paymentPayload.buyerEmail,
-        erfNumber: paymentPayload.erfNumber,
-        suburb: paymentPayload.suburb,
-        profile: paymentPayload.profile,
-        sealId: verifiedSealId,
-        createdAt: new Date().toISOString(),
-      } as any);
+      await withTimeout(
+        ledger.recordTransaction({
+          id: `tx_${paymentPayload.pspReference}`,
+          gatewayPaymentId: paymentPayload.pspReference,
+          tenantId: paymentPayload.uid ? `tenant_${paymentPayload.uid}` : 'unknown',
+          amountZar: paymentPayload.amountZar,
+          currency: 'ZAR',
+          status: paymentPayload.status,
+          buyerEmail: paymentPayload.buyerEmail,
+          erfNumber: paymentPayload.erfNumber,
+          suburb: paymentPayload.suburb,
+          profile: paymentPayload.profile,
+          sealId: verifiedSealId,
+          createdAt: new Date().toISOString(),
+        } as any),
+        timeoutMs
+      );
     } catch (ledgerErr) {
       // Ledger write failure must not fail the webhook response
       console.warn('[WEBHOOK_LEDGER] Failed to record transaction:', ledgerErr);
@@ -460,6 +464,9 @@ export async function fulfillSingleParcelWebhookPayment(
     };
   } catch (err: unknown) {
     if (isFirestoreTimeoutError(err)) {
+      if (deps.rethrowTimeout) {
+        throw err;
+      }
       return {
         status: 503,
         body: { error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' },

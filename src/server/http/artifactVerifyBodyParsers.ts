@@ -10,6 +10,8 @@
  * RESPONSIBILITIES:
  *   - Identify artifact verification POST paths so global express.json()
  *     does not reject >100 KiB base64 PDF payloads before route middleware runs
+ *   - Preserve webhook raw-body capture via captureWebhookRawBody on the global
+ *     JSON parser so Stripe/PayFast signature verification receives exact bytes
  *   - Provide route-scoped express.raw() (10 MB) and express.json() (15 MB)
  *     parsers mounted after planningLimiter on both verification POST routes
  *
@@ -19,6 +21,7 @@
  */
 
 import express from 'express';
+import { captureWebhookRawBody } from '../commercial/paymentWebhookPipeline.ts';
 
 export const ARTIFACT_VERIFY_RAW_CONTENT_TYPES: readonly string[] = [
   'application/pdf',
@@ -39,12 +42,13 @@ export function isArtifactVerificationPath(pathname: string): boolean {
 }
 
 /**
- * Global JSON body parser keeping the default 100 KiB limit across the server,
- * while skipping artifact verification POST routes so their route-scoped
- * rate limiter and 15 MB JSON / 10 MB raw parsers run instead.
+ * Global JSON body parser keeping the default 100 KiB limit across the server
+ * and capturing exact raw bytes for payment webhook paths, while skipping
+ * artifact verification POST routes so their route-scoped rate limiter and
+ * 15 MB JSON / 10 MB raw parsers run instead.
  */
 export function createGlobalJsonParser(): express.RequestHandler {
-  const defaultJsonParser = express.json();
+  const defaultJsonParser = express.json({ verify: captureWebhookRawBody });
   return (req, res, next) => {
     if (req.method === 'POST' && isArtifactVerificationPath(req.path)) {
       next();
