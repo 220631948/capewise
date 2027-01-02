@@ -315,12 +315,12 @@ describe('verify-lazy-chunk-boundaries', () => {
   test('verifyDistAssets fails when StrScreenerPage statically imports vendor-turf or SpatialComputationService', () => {
     const assets = makeCleanAssets();
     assets['SpatialComputationService-S1.js'] =
-      'import{point as p}from"./vendor-turf-T1.js";export const coct=()=>p([18,-33]);';
+      'import{point as p}from"./vendor-turf-T1.js";export const checkValuationSanityZar=()=>p([18,-33]);';
     assets['StrScreenerPage-STR1.js'] =
-      'import{coct as c}from"./SpatialComputationService-S1.js";export function StrScreenerPage(){return c()}';
+      'import{checkValuationSanityZar as c}from"./SpatialComputationService-S1.js";export function StrScreenerPage(){return c()}';
 
     const result = withTempAssets(assets, (dir) => verifyDistAssets(dir));
-    assert.strictEqual(result.ok, false, 'Expected failure for StrScreenerPage');
+    assert.strictEqual(result.ok, false, 'Expected failure when StrScreenerPage statically imports SpatialComputationService / vendor-turf');
     assert.ok(
       result.violations.some(
         (v) => v.includes('StrScreenerPage-STR1.js') && v.includes('vendor-turf-T1.js'),

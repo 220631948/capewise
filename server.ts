@@ -4596,6 +4596,9 @@ async function startServer() {
       res.setHeader('x-capewise-provenance', resolveDossierProvenanceHeader(dossier.provenanceTrail));
       return res.json(dossier);
     } catch (err) {
+      if (res.writableEnded || res.destroyed) {
+        return;
+      }
       console.error('[SPATIAL-DOSSIER] Assembly error:', err);
       return sendSafeError(res, err, { message: "Failed to assemble spatial property dossier" });
     }
