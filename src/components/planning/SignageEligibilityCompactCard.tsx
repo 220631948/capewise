@@ -37,6 +37,9 @@
  *   Output: Compact badge row + expandable blocker checklist + link to /app/parcel/:id
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Aligned guest local screening with unified Schedule 1
+ *     MAXIMUM_CONTROL hard blocker and public-park overlay provenance while
+ *     preserving zero live network requests for unauthenticated sessions.
  *   - 2026-12-31: Gated live /api/proxy GIS overlay fetches behind AuthContext
  *     user presence so guest visitors in ParcelPlanningTab receive synchronous
  *     local DMS + coastal screening with zero HTTP requests/401s and an optional
@@ -130,11 +133,11 @@ function buildGuestLocalSignageResult(
     });
   }
 
-  if (baseZoning.controlArea === 'MAXIMUM' && blockers.length === 0) {
+  if (baseZoning.controlArea === 'MAXIMUM') {
     blockers.push({
       code: 'MAXIMUM_CONTROL_ZONE',
-      severity: 'ADVISORY',
-      title: `Area of Maximum Control (${baseZoning.resolvedZoneCode ?? 'Sensitive Zone'})`,
+      severity: 'HARD_BLOCKER',
+      title: `Area of Maximum Control Base Zone (${baseZoning.resolvedZoneCode ?? 'Sensitive Zone'})`,
       detail: baseZoning.rationale,
       statutoryRef: baseZoning.bylawRef,
       provenance: 'CoCT DMS 2015 Statutory Schedule',
@@ -201,6 +204,13 @@ function buildGuestLocalSignageResult(
         status: 'UNKNOWN_COVERAGE',
         source: 'CoCT ODP_SPLIT_6/5 (Sign in required)',
         detail: 'Live Scenic Routes proximity query requires an authenticated session.',
+      },
+      {
+        id: 'parks',
+        label: 'Public Parks & Open Space (ODP_SPLIT_2/3)',
+        status: 'UNKNOWN_COVERAGE',
+        source: 'CoCT ODP_SPLIT_2/3 (Sign in required)',
+        detail: 'Live Public Parks proximity query requires an authenticated session.',
       },
       {
         id: 'roadCenterline',

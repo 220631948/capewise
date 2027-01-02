@@ -44,6 +44,8 @@
  *   Output: Interactive Outdoor Advertising & DOOH pre-screen report + sealed PDF
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Handled null spacing thresholds when road speed limit is
+ *     unverified (fail-closed UNKNOWN_COVERAGE instead of silent 60 km/h default).
  *   - 2026-12-31: Initial implementation for Outdoor Advertising & DOOH workbench.
  *
  * AI AGENT NOTES:
@@ -708,17 +710,25 @@ export const OutdoorAdvertisingWorkbench: React.FC<OutdoorAdvertisingWorkbenchPr
                     <div className="rounded-lg border border-border-default bg-muted/25 p-3">
                       <div className="text-fg-secondary">Intersection Clearance</div>
                       <div className="font-mono font-bold text-fg-primary mt-0.5">
-                        {result.spacing.nearestIntersectionDistanceMeters !== null
-                          ? `${result.spacing.nearestIntersectionDistanceMeters}m (min ${result.spacing.intersectionRequiredClearanceMeters}m)`
-                          : `Min ${result.spacing.intersectionRequiredClearanceMeters}m`}
+                        {result.spacing.intersectionRequiredClearanceMeters === null
+                          ? result.spacing.nearestIntersectionDistanceMeters !== null
+                            ? `${result.spacing.nearestIntersectionDistanceMeters}m (Threshold unverified)`
+                            : 'UNKNOWN_COVERAGE'
+                          : result.spacing.nearestIntersectionDistanceMeters !== null
+                            ? `${result.spacing.nearestIntersectionDistanceMeters}m (min ${result.spacing.intersectionRequiredClearanceMeters}m)`
+                            : `Min ${result.spacing.intersectionRequiredClearanceMeters}m`}
                       </div>
                     </div>
                     <div className="rounded-lg border border-border-default bg-muted/25 p-3">
                       <div className="text-fg-secondary">Sign-to-Sign Buffer</div>
                       <div className="font-mono font-bold text-fg-primary mt-0.5">
-                        {result.spacing.nearestExistingSignDistanceMeters !== null
-                          ? `${result.spacing.nearestExistingSignDistanceMeters}m (min ${result.spacing.signSpacingRequiredMeters}m)`
-                          : `Min ${result.spacing.signSpacingRequiredMeters}m`}
+                        {result.spacing.signSpacingRequiredMeters === null
+                          ? result.spacing.nearestExistingSignDistanceMeters !== null
+                            ? `${result.spacing.nearestExistingSignDistanceMeters}m (Threshold unverified)`
+                            : 'UNKNOWN_COVERAGE'
+                          : result.spacing.nearestExistingSignDistanceMeters !== null
+                            ? `${result.spacing.nearestExistingSignDistanceMeters}m (min ${result.spacing.signSpacingRequiredMeters}m)`
+                            : `Min ${result.spacing.signSpacingRequiredMeters}m`}
                       </div>
                     </div>
                   </div>

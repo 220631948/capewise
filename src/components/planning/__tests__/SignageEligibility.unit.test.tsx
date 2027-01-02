@@ -29,9 +29,14 @@ import { SignageEligibilityCard } from '@/components/planning/SignageEligibility
 import { SignageEligibilityCompactCard } from '@/components/planning/SignageEligibilityCompactCard';
 import { AuthContext } from '@/contexts/AuthContext';
 import {
+  evaluateParcelSignageControl,
   SIGNAGE_STATUTORY_DISCLAIMER,
   type SignageControlEvaluationResult,
 } from '@/services/planning/ParcelSignageScreenerService';
+import {
+  classifyBaseZoneControlArea,
+  OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER,
+} from '@/services/planning/SignageControlAreaService';
 import type { ErfRecord } from '@/types/spatial';
 
 function setupJsdom() {
@@ -392,6 +397,123 @@ describe('SignageEligibility UI Components', () => {
         signInBtn.click();
       });
       assert.strictEqual(signInClicks, 1);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
+
+  it('renders identical Area of Control and statutory disclaimer across SignageEligibilityCard and SignageEligibilityCompactCard for GR5 and MU3 parcels', async () => {
+    assert.strictEqual(SIGNAGE_STATUTORY_DISCLAIMER, OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER);
+    assert.strictEqual(classifyBaseZoneControlArea('GR5').controlArea, 'MAXIMUM_CONTROL');
+    assert.strictEqual(classifyBaseZoneControlArea('MU3').controlArea, 'PARTIAL_CONTROL');
+
+    const env = setupJsdom();
+    const root = createRoot(env.container);
+    const emptyFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const liveEval = (input: Parameters<typeof evaluateParcelSignageControl>[0]) =>
+      evaluateParcelSignageControl(input, {
+        fetchImpl: emptyFetch,
+        bypassCache: true,
+        precomputedHeritage: {
+          verdict: 'OUTSIDE_MAPPED_EXTENT',
+          status: 'clear',
+          zoneId: null,
+          zoneName: null,
+          grade: null,
+          protectionTier: null,
+          permitRequired: false,
+          advisoryReview: false,
+          distanceMeters: 500,
+          provenanceNote: 'Clear',
+          proclamationGazette: null,
+          section34: {
+            yearBuilt: null,
+            ageYears: null,
+            isStructureAge60Plus: null,
+            source: 'unverified',
+            section34Triggered: false,
+            advisoryNotice: 'Unverified',
+          },
+          isStructureAge60Plus: null,
+          structureAgeYears: null,
+          datasetId: 'DATA-022',
+          datasetVersionDate: '2026-12-31',
+          retrievedAt: '2026-12-31T00:00:00.000Z',
+          dataSource: 'cct-odp-split3-live',
+          liveFallbackReason: null,
+        },
+      });
+
+    const gr5Parcel: ErfRecord = {
+      id: 'cct-gr5',
+      erfNumber: '4005',
+      zoning: 'GR5',
+      center: { lng: 18.4915, lat: -33.9212 },
+      geometry: null,
+      properties: {},
+    } as unknown as ErfRecord;
+
+    const mu3Parcel: ErfRecord = {
+      id: 'cct-mu3',
+      erfNumber: '4006',
+      zoning: 'MU3',
+      center: { lng: 18.4915, lat: -33.9212 },
+      geometry: null,
+      properties: {},
+    } as unknown as ErfRecord;
+
+    try {
+      await act(async () => {
+        root.render(
+          <MemoryRouter>
+            <SignageEligibilityCard
+              parcelId="cct-gr5"
+              erfNumber="4005"
+              zoningCode="GR5"
+              lngLat={[18.4915, -33.9212]}
+              evaluateFn={liveEval}
+            />
+            <SignageEligibilityCompactCard feature={gr5Parcel} evaluateFn={liveEval} />
+          </MemoryRouter>,
+        );
+      });
+
+      const fullCard = env.container.querySelector('[data-testid="signage-eligibility-card"]');
+      const compactCard = env.container.querySelector('[data-testid="signage-compact-card"]');
+      assert.strictEqual(fullCard?.getAttribute('data-control-area'), 'MAXIMUM');
+      assert.strictEqual(compactCard?.getAttribute('data-control-area'), 'MAXIMUM');
+      assert.strictEqual(
+        env.container.querySelector('[data-testid="signage-statutory-disclaimer"]')?.textContent,
+        OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER,
+      );
+
+      await act(async () => {
+        root.render(
+          <MemoryRouter>
+            <SignageEligibilityCard
+              parcelId="cct-mu3"
+              erfNumber="4006"
+              zoningCode="MU3"
+              lngLat={[18.4915, -33.9212]}
+              evaluateFn={liveEval}
+            />
+            <SignageEligibilityCompactCard feature={mu3Parcel} evaluateFn={liveEval} />
+          </MemoryRouter>,
+        );
+      });
+
+      const fullCardMu3 = env.container.querySelector('[data-testid="signage-eligibility-card"]');
+      const compactCardMu3 = env.container.querySelector('[data-testid="signage-compact-card"]');
+      assert.strictEqual(fullCardMu3?.getAttribute('data-control-area'), 'PARTIAL');
+      assert.strictEqual(compactCardMu3?.getAttribute('data-control-area'), 'PARTIAL');
     } finally {
       await act(async () => {
         root.unmount();
