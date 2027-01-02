@@ -110,7 +110,7 @@ export type CoctHubItemKey =
  * key typing and live Hub item drift probes.
  */
 export const COCT_HUB_ITEM_IDS: Readonly<Record<CoctHubItemKey, string | null>> = Object.freeze({
-  serviceRequests: 'da3b6d46845e4671bde500e8de7e1d3e',
+  serviceRequests: '90711027d33940b5a06e96ad8a8f7ede',
   suburbElectricityBilling: 'f764cc3a7371414a914be4f64699618e',
   suburbWaterBilling: 'a3e3fda17c1e4ab8b94fa8cf3d2e2328',
   valuations2022_2025: 'a4c2a0c4bff74874b1c0e6105c50b516',
@@ -887,9 +887,13 @@ export const COCT_ODP_LAYERS = Object.freeze({
   roadCenterline: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 8),
   mycitiStops: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 10),
   taxiRoutes: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split6, 11),
+  bdmSubmittedCases: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split11, 1),
+  lumSubmittedCases: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split11, 2),
   railway: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 5),
   trainStations: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 6),
   scenicDrives: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 34),
+  electricityTransmissionCapacity: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 36),
+  electricityDistributionCapacity: makeLayerEndpoint(COCT_ODP_SPLIT_SERVERS.split12, 37),
   schools: makeLayerEndpoint(coctThemeMapServer('Community_Services'), 6),
 });
 

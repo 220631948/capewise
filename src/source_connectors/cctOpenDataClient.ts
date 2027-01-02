@@ -262,7 +262,7 @@ export function reprojectLoToWgs84(y: number, x: number, centralMeridian: 19 | 2
 // UPSTREAM MUNICIPAL PROXY & RESILIENT CONNECTOR
 // ============================================================
 import { CCT_OPEN_DATA_CONFIG } from '@/config/cctOpenDataConfig';
-import { COCT_AGOL_LAYERS, resolveCoctHubServiceUrl } from '@/registry/gisEndpoints';
+import { COCT_AGOL_LAYERS, COCT_ODP_LAYERS, resolveCoctHubServiceUrl } from '@/registry/gisEndpoints';
 export { CCT_OPEN_DATA_CONFIG };
 
 function resolveProxyOrigin(): string {
@@ -2136,6 +2136,35 @@ export const CCT_CONNECTOR_FIELD_PROJECTIONS: readonly ConnectorFieldProjectionS
     endpoint: VALUATION_SUBURBS_ENDPOINT,
     outFields: VALUATION_SUBURBS_OUT_FIELDS,
     requiredFields: ['OFFICIAL_SUBURB'],
+  },
+  {
+    id: 'bdm_submitted_cases',
+    constantName: 'DEVELOPMENT_PIPELINE_BDM_OUT_FIELDS',
+    endpoint: COCT_ODP_LAYERS.bdmSubmittedCases.url,
+    outFields: 'OBJECTID,SL_PSRM_CASE_KEY,CASE_CAT,CASE_TYPE,CASE_STS,UPD_DATE,SL_LAND_PRCL_SG_KEY',
+    requiredFields: ['OBJECTID', 'SL_PSRM_CASE_KEY', 'SL_LAND_PRCL_SG_KEY'],
+  },
+  {
+    id: 'lum_submitted_cases',
+    constantName: 'DEVELOPMENT_PIPELINE_LUM_OUT_FIELDS',
+    endpoint: COCT_ODP_LAYERS.lumSubmittedCases.url,
+    outFields: 'OBJECTID,SL_PSRM_CASE_KEY,CASE_CAT,CASE_TYPE,CASE_STS,UPD_DATE,SL_LAND_PRCL_SG_KEY',
+    requiredFields: ['OBJECTID', 'SL_PSRM_CASE_KEY', 'SL_LAND_PRCL_SG_KEY'],
+  },
+  {
+    id: 'electricity_transmission_capacity',
+    constantName: 'GRID_CAPACITY_TX_OUT_FIELDS',
+    endpoint: COCT_ODP_LAYERS.electricityTransmissionCapacity.url,
+    outFields: 'OBJECTID,Status,Voltage_kV,Instld_MVA,NumSpreBkr,Year,Substation',
+    requiredFields: ['OBJECTID', 'Status', 'Voltage_kV', 'Substation'],
+  },
+  {
+    id: 'electricity_distribution_capacity',
+    constantName: 'GRID_CAPACITY_DX_OUT_FIELDS',
+    endpoint: COCT_ODP_LAYERS.electricityDistributionCapacity.url,
+    outFields:
+      'OBJECTID,MAINSUBSTATION,VOLTAGE,Instld_MVA,Firm_MVA,Firm,Spare,Trfr,NumSpreBkr,TX_DX,I3ph_kA1,I3ph_kA2,Year',
+    requiredFields: ['OBJECTID', 'MAINSUBSTATION', 'VOLTAGE'],
   },
 ] as const;
 

@@ -14,6 +14,11 @@
  *     downloading an unregistered PDF
  *
  * HARNESS: jsdom + React createRoot + MemoryRouter (node:test).
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Dynamically import ProvincialFarmComplianceCard, ToastProvider,
+ *     and ParcelDetailPage inside withDom so @radix-ui/utils evaluates canUseDOM
+ *     after JSDOM globals are installed.
  * ============================================================
  */
 

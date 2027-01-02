@@ -100,8 +100,11 @@ import {
   COCT_AGOL_ORG_BASE,
   COCT_AGOL_SERVICES,
   COCT_AGOL_SERVICES_CATALOG_URL,
+  COCT_AGSEXT_FAILOVER_BASE,
+  COCT_AGSEXT_THEME_BASE,
   COCT_HUB_ITEM_IDS,
   COCT_ODP_LAYERS,
+  WCG_MIRROR_FALLBACK_BY_PRIMARY_URL,
   WCG_SERVICES,
   selectCoctCatalogServices,
   type ArcGisLayerEndpoint,
@@ -121,6 +124,7 @@ import {
 } from '../src/source_connectors/cctOpenDataClient';
 import type { MapSourceContract } from '../src/contracts/MapSourceContract';
 import type { OpenDatasetGeometryType, OpenDatasetItem } from '../src/types/openData';
+import { evaluateDriftCategories } from './gis-drift-categories.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(__filename), '..');
@@ -275,12 +279,33 @@ export interface CoctHubItemProbeResult {
   itemId: string | null;
   url: string | null;
   httpStatus: number | null;
+  expectedServiceUrl: string | null;
   resolvedServiceUrl: string | null;
   skipped: boolean;
   passed: boolean;
   errors: string[];
   latencyMs: number;
 }
+
+export interface FailoverMirrorProbeResult {
+  id: string;
+  kind: 'coct_agsext_failover' | 'wcg_mirror';
+  primaryUrl: string;
+  mirrorUrl: string;
+  httpStatus: number | null;
+  upstreamName: string | null;
+  arcgisGeometryType: string | null;
+  actualGeometryType: RegistryGeometryType | 'unknown' | null;
+  servicesCount: number | null;
+  passed: boolean;
+  errors: string[];
+  latencyMs: number;
+}
+
+export type SharedMetadataCache = Map<
+  string,
+  Promise<{ status: number | null; ok: boolean; body: unknown }>
+>;
 
 export interface ConnectorProjectionProbeResult {
   id: string;
@@ -342,6 +367,8 @@ export interface DriftVerificationReport {
     storyChaptersPassed: number;
     connectorProjectionsTotal: number;
     connectorProjectionsPassed: number;
+    failoverMirrorsTotal: number;
+    failoverMirrorsPassed: number;
     snapshotDiffCount: number;
     codeChecksPassed: boolean;
     allPassed: boolean;
@@ -355,6 +382,7 @@ export interface DriftVerificationReport {
   datasets: DatasetProbeResult[];
   storyChapters: StoryChapterCheckResult[];
   connectorProjections: ConnectorProjectionProbeResult[];
+  failoverMirrors: FailoverMirrorProbeResult[];
   snapshotDiffs: SnapshotDiffEntry[];
 }
 
@@ -495,14 +523,46 @@ async function fetchJsonWithTimeout(
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
+function fetchMetadataCached(
+  endpointUrl: string,
+  timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
+  sharedMetadataCache?: SharedMetadataCache,
+): Promise<{ status: number | null; ok: boolean; body: unknown }> {
+  const normalizedEndpoint = endpointUrl.replace(/\/+$/, '');
+  const cached = sharedMetadataCache?.get(normalizedEndpoint);
+  if (cached) {
+    return cached;
+  }
+  const promise = fetchJsonWithTimeout(`${normalizedEndpoint}?f=json`, timeoutMs, fetchFn);
+  sharedMetadataCache?.set(normalizedEndpoint, promise);
+  return promise;
+}
+
+function normalizeCoctOdpComparisonUrl(url: string): string {
+  const trimmed = url.replace(/\/+$/, '');
+  if (trimmed.startsWith(COCT_AGSEXT_FAILOVER_BASE)) {
+    return `${COCT_AGSEXT_THEME_BASE}${trimmed.slice(COCT_AGSEXT_FAILOVER_BASE.length)}`;
+  }
+  return trimmed;
+}
+
+export function normalizeCoctAgolServiceUrl(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/^https:\/\/services6\.arcgis\.com\//i, 'https://services6.arcgis.com/')
+    .replace(/\/arcgis\/rest\/services\//i, '/arcgis/rest/services/');
+}
+
 export async function probeCuratedDataset(
   dataset: OpenDatasetItem,
   timeoutMs: number,
   fetchFn: typeof fetch = fetch,
+  sharedMetadataCache?: SharedMetadataCache,
 ): Promise<DatasetProbeResult> {
   const start = Date.now();
   const layerRoot = `${dataset.serviceUrl}/${dataset.layerId}`;
-  const metaUrl = `${layerRoot}?f=json`;
   const queryUrl = `${layerRoot}/query?where=1%3D1&outFields=*&outSR=4326&f=geojson&resultRecordCount=1`;
 
   const errors: string[] = [];
@@ -518,7 +578,7 @@ export async function probeCuratedDataset(
 
   try {
     const [metaRes, queryRes] = await Promise.all([
-      fetchJsonWithTimeout(metaUrl, timeoutMs, fetchFn),
+      fetchMetadataCached(layerRoot, timeoutMs, fetchFn, sharedMetadataCache),
       fetchJsonWithTimeout(queryUrl, timeoutMs, fetchFn),
     ]);
 
@@ -640,6 +700,7 @@ export async function probeCoctOdpLayer(
   url: string,
   timeoutMs: number,
   fetchFn: typeof fetch = fetch,
+  sharedMetadataCache?: SharedMetadataCache,
 ): Promise<CoctOdpLayerProbeResult> {
   const start = Date.now();
   const errors: string[] = [];
@@ -649,14 +710,17 @@ export async function probeCoctOdpLayer(
   let actualGeometryType: RegistryGeometryType | 'unknown' = 'unknown';
   let upstreamFields: string[] = [];
 
-  const registryMatches = MAP_LAYERS.filter((layer) => layer.url === url).map((layer) => ({
+  const normalizedUrl = normalizeCoctOdpComparisonUrl(url);
+  const registryMatches = MAP_LAYERS.filter(
+    (layer) => Boolean(layer.url) && normalizeCoctOdpComparisonUrl(layer.url!) === normalizedUrl,
+  ).map((layer) => ({
     layerId: layer.id,
     declaredGeometryType: layer.geometryType,
   }));
   let mismatchedRegistryLayers: Array<{ layerId: string; declaredGeometryType: string }> = [];
 
   try {
-    const res = await fetchJsonWithTimeout(`${url}?f=json`, timeoutMs, fetchFn);
+    const res = await fetchMetadataCached(url, timeoutMs, fetchFn, sharedMetadataCache);
     httpStatus = res.status;
     if (!res.ok) {
       errors.push(`ODP layer metadata returned HTTP ${res.status}`);
@@ -882,13 +946,15 @@ export async function probeOdpRegistryGeometries(
   registryLayers: readonly CanonicalLayerDefinition[] = MAP_LAYERS,
   timeoutMs = 20000,
   fetchFn: typeof fetch = fetch,
+  sharedMetadataCache?: SharedMetadataCache,
 ): Promise<OdpRegistryGeometryProbeResult[]> {
   const registryByUrl = new Map<string, CanonicalLayerDefinition[]>();
   for (const layer of registryLayers) {
     if (!layer.url) continue;
-    const list = registryByUrl.get(layer.url) ?? [];
+    const normalizedLayerUrl = normalizeCoctOdpComparisonUrl(layer.url);
+    const list = registryByUrl.get(normalizedLayerUrl) ?? [];
     list.push(layer);
-    registryByUrl.set(layer.url, list);
+    registryByUrl.set(normalizedLayerUrl, list);
   }
 
   return Promise.all(
@@ -899,11 +965,17 @@ export async function probeOdpRegistryGeometries(
       let actualName: string | null = null;
       let liveArcGisGeometryType: string | null = null;
       let liveGeometryType: RegistryGeometryType | 'unknown' = 'unknown';
-      const registeredLayers = registryByUrl.get(endpoint.url) ?? [];
+      const registeredLayers =
+        registryByUrl.get(normalizeCoctOdpComparisonUrl(endpoint.url)) ?? [];
       const mismatches: OdpRegistryGeometryMismatch[] = [];
 
       try {
-        const res = await fetchJsonWithTimeout(`${endpoint.url}?f=json`, timeoutMs, fetchFn);
+        const res = await fetchMetadataCached(
+          endpoint.url,
+          timeoutMs,
+          fetchFn,
+          sharedMetadataCache,
+        );
         httpStatus = res.status;
         if (!res.ok) {
           errors.push(`Endpoint metadata returned HTTP ${res.status}`);
@@ -1006,15 +1078,19 @@ export function verifyStoryChapters(
 export async function probeCoctHubItems(
   timeoutMs: number,
   fetchFn: typeof fetch = fetch,
+  hubItemIds: Readonly<Record<string, string | null>> = COCT_HUB_ITEM_IDS,
+  expectedServices: Readonly<Record<string, string>> = COCT_AGOL_SERVICES,
 ): Promise<CoctHubItemProbeResult[]> {
   return Promise.all(
-    Object.entries(COCT_HUB_ITEM_IDS).map(async ([key, itemId]): Promise<CoctHubItemProbeResult> => {
+    Object.entries(hubItemIds).map(async ([key, itemId]): Promise<CoctHubItemProbeResult> => {
+      const expectedServiceUrl = expectedServices[key] ?? null;
       if (!itemId) {
         return {
           key,
           itemId: null,
           url: null,
           httpStatus: null,
+          expectedServiceUrl,
           resolvedServiceUrl: null,
           skipped: true,
           passed: true,
@@ -1054,6 +1130,15 @@ export async function probeCoctHubItems(
             );
           } else {
             resolvedServiceUrl = body.url.replace(/\/+$/, '');
+            if (
+              expectedServiceUrl &&
+              normalizeCoctAgolServiceUrl(resolvedServiceUrl) !==
+                normalizeCoctAgolServiceUrl(expectedServiceUrl)
+            ) {
+              errors.push(
+                `Hub item "${key}" resolved to "${resolvedServiceUrl}", expected "${expectedServiceUrl}"`,
+              );
+            }
           }
         }
       } catch (err) {
@@ -1065,6 +1150,7 @@ export async function probeCoctHubItems(
         itemId,
         url,
         httpStatus,
+        expectedServiceUrl,
         resolvedServiceUrl,
         skipped: false,
         passed: errors.length === 0,
@@ -1073,6 +1159,146 @@ export async function probeCoctHubItems(
       };
     }),
   );
+}
+
+export async function probeFailoverMirrors(
+  timeoutMs: number,
+  fetchFn: typeof fetch = fetch,
+  sharedMetadataCache?: SharedMetadataCache,
+  coctFailoverBase: string = COCT_AGSEXT_FAILOVER_BASE,
+  wcgMirrorsByPrimaryUrl: Readonly<Record<string, string>> = WCG_MIRROR_FALLBACK_BY_PRIMARY_URL,
+): Promise<FailoverMirrorProbeResult[]> {
+  const odpKeyByUrl = new Map<string, string>(
+    Object.entries(COCT_ODP_LAYERS).map(([key, ep]) => [ep.url, key]),
+  );
+
+  const coctFailoverProbe = (async (): Promise<FailoverMirrorProbeResult> => {
+    const start = Date.now();
+    const errors: string[] = [];
+    let httpStatus: number | null = null;
+    let servicesCount: number | null = null;
+
+    try {
+      const res = await fetchMetadataCached(
+        coctFailoverBase,
+        timeoutMs,
+        fetchFn,
+        sharedMetadataCache,
+      );
+      httpStatus = res.status;
+      if (!res.ok) {
+        errors.push(`CoCT failover mirror returned HTTP ${res.status ?? 'ERR'}`);
+      } else if (!res.body || typeof res.body !== 'object') {
+        errors.push('CoCT failover mirror returned non-JSON payload');
+      } else {
+        const body = res.body as {
+          folders?: unknown[];
+          services?: unknown[];
+          error?: { code?: number; message?: string };
+        };
+        if (body.error) {
+          errors.push(
+            `CoCT failover mirror ArcGIS error ${body.error.code ?? ''}: ${body.error.message ?? 'unknown'}`,
+          );
+        } else {
+          const foldersCount = Array.isArray(body.folders) ? body.folders.length : 0;
+          servicesCount = Array.isArray(body.services) ? body.services.length : 0;
+          if (foldersCount === 0 && servicesCount === 0) {
+            errors.push('CoCT failover mirror REST directory returned 0 folders and 0 services');
+          }
+        }
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+
+    return {
+      id: 'coct_agsext_failover',
+      kind: 'coct_agsext_failover',
+      primaryUrl: COCT_AGSEXT_THEME_BASE,
+      mirrorUrl: coctFailoverBase,
+      httpStatus,
+      upstreamName: 'Theme_Based',
+      arcgisGeometryType: null,
+      actualGeometryType: null,
+      servicesCount,
+      passed: errors.length === 0,
+      errors,
+      latencyMs: Date.now() - start,
+    };
+  })();
+
+  const wcgMirrorProbes = Object.entries(wcgMirrorsByPrimaryUrl).map(
+    async ([primaryUrl, mirrorUrl], idx): Promise<FailoverMirrorProbeResult> => {
+      const start = Date.now();
+      const odpKey = odpKeyByUrl.get(primaryUrl);
+      const id = odpKey ? `wcg_mirror:${odpKey}` : `wcg_mirror:${idx}`;
+      const errors: string[] = [];
+      let httpStatus: number | null = null;
+      let upstreamName: string | null = null;
+      let arcgisGeometryType: string | null = null;
+      let actualGeometryType: RegistryGeometryType | 'unknown' = 'unknown';
+
+      try {
+        const res = await fetchMetadataCached(
+          mirrorUrl,
+          timeoutMs,
+          fetchFn,
+          sharedMetadataCache,
+        );
+        httpStatus = res.status;
+        if (!res.ok) {
+          errors.push(`WCG mirror metadata returned HTTP ${res.status ?? 'ERR'}`);
+        } else if (!res.body || typeof res.body !== 'object') {
+          errors.push('WCG mirror metadata returned non-JSON payload');
+        } else {
+          const meta = res.body as {
+            name?: string;
+            geometryType?: string | null;
+            error?: { code?: number; message?: string };
+          };
+          if (meta.error) {
+            errors.push(
+              `WCG mirror ArcGIS error ${meta.error.code ?? ''}: ${meta.error.message ?? 'unknown'}`,
+            );
+          } else {
+            upstreamName =
+              typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : null;
+            if (!upstreamName) {
+              errors.push('WCG mirror metadata missing layer name');
+            }
+            arcgisGeometryType =
+              typeof meta.geometryType === 'string' ? meta.geometryType : null;
+            actualGeometryType = mapArcGisGeometryToRegistryType(arcgisGeometryType);
+            if (actualGeometryType === 'unknown') {
+              errors.push(
+                `WCG mirror reported unsupported geometryType "${arcgisGeometryType ?? 'null'}"`,
+              );
+            }
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+
+      return {
+        id,
+        kind: 'wcg_mirror',
+        primaryUrl,
+        mirrorUrl,
+        httpStatus,
+        upstreamName,
+        arcgisGeometryType,
+        actualGeometryType,
+        servicesCount: null,
+        passed: errors.length === 0,
+        errors,
+        latencyMs: Date.now() - start,
+      };
+    },
+  );
+
+  return Promise.all([coctFailoverProbe, ...wcgMirrorProbes]);
 }
 
 export function validateConnectorFieldsAgainstMetadata(
@@ -1132,20 +1358,18 @@ export function validateConnectorFieldsAgainstMetadata(
 export async function probeConnectorFieldProjection(
   spec: ConnectorFieldProjectionSpec,
   timeoutMs: number,
-  sharedMetadataCache?: Map<string, Promise<{ status: number | null; ok: boolean; body: unknown }>>,
+  sharedMetadataCache?: SharedMetadataCache,
   fetchFn: typeof fetch = fetch,
 ): Promise<ConnectorProjectionProbeResult> {
   const start = Date.now();
-  const normalizedEndpoint = spec.endpoint.replace(/\/+$/, '');
-  const metaUrl = `${normalizedEndpoint}?f=json`;
 
   try {
-    let metaPromise = sharedMetadataCache?.get(normalizedEndpoint);
-    if (!metaPromise) {
-      metaPromise = fetchJsonWithTimeout(metaUrl, timeoutMs, fetchFn);
-      sharedMetadataCache?.set(normalizedEndpoint, metaPromise);
-    }
-    const metaRes = await metaPromise;
+    const metaRes = await fetchMetadataCached(
+      spec.endpoint,
+      timeoutMs,
+      fetchFn,
+      sharedMetadataCache,
+    );
     return validateConnectorFieldsAgainstMetadata(spec, metaRes, Date.now() - start);
   } catch (err) {
     return {
@@ -1481,10 +1705,7 @@ export async function runVerification(options?: {
   const fetchFn = options?.fetchFn ?? fetch;
 
   const odpEntries = Object.entries(COCT_ODP_LAYERS).sort(([a], [b]) => a.localeCompare(b));
-  const metadataCache = new Map<
-    string,
-    Promise<{ status: number | null; ok: boolean; body: unknown }>
-  >();
+  const metadataCache: SharedMetadataCache = new Map();
   const [
     wcgHealth,
     wcgMapServers,
@@ -1494,19 +1715,27 @@ export async function runVerification(options?: {
     coctCatalogDiscovery,
     datasets,
     connectorProjections,
+    failoverMirrors,
   ] = await Promise.all([
     probeWcgHealth(timeoutMs, fetchFn),
     probeWcgMapServerSources(WCG_MAPSERVER_SOURCES, timeoutMs, fetchFn),
-    probeOdpRegistryGeometries(COCT_ODP_LAYERS, MAP_LAYERS, timeoutMs, fetchFn),
-    Promise.all(odpEntries.map(([key, ep]) => probeCoctOdpLayer(key, ep.url, timeoutMs, fetchFn))),
+    probeOdpRegistryGeometries(COCT_ODP_LAYERS, MAP_LAYERS, timeoutMs, fetchFn, metadataCache),
+    Promise.all(
+      odpEntries.map(([key, ep]) =>
+        probeCoctOdpLayer(key, ep.url, timeoutMs, fetchFn, metadataCache),
+      ),
+    ),
     probeCoctHubItems(timeoutMs, fetchFn),
     probeCoctCatalogDiscovery(timeoutMs, fetchFn),
-    Promise.all(CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs, fetchFn))),
+    Promise.all(
+      CURATED_OPEN_DATASETS.map((ds) => probeCuratedDataset(ds, timeoutMs, fetchFn, metadataCache)),
+    ),
     Promise.all(
       CCT_CONNECTOR_FIELD_PROJECTIONS.map((spec) =>
         probeConnectorFieldProjection(spec, timeoutMs, metadataCache, fetchFn),
       ),
     ),
+    probeFailoverMirrors(timeoutMs, fetchFn, metadataCache),
   ]);
 
   const storyChapters = verifyStoryChapters(datasets);
@@ -1531,19 +1760,24 @@ export async function runVerification(options?: {
   const hubItemsPassed = hubItems.filter((h) => h.passed).length;
   const storyChaptersPassed = storyChapters.filter((c) => c.passed).length;
   const connectorProjectionsPassed = connectorProjections.filter((p) => p.passed).length;
-
-  const codeChecksPassed =
-    wcgHealth.passed &&
-    wcgMapServersPassed === wcgMapServers.length &&
-    odpLayersPassed === odpRegistryGeometries.length &&
-    coctOdpLayersPassed === coctOdpLayers.length &&
-    hubItemsPassed === hubItems.length &&
-    coctCatalogDiscovery.passed &&
-    datasetsPassed === datasets.length &&
-    storyChaptersPassed === storyChapters.length &&
-    connectorProjectionsPassed === connectorProjections.length;
+  const failoverMirrorsPassed = failoverMirrors.filter((m) => m.passed).length;
 
   const liveSnapshot = buildSnapshotFromProbes(datasets, wcgMapServers, coctOdpLayers);
+
+  const codeEvaluation = evaluateDriftCategories({
+    wcgHealth,
+    wcgMapServers,
+    odpRegistryGeometries,
+    coctOdpLayers,
+    hubItems,
+    coctCatalogDiscovery,
+    datasets,
+    storyChapters,
+    connectorProjections,
+    failoverMirrors,
+    snapshotDiffs: [],
+  });
+  const codeChecksPassed = codeEvaluation.codeChecksPassed;
 
   let snapshotDiffs: SnapshotDiffEntry[] = [];
   if (writeSnapshot) {
@@ -1555,7 +1789,20 @@ export async function runVerification(options?: {
     snapshotDiffs = diffSnapshots(committed, liveSnapshot);
   }
 
-  const allPassed = codeChecksPassed && snapshotDiffs.length === 0;
+  const finalEvaluation = evaluateDriftCategories({
+    wcgHealth,
+    wcgMapServers,
+    odpRegistryGeometries,
+    coctOdpLayers,
+    hubItems,
+    coctCatalogDiscovery,
+    datasets,
+    storyChapters,
+    connectorProjections,
+    failoverMirrors,
+    snapshotDiffs,
+  });
+  const allPassed = finalEvaluation.allPassed;
 
   return {
     liveSnapshot,
@@ -1585,6 +1832,8 @@ export async function runVerification(options?: {
         storyChaptersPassed,
         connectorProjectionsTotal: connectorProjections.length,
         connectorProjectionsPassed,
+        failoverMirrorsTotal: failoverMirrors.length,
+        failoverMirrorsPassed,
         snapshotDiffCount: snapshotDiffs.length,
         codeChecksPassed,
         allPassed,
@@ -1598,6 +1847,7 @@ export async function runVerification(options?: {
       datasets,
       storyChapters,
       connectorProjections,
+      failoverMirrors,
       snapshotDiffs,
     },
   };
@@ -1728,6 +1978,24 @@ function formatTextReport(report: DriftVerificationReport, writeSnapshot: boolea
     );
     if (ch.errors.length > 0) {
       lines.push(`         Errors: ${ch.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `Failover Mirrors (${report.summary.failoverMirrorsPassed}/${report.summary.failoverMirrorsTotal} passed):`,
+  );
+  for (const mirror of report.failoverMirrors) {
+    const status = mirror.passed ? 'PASS' : 'FAIL';
+    const detail =
+      mirror.kind === 'coct_agsext_failover'
+        ? `services=${mirror.servicesCount ?? 0}`
+        : `geom=${mirror.actualGeometryType ?? 'n/a'} | name="${mirror.upstreamName ?? 'n/a'}"`;
+    lines.push(
+      `  [${status}] ${mirror.id.padEnd(32)} | HTTP ${String(mirror.httpStatus ?? 'ERR').padEnd(3)} | ${detail} (${mirror.latencyMs}ms)`,
+    );
+    if (mirror.errors.length > 0) {
+      lines.push(`         Errors: ${mirror.errors.join('; ')}`);
     }
   }
 
