@@ -59,6 +59,7 @@ import {
   NULL_ISLAND_EPSILON_1E4,
   assertValidLngLat,
 } from '../../utils/coordinateGuards';
+import { normalizeZoningCode } from './normalizeZoningCode';
 
 export interface ParcelPotentialScoreInput {
   erfNumber?: string;
@@ -81,23 +82,6 @@ const PARCEL_POTENTIAL_SOURCE_URL =
 
 const ADVISORY_DISCLAIMER =
   'Advisory planning decision-support score only. Development potential metrics synthesize zoning envelopes, accessibility availability, and climate baselines and do not constitute formal City of Cape Town municipal approval or surveyed development rights.';
-
-function normalizeZoningCode(
-  raw: ParcelPotentialScoreInput['zoningCode']
-): string | undefined {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    return trimmed && trimmed.toLowerCase() !== 'unknown' ? trimmed : undefined;
-  }
-  if (raw && typeof raw === 'object') {
-    const candidate = raw.zoneCode ?? raw.CODE ?? raw.ZONING_CODE;
-    if (typeof candidate === 'string') {
-      const trimmed = candidate.trim();
-      return trimmed && trimmed.toLowerCase() !== 'unknown' ? trimmed : undefined;
-    }
-  }
-  return undefined;
-}
 
 export const parcelPotentialScoreTool: CapeWiseTool<ParcelPotentialScoreInput> = {
   name: 'parcel_potential_score',
@@ -160,7 +144,7 @@ export const parcelPotentialScoreTool: CapeWiseTool<ParcelPotentialScoreInput> =
     }
 
     const erfNumber = input.erfNumber?.trim() || input.parcelId?.trim() || 'UNSPECIFIED';
-    const zoning = normalizeZoningCode(input.zoningCode);
+    const zoning = normalizeZoningCode(input.zoningCode) ?? undefined;
 
     const parcel: ErfRecord = {
       id: input.parcelId?.trim() || erfNumber,

@@ -64,6 +64,7 @@ import type {
   DcLandUseCategory,
   DevelopmentChargesEstimate,
 } from '../../types/planning';
+import { normalizeZoningCode } from './normalizeZoningCode';
 
 export interface CoctDevelopmentChargesInput {
   landUseCategory?: DcLandUseCategory;
@@ -87,25 +88,6 @@ export interface CoctDevelopmentChargesPayload {
 
 const COCT_DC_SOURCE_URL =
   'https://www.capetown.gov.za/Work%20and%20business/Planning-and-building/Development-management/Development-charges';
-
-function normalizeZoningCode(
-  raw: CoctDevelopmentChargesInput['zoningCode']
-): string | null {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
-    return trimmed;
-  }
-  if (raw && typeof raw === 'object') {
-    const candidate = raw.zoneCode ?? raw.CODE ?? raw.ZONING_CODE;
-    if (typeof candidate === 'string') {
-      const trimmed = candidate.trim();
-      if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
-      return trimmed;
-    }
-  }
-  return null;
-}
 
 function formatZar(amount: number): string {
   return `R ${Math.round(amount).toLocaleString('en-US')}`;

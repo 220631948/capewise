@@ -88,6 +88,7 @@ import {
 } from '../../services/municipalRatesService';
 import { ANNEXURE6_FIXED_UTILITIES_VERIFIED } from '../../config/complianceFlags';
 import { formatSignedZar, formatZar } from '../../utils/formatters';
+import { normalizeZoningCode } from './normalizeZoningCode';
 
 export interface CoctMunicipalRatesInput {
   marketValueZar?: number | null;
@@ -138,23 +139,6 @@ const VALID_METER_SIZES = new Set<number>([15, 20, 25, 32, 40, 50, 80, 100, 150]
 
 const COCT_RATES_SOURCE_URL =
   'https://www.capetown.gov.za/Family%20and%20home/residential-utility-services/residential-water-and-sanitation-services/tariffs-and-charges';
-
-function normalizeZoningCode(
-  raw: CoctMunicipalRatesInput['zoningCode']
-): string | null {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    return trimmed || null;
-  }
-  if (raw && typeof raw === 'object') {
-    const candidate = raw.zoneCode ?? raw.CODE ?? raw.ZONING_CODE;
-    if (typeof candidate === 'string') {
-      const trimmed = candidate.trim();
-      return trimmed || null;
-    }
-  }
-  return null;
-}
 
 function zoningLabelForFy2025(category: CoctRatesCategory, zoningCode: string | null): string {
   if (zoningCode && classifyCoctZoningToCategory(zoningCode) === category) {
@@ -231,7 +215,9 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
       const input = (rawInput ?? {}) as CoctMunicipalRatesInput & {
         category?: string;
       };
-      const zoningCode = normalizeZoningCode(input.zoningCode);
+      const zoningCode = normalizeZoningCode(input.zoningCode, {
+        rejectUnknown: false,
+      });
 
       let category: CoctRatesCategory = 'residential';
       let categorySource: CoctMunicipalRatesPayload['categorySource'] = 'default';

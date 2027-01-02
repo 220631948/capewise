@@ -65,6 +65,7 @@ import type {
   BulkScenario,
   ScenarioComparison,
 } from '../../types/siteAssembly';
+import { normalizeZoningCode } from './normalizeZoningCode';
 
 export interface SiteAssemblyParcelSource {
   parcels?: unknown[];
@@ -101,24 +102,6 @@ function isPolygonFeature(
   );
 }
 
-function normalizeKnownZoning(raw: unknown): string | null {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
-    return trimmed;
-  }
-  if (raw && typeof raw === 'object') {
-    const record = raw as SiteAssemblyZoningSource;
-    const candidate = record.zoneCode ?? record.CODE ?? record.ZONING_CODE;
-    if (typeof candidate === 'string') {
-      const trimmed = candidate.trim();
-      if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
-      return trimmed;
-    }
-  }
-  return null;
-}
-
 function adaptCandidateToAssembledParcel(
   rawItem: unknown,
   idx: number,
@@ -150,7 +133,7 @@ function adaptCandidateToAssembledParcel(
     const rawId = props.SL_LAND_PRCL_KEY ?? props.SG26_CODE ?? props.PRTY_NMBR;
     const rawErf = props.PRTY_NMBR;
     const rawSuburb = props.OFC_SBRB_NAME;
-    const rawZoning = normalizeKnownZoning(props.ZONING);
+    const rawZoning = normalizeZoningCode(props.ZONING);
     return {
       id:
         rawId !== undefined && rawId !== null && String(rawId).trim()
@@ -187,7 +170,7 @@ function adaptCandidateToAssembledParcel(
     typeof parcel.areaSqm === 'number' && Number.isFinite(parcel.areaSqm) && parcel.areaSqm > 0
       ? parcel.areaSqm
       : Math.round(area(parcel.geometry));
-  const knownZoning = normalizeKnownZoning(parcel.currentZoning);
+  const knownZoning = normalizeZoningCode(parcel.currentZoning);
 
   return {
     id: parcel.id || `parcel-${idx + 1}`,
@@ -291,9 +274,9 @@ export const siteAssemblyEvaluateTool: CapeWiseTool<SiteAssemblyEvaluateInput> =
 
     const merged = mergeParcelGeometries(normalizedParcels);
     const asIsZoning = (
-      normalizeKnownZoning(input.asIsZoningCode) ??
-      normalizeKnownZoning(input.zoningResult) ??
-      normalizeKnownZoning(normalizedParcels[0].currentZoning) ??
+      normalizeZoningCode(input.asIsZoningCode) ??
+      normalizeZoningCode(input.zoningResult) ??
+      normalizeZoningCode(normalizedParcels[0].currentZoning) ??
       'SR1'
     ).trim();
     const proposedZoning = input.proposedZoningCode.trim();

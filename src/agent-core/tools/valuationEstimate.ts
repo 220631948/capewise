@@ -68,6 +68,7 @@ import {
   NULL_ISLAND_EPSILON_EXACT,
   assertValidLngLat,
 } from '../../utils/coordinateGuards';
+import { normalizeZoningCode } from './normalizeZoningCode';
 
 export interface ValuationParcelSource {
   primaryAreaSqm?: number;
@@ -107,25 +108,6 @@ export interface ValuationEstimateOutput {
   valuation: ValuationResult;
   comparableAnalysis: FilteredComparableAnalysis;
   promptForMarketValue?: string;
-}
-
-function normalizeZoningCode(
-  raw: ValuationEstimateInput['zoning'] | ValuationZoningSource | undefined
-): string | null {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
-    return trimmed;
-  }
-  if (raw && typeof raw === 'object') {
-    const candidate = raw.zoneCode ?? raw.CODE ?? raw.ZONING_CODE;
-    if (typeof candidate === 'string') {
-      const trimmed = candidate.trim();
-      if (!trimmed || trimmed.toLowerCase() === 'unknown') return null;
-      return trimmed;
-    }
-  }
-  return null;
 }
 
 function extractAreaFromParcelSource(
