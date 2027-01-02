@@ -410,6 +410,8 @@ import {
   createAccountExportHandler,
   createAccountDeletionPreflightHandler,
   createAccountDeleteHandler,
+  runBoundedAsyncPool,
+  STORAGE_DELETE_CONCURRENCY,
   type AccountBlobItem,
   type FirestoreDbLike,
 } from './src/server/routes/accountRoutes.ts';
@@ -6612,11 +6614,15 @@ async function startServer() {
       const service = sdk.BlobServiceClient.fromConnectionString(cfg.connectionString);
       const container = service.getContainerClient(cfg.container);
       const prefix = `users/${uid}/`;
-      let deletedCount = 0;
-      for await (const blob of container.listBlobsFlat({ prefix })) {
-        const result = await container.getBlockBlobClient(blob.name).deleteIfExists();
-        if (result.succeeded) deletedCount += 1;
-      }
+      const outcomes = await runBoundedAsyncPool(
+        container.listBlobsFlat({ prefix }),
+        async (blob) => {
+          const result = await container.getBlockBlobClient(blob.name).deleteIfExists();
+          return result.succeeded ? 1 : 0;
+        },
+        STORAGE_DELETE_CONCURRENCY,
+      );
+      const deletedCount = outcomes.reduce<number>((sum, count) => sum + count, 0);
       return { deletedCount, configured: true };
     },
     purgeUserAvatars: async (uid: string): Promise<{ deletedCount: number; configured: boolean }> => {
@@ -6628,11 +6634,15 @@ async function startServer() {
       try {
         const bucket = adminStorage.bucket(bucketName);
         const [files] = await bucket.getFiles({ prefix: `avatars/${uid}/` });
-        let deletedCount = 0;
-        for (const file of files) {
-          await file.delete({ ignoreNotFound: true });
-          deletedCount += 1;
-        }
+        const outcomes = await runBoundedAsyncPool(
+          files,
+          async (file) => {
+            await file.delete({ ignoreNotFound: true });
+            return 1;
+          },
+          STORAGE_DELETE_CONCURRENCY,
+        );
+        const deletedCount = outcomes.reduce<number>((sum, count) => sum + count, 0);
         return { deletedCount, configured: true };
       } catch (err: unknown) {
         const code = typeof err === 'object' && err !== null && 'code' in err ? Number((err as { code?: unknown }).code) : 0;

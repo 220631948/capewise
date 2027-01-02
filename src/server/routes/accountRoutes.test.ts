@@ -35,6 +35,9 @@
  *   Output: HTTP status, headers, JSON bodies, and side-effect assertions
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated createFakeDb with select(), limit(), and batch(), and added
+ *     regression tests for concurrent cleanup overlap, >500-doc WriteBatch pagination,
+ *     deterministic partial-failure ordering, and bounded storage concurrency pools.
  *   - 2026-12-31: Added deletion pre-flight, HTTP 409 blocker enforcement, and
  *     transactional tenant currentUsers decrement regression tests.
  *   - 2026-12-30: Created test suite for POPIA export and self-serve account deletion.
@@ -50,10 +53,14 @@ import {
   createAccountExportHandler,
   createAccountDeletionPreflightHandler,
   createAccountDeleteHandler,
+  runBoundedAsyncPool,
+  FIRESTORE_DELETE_BATCH_SIZE,
   RECENT_AUTH_WINDOW_SECONDS,
+  STORAGE_DELETE_CONCURRENCY,
   type AccountRoutesDeps,
   type FirestoreDbLike,
   type FirestoreDocRefLike,
+  type FirestoreQueryLike,
 } from './accountRoutes';
 
 interface MockResponse {
@@ -102,8 +109,12 @@ function createFakeDb(seed: Record<string, Record<string, Record<string, unknown
     store[col] = map;
   }
   const deletedPaths: string[] = [];
+  const batchCommits: Array<{ size: number; paths: string[] }> = [];
+  const queryCalls: Array<{ collection: string; selectedFields: string[] | null; limit: number | null }> = [];
+  let directQueryRefDeletes = 0;
 
   type TaggedDocRef = FirestoreDocRefLike & { _col: string; _id: string };
+  type QueryDocRef = { _col: string; _id: string; delete: () => Promise<unknown> };
 
   const db: FirestoreDbLike = {
     collection(name: string) {
@@ -141,27 +152,62 @@ function createFakeDb(seed: Record<string, Record<string, Record<string, unknown
             },
           };
         },
-        where(field: string, _op: '==', value: string) {
-          return {
+        where(field: string, _op: '==', value: string): FirestoreQueryLike {
+          const buildQuery = (selectedFields: string[] | null, limitCount: number | null): FirestoreQueryLike => ({
+            select(...fields: string[]) {
+              return buildQuery(fields, limitCount);
+            },
+            limit(n: number) {
+              return buildQuery(selectedFields, n);
+            },
             async get() {
-              const matched = Array.from(colMap.entries())
-                .filter(([, data]) => data[field] === value)
-                .map(([id, data]) => ({
-                  id,
-                  data: () => ({ ...data }),
-                  ref: {
-                    async delete() {
-                      colMap.delete(id);
-                      deletedPaths.push(`${name}/${id}`);
-                    },
+              queryCalls.push({ collection: name, selectedFields, limit: limitCount });
+              const filtered = Array.from(colMap.entries()).filter(([, data]) => data[field] === value);
+              const sliced = limitCount !== null ? filtered.slice(0, limitCount) : filtered;
+              const matched = sliced.map(([id, data]) => {
+                const ref: QueryDocRef = {
+                  _col: name,
+                  _id: id,
+                  async delete() {
+                    directQueryRefDeletes += 1;
+                    colMap.delete(id);
+                    deletedPaths.push(`${name}/${id}`);
                   },
-                }));
+                };
+                return {
+                  id,
+                  data: () => (selectedFields && selectedFields.length === 0 ? {} : { ...data }),
+                  ref,
+                };
+              });
               return {
                 empty: matched.length === 0,
                 docs: matched,
               };
             },
-          };
+          });
+          return buildQuery(null, null);
+        },
+      };
+    },
+    batch() {
+      const pendingDeletes: QueryDocRef[] = [];
+      return {
+        delete(ref: { delete: () => Promise<unknown> }) {
+          pendingDeletes.push(ref as QueryDocRef);
+        },
+        async commit() {
+          const paths: string[] = [];
+          for (const ref of pendingDeletes) {
+            const colMap = store[ref._col];
+            if (colMap?.has(ref._id)) {
+              colMap.delete(ref._id);
+              const docPath = `${ref._col}/${ref._id}`;
+              deletedPaths.push(docPath);
+              paths.push(docPath);
+            }
+          }
+          batchCommits.push({ size: pendingDeletes.length, paths });
         },
       };
     },
@@ -206,7 +252,14 @@ function createFakeDb(seed: Record<string, Record<string, Record<string, unknown
     },
   };
 
-  return { db, store, deletedPaths };
+  return {
+    db,
+    store,
+    deletedPaths,
+    batchCommits,
+    queryCalls,
+    getDirectQueryRefDeletes: () => directQueryRefDeletes,
+  };
 }
 
 describe('Account POPIA Export & Self-Serve Deletion APIs', () => {
@@ -771,6 +824,262 @@ describe('Account POPIA Export & Self-Serve Deletion APIs', () => {
     assert.ok(
       deleteChain.indexOf('accountLimiter') < deleteChain.indexOf('requireAuth('),
       'accountLimiter must be mounted ahead of requireAuth() on DELETE /api/account',
+    );
+  });
+
+  it('DELETE /api/account runs independent cleanup units concurrently and uses WriteBatch instead of per-doc deletes', async () => {
+    const { db: baseDb, batchCommits, queryCalls, getDirectQueryRefDeletes } = createFakeDb({
+      users: { 'uid-1': { email: 'alice@example.com' } },
+      user_profiles: { 'uid-1': { fullName: 'Alice' } },
+      layer_preferences: { 'uid-1': { ownerUid: 'uid-1' } },
+      saved_projects: {
+        'proj-1': { ownerUid: 'uid-1' },
+        'proj-2': { ownerUid: 'uid-1' },
+      },
+      bookmarks: { 'bm-1': { ownerUid: 'uid-1' } },
+      watchlists: { 'wl-1': { ownerUid: 'uid-1' } },
+    });
+
+    let activeUnits = 0;
+    let maxConcurrentUnits = 0;
+    const trackAsync = async <T>(fn: () => Promise<T>): Promise<T> => {
+      activeUnits += 1;
+      maxConcurrentUnits = Math.max(maxConcurrentUnits, activeUnits);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      try {
+        return await fn();
+      } finally {
+        activeUnits -= 1;
+      }
+    };
+
+    const instrumentedDb: FirestoreDbLike = {
+      collection(name: string) {
+        const col = baseDb.collection(name);
+        return {
+          doc(id: string) {
+            const ref = col.doc(id);
+            return {
+              get: () => ref.get(),
+              delete: () => trackAsync(() => ref.delete()),
+              update: ref.update ? (data) => ref.update!(data) : undefined,
+            };
+          },
+          where(field: string, op: '==', value: string): FirestoreQueryLike {
+            const wrapQuery = (q: FirestoreQueryLike): FirestoreQueryLike => ({
+              select: (...fields: string[]) => wrapQuery(q.select(...fields)),
+              limit: (n: number) => wrapQuery(q.limit(n)),
+              get: () => trackAsync(() => q.get()),
+            });
+            return wrapQuery(col.where(field, op, value));
+          },
+        };
+      },
+      batch: () => baseDb.batch(),
+      runTransaction: (fn) => trackAsync(() => baseDb.runTransaction(fn)),
+    };
+
+    const handler = createAccountDeleteHandler({
+      getDb: () => instrumentedDb,
+      getAdminAuth: () => ({
+        revokeRefreshTokens: async () => {},
+        deleteUser: async () => {},
+      }),
+      listUserBlobs: async () => [],
+      purgeUserBlobs: () => trackAsync(async () => ({ deletedCount: 3, configured: true })),
+      purgeUserAvatars: () => trackAsync(async () => ({ deletedCount: 2, configured: true })),
+      nowSeconds: () => 2000,
+    });
+
+    const req = {
+      auth: { decodedToken: { uid: 'uid-1', auth_time: 1990 } },
+    } as unknown as Request;
+    const res = createMockRes();
+
+    await handler(req, res as unknown as Response);
+
+    assert.strictEqual(res.statusCode, 200);
+    assert.ok(maxConcurrentUnits >= 4, `Expected independent cleanup units to overlap in flight, got maxConcurrent=${maxConcurrentUnits}`);
+    assert.strictEqual(getDirectQueryRefDeletes(), 0, 'Must not call docSnap.ref.delete() directly in a per-doc loop');
+    assert.strictEqual(batchCommits.length, 3, 'Expected one WriteBatch commit per non-empty owned collection');
+
+    const ownedQueries = queryCalls.filter((q) => ['saved_projects', 'bookmarks', 'watchlists'].includes(q.collection));
+    assert.strictEqual(ownedQueries.length, 3);
+    for (const q of ownedQueries) {
+      assert.deepStrictEqual(q.selectedFields, [], 'Owned collection purge must use fieldless .select()');
+      assert.strictEqual(q.limit, FIRESTORE_DELETE_BATCH_SIZE, 'Owned collection purge must cap page size at 500');
+    }
+  });
+
+  it('DELETE /api/account paginates WriteBatch deletion across multiple 500-doc batches when >500 owned docs exist', async () => {
+    const savedProjects: Record<string, Record<string, unknown>> = {};
+    for (let i = 0; i < 1250; i += 1) {
+      savedProjects[`proj-${i}`] = { ownerUid: 'uid-1', name: `Project ${i}` };
+    }
+    savedProjects['other-user-proj'] = { ownerUid: 'uid-2', name: 'Other User' };
+
+    const { db, store, batchCommits, getDirectQueryRefDeletes } = createFakeDb({
+      users: { 'uid-1': { email: 'power@example.com' } },
+      saved_projects: savedProjects,
+    });
+
+    const handler = createAccountDeleteHandler({
+      getDb: () => db,
+      getAdminAuth: () => ({
+        revokeRefreshTokens: async () => {},
+        deleteUser: async () => {},
+      }),
+      listUserBlobs: async () => [],
+      purgeUserBlobs: async () => ({ deletedCount: 0, configured: false }),
+      purgeUserAvatars: async () => ({ deletedCount: 0, configured: false }),
+      nowSeconds: () => 2000,
+    });
+
+    const req = {
+      auth: { decodedToken: { uid: 'uid-1', auth_time: 1990 } },
+    } as unknown as Request;
+    const res = createMockRes();
+
+    await handler(req, res as unknown as Response);
+
+    assert.strictEqual(res.statusCode, 200);
+    const body = res.body as { summary: { savedProjectsDeleted: number } };
+    assert.strictEqual(body.summary.savedProjectsDeleted, 1250);
+    assert.strictEqual(getDirectQueryRefDeletes(), 0);
+    assert.deepStrictEqual(
+      batchCommits.map((b) => b.size),
+      [500, 500, 250],
+      'Expected 1,250 documents to be deleted in chunks of 500, 500, and 250',
+    );
+    assert.strictEqual(store.saved_projects.size, 1);
+    assert.ok(store.saved_projects.has('other-user-proj'), 'Other user records must remain intact');
+  });
+
+  it('DELETE /api/account collects failedSteps in deterministic order across concurrent rejections and skips Auth deletion', async () => {
+    const { db: baseDb } = createFakeDb({
+      users: { 'uid-1': { email: 'alice@example.com' } },
+      user_profiles: { 'uid-1': { fullName: 'Alice' } },
+      layer_preferences: { 'uid-1': { ownerUid: 'uid-1' } },
+      bookmarks: { 'bm-1': { ownerUid: 'uid-1' } },
+    });
+
+    const failingDb: FirestoreDbLike = {
+      collection(name: string) {
+        const col = baseDb.collection(name);
+        return {
+          doc(id: string) {
+            const ref = col.doc(id);
+            return {
+              get: () => ref.get(),
+              delete: async () => {
+                if (name === 'user_profiles') {
+                  await new Promise((resolve) => setTimeout(resolve, 20));
+                  throw new Error('user_profiles unavailable');
+                }
+                return ref.delete();
+              },
+              update: ref.update,
+            };
+          },
+          where(field: string, op: '==', value: string): FirestoreQueryLike {
+            const wrap = (q: FirestoreQueryLike): FirestoreQueryLike => ({
+              select: (...fields: string[]) => wrap(q.select(...fields)),
+              limit: (n: number) => wrap(q.limit(n)),
+              get: async () => {
+                if (name === 'bookmarks') {
+                  await new Promise((resolve) => setTimeout(resolve, 5));
+                  throw new Error('bookmarks query failed');
+                }
+                return q.get();
+              },
+            });
+            return wrap(col.where(field, op, value));
+          },
+        };
+      },
+      batch: () => baseDb.batch(),
+      runTransaction: (fn) => baseDb.runTransaction(fn),
+    };
+
+    let authDeleteCalled = false;
+    const handler = createAccountDeleteHandler({
+      getDb: () => failingDb,
+      getAdminAuth: () => ({
+        revokeRefreshTokens: async () => {},
+        deleteUser: async () => {
+          authDeleteCalled = true;
+        },
+      }),
+      listUserBlobs: async () => [],
+      purgeUserBlobs: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        throw new Error('azure failed');
+      },
+      purgeUserAvatars: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        throw new Error('avatars failed');
+      },
+      nowSeconds: () => 2000,
+    });
+
+    const req = {
+      auth: { decodedToken: { uid: 'uid-1', auth_time: 1990 } },
+    } as unknown as Request;
+    const res = createMockRes();
+
+    await handler(req, res as unknown as Response);
+
+    assert.strictEqual(res.statusCode, 500);
+    const body = res.body as { code: string; failedSteps: string[] };
+    assert.strictEqual(body.code, 'PARTIAL_CLEANUP_FAILURE');
+    assert.deepStrictEqual(body.failedSteps, [
+      'firestore:user_profiles',
+      'firestore:bookmarks',
+      'storage:azure_blobs',
+      'storage:firebase_avatars',
+    ]);
+    assert.strictEqual(authDeleteCalled, false, 'Firebase Auth user must not be deleted on partial cleanup failure');
+  });
+
+  it('runBoundedAsyncPool bounds in-flight deletions to STORAGE_DELETE_CONCURRENCY and propagates failures', async () => {
+    async function* asyncBlobGenerator(count: number) {
+      for (let i = 0; i < count; i += 1) {
+        yield `blob-${i}`;
+      }
+    }
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const results = await runBoundedAsyncPool(
+      asyncBlobGenerator(35),
+      async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return 1;
+      },
+      STORAGE_DELETE_CONCURRENCY,
+    );
+
+    assert.strictEqual(results.length, 35);
+    assert.strictEqual(STORAGE_DELETE_CONCURRENCY, 10);
+    assert.ok(maxInFlight > 1, `Expected concurrent execution, got maxInFlight=${maxInFlight}`);
+    assert.ok(maxInFlight <= STORAGE_DELETE_CONCURRENCY, `Expected maxInFlight <= 10, got ${maxInFlight}`);
+
+    // Verify per-item failure propagation on Iterable input
+    await assert.rejects(
+      () =>
+        runBoundedAsyncPool(
+          ['a', 'b', 'c', 'd'],
+          async (item) => {
+            await new Promise((resolve) => setTimeout(resolve, 2));
+            if (item === 'c') throw new Error('storage delete failed');
+            return 1;
+          },
+          2,
+        ),
+      /storage delete failed/,
     );
   });
 });
