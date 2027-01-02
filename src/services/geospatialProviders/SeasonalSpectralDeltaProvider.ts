@@ -51,10 +51,11 @@ const DEFAULT_MAX_CACHE_ENTRIES = 256;
 const DAYS_LOOKBACK = 60;
 const MAX_CLOUD_COVER = 25;
 const PRIOR_OFFSET_MS = 180 * 24 * 3600 * 1000;
+export const DEFAULT_SEASONAL_DEADLINE_MS = 18_000;
 
 export type SeasonalSpectralCogSampler = (
   input: SpectralSampleQueryInput,
-  deps?: { now?: () => Date },
+  deps?: { now?: () => Date; signal?: AbortSignal; timeoutMs?: number },
 ) => Promise<SpectralSampleResult>;
 
 export interface SeasonalSpectralDeltaProviderOptions {
@@ -160,7 +161,7 @@ export class SeasonalSpectralDeltaProvider implements GeospatialDataProvider {
   public async getSeasonalSpectralDelta(
     lon: number,
     lat: number,
-    options?: { now?: () => Date; bypassCache?: boolean },
+    options?: { now?: () => Date; bypassCache?: boolean; signal?: AbortSignal; deadlineMs?: number },
   ): Promise<SeasonalSpectralDelta> {
     if (!isValidLngLat(lon, lat, NULL_ISLAND_EPSILON_1E4)) {
       return {
@@ -202,15 +203,24 @@ export class SeasonalSpectralDeltaProvider implements GeospatialDataProvider {
     ];
 
     const priorDate = new Date(nowMs - PRIOR_OFFSET_MS);
+    const seasonalDeadlineMs =
+      typeof options?.deadlineMs === 'number' &&
+      Number.isFinite(options.deadlineMs) &&
+      options.deadlineMs > 0
+        ? options.deadlineMs
+        : DEFAULT_SEASONAL_DEADLINE_MS;
+    const seasonalStartMs = Date.now();
+    const remainingMs = () => Math.max(0, seasonalDeadlineMs - (Date.now() - seasonalStartMs));
+    const signalOpt = options?.signal ? { signal: options.signal } : {};
 
     const [recentSettled, priorSettled] = await Promise.allSettled([
       this.sampleCog(
         { bbox, daysLookback: DAYS_LOOKBACK, maxCloudCover: MAX_CLOUD_COVER },
-        { now: () => nowDate },
+        { now: () => nowDate, ...signalOpt, timeoutMs: remainingMs() },
       ),
       this.sampleCog(
         { bbox, daysLookback: DAYS_LOOKBACK, maxCloudCover: MAX_CLOUD_COVER },
-        { now: () => priorDate },
+        { now: () => priorDate, ...signalOpt, timeoutMs: remainingMs() },
       ),
     ]);
 
@@ -273,7 +283,7 @@ export class SeasonalSpectralDeltaProvider implements GeospatialDataProvider {
       unavailableReason,
     };
 
-    if (!options?.bypassCache) {
+    if (!options?.bypassCache && !options?.signal?.aborted) {
       this.setCached(cacheKey, result, nowMs);
     }
 

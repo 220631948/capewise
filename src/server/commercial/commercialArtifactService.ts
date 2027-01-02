@@ -51,8 +51,19 @@
 import { buildDossierPdfFromPayload } from '../../services/dossierPdfService.js';
 import {
   FeasibilityDossierService,
-  type DossierProfile,
+  type DossierProfile as FeasibilityDossierProfile,
 } from '../../services/permitwise/FeasibilityDossierService.js';
+import type { DossierProfile } from '../../services/commercial/PaymentGatewayService.js';
+import {
+  evaluateLiquorCompliance,
+  type LiquorLicenceType,
+  type LiquorVenueSubtype,
+} from '../../services/permitwise/LiquorComplianceService.js';
+import {
+  screenLiquorSensitiveSites,
+  type LiquorSensitiveScreeningResult,
+} from '../../services/permitwise/LiquorSensitiveSiteScreener.js';
+import { buildAndSealLiquorSitingDossier } from '../../services/reports/liquorSitingDossierSeal.js';
 import {
   canonicalizeObject,
   computeArtifactDigest,
@@ -199,6 +210,14 @@ export class AzureArtifactBlobStore implements ArtifactBlobStore {
   }
 }
 
+export interface LiquorDossierFulfillmentConfig {
+  licenceType?: LiquorLicenceType;
+  venueSubtype?: LiquorVenueSubtype;
+  closingHour24?: number;
+  sundayTradingRequested?: boolean;
+  sensitiveScreening?: LiquorSensitiveScreeningResult | null;
+}
+
 export interface FulfillSealedDossierParams {
   erfNumber: string;
   suburb: string;
@@ -212,6 +231,7 @@ export interface FulfillSealedDossierParams {
   tenantId?: string;
   generatedByUserId?: string;
   fixedTimestamp?: string;
+  liquorConfig?: LiquorDossierFulfillmentConfig;
 }
 
 export interface FulfillSealedDossierResult {
@@ -256,6 +276,70 @@ export async function fulfillAndStoreSealedDossier(
   const sg26Code =
     params.sg26Code || `C01600000000${erfNumber.replace(/[^0-9]/g, '').padStart(8, '0')}00000`;
 
+  if (params.profile === 'TIER_3_LIQUOR_SITING') {
+    const generatedAt = params.fixedTimestamp || new Date().toISOString();
+    const cfg = params.liquorConfig;
+    const licenceType: LiquorLicenceType =
+      cfg?.licenceType === 'off_consumption' ? 'off_consumption' : 'on_consumption';
+    const closingHour24 =
+      typeof cfg?.closingHour24 === 'number' && Number.isFinite(cfg.closingHour24)
+        ? Math.max(0, Math.min(28, Math.round(cfg.closingHour24)))
+        : licenceType === 'off_consumption'
+          ? 18
+          : 23;
+    const compliance = evaluateLiquorCompliance({
+      zoningCode: params.zoningCode ?? null,
+      licenceType,
+      venueSubtype: cfg?.venueSubtype,
+      proposedTradingWindow: {
+        closingHour24,
+        sundayTradingRequested: Boolean(cfg?.sundayTradingRequested),
+      },
+    });
+    const sensitiveScreening =
+      cfg?.sensitiveScreening !== undefined
+        ? cfg.sensitiveScreening
+        : await screenLiquorSensitiveSites(coordinates, { timeoutMs: 4000 });
+
+    const sealed = await buildAndSealLiquorSitingDossier(
+      {
+        parcelId: sg26Code,
+        erfNumber,
+        allotmentArea: suburb,
+        zoningCode: compliance.normalizedZoneCode ?? (params.zoningCode || 'UNVERIFIED'),
+        coordinates,
+        compliance,
+        sensitiveScreening,
+        generatedAt,
+      },
+      {
+        tenantId: params.tenantId || 'public',
+        valuationZar: params.valuationZar && params.valuationZar > 0 ? params.valuationZar : 0,
+        monthlyRatesZar: 0,
+        generatedByUserId: params.generatedByUserId,
+      }
+    );
+
+    const pdfBinarySha256 = sealed.sealRecord.pdfBinarySha256 ?? computeArtifactDigest(sealed.pdfBytes);
+    const blobPath = await deps.blobStore.uploadPdf(sealed.sealRecord.id, sealed.pdfBytes, {
+      sealId: sealed.sealRecord.id,
+      shortCode: sealed.sealRecord.shortCode,
+      pdfBinarySha256,
+      erfNumber: sealed.sealRecord.erfNumber,
+      suburb: sealed.sealRecord.allotmentArea,
+      profile: params.profile,
+    });
+
+    await deps.sealStore.saveSeal(sealed.sealRecord);
+
+    return {
+      sealRecord: sealed.sealRecord,
+      pdfBytes: sealed.pdfBytes,
+      pdfBinarySha256,
+      blobPath,
+    };
+  }
+
   const erfRecord: ErfRecord = {
     id: sg26Code,
     propertyId: sg26Code,
@@ -279,7 +363,7 @@ export async function fulfillAndStoreSealedDossier(
   } as unknown as ErfRecord;
 
   const dossierPayload = await FeasibilityDossierService.generateDossier(erfRecord, {
-    profile: params.profile,
+    profile: params.profile as FeasibilityDossierProfile,
     tenantId: params.tenantId || 'public',
     fixedTimestamp: params.fixedTimestamp,
   });
