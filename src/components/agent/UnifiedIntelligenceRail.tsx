@@ -55,6 +55,9 @@
  *     propagation via POST /api/agent/stream/cancel.
  *   - 2026-12-31: Forwarded drawn corridorCoordinates and corridorHalfWidthMeters
  *     to /api/agent/stream and surfaced visible planner fallback notices.
+ *   - 2027-01-01: Mapped bylaw_rag_search JSON results (clauses and
+ *     workspaceRecords) to GroundingCitation[] and wired GroundingCitationsBar
+ *     alongside the synthesized answer.
  *   - 2026-12-31: Replaced single MunicipalRatesCard state with typed
  *     AgentToolCardRegistry cards (underwriting + due-diligence), normalized
  *     GeoJSON extraction (cct_parcels features and site_assembly_evaluate
@@ -100,7 +103,7 @@ import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import type { Feature, FeatureCollection } from 'geojson';
 import ReactMarkdown from 'react-markdown';
 import type { Components } from 'react-markdown';
-import type { AgentPlan, AgentStreamEvent, EvidenceItem } from '@/agent-core/types';
+import type { AgentPlan, AgentStreamEvent, EvidenceItem, ToolResult } from '@/agent-core/types';
 import { extractGeoJsonFeaturesFromToolData } from '@/components/agent/agentGeoJsonExtractor';
 import {
   AgentToolCardRenderer,
@@ -108,6 +111,8 @@ import {
   mergeToolCards,
   type AgentToolCardEntry,
 } from '@/components/agent/AgentToolCardRegistry';
+import { GroundingCitationsBar } from '@/components/ai/GroundingCitationsBar';
+import type { GroundingCitation } from '@/services/geminiService';
 
 interface UnifiedIntelligenceRailProps {
   isOpen: boolean;
@@ -154,6 +159,100 @@ function viewportCentersMatch(
   if (!a && !b) return true;
   if (!a || !b) return false;
   return Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Extracts statutory bylaw and workspace GroundingCitation entries from
+ * `bylaw_rag_search` ToolResult content blocks.
+ */
+export function extractBylawCitationsFromContent(
+  toolName: string,
+  content: ToolResult['content'] | undefined
+): GroundingCitation[] {
+  if (toolName !== 'bylaw_rag_search' || !Array.isArray(content) || content.length === 0) {
+    return [];
+  }
+
+  const out: GroundingCitation[] = [];
+  const seen = new Set<string>();
+
+  for (const block of content) {
+    if (block.type !== 'json' || !isPlainRecord(block.data)) continue;
+
+    if (Array.isArray(block.data.clauses)) {
+      for (const rawClause of block.data.clauses) {
+        if (!isPlainRecord(rawClause)) continue;
+        const id =
+          typeof rawClause.clauseCode === 'string' ? rawClause.clauseCode.trim() : '';
+        const instrument =
+          typeof rawClause.instrument === 'string' ? rawClause.instrument.trim() : '';
+        const sectionNumber =
+          typeof rawClause.sectionNumber === 'string' ? rawClause.sectionNumber.trim() : '';
+        const source = [instrument, sectionNumber].filter(Boolean).join(' ').trim();
+        const title =
+          typeof rawClause.title === 'string' && rawClause.title.trim()
+            ? rawClause.title.trim()
+            : source;
+        if (!id || !source) continue;
+        const key = `bylaw:${id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ type: 'bylaw', id, source, title });
+      }
+    }
+
+    if (Array.isArray(block.data.workspaceRecords)) {
+      for (const rawRecord of block.data.workspaceRecords) {
+        if (!isPlainRecord(rawRecord)) continue;
+        const id = typeof rawRecord.id === 'string' ? rawRecord.id.trim() : '';
+        const recordType =
+          typeof rawRecord.recordType === 'string' && rawRecord.recordType.trim()
+            ? rawRecord.recordType.trim()
+            : 'record';
+        const propertyId =
+          typeof rawRecord.propertyId === 'string' && rawRecord.propertyId.trim()
+            ? rawRecord.propertyId.trim()
+            : 'unknown';
+        const source = `workspace:${recordType}:erf-${propertyId}`;
+        const title =
+          typeof rawRecord.title === 'string' && rawRecord.title.trim()
+            ? rawRecord.title.trim()
+            : source;
+        if (!id) continue;
+        const key = `workspace:${id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ type: 'workspace', id, source, title });
+      }
+    }
+  }
+
+  return out;
+}
+
+export function mergeGroundingCitations(
+  existing: GroundingCitation[],
+  incoming: GroundingCitation[]
+): GroundingCitation[] {
+  if (incoming.length === 0) return existing;
+  const seen = new Set(existing.map((c) => `${c.type}:${c.id}`));
+  const merged = [...existing];
+  let changed = false;
+
+  for (const item of incoming) {
+    const key = `${item.type}:${item.id}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(item);
+      changed = true;
+    }
+  }
+
+  return changed ? merged : existing;
 }
 
 const PRESET_QUERIES = [
@@ -328,6 +427,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const [steps, setSteps] = useState<UiStep[]>([]);
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
   const [toolCards, setToolCards] = useState<AgentToolCardEntry[]>([]);
+  const [groundingCitations, setGroundingCitations] = useState<GroundingCitation[]>([]);
   const [finalAnswer, setFinalAnswer] = useState<string | null>(null);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   const isRunning = runStatus === 'running';
@@ -476,6 +576,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         setSteps([]);
         setEvidenceList([]);
         setToolCards([]);
+        setGroundingCitations([]);
         setFinalAnswer(null);
         clearScratchpad();
         collectedFeaturesRef.current = [];
@@ -595,10 +696,14 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                   )
                 );
 
-                // Extract normalized GeoJSON features and typed tool summary cards
+                // Extract normalized GeoJSON features, tool summary cards, and bylaw citations
                 if (event.result?.content) {
                   const extractedCards = extractToolCardsFromContent(
                     event.stepId,
+                    event.toolName,
+                    event.result.content
+                  );
+                  const extractedCitations = extractBylawCitationsFromContent(
                     event.toolName,
                     event.result.content
                   );
@@ -615,6 +720,11 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                   }
                   if (extractedCards.length > 0) {
                     setToolCards((prev) => mergeToolCards(prev, extractedCards));
+                  }
+                  if (extractedCitations.length > 0) {
+                    setGroundingCitations((prev) =>
+                      mergeGroundingCitations(prev, extractedCitations)
+                    );
                   }
                   if (collectedFeaturesRef.current.length > 0) {
                     setScratchpadFeatures({
@@ -633,6 +743,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 setFinalAnswer(event.result.answer);
                 if (Array.isArray(event.result.stepResults)) {
                   const doneCards: AgentToolCardEntry[] = [];
+                  const doneCitations: GroundingCitation[] = [];
                   for (const stepRes of event.result.stepResults) {
                     doneCards.push(
                       ...extractToolCardsFromContent(
@@ -641,9 +752,20 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                         stepRes.result?.content
                       )
                     );
+                    doneCitations.push(
+                      ...extractBylawCitationsFromContent(
+                        stepRes.toolName,
+                        stepRes.result?.content
+                      )
+                    );
                   }
                   if (doneCards.length > 0) {
                     setToolCards((prev) => mergeToolCards(prev, doneCards));
+                  }
+                  if (doneCitations.length > 0) {
+                    setGroundingCitations((prev) =>
+                      mergeGroundingCitations(prev, doneCitations)
+                    );
                   }
                 }
                 clearResumeState();
@@ -1053,7 +1175,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             {expandedSections.answer && (
               <div
                 id="intelligence-rail-answer-panel"
-                className="p-3.5 text-fg-primary leading-relaxed text-xs font-sans markdown-body"
+                className="p-3.5 text-fg-primary leading-relaxed text-xs font-sans markdown-body space-y-3"
               >
                 <ReactMarkdown
                   remarkPlugins={[remarkSafePipeTables]}
@@ -1061,9 +1183,17 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 >
                   {finalAnswer}
                 </ReactMarkdown>
+                {groundingCitations.length > 0 && (
+                  <GroundingCitationsBar citations={groundingCitations} />
+                )}
               </div>
             )}
           </div>
+        )}
+
+        {/* Standalone Statutory & Workspace Citations (when populated before final answer) */}
+        {!finalAnswer && groundingCitations.length > 0 && (
+          <GroundingCitationsBar citations={groundingCitations} />
         )}
 
         {/* Empty State */}

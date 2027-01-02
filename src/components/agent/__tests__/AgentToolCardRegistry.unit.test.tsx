@@ -61,7 +61,11 @@ import {
   isGridCapacityResult,
   isDevelopmentPipelineResult,
 } from '@/components/agent/AgentToolCardRegistry';
-import { UnifiedIntelligenceRail } from '@/components/agent/UnifiedIntelligenceRail';
+import {
+  UnifiedIntelligenceRail,
+  extractBylawCitationsFromContent,
+} from '@/components/agent/UnifiedIntelligenceRail';
+import { REGISTERED_TOOL_NAMES } from '@/agent-core/tools/registry';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
 import type { AgentStreamEvent } from '@/agent-core/types';
@@ -589,6 +593,145 @@ describe('extractGeoJsonFeaturesFromToolData', () => {
       1
     );
   });
+
+  it('normalizes osm_query, osm_geocoder, development_pipeline, grid_capacity, cct_comparables, and cct_zoning while rejecting invalid coordinates', () => {
+    // 1. osm_query: node lat/lon, way center, and invalid coordinates skipped
+    const osmPayload = {
+      count: 4,
+      elements: [
+        { type: 'node', id: 101, lat: -33.9249, lon: 18.4241, tags: { name: 'Cape Town Station' } },
+        { type: 'way', id: 202, center: { lat: -33.9188, lon: 18.4233 }, tags: { name: 'Civic Centre' } },
+        { type: 'node', id: 303, lat: 95, lon: 18.42 }, // out-of-range lat
+        { type: 'node', id: 404, lat: 0, lon: 0 }, // Null Island
+        { type: 'node', id: 505, lat: Number.NaN, lon: 18.42 }, // NaN
+      ],
+    };
+    const osmFeatures = extractGeoJsonFeaturesFromToolData(osmPayload, {
+      toolName: 'osm_query',
+      stepId: 's-osm',
+    });
+    assert.equal(osmFeatures.length, 2);
+    assert.equal(osmFeatures[0].geometry.type, 'Point');
+    assert.deepEqual((osmFeatures[0].geometry as { coordinates: number[] }).coordinates, [18.4241, -33.9249]);
+    assert.equal(osmFeatures[1].properties?.name, 'Civic Centre');
+
+    // 2. osm_geocoder: results with numeric and string lat/lon + invalid skipped
+    const geocoderFeatures = extractGeoJsonFeaturesFromToolData(
+      {
+        mode: 'forward',
+        count: 3,
+        results: [
+          { display_name: 'Gardens, Cape Town', lat: -33.9321, lon: 18.4142, osm_type: 'node', osm_id: 1 },
+          { display_name: 'Sea Point', lat: '-33.9165', lon: '18.3879', osm_type: 'way', osm_id: 2 },
+          { display_name: 'Invalid', lat: -33.9, lon: 200 },
+        ],
+      },
+      { toolName: 'osm_geocoder', stepId: 's-geo' }
+    );
+    assert.equal(geocoderFeatures.length, 2);
+    assert.equal(geocoderFeatures[0].properties?.displayName, 'Gardens, Cape Town');
+    assert.deepEqual((geocoderFeatures[1].geometry as { coordinates: number[] }).coordinates, [18.3879, -33.9165]);
+
+    // 3. development_pipeline: parcelCases, nearbyCases, and cases[]
+    const pipelineFeatures = extractGeoJsonFeaturesFromToolData(
+      {
+        ...buildDevelopmentPipelinePayload(),
+        parcelCases: [
+          {
+            caseKey: 'BDM-1',
+            category: 'BDM',
+            caseType: 'Additions',
+            status: 'In Circulation',
+            updatedAt: '2026-12-01',
+            parcelKey: 1,
+            matchScope: 'PARCEL_EXACT',
+            distanceMeters: 0,
+            coordinates: [18.4241, -33.9249],
+          },
+        ],
+        nearbyCases: [
+          {
+            caseKey: 'LUM-2',
+            category: 'LUM',
+            caseType: 'Rezoning',
+            status: 'Approved',
+            updatedAt: '2026-12-05',
+            parcelKey: 2,
+            matchScope: 'NEARBY_CONTEXT',
+            distanceMeters: 120,
+            coordinates: [18.4255, -33.9255],
+          },
+          {
+            caseKey: 'BAD-3',
+            category: 'LUM',
+            caseType: 'Rezoning',
+            status: 'Open',
+            updatedAt: null,
+            parcelKey: null,
+            matchScope: 'NEARBY_CONTEXT',
+            distanceMeters: null,
+            coordinates: [Number.POSITIVE_INFINITY, -33.92],
+          },
+        ],
+      },
+      { toolName: 'development_pipeline', stepId: 's-pipe' }
+    );
+    assert.equal(pipelineFeatures.length, 2);
+    assert.equal(pipelineFeatures[0].properties?.caseKey, 'BDM-1');
+    assert.equal(pipelineFeatures[1].properties?.caseKey, 'LUM-2');
+
+    // 4. grid_capacity: nearestSubstation coordinates
+    const gridFeatures = extractGeoJsonFeaturesFromToolData(
+      {
+        ...buildGridCapacityPayload(),
+        nearestSubstation: {
+          objectId: 99,
+          name: 'Roggebaai 132kV',
+          voltageKv: 132,
+          voltageLabel: '132/11kV',
+          distanceMeters: 310,
+          coordinates: [18.4282, -33.9175],
+        },
+      },
+      { toolName: 'grid_capacity', stepId: 's-grid' }
+    );
+    assert.equal(gridFeatures.length, 1);
+    assert.equal(gridFeatures[0].properties?.substationName, 'Roggebaai 132kV');
+    assert.deepEqual((gridFeatures[0].geometry as { coordinates: number[] }).coordinates, [18.4282, -33.9175]);
+
+    // 5. cct_comparables: polygon geometry and centroid fallback
+    const comparableFeatures = extractGeoJsonFeaturesFromToolData(
+      {
+        center: [18.4241, -33.9249],
+        radiusMeters: 500,
+        count: 3,
+        comparables: [
+          { erfNumber: '101', zoningCode: 'GR4', geometry: SAMPLE_POLYGON, coordinates: [18.425, -33.925] },
+          { erfNumber: '102', zoningCode: 'SR1', geometry: null, coordinates: [18.426, -33.926] },
+          { erfNumber: '103', zoningCode: 'SR1', geometry: null, coordinates: [-190, -33.9] },
+        ],
+      },
+      { toolName: 'cct_comparables', stepId: 's-comp' }
+    );
+    assert.equal(comparableFeatures.length, 2);
+    assert.equal(comparableFeatures[0].geometry.type, 'Polygon');
+    assert.equal(comparableFeatures[0].properties?.erfNumber, '101');
+    assert.equal(comparableFeatures[1].geometry.type, 'Point');
+    assert.equal(comparableFeatures[1].properties?.erfNumber, '102');
+
+    // 6. cct_zoning: bounded features array
+    const zoningFeatures = extractGeoJsonFeaturesFromToolData(
+      {
+        featureCount: 1,
+        bbox: [18.42, -33.93, 18.43, -33.92],
+        zoneCode: 'GR4',
+        features: [SAMPLE_FEATURE],
+      },
+      { toolName: 'cct_zoning', stepId: 's-zone' }
+    );
+    assert.equal(zoningFeatures.length, 1);
+    assert.equal(zoningFeatures[0].geometry.type, 'Polygon');
+  });
 });
 
 describe('AgentToolCardRegistry guards, deduplication, and renderers', () => {
@@ -710,6 +853,7 @@ describe('AgentToolCardRegistry guards, deduplication, and renderers', () => {
   it('uses only semantic tokens with zero raw hex colors, surface-* classes, or sub-11px copy in new cards', () => {
     const filesToCheck = [
       'src/components/agent/AgentToolCardRegistry.tsx',
+      'src/components/agent/cards/GenericToolFallbackCard.tsx',
       'src/components/agent/cards/ValuationEstimateCard.tsx',
       'src/components/agent/cards/SiteAssemblyCard.tsx',
       'src/components/agent/cards/ParcelMcdaCard.tsx',
@@ -737,6 +881,77 @@ describe('AgentToolCardRegistry guards, deduplication, and renderers', () => {
         `Sub-11px typography in ${relPath}: ${sub11Matches.join(', ')}`
       );
     }
+  });
+
+  it('emits structured generic_fallback cards for all 23 uncarded tools in REGISTERED_TOOL_NAMES and renders expandable JSON detail', async () => {
+    const typedNames = new Set<string>(AGENT_TOOL_CARD_REGISTRY.map((r) => r.toolName));
+    const uncardedTools = Array.from(REGISTERED_TOOL_NAMES).filter((name) => !typedNames.has(name));
+    assert.equal(uncardedTools.length, 23, 'Expected 23 uncarded registered tools');
+
+    for (const toolName of uncardedTools) {
+      const entries = extractToolCardsFromContent(`step-${toolName}`, toolName, [
+        {
+          type: 'json',
+          data: {
+            status: 'VERIFIED',
+            count: 3,
+            score: 84,
+            summary: `Output for ${toolName}`,
+          },
+        },
+      ]);
+      assert.equal(entries.length, 1, `Expected fallback card entry for ${toolName}`);
+      assert.equal(entries[0].toolName, 'generic_fallback');
+      if (entries[0].toolName === 'generic_fallback') {
+        assert.equal(entries[0].sourceToolName, toolName);
+      }
+
+      // Deduplication across step_complete and done
+      const merged = mergeToolCards(entries, entries);
+      assert.equal(merged.length, 1);
+    }
+
+    await withDom(async ({ container, mount }) => {
+      const fallbackEntries = extractToolCardsFromContent(
+        'step-dc',
+        'coct_development_charges',
+        [
+          {
+            type: 'json',
+            data: {
+              status: 'VERIFIED',
+              totalChargeZar: 425_000,
+              bulkFactor: 1.5,
+              zoneCode: 'GR4',
+            },
+          },
+        ]
+      );
+
+      await mount(
+        React.createElement(AgentToolCardRenderer, { entry: fallbackEntries[0] })
+      );
+
+      const card = container.querySelector('[data-testid="generic-tool-fallback-card"]');
+      assert.ok(card, 'Expected generic-tool-fallback-card');
+      assert.equal(card.getAttribute('data-tool-name'), 'coct_development_charges');
+      assert.ok(card.textContent?.includes('CoCT Development Charges'));
+      assert.ok(card.querySelector('[data-testid="generic-fallback-status-badge"]'));
+      assert.ok(card.querySelector('[data-testid="generic-fallback-metrics"]'));
+      assert.equal(container.querySelector('[data-testid="generic-fallback-json-detail"]'), null);
+
+      const toggleBtn = container.querySelector(
+        '[data-testid="generic-fallback-toggle-json"]'
+      ) as HTMLButtonElement;
+      assert.ok(toggleBtn, 'Expected JSON toggle button');
+      await act(async () => {
+        toggleBtn.click();
+      });
+
+      const jsonDetail = container.querySelector('[data-testid="generic-fallback-json-detail"]');
+      assert.ok(jsonDetail, 'Expected expanded JSON detail view');
+      assert.ok(jsonDetail.textContent?.includes('"totalChargeZar": 425000'));
+    });
   });
 });
 
@@ -952,6 +1167,169 @@ describe('UnifiedIntelligenceRail cards, GeoJSON extraction, safe Markdown, and 
           answerPanel.textContent?.includes('<script>window.__xss = true</script>'),
           'Raw HTML should be escaped as literal text'
         );
+      });
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('renders interactive GroundingCitationsBar badges when bylaw_rag_search returns clauses and workspace records', async () => {
+    const bylawPayload = {
+      clauses: [
+        {
+          clauseCode: 'DMS-2015-ITEM-21',
+          instrument: 'DMS 2015',
+          sectionNumber: 'Item 21',
+          title: 'Single Residential Zoning 1: Conventional Housing',
+          zoningTags: ['SR1'],
+          excerpt: 'Primary uses include dwelling house and private road.',
+          sourceUrl: 'https://example.capetown.gov.za/dms',
+          score: 0.95,
+        },
+      ],
+      workspaceRecords: [
+        {
+          id: 'note-88',
+          recordType: 'property_note',
+          propertyId: '4521',
+          title: 'Site inspection setback note',
+          excerpt: 'Confirmed 3.5m street boundary setback.',
+          score: 0.88,
+        },
+      ],
+      backend: 'postgres',
+      latencyMs: 14,
+    };
+
+    const directCitations = extractBylawCitationsFromContent('bylaw_rag_search', [
+      { type: 'json', data: bylawPayload },
+    ]);
+    assert.equal(directCitations.length, 2);
+    assert.equal(directCitations[0].type, 'bylaw');
+    assert.equal(directCitations[1].type, 'workspace');
+
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      const runId = String(body.runId ?? 'run-bylaw-1');
+      const ts = '2027-01-01T10:00:00Z';
+
+      const stream = makeSseStream([
+        {
+          id: 1,
+          event: {
+            type: 'run_start',
+            runId,
+            traceId: 'trace-bylaw-1',
+            plan: {
+              intent: 'bylaw_rag_inquiry',
+              query: String(body.query ?? ''),
+              steps: [
+                {
+                  stepId: '1',
+                  toolName: 'bylaw_rag_search',
+                  input: { query: 'SR1 setback' },
+                  rationale: 'Search statutory bylaws and workspace records',
+                },
+              ],
+            },
+            timestamp: ts,
+          },
+        },
+        {
+          id: 2,
+          event: {
+            type: 'step_complete',
+            runId,
+            stepId: '1',
+            toolName: 'bylaw_rag_search',
+            ok: true,
+            durationMs: 18,
+            evidenceCount: 2,
+            result: {
+              content: [{ type: 'json', data: bylawPayload }],
+              evidence: [],
+            },
+            timestamp: ts,
+          },
+        },
+        {
+          id: 3,
+          event: {
+            type: 'done',
+            runId,
+            result: {
+              traceId: 'trace-bylaw-1',
+              plan: { intent: 'bylaw_rag_inquiry', query: String(body.query ?? ''), steps: [] },
+              stepResults: [
+                {
+                  stepId: '1',
+                  toolName: 'bylaw_rag_search',
+                  ok: true,
+                  result: {
+                    content: [{ type: 'json', data: bylawPayload }],
+                    evidence: [],
+                  },
+                },
+              ],
+              answer: 'SR1 primary uses are governed by DMS 2015 Item 21.',
+              evidence: [],
+              totalCostCent: 0,
+              converged: true,
+              badges: [],
+            },
+            timestamp: ts,
+          },
+        },
+      ]);
+
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await withDom(async ({ container, mount }) => {
+        await mount(
+          React.createElement(UnifiedIntelligenceRail, {
+            isOpen: true,
+            onClose: () => {},
+            viewportCenter: [18.4241, -33.9249],
+            initialQuery: 'Check DMS 2015 Item 21 SR1 setbacks',
+          })
+        );
+
+        const runBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Run')
+        );
+        assert.ok(runBtn, 'Expected Run button');
+
+        await act(async () => {
+          runBtn.click();
+          await new Promise((r) => setTimeout(r, 30));
+        });
+
+        const citationsList = container.querySelector('[data-testid="grounding-citations-list"]');
+        assert.ok(citationsList, 'Expected GroundingCitationsBar citations list');
+
+        const region = citationsList.closest('[role="region"]');
+        assert.ok(region, 'GroundingCitationsBar must use role="region"');
+        assert.notEqual(region.getAttribute('role'), 'status');
+
+        const citationButtons = Array.from(citationsList.querySelectorAll('button'));
+        assert.equal(citationButtons.length, 2, 'Expected deduplicated bylaw + workspace citation badges');
+        assert.ok(citationButtons[0].textContent?.includes('DMS 2015 Item 21'));
+        assert.ok(citationButtons[1].textContent?.includes('Property Note · Erf 4521'));
+
+        await act(async () => {
+          citationButtons[0].click();
+        });
+
+        const detail = container.querySelector('[data-testid="grounding-citation-detail"]');
+        assert.ok(detail, 'Expected citation detail panel after clicking badge');
+        assert.ok(detail.textContent?.includes('Single Residential Zoning 1: Conventional Housing'));
+        assert.ok(detail.textContent?.includes('Ref: DMS-2015-ITEM-21'));
       });
     } finally {
       globalThis.fetch = prevFetch;

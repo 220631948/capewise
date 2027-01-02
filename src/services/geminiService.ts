@@ -1307,7 +1307,13 @@ export const geminiService = {
   async *streamParcelInsights(
     parcel: Partial<ParcelRecord>,
     context?: ParcelInsightsContext,
-    opts?: { provider?: AiProvider; signal?: AbortSignal },
+    opts?: {
+      provider?: AiProvider;
+      signal?: AbortSignal;
+      ragContext?: GenerateTextRagContext;
+      onGroundingCitations?: (citations: GroundingCitation[]) => void;
+      onFallback?: (isFallback: boolean) => void;
+    },
   ) {
     const signal = opts?.signal;
     if (signal?.aborted) return;
@@ -1319,6 +1325,7 @@ export const geminiService = {
       try {
         if (signal?.aborted) return;
         console.log('[GeminiService] Routing parcel insights via Firebase AI Logic SDK...');
+        opts?.onFallback?.(false);
         for await (const chunk of firebaseAi.streamContent(prompt, {
           provider: 'firebase-ai',
           systemInstruction: SYSTEM_INSTRUCTION,
@@ -1342,13 +1349,21 @@ export const geminiService = {
       const idToken = await resolveIdToken();
       if (signal?.aborted) return;
 
+      const requestPayload: Record<string, unknown> = {
+        prompt,
+        systemInstruction: SYSTEM_INSTRUCTION,
+      };
+      if (opts?.ragContext) {
+        requestPayload.ragContext = opts.ragContext;
+      }
+
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
         signal,
         body: JSON.stringify({
           action: 'insights',
-          payload: { prompt, systemInstruction: SYSTEM_INSTRUCTION },
+          payload: requestPayload,
         }),
       });
 
@@ -1359,6 +1374,8 @@ export const geminiService = {
       if (response.status === 401) {
         console.info("[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine.");
         if (signal?.aborted) return;
+        opts?.onGroundingCitations?.([]);
+        opts?.onFallback?.(true);
         yield* this.streamLocalParcelInsights(parcel, context);
         return;
       }
@@ -1367,11 +1384,15 @@ export const geminiService = {
       if (signal?.aborted) return;
 
       if (response.status === 429 || Boolean(data?.isQuotaExceeded)) {
+        opts?.onGroundingCitations?.([]);
+        opts?.onFallback?.(false);
         yield "### ⚠️ Quota Limit Reached\nThe urban intelligence engine has exceeded its current request limit (20 RPM for the free tier). Regular analysis will resume in approximately 60 seconds.";
         return;
       }
 
       if (response.ok && data?.text) {
+        opts?.onFallback?.(false);
+        opts?.onGroundingCitations?.(sanitizeGroundingCitations(data.groundingCitations));
         yield data.text;
         return;
       }
@@ -1379,12 +1400,16 @@ export const geminiService = {
       // If proxy response was not ok or returned empty text, trigger deterministic local engine
       console.info("[GeminiService] Upstream proxy unavailable, falling back to local deterministic spatial intelligence engine.");
       if (signal?.aborted) return;
+      opts?.onGroundingCitations?.([]);
+      opts?.onFallback?.(true);
       yield* this.streamLocalParcelInsights(parcel, context);
     } catch (e: unknown) {
       if (signal?.aborted || isAbortError(e)) {
         return;
       }
       console.warn("[GeminiService] Network failure reaching AI proxy, using local engine fallback:", e instanceof Error ? e.message : String(e));
+      opts?.onGroundingCitations?.([]);
+      opts?.onFallback?.(true);
       yield* this.streamLocalParcelInsights(parcel, context);
     }
   }
