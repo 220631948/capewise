@@ -238,7 +238,7 @@ test('P0-R6: MCP SSE route passes resolved identity to createCapewiseMcpServer',
   assertContains(
     'P0-R6 SSE creates MCP server with actorContext',
     serverContent,
-    'const mcpServer = createCapewiseMcpServer(actorContext);'
+    'const mcpServer = createCapewiseMcpServerWithDeps(actorContext, {'
   );
   assertContains(
     'P0-R6 SSE resolves identity before MCP server creation',
@@ -335,10 +335,15 @@ test('P0-R9: enrichment route requires explicit tenantId (no uid fallback)', () 
     serverContent,
     'const callerTenant = identity.tenantId || decodedToken.uid;'
   );
-  assertContains(
-    'P0-R9 POST enrichment delegates to tenant-isolated handler',
+  assert.match(
     serverContent,
-    "createEnrichPropertyContextHandler({ getDb })"
+    /createEnrichPropertyContextHandler\(\s*\{[^}]*\bgetDb\b[^}]*\}\s*\)/,
+    'P0-R9 POST enrichment delegates to tenant-isolated handler with getDb'
+  );
+  assertContains(
+    'P0-R9 POST enrichment mounts handler behind requireAuth()',
+    serverContent,
+    "app.post('/api/property/context/enrich', requireAuth(),"
   );
   assertContains(
     'P0-R9 GET enrichment enforces fail-closed tenant access helper',

@@ -88,6 +88,7 @@ import {
   type DossierPrivacyMode,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
+import { LIQUOR_STATUTORY_DISCLAIMER } from '@/services/permitwise/liquorStatutoryDisclaimer';
 import {
   X,
   Check,
@@ -107,9 +108,13 @@ export interface CommercialSnapshotCheckoutModalProps {
   onClose: () => void;
   erfNumber: string;
   suburb: string;
+  /** Optional canonical 26-char Surveyor-General parcel code when already known. */
+  sg26?: string;
   /** Signed-in account email, when one exists. Optional: guests supply their own. */
   user?: { email?: string | null } | null;
   initialProfile?: DossierProfile;
+  /** Display-only prior Tier 1 credit in ZAR (e.g. 199 -> R251 Tier 2 upgrade). Server re-verifies independently. */
+  upgradeCreditZar?: number;
   initialPrivacyMode?: DossierPrivacyMode;
   portalContainer?: HTMLElement | null;
   /** Optional workflow metadata forwarded to the checkout session endpoint. */
@@ -163,6 +168,9 @@ export function buildPilotFallbackHref(erfNumber: string, suburb?: string): stri
 
 export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
   const tier = DOSSIER_TIERS[profile];
+  if (profile === 'TIER_3_LIQUOR_SITING') {
+    return `I acknowledge that ${tier.title} (${tier.shortLabel}) is indicative regulatory intelligence only and does not replace an official City of Cape Town zoning certificate, a South African Police Service Designated Liquor Officer (DLO) report, or formal adjudication by the Western Cape Liquor Authority (WCLA) Liquor Licensing Tribunal.`;
+  }
   if (profile === 'TIER_2_FEASIBILITY') {
     return `I acknowledge that ${tier.title} (${tier.shortLabel}) is a mathematical pre-feasibility screening based on indicative municipal data and requires independent verification by a registered town planner, architect, or conveyancer before relying on it for development or investment decisions.`;
   }
@@ -175,7 +183,9 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   user,
   erfNumber: initialErfNumber,
   suburb,
+  sg26: initialSg26,
   initialProfile = 'TIER_1_FACTUAL',
+  upgradeCreditZar = 0,
   initialPrivacyMode = DEFAULT_DOSSIER_PRIVACY_MODE,
   portalContainer,
   metadata,
@@ -226,6 +236,8 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   // Guests see an empty field and must supply one; it is required server-side.
   const buyerEmailRef = React.useRef(buyerEmail);
   buyerEmailRef.current = buyerEmail;
+  const initialSg26Ref = React.useRef(initialSg26);
+  initialSg26Ref.current = initialSg26;
   const privacyModeRef = React.useRef(privacyMode);
   privacyModeRef.current = privacyMode;
   const metadataRef = React.useRef(metadata);
@@ -281,7 +293,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
             privacyMode: privacyModeRef.current,
             erfNumber: resolvedErf,
             suburb: targetSuburb,
-            sg26: lookupResult?.sg26Code,
+            sg26: lookupResult?.sg26Code || initialSg26Ref.current,
             buyerEmail: buyerEmail.trim(),
             returnUrl: window.location.origin + '/commercial/success',
             cancelUrl: window.location.origin + `/commercial/cancel?${cancelQuery}`,
@@ -501,6 +513,14 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
   if (!isOpen) return null;
 
   const selectedTier = DOSSIER_TIERS[selectedProfile];
+  const effectiveUpgradeCredit =
+    upgradeCreditZar > 0 && selectedProfile === 'TIER_2_FEASIBILITY'
+      ? Math.min(DOSSIER_TIERS.TIER_1_FACTUAL.priceZar, upgradeCreditZar)
+      : 0;
+  const isTier2Upgrade = effectiveUpgradeCredit > 0;
+  const displayPriceZar = isTier2Upgrade
+    ? Math.max(0, selectedTier.priceZar - effectiveUpgradeCredit)
+    : selectedTier.priceZar;
   const acknowledgementCopy = getDossierAcknowledgementCopy(selectedProfile);
   const isPspNotConfigured = error?.code === 'PSP_NOT_CONFIGURED';
   const pilotFallbackHref = buildPilotFallbackHref(erfNumber, selectedSuburb);
@@ -703,10 +723,30 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                 </div>
               )}
 
+              {/* Prior Tier 1 credit notice when upgrading an eligible parcel */}
+              {isTier2Upgrade && (
+                <div
+                  data-testid="checkout-upgrade-credit-badge"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-state-success/30 bg-state-success/10 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex items-center gap-2 text-state-success font-semibold">
+                    <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Prior Tier 1 purchase credit applied (-R{effectiveUpgradeCredit})</span>
+                  </div>
+                  <span className="font-mono font-bold text-fg-primary">
+                    Upgrade delta: R{displayPriceZar}{' '}
+                    <span className="font-normal text-fg-secondary line-through">
+                      R{selectedTier.priceZar}
+                    </span>
+                  </span>
+                </div>
+              )}
+
               {/* Interactive tier comparison matrix + selector */}
               <DossierTierComparisonTable
                 variant="full"
                 selectedProfile={selectedProfile}
+                upgradeCreditZar={upgradeCreditZar}
                 onSelectTier={(profile) => {
                   setSelectedProfile(profile);
                   if (error) clearError();
@@ -717,6 +757,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   if (error) clearError();
                 }}
               />
+
+              {/* WCLA Statutory Disclaimer when Tier 3 Liquor Siting Dossier is selected */}
+              {selectedProfile === 'TIER_3_LIQUOR_SITING' && (
+                <div
+                  role="note"
+                  data-testid="checkout-wcla-disclaimer"
+                  className="p-3 rounded-lg border border-state-warning-border bg-state-warning-bg text-xs text-fg-primary leading-relaxed"
+                >
+                  <p className="font-semibold text-state-warning mb-1">WCLA Statutory Advisory Notice</p>
+                  <p className="text-fg-secondary">{LIQUOR_STATUTORY_DISCLAIMER}</p>
+                </div>
+              )}
 
               {/* Acknowledgement gate: profile-specific dossier scope & verification notice */}
               <div className="flex items-start gap-3 p-3 rounded-lg border border-border-default bg-muted/60">
@@ -871,12 +923,31 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
           {showCheckoutForm && (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs text-fg-secondary">Selected dossier</p>
+                <p className="text-xs text-fg-secondary">
+                  {isTier2Upgrade ? 'Tier 2 upgrade delta' : 'Selected dossier'}
+                </p>
                 <p
                   data-testid="checkout-selected-tier-price"
-                  className="text-sm font-semibold text-fg-primary"
+                  className="text-sm font-semibold text-fg-primary flex flex-wrap items-center gap-2"
                 >
-                  {selectedTier.shortLabel} • {DOSSIER_PRIVACY_MODES[privacyMode].shortLabel}
+                  {isTier2Upgrade ? (
+                    <>
+                      <span>Tier 2 Upgrade (R{displayPriceZar})</span>
+                      <span className="text-xs font-mono font-normal text-fg-secondary line-through">
+                        R{selectedTier.priceZar}
+                      </span>
+                      <span className="rounded-full bg-state-success/15 px-2 py-0.5 text-[11px] font-semibold text-state-success">
+                        -R{effectiveUpgradeCredit} Tier 1 credit
+                      </span>
+                      <span className="text-xs font-normal text-fg-secondary">
+                        • {DOSSIER_PRIVACY_MODES[privacyMode].shortLabel}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {selectedTier.shortLabel} • {DOSSIER_PRIVACY_MODES[privacyMode].shortLabel}
+                    </>
+                  )}
                 </p>
               </div>
               <Button
