@@ -509,6 +509,10 @@
         {
           "useName": "Open space",
           "sectionReference": "CoCT MPBL Item 39(a)"
+        },
+        {
+          "useName": "Boarding house",
+          "sectionReference": "CoCT MPBL Item 40(a)"
         }
       ],
       "additionalUses": [
@@ -822,6 +826,10 @@
         {
           "useName": "Open space",
           "sectionReference": "CoCT MPBL Item 41(a)"
+        },
+        {
+          "useName": "Boarding house",
+          "sectionReference": "CoCT MPBL Item 40(a)"
         }
       ],
       "additionalUses": [
@@ -1364,6 +1372,10 @@
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
+        },
+        {
+          "useName": "Institution",
+          "sectionReference": "CoCT MPBL Item 59(a)"
         }
       ],
       "additionalUses": [
@@ -1527,6 +1539,10 @@
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
+        },
+        {
+          "useName": "Institution",
+          "sectionReference": "CoCT MPBL Item 59(a)"
         }
       ],
       "additionalUses": [
@@ -1682,6 +1698,14 @@
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
+        },
+        {
+          "useName": "Boarding house",
+          "sectionReference": "CoCT MPBL Item 59(a)"
+        },
+        {
+          "useName": "Institution",
+          "sectionReference": "CoCT MPBL Item 59(a)"
         }
       ],
       "additionalUses": [
@@ -1841,6 +1865,14 @@
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
+        },
+        {
+          "useName": "Boarding house",
+          "sectionReference": "CoCT MPBL Item 59(a)"
+        },
+        {
+          "useName": "Institution",
+          "sectionReference": "CoCT MPBL Item 59(a)"
         }
       ],
       "additionalUses": [
@@ -2010,6 +2042,14 @@
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
+        },
+        {
+          "useName": "Boarding house",
+          "sectionReference": "CoCT MPBL Item 59(a)"
+        },
+        {
+          "useName": "Institution",
+          "sectionReference": "CoCT MPBL Item 59(a)"
         }
       ],
       "additionalUses": [
@@ -2178,6 +2218,14 @@
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
+        },
+        {
+          "useName": "Boarding house",
+          "sectionReference": "CoCT MPBL Item 59(a)"
+        },
+        {
+          "useName": "Institution",
+          "sectionReference": "CoCT MPBL Item 59(a)"
         }
       ],
       "additionalUses": [
@@ -2346,6 +2394,14 @@
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
+        },
+        {
+          "useName": "Boarding house",
+          "sectionReference": "CoCT MPBL Item 59(a)"
+        },
+        {
+          "useName": "Institution",
+          "sectionReference": "CoCT MPBL Item 59(a)"
         }
       ],
       "additionalUses": [
@@ -2509,6 +2565,14 @@
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
+        },
+        {
+          "useName": "Boarding house",
+          "sectionReference": "CoCT MPBL Item 63(a)"
+        },
+        {
+          "useName": "Institution",
+          "sectionReference": "CoCT MPBL Item 63(a)"
         }
       ],
       "additionalUses": [
@@ -2659,6 +2723,14 @@
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
+        },
+        {
+          "useName": "Boarding house",
+          "sectionReference": "CoCT MPBL Item 63(a)"
+        },
+        {
+          "useName": "Institution",
+          "sectionReference": "CoCT MPBL Item 63(a)"
         }
       ],
       "additionalUses": [
@@ -2823,6 +2895,14 @@
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
+        },
+        {
+          "useName": "Boarding house",
+          "sectionReference": "CoCT MPBL Item 63(a)"
+        },
+        {
+          "useName": "Institution",
+          "sectionReference": "CoCT MPBL Item 63(a)"
         }
       ],
       "additionalUses": [
@@ -3123,31 +3203,73 @@
       "category": "INDUSTRIAL",
       "bylawSection": "CoCT MPBL Items 82-87",
       "primaryUses": [
-        { "useName": "Noxious trade", "sectionReference": "CoCT MPBL Item 82(a)" },
-        { "useName": "Risk activity", "sectionReference": "CoCT MPBL Item 82(a)" },
-        { "useName": "Industry", "sectionReference": "CoCT MPBL Item 82(a)" },
-        { "useName": "Warehouse", "sectionReference": "CoCT MPBL Item 82(a)" },
-        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 82(a)" }
+        {
+          "useName": "Noxious trade",
+          "sectionReference": "CoCT MPBL Item 82(a)"
+        },
+        {
+          "useName": "Risk activity",
+          "sectionReference": "CoCT MPBL Item 82(a)"
+        },
+        {
+          "useName": "Industry",
+          "sectionReference": "CoCT MPBL Item 82(a)"
+        },
+        {
+          "useName": "Warehouse",
+          "sectionReference": "CoCT MPBL Item 82(a)"
+        },
+        {
+          "useName": "Utility service",
+          "sectionReference": "CoCT MPBL Item 82(a)"
+        }
       ],
       "additionalUses": [
-        { "useName": "Caretaker's quarters", "sectionReference": "CoCT MPBL Item 82(b)" }
+        {
+          "useName": "Caretaker's quarters",
+          "sectionReference": "CoCT MPBL Item 82(b)"
+        }
       ],
       "consentUses": [
-        { "useName": "Abattoir", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
-        { "useName": "Crematorium", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
-        { "useName": "Scrap yard", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
-        { "useName": "Refuse site", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
-        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" }
+        {
+          "useName": "Abattoir",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 82(c)"
+        },
+        {
+          "useName": "Crematorium",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 82(c)"
+        },
+        {
+          "useName": "Scrap yard",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 82(c)"
+        },
+        {
+          "useName": "Refuse site",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 82(c)"
+        },
+        {
+          "useName": "Service station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 82(c)"
+        }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
-      "maxFloorFactor": 2.0,
+      "maxFloorFactor": 2,
       "maxCoveragePct": 75,
-      "maxHeightM": 25.0,
-      "streetSetbackM": 5.0,
-      "commonSetbackM": 5.0,
-      "rearSetbackM": 5.0,
-      "minParkingBaysPerUnit": 1.0,
-      "parkingRules": { "standardRatio": 1.0, "pt1Ratio": 0.75, "pt2Ratio": 0.5 }
+      "maxHeightM": 25,
+      "streetSetbackM": 5,
+      "commonSetbackM": 5,
+      "rearSetbackM": 5,
+      "minParkingBaysPerUnit": 1,
+      "parkingRules": {
+        "standardRatio": 1,
+        "pt1Ratio": 0.75,
+        "pt2Ratio": 0.5
+      }
     },
     "LB1": {
       "code": "LB1",

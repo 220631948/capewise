@@ -24,6 +24,7 @@
  *   - ./statutoryVersions (StatutorySchemeVersion, getCurrentSchemeVersion, getStatutorySchemeVersion)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Registered DHET_GN_897_2015_STUDENT_HOUSING for PBSA room-size and ablution norms.
  *   - 2026-12-28: Created to centralize verified primary-source citations and
  *     remediate defective blocker and checklist statutory citations.
  * ============================================================
@@ -90,7 +91,8 @@ export type StatutoryCitationKey =
   | 'WCLA_SECTION_34_1_E_V_WORSHIP'
   | 'WCLA_SECTION_36_1_B_ZONING'
   | 'WCLA_SECTION_59_1_TRADING_HOURS'
-  | 'WCLA_REGULATIONS_2011';
+  | 'WCLA_REGULATIONS_2011'
+  | 'DHET_GN_897_2015_STUDENT_HOUSING';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -804,6 +806,22 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     sourceRef: 'Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941)',
     verificationNote:
       'Primary source: Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941) prescribe DLO proximity reporting, notice forms, and application procedures under the Western Cape Liquor Act 4 of 2008.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  DHET_GN_897_2015_STUDENT_HOUSING: {
+    key: 'DHET_GN_897_2015_STUDENT_HOUSING',
+    statuteName:
+      'Department of Higher Education and Training (DHET) Policy on the Minimum Norms and Standards for Student Housing at Public Universities (Government Notice 897 of 2015)',
+    sectionRef: 'DHET GN 897 of 2015',
+    fullCitation:
+      'DHET Policy on the Minimum Norms and Standards for Student Housing at Public Universities (Government Notice 897 of 2015)',
+    noticePrefix: 'DHET GN 897 of 2015',
+    checklistLabel: 'DHET Student Housing Minimum Norms & Standards (Room Size & Ablutions)',
+    sourceRef:
+      'DHET Policy on the Minimum Norms and Standards for Student Housing at Public Universities (GN 897 of 2015)',
+    verificationNote:
+      'Primary source: Department of Higher Education and Training (DHET) Government Notice 897 of 2015 prescribes minimum single-room area (8 m²), minimum double-room area (14 m²), and shared ablution fixture ratios (1 toilet, 1 shower, and 1 wash hand basin per 5 students) for accredited student housing.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

@@ -104,8 +104,47 @@ describe('PbsaStudentWorkbenchTab — SSR contract & fail-closed states', () => 
     assert.ok(html.includes('Primary Right'));
     assert.ok(html.includes('Boarding house'));
     assert.ok(html.includes('25')); // 20 rooms * 1.25 bays = 25
+    assert.ok(html.includes('Habitable Rooms (Boarding House)'));
+    assert.ok(html.includes('Total Beds (Institution)'));
+    assert.ok(html.includes('DHET GN 897 of 2015 Student Housing Norms Check'));
+    assert.ok(html.includes('Inputs Required'));
     assert.ok(html.includes('UCT Upper Campus (Rondebosch)'));
     assert.ok(html.includes('5-min pedestrian contour'));
     assert.ok(html.includes('Routed Catchment Available'));
+  });
+
+  it('renders Primary Right with None (Primary Right) for GR2, GB3, and MU1 parcels', () => {
+    for (const zone of ['GR2', 'GB3', 'MU1']) {
+      const html = renderToStaticMarkup(
+        React.createElement(PbsaStudentWorkbenchTab, {
+          parcelId: `C01600000000045600000-${zone}`,
+          zoningCode: zone,
+          officialRollValue: 10_000_000,
+          erfNumber: '456',
+          suburb: 'Observatory',
+          origin: [18.472, -33.938],
+          initialCatchment: {
+            parcelSg26: `C01600000000045600000-${zone}`,
+            status: 'unavailable',
+            campuses: [],
+            campusesWithin15Min: [],
+            nearestWalkableCampus: null,
+            transitWithin15Min: null,
+            gisSources: PBSA_GIS_SOURCE_ENDPOINTS,
+            provenance: { networkVersion: 'unavailable', evidenceTier: 'unavailable' },
+            unavailableReason: 'Offline in SSR test.',
+          },
+        })
+      );
+      assert.ok(html.includes('Primary Right'), `Expected ${zone} to render Primary Right`);
+      assert.ok(
+        html.includes('None (Primary Right)'),
+        `Expected ${zone} to render None (Primary Right)`
+      );
+      assert.ok(
+        html.includes('DHET GN 897 of 2015'),
+        `Expected ${zone} to render DHET GN 897 of 2015 norms check`
+      );
+    }
   });
 });

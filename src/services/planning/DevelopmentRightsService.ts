@@ -41,6 +41,8 @@
  *     DevelopmentRightsResult (zoning, coverage, GFA, setbacks, secondaryDwelling, commercialBulk, parkingStandard, dmsScheduleVersion)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Separated habitableRooms (BOARDING_HOUSE) from beds (INSTITUTION) in
+ *     calculatePbsaParking while keeping bedsOrHabitableRooms backward compatible.
  *   - 2026-12-29: Added DMS Item 137 per-guest-room hospitality parking schedule
  *     (calculateHospitalityParking) across Standard, PT1, and PT2 zones.
  *   - 2026-09-14: Created for Planning Scheme & Heritage Spatial Register Package (Task 2).
@@ -70,9 +72,30 @@ export type PbsaParkingUseCategory =
   | 'BOARDING_HOUSE'
   | 'INSTITUTION';
 
+export interface PbsaParkingOptions {
+  useCategory: PbsaParkingUseCategory;
+  /** Number of habitable rooms (used for BOARDING_HOUSE DMS Item 137 parking). */
+  habitableRooms?: number;
+  /** Total number of student beds (used for INSTITUTION DMS Item 137 parking). */
+  beds?: number;
+  /**
+   * Legacy combined bed/room count preserved for backward compatibility when
+   * distinct `habitableRooms` and `beds` counts are not provided.
+   */
+  bedsOrHabitableRooms?: number;
+  parkingZone: 'Standard' | 'PT1' | 'PT2';
+}
+
 export interface PbsaParkingSchedule {
   useCategory: PbsaParkingUseCategory;
   parkingZone: 'Standard' | 'PT1' | 'PT2';
+  /** Active unit count used for parking calculation (habitableRooms for BOARDING_HOUSE, beds for INSTITUTION). */
+  activeUnitCount: number;
+  /** Resolved habitable room count (or legacy fallback). */
+  habitableRooms: number;
+  /** Resolved total student bed count (or legacy fallback). */
+  beds: number;
+  /** Backward-compatible alias equal to `activeUnitCount`. */
   bedsOrHabitableRooms: number;
   ratioPerUnit: number;
   unitBasis: 'habitable room' | 'bed';
@@ -800,32 +823,37 @@ export class DevelopmentRightsService {
 
   /**
    * Computes City of Cape Town DMS Item 137 off-street parking bay requirements
-   * for Purpose-Built Student Accommodation (PBSA) under Boarding house and
-   * Institution use classifications across Standard, PT1, and PT2 zones.
+   * for Purpose-Built Student Accommodation (PBSA) under Boarding house
+   * (per habitable room) and Institution (per bed) use classifications across
+   * Standard, PT1, and PT2 zones.
    */
-  public static calculatePbsaParking(options: {
-    useCategory: PbsaParkingUseCategory;
-    bedsOrHabitableRooms: number;
-    parkingZone: 'Standard' | 'PT1' | 'PT2';
-  }): PbsaParkingSchedule {
-    const safeCount = Number.isFinite(options.bedsOrHabitableRooms)
-      ? Math.max(0, Math.floor(options.bedsOrHabitableRooms))
-      : 0;
+  public static calculatePbsaParking(options: PbsaParkingOptions): PbsaParkingSchedule {
+    const sanitizeCount = (value: number | undefined): number | null =>
+      typeof value === 'number' && Number.isFinite(value)
+        ? Math.max(0, Math.floor(value))
+        : null;
+
+    const legacyCount = sanitizeCount(options.bedsOrHabitableRooms);
+    const habitableRooms = sanitizeCount(options.habitableRooms) ?? legacyCount ?? 0;
+    const beds = sanitizeCount(options.beds) ?? legacyCount ?? 0;
     const { useCategory, parkingZone } = options;
     const unitBasis: 'habitable room' | 'bed' =
       useCategory === 'BOARDING_HOUSE' ? 'habitable room' : 'bed';
+    const activeUnitCount = useCategory === 'BOARDING_HOUSE' ? habitableRooms : beds;
 
     if (parkingZone === 'PT2') {
       return {
         useCategory,
         parkingZone,
-        bedsOrHabitableRooms: safeCount,
+        activeUnitCount,
+        habitableRooms,
+        beds,
+        bedsOrHabitableRooms: activeUnitCount,
         ratioPerUnit: 0,
         unitBasis,
         totalBaysRequired: 0,
         policyReference: 'CoCT DMS Item 137 (PT2 Zone — zero off-street minimum)',
-        rationale:
-          'PT2 Public Transport Zone carries zero minimum off-street parking bays under CoCT DMS Item 137.',
+        rationale: `PT2 Public Transport Zone carries zero minimum off-street parking bays under CoCT DMS Item 137 (${activeUnitCount} ${unitBasis}${activeUnitCount === 1 ? '' : 's'} assessed).`,
       };
     }
 
@@ -835,19 +863,22 @@ export class DevelopmentRightsService {
     };
 
     const ratioPerUnit = ratioTable[useCategory][parkingZone];
-    const totalBaysRequired = Math.ceil(safeCount * ratioPerUnit);
+    const totalBaysRequired = Math.ceil(activeUnitCount * ratioPerUnit);
     const categoryLabel =
       useCategory === 'BOARDING_HOUSE' ? 'Boarding house' : 'Institution (student residence)';
 
     return {
       useCategory,
       parkingZone,
-      bedsOrHabitableRooms: safeCount,
+      activeUnitCount,
+      habitableRooms,
+      beds,
+      bedsOrHabitableRooms: activeUnitCount,
       ratioPerUnit,
       unitBasis,
       totalBaysRequired,
       policyReference: `CoCT DMS Item 137 (${parkingZone} Area)`,
-      rationale: `${categoryLabel} in ${parkingZone} area: ${ratioPerUnit} bay(s) per ${unitBasis} across ${safeCount} ${unitBasis}${safeCount === 1 ? '' : 's'} (${totalBaysRequired} bay${totalBaysRequired === 1 ? '' : 's'} required).`,
+      rationale: `${categoryLabel} in ${parkingZone} area: ${ratioPerUnit} bay(s) per ${unitBasis} across ${activeUnitCount} ${unitBasis}${activeUnitCount === 1 ? '' : 's'} (${totalBaysRequired} bay${totalBaysRequired === 1 ? '' : 's'} required).`,
     };
   }
 

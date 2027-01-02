@@ -108,19 +108,26 @@ describe('STR Compliance Screener, INTENT_MAPPINGS & URL Helpers', () => {
     const gb4 = screenStrCompliance({ zoneCode: 'GB4', guestRooms: 8, residentOperator: false });
     assert.strictEqual(gb4.pathway, 'PRIMARY_RIGHT');
 
-    const gr2Consent = screenStrCompliance({
+    const gr2Primary = screenStrCompliance({
       zoneCode: 'GR2',
       guestRooms: 4,
       residentOperator: false,
     });
-    assert.strictEqual(gr2Consent.pathway, 'CONSENT_REQUIRED');
+    assert.strictEqual(gr2Primary.pathway, 'PRIMARY_RIGHT');
 
-    const gr2Rezone = screenStrCompliance({
-      zoneCode: 'GR2',
+    const sr2Consent = screenStrCompliance({
+      zoneCode: 'SR2',
+      guestRooms: 4,
+      residentOperator: false,
+    });
+    assert.strictEqual(sr2Consent.pathway, 'CONSENT_REQUIRED');
+
+    const sr2Rezone = screenStrCompliance({
+      zoneCode: 'SR2',
       guestRooms: 8,
       residentOperator: false,
     });
-    assert.strictEqual(gr2Rezone.pathway, 'REZONING_REQUIRED');
+    assert.strictEqual(sr2Rezone.pathway, 'REZONING_REQUIRED');
 
     const gi1 = screenStrCompliance({ zoneCode: 'GI1', guestRooms: 2, residentOperator: false });
     assert.strictEqual(gi1.pathway, 'REZONING_REQUIRED');

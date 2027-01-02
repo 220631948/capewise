@@ -12,7 +12,8 @@
  *   - Evaluate Boarding house and Institution compliance across all supported DMS 2015 base zones
  *   - Fail closed to ZONING_UNAVAILABLE with zero permitted rights and null parking when zoning is absent or unrecognized
  *   - Resolve Section 42(i) Consent Use vs Primary Right vs Section 42(a) Rezoning pathways
- *   - Delegate DMS Item 137 parking bay math to DevelopmentRightsService.calculatePbsaParking()
+ *   - Delegate DMS Item 137 parking bay math (habitableRooms for Boarding house, beds for Institution) to DevelopmentRightsService.calculatePbsaParking()
+ *   - Evaluate DHET GN 897 of 2015 room-size (8 m² single, 14 m² double) and 1:5 ablution norms fail-closed
  *   - Attach Planning Profession Act 36 of 2002 Section 41 non-reserved safe-harbor disclaimer
  *
  * ARCHITECTURE ROLE:
@@ -21,19 +22,23 @@
  * KEY ELEMENTS:
  *   - PbsaComplianceInput, PbsaComplianceEvaluation, PbsaComplianceStatus
  *   - evaluatePbsaCompliance()
+ *   - DhetNormsInput, DhetNormsEvaluation, DhetNormFinding
+ *   - evaluateDhetStudentHousingNorms()
  *   - PBSA_STATUTORY_SAFE_HARBOR_NOTICE
  *
  * DEPENDENCIES:
  *   - ./dms2015RulesMatrix (getDmsZoningRules)
+ *   - ./statutoryCitationRegistry (getStatutoryCitation)
  *   - ../planning/DevelopmentRightsService (DevelopmentRightsService, PbsaParkingSchedule, PbsaParkingUseCategory)
  *
  * DATA FLOW:
  *   Input:
- *     { zoningCode, bedsOrHabitableRooms, requestedUse?, parkingZone }
+ *     { zoningCode, habitableRooms?, beds?, bedsOrHabitableRooms?, requestedUse?, parkingZone }
  *   Output:
  *     Deterministic PbsaComplianceEvaluation with status, required application, conditions, and Item 137 parking schedule
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Separated habitableRooms and beds inputs and added fail-closed DHET GN 897 of 2015 evaluator.
  *   - 2026-12-30: Created alongside StrHospitalityComplianceService for PBSA parcel screening.
  *
  * AI AGENT NOTES:
@@ -44,6 +49,7 @@
  */
 
 import { getDmsZoningRules } from './dms2015RulesMatrix';
+import { getStatutoryCitation } from './statutoryCitationRegistry';
 import {
   DevelopmentRightsService,
   type PbsaParkingSchedule,
@@ -65,7 +71,12 @@ export type PbsaRequestedUse = 'Auto' | 'Boarding house' | 'Institution';
 
 export interface PbsaComplianceInput {
   zoningCode: string | null | undefined;
-  bedsOrHabitableRooms: number;
+  /** Number of habitable rooms (used for Boarding house DMS Item 137 parking). */
+  habitableRooms?: number;
+  /** Total student beds (used for Institution DMS Item 137 parking). */
+  beds?: number;
+  /** Legacy combined bed/room count preserved for backward compatibility. */
+  bedsOrHabitableRooms?: number;
   requestedUse?: PbsaRequestedUse;
   parkingZone: PbsaParkingZone;
 }
@@ -104,9 +115,18 @@ export function evaluatePbsaCompliance(
 ): PbsaComplianceEvaluation {
   const normalizedCode =
     typeof input.zoningCode === 'string' ? input.zoningCode.trim().toUpperCase() : '';
-  const safeUnits = Number.isFinite(input.bedsOrHabitableRooms)
-    ? Math.max(1, Math.floor(input.bedsOrHabitableRooms))
-    : 1;
+  const fallbackUnits =
+    typeof input.bedsOrHabitableRooms === 'number' && Number.isFinite(input.bedsOrHabitableRooms)
+      ? Math.max(1, Math.floor(input.bedsOrHabitableRooms))
+      : 1;
+  const safeHabitableRooms =
+    typeof input.habitableRooms === 'number' && Number.isFinite(input.habitableRooms)
+      ? Math.max(1, Math.floor(input.habitableRooms))
+      : fallbackUnits;
+  const safeBeds =
+    typeof input.beds === 'number' && Number.isFinite(input.beds)
+      ? Math.max(1, Math.floor(input.beds))
+      : fallbackUnits;
   const requestedUse: PbsaRequestedUse = input.requestedUse ?? 'Auto';
   const parkingZone: PbsaParkingZone = input.parkingZone ?? 'Standard';
 
@@ -188,7 +208,8 @@ export function evaluatePbsaCompliance(
 
   const parking = DevelopmentRightsService.calculatePbsaParking({
     useCategory: mapUseCategoryToParkingKey(selectedCategory),
-    bedsOrHabitableRooms: safeUnits,
+    habitableRooms: safeHabitableRooms,
+    beds: safeBeds,
     parkingZone,
   });
 
@@ -202,7 +223,7 @@ export function evaluatePbsaCompliance(
       institutionRight,
       requiredApplication: 'None (Primary Right)',
       policyReference: selectedPrimary.sectionReference || 'CoCT DMS 2015 Schedule 3',
-      summary: `${selectedCategory} is a Primary Right under ${rules.code} (${rules.name}). Student accommodation of ${safeUnits} ${parking.unitBasis}${safeUnits === 1 ? '' : 's'} is permitted subject to building plan approval, fire safety, and DMS Item 137 parking compliance.`,
+      summary: `${selectedCategory} is a Primary Right under ${rules.code} (${rules.name}). Student accommodation of ${parking.activeUnitCount} ${parking.unitBasis}${parking.activeUnitCount === 1 ? '' : 's'} is permitted subject to building plan approval, fire safety, and DMS Item 137 parking compliance.`,
       conditions: [
         'Comply with National Building Regulations, fire-safety, and occupancy certificates',
         'Verify restrictive title deed conditions, height/coverage limits, and overlay zones',
@@ -252,5 +273,252 @@ export function evaluatePbsaCompliance(
     ],
     parking,
     statutoryDisclaimer: PBSA_STATUTORY_SAFE_HARBOR_NOTICE,
+  };
+}
+
+export const DHET_MIN_SINGLE_ROOM_AREA_SQM = 8;
+export const DHET_MIN_DOUBLE_ROOM_AREA_SQM = 14;
+export const DHET_STUDENTS_PER_ABLUTION_FIXTURE = 5;
+
+export interface DhetNormsInput {
+  /** Proposed single-room floor area in m² (blank/null fails closed to INPUTS_REQUIRED). */
+  singleRoomAreaSqm?: number | null;
+  /** Proposed double-room floor area in m² (blank/null fails closed to INPUTS_REQUIRED). */
+  doubleRoomAreaSqm?: number | null;
+  /** Total student beds/occupants for shared ablution ratio checks (blank/null fails closed). */
+  studentCount?: number | null;
+  /** Shared toilets provided (blank/null fails closed). */
+  toilets?: number | null;
+  /** Shared showers provided (blank/null fails closed). */
+  showers?: number | null;
+  /** Shared wash hand basins provided (blank/null fails closed). */
+  basins?: number | null;
+}
+
+export type DhetNormCheckStatus = 'PASS' | 'FAIL' | 'INPUTS_REQUIRED';
+
+export type DhetNormFindingId =
+  | 'single_room_area'
+  | 'double_room_area'
+  | 'ablution_toilets'
+  | 'ablution_showers'
+  | 'ablution_basins';
+
+export interface DhetNormFinding {
+  id: DhetNormFindingId;
+  label: string;
+  status: DhetNormCheckStatus;
+  actualValue: number | null;
+  requiredMinimum: number | null;
+  unit: 'm²' | 'fixtures';
+  citation: string;
+  detail: string;
+}
+
+export type DhetNormsOverallStatus = 'COMPLIANT' | 'NON_COMPLIANT' | 'INPUTS_REQUIRED';
+
+export interface DhetNormsEvaluation {
+  status: DhetNormsOverallStatus;
+  citation: string;
+  fullCitation: string;
+  summary: string;
+  requiredFixturesPerType: number | null;
+  findings: DhetNormFinding[];
+  assessedCount: number;
+  passedCount: number;
+  failedCount: number;
+}
+
+function parseDhetNumericInput(
+  value: number | null | undefined,
+  allowZero: boolean
+): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (allowZero ? value < 0 : value <= 0) return null;
+  return value;
+}
+
+/**
+ * Deterministic, fail-closed evaluator for DHET Policy on the Minimum Norms
+ * and Standards for Student Housing at Public Universities (GN 897 of 2015):
+ *   - Minimum single room floor area: 8 m²
+ *   - Minimum double room floor area: 14 m²
+ *   - Shared ablution ratios: 1 toilet, 1 shower, and 1 basin per 5 students
+ *
+ * Never fabricates default room areas, student counts, or fixture counts when
+ * inputs are blank.
+ */
+export function evaluateDhetStudentHousingNorms(
+  input: DhetNormsInput
+): DhetNormsEvaluation {
+  const citationEntry = getStatutoryCitation('DHET_GN_897_2015_STUDENT_HOUSING');
+  const citation = citationEntry.sectionRef;
+
+  const singleArea = parseDhetNumericInput(input.singleRoomAreaSqm, false);
+  const doubleArea = parseDhetNumericInput(input.doubleRoomAreaSqm, false);
+  const rawStudents = parseDhetNumericInput(input.studentCount, false);
+  const studentCount = rawStudents !== null ? Math.floor(rawStudents) : null;
+  const requiredFixturesPerType =
+    studentCount !== null && studentCount > 0
+      ? Math.ceil(studentCount / DHET_STUDENTS_PER_ABLUTION_FIXTURE)
+      : null;
+
+  const toilets = parseDhetNumericInput(input.toilets, true);
+  const showers = parseDhetNumericInput(input.showers, true);
+  const basins = parseDhetNumericInput(input.basins, true);
+
+  const findings: DhetNormFinding[] = [];
+
+  // 1. Single room minimum area (8 m²)
+  if (singleArea === null) {
+    findings.push({
+      id: 'single_room_area',
+      label: 'Single Room Floor Area',
+      status: 'INPUTS_REQUIRED',
+      actualValue: null,
+      requiredMinimum: DHET_MIN_SINGLE_ROOM_AREA_SQM,
+      unit: 'm²',
+      citation,
+      detail: `Enter proposed single-room floor area to screen against the ${DHET_MIN_SINGLE_ROOM_AREA_SQM} m² minimum (${citation}).`,
+    });
+  } else if (singleArea >= DHET_MIN_SINGLE_ROOM_AREA_SQM) {
+    findings.push({
+      id: 'single_room_area',
+      label: 'Single Room Floor Area',
+      status: 'PASS',
+      actualValue: singleArea,
+      requiredMinimum: DHET_MIN_SINGLE_ROOM_AREA_SQM,
+      unit: 'm²',
+      citation,
+      detail: `Single room area (${singleArea} m²) meets the ${DHET_MIN_SINGLE_ROOM_AREA_SQM} m² minimum (${citation}).`,
+    });
+  } else {
+    findings.push({
+      id: 'single_room_area',
+      label: 'Single Room Floor Area',
+      status: 'FAIL',
+      actualValue: singleArea,
+      requiredMinimum: DHET_MIN_SINGLE_ROOM_AREA_SQM,
+      unit: 'm²',
+      citation,
+      detail: `Single room area (${singleArea} m²) is below the ${DHET_MIN_SINGLE_ROOM_AREA_SQM} m² minimum (${citation}).`,
+    });
+  }
+
+  // 2. Double room minimum area (14 m²)
+  if (doubleArea === null) {
+    findings.push({
+      id: 'double_room_area',
+      label: 'Double Room Floor Area',
+      status: 'INPUTS_REQUIRED',
+      actualValue: null,
+      requiredMinimum: DHET_MIN_DOUBLE_ROOM_AREA_SQM,
+      unit: 'm²',
+      citation,
+      detail: `Enter proposed double-room floor area to screen against the ${DHET_MIN_DOUBLE_ROOM_AREA_SQM} m² minimum (${citation}).`,
+    });
+  } else if (doubleArea >= DHET_MIN_DOUBLE_ROOM_AREA_SQM) {
+    findings.push({
+      id: 'double_room_area',
+      label: 'Double Room Floor Area',
+      status: 'PASS',
+      actualValue: doubleArea,
+      requiredMinimum: DHET_MIN_DOUBLE_ROOM_AREA_SQM,
+      unit: 'm²',
+      citation,
+      detail: `Double room area (${doubleArea} m²) meets the ${DHET_MIN_DOUBLE_ROOM_AREA_SQM} m² minimum (${citation}).`,
+    });
+  } else {
+    findings.push({
+      id: 'double_room_area',
+      label: 'Double Room Floor Area',
+      status: 'FAIL',
+      actualValue: doubleArea,
+      requiredMinimum: DHET_MIN_DOUBLE_ROOM_AREA_SQM,
+      unit: 'm²',
+      citation,
+      detail: `Double room area (${doubleArea} m²) is below the ${DHET_MIN_DOUBLE_ROOM_AREA_SQM} m² minimum (${citation}).`,
+    });
+  }
+
+  // 3. Shared ablution ratios (1 toilet, 1 shower, 1 wash basin per 5 students)
+  const ablutionSpecs: Array<{
+    id: 'ablution_toilets' | 'ablution_showers' | 'ablution_basins';
+    label: string;
+    noun: string;
+    value: number | null;
+  }> = [
+    { id: 'ablution_toilets', label: 'Shared Toilets (1:5 Ratio)', noun: 'toilet', value: toilets },
+    { id: 'ablution_showers', label: 'Shared Showers (1:5 Ratio)', noun: 'shower', value: showers },
+    { id: 'ablution_basins', label: 'Shared Wash Basins (1:5 Ratio)', noun: 'wash basin', value: basins },
+  ];
+
+  for (const spec of ablutionSpecs) {
+    if (requiredFixturesPerType === null || spec.value === null) {
+      findings.push({
+        id: spec.id,
+        label: spec.label,
+        status: 'INPUTS_REQUIRED',
+        actualValue: spec.value,
+        requiredMinimum: requiredFixturesPerType,
+        unit: 'fixtures',
+        citation,
+        detail: `Enter student count and proposed ${spec.noun} count to screen against the 1:${DHET_STUDENTS_PER_ABLUTION_FIXTURE} ratio (${citation}).`,
+      });
+    } else {
+      const provided = Math.floor(spec.value);
+      const meets = provided >= requiredFixturesPerType;
+      findings.push({
+        id: spec.id,
+        label: spec.label,
+        status: meets ? 'PASS' : 'FAIL',
+        actualValue: provided,
+        requiredMinimum: requiredFixturesPerType,
+        unit: 'fixtures',
+        citation,
+        detail: meets
+          ? `${provided} ${spec.noun}${provided === 1 ? '' : 's'} for ${studentCount} student${studentCount === 1 ? '' : 's'} meets the 1:${DHET_STUDENTS_PER_ABLUTION_FIXTURE} minimum (${requiredFixturesPerType} required under ${citation}).`
+          : `${provided} ${spec.noun}${provided === 1 ? '' : 's'} for ${studentCount} student${studentCount === 1 ? '' : 's'} is below the 1:${DHET_STUDENTS_PER_ABLUTION_FIXTURE} minimum (${requiredFixturesPerType} required under ${citation}).`,
+      });
+    }
+  }
+
+  const passedCount = findings.filter((f) => f.status === 'PASS').length;
+  const failedCount = findings.filter((f) => f.status === 'FAIL').length;
+  const assessedCount = passedCount + failedCount;
+  const roomAreaAssessed = singleArea !== null || doubleArea !== null;
+  const ablutionsAssessed =
+    requiredFixturesPerType !== null &&
+    toilets !== null &&
+    showers !== null &&
+    basins !== null;
+
+  let status: DhetNormsOverallStatus;
+  let summary: string;
+
+  if (failedCount > 0) {
+    status = 'NON_COMPLIANT';
+    summary = `${failedCount} of ${assessedCount} assessed norm${assessedCount === 1 ? '' : 's'} failed ${citation} minimum student housing standards.`;
+  } else if (roomAreaAssessed && ablutionsAssessed) {
+    status = 'COMPLIANT';
+    summary = `All ${passedCount} assessed room-area and shared ablution norms meet ${citation} minimum student housing standards.`;
+  } else {
+    status = 'INPUTS_REQUIRED';
+    summary =
+      assessedCount === 0
+        ? `Enter proposed room floor area and shared ablution fixture counts to screen against ${citation}. No defaults are fabricated.`
+        : `Complete both room-area and shared ablution inputs (student count, toilets, showers, basins) to confirm full ${citation} compliance.`;
+  }
+
+  return {
+    status,
+    citation,
+    fullCitation: citationEntry.fullCitation,
+    summary,
+    requiredFixturesPerType,
+    findings,
+    assessedCount,
+    passedCount,
+    failedCount,
   };
 }
