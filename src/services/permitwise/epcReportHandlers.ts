@@ -10,8 +10,12 @@
  *   - Validate EPSG:4326 [lng, lat] Cape Town coordinates (rejecting Null
  *     Island [0, 0] and out-of-bounds coordinates)
  *   - Validate occupancyClass (A1, A2, A3, G1), ownershipType (public/private),
- *     and floor-area / electricity inputs
+ *     GN R700 operational eligibility booleans, and floor-area / electricity inputs
+ *   - Never silently default missing zoningCode to 'GB1'
  *   - Run screenParcelEpcCompliance() deterministically
+ *   - Gate SEALED tier exports so sealed PDF packs require verified measured
+ *     net floor area, confirmed operational eligibility inputs, and
+ *     non-fabricated zoning metadata
  *   - Run geminiService.scrubParcelData() (via buildScrubbedEpcAiSummaryPayload)
  *     before any optional AI narrative summary drafting
  *   - Generate a PLAIN or SEALED advisory PDF pack via generateEpcCompliancePdf()
@@ -30,6 +34,8 @@
  *   - ./epcReportPdfService
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Removed silent 'GB1' zoning fallbacks, added GN R700 operational
+ *     eligibility inputs, and gated SEALED PDF pack generation on verified inputs.
  *   - 2026-12-30: Created for parcel EPC & SANS 10400-XA compliance pack API.
  * ============================================================
  */
@@ -108,6 +114,23 @@ function validateCapeTownCoordinates(raw: unknown): {
   return { ok: true, coordinates: [lng, lat] };
 }
 
+function parseOptionalBoolean(
+  raw: unknown,
+  fieldName: string
+): { ok: boolean; value: boolean | null; error?: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof raw === 'boolean') {
+    return { ok: true, value: raw };
+  }
+  return {
+    ok: false,
+    value: null,
+    error: `${fieldName} must be a boolean when supplied.`,
+  };
+}
+
 /**
  * Express handler adapter for POST /api/epc/reports/pack.
  */
@@ -162,6 +185,32 @@ export function createEpcCompliancePackHandler<
         return;
       }
 
+      const opAgeCheck = parseOptionalBoolean(body.inOperationAtLeast2Years, 'inOperationAtLeast2Years');
+      if (!opAgeCheck.ok) {
+        res.status(400).json({
+          error: opAgeCheck.error,
+          code: 'INVALID_OPERATIONAL_ELIGIBILITY',
+        });
+        return;
+      }
+
+      const renovationCheck = parseOptionalBoolean(
+        body.majorRenovationWithin2Years,
+        'majorRenovationWithin2Years'
+      );
+      if (!renovationCheck.ok) {
+        res.status(400).json({
+          error: renovationCheck.error,
+          code: 'INVALID_OPERATIONAL_ELIGIBILITY',
+        });
+        return;
+      }
+
+      const trimmedZoningCode =
+        typeof body.zoningCode === 'string' && body.zoningCode.trim().length > 0
+          ? body.zoningCode.trim()
+          : null;
+
       // Attribution and tenant identity come strictly from verified req.auth, never req.body.
       const generatedByUserId = req.auth?.decodedToken?.uid ?? req.auth?.identity?.uid;
       const tenantId =
@@ -176,9 +225,11 @@ export function createEpcCompliancePackHandler<
           ownershipType,
           netFloorAreaM2Override:
             typeof body.netFloorAreaM2 === 'number' ? body.netFloorAreaM2 : undefined,
+          inOperationAtLeast2Years: opAgeCheck.value,
+          majorRenovationWithin2Years: renovationCheck.value,
           parcelAreaM2:
             typeof body.parcelAreaM2 === 'number' ? body.parcelAreaM2 : undefined,
-          zoningCode: typeof body.zoningCode === 'string' ? body.zoningCode : undefined,
+          zoningCode: trimmedZoningCode,
           annualElectricityKwh:
             typeof body.annualElectricityKwh === 'number' ? body.annualElectricityKwh : undefined,
           roofPolygonCoordinates: Array.isArray(body.roofPolygonCoordinates)
@@ -199,6 +250,15 @@ export function createEpcCompliancePackHandler<
         return;
       }
 
+      if (tier === 'SEALED' && !screening.sealedExportEligible) {
+        res.status(400).json({
+          error: `Cannot seal EPC compliance pack: ${screening.sealedExportBlockers.join(' ')}`,
+          code: 'SEALED_EXPORT_PREREQUISITES_UNMET',
+          blockers: screening.sealedExportBlockers,
+        });
+        return;
+      }
+
       // Scrub any parcel payload via geminiService.scrubParcelData() before optional AI drafting.
       let advisoryNarrative: string | null = null;
       if (body.includeAiSummary && deps.draftAdvisorySummary) {
@@ -209,7 +269,7 @@ export function createEpcCompliancePackHandler<
                 parcelId,
                 erfNumber: String(body.erfNumber || parcelId),
                 allotmentArea: String(body.allotmentArea || 'Cape Town'),
-                zoningCode: String(body.zoningCode || 'GB1'),
+                ...(screening.verifiedZoningCode ? { zoningCode: screening.verifiedZoningCode } : {}),
               };
         const { promptText } = buildScrubbedEpcAiSummaryPayload(rawParcelContext, screening);
         advisoryNarrative = await deps.draftAdvisorySummary(promptText);
@@ -229,8 +289,7 @@ export function createEpcCompliancePackHandler<
             typeof body.allotmentArea === 'string' && body.allotmentArea.trim()
               ? body.allotmentArea.trim()
               : 'Cape Town',
-          zoningCode:
-            typeof body.zoningCode === 'string' && body.zoningCode.trim() ? body.zoningCode.trim() : 'GB1',
+          zoningCode: screening.verifiedZoningCode ?? trimmedZoningCode,
           valuationZar:
             typeof body.valuationZar === 'number' && Number.isFinite(body.valuationZar) && body.valuationZar >= 0
               ? body.valuationZar
