@@ -30,20 +30,27 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Initial unit and bare-git test suite.
  *   - 2026-12-31: Added URL hostname validation tests for `extractTaskLinks`.
+ *   - 2027-01-01: Added tests for 20-PR GraphQL pagination, transient 502 retry
+ *     with 3s/6s backoff, fail-closed retry exhaustion, repeated-cursor guard,
+ *     lazy check-run winner ranking, opt-out/Dependabot/fork eligibility, and
+ *     cross-workflow `.github/automerge-policy.json` parity.
  * ============================================================
  */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   AUTOMERGE_BLOCK_COMMENT_MARKER,
+  AUTOMERGE_POLICY,
   COMPETING_COMMENT_MARKER,
+  DEFAULT_PAGE_SIZE,
   LABEL_COMPETING,
   LABEL_DUPLICATE_CANDIDATE,
+  OPEN_PRS_GRAPHQL_QUERY,
   analyzeCompetingPrs,
   analyzeFixtureObject,
   buildConnectedClusters,
@@ -58,6 +65,10 @@ import {
   formatAutoMergeBlockComment,
   formatClusterComment,
   formatStepSummaryMarkdown,
+  isPrEligibleForAutoMerge,
+  isVerifiedDependabotPr,
+  parseCliArgs,
+  populateConflictClusterChecks,
   runGitMergeTree,
   selectClusterWinner,
 } from './detect-competing-prs.mjs';
@@ -69,12 +80,14 @@ function makePr(overrides) {
     body: '',
     state: 'OPEN',
     isDraft: false,
+    isCrossRepository: false,
+    author: { isBot: false, login: 'contributor' },
     headRefName: 'feat/default',
     baseRefName: 'master',
     headRefOid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     mergeable: 'MERGEABLE',
     mergeStateStatus: 'CLEAN',
-    labels: ['auto-merge'],
+    labels: [],
     hasAutoMerge: false,
     ciConclusion: 'success',
     files: ['src/a.ts'],
@@ -215,27 +228,34 @@ test('selectClusterWinner prefers already-armed eligible PR with passing CI, the
   const prs3 = [
     makePr({
       number: 1884,
-      labels: ['auto-merge', 'do-not-merge'],
+      labels: ['do-not-merge'],
       hasAutoMerge: true,
       ciConclusion: 'success',
     }),
-    makePr({ number: 1887, labels: ['auto-merge'], hasAutoMerge: false, ciConclusion: 'success' }),
+    makePr({ number: 1887, labels: [], hasAutoMerge: false, ciConclusion: 'success' }),
   ];
   const map3 = new Map(prs3.map((p) => [p.number, p]));
   assert.equal(selectClusterWinner([1884, 1887], map3).winner, 1887);
 
-  // Maintainer override: removing auto-merge from #1884 promotes #1887
-  const prs4 = [
-    makePr({ number: 1884, labels: [], hasAutoMerge: false, ciConclusion: 'success' }),
-    makePr({ number: 1887, labels: ['auto-merge'], hasAutoMerge: false, ciConclusion: 'pending' }),
-  ];
-  const map4 = new Map(prs4.map((p) => [p.number, p]));
-  assert.equal(selectClusterWinner([1884, 1887], map4).winner, 1887);
+  // Maintainer override: adding hold or no-automerge to #1884 promotes #1887 (no auto-merge label needed)
+  for (const optOut of ['hold', 'no-automerge']) {
+    const prs4 = [
+      makePr({ number: 1884, labels: [optOut], hasAutoMerge: true, ciConclusion: 'success' }),
+      makePr({ number: 1887, labels: [], hasAutoMerge: false, ciConclusion: 'pending' }),
+    ];
+    const map4 = new Map(prs4.map((p) => [p.number, p]));
+    assert.equal(selectClusterWinner([1884, 1887], map4).winner, 1887);
+  }
 
-  // No eligible PRs -> winner is null
+  // No eligible PRs -> winner is null (verified Dependabot with manual-review + draft)
   const prs5 = [
-    makePr({ number: 1884, labels: ['manual-review'], hasAutoMerge: false }),
-    makePr({ number: 1887, isDraft: true, labels: ['auto-merge'], hasAutoMerge: false }),
+    makePr({
+      number: 1884,
+      labels: ['manual-review'],
+      author: { __typename: 'Bot', login: 'dependabot' },
+      hasAutoMerge: false,
+    }),
+    makePr({ number: 1887, isDraft: true, labels: [], hasAutoMerge: false }),
   ];
   const map5 = new Map(prs5.map((p) => [p.number, p]));
   assert.equal(selectClusterWinner([1884, 1887], map5).winner, null);
@@ -335,7 +355,7 @@ test('fetchOpenPullRequests paginates all 137 open PRs across multiple pages and
         mergeStateStatus: 'CLEAN',
         changedFiles: 2,
         autoMergeRequest: isArmed ? { enabledAt: '2026-12-30T00:00:00Z' } : null,
-        labels: { nodes: [{ name: 'auto-merge' }] },
+        labels: { nodes: [] },
         commits: {
           nodes: [
             {
@@ -388,7 +408,7 @@ test('fetchOpenPullRequests paginates all 137 open PRs across multiple pages and
       mergeStateStatus: 'CLEAN',
       changedFiles: 1,
       autoMergeRequest: null,
-      labels: { nodes: [{ name: 'auto-merge' }] },
+      labels: { nodes: [] },
       commits: { nodes: [] },
       files: [`src/disjoint/file-${d}.ts`],
     });
@@ -396,29 +416,25 @@ test('fetchOpenPullRequests paginates all 137 open PRs across multiple pages and
 
   assert.equal(allRawNodes.length, 137);
 
-  // Paginate 100 + 37 via mock GraphQL loader
+  // Paginate 137 PRs in default 20-PR pages (6 * 20 + 17 = 7 pages) via mock GraphQL loader
+  const seenPageSizes = [];
   const { prs, pagesFetched } = fetchOpenPullRequests({
     repo: '220631948/capewise',
-    fetchPage: (cursor) => {
-      if (cursor === null) {
-        return {
-          data: {
-            repository: {
-              pullRequests: {
-                pageInfo: { hasNextPage: true, endCursor: 'cursor-page-2' },
-                nodes: allRawNodes.slice(0, 100),
-              },
-            },
-          },
-        };
-      }
-      assert.equal(cursor, 'cursor-page-2');
+    fetchPage: (cursor, pageSize) => {
+      seenPageSizes.push(pageSize);
+      const offset = cursor === null ? 0 : Number(cursor.replace('cursor-offset-', ''));
+      const slice = allRawNodes.slice(offset, offset + pageSize);
+      const nextOffset = offset + slice.length;
+      const hasNextPage = nextOffset < allRawNodes.length;
       return {
         data: {
           repository: {
             pullRequests: {
-              pageInfo: { hasNextPage: false, endCursor: null },
-              nodes: allRawNodes.slice(100),
+              pageInfo: {
+                hasNextPage,
+                endCursor: hasNextPage ? `cursor-offset-${nextOffset}` : null,
+              },
+              nodes: slice,
             },
           },
         },
@@ -426,7 +442,9 @@ test('fetchOpenPullRequests paginates all 137 open PRs across multiple pages and
     },
   });
 
-  assert.equal(pagesFetched, 2);
+  assert.equal(DEFAULT_PAGE_SIZE, 20);
+  assert.equal(pagesFetched, 7);
+  assert.ok(seenPageSizes.every((size) => size === 20));
   assert.equal(prs.length, 137);
 
   const analysis = analyzeFixtureObject({ prs, conflicts });
@@ -579,6 +597,11 @@ test('markdown formatters emit deterministic idempotent markers and summary tabl
   assert.equal(comment1, comment2);
   assert.ok(comment1.startsWith(COMPETING_COMMENT_MARKER));
   assert.ok(comment1.includes('#1916'));
+  assert.ok(comment1.includes('`do-not-merge`, `hold`, or `no-automerge`'));
+  assert.equal(comment1.includes('`auto-merge`'), false);
+
+  const noWinnerComment = formatClusterComment({ ...cluster, winner: null }, 1920);
+  assert.equal(noWinnerComment.includes('`auto-merge`'), false);
 
   const blockComment = formatAutoMergeBlockComment({
     blockedBy: 1916,
@@ -588,6 +611,8 @@ test('markdown formatters emit deterministic idempotent markers and summary tabl
   });
   assert.ok(blockComment.startsWith(AUTOMERGE_BLOCK_COMMENT_MARKER));
   assert.ok(blockComment.includes('#1916'));
+  assert.ok(blockComment.includes('`do-not-merge`, `hold`, or `no-automerge`'));
+  assert.equal(blockComment.includes('`auto-merge`'), false);
 
   const summary = formatStepSummaryMarkdown({
     totalOpenPrs: 2,
@@ -599,4 +624,357 @@ test('markdown formatters emit deterministic idempotent markers and summary tabl
   });
   assert.ok(summary.includes('| Cluster | PRs | Classification |'));
   assert.ok(summary.includes('#1916, #1920'));
+});
+
+test('fetchOpenPullRequests retries transient 502 failures with 3s/6s backoff and recovers', () => {
+  let attempts = 0;
+  const sleeps = [];
+
+  const { prs, pagesFetched } = fetchOpenPullRequests({
+    repo: '220631948/capewise',
+    sleep: (ms) => sleeps.push(ms),
+    fetchPage: () => {
+      attempts += 1;
+      if (attempts < 3) {
+        throw new Error(`gh: HTTP 502 Bad Gateway (attempt ${attempts})`);
+      }
+      return {
+        data: {
+          repository: {
+            pullRequests: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                {
+                  number: 42,
+                  title: 'feat: recovered PR',
+                  state: 'OPEN',
+                  isDraft: false,
+                  isCrossRepository: false,
+                  baseRefName: 'master',
+                  headRefOid: '1'.repeat(40),
+                  mergeable: 'MERGEABLE',
+                  labels: { nodes: [] },
+                },
+              ],
+            },
+          },
+        },
+      };
+    },
+  });
+
+  assert.equal(attempts, 3);
+  assert.deepEqual(sleeps, [3000, 6000]);
+  assert.equal(pagesFetched, 1);
+  assert.equal(prs.length, 1);
+  assert.equal(prs[0].number, 42);
+});
+
+test('fetchOpenPullRequests throws fail-closed after retry exhaustion on page 1 or later pages', () => {
+  // Page 1 exhaustion
+  const page1Sleeps = [];
+  assert.throws(
+    () =>
+      fetchOpenPullRequests({
+        repo: '220631948/capewise',
+        sleep: (ms) => page1Sleeps.push(ms),
+        fetchPage: () => {
+          throw new Error('gh: HTTP 502 Bad Gateway');
+        },
+      }),
+    /502/,
+  );
+  assert.deepEqual(page1Sleeps, [3000, 6000]);
+
+  // Page 2 exhaustion must throw (never return partial PRs from page 1)
+  const page2Sleeps = [];
+  assert.throws(
+    () =>
+      fetchOpenPullRequests({
+        repo: '220631948/capewise',
+        sleep: (ms) => page2Sleeps.push(ms),
+        fetchPage: (cursor) => {
+          if (cursor === null) {
+            return {
+              data: {
+                repository: {
+                  pullRequests: {
+                    pageInfo: { hasNextPage: true, endCursor: 'cursor-2' },
+                    nodes: [
+                      {
+                        number: 10,
+                        title: 'page 1 PR',
+                        state: 'OPEN',
+                        isDraft: false,
+                        baseRefName: 'master',
+                        labels: { nodes: [] },
+                      },
+                    ],
+                  },
+                },
+              },
+            };
+          }
+          throw new Error('gh: HTTP 503 Service Unavailable');
+        },
+      }),
+    /503/,
+  );
+  assert.deepEqual(page2Sleeps, [3000, 6000]);
+});
+
+test('fetchOpenPullRequests stops cleanly when GitHub repeats an endCursor', () => {
+  let calls = 0;
+  const { prs, pagesFetched } = fetchOpenPullRequests({
+    repo: '220631948/capewise',
+    fetchPage: (cursor) => {
+      calls += 1;
+      if (calls === 1) {
+        assert.equal(cursor, null);
+        return {
+          data: {
+            repository: {
+              pullRequests: {
+                pageInfo: { hasNextPage: true, endCursor: 'stuck-cursor' },
+                nodes: [
+                  {
+                    number: 1,
+                    title: 'first',
+                    state: 'OPEN',
+                    baseRefName: 'master',
+                    labels: { nodes: [] },
+                  },
+                ],
+              },
+            },
+          },
+        };
+      }
+      assert.equal(cursor, 'stuck-cursor');
+      return {
+        data: {
+          repository: {
+            pullRequests: {
+              pageInfo: { hasNextPage: true, endCursor: 'stuck-cursor' },
+              nodes: [
+                {
+                  number: 2,
+                  title: 'second',
+                  state: 'OPEN',
+                  baseRefName: 'master',
+                  labels: { nodes: [] },
+                },
+              ],
+            },
+          },
+        },
+      };
+    },
+  });
+
+  assert.equal(pagesFetched, 2);
+  assert.equal(prs.length, 2);
+});
+
+test('OPEN_PRS_GRAPHQL_QUERY uses $pageSize, labels(first: 30), author/isCrossRepository, and omits statusCheckRollup', () => {
+  assert.ok(OPEN_PRS_GRAPHQL_QUERY.includes('$pageSize: Int!'));
+  assert.ok(OPEN_PRS_GRAPHQL_QUERY.includes('first: $pageSize'));
+  assert.ok(OPEN_PRS_GRAPHQL_QUERY.includes('labels(first: 30)'));
+  assert.ok(OPEN_PRS_GRAPHQL_QUERY.includes('isCrossRepository'));
+  assert.ok(OPEN_PRS_GRAPHQL_QUERY.includes('author {'));
+  assert.equal(OPEN_PRS_GRAPHQL_QUERY.includes('statusCheckRollup'), false);
+  assert.equal(OPEN_PRS_GRAPHQL_QUERY.includes('commits('), false);
+
+  assert.equal(parseCliArgs([]).pageSize, 20);
+  assert.equal(parseCliArgs(['--page-size', '35']).pageSize, 35);
+  assert.throws(() => parseCliArgs(['--page-size', '0']), /Invalid --page-size/);
+  assert.throws(() => parseCliArgs(['--page-size', '51']), /Invalid --page-size/);
+});
+
+test('populateConflictClusterChecks lazily fetches check-runs only for multi-eligible conflict clusters and degrades cleanly on error', () => {
+  const prs = [
+    // Cluster 1: two eligible PRs (#10 pending, #11 passing) -> both looked up, #11 wins
+    makePr({ number: 10, headRefOid: 'a'.repeat(40), ciConclusion: 'unknown', files: ['src/x.ts'] }),
+    makePr({ number: 11, headRefOid: 'b'.repeat(40), ciConclusion: 'unknown', files: ['src/x.ts'] }),
+    // Cluster 2: only one eligible PR (#20 eligible, #21 draft) -> skipped (no lookup needed)
+    makePr({ number: 20, headRefOid: 'c'.repeat(40), ciConclusion: 'unknown', files: ['src/y.ts'] }),
+    makePr({ number: 21, isDraft: true, headRefOid: 'd'.repeat(40), ciConclusion: 'unknown', files: ['src/y.ts'] }),
+    // Disjoint PR #30 -> skipped
+    makePr({ number: 30, headRefOid: 'e'.repeat(40), ciConclusion: 'unknown', files: ['src/z.ts'] }),
+  ];
+
+  const pairConflicts = new Map([
+    ['10:11', { hasConflict: true, conflictingFiles: ['src/x.ts'] }],
+    ['20:21', { hasConflict: true, conflictingFiles: ['src/y.ts'] }],
+  ]);
+
+  const queriedShas = [];
+  const { lookedUpPrs, warnings } = populateConflictClusterChecks({
+    repo: '220631948/capewise',
+    prs,
+    pairConflicts,
+    fetchCheckRuns: (sha) => {
+      queriedShas.push(sha);
+      if (sha === 'a'.repeat(40)) {
+        return {
+          check_runs: [{ name: 'CI & Security Checks', status: 'in_progress', conclusion: null }],
+        };
+      }
+      if (sha === 'b'.repeat(40)) {
+        return {
+          check_runs: [{ name: 'CI & Security Checks', status: 'completed', conclusion: 'success' }],
+        };
+      }
+      throw new Error(`Unexpected SHA lookup: ${sha}`);
+    },
+  });
+
+  assert.deepEqual(lookedUpPrs, [10, 11]);
+  assert.deepEqual(queriedShas, ['a'.repeat(40), 'b'.repeat(40)]);
+  assert.equal(warnings.length, 0);
+  assert.equal(prs[0].ciConclusion, 'in_progress');
+  assert.equal(prs[1].ciConclusion, 'success');
+
+  const analysis = analyzeCompetingPrs({ prs, pairConflicts });
+  assert.equal(evaluatePrGate(analysis, 11).decision, 'allow');
+  assert.equal(evaluatePrGate(analysis, 10).decision, 'block');
+  assert.equal(evaluatePrGate(analysis, 10).blockedBy, 11);
+
+  // Error fallback: lookup failure degrades to 'unknown' and falls back to lowest PR number
+  const errPrs = [
+    makePr({ number: 100, headRefOid: '1'.repeat(40), ciConclusion: 'unknown', files: ['src/f.ts'] }),
+    makePr({ number: 101, headRefOid: '2'.repeat(40), ciConclusion: 'unknown', files: ['src/f.ts'] }),
+  ];
+  const errConflicts = new Map([
+    ['100:101', { hasConflict: true, conflictingFiles: ['src/f.ts'] }],
+  ]);
+  const errRes = populateConflictClusterChecks({
+    repo: '220631948/capewise',
+    prs: errPrs,
+    pairConflicts: errConflicts,
+    fetchCheckRuns: () => {
+      throw new Error('HTTP 502');
+    },
+  });
+  assert.equal(errRes.warnings.length, 2);
+  assert.equal(errPrs[0].ciConclusion, 'unknown');
+  assert.equal(errPrs[1].ciConclusion, 'unknown');
+  const errAnalysis = analyzeCompetingPrs({ prs: errPrs, pairConflicts: errConflicts });
+  assert.equal(evaluatePrGate(errAnalysis, 100).decision, 'allow');
+  assert.equal(evaluatePrGate(errAnalysis, 101).blockedBy, 100);
+});
+
+test('isPrEligibleForAutoMerge enforces opt-out labels, fork exclusion, and Dependabot-only manual-review blocking', () => {
+  // Regular PR without auto-merge label is eligible
+  assert.equal(isPrEligibleForAutoMerge(makePr({ labels: [] })), true);
+
+  // All shared opt-out labels block eligibility
+  for (const label of AUTOMERGE_POLICY.optOutLabels) {
+    assert.equal(
+      isPrEligibleForAutoMerge(makePr({ labels: [label] })),
+      false,
+      `Expected opt-out label "${label}" to block eligibility`,
+    );
+  }
+  assert.ok(AUTOMERGE_POLICY.optOutLabels.includes('do-not-merge'));
+  assert.ok(AUTOMERGE_POLICY.optOutLabels.includes('hold'));
+  assert.ok(AUTOMERGE_POLICY.optOutLabels.includes('no-automerge'));
+
+  // Fork PR is excluded
+  assert.equal(isPrEligibleForAutoMerge(makePr({ isCrossRepository: true })), false);
+
+  // Non-Dependabot PR with informational manual-review stays eligible
+  assert.equal(
+    isPrEligibleForAutoMerge(
+      makePr({
+        labels: ['manual-review'],
+        author: { __typename: 'User', login: 'contributor' },
+      }),
+    ),
+    true,
+  );
+
+  // Spoofed non-Bot user named dependabot is NOT treated as verified Dependabot
+  assert.equal(
+    isVerifiedDependabotPr(makePr({ author: { __typename: 'User', login: 'dependabot' } })),
+    false,
+  );
+  assert.equal(
+    isPrEligibleForAutoMerge(
+      makePr({
+        labels: ['manual-review'],
+        author: { __typename: 'User', login: 'dependabot' },
+      }),
+    ),
+    true,
+  );
+
+  // Verified Dependabot PR (GraphQL shape & REST shape) with manual-review is excluded
+  for (const author of [
+    { __typename: 'Bot', login: 'dependabot' },
+    { is_bot: true, login: 'app/dependabot' },
+  ]) {
+    assert.equal(isVerifiedDependabotPr(makePr({ author })), true);
+    assert.equal(
+      isPrEligibleForAutoMerge(makePr({ labels: ['manual-review'], author })),
+      false,
+    );
+    assert.equal(isPrEligibleForAutoMerge(makePr({ labels: [], author })), true);
+  }
+});
+
+test('shared .github/automerge-policy.json stays in parity across all three PR automation workflows', () => {
+  const policy = JSON.parse(readFileSync('.github/automerge-policy.json', 'utf8'));
+  assert.deepEqual(policy.optOutLabels, ['do-not-merge', 'hold', 'no-automerge']);
+  assert.deepEqual(policy.dependabotOnlyBlockingLabels, ['manual-review']);
+  assert.equal(policy.competingTriageLabels.competing.name, LABEL_COMPETING);
+  assert.equal(policy.competingTriageLabels.duplicateCandidate.name, LABEL_DUPLICATE_CANDIDATE);
+
+  const workflows = [
+    '.github/workflows/auto-rebase-and-merge.yml',
+    '.github/workflows/auto-merge-jules.yml',
+    '.github/workflows/jules-pr-reconcile.yml',
+  ];
+
+  for (const wfPath of workflows) {
+    const content = readFileSync(wfPath, 'utf8');
+    assert.ok(
+      content.includes('.github/automerge-policy.json'),
+      `${wfPath} must read opt-out policy from .github/automerge-policy.json`,
+    );
+    assert.equal(
+      content.includes('.name == "do-not-merge" or .name == "hold" or .name == "no-automerge"'),
+      false,
+      `${wfPath} must not hardcode opt-out label list`,
+    );
+  }
+
+  const reconcileYml = readFileSync('.github/workflows/jules-pr-reconcile.yml', 'utf8');
+  const topPermissionsMatch = reconcileYml.match(/\npermissions:\n([\s\S]*?)\n\nconcurrency:/);
+  assert.ok(topPermissionsMatch, 'Top-level permissions block must exist in jules-pr-reconcile.yml');
+  assert.equal(
+    topPermissionsMatch[1].includes('write'),
+    false,
+    'Top-level permissions in jules-pr-reconcile.yml must remain read-only',
+  );
+  assert.ok(
+    reconcileYml.includes('issues: write'),
+    'reconcile job in jules-pr-reconcile.yml must grant issues: write',
+  );
+  assert.ok(
+    reconcileYml.includes('gh label create') && reconcileYml.includes('--force'),
+    'jules-pr-reconcile.yml must bootstrap competing triage labels with gh label create --force',
+  );
+  assert.ok(
+    reconcileYml.includes('::warning::PR #${PR_NUM}: failed to add label') &&
+      reconcileYml.includes('::warning::PR #${PR_NUM}: failed to remove label'),
+    'jules-pr-reconcile.yml must log ::warning:: on competing label edit failures',
+  );
+  assert.equal(
+    reconcileYml.includes('remove `auto-merge`') ||
+      reconcileYml.includes('remove \\`auto-merge\\`') ||
+      reconcileYml.includes('no eligible \\`auto-merge\\` PR'),
+    false,
+    'jules-pr-reconcile.yml must not reference retired auto-merge label in PR comments',
+  );
 });

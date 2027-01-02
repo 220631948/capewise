@@ -54,6 +54,12 @@
 #     GraphQL 502 Bad Gateway failures; isolated per-PR errors and
 #     updated status reporting to match auto-merge-by-default with
 #     `GITHUB_TOKEN` fallback.
+#   - 2027-01-01: loaded opt-out and competing triage label policy
+#     from shared `.github/automerge-policy.json`, granted job-scoped
+#     `issues: write` to `reconcile` with idempotent `gh label create
+#     --force` bootstrap, replaced silent label error suppression with
+#     `::warning::` annotations, and updated comment guidance to drop
+#     references to the retired `auto-merge` label.
 #
 # AI AGENT NOTES:
 #   - Keep this workflow cheap: never check out PR working trees
@@ -344,6 +350,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      issues: write
       pull-requests: write
       actions: write
 
@@ -435,6 +442,36 @@ jobs:
             fi
           done < <(jq -c '.[]' /tmp/reconcile-open-prs.json 2>/dev/null || true)
 
+      - name: Ensure competing PR triage labels exist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          POLICY_FILE=".github/automerge-policy.json"
+          if [[ ! -f "$POLICY_FILE" ]]; then
+            echo "::error::Missing shared auto-merge policy file: $POLICY_FILE"
+            exit 1
+          fi
+
+          while IFS= read -r lbl; do
+            [[ -z "$lbl" ]] && continue
+            LBL_NAME=$(printf '%s\n' "$lbl" | jq -r '.name')
+            LBL_DESC=$(printf '%s\n' "$lbl" | jq -r '.description')
+            LBL_COLOR=$(printf '%s\n' "$lbl" | jq -r '.color')
+            LABEL_CREATE_EXIT=0
+            LABEL_CREATE_OUT=$(gh label create "$LBL_NAME" \
+              --repo "$REPO" \
+              --description "$LBL_DESC" \
+              --color "$LBL_COLOR" \
+              --force 2>&1) || LABEL_CREATE_EXIT=$?
+            if [[ $LABEL_CREATE_EXIT -ne 0 ]]; then
+              echo "::warning::Failed to ensure label '${LBL_NAME}': ${LABEL_CREATE_OUT}"
+            fi
+          done < <(jq -c '.competingTriageLabels | to_entries[] | .value' "$POLICY_FILE")
+
       - name: Sync competing PR labels and cluster comments
         shell: bash
         env:
@@ -443,6 +480,13 @@ jobs:
           COMPETING_JSON: ${{ needs.conflict-triage.outputs.competing_json }}
         run: |
           set -euo pipefail
+
+          POLICY_FILE=".github/automerge-policy.json"
+          if [[ ! -f "$POLICY_FILE" ]]; then
+            echo "::error::Missing shared auto-merge policy file: $POLICY_FILE"
+            exit 1
+          fi
+          OPT_OUT_MD=$(jq -r '.optOutLabels | map("`" + . + "`") | if length > 1 then (.[0:-1] | join(", ")) + ", or " + .[-1] else join("") end' "$POLICY_FILE")
 
           if ! printf '%s\n' "${COMPETING_JSON:-{}}" | jq -e 'type == "object" and (.error != true) and (.competingByPr | type == "object")' >/dev/null 2>&1; then
             echo "::warning::Competing PR triage output unavailable or errored; skipping label and comment sync."
@@ -456,12 +500,20 @@ jobs:
 
             while IFS= read -r lbl; do
               [[ -z "$lbl" ]] && continue
-              gh pr edit "$PR_NUM" --repo "$REPO" --add-label "$lbl" >/dev/null 2>&1 || true
+              LABEL_EXIT=0
+              LABEL_ERR=$(gh pr edit "$PR_NUM" --repo "$REPO" --add-label "$lbl" 2>&1) || LABEL_EXIT=$?
+              if [[ $LABEL_EXIT -ne 0 ]]; then
+                echo "::warning::PR #${PR_NUM}: failed to add label '${lbl}': ${LABEL_ERR}"
+              fi
             done < <(printf '%s\n' "$item" | jq -r '.add[]?')
 
             while IFS= read -r lbl; do
               [[ -z "$lbl" ]] && continue
-              gh pr edit "$PR_NUM" --repo "$REPO" --remove-label "$lbl" >/dev/null 2>&1 || true
+              LABEL_EXIT=0
+              LABEL_ERR=$(gh pr edit "$PR_NUM" --repo "$REPO" --remove-label "$lbl" 2>&1) || LABEL_EXIT=$?
+              if [[ $LABEL_EXIT -ne 0 ]]; then
+                echo "::warning::PR #${PR_NUM}: failed to remove label '${lbl}': ${LABEL_ERR}"
+              fi
             done < <(printf '%s\n' "$item" | jq -r '.remove[]?')
           done < <(printf '%s\n' "$COMPETING_JSON" | jq -c '.labelSyncPlan[]?')
 
@@ -492,14 +544,14 @@ jobs:
             fi
 
             if [[ -z "$WINNER" ]]; then
-              WINNER_TEXT="None (no eligible \`auto-merge\` PR in cluster)"
+              WINNER_TEXT="None (no auto-merge-eligible PR in cluster)"
             elif [[ "$WINNER" == "$PR_NUM" ]]; then
               WINNER_TEXT="**#${WINNER} (this PR)**"
             else
               WINNER_TEXT="#${WINNER}"
             fi
 
-            CLUSTER_BODY="<!-- jules-competing-pr-triage -->"$'\n'"⚠️ **Competing PR overlap detected (${CLASS_LABEL})**"$'\n\n'"This PR has confirmed pairwise merge conflicts with open PR(s): ${PEERS_MD}."$'\n\n'"- **Cluster:** \`${CLUSTER_ID}\`"$'\n'"- **Classification:** ${CLASS_LABEL}"$'\n'"- **Max file Jaccard similarity:** ${MAX_JACCARD}"$'\n'"- **Auto-merge priority winner:** ${WINNER_TEXT}"$'\n\n'"**Conflicting files:**"$'\n'"${FILES_MD}"$'\n\n'"Only the deterministic winner may hold native auto-merge until it merges or closes. To override priority, add \`do-not-merge\` or remove \`auto-merge\` on the unwanted PR."
+            CLUSTER_BODY="<!-- jules-competing-pr-triage -->"$'\n'"⚠️ **Competing PR overlap detected (${CLASS_LABEL})**"$'\n\n'"This PR has confirmed pairwise merge conflicts with open PR(s): ${PEERS_MD}."$'\n\n'"- **Cluster:** \`${CLUSTER_ID}\`"$'\n'"- **Classification:** ${CLASS_LABEL}"$'\n'"- **Max file Jaccard similarity:** ${MAX_JACCARD}"$'\n'"- **Auto-merge priority winner:** ${WINNER_TEXT}"$'\n\n'"**Conflicting files:**"$'\n'"${FILES_MD}"$'\n\n'"Only the deterministic winner may hold native auto-merge until it merges or closes. To override priority, add ${OPT_OUT_MD} on the unwanted PR."
 
             EXISTING_COMMENT=$(gh api \
               "repos/${REPO}/issues/${PR_NUM}/comments?per_page=100" \
@@ -532,6 +584,13 @@ jobs:
           COMPETING_JSON: ${{ needs.conflict-triage.outputs.competing_json }}
         run: |
           set -euo pipefail
+
+          POLICY_FILE=".github/automerge-policy.json"
+          if [[ ! -f "$POLICY_FILE" ]]; then
+            echo "::error::Missing shared auto-merge policy file: $POLICY_FILE"
+            exit 1
+          fi
+          OPT_OUT_LABELS_JSON=$(jq -c '.optOutLabels' "$POLICY_FILE")
 
           {
             echo "### Open PR Status"
@@ -567,7 +626,7 @@ jobs:
               continue
             fi
 
-            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "hold" or .name == "no-automerge")' > /dev/null; then
+            if printf '%s\n' "$pr" | jq -e --argjson optOut "$OPT_OUT_LABELS_JSON" 'any(.labels[]?; (.name as $n | ($optOut | index($n)) != null))' > /dev/null; then
               OPT_OUT_COUNT=$((OPT_OUT_COUNT + 1))
               echo "| #$PR_NUM | $PR_TITLE | false | $HAS_AUTOMERGE | $MERGEABLE | - | Opt-out label |" >> "$GITHUB_STEP_SUMMARY"
               continue

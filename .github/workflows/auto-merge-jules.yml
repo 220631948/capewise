@@ -47,6 +47,8 @@
 #     Dependabot PRs (`author.is_bot == true` and `author.login == "app/dependabot"`)
 #     to `dependabot-automerge.yml` so manual sweeps never bypass its
 #     patch/minor-only gate or disarm armed Dependabot PRs.
+#   - 2027-01-01: loaded opt-out labels and verified Dependabot identity
+#     from shared `.github/automerge-policy.json` to prevent cross-workflow drift.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -247,6 +249,15 @@ jobs:
             echo "|----|--------|"
           } >> "$GITHUB_STEP_SUMMARY"
 
+          POLICY_FILE=".github/automerge-policy.json"
+          if [[ ! -f "$POLICY_FILE" ]]; then
+            echo "::error::Missing shared auto-merge policy file: $POLICY_FILE"
+            exit 1
+          fi
+          OPT_OUT_LABELS_JSON=$(jq -c '.optOutLabels' "$POLICY_FILE")
+          DEPENDABOT_LOGIN=$(jq -r '.verifiedDependabotAuthor.restLogin' "$POLICY_FILE")
+          DEPENDABOT_IS_BOT=$(jq -r '.verifiedDependabotAuthor.isBot' "$POLICY_FILE")
+
           ENABLED_COUNT=0
           ALREADY_COUNT=0
           SKIPPED_COUNT=0
@@ -260,7 +271,7 @@ jobs:
             IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
             IS_CROSS_REPO=$(printf '%s\n' "$pr" | jq -r '.isCrossRepository')
             HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
-            IS_VERIFIED_DEPENDABOT=$(printf '%s\n' "$pr" | jq -r 'if ((.author // {}) | (.is_bot == true and .login == "app/dependabot")) then "true" else "false" end')
+            IS_VERIFIED_DEPENDABOT=$(printf '%s\n' "$pr" | jq -r --arg login "$DEPENDABOT_LOGIN" --argjson isBot "$DEPENDABOT_IS_BOT" 'if ((.author // {}) | (.is_bot == $isBot and .login == $login)) then "true" else "false" end')
 
             if [[ "$PR_STATE" != "OPEN" || "$BASE_REF" != "master" ]]; then
               echo "| #$PR_NUM | Skipped (state=$PR_STATE, base=$BASE_REF) |" >> "$GITHUB_STEP_SUMMARY"
@@ -274,7 +285,7 @@ jobs:
               continue
             fi
 
-            if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "hold" or .name == "no-automerge")' > /dev/null; then
+            if printf '%s\n' "$pr" | jq -e --argjson optOut "$OPT_OUT_LABELS_JSON" 'any(.labels[]?; (.name as $n | ($optOut | index($n)) != null))' > /dev/null; then
               echo "| #$PR_NUM | Skipped (opt-out label) |" >> "$GITHUB_STEP_SUMMARY"
               SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
               continue

@@ -81,6 +81,9 @@
 #     `.github/actions/`) so `dependabot-automerge.yml` stays the sole enabler
 #     of patch/minor Dependabot bumps while failing closed on `manual-review`
 #     or unexpected paths.
+#   - 2027-01-01: loaded opt-out labels, Dependabot-only blocking labels, and
+#     verified Dependabot identity from shared `.github/automerge-policy.json`
+#     so workflow policy stays in lockstep with `detect-competing-prs.mjs`.
 #
 # AI AGENT NOTES:
 #   - Never add `--admin` to `gh pr merge`
@@ -245,6 +248,16 @@ jobs:
             return 0
           }
 
+          POLICY_FILE=".github/automerge-policy.json"
+          if [[ ! -f "$POLICY_FILE" ]]; then
+            echo "::error::Missing shared auto-merge policy file: $POLICY_FILE"
+            exit 1
+          fi
+          OPT_OUT_LABELS_JSON=$(jq -c '.optOutLabels' "$POLICY_FILE")
+          DEP_BLOCK_LABELS_JSON=$(jq -c '.dependabotOnlyBlockingLabels' "$POLICY_FILE")
+          DEPENDABOT_LOGIN=$(jq -r '.verifiedDependabotAuthor.restLogin' "$POLICY_FILE")
+          DEPENDABOT_IS_BOT=$(jq -r '.verifiedDependabotAuthor.isBot' "$POLICY_FILE")
+
           PR_JSON=$(gh pr view "$PR_NUMBER" \
             --repo "$REPO" \
             --json number,state,isDraft,isCrossRepository,baseRefName,labels,autoMergeRequest,author)
@@ -254,7 +267,7 @@ jobs:
           IS_DRAFT=$(printf '%s\n' "$PR_JSON" | jq -r '.isDraft')
           IS_CROSS_REPO=$(printf '%s\n' "$PR_JSON" | jq -r '.isCrossRepository')
           HAS_AUTOMERGE=$(printf '%s\n' "$PR_JSON" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
-          IS_VERIFIED_DEPENDABOT=$(printf '%s\n' "$PR_JSON" | jq -r 'if ((.author // {}) | (.is_bot == true and .login == "app/dependabot")) then "true" else "false" end')
+          IS_VERIFIED_DEPENDABOT=$(printf '%s\n' "$PR_JSON" | jq -r --arg login "$DEPENDABOT_LOGIN" --argjson isBot "$DEPENDABOT_IS_BOT" 'if ((.author // {}) | (.is_bot == $isBot and .login == $login)) then "true" else "false" end')
 
           if [[ "$PR_STATE" != "OPEN" || "$BASE_REF" != "master" ]]; then
             echo "PR #$PR_NUMBER is not open against master (state=$PR_STATE, base=$BASE_REF). Skipping."
@@ -271,8 +284,8 @@ jobs:
             exit 0
           fi
 
-          if printf '%s\n' "$PR_JSON" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "hold" or .name == "no-automerge")' > /dev/null; then
-            echo "PR #$PR_NUMBER carries an explicit opt-out label (do-not-merge / hold / no-automerge)."
+          if printf '%s\n' "$PR_JSON" | jq -e --argjson optOut "$OPT_OUT_LABELS_JSON" 'any(.labels[]?; (.name as $n | ($optOut | index($n)) != null))' > /dev/null; then
+            echo "PR #$PR_NUMBER carries an explicit opt-out label."
             if [[ "$HAS_AUTOMERGE" == "true" ]]; then
               disable_auto_merge "$PR_NUMBER" "opt-out label" || true
             fi
@@ -280,8 +293,8 @@ jobs:
           fi
 
           if [[ "$IS_VERIFIED_DEPENDABOT" == "true" ]]; then
-            if printf '%s\n' "$PR_JSON" | jq -e 'any(.labels[]?; .name == "manual-review")' > /dev/null; then
-              echo "PR #$PR_NUMBER (verified Dependabot) carries manual-review label."
+            if printf '%s\n' "$PR_JSON" | jq -e --argjson depBlock "$DEP_BLOCK_LABELS_JSON" 'any(.labels[]?; (.name as $n | ($depBlock | index($n)) != null))' > /dev/null; then
+              echo "PR #$PR_NUMBER (verified Dependabot) carries a Dependabot blocking label."
               if [[ "$HAS_AUTOMERGE" == "true" ]]; then
                 disable_auto_merge "$PR_NUMBER" "Dependabot manual-review label" || true
               fi
@@ -586,6 +599,17 @@ jobs:
           UPDATE_SKIPPED_COUNT=0
           ERROR_COUNT=0
 
+          POLICY_FILE=".github/automerge-policy.json"
+          if [[ ! -f "$POLICY_FILE" ]]; then
+            echo "::error::Missing shared auto-merge policy file: $POLICY_FILE"
+            exit 1
+          fi
+          OPT_OUT_LABELS_JSON=$(jq -c '.optOutLabels' "$POLICY_FILE")
+          BRANCH_OPT_OUT_LABELS_JSON=$(jq -c '.branchUpdateOptOutLabels' "$POLICY_FILE")
+          DEP_BLOCK_LABELS_JSON=$(jq -c '.dependabotOnlyBlockingLabels' "$POLICY_FILE")
+          DEPENDABOT_LOGIN=$(jq -r '.verifiedDependabotAuthor.restLogin' "$POLICY_FILE")
+          DEPENDABOT_IS_BOT=$(jq -r '.verifiedDependabotAuthor.isBot' "$POLICY_FILE")
+
           # Phase A: Enable/reconcile squash auto-merge across all open non-draft PRs.
           # Enabling auto-merge does not spawn CI runs, so all eligible PRs are handled in one pass.
           while IFS= read -r pr; do
@@ -596,7 +620,7 @@ jobs:
             IS_DRAFT=$(printf '%s\n' "$pr" | jq -r '.isDraft')
             IS_CROSS_REPO=$(printf '%s\n' "$pr" | jq -r '.isCrossRepository')
             HAS_AUTOMERGE=$(printf '%s\n' "$pr" | jq -r 'if .autoMergeRequest != null then "true" else "false" end')
-            IS_VERIFIED_DEPENDABOT=$(printf '%s\n' "$pr" | jq -r 'if ((.author // {}) | (.is_bot == true and .login == "app/dependabot")) then "true" else "false" end')
+            IS_VERIFIED_DEPENDABOT=$(printf '%s\n' "$pr" | jq -r --arg login "$DEPENDABOT_LOGIN" --argjson isBot "$DEPENDABOT_IS_BOT" 'if ((.author // {}) | (.is_bot == $isBot and .login == $login)) then "true" else "false" end')
 
             AM_STATUS="Skipped"
             if [[ "$PR_STATE" != "OPEN" || "$BASE_REF" != "master" ]]; then
@@ -608,7 +632,7 @@ jobs:
             elif [[ "$IS_DRAFT" != "false" ]]; then
               AM_STATUS="Skipped (draft)"
               AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
-            elif printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "hold" or .name == "no-automerge")' > /dev/null; then
+            elif printf '%s\n' "$pr" | jq -e --argjson optOut "$OPT_OUT_LABELS_JSON" 'any(.labels[]?; (.name as $n | ($optOut | index($n)) != null))' > /dev/null; then
               if [[ "$HAS_AUTOMERGE" == "true" ]]; then
                 if disable_auto_merge "$PR_NUM" "opt-out label"; then
                   AM_STATUS="Disarmed (opt-out label)"
@@ -623,7 +647,7 @@ jobs:
                 AUTOMERGE_SKIPPED_COUNT=$((AUTOMERGE_SKIPPED_COUNT + 1))
               fi
             elif [[ "$IS_VERIFIED_DEPENDABOT" == "true" ]]; then
-              if printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "manual-review")' > /dev/null; then
+              if printf '%s\n' "$pr" | jq -e --argjson depBlock "$DEP_BLOCK_LABELS_JSON" 'any(.labels[]?; (.name as $n | ($depBlock | index($n)) != null))' > /dev/null; then
                 if [[ "$HAS_AUTOMERGE" == "true" ]]; then
                   if disable_auto_merge "$PR_NUM" "Dependabot manual-review label"; then
                     AM_STATUS="Disarmed (Dependabot manual-review)"
@@ -790,7 +814,7 @@ jobs:
             elif [[ "$IS_CROSS_REPO" != "false" ]]; then
               UPDATE_STATUS="Skipped (fork PR)"
               UPDATE_SKIPPED_COUNT=$((UPDATE_SKIPPED_COUNT + 1))
-            elif printf '%s\n' "$pr" | jq -e 'any(.labels[]?; .name == "do-not-merge" or .name == "hold" or .name == "no-autoupdate")' > /dev/null; then
+            elif printf '%s\n' "$pr" | jq -e --argjson branchOptOut "$BRANCH_OPT_OUT_LABELS_JSON" 'any(.labels[]?; (.name as $n | ($branchOptOut | index($n)) != null))' > /dev/null; then
               UPDATE_STATUS="Skipped (opt-out label)"
               UPDATE_SKIPPED_COUNT=$((UPDATE_SKIPPED_COUNT + 1))
             elif [[ "$MERGEABLE" == "CONFLICTING" || "$MERGE_STATE" == "DIRTY" ]]; then
