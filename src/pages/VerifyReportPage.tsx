@@ -19,6 +19,7 @@
  *   - Strict POPIA zero-PII presentation
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Bound verification claim cards, metadata accents, and computed SHA-256 digest styling to verification status, artifactVerified, and fileVerificationStatus.
  *   - 2026-12-31: Reset PDF verification state atomically across lookups/invalid shortcodes/route clears, guarded async lookups with a monotonic request sequence counter, moved PDF dropzone outside verification card for initial /verify load, reset file input ref for same-file re-selection, and enabled direct PDF digest lookup via POST /api/reports/verify/artifact.
  *   - 2026-12-28: Added short-code submission guardrail with URL encoding, safe HTTP status branching for artifact verification, categorized inline alert titles/guidance, Verification Unavailable badge, and N/A fallback for missing valuations.
  *   - 2026-12-21: Removed ThemeToggle from dark-locked public verification page.
@@ -90,6 +91,52 @@ export function formatVerificationTimestamp(verifiedAt?: string | null): string 
   return new Date(verifiedAt).toLocaleString();
 }
 
+export type VerificationStatusTone = 'success' | 'error' | 'warning';
+export type FileVerificationStatus = 'idle' | 'match' | 'tampered' | 'not_found' | 'error';
+
+export function getVerificationStatusTone(
+  verification: Pick<SanitizedPublicVerification, 'status' | 'artifactVerified'>
+): {
+  tone: VerificationStatusTone;
+  textClass: string;
+  Icon: typeof CheckCircle2;
+} {
+  if (verification.status === 'verified' && verification.artifactVerified === true) {
+    return {
+      tone: 'success',
+      textClass: 'text-state-success',
+      Icon: CheckCircle2,
+    };
+  }
+  if (verification.status === 'tampered') {
+    return {
+      tone: 'error',
+      textClass: 'text-state-error',
+      Icon: ShieldX,
+    };
+  }
+  return {
+    tone: 'warning',
+    textClass: 'text-state-warning',
+    Icon: AlertTriangle,
+  };
+}
+
+export function getComputedDigestToneClass(status: FileVerificationStatus): string {
+  switch (status) {
+    case 'match':
+      return 'text-state-success';
+    case 'tampered':
+      return 'text-state-error';
+    case 'not_found':
+    case 'error':
+      return 'text-state-warning';
+    case 'idle':
+    default:
+      return 'text-fg-secondary';
+  }
+}
+
 export const VerifyReportPage: React.FC = () => {
   const { sealId: routeSealId } = useParams<{ sealId?: string }>();
   const [searchParams] = useSearchParams();
@@ -113,9 +160,7 @@ export const VerifyReportPage: React.FC = () => {
   const [fileComputing, setFileComputing] = useState(false);
   const [computedFileSha, setComputedFileSha] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [fileVerificationStatus, setFileVerificationStatus] = useState<
-    'idle' | 'match' | 'tampered' | 'not_found' | 'error'
-  >('idle');
+  const [fileVerificationStatus, setFileVerificationStatus] = useState<FileVerificationStatus>('idle');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const requestSeqRef = useRef(0);
@@ -470,7 +515,11 @@ export const VerifyReportPage: React.FC = () => {
         )}
 
         {/* Verification Result Card */}
-        {verification && (
+        {verification && (() => {
+          const statusTone = getVerificationStatusTone(verification);
+          const ClaimStatusIcon = statusTone.Icon;
+
+          return (
           <HeadingSection>
           <div className="bg-elevated border border-border-default rounded-2xl p-6 sm:p-8 shadow-md space-y-6">
             
@@ -535,7 +584,10 @@ export const VerifyReportPage: React.FC = () => {
               {/* Profile Type Badge */}
               <div className="self-stretch sm:self-auto flex sm:flex-col items-center sm:items-end justify-between gap-1 bg-muted/60 px-3 py-2 rounded-lg border border-border-default">
                 <span className="text-xs text-fg-muted">Dossier Classification</span>
-                <span className="text-xs font-bold text-state-success">
+                <span
+                  data-testid="verification-profile-classification"
+                  className={`text-xs font-bold ${statusTone.textClass}`}
+                >
                   {verification.profileType === 'TIER_1_FACTUAL' ? 'Tier 1 · Factual Snapshot' : 'Tier 2 · Feasibility Dossier'}
                 </span>
               </div>
@@ -557,7 +609,11 @@ export const VerifyReportPage: React.FC = () => {
               <div>
                 <span className="text-xs text-fg-muted block">Erf Number</span>
                 <span className="text-sm font-semibold text-fg-primary flex items-center gap-1.5 pt-0.5">
-                  <Building className="w-4 h-4 text-state-success" />
+                  <Building
+                    data-testid="verification-erf-icon"
+                    className={`w-4 h-4 ${statusTone.textClass}`}
+                    aria-hidden="true"
+                  />
                   {verification.erfNumber || 'N/A'}
                 </span>
               </div>
@@ -569,7 +625,10 @@ export const VerifyReportPage: React.FC = () => {
               </div>
               <div>
                 <span className="text-xs text-fg-muted block">Zoning Base Code</span>
-                <span className="text-sm font-semibold text-state-success block pt-0.5">
+                <span
+                  data-testid="verification-zoning-code"
+                  className={`text-sm font-semibold ${statusTone.textClass} block pt-0.5`}
+                >
                   {verification.zoningCode || 'N/A'}
                 </span>
               </div>
@@ -587,14 +646,22 @@ export const VerifyReportPage: React.FC = () => {
             <HeadingSection>
             <div className="space-y-3">
               <SectionHeading className="text-sm font-semibold text-fg-secondary uppercase tracking-wider flex items-center gap-2">
-                <Scale className="w-4 h-4 text-state-success" />
+                <Scale
+                  data-testid="verification-claims-icon"
+                  className={`w-4 h-4 ${statusTone.textClass}`}
+                  aria-hidden="true"
+                />
                 Decoupled Statutory & Authenticity Claims
               </SectionHeading>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3.5 rounded-xl bg-canvas border border-border-default space-y-1">
-                  <span className="text-xs font-medium text-state-success flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span
+                    data-testid="verification-claim-integrity"
+                    data-verification-tone={statusTone.tone}
+                    className={`text-xs font-medium ${statusTone.textClass} flex items-center gap-1.5`}
+                  >
+                    <ClaimStatusIcon className="w-3.5 h-3.5" aria-hidden="true" />
                     1. Mathematical Byte Integrity
                   </span>
                   <p className="text-xs text-fg-secondary leading-relaxed">
@@ -603,8 +670,12 @@ export const VerifyReportPage: React.FC = () => {
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-canvas border border-border-default space-y-1">
-                  <span className="text-xs font-medium text-state-success flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span
+                    data-testid="verification-claim-issuer"
+                    data-verification-tone={statusTone.tone}
+                    className={`text-xs font-medium ${statusTone.textClass} flex items-center gap-1.5`}
+                  >
+                    <ClaimStatusIcon className="w-3.5 h-3.5" aria-hidden="true" />
                     2. Issuer Authenticity
                   </span>
                   <p className="text-xs text-fg-secondary leading-relaxed">
@@ -613,8 +684,12 @@ export const VerifyReportPage: React.FC = () => {
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-canvas border border-border-default space-y-1">
-                  <span className="text-xs font-medium text-state-success flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span
+                    data-testid="verification-claim-source"
+                    data-verification-tone={statusTone.tone}
+                    className={`text-xs font-medium ${statusTone.textClass} flex items-center gap-1.5`}
+                  >
+                    <ClaimStatusIcon className="w-3.5 h-3.5" aria-hidden="true" />
                     3. Source Data Truth
                   </span>
                   <p className="text-xs text-fg-secondary leading-relaxed">
@@ -624,7 +699,7 @@ export const VerifyReportPage: React.FC = () => {
 
                 <div className="p-3.5 rounded-xl bg-canvas border border-border-default space-y-1">
                   <span className="text-xs font-medium text-state-warning flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                     4. Professional Statutory Scope
                   </span>
                   <p className="text-xs text-fg-secondary leading-relaxed">
@@ -643,7 +718,8 @@ export const VerifyReportPage: React.FC = () => {
 
           </div>
           </HeadingSection>
-        )}
+          );
+        })()}
 
         {/* Artifact Byte Verification Dropzone — always visible on /verify and /verify/:sealId */}
         <HeadingSection>
@@ -712,7 +788,12 @@ export const VerifyReportPage: React.FC = () => {
             {computedFileSha && (
               <div className="bg-canvas p-3 rounded-lg border border-border-default text-xs font-mono space-y-1">
                 <span className="text-fg-muted block">Client Computed SHA-256 Digest:</span>
-                <span className="text-state-success break-all">{computedFileSha}</span>
+                <span
+                  data-testid="computed-file-sha"
+                  className={`${getComputedDigestToneClass(fileVerificationStatus)} break-all`}
+                >
+                  {computedFileSha}
+                </span>
               </div>
             )}
           </div>

@@ -121,6 +121,25 @@ export interface FeasibilityDossierExportModalProps {
   initialProfile?: DossierProfile;
 }
 
+export function normalizeVerificationPortalPath(rawPath: unknown, shortCode: string): string {
+  const fallback = `/verify/${shortCode}`;
+  if (typeof rawPath !== 'string') {
+    return fallback;
+  }
+  const trimmed = rawPath.trim();
+  if (!trimmed) {
+    return fallback;
+  }
+  if (trimmed.startsWith('/api/reports/verify/')) {
+    const suffix = trimmed.slice('/api/reports/verify/'.length);
+    return suffix ? `/verify/${suffix}` : fallback;
+  }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  return fallback;
+}
+
 export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportModalProps> = ({
   isOpen,
   onClose,
@@ -358,7 +377,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       }
 
       const shortCode = String(json.shortCode || dossier.legalAndProvenance.shortCode);
-      const verificationPath = String(json.verificationPath || `/api/reports/verify/${shortCode}`);
+      const verificationPath = normalizeVerificationPortalPath(json.verificationPath, shortCode);
       setSealInfo({ shortCode, verificationPath });
       setSealState('registered');
       dossier.legalAndProvenance.shortCode = shortCode;
@@ -925,9 +944,18 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 {/* Ledger Registration Surface */}
                 <div className="pt-1 border-t border-border-default space-y-1.5">
                   {sealState === 'registered' && sealInfo ? (
-                    <div className="flex items-center justify-between bg-state-success/10 border border-state-success/20 px-2.5 py-1.5 rounded-lg">
+                    <div className="flex items-center justify-between gap-2 bg-state-success/10 border border-state-success/20 px-2.5 py-1.5 rounded-lg">
                       <p className="text-[10px] text-state-success font-mono">
-                        Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> · {sealInfo.verificationPath}
+                        Ledger-registered: <span className="font-bold">{sealInfo.shortCode}</span> ·{' '}
+                        <a
+                          href={sealInfo.verificationPath}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid="seal-verification-portal-link"
+                          className="underline underline-offset-2 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring rounded-sm"
+                        >
+                          {sealInfo.verificationPath}
+                        </a>
                       </p>
                       <span className="px-1.5 py-0.5 rounded text-caption font-bold bg-state-success-solid text-state-success-on-solid">
                         ACTIVE
