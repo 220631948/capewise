@@ -81,6 +81,7 @@ import {
   type PaidPlanTier,
 } from '../billing/planCatalog.js';
 import type { BillingCycle, CreditPackId } from '../billing/types.js';
+import { allocateSequentialInvoiceNumber } from '../billing/invoiceNumberSequence.js';
 import {
   INVALID_REDIRECT_URL_CODE,
   getCheckoutUrlConfigFromEnv,
@@ -139,6 +140,7 @@ export interface WebhookProcessResult {
   entitlementToken?: string;
   orderId?: string;
   sealId?: string;
+  invoiceNumber?: string;
 }
 
 export interface FulfillConciergeParams {
@@ -1219,19 +1221,29 @@ export class PaymentGatewayService {
 
     return this.db.runTransaction(async (transaction: any) => {
       const existingDoc = await transaction.get(txRef);
-      if (existingDoc.exists) {
-        const data = existingDoc.data();
-        if (data.status === 'PAID' || data.status === 'PROCESSING') {
-          return {
-            success: true,
-            alreadyProcessed: true,
-            message: 'Transaction already processed',
-            entitlementToken: data.entitlementToken,
-            orderId: data.orderId || data.pspReference,
-            sealId: data.sealId,
-          };
-        }
+      const existingData = existingDoc.exists ? existingDoc.data() : null;
+      if (existingData && (existingData.status === 'PAID' || existingData.status === 'PROCESSING')) {
+        return {
+          success: true,
+          alreadyProcessed: true,
+          message: 'Transaction already processed',
+          entitlementToken: existingData.entitlementToken,
+          orderId: existingData.orderId || existingData.pspReference,
+          sealId: existingData.sealId,
+          ...(typeof existingData.invoiceNumber === 'string' && existingData.invoiceNumber.trim()
+            ? { invoiceNumber: existingData.invoiceNumber.trim() }
+            : {}),
+        };
       }
+
+      const paidAtDate = new Date();
+      const existingInvoiceNumber =
+        typeof existingData?.invoiceNumber === 'string' && existingData.invoiceNumber.trim()
+          ? existingData.invoiceNumber.trim()
+          : null;
+      const invoiceNumber =
+        existingInvoiceNumber ||
+        (await allocateSequentialInvoiceNumber(this.db, transaction, paidAtDate));
 
       const entitlementToken = this.issueEntitlementToken({
         sealId: verifiedSealId,
@@ -1253,11 +1265,12 @@ export class PaymentGatewayService {
         suburb: payload.suburb,
         profile: payload.profile,
         status: 'PAID',
+        invoiceNumber,
         entitlementToken,
         sealId: verifiedSealId,
         shortCode: payload.shortCode || null,
-        paidAt: new Date().toISOString(),
-        expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+        paidAt: paidAtDate.toISOString(),
+        expiresAt: new Date(paidAtDate.getTime() + 24 * 3600 * 1000).toISOString(),
       };
 
       await transaction.set(txRef, orderData);
@@ -1268,6 +1281,7 @@ export class PaymentGatewayService {
         entitlementToken,
         orderId: payload.pspReference,
         sealId: verifiedSealId,
+        invoiceNumber,
       };
     });
   }

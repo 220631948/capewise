@@ -13,8 +13,11 @@ import assert from 'node:assert/strict';
 import {
   SupplierTaxConfigError,
   TaxInvoicePdfService,
+  UnsettledTransactionError,
   buildCommercialOrderTaxInvoiceInput,
   buildSubscriptionTaxInvoiceInput,
+  generateTaxInvoicePdf,
+  isSettledTransactionStatus,
   resolveSupplierTaxProfile,
 } from '@/services/billing/TaxInvoicePdfService';
 import { calculateVatBreakdownZar } from '@/services/billing/planCatalog';
@@ -179,5 +182,98 @@ describe('TaxInvoicePdfService', () => {
     assert.equal(commInput.subtotalZar, 173.04);
     assert.equal(commInput.vatZar, 25.96);
     assert.ok(commInput.lineItems[0].description.includes('Erf 9001, Claremont'));
+  });
+
+  it('rejects unsettled transaction statuses in generateForSubscription and generateTaxInvoicePdf so TOTAL AMOUNT PAID (ZAR) is never rendered', async () => {
+    const service = new TaxInvoicePdfService({ env: TEST_SUPPLIER_ENV });
+    const supplier = resolveSupplierTaxProfile(TEST_SUPPLIER_ENV);
+
+    assert.equal(isSettledTransactionStatus('succeeded'), true);
+    assert.equal(isSettledTransactionStatus('COMPLETE'), true);
+    assert.equal(isSettledTransactionStatus('paid'), true);
+    assert.equal(isSettledTransactionStatus('pending'), false);
+    assert.equal(isSettledTransactionStatus('failed'), false);
+    assert.equal(isSettledTransactionStatus(undefined), false);
+
+    for (const badStatus of ['pending', 'failed'] as const) {
+      await assert.rejects(
+        () =>
+          service.generateForSubscription({
+            transaction: {
+              id: 'tx_unsettled_1',
+              gatewayPaymentId: 'pf_bad',
+              tenantId: 'tenant-1',
+              amountZar: 299,
+              status: badStatus,
+              gatewayId: 'payfast',
+              createdAt: '2026-12-15T10:00:00.000Z',
+              planId: 'pro',
+            },
+          }),
+        (err: unknown) =>
+          err instanceof UnsettledTransactionError &&
+          err.code === 'TRANSACTION_NOT_PAID' &&
+          err.statusCode === 409
+      );
+
+      assert.throws(
+        () =>
+          buildSubscriptionTaxInvoiceInput({
+            transaction: {
+              id: 'tx_unsettled_2',
+              gatewayPaymentId: 'pf_bad',
+              tenantId: 'tenant-1',
+              amountZar: 299,
+              status: badStatus,
+              gatewayId: 'payfast',
+              createdAt: '2026-12-15T10:00:00.000Z',
+              planId: 'pro',
+            },
+            supplier,
+          }),
+        (err: unknown) =>
+          err instanceof UnsettledTransactionError && err.code === 'TRANSACTION_NOT_PAID'
+      );
+
+      await assert.rejects(
+        () =>
+          generateTaxInvoicePdf({
+            invoiceNumber: 'CW-202612-000099',
+            issueDateIso: '2026-12-15T10:00:00.000Z',
+            status: badStatus.toUpperCase(),
+            paymentReference: 'pf_bad',
+            paymentGateway: 'PAYFAST',
+            supplier,
+            customer: { tenantId: 'tenant-1' },
+            lineItems: [
+              {
+                description: 'CapeWise Pro Plan',
+                quantity: 1,
+                unitPriceExclZar: 260,
+                vatZar: 39,
+                totalInclZar: 299,
+              },
+            ],
+            subtotalZar: 260,
+            vatZar: 39,
+            totalZar: 299,
+          }),
+        (err: unknown) =>
+          err instanceof UnsettledTransactionError && err.code === 'TRANSACTION_NOT_PAID'
+      );
+    }
+
+    // Legacy commercial order with stored sequential invoiceNumber uses it instead of fallback
+    const sequentialComm = buildCommercialOrderTaxInvoiceInput({
+      order: {
+        reference: 'pf_ord_seq_1',
+        amountZar: 450,
+        status: 'PAID',
+        invoiceNumber: 'CW-202612-000003',
+        profile: 'TIER_2_FEASIBILITY',
+      },
+      supplier,
+    });
+    assert.equal(sequentialComm.invoiceNumber, 'CW-202612-000003');
   });
 });

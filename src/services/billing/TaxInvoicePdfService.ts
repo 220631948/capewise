@@ -52,6 +52,30 @@ import { PLAN_CATALOG, calculateVatBreakdownZar } from './planCatalog.ts';
 import type { PaymentTransactionRecord } from './types.ts';
 
 export const SUPPLIER_VAT_NOT_CONFIGURED_CODE = 'SUPPLIER_VAT_NOT_CONFIGURED';
+export const TRANSACTION_NOT_PAID_CODE = 'TRANSACTION_NOT_PAID';
+
+const SETTLED_TRANSACTION_STATUSES = new Set(['succeeded', 'complete', 'paid']);
+
+/**
+ * Returns true only for settled payment statuses eligible for a SARS Section 20
+ * tax invoice (`succeeded`, `complete`, `paid`, case-insensitive).
+ */
+export function isSettledTransactionStatus(status: unknown): boolean {
+  if (typeof status !== 'string') return false;
+  return SETTLED_TRANSACTION_STATUSES.has(status.trim().toLowerCase());
+}
+
+export class UnsettledTransactionError extends Error {
+  public readonly code = TRANSACTION_NOT_PAID_CODE;
+  public readonly statusCode = 409;
+
+  constructor(
+    message = 'Tax invoice is only available for completed paid transactions'
+  ) {
+    super(message);
+    this.name = 'UnsettledTransactionError';
+  }
+}
 
 export interface SupplierTaxProfile {
   legalName: string;
@@ -186,6 +210,9 @@ export function buildSubscriptionTaxInvoiceInput(params: {
   } | null;
 }): TaxInvoiceDocumentInput {
   const { transaction, supplier, tenant } = params;
+  if (!isSettledTransactionStatus(transaction.status)) {
+    throw new UnsettledTransactionError();
+  }
   const vat = calculateVatBreakdownZar(transaction.amountZar);
   const subtotalZar =
     typeof transaction.subtotalZar === 'number' && Number.isFinite(transaction.subtotalZar)
@@ -208,7 +235,7 @@ export function buildSubscriptionTaxInvoiceInput(params: {
   return {
     invoiceNumber,
     issueDateIso: transaction.createdAt || new Date().toISOString(),
-    status: String(transaction.status || 'succeeded').toUpperCase(),
+    status: String(transaction.status).trim().toUpperCase(),
     paymentReference: transaction.gatewayPaymentId || transaction.id,
     paymentGateway: String(transaction.gatewayId || 'payfast').toUpperCase(),
     currency: transaction.currency || 'ZAR',
@@ -322,6 +349,9 @@ export async function generateTaxInvoicePdf(
 ): Promise<GeneratedTaxInvoicePdf> {
   if (!input.supplier?.vatNumber?.trim()) {
     throw new SupplierTaxConfigError();
+  }
+  if (!isSettledTransactionStatus(input.status)) {
+    throw new UnsettledTransactionError();
   }
 
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
@@ -581,6 +611,9 @@ export class TaxInvoicePdfService {
       contactEmail?: string;
     } | null;
   }): Promise<GeneratedTaxInvoicePdf> {
+    if (!isSettledTransactionStatus(params.transaction?.status)) {
+      throw new UnsettledTransactionError();
+    }
     const supplier = this.resolveSupplierProfile();
     const input = buildSubscriptionTaxInvoiceInput({
       transaction: params.transaction,

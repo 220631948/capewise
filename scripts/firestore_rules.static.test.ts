@@ -595,3 +595,15 @@ test('Firestore Rules: /watchlist_monitor_state/{watchlistId} allows owner/super
     '/watchlist_monitor_state/{watchlistId} must deny all client writes'
   );
 });
+
+test('Firestore Rules: /invoice_sequences/{sequenceId} denies all direct client reads and writes', () => {
+  const seqMatch = rulesContent.match(/match\s+\/invoice_sequences\/\{sequenceId\}\s*\{([\s\S]*?)\}/);
+  assert.ok(seqMatch, 'match /invoice_sequences/{sequenceId} rule block must exist in firestore.rules');
+  const body = seqMatch[1];
+
+  assert.match(
+    body,
+    /allow read, write:\s*if\s+false;/,
+    '/invoice_sequences/{sequenceId} must deny all client reads and writes (Admin SDK only)'
+  );
+});

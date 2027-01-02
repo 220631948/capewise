@@ -40,11 +40,13 @@
 
 import {
   isPlanTier,
+  isSubscriptionEntitledForPeriod,
   VALID_BILLING_CYCLES,
   VALID_CREDIT_PACK_IDS,
   type BillingCycle,
   type CreditPackId,
   type PlanTier,
+  type SubscriptionRecord,
 } from './types.js';
 
 export type PaidPlanTier = Exclude<PlanTier, 'free'>;
@@ -321,4 +323,43 @@ export function calculateVatBreakdownZar(grossZar: number): {
     vatZar,
     vatRate: SA_VAT_RATE,
   };
+}
+
+/**
+ * Computes the effective workspace seat limit (`maxUsers`) for a tenant.
+ *
+ * When a subscription record exists, paid seat caps remain active for as long as
+ * `isSubscriptionEntitledForPeriod(subscription, now)` is true (including an active
+ * `cancelAtPeriodEnd` grace period prior to `currentPeriodEnd`), and automatically
+ * fall back to `PLAN_CATALOG.free.maxUsers` once the period expires — even if no
+ * follow-up downgrade webhook arrived.
+ */
+export function resolveEffectiveMaxUsers(
+  subscription: (Pick<SubscriptionRecord, 'status' | 'cancelAtPeriodEnd' | 'currentPeriodEnd'> & {
+    planId?: PlanTier;
+    maxUsers?: number;
+  }) | null | undefined,
+  tenantMaxUsers?: unknown,
+  now: Date | number = Date.now()
+): number {
+  if (subscription) {
+    if (isSubscriptionEntitledForPeriod(subscription, now)) {
+      const contractedMaxUsers =
+        typeof subscription.maxUsers === 'number' &&
+        Number.isFinite(subscription.maxUsers) &&
+        subscription.maxUsers > 0
+          ? subscription.maxUsers
+          : subscription.planId && isPlanTier(subscription.planId)
+            ? PLAN_CATALOG[subscription.planId].maxUsers
+            : PLAN_CATALOG.free.maxUsers;
+      return contractedMaxUsers;
+    }
+    return PLAN_CATALOG.free.maxUsers;
+  }
+
+  const fallbackTenantMax = Number(tenantMaxUsers);
+  if (Number.isFinite(fallbackTenantMax) && fallbackTenantMax > 0) {
+    return fallbackTenantMax;
+  }
+  return PLAN_CATALOG.free.maxUsers;
 }
