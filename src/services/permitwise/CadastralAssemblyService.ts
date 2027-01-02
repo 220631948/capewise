@@ -77,7 +77,9 @@ import type {
   AssemblyCluster,
   AssemblyEvaluationRequest,
   AssemblyEvaluationResult,
+  AssemblyLayerCoverageStatus,
   AssemblyParcelSummary,
+  AssemblyServitudeSummary,
   AssemblyZoningSlice,
   CadastralParcelInput,
 } from '../../types/siteAssembly';
@@ -396,12 +398,54 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
     });
   }
 
-  if (internalCommonBoundaryLengthMeters > 0) {
+  const totalAssembledAreaSqm =
+    Math.round(clusters.reduce((sum, cluster) => sum + cluster.totalAreaSqm, 0) * 100) / 100;
+
+  const validServitudeOverlaps = (request.options?.servitudeOverlaps ?? []).filter(
+    (item) => typeof item.encumberedAreaSqm === 'number' && Number.isFinite(item.encumberedAreaSqm) && item.encumberedAreaSqm > 0,
+  );
+  const servitudeCoverageStatus: AssemblyLayerCoverageStatus =
+    request.options?.servitudeLayerCoverage ??
+    (validServitudeOverlaps.length > 0
+      ? (validServitudeOverlaps.find((item) => item.coverageStatus)?.coverageStatus ?? 'USER_SUPPLIED_UNVERIFIED')
+      : 'UNKNOWN_COVERAGE');
+
+  let servitudeSummary: AssemblyServitudeSummary | undefined;
+  if (validServitudeOverlaps.length > 0) {
+    const totalEncumberedAreaSqm =
+      Math.round(validServitudeOverlaps.reduce((sum, item) => sum + item.encumberedAreaSqm, 0) * 100) / 100;
+    const encumberedPercent =
+      totalAssembledAreaSqm > 0
+        ? Math.min(100, Math.round((totalEncumberedAreaSqm / totalAssembledAreaSqm) * 10000) / 100)
+        : 0;
+    servitudeSummary = {
+      totalEncumberedAreaSqm,
+      encumberedPercent,
+      overlapCount: validServitudeOverlaps.length,
+      coverageStatus: servitudeCoverageStatus,
+    };
+
+    const affectedSg26s = Array.from(
+      new Set(validServitudeOverlaps.flatMap((item) => item.affectedSg26s ?? [])),
+    );
+    const boundaryNote =
+      internalCommonBoundaryLengthMeters > 0
+        ? ` Additionally, ${internalCommonBoundaryLengthMeters.toFixed(1)} m of dissolved internal boundary requires title-deed verification.`
+        : '';
+
+    advisories.push({
+      code: 'SERVITUDE_INVESTIGATION_ADVISORY',
+      severity: 'WARNING',
+      title: 'Servitude corridor overlap reduces buildable assemblage footprint',
+      message: `${validServitudeOverlaps.length} servitude corridor(s) encumber approximately ${totalEncumberedAreaSqm.toFixed(1)} m² (${encumberedPercent.toFixed(1)}% of assembled area) [coverage: ${servitudeCoverageStatus}]. Registered servitudes do not lapse on consolidation and require formal title-deed and valuation review.${boundaryNote}`,
+      ...(affectedSg26s.length > 0 ? { affectedSg26s } : {}),
+    });
+  } else if (internalCommonBoundaryLengthMeters > 0) {
     advisories.push({
       code: 'SERVITUDE_INVESTIGATION_ADVISORY',
       severity: 'INFO',
       title: 'Internal boundaries dissolved — check registered servitudes',
-      message: `About ${internalCommonBoundaryLengthMeters.toFixed(1)} m of internal boundary falls away for building setback purposes. Registered servitudes (stormwater, sewer, electricity) along that line do not lapse on consolidation and must be checked against the title deeds.`,
+      message: `About ${internalCommonBoundaryLengthMeters.toFixed(1)} m of internal boundary falls away for building setback purposes. Authoritative municipal servitude GIS coverage is ${servitudeCoverageStatus}; registered servitudes (stormwater, sewer, electricity) along that line do not lapse on consolidation and must be checked against the title deeds.`,
     });
   }
 
@@ -437,12 +481,14 @@ export function evaluateAssembly(request: AssemblyEvaluationRequest): AssemblyEv
     clusters,
     primaryCluster,
     disconnectedParcels,
-    totalAssembledAreaSqm: Math.round(clusters.reduce((sum, cluster) => sum + cluster.totalAreaSqm, 0) * 100) / 100,
+    totalAssembledAreaSqm,
     internalCommonBoundaryLengthMeters: Math.round(internalCommonBoundaryLengthMeters * 100) / 100,
     ...(minimumClusterDistanceMeters !== undefined ? { minimumClusterDistanceMeters } : {}),
     parcels: normalizedParcels,
     adjoiningPairs,
     advisories,
+    servitudeCoverageStatus,
+    ...(servitudeSummary ? { servitudeSummary } : {}),
     evaluatedAt: new Date().toISOString(),
     versionPinned: { engineVersion: ENGINE_VERSION, dmsVersion: DMS_VERSION },
   };

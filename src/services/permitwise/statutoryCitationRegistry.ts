@@ -90,7 +90,10 @@ export type StatutoryCitationKey =
   | 'WCLA_SECTION_34_1_E_V_WORSHIP'
   | 'WCLA_SECTION_36_1_B_ZONING'
   | 'WCLA_SECTION_59_1_TRADING_HOURS'
-  | 'WCLA_REGULATIONS_2011';
+  | 'WCLA_REGULATIONS_2011'
+  | 'EXPROPRIATION_ACT_2024_SECTION_12_1'
+  | 'EXPROPRIATION_ACT_2024_SECTION_12_3'
+  | 'EXPROPRIATION_ACT_2024_SECTIONS_7_11';
 
 export interface StatutoryCitationEntry {
   readonly key: StatutoryCitationKey;
@@ -207,18 +210,18 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
   ROAD_RESERVE_WIDENING: {
     key: 'ROAD_RESERVE_WIDENING',
     statuteName:
-      'Constitution of the Republic of South Africa, 1996; Roads Ordinance 19 of 1976; CoCT MPBL 2015',
+      'Constitution of the Republic of South Africa, 1996; Expropriation Act 13 of 2024; Roads Ordinance 19 of 1976; CoCT MPBL 2015',
     sectionRef:
-      'Constitution Section 25(2)-(3); Roads Ordinance 19 of 1976; MPBL Sections 49, 50, and 66',
+      'Constitution Section 25(2)-(3); Expropriation Act 13 of 2024 Sections 7-11, 12(1), and 12(3); Roads Ordinance 19 of 1976; MPBL Sections 49, 50, and 66',
     fullCitation:
-      'Constitution Section 25(2)-(3), Roads Ordinance 19 of 1976, and MPBL Sections 49, 50, and 66',
+      'Constitution Section 25(2)-(3), Expropriation Act 13 of 2024 Sections 7-11, 12(1), and 12(3), Roads Ordinance 19 of 1976, and MPBL Sections 49, 50, and 66',
     noticePrefix:
-      'Constitution Section 25(2)-(3) / Roads Ordinance 19 of 1976 / MPBL Sections 49, 50, and 66',
-    checklistLabel: 'Road Reserve Widening & Proportional Cession Review',
+      'Constitution Section 25(2)-(3) / Expropriation Act 13 of 2024 Sections 7-11 & 12(1)-(3) / Roads Ordinance 19 of 1976 / MPBL Sections 49, 50, and 66',
+    checklistLabel: 'Road Reserve Widening, Expropriation Act 13 of 2024 & Proportional Cession Review',
     sourceRef:
-      'Constitution Section 25(2)-(3); Roads Ordinance 19 of 1976; MPBL Sections 49, 50, and 66',
+      'Constitution Section 25(2)-(3); Expropriation Act 13 of 2024 Sections 7-11, 12(1), and 12(3); Roads Ordinance 19 of 1976; MPBL Sections 49, 50, and 66',
     verificationNote:
-      'Primary source: Compulsory acquisition for road widening requires just and equitable compensation under Constitution Section 25(2)-(3) and Roads Ordinance 19 of 1976; cession without compensation applies only as a proportional development condition under MPBL Sections 49, 50, and 66.',
+      'Primary source: Compulsory acquisition for road widening requires just and equitable compensation under Constitution Section 25(2)-(3), Expropriation Act 13 of 2024 Sections 7-11 and 12(1) (with Section 12(3) nil-compensation criteria subject to judicial oversight), and Roads Ordinance 19 of 1976; cession without compensation applies only as a proportional development condition under MPBL Sections 49, 50, and 66.',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [49, 50, 66],
   },
@@ -804,6 +807,45 @@ export const STATUTORY_CITATION_REGISTRY: Readonly<Record<StatutoryCitationKey, 
     sourceRef: 'Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941)',
     verificationNote:
       'Primary source: Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941) prescribe DLO proximity reporting, notice forms, and application procedures under the Western Cape Liquor Act 4 of 2008.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  EXPROPRIATION_ACT_2024_SECTION_12_1: {
+    key: 'EXPROPRIATION_ACT_2024_SECTION_12_1',
+    statuteName: 'Expropriation Act (Act 13 of 2024)',
+    sectionRef: 'Expropriation Act 13 of 2024 Section 12(1)',
+    fullCitation: 'Expropriation Act 13 of 2024 Section 12(1) (Just and Equitable Compensation)',
+    noticePrefix: 'Expropriation Act 13 of 2024 Section 12(1)',
+    checklistLabel: 'Just and Equitable Compensation Assessment (Section 12(1))',
+    sourceRef: 'Expropriation Act 13 of 2024 Section 12(1)',
+    verificationNote:
+      'Primary source: Expropriation Act 13 of 2024 Section 12(1) requires compensation to be just and equitable, reflecting an equitable balance between the public interest and the interests of affected owners, having regard to current use, history of acquisition, market value, direct state investment/subsidy, and the purpose of expropriation.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  EXPROPRIATION_ACT_2024_SECTION_12_3: {
+    key: 'EXPROPRIATION_ACT_2024_SECTION_12_3',
+    statuteName: 'Expropriation Act (Act 13 of 2024)',
+    sectionRef: 'Expropriation Act 13 of 2024 Section 12(3)',
+    fullCitation: 'Expropriation Act 13 of 2024 Section 12(3) (Nil-Compensation Criteria)',
+    noticePrefix: 'Expropriation Act 13 of 2024 Section 12(3)',
+    checklistLabel: 'Section 12(3) Nil-Compensation Risk Screening',
+    sourceRef: 'Expropriation Act 13 of 2024 Section 12(3)',
+    verificationNote:
+      'Primary source: Expropriation Act 13 of 2024 Section 12(3) sets out non-exhaustive public-interest circumstances where it may be just and equitable for nil compensation to be paid (including land held solely for appreciation without development intent, unused organ-of-state land, abandoned land, and land where state subsidy equals or exceeds market value), subject to all relevant circumstances and court determination.',
+    schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
+    mpblSections: [],
+  },
+  EXPROPRIATION_ACT_2024_SECTIONS_7_11: {
+    key: 'EXPROPRIATION_ACT_2024_SECTIONS_7_11',
+    statuteName: 'Expropriation Act (Act 13 of 2024)',
+    sectionRef: 'Expropriation Act 13 of 2024 Sections 7 to 11',
+    fullCitation: 'Expropriation Act 13 of 2024 Sections 7 to 11 (Notice, Vesting, Verification & Compensation Offer)',
+    noticePrefix: 'Expropriation Act 13 of 2024 Sections 7-11',
+    checklistLabel: 'Expropriation Procedural Milestones (Sections 7 to 11)',
+    sourceRef: 'Expropriation Act 13 of 2024 Sections 7 to 11',
+    verificationNote:
+      'Primary source: Expropriation Act 13 of 2024 Sections 7 to 11 govern notice of intention to expropriate and investigation (s7), notice of expropriation (s8), vesting and possession (s9), verification of unregistered rights (s10), and consequence of expropriation of unregistered rights / offer and determination of compensation (s11).',
     schemeVersionId: ACTIVE_SCHEME_VERSION_ID,
     mpblSections: [],
   },

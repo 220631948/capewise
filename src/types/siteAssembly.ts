@@ -227,6 +227,27 @@ export interface CadastralParcelInput {
   geometry: Feature<Polygon | MultiPolygon>;
 }
 
+export type AssemblyLayerCoverageStatus =
+  | 'UNKNOWN_COVERAGE'
+  | 'USER_SUPPLIED_UNVERIFIED'
+  | 'SERVER_VERIFIED_SPATIAL';
+
+export interface AssemblyServitudeOverlapMetric {
+  servitudeType?: string;
+  corridorWidthMeters?: number;
+  encumberedAreaSqm: number;
+  encumberedPercent?: number;
+  coverageStatus?: AssemblyLayerCoverageStatus;
+  affectedSg26s?: string[];
+}
+
+export interface AssemblyServitudeSummary {
+  totalEncumberedAreaSqm: number;
+  encumberedPercent: number;
+  overlapCount: number;
+  coverageStatus: AssemblyLayerCoverageStatus;
+}
+
 export interface AssemblyEvaluationRequest {
   parcels: CadastralParcelInput[];
   options?: {
@@ -234,6 +255,10 @@ export interface AssemblyEvaluationRequest {
     snapToleranceMm?: number;
     /** When false, split zoning escalates to a BLOCKER advisory. Default true. */
     allowSplitZoning?: boolean;
+    /** Optional structured servitude corridor overlap metrics across the assemblage. */
+    servitudeOverlaps?: AssemblyServitudeOverlapMetric[];
+    /** Explicit coverage status for municipal servitude GIS layers (fails closed to UNKNOWN_COVERAGE). */
+    servitudeLayerCoverage?: AssemblyLayerCoverageStatus;
   };
 }
 
@@ -301,6 +326,10 @@ export interface AssemblyEvaluationResult {
   parcels?: AssemblyParcelSummary[];
   adjoiningPairs?: AssemblyAdjoiningPair[];
   advisories: AssemblyAdvisoryNotice[];
+  /** Fail-closed coverage status for municipal servitude layers (defaults to UNKNOWN_COVERAGE). */
+  servitudeCoverageStatus?: AssemblyLayerCoverageStatus;
+  /** Structured summary when servitude overlap metrics are provided. */
+  servitudeSummary?: AssemblyServitudeSummary;
   evaluatedAt: string;
   versionPinned: {
     engineVersion: string;

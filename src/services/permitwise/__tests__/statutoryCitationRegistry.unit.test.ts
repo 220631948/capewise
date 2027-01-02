@@ -74,8 +74,24 @@ describe('statutoryCitationRegistry', () => {
 
     const road = getStatutoryCitation('ROAD_RESERVE_WIDENING');
     assert.ok(road.fullCitation.includes('Constitution Section 25(2)-(3)'));
+    assert.ok(road.fullCitation.includes('Expropriation Act 13 of 2024'));
     assert.ok(road.fullCitation.includes('Roads Ordinance 19 of 1976'));
     assert.ok(road.fullCitation.includes('MPBL Sections 49, 50, and 66'));
+
+    const exprop12_1 = getStatutoryCitation('EXPROPRIATION_ACT_2024_SECTION_12_1');
+    assert.ok(exprop12_1.fullCitation.includes('Expropriation Act 13 of 2024'));
+    assert.ok(exprop12_1.fullCitation.includes('Section 12(1)'));
+    assert.deepStrictEqual(exprop12_1.mpblSections, []);
+
+    const exprop12_3 = getStatutoryCitation('EXPROPRIATION_ACT_2024_SECTION_12_3');
+    assert.ok(exprop12_3.fullCitation.includes('Expropriation Act 13 of 2024'));
+    assert.ok(exprop12_3.fullCitation.includes('Section 12(3)'));
+    assert.deepStrictEqual(exprop12_3.mpblSections, []);
+
+    const exprop7_11 = getStatutoryCitation('EXPROPRIATION_ACT_2024_SECTIONS_7_11');
+    assert.ok(exprop7_11.fullCitation.includes('Expropriation Act 13 of 2024'));
+    assert.ok(exprop7_11.fullCitation.includes('Sections 7 to 11'));
+    assert.deepStrictEqual(exprop7_11.mpblSections, []);
 
     const slope = getStatutoryCitation('STEEP_SLOPE_GEOTECHNICAL');
     assert.ok(slope.fullCitation.includes('CoCT MPBL Schedule 3 (DMS) Item 126'));

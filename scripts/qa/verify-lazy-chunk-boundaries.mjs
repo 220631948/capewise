@@ -103,6 +103,7 @@ export const FORBIDDEN_STATIC_IMPORTS = [
       'OpportunityScoreCard',
       'Planning3DMassingView',
       'InfrastructureSitingPanel',
+      'PartialTakingSimulator',
     ],
   },
   {
