@@ -14,7 +14,12 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { VerifyReportPage, formatVerificationTimestamp } from '../VerifyReportPage';
+import {
+  VerifyReportPage,
+  formatVerificationTimestamp,
+  getVerificationStatusTone,
+  getComputedDigestToneClass,
+} from '../VerifyReportPage';
 
 function installDomGlobals(url = 'http://localhost/verify') {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', { url });
@@ -209,6 +214,33 @@ test('5. Verification card with missing/invalid verifiedAt and scheme warning re
     assert.ok(!text.includes('ADR-0022'), 'Must not expose ADR-0022');
     assert.ok(!text.includes('PBI-042'), 'Must not expose PBI-042');
     assert.ok(!/\b(?:PBI|ADR|SPEC)-\d+/i.test(text), 'Must not expose any PBI-/ADR-/SPEC- token');
+
+    // Tampered seals must style claims 1-3 and metadata accents with error tone, never green success
+    for (const testId of ['verification-claim-integrity', 'verification-claim-issuer', 'verification-claim-source']) {
+      const claimEl = container.querySelector(`[data-testid="${testId}"]`);
+      assert.ok(claimEl, `Expected ${testId} element`);
+      assert.strictEqual(claimEl.getAttribute('data-verification-tone'), 'error');
+      assert.ok(claimEl.className.includes('text-state-error'), `${testId} must use text-state-error on tampered`);
+      assert.ok(!claimEl.className.includes('text-state-success'), `${testId} must not use text-state-success on tampered`);
+      const iconSvg = claimEl.querySelector('svg');
+      assert.ok(iconSvg, `${testId} must render an icon`);
+      assert.ok(
+        (iconSvg.getAttribute('class') || '').includes('lucide-shield-x'),
+        `${testId} must render ShieldX icon on tampered, got: ${iconSvg.getAttribute('class')}`
+      );
+    }
+    for (const metaId of [
+      'verification-profile-classification',
+      'verification-erf-icon',
+      'verification-zoning-code',
+      'verification-claims-icon',
+    ]) {
+      const metaEl = container.querySelector(`[data-testid="${metaId}"]`);
+      assert.ok(metaEl, `Expected ${metaId} element`);
+      const cls = metaEl.getAttribute('class') || '';
+      assert.ok(cls.includes('text-state-error'), `${metaId} must use text-state-error on tampered, got: ${cls}`);
+      assert.ok(!cls.includes('text-state-success'), `${metaId} must not use text-state-success on tampered`);
+    }
   } finally {
     await act(async () => {
       root.unmount();
@@ -1210,6 +1242,252 @@ test('17. /verify?code=CW-EPC12345 query parameter resolves seal automatically',
     const text = container.textContent || '';
     assert.ok(text.includes('104958'), 'Verified certificate ERF should render for ?code= query');
     assert.ok(text.includes('CW-EPC12345'), 'Verified shortcode should render for ?code= query');
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('18. getVerificationStatusTone and getComputedDigestToneClass map all states cleanly', () => {
+  assert.strictEqual(getVerificationStatusTone({ status: 'verified', artifactVerified: true }).tone, 'success');
+  assert.strictEqual(getVerificationStatusTone({ status: 'verified', artifactVerified: true }).textClass, 'text-state-success');
+  assert.strictEqual(getVerificationStatusTone({ status: 'verified', artifactVerified: false }).tone, 'warning');
+  assert.strictEqual(getVerificationStatusTone({ status: 'verified' }).tone, 'warning');
+  assert.strictEqual(getVerificationStatusTone({ status: 'unregistered', artifactVerified: false }).tone, 'warning');
+  assert.strictEqual(getVerificationStatusTone({ status: 'tampered', artifactVerified: false }).tone, 'error');
+  assert.strictEqual(getVerificationStatusTone({ status: 'tampered', artifactVerified: false }).textClass, 'text-state-error');
+
+  assert.strictEqual(getComputedDigestToneClass('match'), 'text-state-success');
+  assert.strictEqual(getComputedDigestToneClass('tampered'), 'text-state-error');
+  assert.strictEqual(getComputedDigestToneClass('not_found'), 'text-state-warning');
+  assert.strictEqual(getComputedDigestToneClass('error'), 'text-state-warning');
+  assert.strictEqual(getComputedDigestToneClass('idle'), 'text-fg-secondary');
+});
+
+test('19. Metadata-only (artifactVerified: false and undefined) seals render warning tone and AlertTriangle on claims 1-3', async () => {
+  for (const artifactVerified of [false, undefined] as const) {
+    const env = installDomGlobals('http://localhost/verify/CW-META1234');
+    const prevFetch = globalThis.fetch;
+
+    globalThis.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () =>
+          buildSampleVerification({
+            status: 'verified',
+            shortCode: 'CW-META1234',
+            artifactVerified,
+          }),
+      }) as unknown as Response) as typeof fetch;
+
+    const { createRoot } = await import('react-dom/client');
+    const container = env.dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/verify/CW-META1234'] },
+            React.createElement(
+              Routes,
+              null,
+              React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+            )
+          )
+        );
+      });
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      for (const testId of ['verification-claim-integrity', 'verification-claim-issuer', 'verification-claim-source']) {
+        const claimEl = container.querySelector(`[data-testid="${testId}"]`);
+        assert.ok(claimEl, `Expected ${testId} for artifactVerified=${String(artifactVerified)}`);
+        assert.strictEqual(claimEl.getAttribute('data-verification-tone'), 'warning');
+        assert.ok(claimEl.className.includes('text-state-warning'));
+        assert.ok(!claimEl.className.includes('text-state-success'));
+        const iconSvg = claimEl.querySelector('svg');
+        assert.ok(
+          iconSvg && (iconSvg.getAttribute('class') || '').includes('lucide-triangle-alert'),
+          `${testId} must render AlertTriangle icon for metadata-only seal, got: ${iconSvg?.getAttribute('class')}`
+        );
+      }
+      for (const metaId of [
+        'verification-profile-classification',
+        'verification-erf-icon',
+        'verification-zoning-code',
+        'verification-claims-icon',
+      ]) {
+        const metaEl = container.querySelector(`[data-testid="${metaId}"]`);
+        const cls = metaEl?.getAttribute('class') || '';
+        assert.ok(cls.includes('text-state-warning'), `${metaId} must use text-state-warning, got: ${cls}`);
+        assert.ok(!cls.includes('text-state-success'), `${metaId} must not use text-state-success`);
+      }
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      globalThis.fetch = prevFetch;
+      env.restore();
+    }
+  }
+});
+
+test('20. Byte-verified (artifactVerified: true) seals render green success tone and CheckCircle2 on claims 1-3', async () => {
+  const env = installDomGlobals('http://localhost/verify/CW-BYTE1234');
+  const prevFetch = globalThis.fetch;
+
+  globalThis.fetch = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        buildSampleVerification({
+          status: 'verified',
+          shortCode: 'CW-BYTE1234',
+          artifactVerified: true,
+        }),
+    }) as unknown as Response) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify/CW-BYTE1234'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    for (const testId of ['verification-claim-integrity', 'verification-claim-issuer', 'verification-claim-source']) {
+      const claimEl = container.querySelector(`[data-testid="${testId}"]`);
+      assert.ok(claimEl, `Expected ${testId}`);
+      assert.strictEqual(claimEl.getAttribute('data-verification-tone'), 'success');
+      assert.ok(claimEl.className.includes('text-state-success'));
+      const iconSvg = claimEl.querySelector('svg');
+      assert.ok(
+        iconSvg && (iconSvg.getAttribute('class') || '').includes('lucide-circle-check'),
+        `${testId} must render CheckCircle2 icon for byte-verified seal, got: ${iconSvg?.getAttribute('class')}`
+      );
+    }
+    for (const metaId of [
+      'verification-profile-classification',
+      'verification-erf-icon',
+      'verification-zoning-code',
+      'verification-claims-icon',
+    ]) {
+      const metaEl = container.querySelector(`[data-testid="${metaId}"]`);
+      const cls = metaEl?.getAttribute('class') || '';
+      assert.ok(cls.includes('text-state-success'), `${metaId} must use text-state-success, got: ${cls}`);
+    }
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    globalThis.fetch = prevFetch;
+    env.restore();
+  }
+});
+
+test('21. Tampered PDF dropzone digest styles computed SHA-256 with text-state-error instead of text-state-success', async () => {
+  const env = installDomGlobals('http://localhost/verify/CW-A1B2C3D4');
+  installCryptoSubtle(env.dom);
+  const prevFetch = globalThis.fetch;
+
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (init?.method === 'POST' && url.includes('/artifact')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () =>
+          buildSampleVerification({
+            status: 'tampered',
+            shortCode: 'CW-A1B2C3D4',
+            artifactVerified: false,
+            claims: {
+              integrityClaim: 'SHA-256 of submitted bytes does NOT match sealed record digest',
+              issuerAuthenticityClaim: 'Seal issued by CapeWise ReportSealEngine',
+              sourceTruthClaim: 'Cannot confirm source truth — artefact bytes have been modified post-seal',
+              professionalApprovalClaim: 'Not applicable — artefact integrity failed',
+            },
+          }),
+      } as unknown as Response;
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => buildSampleVerification({ status: 'verified', artifactVerified: false }),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const { createRoot } = await import('react-dom/client');
+  const container = env.dom.window.document.getElementById('app')!;
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/verify/CW-A1B2C3D4'] },
+          React.createElement(
+            Routes,
+            null,
+            React.createElement(Route, { path: '/verify/:sealId', element: React.createElement(VerifyReportPage) })
+          )
+        )
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const fileInput = container.querySelector('#file-upload-input') as HTMLInputElement;
+    assert.ok(fileInput, 'Expected PDF file upload input');
+    const tamperedPdf = createMockFile('tampered-dossier.pdf', 'application/pdf', '%PDF-1.4 tampered');
+    Object.defineProperty(fileInput, 'files', { value: [tamperedPdf], configurable: true });
+
+    await act(async () => {
+      fileInput.dispatchEvent(new env.dom.window.Event('change', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const digestEl = container.querySelector('[data-testid="computed-file-sha"]');
+    assert.ok(digestEl, 'Expected computed-file-sha digest element');
+    assert.ok(
+      digestEl.className.includes('text-state-error'),
+      `Tampered digest must use text-state-error, got: ${digestEl.className}`
+    );
+    assert.ok(
+      !digestEl.className.includes('text-state-success'),
+      'Tampered digest must not use text-state-success'
+    );
+    assert.strictEqual(
+      container.querySelector('[data-testid="verification-claim-integrity"]')?.getAttribute('data-verification-tone'),
+      'error'
+    );
   } finally {
     await act(async () => {
       root.unmount();

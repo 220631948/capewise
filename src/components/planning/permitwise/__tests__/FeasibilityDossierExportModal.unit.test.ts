@@ -923,7 +923,7 @@ test('15. Prepaid credit_pack banner displays live balance, confirms 1-credit de
         new Response(
           JSON.stringify({
             shortCode: dossierPayload.legalAndProvenance.shortCode,
-            verificationPath: `/api/reports/verify/${dossierPayload.legalAndProvenance.shortCode}`,
+            verificationPath: `/verify/${dossierPayload.legalAndProvenance.shortCode}`,
           }),
           {
             status: 200,
@@ -995,6 +995,16 @@ test('15. Prepaid credit_pack banner displays live balance, confirms 1-credit de
         await flushMicrotasks(12);
 
         assert.equal(sealCalls, 1, 'Download must register the official cryptographic seal');
+        const portalLink = document.querySelector('[data-testid="seal-verification-portal-link"]') as HTMLAnchorElement | null;
+        assert.ok(portalLink, 'Registered seal banner must render a clickable verification portal link');
+        assert.equal(portalLink.tagName, 'A', 'Verification portal link must be an anchor element');
+        assert.equal(
+          portalLink.getAttribute('href'),
+          `/verify/${dossierPayload.legalAndProvenance.shortCode}`,
+          'Portal link href must point to /verify/<shortCode>'
+        );
+        assert.equal(portalLink.getAttribute('target'), '_blank', 'Portal link must open in a new tab');
+        assert.equal(portalLink.getAttribute('rel'), 'noopener noreferrer', 'Portal link must set rel="noopener noreferrer"');
         assert.ok(statusCalls > statusCallsBefore, 'Download must refresh entitlement status after export');
         const updatedBanner = document.querySelector('[data-testid="credit-pack-entitlement-banner"]');
         assert.ok(updatedBanner, 'Prepaid credit banner must remain visible with 1 credit left');
@@ -1311,4 +1321,32 @@ test('17. Zoned TIER_2_FEASIBILITY PDF preserves 6-card statutory envelope grid 
       `TIER_1_FACTUAL (${zoning}) must not render Page 2 feasibility sections`
     );
   }
+});
+
+test('17. normalizeVerificationPortalPath converts legacy /api/reports/verify/ paths and falls back to /verify/<shortCode>', async () => {
+  const { normalizeVerificationPortalPath } = await import('../FeasibilityDossierExportModal');
+  assert.strictEqual(
+    normalizeVerificationPortalPath('/verify/CW-12345678', 'CW-12345678'),
+    '/verify/CW-12345678'
+  );
+  assert.strictEqual(
+    normalizeVerificationPortalPath('/api/reports/verify/CW-12345678', 'CW-12345678'),
+    '/verify/CW-12345678'
+  );
+  assert.strictEqual(
+    normalizeVerificationPortalPath('/api/reports/verify/', 'CW-12345678'),
+    '/verify/CW-12345678'
+  );
+  assert.strictEqual(
+    normalizeVerificationPortalPath(undefined, 'CW-12345678'),
+    '/verify/CW-12345678'
+  );
+  assert.strictEqual(
+    normalizeVerificationPortalPath('', 'CW-12345678'),
+    '/verify/CW-12345678'
+  );
+  assert.strictEqual(
+    normalizeVerificationPortalPath('javascript:alert(1)', 'CW-12345678'),
+    '/verify/CW-12345678'
+  );
 });

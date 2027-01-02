@@ -8025,7 +8025,7 @@ async function startServer() {
         status: 'sealed',
         sealId: sealRecord.id,
         shortCode: sealRecord.shortCode,
-        verificationPath: `/api/reports/verify/${sealRecord.shortCode}`,
+        verificationPath: `/verify/${sealRecord.shortCode}`,
         dossierProfile: String(payload.dossierProfile || ''),
       });
     } catch (err) {
