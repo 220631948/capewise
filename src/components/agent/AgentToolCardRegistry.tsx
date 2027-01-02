@@ -47,6 +47,9 @@
  *   Output: Deduplicated AgentToolCardEntry[] rendered via AgentToolCardRenderer
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added generic_fallback card entry and GenericToolFallbackCard
+ *     dispatch so all 31 registered tools render structured summary cards while
+ *     keeping the 8 typed guards as highest priority.
  *   - 2026-12-31: Initial creation registering 8 typed agent tool cards.
  *
  * AI AGENT NOTES:
@@ -77,6 +80,7 @@ import {
 import { FloodRiskCard } from '@/components/agent/cards/FloodRiskCard';
 import { AgentGridCapacityCard } from '@/components/agent/cards/AgentGridCapacityCard';
 import { AgentDevelopmentPipelineCard } from '@/components/agent/cards/AgentDevelopmentPipelineCard';
+import { GenericToolFallbackCard } from '@/components/agent/cards/GenericToolFallbackCard';
 
 export type RegisteredCardToolName =
   | 'coct_municipal_rates'
@@ -144,6 +148,14 @@ export type AgentToolCardEntry =
       payloadIndex: number;
       toolName: 'development_pipeline';
       payload: DevelopmentPipelineResult;
+    }
+  | {
+      key: string;
+      stepId: string;
+      payloadIndex: number;
+      toolName: 'generic_fallback';
+      sourceToolName: string;
+      payload: Record<string, unknown>;
     };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -399,12 +411,30 @@ export function extractToolCardsFromContent(
       }
     }
 
+    let matchedTyped = false;
     for (const reg of AGENT_TOOL_CARD_REGISTRY) {
       if (reg.toolName === declaredRegistration?.toolName) continue;
       const matched = buildTypedCardEntry(stepId, idx, reg.toolName, block.data);
       if (matched) {
         entries.push(matched);
+        matchedTyped = true;
         break;
+      }
+    }
+
+    if (!matchedTyped) {
+      const normalizedPayload: Record<string, unknown> = Array.isArray(block.data)
+        ? { count: block.data.length, items: block.data }
+        : (block.data as Record<string, unknown>);
+      if (Object.keys(normalizedPayload).length > 0) {
+        entries.push({
+          key: `${stepId}:${idx}`,
+          stepId,
+          payloadIndex: idx,
+          toolName: 'generic_fallback',
+          sourceToolName: toolName || 'unknown_tool',
+          payload: normalizedPayload,
+        });
       }
     }
   }
@@ -463,6 +493,14 @@ export const AgentToolCardRenderer: React.FC<AgentToolCardRendererProps> = ({
     case 'development_pipeline':
       return (
         <AgentDevelopmentPipelineCard payload={entry.payload} className={className} />
+      );
+    case 'generic_fallback':
+      return (
+        <GenericToolFallbackCard
+          sourceToolName={entry.sourceToolName}
+          payload={entry.payload}
+          className={className}
+        />
       );
   }
 };

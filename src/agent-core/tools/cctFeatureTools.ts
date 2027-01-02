@@ -342,9 +342,17 @@ export function createCctFeatureTools(
         fc.features[0]?.properties?.ZONING_CODE ??
         fc.features[0]?.properties?.INT_ZONE_CODE ??
         'unknown';
+      const boundedFeatures = fc.features.slice(0, 5);
       return {
         content: [
-          { type: 'json', data: { ...summarize(fc), zoneCode: String(zoneCode) } },
+          {
+            type: 'json',
+            data: {
+              ...summarize(fc),
+              zoneCode: String(zoneCode),
+              features: boundedFeatures,
+            },
+          },
           { type: 'text', text: `Zoning code at point: ${String(zoneCode)}` },
         ],
         evidence: [

@@ -41,6 +41,9 @@
  *     ToolResult with JSON array of comparable candidates + Tier-1 EvidenceItem
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Retained parcel geometry and centroid coordinates inside
+ *     normalizeComparable so UnifiedIntelligenceRail can plot comparable parcels
+ *     on the map scratchpad while preserving all existing summary fields.
  *   - 2026-11-06: Initial implementation. Fills the agent-core gap for
  *     property comparables; the UI ComparableSalesFinder component had no
  *     backing agent tool. Uses demo-fixture cadastre provenance consistent
@@ -54,6 +57,7 @@
  *   - Zero-cost (cents): read-only public FeatureServer query.
  * ============================================================
  */
+import type { Geometry } from 'geojson';
 import type {
   AgentToolContext,
   CapeWiseTool,
@@ -82,6 +86,8 @@ export interface CctComparableRecord {
   suburb: string | null;
   ward: string | null;
   distanceMeters: number | null;
+  coordinates?: [number, number] | null;
+  geometry?: Geometry | null;
 }
 
 function makeComparableEvidence(
@@ -106,7 +112,124 @@ function makeComparableEvidence(
   };
 }
 
-function normalizeComparable(
+const VALID_GEOMETRY_TYPES = new Set<Geometry['type']>([
+  'Point',
+  'MultiPoint',
+  'LineString',
+  'MultiLineString',
+  'Polygon',
+  'MultiPolygon',
+]);
+
+function isFinitePosition(value: unknown): value is [number, number] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 2 &&
+    typeof value[0] === 'number' &&
+    typeof value[1] === 'number' &&
+    Number.isFinite(value[0]) &&
+    Number.isFinite(value[1]) &&
+    value[0] >= -180 &&
+    value[0] <= 180 &&
+    value[1] >= -90 &&
+    value[1] <= 90 &&
+    !(Math.abs(value[0]) < 1e-6 && Math.abs(value[1]) < 1e-6)
+  );
+}
+
+function computeRingCentroid(ring: unknown): [number, number] | null {
+  if (!Array.isArray(ring) || ring.length === 0) return null;
+  const pts: [number, number][] = [];
+  for (const pos of ring) {
+    if (isFinitePosition(pos)) {
+      pts.push([pos[0], pos[1]]);
+    }
+  }
+  if (pts.length === 0) return null;
+  const last = pts[pts.length - 1];
+  const effectiveCount =
+    pts.length > 1 && last[0] === pts[0][0] && last[1] === pts[0][1]
+      ? pts.length - 1
+      : pts.length;
+  let sumLng = 0;
+  let sumLat = 0;
+  for (let i = 0; i < effectiveCount; i++) {
+    sumLng += pts[i][0];
+    sumLat += pts[i][1];
+  }
+  const centroid: [number, number] = [
+    sumLng / effectiveCount,
+    sumLat / effectiveCount,
+  ];
+  return isFinitePosition(centroid) ? centroid : null;
+}
+
+function extractGeometryAndCentroid(rawGeometry: unknown): {
+  geometry: Geometry | null;
+  centroid: [number, number] | null;
+} {
+  if (!rawGeometry || typeof rawGeometry !== 'object' || Array.isArray(rawGeometry)) {
+    return { geometry: null, centroid: null };
+  }
+  const geom = rawGeometry as Record<string, unknown>;
+  const type = geom.type;
+  if (typeof type !== 'string' || !VALID_GEOMETRY_TYPES.has(type as Geometry['type'])) {
+    return { geometry: null, centroid: null };
+  }
+  const coords = geom.coordinates;
+  if (!Array.isArray(coords) || coords.length === 0) {
+    return { geometry: null, centroid: null };
+  }
+
+  if (type === 'Point') {
+    if (!isFinitePosition(coords)) return { geometry: null, centroid: null };
+    return {
+      geometry: { type: 'Point', coordinates: [coords[0], coords[1]] },
+      centroid: [coords[0], coords[1]],
+    };
+  }
+
+  if (type === 'Polygon') {
+    const centroid = computeRingCentroid(coords[0]);
+    if (!centroid) return { geometry: null, centroid: null };
+    return {
+      geometry: rawGeometry as Geometry,
+      centroid,
+    };
+  }
+
+  if (type === 'MultiPolygon') {
+    const firstPoly = Array.isArray(coords[0]) ? coords[0] : null;
+    const centroid = firstPoly ? computeRingCentroid(firstPoly[0]) : null;
+    if (!centroid) return { geometry: null, centroid: null };
+    return {
+      geometry: rawGeometry as Geometry,
+      centroid,
+    };
+  }
+
+  if (type === 'LineString' || type === 'MultiPoint') {
+    const centroid = computeRingCentroid(coords);
+    if (!centroid) return { geometry: null, centroid: null };
+    return {
+      geometry: rawGeometry as Geometry,
+      centroid,
+    };
+  }
+
+  if (type === 'MultiLineString') {
+    const centroid = computeRingCentroid(coords[0]);
+    if (!centroid) return { geometry: null, centroid: null };
+    return {
+      geometry: rawGeometry as Geometry,
+      centroid,
+    };
+  }
+
+  return { geometry: null, centroid: null };
+}
+
+export function normalizeComparable(
   feature: unknown,
   center: LngLat
 ): CctComparableRecord {
@@ -121,15 +244,16 @@ function normalizeComparable(
       suburb: null,
       ward: null,
       distanceMeters: null,
+      coordinates: null,
+      geometry: null,
     };
   }
   const props = (f.properties as Record<string, unknown> | undefined) ?? {};
-  const geometry = (f.geometry as Record<string, unknown> | undefined) ?? {};
-  const coords = (geometry.coordinates as [number, number] | undefined);
+  const { geometry, centroid } = extractGeometryAndCentroid(f.geometry);
   let distanceMeters: number | null = null;
-  if (coords && coords.length === 2) {
-    const dLng = coords[0] - center[0];
-    const dLat = coords[1] - center[1];
+  if (centroid) {
+    const dLng = centroid[0] - center[0];
+    const dLat = centroid[1] - center[1];
     // Approximate planar distance in meters (degrees -> ~111km per degree).
     distanceMeters = Math.hypot(dLng * 111_320, dLat * 110_540);
   }
@@ -146,6 +270,8 @@ function normalizeComparable(
     suburb: (props.OFC_SBRB_NAME as string | undefined) ?? null,
     ward: (props.WARD_NAME as string | undefined) ?? null,
     distanceMeters,
+    coordinates: centroid,
+    geometry,
   };
 }
 
