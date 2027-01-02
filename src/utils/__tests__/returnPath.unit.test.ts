@@ -27,6 +27,8 @@
  *   Output: TAP assertions on resolved navigation targets
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added buildAuthRouteUrl tests covering validated pack and cycle params
+ *     as well as invalid/orphan pack and cycle rejection.
  *   - 2026-12-31: Added unit tests for parseRequestedCreditPack, parseRequestedBillingCycle,
  *     and pack/cycle preservation across resolveBillingPlanReturnPath,
  *     resolvePostAuthDestination, and resolvePostAuthNavigation.
@@ -519,6 +521,56 @@ test('buildAuthRouteUrl builds canonical /sign-in and /sign-up URLs with validat
       returnTo: { pathname: '/sign-in', search: '?foo=1', hash: '' },
     }),
     '/sign-in',
+  );
+  // Validated plan + cycle and credit pack parameters are preserved and normalized
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      plan: 'PRO',
+      cycle: 'ANNUAL',
+    }),
+    '/sign-up?plan=pro&cycle=annual',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-in', {
+      plan: 'team',
+      cycle: 'monthly',
+    }),
+    '/sign-in?plan=team&cycle=monthly',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      pack: 'PACK_15',
+    }),
+    '/sign-up?pack=pack_15',
+  );
+  // Invalid pack, invalid cycle, or standalone cycle without a valid paid plan are rejected
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      plan: 'pro',
+      cycle: 'weekly',
+    }),
+    '/sign-up?plan=pro',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      plan: 'free',
+      cycle: 'annual',
+    }),
+    '/sign-up',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      cycle: 'annual',
+      pack: 'pack_50',
+    }),
+    '/sign-up?pack=pack_50',
+  );
+  assert.equal(
+    buildAuthRouteUrl('/sign-up', {
+      cycle: 'annual',
+      pack: '//evil.com',
+    }),
+    '/sign-up',
   );
 });
 

@@ -35,6 +35,8 @@
  *      src/contexts/AuthContext.tsx relies on exactly that state)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Rendered shared BillingOfferContextBanner above the sign-up form to
+ *     confirm selected subscription plans (with billing cycle) or credit packs from pricing.
  *   - 2026-12-31: Restore full post-auth return destination and routeState from
  *     sessionStorage (falling back to location.state.from, ?returnTo=, ?plan=, /app/map),
  *     consuming the snapshot only after workspace provisioning succeeds so
@@ -78,6 +80,7 @@ import {
   resolvePostAuthNavigation,
 } from '@/utils/authReturnContext';
 import { AUTH_COPY } from '@/utils/displayCopy';
+import { BillingOfferContextBanner } from '@/components/auth/BillingOfferContextBanner';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignUpPage = () => {
@@ -284,6 +287,7 @@ export const SignUpPage = () => {
           )}
         >
           <CardContent className="p-10 space-y-8">
+            <BillingOfferContextBanner search={location.search} />
             <form onSubmit={handleEmailSignUp} className="space-y-6">
               <div className="space-y-4">
                 <div className="space-y-2">
