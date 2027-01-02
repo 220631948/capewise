@@ -48,7 +48,13 @@ import {
   parseSingleParcelWebhookPayload,
   type DispatchReceiptEmailParams,
 } from '../singleParcelWebhookFulfillment.ts';
-import type { ArtifactBlobStore } from '../commercialArtifactService.ts';
+import {
+  fulfillAndStoreSealedDossier,
+  ParcelGeometryRequiredError,
+  type ArtifactBlobStore,
+} from '../commercialArtifactService.ts';
+import { CoctCadastreUnavailableError } from '../coctErfLookupService.ts';
+import { ReportSealStore } from '../../../services/reports/ReportSealStore.ts';
 import {
   MockPaymentProvider,
   PaymentGatewayService,
@@ -178,11 +184,31 @@ describe('singleParcelWebhookFulfillment', () => {
       custom_str5: 'uid_buyer_42',
     };
 
+    const verifiedClaremontParcel = {
+      status: 'found' as const,
+      parcel: {
+        sg26Code: 'C01600070005544300000',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        municipality: 'City of Cape Town',
+        extentM2: 812,
+        zoning: 'GR2',
+        address: '12 Grove Avenue, Claremont',
+        coordinates: [18.4612, -33.9805] as [number, number],
+        source: 'coct-property-featureserver' as const,
+      },
+    };
+
+    const capturedFulfillParams: Array<{ coordinates?: [number, number] | null; extentM2?: number | null }> = [];
     const first = await fulfillSingleParcelWebhookPayment(rawBody, {
       db,
       gateway,
       blobStore,
-      lookupCoctErf: async () => ({ status: 'not_found' }) as any,
+      lookupCoctErf: async () => verifiedClaremontParcel,
+      fulfillDossier: async (params, deps) => {
+        capturedFulfillParams.push({ coordinates: params.coordinates, extentM2: params.extentM2 });
+        return fulfillAndStoreSealedDossier(params, deps);
+      },
       dispatchReceiptEmail: async (params) => {
         dispatchedEmails.push(params);
       },
@@ -195,7 +221,12 @@ describe('singleParcelWebhookFulfillment', () => {
     const sealId = String(first.body.sealId || '');
     assert.ok(sealId.length > 0);
     assert.ok(blobStore.blobs.has(sealId), 'sealed PDF bytes must be uploaded to blob store');
-    assert.ok(db.docs.has(`report_seals/${sealId}`), 'report_seals document must be persisted');
+    const sealDoc = db.docs.get(`report_seals/${sealId}`);
+    assert.ok(sealDoc, 'report_seals document must be persisted');
+    assert.deepEqual(sealDoc.coordinates, [18.4612, -33.9805]);
+    assert.equal(capturedFulfillParams.length, 1);
+    assert.deepEqual(capturedFulfillParams[0].coordinates, [18.4612, -33.9805]);
+    assert.equal(capturedFulfillParams[0].extentM2, 812);
 
     const txDoc = db.docs.get('commercial_transactions/pf_unified_001');
     assert.ok(txDoc);
@@ -227,7 +258,7 @@ describe('singleParcelWebhookFulfillment', () => {
       db,
       gateway,
       blobStore,
-      lookupCoctErf: async () => ({ status: 'not_found' }) as any,
+      lookupCoctErf: async () => verifiedClaremontParcel,
       dispatchReceiptEmail: async (params) => {
         dispatchedEmails.push(params);
       },
@@ -394,6 +425,218 @@ describe('singleParcelWebhookFulfillment', () => {
     const sealDoc = db.docs.get(`report_seals/${sealId}`);
     assert.ok(sealDoc, 'report_seals document must be persisted');
     assert.equal(sealDoc.reportType, 'liquor_siting_dossier');
+    assert.deepEqual(sealDoc.coordinates, [18.3892, -33.9178]);
     assert.equal(dispatchedEmails.length, 1);
+  });
+
+  for (const profile of ['TIER_3_LIQUOR_SITING', 'TIER_1_FACTUAL'] as const) {
+    test(`returns 503 COCT_CADASTRE_UNAVAILABLE without sealing, uploading, or emailing when lookupCoctErf throws (${profile})`, async () => {
+      const db = makeInMemoryDb();
+      const blobStore = makeInMemoryBlobStore();
+      const gateway = new PaymentGatewayService({
+        provider: new MockPaymentProvider(),
+        db: db as unknown as ConstructorParameters<typeof PaymentGatewayService>[0]['db'],
+        secretKey: 'unit-test-hmac-secret',
+      });
+      let emailCalled = false;
+
+      const result = await fulfillSingleParcelWebhookPayment(
+        {
+          payment_status: 'COMPLETE',
+          pf_payment_id: `pf_outage_${profile}`,
+          m_payment_id: `ord_outage_${profile}`,
+          amount_gross: profile === 'TIER_3_LIQUOR_SITING' ? '550.00' : '199.00',
+          email_address: 'buyer@example.com',
+          custom_str1: '1029',
+          custom_str2: 'Sea Point',
+          custom_str3: profile,
+          custom_str4: 'C01600070000102900000',
+        },
+        {
+          db,
+          gateway,
+          blobStore,
+          lookupCoctErf: async () => {
+            throw new CoctCadastreUnavailableError('ArcGIS timeout');
+          },
+          dispatchReceiptEmail: async () => {
+            emailCalled = true;
+          },
+        }
+      );
+
+      assert.equal(result.status, 503);
+      assert.equal(result.body.code, 'COCT_CADASTRE_UNAVAILABLE');
+      assert.equal(blobStore.blobs.size, 0, 'must not upload PDF blob on CoCT outage');
+      assert.equal(db.docs.size, 0, 'must not write seal or PAID transaction on CoCT outage');
+      assert.equal(emailCalled, false, 'must not dispatch receipt email on CoCT outage');
+    });
+
+    test(`falls back to verified checkout session parcel snapshot when lookupCoctErf returns not_found and never uses CBD coordinates (${profile})`, async () => {
+      const db = makeInMemoryDb();
+      const blobStore = makeInMemoryBlobStore();
+      const gateway = new PaymentGatewayService({
+        provider: new MockPaymentProvider(),
+        db: db as unknown as ConstructorParameters<typeof PaymentGatewayService>[0]['db'],
+        secretKey: 'unit-test-hmac-secret',
+      });
+      const sessionId = `pf_ord_snapshot_${profile}`;
+      const snapshotCoords: [number, number] = [18.3774, -33.9512];
+
+      await db.collection('commercial_checkout_sessions').doc(sessionId).set({
+        sessionId,
+        profile,
+        erfNumber: '1029',
+        suburb: 'Camps Bay',
+        verifiedParcel: {
+          coordinates: snapshotCoords,
+          sg26Code: 'C01600070000102900000',
+          extentM2: 745,
+          zoning: 'GB1',
+          address: '14 Victoria Road, Camps Bay',
+        },
+      });
+
+      const dispatchedEmails: DispatchReceiptEmailParams[] = [];
+      const result = await fulfillSingleParcelWebhookPayment(
+        {
+          payment_status: 'COMPLETE',
+          pf_payment_id: `pf_snap_${profile}`,
+          m_payment_id: `ord_snapshot_${profile}`,
+          amount_gross: profile === 'TIER_3_LIQUOR_SITING' ? '550.00' : '199.00',
+          email_address: 'buyer@example.com',
+          custom_str1: '1029',
+          custom_str2: 'Camps Bay',
+          custom_str3: profile,
+          custom_str4: 'C01600070000102900000',
+        },
+        {
+          db,
+          gateway,
+          blobStore,
+          lookupCoctErf: async () => ({ status: 'not_found' }),
+          dispatchReceiptEmail: async (params) => {
+            dispatchedEmails.push(params);
+          },
+        }
+      );
+
+      assert.equal(result.status, 200);
+      assert.equal(result.body.success, true);
+      const sealId = String(result.body.sealId || '');
+      assert.ok(sealId.length > 0);
+      const sealDoc = db.docs.get(`report_seals/${sealId}`);
+      assert.ok(sealDoc);
+      assert.deepEqual(sealDoc.coordinates, snapshotCoords);
+      assert.notDeepEqual(sealDoc.coordinates, [18.4241, -33.9249]);
+      assert.equal(dispatchedEmails.length, 1);
+    });
+
+    test(`records PENDING_MANUAL_FULFILLMENT without sealing or emailing when lookupCoctErf returns not_found without snapshot (${profile})`, async () => {
+      const db = makeInMemoryDb();
+      const blobStore = makeInMemoryBlobStore();
+      const gateway = new PaymentGatewayService({
+        provider: new MockPaymentProvider(),
+        db: db as unknown as ConstructorParameters<typeof PaymentGatewayService>[0]['db'],
+        secretKey: 'unit-test-hmac-secret',
+      });
+      let emailCount = 0;
+      const rawBody = {
+        payment_status: 'COMPLETE',
+        pf_payment_id: `pf_miss_${profile}`,
+        m_payment_id: `ord_miss_${profile}`,
+        amount_gross: profile === 'TIER_3_LIQUOR_SITING' ? '550.00' : '199.00',
+        email_address: 'buyer@example.com',
+        custom_str1: '999999',
+        custom_str2: 'Claremont',
+        custom_str3: profile,
+        custom_str4: 'C01600070099999900000',
+      };
+
+      const first = await fulfillSingleParcelWebhookPayment(rawBody, {
+        db,
+        gateway,
+        blobStore,
+        lookupCoctErf: async () => ({ status: 'not_found' }),
+        dispatchReceiptEmail: async () => {
+          emailCount += 1;
+        },
+      });
+
+      assert.equal(first.status, 200);
+      assert.equal(first.body.status, 'PENDING_MANUAL_FULFILLMENT');
+      assert.equal(first.body.entitlementToken, undefined);
+      assert.equal(first.body.sealId, undefined);
+      assert.equal(blobStore.blobs.size, 0, 'must not upload PDF blob on lookup miss');
+      assert.equal(emailCount, 0, 'must not dispatch receipt email on lookup miss');
+
+      const txDoc = db.docs.get(`commercial_transactions/pf_miss_${profile}`);
+      assert.ok(txDoc);
+      assert.equal(txDoc.status, 'PENDING_MANUAL_FULFILLMENT');
+      assert.equal(txDoc.entitlementToken, undefined);
+      assert.equal(txDoc.sealId, undefined);
+
+      // Verify no report_seals written
+      const sealKeys = Array.from(db.docs.keys()).filter((k) => k.startsWith('report_seals/'));
+      assert.equal(sealKeys.length, 0);
+
+      // Replay must stay idempotent and never issue a fake token or email
+      const replay = await fulfillSingleParcelWebhookPayment(rawBody, {
+        db,
+        gateway,
+        blobStore,
+        lookupCoctErf: async () => ({ status: 'not_found' }),
+        dispatchReceiptEmail: async () => {
+          emailCount += 1;
+        },
+      });
+      assert.equal(replay.status, 200);
+      assert.equal(replay.body.alreadyProcessed, true);
+      assert.equal(replay.body.status, 'PENDING_MANUAL_FULFILLMENT');
+      assert.equal(replay.body.entitlementToken, undefined);
+      assert.equal(emailCount, 0);
+    });
+  }
+
+  test('fulfillAndStoreSealedDossier rejects missing, Null Island, and non-finite coordinates or missing SG26 with ParcelGeometryRequiredError', async () => {
+    const db = makeInMemoryDb();
+    const sealStore = new ReportSealStore({
+      db: db as unknown as ConstructorParameters<typeof ReportSealStore>[0]['db'],
+    });
+    const blobStore = makeInMemoryBlobStore();
+
+    for (const badCoords of [undefined, null, [0, 0] as [number, number], [Number.NaN, -33.9] as [number, number]]) {
+      await assert.rejects(
+        () =>
+          fulfillAndStoreSealedDossier(
+            {
+              erfNumber: '1029',
+              suburb: 'Sea Point',
+              profile: 'TIER_3_LIQUOR_SITING',
+              sg26Code: 'C01600070000102900000',
+              coordinates: badCoords,
+            },
+            { sealStore, blobStore }
+          ),
+        (err: unknown) => err instanceof ParcelGeometryRequiredError && err.code === 'PARCEL_GEOMETRY_REQUIRED'
+      );
+    }
+
+    await assert.rejects(
+      () =>
+        fulfillAndStoreSealedDossier(
+          {
+            erfNumber: '1029',
+            suburb: 'Sea Point',
+            profile: 'TIER_1_FACTUAL',
+            coordinates: [18.3892, -33.9178],
+          },
+          { sealStore, blobStore }
+        ),
+      (err: unknown) => err instanceof ParcelGeometryRequiredError && err.code === 'PARCEL_GEOMETRY_REQUIRED'
+    );
+
+    assert.equal(blobStore.blobs.size, 0);
+    assert.equal(db.docs.size, 0);
   });
 });

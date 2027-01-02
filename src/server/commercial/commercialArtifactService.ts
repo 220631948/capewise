@@ -21,6 +21,7 @@
  * KEY ELEMENTS:
  *   - ArtifactBlobStore (interface for Azure Blob or test double)
  *   - AzureArtifactBlobStore (@azure/storage-blob implementation)
+ *   - ParcelGeometryRequiredError (fail-closed error for missing/invalid geometry or SG26)
  *   - fulfillAndStoreSealedDossier
  *   - fetchVerifiedSealedPdf
  *
@@ -71,6 +72,10 @@ import {
 import { ReportSealStore } from '../../services/reports/ReportSealStore.js';
 import type { ReportSealRecord } from '../../services/reports/types.js';
 import type { ErfRecord } from '../../types/spatial.js';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  isValidLngLat,
+} from '../../utils/coordinateGuards.js';
 
 export interface ArtifactBlobMetadata {
   sealId: string;
@@ -241,22 +246,29 @@ export interface FulfillSealedDossierResult {
   blobPath: string;
 }
 
-function resolveSafeCoordinates(coords?: [number, number] | null): [number, number] {
+export class ParcelGeometryRequiredError extends Error {
+  public readonly code = 'PARCEL_GEOMETRY_REQUIRED';
+  public readonly statusCode = 422;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ParcelGeometryRequiredError';
+  }
+}
+
+function requireVerifiedCoordinates(coords?: [number, number] | null): [number, number] {
   if (
     Array.isArray(coords) &&
     coords.length === 2 &&
-    Number.isFinite(coords[0]) &&
-    Number.isFinite(coords[1]) &&
-    !(Math.abs(coords[0]) < 0.0001 && Math.abs(coords[1]) < 0.0001) &&
-    coords[0] >= -180 &&
-    coords[0] <= 180 &&
-    coords[1] >= -90 &&
-    coords[1] <= 90
+    typeof coords[0] === 'number' &&
+    typeof coords[1] === 'number' &&
+    isValidLngLat(coords[0], coords[1], NULL_ISLAND_EPSILON_1E4)
   ) {
     return [coords[0], coords[1]];
   }
-  // Cape Town municipal reference centroid (EPSG:4326 [lng, lat]) when upstream geometry is absent
-  return [18.4241, -33.9249];
+  throw new ParcelGeometryRequiredError(
+    'Verified parcel coordinates are required before sealing a commercial dossier.'
+  );
 }
 
 /**
@@ -272,9 +284,13 @@ export async function fulfillAndStoreSealedDossier(
 ): Promise<FulfillSealedDossierResult> {
   const erfNumber = String(params.erfNumber || '').trim();
   const suburb = String(params.suburb || 'Cape Town').trim();
-  const coordinates = resolveSafeCoordinates(params.coordinates);
-  const sg26Code =
-    params.sg26Code || `C01600000000${erfNumber.replace(/[^0-9]/g, '').padStart(8, '0')}00000`;
+  const coordinates = requireVerifiedCoordinates(params.coordinates);
+  const sg26Code = typeof params.sg26Code === 'string' ? params.sg26Code.trim() : '';
+  if (!sg26Code) {
+    throw new ParcelGeometryRequiredError(
+      'Verified parcel SG26 code is required before sealing a commercial dossier.'
+    );
+  }
 
   if (params.profile === 'TIER_3_LIQUOR_SITING') {
     const generatedAt = params.fixedTimestamp || new Date().toISOString();
@@ -348,7 +364,10 @@ export async function fulfillAndStoreSealedDossier(
     allotmentArea: suburb,
     address: params.address || `Erf ${erfNumber}, ${suburb}`,
     zoning: params.zoningCode || '',
-    areaSqm: params.extentM2 && params.extentM2 > 0 ? params.extentM2 : 500,
+    areaSqm:
+      typeof params.extentM2 === 'number' && Number.isFinite(params.extentM2) && params.extentM2 > 0
+        ? params.extentM2
+        : 0,
     lastValuation: params.valuationZar && params.valuationZar > 0 ? params.valuationZar : 0,
     coordinates,
     geometry: {

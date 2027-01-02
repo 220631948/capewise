@@ -355,6 +355,7 @@ import {
 } from './src/server/commercial/coctErfLookupService.ts';
 import {
   AzureArtifactBlobStore,
+  ParcelGeometryRequiredError,
   fulfillAndStoreSealedDossier,
   fetchVerifiedSealedPdf,
 } from './src/server/commercial/commercialArtifactService.ts';
@@ -575,6 +576,7 @@ import {
   resolvePaymentProvider,
   resolvePaymentSecretKey,
   type DossierProfile,
+  type VerifiedParcelSnapshot,
 } from './src/services/commercial/PaymentGatewayService.ts';
 import {
   findPriorTier1PaidAmountZar,
@@ -3551,18 +3553,20 @@ async function startServer() {
           upgradeFromOrderId = priorLookup.priorOrderId;
         }
       }
+      const verifiedParcel = await resolveVerifiedCheckoutParcel(String(erfNumber), String(suburb));
       const session = await paymentService.createCheckoutSession({
         profile: resolvedProfile,
         erfNumber: String(erfNumber),
         suburb: String(suburb),
         buyerEmail,
         uid: verifiedIdentity.uid ?? undefined,
-        sg26: sg26 ? String(sg26) : undefined,
+        sg26: sg26 ? String(sg26) : verifiedParcel?.sg26Code,
         priorPaidAmountZar: priorPaidAmountZar > 0 ? priorPaidAmountZar : undefined,
         upgradeFromOrderId,
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
+        ...(verifiedParcel ? { verifiedParcel } : {}),
       });
 
       return res.json({
@@ -3582,6 +3586,41 @@ async function startServer() {
       return sendSafeError(res, err, { message: "Failed to create checkout session" });
     }
   });
+
+  // Shared helper: resolve verified CoCT parcel snapshot to persist at checkout for webhook fallback
+  const resolveVerifiedCheckoutParcel = async (
+    rawErfNumber: string,
+    rawSuburb: string
+  ): Promise<VerifiedParcelSnapshot | undefined> => {
+    try {
+      const lookup = await lookupLiveCoctErf(rawErfNumber, rawSuburb, { timeoutMs: 5000 });
+      if (lookup.status !== 'found') {
+        return undefined;
+      }
+      const { parcel } = lookup;
+      if (
+        !Array.isArray(parcel.coordinates) ||
+        parcel.coordinates.length !== 2 ||
+        !isValidLngLat(parcel.coordinates[0], parcel.coordinates[1], NULL_ISLAND_EPSILON_1E4)
+      ) {
+        return undefined;
+      }
+      const sg26Code = typeof parcel.sg26Code === 'string' ? parcel.sg26Code.trim() : '';
+      if (!sg26Code) {
+        return undefined;
+      }
+      return {
+        coordinates: [parcel.coordinates[0], parcel.coordinates[1]],
+        sg26Code,
+        extentM2: parcel.extentM2 ?? null,
+        zoning: parcel.zoning || '',
+        address: parcel.address || '',
+      };
+    } catch (lookupErr) {
+      console.warn('[CommercialCheckout] Live CoCT lookup failed while snapshotting parcel:', lookupErr);
+      return undefined;
+    }
+  };
 
   // Shared helper: construct and reuse Azure Blob artifact store for commercial sealed dossiers
   let cachedCommercialBlobStore: {
@@ -8791,6 +8830,7 @@ async function startServer() {
         }
       }
 
+      const verifiedParcel = await resolveVerifiedCheckoutParcel(String(erfNumber), String(suburb));
       const session = await gateway.createCheckoutSession({
         profile: resolvedProfile,
         erfNumber: String(erfNumber),
@@ -8800,13 +8840,14 @@ async function startServer() {
         returnUrl: validatedReturnUrl.url,
         cancelUrl: validatedCancelUrl.url,
         notifyUrl,
-        sg26: sg26 ? String(sg26) : undefined,
+        sg26: sg26 ? String(sg26) : verifiedParcel?.sg26Code,
         priorPaidAmountZar: priorPaidAmountZar > 0 ? priorPaidAmountZar : undefined,
         upgradeFromOrderId,
         privacyMode: normalizedPrivacyMode,
         ...(sanitizedMetadata && Object.keys(sanitizedMetadata).length > 0
           ? { metadata: sanitizedMetadata }
           : {}),
+        ...(verifiedParcel ? { verifiedParcel } : {}),
       });
 
       res.json(session);
@@ -9070,25 +9111,49 @@ async function startServer() {
         });
       }
 
-      let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
+      let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>>;
       try {
         liveParcel = await lookupLiveCoctErf(String(erfNumber), String(suburb));
-      } catch {
-        liveParcel = null;
+      } catch (lookupErr) {
+        if (lookupErr instanceof CoctCadastreUnavailableError) {
+          return res.status(503).json({
+            error: 'City of Cape Town cadastre service is temporarily unavailable',
+            code: 'COCT_CADASTRE_UNAVAILABLE',
+          });
+        }
+        return res.status(503).json({
+          error: 'City of Cape Town cadastre service is temporarily unavailable',
+          code: 'COCT_CADASTRE_UNAVAILABLE',
+        });
       }
-      const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
+      const matchedParcel = liveParcel.status === 'found' ? liveParcel.parcel : null;
+      const verifiedCoordinates: [number, number] | null =
+        matchedParcel &&
+        Array.isArray(matchedParcel.coordinates) &&
+        matchedParcel.coordinates.length === 2 &&
+        isValidLngLat(matchedParcel.coordinates[0], matchedParcel.coordinates[1], NULL_ISLAND_EPSILON_1E4)
+          ? [matchedParcel.coordinates[0], matchedParcel.coordinates[1]]
+          : null;
+      const verifiedSg26 = matchedParcel?.sg26Code?.trim() || '';
+      if (!matchedParcel || !verifiedCoordinates || !verifiedSg26) {
+        return res.status(422).json({
+          error: 'Verified parcel geometry could not be resolved from City of Cape Town cadastre',
+          code: 'PARCEL_GEOMETRY_REQUIRED',
+          lookupStatus: liveParcel.status,
+        });
+      }
 
       const sealStore = new ReportSealStore({ db });
       const fulfilled = await fulfillAndStoreSealedDossier(
         {
-          erfNumber: matchedParcel?.erfNumber || String(erfNumber),
-          suburb: matchedParcel?.suburb || String(suburb),
+          erfNumber: matchedParcel.erfNumber || String(erfNumber),
+          suburb: matchedParcel.suburb || String(suburb),
           profile: profile as DossierProfile,
-          sg26Code: matchedParcel?.sg26Code,
-          extentM2: matchedParcel?.extentM2,
-          zoningCode: matchedParcel?.zoning,
-          address: matchedParcel?.address,
-          coordinates: matchedParcel?.coordinates,
+          sg26Code: verifiedSg26,
+          extentM2: matchedParcel.extentM2,
+          zoningCode: matchedParcel.zoning,
+          address: matchedParcel.address,
+          coordinates: verifiedCoordinates,
           tenantId: tenantId || 'public',
           generatedByUserId: userId,
         },
@@ -9129,6 +9194,18 @@ async function startServer() {
         downloadUrl: `/api/commercial/artifacts/${fulfilled.sealRecord.id}/download`,
       });
     } catch (err) {
+      if (err instanceof CoctCadastreUnavailableError) {
+        return res.status(503).json({
+          error: 'City of Cape Town cadastre service is temporarily unavailable',
+          code: 'COCT_CADASTRE_UNAVAILABLE',
+        });
+      }
+      if (err instanceof ParcelGeometryRequiredError) {
+        return res.status(422).json({
+          error: 'Verified parcel geometry is required before sealing a dossier',
+          code: 'PARCEL_GEOMETRY_REQUIRED',
+        });
+      }
       planningError(res, err);
     }
   });

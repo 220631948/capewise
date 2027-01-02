@@ -11,8 +11,11 @@
  *     and normalize erfNumber to its numeric form.
  *   - Short-circuit duplicate webhook deliveries idempotently without rebuilding
  *     PDFs or re-sending receipt emails.
- *   - Fail closed with HTTP 503 (SEAL_STORE_UNAVAILABLE / ARTIFACT_STORAGE_UNAVAILABLE)
- *     when Firestore or Azure Blob Storage is unavailable so PayFast retries the ITN.
+ *   - Fail closed with HTTP 503 (SEAL_STORE_UNAVAILABLE / ARTIFACT_STORAGE_UNAVAILABLE /
+ *     COCT_CADASTRE_UNAVAILABLE) when Firestore, Azure Blob Storage, or live CoCT cadastre
+ *     (without a verified checkout snapshot) is unavailable so PayFast retries the ITN.
+ *   - Record PENDING_MANUAL_FULFILLMENT without sealing, uploading, or emailing when
+ *     CoCT lookup misses and no verified checkout parcel snapshot exists.
  *   - Generate, seal, and upload the PDF dossier via fulfillAndStoreSealedDossier
  *     before marking commercial_transactions/{pspReference} PAID and issuing an
  *     entitlement token.
@@ -54,6 +57,7 @@
 
 import {
   fulfillAndStoreSealedDossier,
+  ParcelGeometryRequiredError,
   type ArtifactBlobStore,
   type FulfillSealedDossierParams,
   type FulfillSealedDossierResult,
@@ -63,13 +67,21 @@ import type {
   LiquorLicenceType,
   LiquorVenueSubtype,
 } from '../../services/permitwise/LiquorComplianceService.ts';
-import { lookupLiveCoctErf } from './coctErfLookupService.ts';
+import {
+  CoctCadastreUnavailableError,
+  lookupLiveCoctErf,
+} from './coctErfLookupService.ts';
 import type {
   DossierProfile,
   PaymentGatewayService,
+  VerifiedParcelSnapshot,
 } from '../../services/commercial/PaymentGatewayService.ts';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { TransactionLedger } from '../../services/billing/TransactionLedger.ts';
+import {
+  NULL_ISLAND_EPSILON_1E4,
+  isValidLngLat,
+} from '../../utils/coordinateGuards.ts';
 
 export interface ParsedSingleParcelWebhook {
   normalizedStatus: string;
@@ -195,6 +207,46 @@ function isFirestoreTimeoutError(err: unknown): boolean {
   return err instanceof Error && err.message === 'FIRESTORE_TIMEOUT';
 }
 
+function extractValidCoordinates(coords: unknown): [number, number] | null {
+  if (
+    Array.isArray(coords) &&
+    coords.length === 2 &&
+    typeof coords[0] === 'number' &&
+    typeof coords[1] === 'number' &&
+    isValidLngLat(coords[0], coords[1], NULL_ISLAND_EPSILON_1E4)
+  ) {
+    return [coords[0], coords[1]];
+  }
+  return null;
+}
+
+function extractVerifiedParcelSnapshot(raw: unknown): VerifiedParcelSnapshot | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const candidate = raw as Record<string, unknown>;
+  const coordinates = extractValidCoordinates(candidate.coordinates);
+  const sg26Code = typeof candidate.sg26Code === 'string' ? candidate.sg26Code.trim() : '';
+  if (!coordinates || !sg26Code) {
+    return null;
+  }
+  const extentM2 =
+    typeof candidate.extentM2 === 'number' &&
+    Number.isFinite(candidate.extentM2) &&
+    candidate.extentM2 > 0
+      ? candidate.extentM2
+      : null;
+  const zoning = typeof candidate.zoning === 'string' ? candidate.zoning.trim() : '';
+  const address = typeof candidate.address === 'string' ? candidate.address.trim() : '';
+  return {
+    coordinates,
+    sg26Code,
+    extentM2,
+    zoning,
+    address,
+  };
+}
+
 export async function fulfillSingleParcelWebhookPayment(
   rawBody: Record<string, unknown>,
   deps: SingleParcelWebhookFulfillmentDeps
@@ -256,6 +308,20 @@ export async function fulfillSingleParcelWebhookPayment(
           },
         };
       }
+      if (existingData?.status === 'PENDING_MANUAL_FULFILLMENT') {
+        return {
+          status: 200,
+          body: {
+            received: true,
+            success: false,
+            alreadyProcessed: true,
+            status: 'PENDING_MANUAL_FULFILLMENT',
+            code: 'PENDING_MANUAL_FULFILLMENT',
+            message: 'Transaction is pending manual parcel verification',
+            orderId: existingData.orderId || existingData.pspReference || parsed.pspReference,
+          },
+        };
+      }
     }
 
     if (!deps.blobStore) {
@@ -268,40 +334,10 @@ export async function fulfillSingleParcelWebhookPayment(
       };
     }
 
-    // Enrich with live CoCT parcel metadata when available (non-fatal if upstream times out).
-    const lookupErf = deps.lookupCoctErf ?? lookupLiveCoctErf;
-    let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
-    if (parsed.erfNumber) {
-      try {
-        liveParcel = await lookupErf(parsed.erfNumber, parsed.suburb);
-      } catch {
-        liveParcel = null;
-      }
-    }
-    const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
-
-    const resolvedErfNumber =
-      normalizeSingleParcelErfNumber(matchedParcel?.erfNumber || parsed.erfNumber) ||
-      parsed.erfNumber;
-    const resolvedSuburb = (matchedParcel?.suburb || parsed.suburb || 'Cape Town').trim();
-    const resolvedSg26 = parsed.sg26 || matchedParcel?.sg26Code || undefined;
-
-    const allowedSubtypes = new Set<LiquorVenueSubtype>([
-      'restaurant_bar',
-      'hotel_lounge',
-      'place_of_entertainment',
-      'tavern',
-      'liquor_shop',
-      'micro_manufacturer_taproom',
-    ]);
-
+    // Load stored checkout session (metadata + verified parcel fallback) for all dossier profiles.
     let resolvedMetadata: Record<string, unknown> | undefined = parsed.metadata;
-    if (
-      parsed.profile === 'TIER_3_LIQUOR_SITING' &&
-      !resolvedMetadata &&
-      parsed.sessionId &&
-      deps.db
-    ) {
+    let storedVerifiedParcel: VerifiedParcelSnapshot | null = null;
+    if (parsed.sessionId && deps.db) {
       try {
         const sessionDoc = await withTimeout<{
           exists?: boolean;
@@ -312,16 +348,113 @@ export async function fulfillSingleParcelWebhookPayment(
         );
         const sessionData = sessionDoc?.exists ? sessionDoc.data() : undefined;
         if (
+          !resolvedMetadata &&
           sessionData?.metadata &&
           typeof sessionData.metadata === 'object' &&
           !Array.isArray(sessionData.metadata)
         ) {
           resolvedMetadata = sessionData.metadata as Record<string, unknown>;
         }
+        storedVerifiedParcel = extractVerifiedParcelSnapshot(sessionData?.verifiedParcel);
       } catch {
-        // Non-fatal: fall back to default WCLA screening configuration.
+        // Non-fatal: continue with live CoCT lookup and default metadata.
       }
     }
+
+    // Enrich with live CoCT parcel geometry; only fall back to the verified checkout snapshot on live failure.
+    const lookupErf = deps.lookupCoctErf ?? lookupLiveCoctErf;
+    let liveParcel: Awaited<ReturnType<typeof lookupLiveCoctErf>> | null = null;
+    let liveLookupError: unknown = null;
+    if (parsed.erfNumber) {
+      try {
+        liveParcel = await lookupErf(parsed.erfNumber, parsed.suburb);
+      } catch (err) {
+        liveLookupError = err;
+      }
+    }
+    const matchedParcel = liveParcel?.status === 'found' ? liveParcel.parcel : null;
+    const liveCoordinates = extractValidCoordinates(matchedParcel?.coordinates);
+    const liveSg26 = (matchedParcel?.sg26Code || parsed.sg26 || '').trim();
+    const hasValidLiveParcel = Boolean(matchedParcel && liveCoordinates && liveSg26);
+
+    const fallbackParcel = !hasValidLiveParcel ? storedVerifiedParcel : null;
+
+    if (!hasValidLiveParcel && !fallbackParcel) {
+      if (liveLookupError) {
+        return {
+          status: 503,
+          body: {
+            error: 'City of Cape Town cadastre service is temporarily unavailable',
+            code: 'COCT_CADASTRE_UNAVAILABLE',
+          },
+        };
+      }
+
+      const pendingRecord = {
+        pspReference: parsed.pspReference,
+        orderId: parsed.pspReference,
+        sessionId: parsed.sessionId || parsed.pspReference,
+        amountZar: parsed.amountZar,
+        buyerEmail: (parsed.buyerEmail || '').toLowerCase().trim(),
+        uid: parsed.uid || null,
+        sg26: parsed.sg26 || null,
+        erfNumber: parsed.erfNumber,
+        suburb: (parsed.suburb || 'Cape Town').trim(),
+        profile: parsed.profile,
+        status: 'PENDING_MANUAL_FULFILLMENT',
+        lookupStatus: liveParcel?.status ?? 'missing_geometry',
+        recordedAt: new Date().toISOString(),
+      };
+      await withTimeout(
+        deps.db.collection('commercial_transactions').doc(parsed.pspReference).set(pendingRecord),
+        timeoutMs
+      );
+
+      return {
+        status: 200,
+        body: {
+          received: true,
+          success: false,
+          alreadyProcessed: false,
+          status: 'PENDING_MANUAL_FULFILLMENT',
+          code: 'PENDING_MANUAL_FULFILLMENT',
+          message: 'Payment recorded for manual parcel geometry verification',
+          orderId: parsed.pspReference,
+        },
+      };
+    }
+
+    const resolvedErfNumber =
+      normalizeSingleParcelErfNumber(
+        (hasValidLiveParcel ? matchedParcel?.erfNumber : undefined) || parsed.erfNumber
+      ) || parsed.erfNumber;
+    const resolvedSuburb = (
+      (hasValidLiveParcel ? matchedParcel?.suburb : undefined) ||
+      parsed.suburb ||
+      'Cape Town'
+    ).trim();
+    const resolvedCoordinates = hasValidLiveParcel ? liveCoordinates! : fallbackParcel!.coordinates;
+    const resolvedSg26 = hasValidLiveParcel
+      ? liveSg26
+      : (fallbackParcel!.sg26Code || parsed.sg26 || '').trim();
+    const resolvedExtentM2 = hasValidLiveParcel
+      ? (matchedParcel?.extentM2 ?? null)
+      : (fallbackParcel?.extentM2 ?? null);
+    const resolvedZoning = hasValidLiveParcel
+      ? (matchedParcel?.zoning || undefined)
+      : (fallbackParcel?.zoning || undefined);
+    const resolvedAddress = hasValidLiveParcel
+      ? (matchedParcel?.address || undefined)
+      : (fallbackParcel?.address || undefined);
+
+    const allowedSubtypes = new Set<LiquorVenueSubtype>([
+      'restaurant_bar',
+      'hotel_lounge',
+      'place_of_entertainment',
+      'tavern',
+      'liquor_shop',
+      'micro_manufacturer_taproom',
+    ]);
 
     const liquorConfig: LiquorDossierFulfillmentConfig | undefined =
       parsed.profile === 'TIER_3_LIQUOR_SITING'
@@ -353,10 +486,10 @@ export async function fulfillSingleParcelWebhookPayment(
           suburb: resolvedSuburb,
           profile: parsed.profile,
           sg26Code: resolvedSg26,
-          extentM2: matchedParcel?.extentM2,
-          zoningCode: matchedParcel?.zoning,
-          address: matchedParcel?.address,
-          coordinates: matchedParcel?.coordinates,
+          extentM2: resolvedExtentM2,
+          zoningCode: resolvedZoning,
+          address: resolvedAddress,
+          coordinates: resolvedCoordinates,
           tenantId: parsed.uid ? `tenant_${parsed.uid}` : 'public',
           generatedByUserId: parsed.uid,
           ...(liquorConfig ? { liquorConfig } : {}),
@@ -463,6 +596,24 @@ export async function fulfillSingleParcelWebhookPayment(
       return {
         status: 503,
         body: { error: 'Seal ledger is unreachable', code: 'SEAL_STORE_UNAVAILABLE' },
+      };
+    }
+    if (err instanceof CoctCadastreUnavailableError) {
+      return {
+        status: 503,
+        body: {
+          error: 'City of Cape Town cadastre service is temporarily unavailable',
+          code: 'COCT_CADASTRE_UNAVAILABLE',
+        },
+      };
+    }
+    if (err instanceof ParcelGeometryRequiredError) {
+      return {
+        status: 422,
+        body: {
+          error: 'Verified parcel geometry is required before sealing a dossier',
+          code: 'PARCEL_GEOMETRY_REQUIRED',
+        },
       };
     }
     throw err;

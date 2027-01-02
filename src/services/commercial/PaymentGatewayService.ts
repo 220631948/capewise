@@ -90,6 +90,14 @@ import {
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'TIER_3_LIQUOR_SITING';
 
+export interface VerifiedParcelSnapshot {
+  coordinates: [number, number];
+  sg26Code: string;
+  extentM2?: number | null;
+  zoning?: string;
+  address?: string;
+}
+
 export interface CreateCheckoutParams {
   profile: DossierProfile;
   erfNumber: string;
@@ -104,6 +112,7 @@ export interface CreateCheckoutParams {
   upgradeFromOrderId?: string;
   priorPaidAmountZar?: number;
   metadata?: Record<string, any>;
+  verifiedParcel?: VerifiedParcelSnapshot;
 }
 
 export interface CheckoutSessionResult {
@@ -1067,23 +1076,55 @@ export class PaymentGatewayService {
       },
     });
 
-    if (params.metadata && typeof params.metadata === 'object' && this.db) {
+    if (this.db) {
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
       try {
         const sessionDoc = this.db.collection('commercial_checkout_sessions').doc(session.sessionId);
         if (sessionDoc && typeof sessionDoc.set === 'function') {
-          await sessionDoc.set({
+          const sessionRecord: Record<string, unknown> = {
             sessionId: session.sessionId,
             reference,
             profile: params.profile,
             erfNumber: params.erfNumber,
             suburb: params.suburb,
             privacyMode: params.privacyMode === 'standard' ? 'standard' : 'no_pi',
-            metadata: params.metadata,
             createdAt: new Date().toISOString(),
+          };
+          if (params.metadata && typeof params.metadata === 'object' && !Array.isArray(params.metadata)) {
+            sessionRecord.metadata = params.metadata;
+          }
+          if (params.verifiedParcel) {
+            sessionRecord.verifiedParcel = {
+              coordinates: params.verifiedParcel.coordinates,
+              sg26Code: params.verifiedParcel.sg26Code,
+              extentM2:
+                typeof params.verifiedParcel.extentM2 === 'number' &&
+                Number.isFinite(params.verifiedParcel.extentM2) &&
+                params.verifiedParcel.extentM2 > 0
+                  ? params.verifiedParcel.extentM2
+                  : null,
+              zoning: typeof params.verifiedParcel.zoning === 'string' ? params.verifiedParcel.zoning : '',
+              address: typeof params.verifiedParcel.address === 'string' ? params.verifiedParcel.address : '',
+            };
+          }
+          const writePromise = Promise.resolve(sessionDoc.set(sessionRecord));
+          writePromise.catch(() => {});
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(() => {
+              reject(new Error('Checkout session persistence timed out'));
+            }, 3_000);
+            if (typeof timeoutHandle.unref === 'function') {
+              timeoutHandle.unref();
+            }
           });
+          await Promise.race([writePromise, timeoutPromise]);
         }
       } catch (metaErr) {
-        console.warn('[PaymentGatewayService] Failed to persist checkout session metadata:', metaErr);
+        console.warn('[PaymentGatewayService] Failed to persist checkout session:', metaErr);
+      } finally {
+        if (timeoutHandle !== undefined) {
+          clearTimeout(timeoutHandle);
+        }
       }
     }
 

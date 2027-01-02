@@ -924,5 +924,35 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(doesProfileCover('TIER_3_LIQUOR_SITING', 'TIER_2_FEASIBILITY'), false);
       assert.equal(doesProfileCover('TIER_3_LIQUOR_SITING', 'TIER_1_FACTUAL'), false);
     });
+
+    test('29. createCheckoutSession persists commercial_checkout_sessions with verifiedParcel even without metadata', async () => {
+      const session = await gateway.createCheckoutSession({
+        profile: 'TIER_1_FACTUAL',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail: 'buyer@example.com',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        sg26: 'C01600070005544300000',
+        verifiedParcel: {
+          coordinates: [18.4612, -33.9805],
+          sg26Code: 'C01600070005544300000',
+          extentM2: 812,
+          zoning: 'GR2',
+          address: '12 Grove Avenue, Claremont',
+        },
+      });
+
+      const storedSession = mockDbState[`commercial_checkout_sessions/${session.sessionId}`];
+      assert.ok(storedSession, 'checkout session must be persisted even without metadata');
+      assert.equal(storedSession.profile, 'TIER_1_FACTUAL');
+      assert.deepEqual(storedSession.verifiedParcel, {
+        coordinates: [18.4612, -33.9805],
+        sg26Code: 'C01600070005544300000',
+        extentM2: 812,
+        zoning: 'GR2',
+        address: '12 Grove Avenue, Claremont',
+      });
+    });
   });
 });
