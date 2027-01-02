@@ -45,7 +45,8 @@ import type {
 } from '../../types/accessibilityScorecard';
 
 const MINUTES: readonly AccessibilityMinutes[] = [5, 10, 15];
-export const DEFAULT_TIMEOUT_MS = 2500;
+export const DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS = 2500;
+export const DEFAULT_TIMEOUT_MS = DEFAULT_ACCESSIBILITY_ROUTING_TIMEOUT_MS;
 const DEFAULT_NETWORK_VERSION = DEFAULT_WESTERN_CAPE_NETWORK_VERSION;
 
 export class UpstreamContourError extends Error {
@@ -57,6 +58,8 @@ export class UpstreamContourError extends Error {
     this.code = code;
   }
 }
+
+export { UpstreamContourError as UpstreamRoutingError };
 
 export interface RoutingTimeoutEvent {
   timeoutMs: number;
@@ -88,11 +91,18 @@ export class DeterministicNetworkProviderAdapter implements AccessibilityNetwork
       const result = await Promise.race([
         this.provider.getContours(boundedRequest),
         new Promise<NetworkContourResult>((resolve) => {
-          timer = setTimeout(() => resolve({
-            status: 'timeout',
-            reason: `Network routing exceeded the ${boundedRequest.timeoutMs}ms bound.`,
-            networkVersion: this.networkVersion
-          }), boundedRequest.timeoutMs);
+          timer = setTimeout(() => {
+            console.warn('[ACCESSIBILITY_ROUTING] Pedestrian routing provider timed out.', {
+              provider: 'adapter',
+              timeoutMs: boundedRequest.timeoutMs,
+              networkVersion: this.networkVersion
+            });
+            resolve({
+              status: 'timeout',
+              reason: `Network routing exceeded the ${boundedRequest.timeoutMs}ms bound.`,
+              networkVersion: this.networkVersion
+            });
+          }, boundedRequest.timeoutMs);
         })
       ]);
       if (result.status === 'timeout') {
