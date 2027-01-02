@@ -33,7 +33,8 @@
  *   - validateStepInput
  *
  * DEPENDENCIES:
- *   - ./spatialValidation (validateBbox, validateCoordinates)
+ *   - ./spatialValidation (canonical coordinate keys, bbox/coordinate/GeoJSON
+ *     geometry guards, and deterministic vertex budgets)
  *   - ../types (type-only AgentStepResult)
  *
  * DATA FLOW:
@@ -45,6 +46,9 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Created shared recursive step contract to unify dagValidator
  *     and AgentEngine loop validation and $step resolution.
+ *   - 2027-01-01: Unified lon/lng/longitude + lat/latitude spatial guards,
+ *     GeoJSON feature/geometry ring validation, and vertex/work budgets via
+ *     spatialValidation.ts.
  *
  * AI AGENT NOTES:
  *   - Keep this module pure TypeScript with zero registry/tool/framework imports.
@@ -54,7 +58,19 @@
  */
 
 import type { AgentStepResult } from '../types';
-import { validateBbox, validateCoordinates } from './spatialValidation';
+import {
+  CANONICAL_LAT_KEYS,
+  CANONICAL_LON_KEYS,
+  MAX_GEOMETRY_VERTICES,
+  MAX_INTERSECTION_VERTEX_WORK,
+  MAX_TOTAL_SPATIAL_VERTICES,
+  checkIntersectionVertexWorkBudget,
+  isSupportedGeoJsonGeometryType,
+  validateBbox,
+  validateCoordinates,
+  validateGeoJsonFeature,
+  validateGeoJsonGeometry,
+} from './spatialValidation';
 
 export const MAX_STEP_CONTRACT_DEPTH = 16;
 
@@ -350,22 +366,24 @@ function checkRecordSpatialGuards(
     }
   }
 
-  const hasLng =
-    Object.prototype.hasOwnProperty.call(record, 'lng') ||
-    Object.prototype.hasOwnProperty.call(record, 'longitude');
-  const hasLat =
-    Object.prototype.hasOwnProperty.call(record, 'lat') ||
-    Object.prototype.hasOwnProperty.call(record, 'latitude');
+  const definedLons = CANONICAL_LON_KEYS.filter(
+    (k) => Object.prototype.hasOwnProperty.call(record, k) && record[k] !== undefined
+  ).map((k) => record[k]);
+  const definedLats = CANONICAL_LAT_KEYS.filter(
+    (k) => Object.prototype.hasOwnProperty.call(record, k) && record[k] !== undefined
+  ).map((k) => record[k]);
 
-  if (hasLng && hasLat) {
-    const rawLng = record.lng ?? record.longitude;
-    const rawLat = record.lat ?? record.latitude;
-    const lngIsDeferred = allowStepRefs && isStepReferenceCandidate(rawLng);
-    const latIsDeferred = allowStepRefs && isStepReferenceCandidate(rawLat);
-    if (!lngIsDeferred && !latIsDeferred && rawLng !== undefined && rawLat !== undefined) {
-      const coordErr = validateCoordinates(Number(rawLng), Number(rawLat));
-      if (coordErr) {
-        return `Invalid input for tool "${toolName}": ${coordErr}`;
+  if (definedLons.length > 0 && definedLats.length > 0) {
+    for (const rawLng of definedLons) {
+      for (const rawLat of definedLats) {
+        const lngIsDeferred = allowStepRefs && isStepReferenceCandidate(rawLng);
+        const latIsDeferred = allowStepRefs && isStepReferenceCandidate(rawLat);
+        if (!lngIsDeferred && !latIsDeferred && rawLng !== undefined && rawLat !== undefined) {
+          const coordErr = validateCoordinates(Number(rawLng), Number(rawLat));
+          if (coordErr) {
+            return `Invalid input for tool "${toolName}": ${coordErr}`;
+          }
+        }
       }
     }
   }
@@ -380,6 +398,71 @@ export function validateStepInput(
   const { toolName, allowStepRefs } = options;
   const maxDepth = options.maxDepth ?? MAX_STEP_CONTRACT_DEPTH;
   const schema = options.schema as JsonSchemaNode | undefined;
+  const spatialBudget = {
+    totalVertices: 0,
+    validatedGeometries: new WeakSet<object>(),
+    geometryVertexCounts: new WeakMap<object, number>(),
+  };
+
+  function checkGeoJsonGuards(
+    record: Record<string, unknown>,
+    path: string
+  ): string | null {
+    if (record.type === 'Feature') {
+      if (allowStepRefs && isStepReferenceCandidate(record.geometry)) {
+        return null;
+      }
+      if (
+        record.geometry !== null &&
+        typeof record.geometry === 'object' &&
+        spatialBudget.validatedGeometries.has(record.geometry)
+      ) {
+        return null;
+      }
+      const res = validateGeoJsonFeature(record, {
+        label: path || 'feature',
+        maxVertices: MAX_GEOMETRY_VERTICES,
+        remainingVertexBudget: MAX_TOTAL_SPATIAL_VERTICES - spatialBudget.totalVertices,
+        totalVertexCap: MAX_TOTAL_SPATIAL_VERTICES,
+      });
+      if (!res.valid) {
+        return `Invalid input for tool "${toolName}": ${res.error}`;
+      }
+      spatialBudget.totalVertices += res.vertexCount;
+      if (record.geometry && typeof record.geometry === 'object') {
+        spatialBudget.validatedGeometries.add(record.geometry);
+        spatialBudget.geometryVertexCounts.set(record.geometry, res.vertexCount);
+      }
+      return null;
+    }
+
+    if (
+      typeof record.type === 'string' &&
+      (isSupportedGeoJsonGeometryType(record.type) ||
+        Object.prototype.hasOwnProperty.call(record, 'coordinates'))
+    ) {
+      if (spatialBudget.validatedGeometries.has(record)) {
+        return null;
+      }
+      if (allowStepRefs && isStepReferenceCandidate(record.coordinates)) {
+        return null;
+      }
+      const res = validateGeoJsonGeometry(record, {
+        label: path || 'geometry',
+        maxVertices: MAX_GEOMETRY_VERTICES,
+        remainingVertexBudget: MAX_TOTAL_SPATIAL_VERTICES - spatialBudget.totalVertices,
+        totalVertexCap: MAX_TOTAL_SPATIAL_VERTICES,
+      });
+      if (!res.valid) {
+        return `Invalid input for tool "${toolName}": ${res.error}`;
+      }
+      spatialBudget.totalVertices += res.vertexCount;
+      spatialBudget.validatedGeometries.add(record);
+      spatialBudget.geometryVertexCounts.set(record, res.vertexCount);
+    }
+
+    return null;
+  }
 
   function validateUntypedNode(
     val: unknown,
@@ -419,7 +502,13 @@ export function validateStepInput(
       const spatialErr = checkRecordSpatialGuards(val, toolName, allowStepRefs);
       if (spatialErr) return spatialErr;
 
+      const geoErr = checkGeoJsonGuards(val, path);
+      if (geoErr) return geoErr;
+
       for (const [key, child] of Object.entries(val)) {
+        if (key === 'coordinates' && spatialBudget.validatedGeometries.has(val)) {
+          continue;
+        }
         if (key === 'bbox') {
           if (child !== undefined && isStepReferenceCandidate(child)) {
             const err = validateUntypedNode(child, path ? `${path}.${key}` : key, depth + 1);
@@ -558,8 +647,14 @@ export function validateStepInput(
         }
       }
 
+      const geoErr = checkGeoJsonGuards(val, path);
+      if (geoErr) return geoErr;
+
       for (const [key, child] of Object.entries(val)) {
         if (props && Object.prototype.hasOwnProperty.call(props, key)) {
+          continue;
+        }
+        if (key === 'coordinates' && spatialBudget.validatedGeometries.has(val)) {
           continue;
         }
         if (child === undefined) continue;
@@ -573,9 +668,42 @@ export function validateStepInput(
     return null;
   }
 
+  function checkRootIntersectionWorkBudget(root: Record<string, unknown>): string | null {
+    if (
+      isPlainObject(root.buffer) &&
+      isPlainObject(root.parcels) &&
+      Array.isArray(root.parcels.features)
+    ) {
+      const bufGeom = root.buffer.geometry;
+      const bufVerts =
+        bufGeom && typeof bufGeom === 'object'
+          ? (spatialBudget.geometryVertexCounts.get(bufGeom) ?? 0)
+          : 0;
+      if (bufVerts > 0) {
+        let parcelVerts = 0;
+        for (const feat of root.parcels.features) {
+          if (isPlainObject(feat) && feat.geometry && typeof feat.geometry === 'object') {
+            parcelVerts += spatialBudget.geometryVertexCounts.get(feat.geometry) ?? 0;
+          }
+        }
+        const workErr = checkIntersectionVertexWorkBudget(
+          bufVerts,
+          parcelVerts,
+          MAX_INTERSECTION_VERTEX_WORK
+        );
+        if (workErr) {
+          return `Invalid input for tool "${toolName}": ${workErr}`;
+        }
+      }
+    }
+    return null;
+  }
+
   if (!schema || schema.type !== 'object') {
     if (!allowStepRefs) {
-      return validateUntypedNode(input, '', 0);
+      const untypedErr = validateUntypedNode(input, '', 0);
+      if (untypedErr) return untypedErr;
+      return isPlainObject(input) ? checkRootIntersectionWorkBudget(input) : null;
     }
     return null;
   }
@@ -588,5 +716,7 @@ export function validateStepInput(
     return `Invalid input for tool "${toolName}": root step input cannot be a $step reference`;
   }
 
-  return validateNode(input, schema, '', 0);
+  const rootErr = validateNode(input, schema, '', 0);
+  if (rootErr) return rootErr;
+  return checkRootIntersectionWorkBudget(input);
 }

@@ -322,6 +322,142 @@ describe('assertSpatialInputsValid hardening', () => {
     cyclic.self = cyclic;
     assert.doesNotThrow(() => assertSpatialInputsValid(cyclic, assertValidCoordinates));
   });
+
+  it('rejects null feature geometries, unclosed rings, <4-point rings, over-cap vertices, and buffer-by-parcel work budgets', () => {
+    assertInvalidParamsMcpError(
+      () =>
+        assertSpatialInputsValid(
+          {
+            parcels: {
+              type: 'FeatureCollection',
+              features: [{ type: 'Feature', properties: {}, geometry: null }],
+            },
+          },
+          assertValidCoordinates
+        ),
+      'null feature.geometry'
+    );
+
+    assertInvalidParamsMcpError(
+      () =>
+        assertSpatialInputsValid(
+          {
+            buffer: {
+              type: 'Feature',
+              geometry: {
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [18.42, -33.92],
+                    [18.43, -33.92],
+                    [18.43, -33.93],
+                    [18.42, -33.93],
+                  ],
+                ],
+              },
+            },
+          },
+          assertValidCoordinates
+        ),
+      'unclosed polygon ring'
+    );
+
+    assertInvalidParamsMcpError(
+      () =>
+        assertSpatialInputsValid(
+          {
+            buffer: {
+              type: 'Feature',
+              geometry: {
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [18.42, -33.92],
+                    [18.43, -33.92],
+                    [18.42, -33.92],
+                  ],
+                ],
+              },
+            },
+          },
+          assertValidCoordinates
+        ),
+      'polygon ring with < 4 points'
+    );
+
+    const makeRing = (segments: number) => {
+      const ring: [number, number][] = [];
+      for (let i = 0; i < segments; i += 1) {
+        const angle = (2 * Math.PI * i) / segments;
+        ring.push([18.4241 + Math.cos(angle) * 0.005, -33.9249 + Math.sin(angle) * 0.005]);
+      }
+      ring.push([ring[0][0], ring[0][1]]);
+      return ring;
+    };
+
+    assertInvalidParamsMcpError(
+      () =>
+        assertSpatialInputsValid(
+          {
+            buffer: {
+              type: 'Feature',
+              geometry: { type: 'Polygon', coordinates: [makeRing(2_000)] }, // 2001 vertices
+            },
+          },
+          assertValidCoordinates
+        ),
+      'per-geometry vertex cap exceeded'
+    );
+
+    assertInvalidParamsMcpError(
+      () =>
+        assertSpatialInputsValid(
+          {
+            buffer: {
+              type: 'Feature',
+              geometry: { type: 'Polygon', coordinates: [makeRing(500)] }, // 501 vertices
+            },
+            parcels: {
+              type: 'FeatureCollection',
+              features: Array.from({ length: 100 }, () => ({
+                type: 'Feature',
+                geometry: { type: 'Polygon', coordinates: [makeRing(49)] }, // 50 vertices each -> 5000 * 501 = 2.505M > 2M
+              })),
+            },
+          },
+          assertValidCoordinates
+        ),
+      'buffer-by-parcel work budget exceeded'
+    );
+
+    // Valid LngLat[] centerline accepted; Null-Island LngLat[] centerline rejected
+    assert.doesNotThrow(() =>
+      assertSpatialInputsValid(
+        {
+          centerline: [
+            [18.4241, -33.9249],
+            [18.4290, -33.9249],
+          ],
+          halfWidthMeters: 15,
+        },
+        assertValidCoordinates
+      )
+    );
+    assertInvalidParamsMcpError(
+      () =>
+        assertSpatialInputsValid(
+          {
+            centerline: [
+              [18.4241, -33.9249],
+              [0, 0],
+            ],
+            halfWidthMeters: 15,
+          },
+          assertValidCoordinates
+        ),
+      'Null-Island LngLat[] centerline'
+    );
+  });
 });
 
 describe('decodeResourceParam and InMemoryTransport MCP boundary checks', () => {

@@ -29,6 +29,20 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { validateToolInput } from '../loop';
+import { validateDagPlan } from '../planner/dagValidator';
+import {
+  CANONICAL_LAT_KEYS,
+  CANONICAL_LON_KEYS,
+  MAX_GEOMETRY_VERTICES,
+  MAX_INTERSECTION_VERTEX_WORK,
+  MAX_TOTAL_SPATIAL_VERTICES,
+  bboxesOverlap,
+  checkIntersectionVertexWorkBudget,
+  validateGeoJsonFeature,
+  validateGeoJsonGeometry,
+} from '../planner/spatialValidation';
+import { validateStepInput } from '../planner/stepContract';
+import { TOOL_INPUT_SCHEMAS } from '../tools/registry';
 import {
   MAX_BUFFER_RADIUS_METERS,
   MIN_BUFFER_RADIUS_METERS,
@@ -478,6 +492,426 @@ describe('MCP jsonSchemaToZodShape spatial tool schemas', () => {
         buffer: validBuffer,
       }).success,
       false
+    );
+  });
+});
+
+function makeCirclePolygon(
+  centerLng: number,
+  centerLat: number,
+  radiusDeg: number,
+  segments: number,
+  id?: string
+): Feature<Polygon> {
+  const ring: [number, number][] = [];
+  for (let i = 0; i < segments; i += 1) {
+    const angle = (2 * Math.PI * i) / segments;
+    ring.push([
+      centerLng + Math.cos(angle) * radiusDeg,
+      centerLat + Math.sin(angle) * radiusDeg,
+    ]);
+  }
+  ring.push([ring[0][0], ring[0][1]]);
+  return {
+    type: 'Feature',
+    ...(id ? { id } : {}),
+    properties: id ? { PRTY_NMBR: id } : {},
+    geometry: {
+      type: 'Polygon',
+      coordinates: [ring],
+    },
+  };
+}
+
+describe('unified spatialValidation, stepContract, and dagValidator guardrails', () => {
+  it('exports canonical lon/lat keys and rejects osm_geocoder { lat, lon } Null-Island and out-of-bounds in validateDagPlan and validateStepInput', () => {
+    assert.deepEqual([...CANONICAL_LON_KEYS], ['lon', 'lng', 'longitude']);
+    assert.deepEqual([...CANONICAL_LAT_KEYS], ['lat', 'latitude']);
+
+    const geocoderSchema = TOOL_INPUT_SCHEMAS.osm_geocoder;
+    assert.ok(geocoderSchema, 'osm_geocoder schema must be registered');
+
+    for (const badInput of [
+      { lat: 0, lon: 0 },
+      { lat: 999, lon: 999 },
+      { lat: 0, lng: 0 },
+      { latitude: 0, longitude: 0 },
+      { lat: -33.9249, lon: 181 },
+    ]) {
+      const stepErr = validateStepInput(badInput, {
+        toolName: 'osm_geocoder',
+        schema: geocoderSchema,
+        allowStepRefs: false,
+      });
+      assert.ok(stepErr, `validateStepInput should reject ${JSON.stringify(badInput)}`);
+
+      const dagRes = validateDagPlan({
+        query: 'Reverse geocode test',
+        steps: [
+          { stepId: 's1', toolName: 'osm_geocoder', input: badInput },
+          { stepId: 's2', toolName: 'evidence_compile', input: {} },
+        ],
+      });
+      assert.equal(
+        dagRes.valid,
+        false,
+        `validateDagPlan should reject ${JSON.stringify(badInput)}`
+      );
+    }
+
+    const validInput = { lat: -33.9249, lon: 18.4241 };
+    assert.equal(
+      validateStepInput(validInput, {
+        toolName: 'osm_geocoder',
+        schema: geocoderSchema,
+        allowStepRefs: false,
+      }),
+      null
+    );
+    const validDag = validateDagPlan({
+      query: 'Reverse geocode Cape Town CBD',
+      steps: [
+        { stepId: 's1', toolName: 'osm_geocoder', input: validInput },
+        { stepId: 's2', toolName: 'evidence_compile', input: { query: 'Reverse geocode Cape Town CBD', items: [] } },
+      ],
+    });
+    assert.equal(validDag.valid, true, validDag.error);
+  });
+
+  it('validates GeoJSON features, closed rings, Null-Island vertices, AABB overlap, and vertex budgets in spatialValidation', () => {
+    const validPoly = makeSquarePolygon(18.42, -33.93, 0.005);
+    const okRes = validateGeoJsonFeature(validPoly, { label: 'parcel' });
+    assert.equal(okRes.valid, true);
+    assert.equal(okRes.vertexCount, 5);
+    assert.deepEqual(okRes.bbox, [18.42, -33.93, 18.425, -33.925]);
+
+    assert.equal(bboxesOverlap([18.42, -33.93, 18.43, -33.92], [18.425, -33.925, 18.44, -33.91]), true);
+    assert.equal(bboxesOverlap([18.42, -33.93, 18.43, -33.92], [18.50, -33.90, 18.55, -33.85]), false);
+
+    // Null geometry
+    const nullFeat = validateGeoJsonFeature({ type: 'Feature', properties: {}, geometry: null });
+    assert.equal(nullFeat.valid, false);
+    assert.match(nullFeat.error ?? '', /non-null/i);
+
+    // Unsupported geometry type
+    const badType = validateGeoJsonGeometry({ type: 'GeometryCollection', geometries: [] });
+    assert.equal(badType.valid, false);
+    assert.match(badType.error ?? '', /unsupported/i);
+
+    // Unclosed polygon ring
+    const unclosed = validateGeoJsonGeometry({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [18.42, -33.92],
+          [18.43, -33.92],
+          [18.43, -33.93],
+          [18.42, -33.93],
+        ],
+      ],
+    });
+    assert.equal(unclosed.valid, false);
+    assert.match(unclosed.error ?? '', /closed/i);
+
+    // Ring with < 4 points
+    const tooShort = validateGeoJsonGeometry({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [18.42, -33.92],
+          [18.43, -33.92],
+          [18.42, -33.92],
+        ],
+      ],
+    });
+    assert.equal(tooShort.valid, false);
+    assert.match(tooShort.error ?? '', /at least 4/i);
+
+    // Null-Island vertex
+    const nullIsland = validateGeoJsonGeometry({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [0, 0],
+          [18.43, -33.92],
+          [18.43, -33.93],
+          [0, 0],
+        ],
+      ],
+    });
+    assert.equal(nullIsland.valid, false);
+    assert.match(nullIsland.error ?? '', /Null-Island/i);
+
+    // Work budget helper
+    assert.equal(checkIntersectionVertexWorkBudget(100, 1_000, MAX_INTERSECTION_VERTEX_WORK), null);
+    assert.match(
+      checkIntersectionVertexWorkBudget(2_000, 2_000, MAX_INTERSECTION_VERTEX_WORK) ?? '',
+      /work budget exceeded/i
+    );
+  });
+
+  it('rejects null parcel geometries, unsupported types, unclosed rings, <4-point rings, Null-Island vertices, and vertex caps in spatial_intersection and validateStepInput', () => {
+    const intersectionTool = spatialIntersectionTool as unknown as CapeWiseTool;
+    const validBuffer = makeSquarePolygon(18.42, -33.93, 0.01);
+
+    const invalidParcelPayloads: Array<{ label: string; parcel: unknown; pattern: RegExp }> = [
+      {
+        label: 'null geometry',
+        parcel: { type: 'Feature', id: 'NULL-1', properties: {}, geometry: null },
+        pattern: /non-null/i,
+      },
+      {
+        label: 'unsupported geometry type',
+        parcel: {
+          type: 'Feature',
+          properties: {},
+          geometry: { type: 'GeometryCollection', geometries: [] },
+        },
+        pattern: /unsupported/i,
+      },
+      {
+        label: 'unclosed ring',
+        parcel: {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [18.42, -33.92],
+                [18.43, -33.92],
+                [18.43, -33.93],
+                [18.42, -33.93],
+              ],
+            ],
+          },
+        },
+        pattern: /closed/i,
+      },
+      {
+        label: 'ring with fewer than 4 positions',
+        parcel: {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [18.42, -33.92],
+                [18.43, -33.92],
+                [18.42, -33.92],
+              ],
+            ],
+          },
+        },
+        pattern: /at least 4/i,
+      },
+      {
+        label: 'Null-Island vertex',
+        parcel: {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [0, 0],
+                [18.43, -33.92],
+                [18.43, -33.93],
+                [0, 0],
+              ],
+            ],
+          },
+        },
+        pattern: /Null-Island/i,
+      },
+    ];
+
+    for (const tc of invalidParcelPayloads) {
+      const payload = {
+        parcels: { type: 'FeatureCollection', features: [tc.parcel] },
+        buffer: validBuffer,
+      };
+
+      assert.throws(
+        () =>
+          spatialIntersectionTool.handler(
+            payload as unknown as Parameters<typeof spatialIntersectionTool.handler>[0],
+            TEST_CTX
+          ),
+        (err: unknown) => {
+          assert.ok(!(err instanceof TypeError), `${tc.label} must not throw TypeError`);
+          assert.ok(err instanceof Error && tc.pattern.test(err.message), `${tc.label}: ${String(err)}`);
+          return true;
+        }
+      );
+
+      assert.throws(
+        () => validateToolInput(intersectionTool, payload),
+        tc.pattern,
+        `validateStepInput should reject ${tc.label}`
+      );
+    }
+  });
+
+  it('rejects the 1000-parcel x 2001-vertex buffer DoS payload fast before Turf executes and pre-filters valid dense payloads by bbox', async () => {
+    const intersectionTool = spatialIntersectionTool as unknown as CapeWiseTool;
+    const hugeBuffer = makeCirclePolygon(18.4241, -33.9249, 0.01, MAX_GEOMETRY_VERTICES); // 2001 vertices
+    const denseParcels = Array.from({ length: 1_000 }, (_, i) =>
+      makeCirclePolygon(18.42 + (i % 20) * 0.001, -33.93 + Math.floor(i / 20) * 0.001, 0.0003, 50, `D-${i}`)
+    );
+    const dosPayload = {
+      parcels: { type: 'FeatureCollection' as const, features: denseParcels },
+      buffer: hugeBuffer,
+    };
+
+    const t0 = performance.now();
+    assert.throws(
+      () => spatialIntersectionTool.handler(dosPayload, TEST_CTX),
+      /exceeds maximum of 2000 vertices/i
+    );
+    const elapsedMs = performance.now() - t0;
+    assert.ok(elapsedMs < 250, `Expected fast rejection before Turf, took ${elapsedMs.toFixed(1)}ms`);
+
+    assert.throws(
+      () => validateToolInput(intersectionTool, dosPayload),
+      /exceeds total spatial vertex cap of 25000 vertices/i
+    );
+
+    assert.throws(
+      () =>
+        validateToolInput(intersectionTool, {
+          parcels: { type: 'FeatureCollection', features: [makeSquarePolygon(18.42, -33.93, 0.001)] },
+          buffer: hugeBuffer,
+        }),
+      /exceeds maximum of 2000 vertices/i
+    );
+
+    // Also verify buffer-by-parcel work budget rejection when each geometry & total vertices are within caps
+    const mediumBuffer = makeCirclePolygon(18.4241, -33.9249, 0.01, 500); // 501 vertices
+    const workCapParcels = Array.from({ length: 100 }, (_, i) =>
+      makeCirclePolygon(18.42, -33.93, 0.001, 49, `W-${i}`) // 50 vertices each -> 5000 parcel vertices -> 501 * 5000 = 2.505M > 2M
+    );
+    assert.ok(501 + 5_000 <= MAX_TOTAL_SPATIAL_VERTICES);
+    const workPayload = {
+      parcels: { type: 'FeatureCollection' as const, features: workCapParcels },
+      buffer: mediumBuffer,
+    };
+    assert.throws(
+      () => spatialIntersectionTool.handler(workPayload, TEST_CTX),
+      /work budget exceeded/i
+    );
+    assert.throws(
+      () => validateToolInput(intersectionTool, workPayload),
+      /work budget exceeded/i
+    );
+
+    // Valid dense payload within caps: 300 non-overlapping parcels + 1 intersecting parcel
+    const validBuffer = makeCirclePolygon(18.4241, -33.9249, 0.005, 50); // 51 vertices
+    const validParcels: Feature<Polygon>[] = [
+      ...Array.from({ length: 300 }, (_, i) =>
+        makeCirclePolygon(18.60 + (i % 30) * 0.002, -34.10 - Math.floor(i / 30) * 0.002, 0.0004, 20, `FAR-${i}`)
+      ),
+      makeCirclePolygon(18.4241, -33.9249, 0.001, 20, 'HIT-1'),
+    ];
+    const res = await spatialIntersectionTool.handler(
+      { parcels: { type: 'FeatureCollection', features: validParcels }, buffer: validBuffer },
+      TEST_CTX
+    );
+    const jsonPart = res.content.find((c) => c.type === 'json');
+    assert.ok(jsonPart && jsonPart.type === 'json');
+    const summary = jsonPart.data as SpatialIntersectionSummary;
+    assert.equal(summary.totalParcels, 301);
+    assert.equal(summary.matched, 1);
+    assert.deepEqual(summary.matchedIds, ['HIT-1']);
+  });
+
+  it('accepts both LngLat[] and LineString for spatial_corridor_buffer.centerline in validateStepInput and MCP Zod, rejecting invalid tuples/lengths', () => {
+    const corridorTool = spatialCorridorBufferTool as unknown as CapeWiseTool;
+    const zodSchema = z.object(jsonSchemaToZodShape(spatialCorridorBufferTool.inputSchema));
+
+    const validCoords: LngLat[] = [
+      [18.4241, -33.9249],
+      [18.4290, -33.9249],
+    ];
+    const validLineString = { type: 'LineString' as const, coordinates: validCoords };
+
+    // Valid LngLat[] centerline
+    assert.doesNotThrow(() =>
+      validateToolInput(corridorTool, { centerline: validCoords, halfWidthMeters: 15 })
+    );
+    assert.equal(
+      zodSchema.safeParse({ centerline: validCoords, halfWidthMeters: 15 }).success,
+      true
+    );
+
+    // Valid LineString centerline
+    assert.doesNotThrow(() =>
+      validateToolInput(corridorTool, { centerline: validLineString, halfWidthMeters: 15 })
+    );
+    assert.equal(
+      zodSchema.safeParse({ centerline: validLineString, halfWidthMeters: 15 }).success,
+      true
+    );
+
+    // Too few vertices (< 2)
+    assert.throws(
+      () => validateToolInput(corridorTool, { centerline: [[18.4241, -33.9249]], halfWidthMeters: 15 }),
+      /at least 2/i
+    );
+    assert.equal(
+      zodSchema.safeParse({ centerline: [[18.4241, -33.9249]], halfWidthMeters: 15 }).success,
+      false
+    );
+
+    // Too many vertices (> MAX_CORRIDOR_VERTICES)
+    const overCapCoords: LngLat[] = Array.from(
+      { length: MAX_CORRIDOR_VERTICES + 1 },
+      (_, idx) => [18.4241 + idx * 0.00001, -33.9249]
+    );
+    assert.throws(
+      () => validateToolInput(corridorTool, { centerline: overCapCoords, halfWidthMeters: 15 }),
+      /exceeds maximum/i
+    );
+    assert.equal(
+      zodSchema.safeParse({ centerline: overCapCoords, halfWidthMeters: 15 }).success,
+      false
+    );
+
+    // Invalid coordinate tuple length (3 elements)
+    assert.throws(
+      () =>
+        validateToolInput(corridorTool, {
+          centerline: [
+            [18.4241, -33.9249, 10],
+            [18.4290, -33.9249],
+          ],
+          halfWidthMeters: 15,
+        }),
+      /exceeds maximum of 2/i
+    );
+    assert.equal(
+      zodSchema.safeParse({
+        centerline: [
+          [18.4241, -33.9249, 10],
+          [18.4290, -33.9249],
+        ],
+        halfWidthMeters: 15,
+      }).success,
+      false
+    );
+
+    // Null-Island vertex in LngLat[] centerline
+    assert.throws(
+      () =>
+        validateToolInput(corridorTool, {
+          centerline: [
+            [18.4241, -33.9249],
+            [0, 0],
+          ],
+          halfWidthMeters: 15,
+        }),
+      /Null-Island/i
     );
   });
 });

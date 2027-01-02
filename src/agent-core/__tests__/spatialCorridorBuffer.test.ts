@@ -225,4 +225,50 @@ describe('spatial_corridor_buffer agent tool', () => {
       new RegExp(`exceeds maximum allowed length of ${MAX_CORRIDOR_LENGTH_METERS}m`, 'i'),
     );
   });
+
+  it('accepts LngLat[] arrays for centerline and rejects invalid centerline tuples or lengths', async () => {
+    const result = await spatialCorridorBufferTool.handler(
+      {
+        centerline: [
+          [18.4241, -33.9249],
+          [18.4290, -33.9249],
+        ],
+        halfWidthMeters: 15,
+      },
+      TEST_CTX,
+    );
+    const jsonPart = result.content.find((c) => c.type === 'json');
+    assert.ok(jsonPart && jsonPart.type === 'json');
+    const output = jsonPart.data as SpatialCorridorBufferOutput;
+    assert.equal(output.type, 'Feature');
+    assert.equal(output.geometry.type, 'Polygon');
+    assert.equal(output.properties.vertexCount, 2);
+
+    assert.throws(
+      () =>
+        spatialCorridorBufferTool.handler(
+          {
+            centerline: [[18.4241, -33.9249]],
+            halfWidthMeters: 15,
+          },
+          TEST_CTX,
+        ),
+      /at least 2/i,
+    );
+
+    assert.throws(
+      () =>
+        spatialCorridorBufferTool.handler(
+          {
+            centerline: [
+              [18.4241, -33.9249],
+              [0, 0],
+            ],
+            halfWidthMeters: 15,
+          },
+          TEST_CTX,
+        ),
+      /Null-Island/i,
+    );
+  });
 });
