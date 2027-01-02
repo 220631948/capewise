@@ -883,7 +883,11 @@ export class OverpassGateway {
           },
           { enforceInterval, signal: options.signal },
         ).catch((err: unknown) => {
-          if (isAbortError(err) || options.signal?.aborted) {
+          if (
+            isAbortError(err) ||
+            options.signal?.aborted ||
+            (err instanceof Error && err.name === 'EgressPolicyError')
+          ) {
             throw err;
           }
           const detail = err instanceof Error ? err.message : String(err);

@@ -24,6 +24,7 @@ import {
 } from '../src/mcp/capewiseMcpServer.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from '../src/mcp/jsonSchemaToZod.ts';
 import { REGISTERED_TOOL_NAMES, MAX_STEPS } from '../src/agent-core/index.ts';
+import { clearOverpassGatewayCacheForTesting } from '../src/services/overpass/overpassGateway.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -382,12 +383,12 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
   });
 
   it('blocks private, loopback, and empty DNS responses on bridged egress tools without calling fetch and allows public IPs', async () => {
-    const prevNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
-    const prevOpenCage = process.env.OPENCAGE_API_KEY;
-    const prevProvider = process.env.GEOCODER_PROVIDER;
-    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
-    delete process.env.OPENCAGE_API_KEY;
-    delete process.env.GEOCODER_PROVIDER;
+    const prevOverpassBaseUrl = process.env.OVERPASS_BASE_URL;
+    process.env.OVERPASS_BASE_URL = 'https://overpass.internal.test/api/interpreter';
+    clearOverpassGatewayCacheForTesting();
+
+    const sampleOverpassQuery =
+      '[out:json][timeout:10];node(around:250,-33.9258,18.4232)["amenity"="townhall"];out 1;';
 
     try {
       const verifiedActor: McpActorContext = {
@@ -429,11 +430,12 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
       ];
 
       for (const testCase of blockedCases) {
+        clearOverpassGatewayCacheForTesting();
         let fetchCalls = 0;
         const resolvedHosts: string[] = [];
         const stubFetch = (async () => {
           fetchCalls += 1;
-          return new Response(JSON.stringify([]), {
+          return new Response(JSON.stringify({ elements: [] }), {
             status: 200,
             headers: { 'content-type': 'application/json' },
           });
@@ -448,12 +450,12 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
         });
         try {
           const res = await client.callTool({
-            name: 'osm_geocoder',
-            arguments: { query: 'Cape Town City Hall' },
+            name: 'osm_query',
+            arguments: { query: sampleOverpassQuery },
           });
           assert.equal(res.isError, true, `Expected ${testCase.label} to be blocked`);
           assert.equal(fetchCalls, 0, `Expected fetch not to be called for ${testCase.label}`);
-          assert.deepEqual(resolvedHosts, ['nominatim.internal.test']);
+          assert.deepEqual(resolvedHosts, ['overpass.internal.test']);
           const msg = (res.content[0] as { text: string }).text;
           assert.match(msg, testCase.expectedMsgPattern, `Unexpected error for ${testCase.label}: ${msg}`);
         } finally {
@@ -461,24 +463,26 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
         }
       }
 
+      clearOverpassGatewayCacheForTesting();
       let allowedFetchCalls = 0;
       const allowedResolvedHosts: string[] = [];
       const allowedFetch = (async () => {
         allowedFetchCalls += 1;
         return new Response(
-          JSON.stringify([
-            {
-              place_id: 1,
-              osm_type: 'node',
-              osm_id: 1001,
-              lat: '-33.9258',
-              lon: '18.4232',
-              display_name: 'Cape Town City Hall, Cape Town, South Africa',
-              category: 'amenity',
-              type: 'townhall',
-              importance: 0.75,
-            },
-          ]),
+          JSON.stringify({
+            elements: [
+              {
+                type: 'node',
+                id: 1001,
+                lat: -33.9258,
+                lon: 18.4232,
+                tags: {
+                  amenity: 'townhall',
+                  name: 'Cape Town City Hall',
+                },
+              },
+            ],
+          }),
           {
             status: 200,
             headers: { 'content-type': 'application/json' },
@@ -495,25 +499,22 @@ describe('MCP Agent-Core Registry Bridge, DAG Runner, Resources & Prompts', () =
       });
       try {
         const res = await allowedClient.callTool({
-          name: 'osm_geocoder',
-          arguments: { query: 'Cape Town City Hall' },
+          name: 'osm_query',
+          arguments: { query: sampleOverpassQuery },
         });
         assert.equal(Boolean(res.isError), false, 'Expected public IP DNS response to be allowed');
         assert.equal(allowedFetchCalls, 1, 'Expected stub fetch to be called once for public IP');
-        assert.deepEqual(allowedResolvedHosts, ['nominatim.internal.test']);
+        assert.deepEqual(allowedResolvedHosts, ['overpass.internal.test']);
         const parsed = JSON.parse((res.content[0] as { text: string }).text);
         assert.equal(parsed.success, true);
-        assert.equal(parsed.tool, 'osm_geocoder');
+        assert.equal(parsed.tool, 'osm_query');
       } finally {
         await allowedClient.close();
       }
     } finally {
-      if (prevNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
-      else process.env.GEOCODER_NOMINATIM_BASE_URL = prevNominatim;
-      if (prevOpenCage === undefined) delete process.env.OPENCAGE_API_KEY;
-      else process.env.OPENCAGE_API_KEY = prevOpenCage;
-      if (prevProvider === undefined) delete process.env.GEOCODER_PROVIDER;
-      else process.env.GEOCODER_PROVIDER = prevProvider;
+      clearOverpassGatewayCacheForTesting();
+      if (prevOverpassBaseUrl === undefined) delete process.env.OVERPASS_BASE_URL;
+      else process.env.OVERPASS_BASE_URL = prevOverpassBaseUrl;
     }
   });
 
