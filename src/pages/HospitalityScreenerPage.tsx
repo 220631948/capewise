@@ -51,6 +51,8 @@
  *           sensitive-use proximity, nearest fire station, and lazy Tier 2 checkout
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Replaced bare /register-tenant workspace CTA with shared
+ *     resolveSubscriptionPlanCta (PLAN_CATALOG.pro) and isAuthenticatedBillingAdmin.
  *   - 2026-12-30: Created dedicated public hospitality and proximity screener.
  *
  * AI AGENT NOTES:
@@ -100,6 +102,11 @@ import {
   DOSSIER_TIERS,
   getPopiaWarrantyNotice,
 } from '@/components/commercial/DossierTierComparisonTable';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
+import {
+  isAuthenticatedBillingAdmin,
+  resolveSubscriptionPlanCta,
+} from '@/utils/publicCtaRouting';
 import {
   buildHospitalityScreenerPath,
   buildHospitalityScreenerSearchParams,
@@ -178,6 +185,12 @@ export const HospitalityScreenerPage: React.FC = () => {
 
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
+  const isAuthenticated = Boolean(user);
+  const isBillingAdmin = isAuthenticatedBillingAdmin(auth);
+  const proPlanCta = resolveSubscriptionPlanCta(PLAN_CATALOG.pro, {
+    isAuthenticated,
+    isBillingAdmin,
+  });
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -1226,28 +1239,32 @@ export const HospitalityScreenerPage: React.FC = () => {
                 consultant.
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setIsCheckoutOpen(true)}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover px-5 py-3 text-sm font-bold text-fg-on-primary shadow-sm transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  Order {tier2Spec.shortLabel} Feasibility Dossier
-                  <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-                </button>
-                <Link
-                  to="/register-tenant"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-control bg-canvas px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  Start Pro / Team Workspace
-                </Link>
-                <Link
-                  to="/#pricing"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-subtle bg-canvas px-4 py-2.5 text-xs font-semibold text-fg-secondary hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  Compare Pro &amp; Team Plans
-                </Link>
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsCheckoutOpen(true)}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover px-5 py-3 text-sm font-bold text-fg-on-primary shadow-sm transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    Order {tier2Spec.shortLabel} Feasibility Dossier
+                    <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  </button>
+                  <Link
+                    to={proPlanCta.to}
+                    data-testid="hospitality-workspace-cta"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-control bg-canvas px-4 py-2.5 text-xs font-semibold text-fg-primary hover:border-primary-500 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    {proPlanCta.label}
+                  </Link>
+                  <Link
+                    to="/#pricing"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-subtle bg-canvas px-4 py-2.5 text-xs font-semibold text-fg-secondary hover:text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    Compare Pro &amp; Team Plans
+                  </Link>
+                </div>
+                <p className="text-xs text-fg-secondary">{proPlanCta.note}</p>
               </div>
             </section>
           </div>

@@ -48,6 +48,8 @@
  *   Output: Live 2D SVG setback schematic, 2D DXF preview download, and dual-gated 3D DXF export
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Wired Sign In CTA through buildAuthRouteUrl('/sign-in', { returnTo })
+ *     to preserve active /cad-preview parcel query parameters across authentication.
  *   - 2026-12-30: Created public /cad-preview page with dual subscription and Site Pack gating.
  * ============================================================
  */
@@ -88,6 +90,7 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 import { PLAN_CATALOG } from '@/services/billing/planCatalog';
 import { CAD_DXF_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 import {
   CAD_PREVIEW_ZONING_OPTIONS,
   buildCadPreviewPath,
@@ -292,6 +295,26 @@ export const CadPreviewPage: React.FC = () => {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied'>('idle');
 
   const initialLookupRanRef = useRef(false);
+
+  const signInHref = useMemo(
+    () =>
+      buildAuthRouteUrl('/sign-in', {
+        returnTo: buildCadPreviewPath({
+          erf: activeParcel.erfNumber,
+          suburb: activeParcel.suburb,
+          zone: zoningCode,
+          mode: coordinateMode,
+          sg26: activeParcel.sg26Code,
+        }),
+      }),
+    [
+      activeParcel.erfNumber,
+      activeParcel.suburb,
+      activeParcel.sg26Code,
+      zoningCode,
+      coordinateMode,
+    ],
+  );
 
   // Sync URL query params cleanly whenever parcel, zoning, or coordinate mode changes
   useEffect(() => {
@@ -1141,7 +1164,7 @@ export const CadPreviewPage: React.FC = () => {
                 </Button>
                 {!signedInUser && (
                   <Button asChild variant="ghost" className="min-h-[44px] text-xs font-semibold">
-                    <Link to="/sign-in">
+                    <Link to={signInHref} data-testid="cad-preview-sign-in-cta">
                       <LogIn className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                       Sign In
                     </Link>

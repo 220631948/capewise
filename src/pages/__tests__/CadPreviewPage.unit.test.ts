@@ -39,6 +39,8 @@ import {
 } from '@/config/complianceFlags';
 import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
 import { PLAN_CATALOG } from '@/services/billing/planCatalog';
+import { AuthContext } from '@/contexts/AuthContext';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 
 describe('cadPreviewUrl pure helpers', () => {
   it('parses valid query params and safely rejects invalid values', () => {
@@ -111,6 +113,49 @@ describe('CadPreviewPage SSR rendering', () => {
     assert.ok(html.includes('Consumer Protection Act 68 of 2008 Section 41'));
     assert.ok(!html.includes('Planning Profession Act Section 41'));
     assert.ok(html.includes('/pricing'));
-    assert.ok(html.includes('/sign-in'));
+    assert.ok(html.includes('/sign-in?returnTo='));
+    assert.ok(!html.includes('href="/sign-in"'), 'Sign In CTA must not use bare /sign-in');
+  });
+
+  it('encodes active erf, suburb, zone, mode, and sg26 into the Sign In returnTo URL and hides Sign In when authenticated', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        {
+          initialEntries: [
+            '/cad-preview?erf=1029&suburb=Retreat&zone=GR4&mode=georeferenced_lo19&sg26=C01600070000102900000',
+          ],
+        },
+        React.createElement(CadPreviewPage),
+      ),
+    );
+
+    const expectedSignInHref = buildAuthRouteUrl('/sign-in', {
+      returnTo:
+        '/cad-preview?erf=1029&suburb=Retreat&zone=GR4&mode=georeferenced_lo19&sg26=C01600070000102900000',
+    });
+    assert.ok(
+      html.includes(`href="${expectedSignInHref}"`),
+      `Expected Sign In link href to be ${expectedSignInHref}`,
+    );
+
+    const signedInAuth = {
+      user: { uid: 'arch-1', email: 'architect@studio.co.za' },
+      role: 'standard_user',
+      hasPermission: () => false,
+    } as unknown as React.ContextType<typeof AuthContext>;
+
+    const authedHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        { value: signedInAuth },
+        React.createElement(
+          MemoryRouter,
+          { initialEntries: ['/cad-preview?erf=1029&suburb=Retreat&zone=GR4&mode=georeferenced_lo19'] },
+          React.createElement(CadPreviewPage),
+        ),
+      ),
+    );
+    assert.ok(!authedHtml.includes('data-testid="cad-preview-sign-in-cta"'));
   });
 });

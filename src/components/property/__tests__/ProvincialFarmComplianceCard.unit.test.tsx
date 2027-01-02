@@ -14,6 +14,11 @@
  *     downloading an unregistered PDF
  *
  * HARNESS: jsdom + React createRoot + MemoryRouter (node:test).
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Dynamically import ToastProvider and ParcelDetailPage inside
+ *     withDom() after JSDOM globals are installed so @radix-ui/utils canUseDOM
+ *     evaluates true for Radix Tabs/Toast primitives.
  * ============================================================
  */
 

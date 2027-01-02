@@ -49,15 +49,15 @@ function readCode(relPath: string): string {
 }
 
 test('Requirement 1: Public CTAs route logged-out visitors to /sign-up instead of /register-tenant', () => {
-  const publicCtaFiles = [
+  const directSignUpCtaFiles = [
     'src/layouts/PublicLayout.tsx',
     'src/components/landing/CTASection.tsx',
-    'src/components/landing/PricingSection.tsx',
     'src/components/landing/LiveMvpGisCard.tsx',
     'src/components/landing/CustomerSolutionsSection.tsx',
+    'src/utils/publicCtaRouting.ts',
   ];
 
-  for (const file of publicCtaFiles) {
+  for (const file of directSignUpCtaFiles) {
     const code = readCode(file);
     assert.ok(
       !code.includes('/register-tenant'),
@@ -66,6 +66,26 @@ test('Requirement 1: Public CTAs route logged-out visitors to /sign-up instead o
     assert.ok(
       code.includes('/sign-up'),
       `${file} must route public workspace CTA to /sign-up`,
+    );
+  }
+
+  const sharedHelperCtaFiles = [
+    'src/components/landing/PricingSection.tsx',
+    'src/pages/DevelopersPage.tsx',
+    'src/pages/SellReadyPage.tsx',
+    'src/pages/HospitalityScreenerPage.tsx',
+    'src/pages/SemigrationScreenerPage.tsx',
+  ];
+
+  for (const file of sharedHelperCtaFiles) {
+    const code = readCode(file);
+    assert.ok(
+      !code.includes('/register-tenant'),
+      `${file} must not route logged-out CTAs to /register-tenant`,
+    );
+    assert.ok(
+      code.includes('@/utils/publicCtaRouting'),
+      `${file} must delegate public workspace CTAs to @/utils/publicCtaRouting`,
     );
   }
 });
