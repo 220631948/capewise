@@ -118,6 +118,11 @@ import {
   parseWaterResilienceScope,
   parseWaterResilienceWaterSource,
 } from '@/utils/waterResilienceUrl';
+import { PublicScreenerHandoffStrip } from '@/components/commercial/PublicScreenerHandoffStrip';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -224,9 +229,17 @@ export const WaterResilienceScreenerPage: React.FC = () => {
   const user = auth?.user ?? null;
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
+  const publicParcel = useOptionalPublicParcel();
 
-  const initialSuburb = searchParams.get('suburb')?.trim() ?? 'Claremont';
-  const initialErf = searchParams.get('erf')?.trim() ?? '';
+  const initialParcel = resolveInitialPublicParcel(
+    {
+      erf: searchParams.get('erf'),
+      suburb: searchParams.get('suburb'),
+    },
+    publicParcel?.parcel ?? null
+  );
+  const initialSuburb = initialParcel.parcel.suburb || 'Claremont';
+  const initialErf = initialParcel.parcel.erf || '';
   const initialKl = parseWaterResilienceKl(searchParams.get('kl')) ?? DEFAULT_MONTHLY_KL;
   const initialWater =
     parseWaterResilienceWaterSource(searchParams.get('water')) ?? DEFAULT_WATER_SUPPLY_TYPE;
@@ -349,6 +362,12 @@ export const WaterResilienceScreenerPage: React.FC = () => {
     onResolved: (parcel) => {
       setActiveErfNumber(parcel.erfNumber);
       setActiveSuburb(parcel.suburb);
+      publicParcel?.setParcel({
+        erf: parcel.erfNumber,
+        suburb: parcel.suburb || undefined,
+        zoning: parcel.zoning || undefined,
+        extentM2: parcel.extentM2 ?? undefined,
+      });
       if (parcel.suburb) {
         setSuburbInput(parcel.suburb);
         const nextScope: WaterResilienceScope = detectProvincialWesternCapeMunicipality(
@@ -1296,6 +1315,14 @@ export const WaterResilienceScreenerPage: React.FC = () => {
             <span className="min-w-0 whitespace-normal break-words">{popiaNotice}</span>
           </div>
         </section>
+
+        <PublicScreenerHandoffStrip
+          currentRoute="/water-resilience"
+          parcelOverride={{
+            erf: activeErfNumber || null,
+            suburb: effectiveSuburb || null,
+          }}
+        />
 
         {/* Disclaimers */}
         <footer className="rounded-2xl border border-border-default bg-elevated/60 p-5 space-y-2">

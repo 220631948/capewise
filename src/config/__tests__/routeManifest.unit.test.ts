@@ -61,7 +61,7 @@ import {
   isMunicipalArrearsServiceReady,
   searchManifestRoutes,
 } from '../routeManifest';
-import { getReadyPublicExplorerRoutes } from '../publicNavCatalog';
+import { getReadyPublicExplorerRoutes, PUBLIC_TOOL_ROUTES } from '../publicNavCatalog';
 import { getPublicNavReadiness, isPublicMunicipalArrearsReady } from '../publicNavReadiness';
 import { CCT_OPEN_DATA_CONFIG } from '../cctOpenDataConfig';
 import { layerDataRights } from '@/registry/mapLayerRegistry';
@@ -392,24 +392,16 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(publicTools.label, 'Public Tools');
       assert.deepStrictEqual(
         publicTools.items.map((i) => i.fullPath),
-        [
-          '/rates',
-          '/second-dwelling',
-          '/str-screener',
-          '/hospitality-screener',
-          '/liquor-screener',
-          '/semigration-screener',
-          '/wayleave-screener',
-          '/inclusionary-housing',
-          '/verify',
-        ],
+        PUBLIC_TOOL_ROUTES.map((r) => r.path),
       );
 
       assert.strictEqual(searchManifestRoutes('rates', access)[0]?.fullPath, '/rates');
       assert.strictEqual(searchManifestRoutes('second dwelling', access)[0]?.fullPath, '/second-dwelling');
+      assert.strictEqual(searchManifestRoutes('micro developer', access)[0]?.fullPath, '/micro-developer');
       assert.strictEqual(searchManifestRoutes('str', access)[0]?.fullPath, '/str-screener');
       assert.strictEqual(searchManifestRoutes('hospitality', access)[0]?.fullPath, '/hospitality-screener');
       assert.strictEqual(searchManifestRoutes('liquor', access)[0]?.fullPath, '/liquor-screener');
+      assert.strictEqual(searchManifestRoutes('water resilience', access)[0]?.fullPath, '/water-resilience');
       assert.strictEqual(searchManifestRoutes('semigration', access)[0]?.fullPath, '/semigration-screener');
       assert.strictEqual(searchManifestRoutes('wayleave', access)[0]?.fullPath, '/wayleave-screener');
       assert.strictEqual(searchManifestRoutes('inclusionary', access)[0]?.fullPath, '/inclusionary-housing');
@@ -462,16 +454,8 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/billing',
         '/app/services/valuations',
         '/app/suburbs',
-        '/hospitality-screener',
-        '/inclusionary-housing',
-        '/liquor-screener',
-        '/rates',
-        '/second-dwelling',
-        '/semigration-screener',
-        '/str-screener',
-        '/verify',
-        '/wayleave-screener',
-      ],
+        ...PUBLIC_TOOL_ROUTES.map((r) => r.path),
+      ].sort(),
       'Guest Cmd+K search must expose public-first spatial, municipal service, and public tool routes while hiding unready arrears',
     );
     const guestServicesGroup = getSidebarGroups({ isAuthenticated: false }, 'general').find(
@@ -632,22 +616,25 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.ok(tools, 'Public Tools group must exist');
     assert.deepStrictEqual(
       tools.items.map((i) => i.fullPath),
-      [
-        '/rates',
-        '/second-dwelling',
-        '/str-screener',
-        '/hospitality-screener',
-        '/liquor-screener',
-        '/semigration-screener',
-        '/wayleave-screener',
-        '/inclusionary-housing',
-        '/verify',
-      ],
+      PUBLIC_TOOL_ROUTES.map((r) => r.fullPath),
+      'Public Tools sidebar group must match catalog-backed PUBLIC_TOOL_ROUTES',
+    );
+    assert.ok(
+      tools.items.some((i) => i.fullPath === '/micro-developer'),
+      'Public Tools sidebar group must include /micro-developer',
+    );
+    assert.ok(
+      tools.items.some((i) => i.fullPath === '/water-resilience'),
+      'Public Tools sidebar group must include /water-resilience',
     );
 
     // Keyword search resolves top-level public tools for both guests and signed-in users
     assert.strictEqual(searchManifestRoutes('Rates Calculator', { isAuthenticated: false })[0]?.fullPath, '/rates');
     assert.strictEqual(searchManifestRoutes('Airbnb', { isAuthenticated: false })[0]?.fullPath, '/str-screener');
+    assert.strictEqual(searchManifestRoutes('Micro-Developer', { isAuthenticated: false })[0]?.fullPath, '/micro-developer');
+    assert.strictEqual(searchManifestRoutes('Micro-Developer', standardAccess)[0]?.fullPath, '/micro-developer');
+    assert.strictEqual(searchManifestRoutes('Water Resilience', { isAuthenticated: false })[0]?.fullPath, '/water-resilience');
+    assert.strictEqual(searchManifestRoutes('Borehole', standardAccess)[0]?.fullPath, '/water-resilience');
     assert.strictEqual(searchManifestRoutes('MPBL 35', { isAuthenticated: false })[0]?.fullPath, '/second-dwelling');
     assert.strictEqual(searchManifestRoutes('WCLA', { isAuthenticated: false })[0]?.fullPath, '/liquor-screener');
     assert.strictEqual(searchManifestRoutes('SHA-256', { isAuthenticated: false })[0]?.fullPath, '/verify');

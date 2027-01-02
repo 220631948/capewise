@@ -82,6 +82,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/contexts/useProfile';
+import { useOptionalPublicParcel } from '@/contexts/PublicParcelContext';
 import {
   BOTTOM_UTILITY_NAV_ITEMS,
   NAV_GROUP_DEFINITIONS,
@@ -109,6 +110,7 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
   const { user, claims } = useAuth();
   const navigate = useNavigate();
   const { isAdmin, isSuperAdmin, isTenantAdmin, browseMode, toggleBrowseMode } = useProfile();
+  const publicParcel = useOptionalPublicParcel();
   const location = useLocation();
 
   // Collapsible navigational grouping state (Miller's Law)
@@ -341,7 +343,11 @@ export const CollapsibleSidebar: React.FC<CollapsibleSidebarProps> = ({
                           ) : (
                             <NavLink
                               key={item.fullPath}
-                              to={item.canonicalTarget}
+                              to={
+                                item.navGroup === 'publictools' && publicParcel
+                                  ? publicParcel.resolveToolHref(item.canonicalTarget)
+                                  : item.canonicalTarget
+                              }
                               onClick={() => onNavigate?.()}
                               className={cn(
                                 "relative flex items-center gap-3 rounded-lg py-2 transition-all duration-200 group text-sm font-medium w-full overflow-hidden",

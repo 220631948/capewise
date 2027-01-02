@@ -8,8 +8,12 @@
  *
  * RESPONSIBILITIES:
  *   - Export the five public /app/* municipal and suburb explorer routes
- *   - Export the four public screener/verification tool routes mounted
- *     under PublicLayout (/rates, /second-dwelling, /str-screener, /verify)
+ *   - Export all AppRouteShell public interactive tools (/rates, /second-dwelling,
+ *     /micro-developer, /str-screener, /hospitality-screener, /liquor-screener,
+ *     /water-resilience, /semigration-screener, /wayleave-screener,
+ *     /inclusionary-housing, /verify)
+ *   - Export PublicLayout public acquisition pages (/cad-preview, /sell-ready,
+ *     /grid-capacity, /developers) and the unified PUBLIC_ACQUISITION_ROUTES catalog
  *   - Stay strictly dependency-free so importing this module from
  *     PublicLayout or App.tsx never pulls Lucide workspace icons or
  *     Radix primitives into the eager landing bundle
@@ -21,9 +25,15 @@
  * KEY ELEMENTS:
  *   - PublicNavReadinessGate
  *   - PublicNavReadinessFlags
+ *   - PublicAcquisitionShell
+ *   - PublicNavPlacement
  *   - PublicNavCatalogEntry
  *   - PUBLIC_EXPLORER_ROUTES
  *   - PUBLIC_TOOL_ROUTES
+ *   - PUBLIC_LAYOUT_ACQUISITION_ROUTES
+ *   - PUBLIC_ACQUISITION_ROUTES
+ *   - PUBLIC_TOOLS_MENU_ROUTES
+ *   - PUBLIC_HEADER_PRIMARY_ACQUISITION_ROUTES
  *   - getReadyPublicExplorerRoutes
  *
  * DEPENDENCIES:
@@ -31,10 +41,13 @@
  *
  * DATA FLOW:
  *   Input: Static cross-shell public route metadata and readiness flags
- *   Output: Consumed by src/layouts/PublicLayout.tsx and
- *     src/config/routeManifest.ts
+ *   Output: Consumed by src/layouts/PublicLayout.tsx,
+ *     src/config/routeManifest.ts, landing discovery sections, and QA parity guards
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Unified public acquisition catalog covering /micro-developer,
+ *     /water-resilience, and PublicLayout acquisition routes (/cad-preview,
+ *     /sell-ready, /grid-capacity, /developers) with zero runtime imports.
  *   - 2026-12-31: Added optional readinessGate on PublicNavCatalogEntry, gated
  *     services/arrears behind 'municipal_arrears', and exported pure
  *     getReadyPublicExplorerRoutes() filter helper.
@@ -47,6 +60,8 @@
  */
 
 export type PublicNavReadinessGate = 'municipal_arrears';
+export type PublicAcquisitionShell = 'app-shell' | 'public-layout';
+export type PublicNavPlacement = 'tools-menu' | 'header-primary';
 
 export interface PublicNavReadinessFlags {
   /** Whether at least one municipal arrears or prepaid electricity dataset is live and approved. */
@@ -70,6 +85,12 @@ export interface PublicNavCatalogEntry {
   keywords: readonly string[];
   /** Optional dataset readiness gate hiding unreleased explorers from public navigation. */
   readinessGate?: PublicNavReadinessGate;
+  /** Layout shell mounting this public acquisition route. */
+  shell?: PublicAcquisitionShell;
+  /** Placement in PublicLayout header navigation (Tools dropdown vs primary header link). */
+  navPlacement?: PublicNavPlacement;
+  /** Whether this route accepts non-PII PublicParcelContext URL parameters. */
+  parcelAware?: boolean;
 }
 
 /**
@@ -139,7 +160,7 @@ export function getReadyPublicExplorerRoutes(
 }
 
 /**
- * The four public screener and verification tools mounted under PublicLayout.
+ * Top-level interactive public tools mounted under AppRouteShell.
  */
 export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
   {
@@ -148,8 +169,11 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     canonicalTarget: '/rates',
     label: 'Rates Calculator',
     shortLabel: 'Rates',
-    description: 'Estimate City of Cape Town property rates, rebates, and municipal tariff charges',
+    description: 'Estimate City of Cape Town property rates, rebates, and indicative municipal tariff charges',
     keywords: ['rates', 'calculator', 'municipal', 'property rates', 'tariff', 'rebate', 'gv2025', 'mpra'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
   },
   {
     path: '/second-dwelling',
@@ -159,6 +183,21 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: '2nd Dwelling',
     description: 'Screen erf eligibility for a second dwelling or granny flat under Cape Town MPBL rules',
     keywords: ['second dwelling', 'second-dwelling', 'granny flat', 'adu', 'mpbl', 'zoning', 'screener'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
+  },
+  {
+    path: '/micro-developer',
+    fullPath: '/micro-developer',
+    canonicalTarget: '/micro-developer',
+    label: 'Micro-Developer Yield',
+    shortLabel: 'Micro-Dev',
+    description: 'Screen indicative Cape Town SSRU capacity, PT1/PT2 parking relief, and development charges',
+    keywords: ['micro-developer', 'ssru', 'small-scale rental', 'yield', 'gr1', 'gr2', 'pt1', 'pt2', 'development charges', 'screener'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
   },
   {
     path: '/str-screener',
@@ -168,6 +207,9 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: 'STR Screener',
     description: 'Check short-term rental (Airbnb) compliance, zoning, and overlay rules for a Cape Town erf',
     keywords: ['str', 'str-screener', 'short-term rental', 'airbnb', 'screener', 'zoning'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
   },
   {
     path: '/hospitality-screener',
@@ -177,6 +219,9 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: 'Hospitality',
     description: 'Screen commercial retail, restaurant, and liquor hospitality zoning, 500m proximity, and parking',
     keywords: ['hospitality', 'hospitality-screener', 'restaurant', 'liquor', 'retail', 'proximity', 'parking', 'zoning'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
   },
   {
     path: '/liquor-screener',
@@ -186,6 +231,21 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: 'Liquor Screener',
     description: 'Screen Cape Town liquor-licence zoning rights, CoCT 2013 trading hours, and 500m sensitive-site counts',
     keywords: ['liquor', 'liquor-screener', 'wcla', 'trading hours', '500m', 'sensitive sites', 'bar', 'restaurant', 'bottle store'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
+  },
+  {
+    path: '/water-resilience',
+    fullPath: '/water-resilience',
+    canonicalTarget: '/water-resilience',
+    label: 'Water Resilience',
+    shortLabel: 'Water & Borehole',
+    description: 'Screen Cape Town aquifer context, borehole compliance steps, and indicative stepped water tariffs',
+    keywords: ['water', 'water-resilience', 'borehole', 'aquifer', 'warms', 'water bylaw', 'tariff', 'drought', 'screener'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
   },
   {
     path: '/semigration-screener',
@@ -195,6 +255,9 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: 'Semigration',
     description: 'Screen Cape Town properties for 15-minute walking access to schools, clinics, parks, groceries, MyCiTi, and rail',
     keywords: ['semigration', 'semigration-screener', 'relocation', 'schools', 'commute', 'myciti', 'transit', 'walkability'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
   },
   {
     path: '/wayleave-screener',
@@ -204,6 +267,9 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: 'Wayleave',
     description: 'Screen linear fibre and civil trench corridors for trench length, homes passed, and wayleave conflicts',
     keywords: ['wayleave', 'wayleave-screener', 'corridor', 'fibre', 'trench', 'homes passed', 'civil', 'ducting'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: false,
   },
   {
     path: '/inclusionary-housing',
@@ -213,6 +279,9 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: 'Inclusionary',
     description: 'Screen Cape Town inclusionary bonus bulk, SHRZ & UDZ overlap, parking relief, DC rebates, and Section 13quat tax NPV',
     keywords: ['inclusionary', 'inclusionary-housing', 'shrz', 'udz', 'social housing', 'bonus bulk', 'dc rebate', '13quat', 'screener'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
   },
   {
     path: '/verify',
@@ -222,5 +291,85 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: 'Verify',
     description: 'Verify the cryptographic seal and provenance of a CapeWise statutory or property report',
     keywords: ['verify', 'report', 'seal', 'cryptographic', 'verification', 'certificate', 'audit'],
+    shell: 'app-shell',
+    navPlacement: 'tools-menu',
+    parcelAware: false,
   },
 ] as const;
+
+/**
+ * Public acquisition tools and landing pages mounted under PublicLayout.
+ */
+export const PUBLIC_LAYOUT_ACQUISITION_ROUTES: readonly PublicNavCatalogEntry[] = [
+  {
+    path: '/cad-preview',
+    fullPath: '/cad-preview',
+    canonicalTarget: '/cad-preview',
+    label: 'CAD Preview',
+    shortLabel: 'CAD Preview',
+    description: 'Preview indicative 2D parcel setbacks and export AutoCAD DXF massing envelopes',
+    keywords: ['cad', 'cad-preview', 'dxf', 'setbacks', 'massing', 'autocad', 'architect'],
+    shell: 'public-layout',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
+  },
+  {
+    path: '/sell-ready',
+    fullPath: '/sell-ready',
+    canonicalTarget: '/sell-ready',
+    label: 'Sell Ready',
+    shortLabel: 'Sell Ready',
+    description: 'Estimate indicative Section 118 clearance buffers and screen transfer Compliance Certificates',
+    keywords: ['sell-ready', 'section 118', 'rates clearance', 'coc', 'transfer', 'seller', 'conveyancer'],
+    shell: 'public-layout',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
+  },
+  {
+    path: '/grid-capacity',
+    fullPath: '/grid-capacity',
+    canonicalTarget: '/grid-capacity',
+    label: 'Grid Capacity',
+    shortLabel: 'Grid Capacity',
+    description: 'Screen indicative City of Cape Town electrical substation and grid energizability context',
+    keywords: ['grid', 'grid-capacity', 'electricity', 'substation', 'energizability', 'solar', 'infrastructure'],
+    shell: 'public-layout',
+    navPlacement: 'tools-menu',
+    parcelAware: true,
+  },
+  {
+    path: '/developers',
+    fullPath: '/developers',
+    canonicalTarget: '/developers',
+    label: 'Developers',
+    shortLabel: 'Developers',
+    description: 'Explore CapeWise API documentation, spatial endpoints, and developer integration guides',
+    keywords: ['developers', 'api', 'docs', 'sdk', 'integration', 'endpoints', 'webhooks'],
+    shell: 'public-layout',
+    navPlacement: 'header-primary',
+    parcelAware: false,
+  },
+] as const;
+
+/**
+ * Unified catalog of all public acquisition tools and pages across AppRouteShell
+ * and PublicLayout.
+ */
+export const PUBLIC_ACQUISITION_ROUTES: readonly PublicNavCatalogEntry[] = [
+  ...PUBLIC_TOOL_ROUTES,
+  ...PUBLIC_LAYOUT_ACQUISITION_ROUTES,
+] as const;
+
+/**
+ * Public acquisition routes rendered in the PublicLayout Tools dropdown, mobile
+ * tools group, and footer Public Tools column.
+ */
+export const PUBLIC_TOOLS_MENU_ROUTES: readonly PublicNavCatalogEntry[] =
+  PUBLIC_ACQUISITION_ROUTES.filter((entry) => entry.navPlacement !== 'header-primary');
+
+/**
+ * Public acquisition routes rendered as top-level primary navigation links
+ * alongside Catalog in PublicLayout.
+ */
+export const PUBLIC_HEADER_PRIMARY_ACQUISITION_ROUTES: readonly PublicNavCatalogEntry[] =
+  PUBLIC_ACQUISITION_ROUTES.filter((entry) => entry.navPlacement === 'header-primary');

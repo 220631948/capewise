@@ -67,6 +67,7 @@ import {
   buildMapPlanningHandoffPath,
   buildStrScreenerHandoffPath,
 } from '@/utils/publicParcelHandoff';
+import { PublicScreenerHandoffStrip } from '@/components/commercial/PublicScreenerHandoffStrip';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -413,6 +414,16 @@ export const RatesCalculatorPage: React.FC = () => {
             Open STR Screener
           </Link>
         </aside>
+
+        <PublicScreenerHandoffStrip
+          currentRoute="/rates"
+          parcelOverride={{
+            erf: activeErf || null,
+            suburb: activeSuburb || null,
+            sg26: activeSg26 || null,
+            valuationZar: activeValuationZar ?? null,
+          }}
+        />
 
         <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
           <span>

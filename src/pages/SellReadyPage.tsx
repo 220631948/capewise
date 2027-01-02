@@ -89,6 +89,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
+import { PublicScreenerHandoffStrip } from '@/components/commercial/PublicScreenerHandoffStrip';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/useToast';
@@ -1221,6 +1222,15 @@ export const SellReadyPage: React.FC = () => {
             </section>
           </div>
         </div>
+
+        <PublicScreenerHandoffStrip
+          currentRoute="/sell-ready"
+          parcelOverride={{
+            erf: activeErfNumber || null,
+            suburb: activeSuburb || null,
+            valuationZar: clearanceEstimate ? Math.round(clearanceEstimate.marketValueZar) : null,
+          }}
+        />
 
         <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
           <span>

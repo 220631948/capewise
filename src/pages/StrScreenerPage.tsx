@@ -108,6 +108,7 @@ import {
   parseStrZone,
 } from '@/utils/strScreenerUrl';
 import { buildRatesHandoffPath } from '@/utils/publicParcelHandoff';
+import { PublicScreenerHandoffStrip } from '@/components/commercial/PublicScreenerHandoffStrip';
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -939,6 +940,14 @@ export const StrScreenerPage: React.FC = () => {
             </section>
           </div>
         </div>
+
+        <PublicScreenerHandoffStrip
+          currentRoute="/str-screener"
+          parcelOverride={{
+            erf: activeErfNumber || null,
+            suburb: activeSuburb || null,
+          }}
+        />
 
         <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">
           <span>

@@ -57,6 +57,7 @@ import {
   parseScreenerZoning,
 } from '@/utils/secondDwellingScreenerUrl';
 import { buildRatesHandoffPath } from '@/utils/publicParcelHandoff';
+import { PublicScreenerHandoffStrip } from '@/components/commercial/PublicScreenerHandoffStrip';
 import {
   resolveInitialPublicParcel,
   useOptionalPublicParcel,
@@ -213,6 +214,15 @@ export const SecondDwellingScreenerPage: React.FC = () => {
           initialErf={initialErf}
           initialSuburb={initialSuburb}
           onStateChange={handleStateChange}
+        />
+
+        <PublicScreenerHandoffStrip
+          currentRoute="/second-dwelling"
+          parcelOverride={{
+            erf: activeParcelMeta.erf ?? null,
+            suburb: activeParcelMeta.suburb ?? null,
+            sg26: activeParcelMeta.sg26 ?? null,
+          }}
         />
 
         <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary flex flex-wrap items-center justify-between gap-3">

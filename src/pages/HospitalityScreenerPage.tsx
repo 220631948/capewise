@@ -88,6 +88,7 @@ import {
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
+import { PublicScreenerHandoffStrip } from '@/components/commercial/PublicScreenerHandoffStrip';
 import { useToast } from '@/components/ui/useToast';
 import {
   HOSPITALITY_PRESETS,
@@ -1252,6 +1253,14 @@ export const HospitalityScreenerPage: React.FC = () => {
             </section>
           </div>
         </div>
+
+        <PublicScreenerHandoffStrip
+          currentRoute="/hospitality-screener"
+          parcelOverride={{
+            erf: activeErfNumber || null,
+            suburb: activeSuburb || null,
+          }}
+        />
 
         {/* Indicative Advisory Disclaimer & Attribution */}
         <footer className="rounded-xl border border-border-default bg-elevated p-5 text-xs text-fg-secondary space-y-2.5">

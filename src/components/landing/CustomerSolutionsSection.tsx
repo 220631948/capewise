@@ -134,6 +134,7 @@ import {
   LayerChip,
   GeoBadge,
 } from "@/components/landing/spatial/SpatialPrimitives";
+import { PUBLIC_ACQUISITION_ROUTES } from "@/config/publicNavCatalog";
 
 const ParcelSchematicPreview = React.lazy(() => import("./ParcelSchematicPreview"));
 
@@ -498,8 +499,12 @@ export const CustomerSolutionsSection: React.FC = () => {
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               {[
-                { to: "/second-dwelling", label: "Second-Dwelling Screener" },
-                { to: "/str-screener", label: "STR Compliance Screener" },
+                ...PUBLIC_ACQUISITION_ROUTES.filter((entry) => entry.canonicalTarget !== "/verify").map(
+                  (entry) => ({
+                    to: entry.canonicalTarget,
+                    label: entry.label,
+                  }),
+                ),
                 { to: "/app/suburbs", label: "Suburb Directory" },
                 { to: "/app/heritage", label: "Heritage Studio" },
               ].map((item) => (
