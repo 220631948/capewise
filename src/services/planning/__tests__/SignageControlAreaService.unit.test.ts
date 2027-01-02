@@ -50,6 +50,8 @@ import {
 } from '../signageSpatialAdapter';
 import {
   SignageControlAreaService,
+  SCENIC_DRIVE_PROHIBITION_BUFFER_METERS,
+  PUBLIC_PARK_PROHIBITION_BUFFER_METERS,
   classifyBaseZoneControlArea,
   estimateSignSizingAndYield,
   evaluateLedLightTrespass,
@@ -193,11 +195,20 @@ describe('Outdoor Advertising & DOOH Siting Workbench', () => {
 
   it('deterministically classifies Maximum, Partial, and Minimum Control zones and fails closed on missing zoning', () => {
     assert.equal(classifyBaseZoneControlArea('SR1').controlArea, 'MAXIMUM_CONTROL');
+    assert.equal(classifyBaseZoneControlArea('GR4').controlArea, 'MAXIMUM_CONTROL');
+    assert.equal(classifyBaseZoneControlArea('GR5').controlArea, 'MAXIMUM_CONTROL');
+    assert.equal(classifyBaseZoneControlArea('GR6').controlArea, 'MAXIMUM_CONTROL');
     assert.equal(classifyBaseZoneControlArea('OS2').controlArea, 'MAXIMUM_CONTROL');
+    assert.equal(classifyBaseZoneControlArea('Agricultural').controlArea, 'MAXIMUM_CONTROL');
     assert.equal(classifyBaseZoneControlArea('GB2').controlArea, 'PARTIAL_CONTROL');
     assert.equal(classifyBaseZoneControlArea('MU2').controlArea, 'PARTIAL_CONTROL');
+    assert.equal(classifyBaseZoneControlArea('MU3').controlArea, 'PARTIAL_CONTROL');
+    assert.equal(classifyBaseZoneControlArea('TR1').controlArea, 'PARTIAL_CONTROL');
+    assert.equal(classifyBaseZoneControlArea('TR2').controlArea, 'PARTIAL_CONTROL');
+    assert.equal(classifyBaseZoneControlArea('UT').controlArea, 'PARTIAL_CONTROL');
     assert.equal(classifyBaseZoneControlArea('GI1').controlArea, 'MINIMUM_CONTROL');
     assert.equal(classifyBaseZoneControlArea('GB5').controlArea, 'MINIMUM_CONTROL');
+    assert.equal(classifyBaseZoneControlArea('RI').controlArea, 'MINIMUM_CONTROL');
     assert.equal(classifyBaseZoneControlArea('').controlArea, 'UNKNOWN_COVERAGE');
     assert.equal(classifyBaseZoneControlArea('UNMAPPED_ZONE_XYZ').controlArea, 'UNKNOWN_COVERAGE');
   });
@@ -344,7 +355,22 @@ describe('Outdoor Advertising & DOOH Siting Workbench', () => {
         spacing.nearestIntersectionDistanceMeters > 20 &&
         spacing.nearestIntersectionDistanceMeters < 40,
     );
-    assert.equal(spacing.intersectionBufferPolygon.geometry.type, 'Polygon');
+    assert.equal(spacing.intersectionBufferPolygon?.geometry.type, 'Polygon');
+
+    // Missing speedLimitKmh must NOT assume 60 km/h — fails closed to UNKNOWN_COVERAGE
+    const missingSpeedSpacing = evaluateSignageSpacing({
+      coordinates: [18.4915, -33.9212],
+      speedLimitKmh: null,
+      controlArea: 'MINIMUM_CONTROL',
+      nearbyIntersections: [[18.4935, -33.9212]], // ~185m away
+    });
+    assert.equal(missingSpeedSpacing.status, 'UNKNOWN_COVERAGE');
+    assert.equal(missingSpeedSpacing.intersectionRequiredClearanceMeters, null);
+    assert.equal(missingSpeedSpacing.signSpacingRequiredMeters, null);
+    assert.equal(missingSpeedSpacing.intersectionBufferPolygon, null);
+    assert.equal(missingSpeedSpacing.signSpacingBufferPolygon, null);
+    assert.equal(missingSpeedSpacing.intersectionViolation, null);
+    assert.match(missingSpeedSpacing.summary, /speed limit unavailable/i);
 
     // Residential LED light-trespass violation (< 50m to SR1 parcel)
     const ledViolation = evaluateLedLightTrespass({
@@ -431,6 +457,210 @@ describe('Outdoor Advertising & DOOH Siting Workbench', () => {
     assert.equal(unknownZone.envelopeStatus, 'DATA_NOT_RELEASED');
     assert.equal(unknownZone.maxRooftopSignAreaM2, null);
     assert.equal(unknownZone.estimatedMonthlyLeaseYieldZar, null);
+
+    // Absent frontageWidthMeters AND absent parcelAreaM2 must NOT assume 18m
+    const missingFrontage = estimateSignSizingAndYield({
+      zoningCode: 'GB5',
+      controlArea: 'MINIMUM_CONTROL',
+      frontageWidthMeters: null,
+      parcelAreaM2: null,
+      rateCard: {
+        ratePerSqmMonthlyZar: 1200,
+        occupancyRatePct: 80,
+      },
+    });
+    assert.equal(missingFrontage.envelopeStatus, 'DATA_NOT_RELEASED');
+    assert.equal(missingFrontage.leaseYieldStatus, 'DATA_NOT_RELEASED');
+    assert.equal(missingFrontage.maxRooftopSignAreaM2, null);
+    assert.equal(missingFrontage.maxFacadeSignAreaM2, null);
+    assert.equal(missingFrontage.maxFreestandingSignAreaM2, null);
+    assert.equal(missingFrontage.recommendedFormatAreaM2, null);
+    assert.equal(missingFrontage.estimatedMonthlyLeaseYieldZar, null);
+    assert.equal(missingFrontage.estimatedAnnualLeaseYieldZar, null);
+    assert.match(missingFrontage.heightEnvelopeBasis, /DATA_NOT_RELEASED/);
+  });
+
+  it('enforces unified 100m scenic-drive and 15m public-park buffers and fails closed on unverified spacing or static HPOZ fallback', async () => {
+    assert.equal(SCENIC_DRIVE_PROHIBITION_BUFFER_METERS, 100);
+    assert.equal(PUBLIC_PARK_PROHIBITION_BUFFER_METERS, 15);
+
+    // 1. Scenic drive at ~75m (between old 50m and unified 100m) must trigger hard prohibition
+    const scenic75m = await SignageControlAreaService.screenParcel(
+      {
+        erfNumber: '9001',
+        coordinates: CAPE_TOWN_INDUSTRIAL_COORD,
+        zoningCode: 'GI1',
+        parcelAreaM2: 2000,
+      },
+      {
+        prefetched: {
+          heritage: makeClearHeritage(),
+          roads: makeEmptyLiveResult<RoadCenterlineSegment>(COCT_ODP_LAYERS.roadCenterline.url),
+          scenic: {
+            ...makeEmptyLiveResult<ScenicOverlayFeature>(COCT_ODP_LAYERS.scenicDrives.url),
+            records: [
+              {
+                objectId: 'sd-75m',
+                name: 'M3 Scenic Corridor',
+                category: 'SCENIC_DRIVE',
+                routeClass: 'Scenic Drive',
+                sourceUrl: COCT_ODP_LAYERS.scenicDrives.url,
+                geometry: {
+                  type: 'LineString',
+                  coordinates: [
+                    [18.4910, -33.92052], // ~75m north of -33.9212
+                    [18.4920, -33.92052],
+                  ],
+                },
+              },
+            ],
+          },
+          parks: makeEmptyLiveResult<ParkOverlayFeature>(COCT_ODP_LAYERS.parks.url),
+          residential: makeEmptyLiveResult<ResidentialParcelZoneFeature>('zoning'),
+        },
+      },
+    );
+    assert.equal(scenic75m.controlArea, 'MAXIMUM_CONTROL');
+    assert.equal(scenic75m.complianceStatus, 'PROHIBITED');
+    assert.ok(scenic75m.prohibitionGates.some((g) => g.gateId === 'SCENIC_DRIVE' && g.triggered));
+
+    // 2. Public park within 15m triggers hard prohibition
+    const parkOverlap = await SignageControlAreaService.screenParcel(
+      {
+        erfNumber: '9002',
+        coordinates: CAPE_TOWN_INDUSTRIAL_COORD,
+        zoningCode: 'GI1',
+        parcelAreaM2: 2000,
+      },
+      {
+        prefetched: {
+          heritage: makeClearHeritage(),
+          roads: makeEmptyLiveResult<RoadCenterlineSegment>(COCT_ODP_LAYERS.roadCenterline.url),
+          scenic: makeEmptyLiveResult<ScenicOverlayFeature>(COCT_ODP_LAYERS.scenicDrives.url),
+          parks: {
+            ...makeEmptyLiveResult<ParkOverlayFeature>(COCT_ODP_LAYERS.parks.url),
+            records: [
+              {
+                objectId: 'park-1',
+                name: 'Maitland Community Park',
+                parkType: 'Public Open Space',
+                geometry: {
+                  type: 'Polygon',
+                  coordinates: [
+                    [
+                      [18.4914, -33.9213],
+                      [18.4917, -33.9213],
+                      [18.4917, -33.9211],
+                      [18.4914, -33.9211],
+                      [18.4914, -33.9213],
+                    ],
+                  ],
+                },
+              },
+            ],
+          },
+          residential: makeEmptyLiveResult<ResidentialParcelZoneFeature>('zoning'),
+        },
+      },
+    );
+    assert.equal(parkOverlap.controlArea, 'MAXIMUM_CONTROL');
+    assert.equal(parkOverlap.complianceStatus, 'PROHIBITED');
+    assert.ok(parkOverlap.prohibitionGates.some((g) => g.gateId === 'PARK_OPEN_SPACE' && g.triggered));
+
+    // 3. Unverified spacing (no intersections / no speed limit) MUST fail closed to UNKNOWN_COVERAGE, never ELIGIBLE_WITH_PERMIT
+    const unverifiedSpacing = await SignageControlAreaService.screenParcel(
+      {
+        erfNumber: '9003',
+        coordinates: CAPE_TOWN_INDUSTRIAL_COORD,
+        zoningCode: 'GI1',
+        parcelAreaM2: 2000,
+      },
+      {
+        prefetched: {
+          heritage: makeClearHeritage(),
+          roads: {
+            ...makeEmptyLiveResult<RoadCenterlineSegment>(COCT_ODP_LAYERS.roadCenterline.url),
+            records: [
+              {
+                objectId: 'r-no-speed',
+                streetName: 'Voortrekker Road',
+                routeNumber: 'R102',
+                maintenanceAuthority: 'City of Cape Town',
+                ownership: 'Municipal',
+                prowClassCode: 'Class 2 Arterial',
+                speedLimitKmh: null,
+                isSanral: false,
+                isArterialOrFreeway: true,
+                geometry: {
+                  type: 'LineString',
+                  coordinates: [
+                    [18.4905, -33.9212],
+                    [18.4925, -33.9212],
+                  ],
+                },
+              },
+            ],
+          },
+          scenic: makeEmptyLiveResult<ScenicOverlayFeature>(COCT_ODP_LAYERS.scenicDrives.url),
+          parks: makeEmptyLiveResult<ParkOverlayFeature>(COCT_ODP_LAYERS.parks.url),
+          residential: makeEmptyLiveResult<ResidentialParcelZoneFeature>('zoning'),
+        },
+      },
+    );
+    assert.equal(unverifiedSpacing.spacing.status, 'UNKNOWN_COVERAGE');
+    assert.equal(unverifiedSpacing.complianceStatus, 'UNKNOWN_COVERAGE');
+    assert.notEqual(unverifiedSpacing.complianceStatus, 'ELIGIBLE_WITH_PERMIT');
+
+    // 4. Static-seed HPOZ fallback with no hard blocker MUST fail closed to UNKNOWN_COVERAGE, never ELIGIBLE_WITH_PERMIT
+    const staticHpozClear = await SignageControlAreaService.screenParcel(
+      {
+        erfNumber: '9004',
+        coordinates: CAPE_TOWN_INDUSTRIAL_COORD,
+        zoningCode: 'GI1',
+        parcelAreaM2: 2000,
+        nearbyIntersections: [[18.495, -33.9212]], // ~320m away -> CLEAR
+        existingSigns: [[18.496, -33.9212]], // ~415m away -> CLEAR
+      },
+      {
+        prefetched: {
+          heritage: {
+            ...makeClearHeritage(),
+            dataSource: 'cct-hpoz-static-seed',
+            liveFallbackReason: 'HTTP 503',
+          },
+          roads: {
+            ...makeEmptyLiveResult<RoadCenterlineSegment>(COCT_ODP_LAYERS.roadCenterline.url),
+            records: [
+              {
+                objectId: 'r-60',
+                streetName: 'Berkley Road',
+                routeNumber: null,
+                maintenanceAuthority: 'City of Cape Town',
+                ownership: 'Municipal',
+                prowClassCode: 'Class 3 Distributor',
+                speedLimitKmh: 60,
+                isSanral: false,
+                isArterialOrFreeway: true,
+                geometry: {
+                  type: 'LineString',
+                  coordinates: [
+                    [18.4905, -33.9212],
+                    [18.4925, -33.9212],
+                  ],
+                },
+              },
+            ],
+          },
+          scenic: makeEmptyLiveResult<ScenicOverlayFeature>(COCT_ODP_LAYERS.scenicDrives.url),
+          parks: makeEmptyLiveResult<ParkOverlayFeature>(COCT_ODP_LAYERS.parks.url),
+          residential: makeEmptyLiveResult<ResidentialParcelZoneFeature>('zoning'),
+        },
+      },
+    );
+    assert.equal(staticHpozClear.spacing.status, 'CLEAR');
+    assert.equal(staticHpozClear.heritageProvenance.dataSource, 'cct-hpoz-static-seed');
+    assert.equal(staticHpozClear.complianceStatus, 'UNKNOWN_COVERAGE');
+    assert.notEqual(staticHpozClear.complianceStatus, 'ELIGIBLE_WITH_PERMIT');
   });
 
   it('exports a sealed PDF pre-screen dossier with CW-XXXXXXXX verification seal and SANRAL notice', async () => {

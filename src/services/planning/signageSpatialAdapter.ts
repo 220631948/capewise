@@ -44,6 +44,9 @@
  *   Output: BoundedQueryResult<T> with coverage status, records, and provenance
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added optional AbortSignal forwarding to SignageSpatialDeps
+ *     and RD_NAME fallback in queryBoundedRoadCenterlines so all signage
+ *     surfaces share this single bounded spatial query pipeline.
  *   - 2026-12-31: Initial implementation for Outdoor Advertising & DOOH siting workbench.
  *
  * AI AGENT NOTES:
@@ -80,6 +83,7 @@ export interface SignageSpatialDeps {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
+  signal?: AbortSignal;
   bypassCache?: boolean;
   /** Optional URL wrapper (e.g., /api/proxy?url=... for browser clients). */
   urlTransformer?: (targetUrl: string) => string;
@@ -201,6 +205,23 @@ function buildEnvelopeCacheKey(layerKey: string, envelope: Wgs84Bbox, extra = ''
   return `${layerKey}:${rounded}:${extra}`;
 }
 
+function createCombinedSignal(timeoutMs: number, externalSignal?: AbortSignal): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  if (!externalSignal) return timeoutSignal;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([externalSignal, timeoutSignal]);
+  }
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (externalSignal.aborted || timeoutSignal.aborted) {
+    controller.abort();
+  } else {
+    externalSignal.addEventListener('abort', abort, { once: true });
+    timeoutSignal.addEventListener('abort', abort, { once: true });
+  }
+  return controller.signal;
+}
+
 async function fetchBoundedArcGisGeoJson(
   layerUrl: string,
   envelope: Wgs84Bbox,
@@ -244,7 +265,7 @@ async function fetchBoundedArcGisGeoJson(
   const init: RequestInit = {
     method: 'GET',
     headers: { Accept: 'application/geo+json, application/json' },
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: createCombinedSignal(timeoutMs, deps.signal),
   };
 
   const res = deps.urlTransformer
@@ -390,7 +411,7 @@ export async function queryBoundedRoadCenterlines(
 
       return {
         objectId: cleanStr(p.OBJECTID) ?? String(idx + 1),
-        streetName: cleanStr(p.STR_NAME),
+        streetName: cleanStr(p.STR_NAME) ?? cleanStr(p.RD_NAME),
         routeNumber,
         maintenanceAuthority,
         ownership,

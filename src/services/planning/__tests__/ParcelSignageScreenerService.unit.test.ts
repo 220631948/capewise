@@ -33,6 +33,11 @@ import {
   queryNearestRoadFrontage,
   SIGNAGE_STATUTORY_DISCLAIMER,
 } from '@/services/planning/ParcelSignageScreenerService';
+import {
+  classifyBaseZoneControlArea,
+  OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER,
+} from '@/services/planning/SignageControlAreaService';
+import { SIGNAGE_MAX_ROAD_RECORDS } from '@/services/planning/signageSpatialAdapter';
 import { clearLiveHpozCache, type HeritageStatusResult } from '@/services/planning/hpozLiveAdapter';
 
 function makeJsonResponse(body: unknown, status = 200): Response {
@@ -268,7 +273,7 @@ describe('ParcelSignageScreenerService & GIS Endpoint Registry', () => {
     assert.strictEqual(parsedUrl.searchParams.get('geometryType'), 'esriGeometryEnvelope');
     assert.strictEqual(parsedUrl.searchParams.get('inSR'), '4326');
     assert.strictEqual(parsedUrl.searchParams.get('outSR'), '4326');
-    assert.strictEqual(parsedUrl.searchParams.get('resultRecordCount'), '20');
+    assert.strictEqual(parsedUrl.searchParams.get('resultRecordCount'), String(SIGNAGE_MAX_ROAD_RECORDS));
     assert.ok(parsedUrl.searchParams.get('outFields')?.includes('PROW_CLSF_CODE'));
     assert.ok(parsedUrl.searchParams.get('outFields')?.includes('MNT_AUTH'));
 
@@ -318,5 +323,81 @@ describe('ParcelSignageScreenerService & GIS Endpoint Registry', () => {
         (c) => c.id === 'hpoz' && c.status === 'STATIC_FALLBACK',
       ),
     );
+  });
+
+  it('maintains 100% Schedule 1 parity with SignageControlAreaService across GR4-GR6, MU3, TR1, TR2, UT, and RI and enforces unified 100m scenic & 15m park buffers', async () => {
+    assert.strictEqual(SIGNAGE_STATUTORY_DISCLAIMER, OUTDOOR_ADVERTISING_STATUTORY_DISCLAIMER);
+
+    const toShort = (c: string) =>
+      c === 'MAXIMUM_CONTROL'
+        ? 'MAXIMUM'
+        : c === 'PARTIAL_CONTROL'
+          ? 'PARTIAL'
+          : c === 'MINIMUM_CONTROL'
+            ? 'MINIMUM'
+            : 'UNKNOWN_COVERAGE';
+
+    const disputedZones: Array<[string, 'MAXIMUM' | 'PARTIAL' | 'MINIMUM']> = [
+      ['GR4', 'MAXIMUM'],
+      ['GR5', 'MAXIMUM'],
+      ['GR6', 'MAXIMUM'],
+      ['MU3', 'PARTIAL'],
+      ['TR1', 'PARTIAL'],
+      ['TR2', 'PARTIAL'],
+      ['UT', 'PARTIAL'],
+      ['RI', 'MINIMUM'],
+    ];
+
+    for (const [zone, expected] of disputedZones) {
+      const adapterRes = classifyBaseZoningControlArea(zone);
+      const engineRes = classifyBaseZoneControlArea(zone);
+      assert.strictEqual(adapterRes.controlArea, expected, `Adapter mismatch for ${zone}`);
+      assert.strictEqual(
+        toShort(engineRes.controlArea),
+        adapterRes.controlArea,
+        `Cross-service divergence for ${zone}`,
+      );
+    }
+
+    // Verify 15m public park hard prohibition triggers identically in ParcelSignageScreenerService
+    const parkCoords: [number, number] = [18.4915, -33.9212];
+    const mockParkFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('ODP_SPLIT_2/FeatureServer/3')) {
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              id: 77,
+              properties: { OBJECTID: 77, PARK_NAME: 'Green Point Urban Park' },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [18.4914, -33.9213],
+                    [18.4917, -33.9213],
+                    [18.4917, -33.9211],
+                    [18.4914, -33.9211],
+                    [18.4914, -33.9213],
+                  ],
+                ],
+              },
+            },
+          ],
+        });
+      }
+      return makeJsonResponse({ type: 'FeatureCollection', features: [] });
+    };
+
+    const parkEval = await evaluateParcelSignageControl(
+      { lngLat: parkCoords, zoningCode: 'GI1' },
+      { fetchImpl: mockParkFetch, precomputedHeritage: makeClearLiveHeritage(), bypassCache: true },
+    );
+    assert.strictEqual(parkEval.controlArea, 'MAXIMUM');
+    assert.strictEqual(parkEval.escalatedByOverlay, true);
+    assert.strictEqual(parkEval.overallVerdict, 'PROHIBITED_OR_RESTRICTED');
+    assert.ok(parkEval.blockers.some((b) => b.code === 'PARK_OPEN_SPACE_PROHIBITION'));
+    assert.ok(parkEval.overlayChecks.some((c) => c.id === 'parks' && c.status === 'TRIGGERED'));
   });
 });
