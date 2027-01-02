@@ -273,6 +273,7 @@ describe('handlePublicGridCapacityRequest & handleGridCapacityRequest', () => {
       unauth.res,
     );
     assert.equal(unauth.out.statusCode, 401);
+    assert.equal(unauth.out.headers['cache-control'], 'no-store');
     assert.equal((unauth.out.body as { code: string }).code, 'UNAUTHENTICATED');
   });
 
@@ -283,15 +284,17 @@ describe('handlePublicGridCapacityRequest & handleGridCapacityRequest', () => {
       zero.res,
     );
     assert.equal(zero.out.statusCode, 400);
+    assert.equal(zero.out.headers['cache-control'], 'no-store');
     assert.equal((zero.out.body as { code: string }).code, 'INVALID_GRID_QUERY');
 
     const missing = makeMockRes();
     await handlePublicGridCapacityRequest({ query: {} } as unknown as Request, missing.res);
     assert.equal(missing.out.statusCode, 400);
+    assert.equal(missing.out.headers['cache-control'], 'no-store');
     assert.equal((missing.out.body as { code: string }).code, 'INVALID_GRID_QUERY');
   });
 
-  it('returns HTTP 502 or 504 with UPSTREAM_UNAVAILABLE on City outages', async () => {
+  it('returns HTTP 502 or 504 with UPSTREAM_UNAVAILABLE and no-store on City outages', async () => {
     clearGridCapacityCache();
     const outage = makeMockRes();
     await handlePublicGridCapacityRequest(
@@ -302,10 +305,35 @@ describe('handlePublicGridCapacityRequest & handleGridCapacityRequest', () => {
       },
     );
     assert.equal(outage.out.statusCode, 502);
+    assert.equal(outage.out.headers['cache-control'], 'no-store');
     const body = outage.out.body as { code: string; data: PublicGridCapacityPreview };
     assert.equal(body.code, 'UPSTREAM_UNAVAILABLE');
     assert.equal(body.data.energizabilityTier, 'UPSTREAM_UNAVAILABLE');
     assertZeroRawTelemetry(body);
+  });
+
+  it('delegates unexpected 500 errors to sendSafeError with no-store and Sentry capture', async () => {
+    clearGridCapacityCache();
+    const captured: unknown[] = [];
+    const boom = new Error('public grid capacity exploded');
+    const crashed = makeMockRes();
+
+    await handlePublicGridCapacityRequest(
+      { query: { lng: '18.4241', lat: '-33.9249' } } as unknown as Request,
+      crashed.res,
+      {
+        now: () => {
+          throw boom;
+        },
+        captureException: (err) => captured.push(err),
+      },
+    );
+
+    assert.equal(crashed.out.statusCode, 500);
+    assert.equal(crashed.out.headers['cache-control'], 'no-store');
+    assert.equal((crashed.out.body as { code: string }).code, 'GRID_CAPACITY_ERROR');
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0], boom);
   });
 });
 

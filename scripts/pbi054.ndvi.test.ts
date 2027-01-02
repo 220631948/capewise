@@ -13,8 +13,14 @@
  */
 
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { test } from 'node:test';
-import { createTileProxyHandler } from '../src/server/routes/ndviRoutes.ts';
+import express from 'express';
+import {
+  createNdviRouter,
+  createSpectralSampleHandler,
+  createTileProxyHandler
+} from '../src/server/routes/ndviRoutes.ts';
 import {
   NdviQueryValidationError,
   NdviStacService,
@@ -160,6 +166,31 @@ test('requires an assetUrl when TiTiler is configured', async () => {
   assert.equal(state.headers['cache-control'], 'no-store');
 });
 
+test('rejects non-integer or path-traversal tile coordinates without calling upstream', async () => {
+  let fetched = false;
+  const handler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async () => { fetched = true; throw new Error('must not fetch'); }) as typeof fetch
+  });
+
+  const invalidCoords = [
+    { z: '..', x: '2', y: '3' },
+    { z: '1', x: '2/../../admin', y: '3' },
+    { z: '1', x: '2', y: '3@evil.test' },
+    { z: '25', x: '0', y: '0' },
+    { z: '-1', x: '0', y: '0' },
+  ];
+
+  for (const coords of invalidCoords) {
+    const state = { headers: {} as Record<string, string> };
+    await handler({ ...coords, query: { assetUrl: ALLOWED_ASSET } }, fakeResponse(state));
+    assert.equal(fetched, false);
+    assert.equal(state.statusCode, 400);
+    assert.equal((state.body as { code?: string }).code, 'INVALID_NDVI_QUERY');
+    assert.equal(state.headers['cache-control'], 'no-store');
+  }
+});
+
 test('emits the seven-day public caching contract on success and no-store on failure', async () => {
   let requested: string | undefined;
   const okHandler = createTileProxyHandler({
@@ -185,4 +216,179 @@ test('emits the seven-day public caching contract on success and no-store on fai
 
   assert.equal(failState.statusCode, 502);
   assert.equal(failState.headers['cache-control'], 'no-store');
+});
+
+test('createTileProxyHandler classifies TiTiler timeout as 504 TITILER_TIMEOUT and reports to Sentry', async () => {
+  const captured: unknown[] = [];
+  const timeoutErr = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  const handler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async () => {
+      throw timeoutErr;
+    }) as typeof fetch,
+    captureException: (err) => captured.push(err),
+  });
+
+  const state = { headers: {} as Record<string, string> };
+  await handler({ z: '10', x: '20', y: '30', query: { assetUrl: ALLOWED_ASSET } }, fakeResponse(state));
+
+  assert.equal(state.statusCode, 504);
+  assert.equal(state.headers['cache-control'], 'no-store');
+  assert.equal((state.body as { code?: string }).code, 'TITILER_TIMEOUT');
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0], timeoutErr);
+});
+
+test('createTileProxyHandler classifies TiTiler network rejection as 502 TITILER_ERROR and reports to Sentry', async () => {
+  const captured: unknown[] = [];
+  const netErr = new Error('ECONNREFUSED');
+  const handler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async () => {
+      throw netErr;
+    }) as typeof fetch,
+    captureException: (err) => captured.push(err),
+  });
+
+  const state = { headers: {} as Record<string, string> };
+  await handler({ z: '10', x: '20', y: '30', query: { assetUrl: ALLOWED_ASSET } }, fakeResponse(state));
+
+  assert.equal(state.statusCode, 502);
+  assert.equal(state.headers['cache-control'], 'no-store');
+  assert.equal((state.body as { code?: string }).code, 'TITILER_ERROR');
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0], netErr);
+});
+
+test('createNdviRouter classifies STAC search timeout vs upstream error with no-store and Sentry capture', async () => {
+  const captured: unknown[] = [];
+  const timeoutService = new NdviStacService({
+    timeoutMs: 5,
+    search: () => new Promise(() => undefined),
+  });
+  const upstreamErr = new Error('STAC 503 upstream failure');
+  const failingService = new NdviStacService({
+    search: async () => {
+      throw upstreamErr;
+    },
+  });
+
+  const app = express();
+  app.use('/timeout', createNdviRouter(timeoutService, undefined, undefined, {
+    captureException: (err) => captured.push(err),
+  }));
+  app.use('/upstream', createNdviRouter(failingService, undefined, undefined, {
+    captureException: (err) => captured.push(err),
+  }));
+  app.use('/tile-crash', createNdviRouter(
+    timeoutService,
+    async () => {
+      throw new Error('unexpected tile proxy crash');
+    },
+    undefined,
+    { captureException: (err) => captured.push(err) },
+  ));
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Validation error -> 400 with no-store and no Sentry capture
+    const invalidRes = await fetch(`${baseUrl}/timeout/api/raster/stac/ndvi?bbox=bad`);
+    assert.equal(invalidRes.status, 400);
+    assert.equal(invalidRes.headers.get('cache-control'), 'no-store');
+    assert.equal(captured.length, 0);
+
+    // 2. STAC timeout -> 504 STAC_TIMEOUT with no-store and Sentry capture
+    const timeoutRes = await fetch(
+      `${baseUrl}/timeout/api/raster/stac/ndvi?bbox=18.3,-34.2,18.5,-34.0&date=2026-10-01`,
+    );
+    assert.equal(timeoutRes.status, 504);
+    assert.equal(timeoutRes.headers.get('cache-control'), 'no-store');
+    const timeoutBody = (await timeoutRes.json()) as { code: string };
+    assert.equal(timeoutBody.code, 'STAC_TIMEOUT');
+    assert.equal(captured.length, 1);
+
+    // 3. STAC non-timeout upstream error -> 502 STAC_UNAVAILABLE with no-store and Sentry capture
+    const upstreamRes = await fetch(
+      `${baseUrl}/upstream/api/raster/stac/ndvi?bbox=18.3,-34.2,18.5,-34.0&date=2026-10-01`,
+    );
+    assert.equal(upstreamRes.status, 502);
+    assert.equal(upstreamRes.headers.get('cache-control'), 'no-store');
+    const upstreamBody = (await upstreamRes.json()) as { code: string };
+    assert.equal(upstreamBody.code, 'STAC_UNAVAILABLE');
+    assert.equal(captured.length, 2);
+    assert.equal(captured[1], upstreamErr);
+
+    // 4. Unexpected tile proxy crash -> 500 via sendSafeError with no-store and Sentry capture (not 400)
+    const crashRes = await fetch(
+      `${baseUrl}/tile-crash/api/raster/stac/tiles/10/20/30.png?assetUrl=${encodeURIComponent(ALLOWED_ASSET)}`,
+    );
+    assert.equal(crashRes.status, 500);
+    assert.equal(crashRes.headers.get('cache-control'), 'no-store');
+    const crashBody = (await crashRes.json()) as { code: string };
+    assert.equal(crashBody.code, 'NDVI_TILE_ERROR');
+    assert.equal(captured.length, 3);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('createSpectralSampleHandler reports exceptions to Sentry unless client disconnected', async () => {
+  const captured: unknown[] = [];
+  const sampleErr = new Error('COG read failure');
+  const handler = createSpectralSampleHandler(
+    async () => {
+      throw sampleErr;
+    },
+    { captureException: (err) => captured.push(err) },
+  );
+
+  const state = { headers: {} as Record<string, string> };
+  await handler(
+    { query: { bbox: '18.3,-34.2,18.5,-34.0' } } as never,
+    fakeResponse(state),
+  );
+  assert.equal(state.statusCode, 502);
+  assert.equal(state.headers['cache-control'], 'no-store');
+  assert.equal((state.body as { code?: string }).code, 'STAC_UNAVAILABLE');
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0], sampleErr);
+
+  // Client disconnect must not report to Sentry
+  const disconnectCaptured: unknown[] = [];
+  const listeners: Record<string, () => void> = {};
+  const disconnectHandler = createSpectralSampleHandler(
+    async (_query, deps) => {
+      return await new Promise((_, reject) => {
+        deps?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    },
+    { captureException: (err) => disconnectCaptured.push(err) },
+  );
+  const req = {
+    query: { bbox: '18.3,-34.2,18.5,-34.0' },
+    aborted: false,
+    complete: false,
+    on(event: string, cb: () => void) {
+      listeners[`req:${event}`] = cb;
+    },
+    off() {},
+  } as never;
+  const disconnectState = { headers: {} as Record<string, string> };
+  const res = {
+    writableEnded: false,
+    status(code: number) { disconnectState.statusCode = code; return this; },
+    json(body: unknown) { disconnectState.body = body; },
+    setHeader(name: string, value: string) { disconnectState.headers[name.toLowerCase()] = value; return this; },
+    on(event: string, cb: () => void) { listeners[`res:${event}`] = cb; },
+    off() {},
+  } as never;
+
+  const pending = disconnectHandler(req, res);
+  listeners['res:close']?.();
+  await pending;
+  assert.equal(disconnectCaptured.length, 0);
 });

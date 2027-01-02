@@ -31,6 +31,7 @@
  *     endpoint behind rate limiting while keeping GET /api/infrastructure/grid-capacity 401-only.
  *   - 2026-12-26: Created for Beyond Limits Cycle 3.
  *   - 2026-12-30: Delegated shared auth guard, error mapping, and GET router setup to municipalArcgisRouteAdapter.ts.
+ *   - 2027-01-02: Standardized sendSafeError telemetry and Cache-Control: no-store on 4xx/5xx responses.
  * ============================================================
  */
 
@@ -47,10 +48,15 @@ import {
   queryGridCapacity,
   type GridCapacityDependencies,
 } from '../../services/infrastructure/gridCapacityService.ts';
+import { sendSafeError } from '../http/sendSafeError.ts';
 import {
   createMunicipalArcgisRouter,
   handleMunicipalArcgisRequest,
 } from './municipalArcgisRouteAdapter.ts';
+
+export interface GridCapacityRouteDependencies extends GridCapacityDependencies {
+  captureException?: (err: unknown) => unknown;
+}
 
 function parseStrictCoord(raw: unknown): number {
   if (typeof raw !== 'string' || raw.trim() === '') return Number.NaN;
@@ -143,7 +149,7 @@ function evictGridSummaryCacheIfFull(): void {
 export async function handleGridCapacitySummaryRequest(
   req: Request,
   res: Response,
-  deps: GridCapacityDependencies = {},
+  deps: GridCapacityRouteDependencies = {},
 ): Promise<Response> {
   const { lng, lat, sg26 } = parseGridQueryParams(req);
 
@@ -168,6 +174,7 @@ export async function handleGridCapacitySummaryRequest(
     );
 
     if (result.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+      res.setHeader('Cache-Control', 'no-store');
       const status = result.unavailableReason === 'timeout' ? 504 : 502;
       return res.status(status).json({
         code: result.unavailableReason === 'timeout' ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
@@ -187,20 +194,23 @@ export async function handleGridCapacitySummaryRequest(
     res.setHeader('Cache-Control', 'public, max-age=300');
     return res.status(200).json({ data: summary });
   } catch (error) {
+    res.setHeader('Cache-Control', 'no-store');
     if (error instanceof GridCapacityInputError) {
       return res.status(400).json({ code: error.code, message: error.message });
     }
-    return res.status(500).json({
+    sendSafeError(res, error, {
       code: 'GRID_CAPACITY_SUMMARY_ERROR',
       message: 'Grid capacity summary could not be resolved.',
+      captureException: deps.captureException,
     });
+    return res;
   }
 }
 
 export async function handleGridCapacityRequest(
   req: Request,
   res: Response,
-  deps: GridCapacityDependencies = {},
+  deps: GridCapacityRouteDependencies = {},
 ): Promise<Response> {
   return handleMunicipalArcgisRequest(req, res, {
     parseQuery: (request) => {
@@ -214,13 +224,14 @@ export async function handleGridCapacityRequest(
       'The municipal electrical grid capacity register is currently unavailable.',
     unexpectedErrorCode: 'GRID_CAPACITY_ERROR',
     unexpectedErrorMessage: 'Grid capacity could not be resolved.',
+    captureException: deps.captureException,
   });
 }
 
 export async function handlePublicGridCapacityRequest(
   req: Request,
   res: Response,
-  deps: GridCapacityDependencies = {},
+  deps: GridCapacityRouteDependencies = {},
 ): Promise<Response> {
   const { lng, lat, sg26 } = parseGridQueryParams(req);
 
@@ -232,6 +243,7 @@ export async function handlePublicGridCapacityRequest(
     const preview = projectPublicGridCapacityPreview(result);
 
     if (result.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+      res.setHeader('Cache-Control', 'no-store');
       const status = result.unavailableReason === 'timeout' ? 504 : 502;
       return res.status(status).json({
         code: result.unavailableReason === 'timeout' ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
@@ -243,19 +255,22 @@ export async function handlePublicGridCapacityRequest(
     res.setHeader('Cache-Control', 'public, max-age=300');
     return res.status(200).json({ data: preview });
   } catch (error) {
+    res.setHeader('Cache-Control', 'no-store');
     if (error instanceof GridCapacityInputError) {
       return res.status(400).json({ code: error.code, message: error.message });
     }
-    return res.status(500).json({
+    sendSafeError(res, error, {
       code: 'GRID_CAPACITY_ERROR',
       message: 'Grid capacity could not be resolved.',
+      captureException: deps.captureException,
     });
+    return res;
   }
 }
 
 export function createGridCapacityRouter(
   requireAuthMiddleware: (req: Request, res: Response, next: () => void) => unknown,
-  deps: GridCapacityDependencies = {},
+  deps: GridCapacityRouteDependencies = {},
   publicRateLimiter?: RequestHandler,
 ): Router {
   const router = createMunicipalArcgisRouter(

@@ -29,6 +29,7 @@
  *   - 2026-12-26 (Beyond Limits Cycle 3): Added spectral sampling contracts
  *     for real zero-cost Sentinel-2 L2A COG pixel reads (NDVI/NDWI/NBR + SCL).
  *   - 2026-12-31: Added optional degradedBands telemetry to SpectralSampleResult.
+ *   - 2027-01-02: Added TITILER_TIMEOUT to TileUnavailableResponse code union.
  *
  * AI AGENT NOTES:
  *   - Coordinates remain EPSG:4326 [longitude, latitude].
@@ -75,7 +76,7 @@ export interface NormalizedStacScene {
 }
 
 export interface TileUnavailableResponse {
-  code: 'TITILER_UNAVAILABLE' | 'TITILER_ERROR';
+  code: 'TITILER_UNAVAILABLE' | 'TITILER_ERROR' | 'TITILER_TIMEOUT';
   message: string;
   available: false;
   provenance: {

@@ -51,7 +51,11 @@ class SampleInputError extends Error {
 }
 
 function makeMockRes() {
-  const out = { statusCode: 0, body: undefined as unknown };
+  const out = {
+    statusCode: 0,
+    body: undefined as unknown,
+    headers: {} as Record<string, string>,
+  };
   const res = {
     status(code: number) {
       out.statusCode = code;
@@ -59,6 +63,10 @@ function makeMockRes() {
     },
     json(payload: unknown) {
       out.body = payload;
+      return this;
+    },
+    setHeader(name: string, value: string) {
+      out.headers[name.toLowerCase()] = value;
       return this;
     },
   };
@@ -87,6 +95,7 @@ describe('handleMunicipalArcgisRequest', () => {
     });
 
     assert.equal(out.statusCode, 401);
+    assert.equal(out.headers['cache-control'], 'no-store');
     assert.deepEqual(out.body, {
       code: 'UNAUTHENTICATED',
       message: 'Authentication required.',
@@ -138,6 +147,7 @@ describe('handleMunicipalArcgisRequest', () => {
     );
 
     assert.equal(out.statusCode, 400);
+    assert.equal(out.headers['cache-control'], 'no-store');
     assert.deepEqual(out.body, {
       code: 'INVALID_SAMPLE_QUERY',
       message: 'Coordinates are invalid.',
@@ -165,6 +175,7 @@ describe('handleMunicipalArcgisRequest', () => {
     );
 
     assert.equal(out.statusCode, 502);
+    assert.equal(out.headers['cache-control'], 'no-store');
     assert.deepEqual(out.body, {
       code: 'UPSTREAM_UNAVAILABLE',
       message: 'Municipal register is down.',
@@ -193,6 +204,7 @@ describe('handleMunicipalArcgisRequest', () => {
     );
 
     assert.equal(out.statusCode, 504);
+    assert.equal(out.headers['cache-control'], 'no-store');
     assert.deepEqual(out.body, {
       code: 'UPSTREAM_TIMEOUT',
       message: 'Municipal register timed out.',
@@ -200,8 +212,10 @@ describe('handleMunicipalArcgisRequest', () => {
     });
   });
 
-  it('maps unexpected errors to 500 with route-specific code and message', async () => {
+  it('maps unexpected errors to 500 with route-specific code, message, no-store, and Sentry capture', async () => {
     const { out, res } = makeMockRes();
+    const captured: unknown[] = [];
+    const boom = new Error('boom');
 
     await handleMunicipalArcgisRequest(
       { auth: { uid: 'u1' }, query: {} } as unknown as Request,
@@ -209,20 +223,24 @@ describe('handleMunicipalArcgisRequest', () => {
       {
         parseQuery: () => ({}),
         execute: async () => {
-          throw new Error('boom');
+          throw boom;
         },
         isInputError: (err): err is SampleInputError => err instanceof SampleInputError,
         upstreamUnavailableMessage: 'Register unavailable.',
         unexpectedErrorCode: 'SAMPLE_ERROR',
         unexpectedErrorMessage: 'Unexpected failure.',
+        captureException: (err) => captured.push(err),
       },
     );
 
     assert.equal(out.statusCode, 500);
+    assert.equal(out.headers['cache-control'], 'no-store');
     assert.deepEqual(out.body, {
       code: 'SAMPLE_ERROR',
       message: 'Unexpected failure.',
     });
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0], boom);
   });
 });
 
