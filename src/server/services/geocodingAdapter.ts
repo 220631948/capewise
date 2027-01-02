@@ -68,7 +68,11 @@ import {
   type NominatimPersistentCache,
 } from '../../services/geocoding/nominatimGateway';
 import { readBoundedJson } from '../../agent-core/tools/boundedFetch';
-import type { AgentGeocoderAdapter } from '../../agent-core/types';
+import {
+  createToolEgressFetch,
+  isCloudMetadataOrLinkLocalHost,
+} from '../../agent-core/security/egressGuard';
+import type { AgentGeocoderAdapter, HostResolver } from '../../agent-core/types';
 
 export const PUBLIC_NOMINATIM_HOST = 'nominatim.openstreetmap.org';
 export const DEFAULT_OPENCAGE_BASE_URL = 'https://api.opencagedata.com/geocode/v1/json';
@@ -259,7 +263,52 @@ function readOpenCageKeyFromEnv(env: NodeJS.ProcessEnv): string | null {
   return trimmed;
 }
 
-function parseValidatedBaseUrl(raw: string, envVarName: string): URL {
+/**
+ * Parses a comma-separated host allowlist from environment configuration,
+ * normalizing to lowercase without trailing dots and unconditionally
+ * excluding cloud metadata and link-local addresses.
+ */
+export function parseGeocoderHostAllowlist(raw?: string): string[] {
+  if (!raw) return [];
+  const hosts: string[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(',')) {
+    const normalized = part.trim().toLowerCase().replace(/\.+$/, '');
+    if (!normalized || seen.has(normalized)) continue;
+    if (isCloudMetadataOrLinkLocalHost(normalized)) continue;
+    seen.add(normalized);
+    hosts.push(normalized);
+  }
+  return hosts;
+}
+
+/**
+ * Returns explicitly allowlisted internal/private geocoder hostnames from
+ * `GEOCODER_ALLOWED_PRIVATE_HOSTS`. Never includes cloud metadata or
+ * link-local hosts.
+ */
+export function getAllowedGeocoderPrivateHosts(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  return parseGeocoderHostAllowlist(env.GEOCODER_ALLOWED_PRIVATE_HOSTS);
+}
+
+/**
+ * Returns explicitly allowlisted cleartext `http:` geocoder hostnames from
+ * `GEOCODER_ALLOWED_HTTP_HOSTS`. Never includes cloud metadata or
+ * link-local hosts.
+ */
+export function getAllowedGeocoderHttpHosts(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  return parseGeocoderHostAllowlist(env.GEOCODER_ALLOWED_HTTP_HOSTS);
+}
+
+export function parseValidatedBaseUrl(
+  raw: string,
+  envVarName: string,
+  env: NodeJS.ProcessEnv = process.env,
+): URL {
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -281,6 +330,22 @@ function parseValidatedBaseUrl(raw: string, envVarName: string): URL {
       `${envVarName} must not include embedded credentials.`,
     );
   }
+  const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  if (isCloudMetadataOrLinkLocalHost(hostname)) {
+    throw new GeocoderConfigurationError(
+      'INVALID_GEOCODER_URL',
+      `${envVarName} must not target cloud metadata or link-local address "${hostname}".`,
+    );
+  }
+  if (env.NODE_ENV === 'production' && parsed.protocol === 'http:') {
+    const allowedHttpHosts = new Set(getAllowedGeocoderHttpHosts(env));
+    if (!allowedHttpHosts.has(hostname)) {
+      throw new GeocoderConfigurationError(
+        'INVALID_GEOCODER_URL',
+        `${envVarName} must use https: in production unless "${hostname}" is explicitly allowlisted via GEOCODER_ALLOWED_HTTP_HOSTS.`,
+      );
+    }
+  }
   return parsed;
 }
 
@@ -300,7 +365,7 @@ export function resolveGeocoderConfig(
   const openCageKey = readOpenCageKeyFromEnv(env);
   if (openCageKey) {
     const rawOpenCageUrl = env.GEOCODER_OPENCAGE_BASE_URL?.trim() || DEFAULT_OPENCAGE_BASE_URL;
-    const parsedOpenCage = parseValidatedBaseUrl(rawOpenCageUrl, 'GEOCODER_OPENCAGE_BASE_URL');
+    const parsedOpenCage = parseValidatedBaseUrl(rawOpenCageUrl, 'GEOCODER_OPENCAGE_BASE_URL', env);
     openCage = {
       baseUrl: parsedOpenCage.toString().replace(/\/+$/, ''),
       hostname: parsedOpenCage.hostname.toLowerCase(),
@@ -315,7 +380,7 @@ export function resolveGeocoderConfig(
   const rawNominatimUrl =
     env.GEOCODER_NOMINATIM_BASE_URL?.trim() || env.NOMINATIM_BASE_URL?.trim();
   if (rawNominatimUrl) {
-    const parsedNominatim = parseValidatedBaseUrl(rawNominatimUrl, rawNominatimEnvName);
+    const parsedNominatim = parseValidatedBaseUrl(rawNominatimUrl, rawNominatimEnvName, env);
     if (isProduction && isPublicNominatimHost(parsedNominatim.hostname)) {
       throw new GeocoderConfigurationError(
         'PUBLIC_NOMINATIM_FORBIDDEN',
@@ -700,6 +765,9 @@ export async function reverseGeocode(
 
 export interface AgentGeocoderAdapterOptions {
   fetchImpl?: typeof fetch;
+  resolveHost?: HostResolver;
+  allowedPrivateHosts?: readonly string[];
+  allowedHttpHosts?: readonly string[];
   timeoutMs?: number;
   referer?: string;
   userAgent?: string;
@@ -707,39 +775,48 @@ export interface AgentGeocoderAdapterOptions {
   persistentCache?: NominatimPersistentCache | null;
 }
 
-function createNoRedirectFetch(baseFetch: typeof fetch): typeof fetch {
-  return (async (input, init) => {
-    const response = await baseFetch(input, {
-      ...init,
-      redirect: 'manual',
-    });
-    if (response.status >= 300 && response.status < 400) {
-      throw new Error(`Geocoder upstream redirect blocked (HTTP ${response.status})`);
-    }
-    return response;
-  }) as typeof fetch;
-}
-
 /**
  * Adapts server-side forwardGeocode / reverseGeocode to the pure-TypeScript
- * AgentEngineDeps.geocoder contract while preserving bounded JSON reading,
- * 15s timeout, Referer header, AbortSignal propagation, and redirect: 'manual'.
+ * AgentEngineDeps.geocoder contract while publishing configured egressHosts,
+ * enforcing createToolEgressFetch (HTTPS, host allowlist, DNS SSRF checks,
+ * and redirect: 'manual') on direct adapter calls, and accepting a per-call
+ * registry-guarded fetchImpl from osm_geocoder.
  */
 export function createAgentGeocoderAdapter(
   options: AgentGeocoderAdapterOptions = {},
 ): AgentGeocoderAdapter {
+  const env = options.env ?? process.env;
   const baseFetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  const noRedirectFetch = createNoRedirectFetch(baseFetch);
+  const egressHosts = getConfiguredGeocoderEgressHosts(env);
+  const allowedPrivateHosts =
+    options.allowedPrivateHosts !== undefined
+      ? parseGeocoderHostAllowlist(options.allowedPrivateHosts.join(','))
+      : getAllowedGeocoderPrivateHosts(env);
+  const allowedHttpHosts =
+    options.allowedHttpHosts !== undefined
+      ? parseGeocoderHostAllowlist(options.allowedHttpHosts.join(','))
+      : getAllowedGeocoderHttpHosts(env);
+  const directGuardedFetch = createToolEgressFetch({
+    toolName: 'osm_geocoder',
+    allowedHosts: egressHosts,
+    baseFetch,
+    resolveHost: options.resolveHost,
+    allowedPrivateHosts,
+    allowedHttpHosts,
+  });
   const timeoutMs = options.timeoutMs ?? AGENT_GEOCODER_TIMEOUT_MS;
   const referer = options.referer ?? DEFAULT_AGENT_GEOCODER_REFERER;
   const readJson = <T>(res: Response, label: string) => readBoundedJson<T>(res, { label });
 
   return {
-    forward: (input, ctx) =>
+    egressHosts,
+    allowedPrivateHosts,
+    allowedHttpHosts,
+    forward: (input, ctx, callOptions) =>
       forwardGeocode({
         query: input.query,
         limit: input.limit,
-        fetchImpl: noRedirectFetch,
+        fetchImpl: callOptions?.fetchImpl ?? directGuardedFetch,
         signal: ctx.signal,
         timeoutMs,
         referer,
@@ -748,11 +825,11 @@ export function createAgentGeocoderAdapter(
         persistentCache: options.persistentCache,
         readJson,
       }),
-    reverse: (input, ctx) =>
+    reverse: (input, ctx, callOptions) =>
       reverseGeocode({
         lat: input.lat,
         lng: input.lng,
-        fetchImpl: noRedirectFetch,
+        fetchImpl: callOptions?.fetchImpl ?? directGuardedFetch,
         signal: ctx.signal,
         timeoutMs,
         referer,

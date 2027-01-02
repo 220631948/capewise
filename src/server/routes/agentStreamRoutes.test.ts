@@ -859,4 +859,123 @@ describe('agentStreamRoutes integration', () => {
       assert.equal(errBody.code, 'INVALID_CORRIDOR');
     });
   });
+
+  test('uses per-run abortableFetch and resolveHost for geocoder on /api/agent/stream and server.ts does not shadow it', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    const streamHandlerBlock = serverSrc.match(
+      /const agentStreamHandlers = createAgentStreamHandlers\(\{([\s\S]*?)\}\);/
+    );
+    assert.ok(streamHandlerBlock, 'server.ts must configure createAgentStreamHandlers');
+    assert.doesNotMatch(
+      streamHandlerBlock[1],
+      /geocoder\s*:/,
+      'server.ts must not pass a static geocoder override into createAgentStreamHandlers'
+    );
+
+    const prevNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
+    const prevOpenCage = process.env.OPENCAGE_API_KEY;
+    process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
+    delete process.env.OPENCAGE_API_KEY;
+
+    try {
+      let seenAbortSignal: AbortSignal | undefined;
+      const resolvedHostnames: string[] = [];
+      let fetchStartedResolve: (() => void) | null = null;
+      const fetchStarted = new Promise<void>((resolve) => {
+        fetchStartedResolve = resolve;
+      });
+
+      const hangingFetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+        seenAbortSignal = init?.signal ?? undefined;
+        fetchStartedResolve?.();
+        return new Promise<Response>((_resolve, reject) => {
+          const onAbort = () => {
+            const err = new Error('aborted by per-run abortableFetch');
+            err.name = 'AbortError';
+            reject(err);
+          };
+          if (init?.signal?.aborted) {
+            onAbort();
+            return;
+          }
+          init?.signal?.addEventListener('abort', onAbort, { once: true });
+        });
+      }) as typeof fetch;
+
+      let capturedRunId = '';
+      const createEngineForGeocoder = ((engineDeps: Parameters<NonNullable<AgentStreamRouteDeps['createEngine']>>[0]) => ({
+        run: async (_request: RunRequest, ctx: AgentToolContext, onEvent?: AgentStreamCallback) => {
+          capturedRunId = ctx.sessionId;
+          await onEvent?.({
+            type: 'run_start',
+            runId: ctx.sessionId,
+            traceId: ctx.traceId,
+            plan: { intent: 'zoning_at_point', query: 'Geocode Sea Point', steps: [] },
+            timestamp: new Date().toISOString(),
+          });
+          assert.ok(engineDeps.geocoder, 'per-run geocoder must be constructed by agentStreamRoutes');
+          assert.deepEqual(engineDeps.geocoder.egressHosts, ['nominatim.internal.test']);
+          // Invoke geocoder without passing ctx.signal so only transport-level abortableFetch can abort it
+          const ctxWithoutSignal: AgentToolContext = {
+            userId: ctx.userId,
+            tenantId: ctx.tenantId,
+            sessionId: ctx.sessionId,
+            traceId: ctx.traceId,
+            budgetRemainingCent: ctx.budgetRemainingCent,
+          };
+          await engineDeps.geocoder.forward(
+            { query: 'Sea Point, Cape Town', limit: 1 },
+            ctxWithoutSignal
+          );
+          return makeFakeResult('Geocode Sea Point', [18.3879, -33.9168]);
+        },
+      })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+      await withTestServer(
+        {
+          createEngine: createEngineForGeocoder,
+          fetchImpl: hangingFetch,
+          resolveHost: async (hostname) => {
+            resolvedHostnames.push(hostname);
+            return [{ address: '93.184.216.34', family: 4 }];
+          },
+        },
+        async ({ baseUrl }) => {
+          const streamPromise = fetch(`${baseUrl}/api/agent/stream`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              query: 'Geocode Sea Point',
+              center: [18.3879, -33.9168],
+              runId: 'run-geocoder-cancel',
+            }),
+          });
+
+          await fetchStarted;
+          assert.ok(seenAbortSignal, 'abortableFetch must attach a combined AbortSignal');
+          assert.equal(seenAbortSignal.aborted, false);
+
+          const cancelRes = await fetch(`${baseUrl}/api/agent/stream/cancel`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ runId: capturedRunId }),
+          });
+          assert.equal(cancelRes.status, 200);
+          assert.equal(seenAbortSignal.aborted, true, 'Canceling stream must abort in-flight geocoder fetch');
+          assert.deepEqual(resolvedHostnames, ['nominatim.internal.test']);
+          assert.ok(capturedRunId.length > 0);
+
+          const streamRes = await streamPromise;
+          await streamRes.text();
+        }
+      );
+    } finally {
+      if (prevNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+      else process.env.GEOCODER_NOMINATIM_BASE_URL = prevNominatim;
+      if (prevOpenCage === undefined) delete process.env.OPENCAGE_API_KEY;
+      else process.env.OPENCAGE_API_KEY = prevOpenCage;
+    }
+  });
 });

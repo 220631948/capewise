@@ -854,7 +854,7 @@ export function createCapewiseMcpServerWithDeps(
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(resolverDeps),
     bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
-    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
+    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch, resolveHost }),
   };
 
   // ==========================================================================
@@ -1374,7 +1374,7 @@ export function createCapewiseMcpServerWithDeps(
         inputSchema: zodShape,
         annotations: {
           readOnlyHint: true,
-          openWorldHint: tool.egress.length > 0 || tool.name === 'osm_geocoder',
+          openWorldHint: tool.egress.length > 0,
         },
         _meta: {
           source: 'agent-core',

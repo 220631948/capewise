@@ -303,14 +303,23 @@ export interface AgentGeocoderReverseInput {
   lng: number;
 }
 
+export interface AgentGeocoderCallOptions {
+  fetchImpl?: typeof fetch;
+}
+
 export interface AgentGeocoderAdapter {
+  egressHosts?: readonly string[];
+  allowedPrivateHosts?: readonly string[];
+  allowedHttpHosts?: readonly string[];
   forward: (
     input: AgentGeocoderForwardInput,
-    ctx: AgentToolContext
+    ctx: AgentToolContext,
+    options?: AgentGeocoderCallOptions
   ) => Promise<AgentGeocoderResponse>;
   reverse: (
     input: AgentGeocoderReverseInput,
-    ctx: AgentToolContext
+    ctx: AgentToolContext,
+    options?: AgentGeocoderCallOptions
   ) => Promise<AgentGeocoderResponse>;
 }
 

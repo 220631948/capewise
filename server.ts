@@ -5662,11 +5662,12 @@ async function startServer() {
         decodedToken.role === 'super_admin' ||
         decodedToken.isSuperAdmin === true;
 
+      const resolveHost = (hostname: string) => dnsLookup(hostname, { all: true });
       const engine = createEngine({
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
-        geocoder: createAgentGeocoderAdapter(),
+        geocoder: createAgentGeocoderAdapter({ resolveHost }),
         bylawRagSearch: async (ragInput, ragCtx) => {
           const ragResult = await retrieveBylawsAndNotes(
             ragInput,
@@ -5684,7 +5685,7 @@ async function startServer() {
             latencyMs: ragResult.latencyMs,
           };
         },
-        resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
+        resolveHost,
       });
 
       const run = await engine.run(
@@ -5720,7 +5721,6 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
-    geocoder: createAgentGeocoderAdapter(),
     bylawRagSearch: async (ragInput, ragCtx) => {
       const ragResult = await retrieveBylawsAndNotes(
         ragInput,

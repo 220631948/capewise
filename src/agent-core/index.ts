@@ -83,6 +83,8 @@ export { BudgetGovernor, MAX_STEPS, formatZarCents, sanitizeCent } from './gover
 export {
   createToolEgressFetch,
   isPrivateIpAddress,
+  isCloudMetadataOrLinkLocalIp,
+  isCloudMetadataOrLinkLocalHost,
   EgressPolicyError,
   type EgressPolicyErrorCode,
   type ToolEgressFetchOptions,

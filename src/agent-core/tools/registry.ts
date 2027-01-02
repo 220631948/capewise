@@ -534,9 +534,15 @@ function widen<TSchema>(
   return tool as unknown as CapeWiseTool;
 }
 
+interface ToolEgressGuardOverrides {
+  allowedPrivateHosts?: readonly string[];
+  allowedHttpHosts?: readonly string[];
+}
+
 function buildToolWithEgressGuard<TSchema>(
   build: (scopedDeps: AgentEngineDeps) => CapeWiseTool<TSchema>,
-  baseDeps: AgentEngineDeps
+  baseDeps: AgentEngineDeps,
+  egressOverrides?: ToolEgressGuardOverrides
 ): CapeWiseTool {
   let boundFetch: typeof fetch | null = null;
   const lazyFetch = ((
@@ -559,6 +565,8 @@ function buildToolWithEgressGuard<TSchema>(
     allowedHosts: tool.egress,
     baseFetch: baseDeps.fetch,
     resolveHost: baseDeps.resolveHost,
+    allowedPrivateHosts: egressOverrides?.allowedPrivateHosts,
+    allowedHttpHosts: egressOverrides?.allowedHttpHosts,
   });
 
   return widen(tool);
@@ -617,7 +625,10 @@ export function createDefaultRegistry(
     ...buildToolsWithSharedEgressGuard(createCctFeatureTools, deps),
     buildToolWithEgressGuard(createParcelLookupTool, deps),
     buildToolWithEgressGuard(createOsmQueryTool, deps),
-    buildToolWithEgressGuard(createOsmGeocoderTool, deps),
+    buildToolWithEgressGuard(createOsmGeocoderTool, deps, {
+      allowedPrivateHosts: deps.geocoder?.allowedPrivateHosts,
+      allowedHttpHosts: deps.geocoder?.allowedHttpHosts,
+    }),
     buildToolWithEgressGuard(createStacSentinelNdviTool, deps),
     widen(envSolarTool),
     widen(envAirQualityTool),

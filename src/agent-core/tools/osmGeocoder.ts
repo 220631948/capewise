@@ -168,13 +168,18 @@ export function createOsmGeocoderTool(
 
     const response =
       mode === 'forward'
-        ? await deps.geocoder.forward({ query, limit }, ctx)
+        ? await deps.geocoder.forward({ query, limit }, ctx, {
+            fetchImpl: deps.fetch,
+          })
         : await deps.geocoder.reverse(
             {
               lat: input.lat as number,
               lng: input.lon as number,
             },
-            ctx
+            ctx,
+            {
+              fetchImpl: deps.fetch,
+            }
           );
 
     const results = response.results.slice(0, limit);
@@ -225,6 +230,14 @@ export function createOsmGeocoderTool(
     };
   };
 
+  const egress = Array.from(
+    new Set(
+      (deps.geocoder?.egressHosts ?? [])
+        .map((host) => host.trim().toLowerCase().replace(/\.+$/, ''))
+        .filter((host) => host.length > 0)
+    )
+  );
+
   return {
     name: 'osm_geocoder',
     description:
@@ -241,7 +254,7 @@ export function createOsmGeocoderTool(
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,
-    egress: [],
+    egress,
     handler,
   };
 }
