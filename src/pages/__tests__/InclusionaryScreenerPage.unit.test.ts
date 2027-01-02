@@ -17,51 +17,12 @@ import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
+import { InclusionaryScreenerPage } from '@/pages/InclusionaryScreenerPage';
 import {
   DOSSIER_TIERS,
   getPopiaWarrantyNotice,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CREDIT_PACK_CATALOG, PLAN_CATALOG } from '@/services/billing/planCatalog';
-
-let cachedInclusionaryScreenerPage:
-  | typeof import('@/pages/InclusionaryScreenerPage').InclusionaryScreenerPage
-  | null = null;
-
-/**
- * Defer importing InclusionaryScreenerPage until a DOM is attached for initial
- * module evaluation so @radix-ui/react-use-layout-effect (pulled in via Switch /
- * Dialog) caches canUseDOM === true while keeping SSR tests running without
- * global window/document.
- */
-async function loadInclusionaryScreenerPage() {
-  if (cachedInclusionaryScreenerPage) return cachedInclusionaryScreenerPage;
-
-  const g = globalThis as Record<string, unknown>;
-  const needsBootstrapDom = typeof g.window === 'undefined' || typeof g.document === 'undefined';
-  const prevWindow = g.window;
-  const prevDocument = g.document;
-  let bootstrapDom: JSDOM | null = null;
-
-  if (needsBootstrapDom) {
-    bootstrapDom = new JSDOM('<!doctype html><html><body></body></html>', {
-      url: 'http://localhost/inclusionary-housing',
-    });
-    g.window = bootstrapDom.window;
-    g.document = bootstrapDom.window.document;
-  }
-
-  try {
-    const mod = await import('@/pages/InclusionaryScreenerPage');
-    cachedInclusionaryScreenerPage = mod.InclusionaryScreenerPage;
-    return cachedInclusionaryScreenerPage;
-  } finally {
-    if (needsBootstrapDom) {
-      g.window = prevWindow;
-      g.document = prevDocument;
-      bootstrapDom?.window.close();
-    }
-  }
-}
 
 function setupJsdom(url: string) {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -136,8 +97,7 @@ function setNativeInputValue(dom: JSDOM, el: HTMLInputElement, value: string) {
 }
 
 describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
-  it('renders default public screener via SSR with stacked incentives, disclaimers, POPIA notice, and authoritative planCatalog pricing', async () => {
-    const InclusionaryScreenerPage = await loadInclusionaryScreenerPage();
+  it('renders default public screener via SSR with stacked incentives, disclaimers, POPIA notice, and authoritative planCatalog pricing', () => {
     const html = renderToStaticMarkup(
       React.createElement(MemoryRouter, null, React.createElement(InclusionaryScreenerPage))
     );
@@ -156,8 +116,7 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
     assert.ok(html.includes(`R${PLAN_CATALOG.team.monthlyPriceZar}`));
   });
 
-  it('prefills scenario from URL query parameters and fails closed when corridor=none omits coordinates', async () => {
-    const InclusionaryScreenerPage = await loadInclusionaryScreenerPage();
+  it('prefills scenario from URL query parameters and fails closed when corridor=none omits coordinates', () => {
     const availableHtml = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -192,7 +151,6 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
   });
 
   it('handles 409 suburb disambiguation, fail-closed invalid coordinates, and lazy Tier 2 checkout modal handoff', async () => {
-    const InclusionaryScreenerPage = await loadInclusionaryScreenerPage();
     const { dom, restore } = setupJsdom('http://localhost/inclusionary-housing');
     const { createRoot } = await import('react-dom/client');
     const container = dom.window.document.getElementById('app')!;
@@ -321,15 +279,10 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
 
       await act(async () => {
         orderBtn.click();
+        await new Promise((resolve) => setTimeout(resolve, 60));
       });
 
-      let dialog = dom.window.document.querySelector('[role="dialog"]');
-      for (let attempt = 0; !dialog && attempt < 40; attempt += 1) {
-        await act(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 50));
-        });
-        dialog = dom.window.document.querySelector('[role="dialog"]');
-      }
+      const dialog = dom.window.document.querySelector('[role="dialog"]');
       assert.ok(dialog, 'Expected lazy-loaded CommercialSnapshotCheckoutModal dialog to open');
       assert.ok(
         dialog.textContent?.includes('4567') ||
