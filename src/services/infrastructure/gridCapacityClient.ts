@@ -27,6 +27,8 @@
  *   Output: GridCapacityFetchOutcome
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added buildPublicGridCapacityUrl() and fetchPublicGridCapacity()
+ *     for the unauthenticated bounded preview endpoint (/api/public/infrastructure/grid-capacity).
  *   - 2026-12-26: Created for Beyond Limits Cycle 3.
  * ============================================================
  */
@@ -35,11 +37,14 @@ import type { ErfRecord } from '@/types/spatial';
 import type {
   GridCapacityResult,
   GridCapacityTeaserSummary,
+  PublicGridCapacityPreview,
 } from '@/types/gridCapacity';
 import {
   extractParcelCenter,
   extractParcelSg26,
+  fetchBoundedJson,
   fetchParcelWithGuestPreview,
+  mapStandardFetchFailure,
 } from '@/services/parcelClientAdapter';
 
 export interface ParcelGridIdentity {
@@ -56,12 +61,20 @@ export type GridCapacityFetchOutcome =
   | { kind: 'offline' }
   | { kind: 'error'; status: number | null; message: string };
 
+export type PublicGridCapacityFetchOutcome =
+  | { kind: 'ok'; preview: PublicGridCapacityPreview }
+  | { kind: 'unavailable'; preview: PublicGridCapacityPreview }
+  | { kind: 'offline' }
+  | { kind: 'error'; status: number | null; message: string };
+
 export interface GridCapacityClientDeps {
   fetchImpl?: typeof fetch;
   getToken?: () => Promise<string | null>;
   timeoutMs?: number;
   signal?: AbortSignal;
 }
+
+export type PublicGridCapacityClientDeps = Omit<GridCapacityClientDeps, 'getToken'>;
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
@@ -110,4 +123,54 @@ export async function fetchGridCapacity(
     timeoutMessage: 'Grid capacity request timed out. Please try again.',
     failurePrefix: 'Grid capacity request failed',
   });
+}
+
+export function buildPublicGridCapacityUrl(identity: ParcelGridIdentity): string | null {
+  if (!identity.center) return null;
+  const params = new URLSearchParams({
+    lng: String(identity.center[0]),
+    lat: String(identity.center[1]),
+  });
+  if (identity.sg26) params.set('sg26', identity.sg26);
+  return `/api/public/infrastructure/grid-capacity?${params.toString()}`;
+}
+
+export async function fetchPublicGridCapacity(
+  identity: ParcelGridIdentity,
+  deps: PublicGridCapacityClientDeps = {},
+): Promise<PublicGridCapacityFetchOutcome> {
+  const url = buildPublicGridCapacityUrl(identity);
+  if (!url) {
+    return { kind: 'error', status: null, message: 'Parcel coordinates are unavailable.' };
+  }
+
+  const fetched = await fetchBoundedJson<{ data?: PublicGridCapacityPreview; message?: string }>({
+    url,
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    fetchImpl: deps.fetchImpl,
+    timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    signal: deps.signal,
+  });
+
+  if (!fetched.ok) {
+    return mapStandardFetchFailure(fetched, 'Grid capacity request timed out. Please try again.');
+  }
+
+  if (fetched.status === 200 && fetched.body?.data) {
+    return { kind: 'ok', preview: fetched.body.data };
+  }
+  if (
+    (fetched.status === 502 || fetched.status === 504) &&
+    fetched.body?.data?.energizabilityTier === 'UPSTREAM_UNAVAILABLE'
+  ) {
+    return { kind: 'unavailable', preview: fetched.body.data };
+  }
+  return {
+    kind: 'error',
+    status: fetched.status,
+    message:
+      fetched.body?.message ??
+      `Grid capacity preview request failed (HTTP ${fetched.status}).`,
+  };
 }

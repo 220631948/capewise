@@ -47,6 +47,10 @@
  *   - 2026-12-31: Merged upstream inline hero submit resolution (#1881) with
  *     grouped Street addresses / Suburbs combobox headings and Erf/suburb labels
  *     while preserving /app/map?q=... resolution in MapPage.tsx.
+ *   - 2026-12-30: Wired aria-activedescendant and unique option IDs, flattened
+ *     <li role="option"> markup (removing nested buttons), added onBlur
+ *     dismissal via listboxRef, and added a persistent sr-only role="status"
+ *     live region for debounced suburb and street-address suggestions.
  *   - 2026-12-30: Added parallel street-address autocomplete and inline submit
  *     resolution via GET /api/commercial/lookup/address?q=... so street queries
  *     resolve directly to /app/map?erf=<erfNumber> or show inline disambiguation/
@@ -196,35 +200,40 @@ async function fetchHeroSearchCandidates(
   addresses: Array<Extract<HeroSuggestion, { kind: "address" }>>;
   suburbs: Array<Extract<HeroSuggestion, { kind: "suburb" }>>;
   addressUnavailable: boolean;
+  hadError: boolean;
 }> {
-  const fetchSuburbs = async (): Promise<Array<Extract<HeroSuggestion, { kind: "suburb" }>>> => {
+  const fetchSuburbs = async (): Promise<{
+    items: Array<Extract<HeroSuggestion, { kind: "suburb" }>>;
+    failed: boolean;
+  }> => {
     try {
       const res = await fetch(
         `/api/suburbs?search=${encodeURIComponent(trimmed)}&pageSize=${MAX_SUGGESTIONS_PER_KIND}`,
         { signal },
       );
       if (!res.ok) {
-        return [];
+        return { items: [], failed: true };
       }
       const data = (await res.json()) as { suburbs?: SuburbSuggestion[] };
-      return normalizeSuburbSuggestions(data?.suburbs);
+      return { items: normalizeSuburbSuggestions(data?.suburbs), failed: false };
     } catch (err) {
       if (isAbortError(err)) {
         throw err;
       }
-      return [];
+      return { items: [], failed: true };
     }
   };
 
   const fetchAddresses = async (): Promise<{
     items: Array<Extract<HeroSuggestion, { kind: "address" }>>;
     unavailable: boolean;
+    failed: boolean;
   }> => {
     if (
       trimmed.length < MIN_ADDRESS_QUERY_LENGTH ||
       trimmed.length > MAX_ADDRESS_QUERY_LENGTH
     ) {
-      return { items: [], unavailable: false };
+      return { items: [], unavailable: false, failed: false };
     }
     try {
       const res = await fetch(
@@ -232,26 +241,31 @@ async function fetchHeroSearchCandidates(
         { signal },
       );
       if (res.status === 503) {
-        return { items: [], unavailable: true };
+        return { items: [], unavailable: true, failed: true };
       }
       if (!res.ok) {
-        return { items: [], unavailable: false };
+        return { items: [], unavailable: false, failed: true };
       }
       const data = (await res.json()) as { results?: AddressLookupResult[] };
-      return { items: normalizeAddressSuggestions(data?.results), unavailable: false };
+      return { items: normalizeAddressSuggestions(data?.results), unavailable: false, failed: false };
     } catch (err) {
       if (isAbortError(err)) {
         throw err;
       }
-      return { items: [], unavailable: true };
+      return { items: [], unavailable: true, failed: true };
     }
   };
 
-  const [suburbs, addressOutcome] = await Promise.all([fetchSuburbs(), fetchAddresses()]);
+  const [suburbOutcome, addressOutcome] = await Promise.all([fetchSuburbs(), fetchAddresses()]);
   return {
     addresses: addressOutcome.items,
-    suburbs,
+    suburbs: suburbOutcome.items,
     addressUnavailable: addressOutcome.unavailable,
+    hadError:
+      suburbOutcome.failed &&
+      (trimmed.length < MIN_ADDRESS_QUERY_LENGTH ||
+        trimmed.length > MAX_ADDRESS_QUERY_LENGTH ||
+        addressOutcome.failed),
   };
 }
 
@@ -292,6 +306,7 @@ export const HeroCopy: React.FC = () => {
   const inputId = useId();
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const listboxRef = useRef<HTMLUListElement | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
   const autocompleteAbortRef = useRef<AbortController | null>(null);
   const submitAbortRef = useRef<AbortController | null>(null);
@@ -300,6 +315,7 @@ export const HeroCopy: React.FC = () => {
   const [suggestions, setSuggestions] = useState<HeroSuggestion[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [statusMessage, setStatusMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState<HeroSearchStatus | null>(null);
 
@@ -319,6 +335,7 @@ export const HeroCopy: React.FC = () => {
       autocompleteAbortRef.current?.abort();
       setSuggestions([]);
       setActiveIndex(-1);
+      setStatusMessage("");
       return;
     }
 
@@ -328,18 +345,32 @@ export const HeroCopy: React.FC = () => {
 
     const timer = window.setTimeout(async () => {
       try {
-        const { addresses, suburbs } = await fetchHeroSearchCandidates(
+        const { addresses, suburbs, hadError } = await fetchHeroSearchCandidates(
           trimmed,
           controller.signal,
         );
         if (controller.signal.aborted) {
           return;
         }
-        setSuggestions([...addresses, ...suburbs]);
+        const combined = [...addresses, ...suburbs];
+        setSuggestions(combined);
         setActiveIndex(-1);
+        if (combined.length > 0) {
+          setStatusMessage(
+            `${combined.length} matching ${combined.length === 1 ? "suggestion" : "suggestions"} available. Use arrow keys to navigate.`,
+          );
+        } else if (hadError) {
+          setStatusMessage("Unable to load suggestions right now.");
+        } else {
+          setStatusMessage(
+            `No matching suggestions found for "${trimmed}". Press Search to look up.`,
+          );
+        }
       } catch (err) {
         if (!isAbortError(err) && !controller.signal.aborted) {
           setSuggestions([]);
+          setActiveIndex(-1);
+          setStatusMessage("Unable to load suggestions right now.");
         }
       }
     }, HERO_SEARCH_DEBOUNCE_MS);
@@ -358,11 +389,20 @@ export const HeroCopy: React.FC = () => {
     const handleOutsideClick = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
+        setActiveIndex(-1);
       }
     };
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
+
+  const handleBlur = (event: React.FocusEvent<HTMLInputElement>) => {
+    const nextTarget = event.relatedTarget as Node | null;
+    if (!nextTarget || !listboxRef.current?.contains(nextTarget)) {
+      setIsOpen(false);
+      setActiveIndex(-1);
+    }
+  };
 
   const handleSelectSuggestion = (item: HeroSuggestion) => {
     submitAbortRef.current?.abort();
@@ -523,10 +563,12 @@ export const HeroCopy: React.FC = () => {
     (item): item is Extract<HeroSuggestion, { kind: "suburb" }> => item.kind === "suburb",
   );
   const showDropdown = isOpen && suggestions.length > 0;
+  const activeOptionId =
+    showDropdown && activeIndex >= 0 ? `${listboxId}-option-${activeIndex}` : undefined;
   const groupHeadingClass =
     "px-4 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-fg-placeholder";
-  const getOptionButtonClass = (isActive: boolean) =>
-    `flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors ${
+  const getOptionClass = (isActive: boolean) =>
+    `flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors ${
       isActive ? "bg-primary-600/30 text-fg-primary" : "text-fg-primary hover:bg-muted"
     }`;
 
@@ -591,17 +633,14 @@ export const HeroCopy: React.FC = () => {
                 setIsOpen(true);
               }}
               onFocus={() => setIsOpen(true)}
+              onBlur={handleBlur}
               onKeyDown={handleKeyDown}
               placeholder="Search ERF, suburb (e.g. Claremont), or street..."
               autoComplete="off"
               role="combobox"
               aria-expanded={showDropdown}
               aria-controls={showDropdown ? listboxId : undefined}
-              aria-activedescendant={
-                showDropdown && activeIndex >= 0
-                  ? `${listboxId}-option-${activeIndex}`
-                  : undefined
-              }
+              aria-activedescendant={activeOptionId}
               aria-autocomplete="list"
               className="min-h-[48px] w-full rounded-xl border border-border-control bg-elevated/90 pl-10 pr-4 text-sm text-fg-primary placeholder:text-fg-placeholder shadow-lg backdrop-blur-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] sm:text-base"
             />
@@ -618,6 +657,7 @@ export const HeroCopy: React.FC = () => {
 
         {showDropdown && (
           <ul
+            ref={listboxRef}
             id={listboxId}
             role="listbox"
             aria-label="Matching Cape Town suburbs and street addresses"
@@ -638,26 +678,26 @@ export const HeroCopy: React.FC = () => {
                   id={`${listboxId}-option-${idx}`}
                   role="option"
                   aria-selected={idx === activeIndex}
+                  tabIndex={-1}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSelectSuggestion(item);
+                  }}
+                  className={getOptionClass(idx === activeIndex)}
                 >
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleSelectSuggestion(item)}
-                    className={getOptionButtonClass(idx === activeIndex)}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <MapPin
-                        className="h-4 w-4 shrink-0 text-primary-300"
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 whitespace-normal break-words font-medium">
-                        {item.address}
-                      </span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <MapPin
+                      className="h-4 w-4 shrink-0 text-primary-300"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 whitespace-normal break-words font-medium">
+                      {item.address}
                     </span>
-                    <span className="shrink-0 text-xs text-fg-secondary">
-                      {erfSuburbLabel}
-                    </span>
-                  </button>
+                  </span>
+                  <span className="shrink-0 text-xs text-fg-secondary">
+                    {erfSuburbLabel}
+                  </span>
                 </li>
               );
             })}
@@ -680,20 +720,20 @@ export const HeroCopy: React.FC = () => {
                   id={`${listboxId}-option-${flatIndex}`}
                   role="option"
                   aria-selected={flatIndex === activeIndex}
+                  tabIndex={-1}
+                  onMouseEnter={() => setActiveIndex(flatIndex)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSelectSuggestion(item);
+                  }}
+                  className={getOptionClass(flatIndex === activeIndex)}
                 >
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleSelectSuggestion(item)}
-                    className={getOptionButtonClass(flatIndex === activeIndex)}
-                  >
-                    <span className="min-w-0 whitespace-normal break-words font-medium">
-                      {item.suburb}
-                    </span>
-                    <span className="shrink-0 text-xs text-fg-secondary">
-                      Suburb profile
-                    </span>
-                  </button>
+                  <span className="min-w-0 whitespace-normal break-words font-medium">
+                    {item.suburb}
+                  </span>
+                  <span className="shrink-0 text-xs text-fg-secondary">
+                    Suburb profile
+                  </span>
                 </li>
               );
             })}
@@ -726,6 +766,15 @@ export const HeroCopy: React.FC = () => {
             </div>
           </div>
         )}
+
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="sr-only"
+        >
+          {statusFeedback ? "" : statusMessage}
+        </div>
       </motion.div>
 
       {/* Primary call-to-action group */}
