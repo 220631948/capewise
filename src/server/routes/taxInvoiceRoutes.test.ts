@@ -209,6 +209,74 @@ describe('GET /api/billing/invoices/:invoiceId/pdf', () => {
     assert.equal(state.statusCode, 503);
     assert.equal(state.jsonBody?.code, 'SUPPLIER_VAT_NOT_CONFIGURED');
   });
+
+  it('rejects pending, failed, and unknown transaction statuses with 409 TRANSACTION_NOT_PAID', async () => {
+    for (const status of ['pending', 'failed', 'cancelled', '']) {
+      const db = createFakeDb({
+        transactions: {
+          tx_unsettled: {
+            id: 'tx_unsettled',
+            gatewayPaymentId: 'pf_unsettled',
+            tenantId: 'tenant-a',
+            amountZar: 660,
+            status,
+            gatewayId: 'payfast',
+            createdAt: '2026-12-10T09:00:00.000Z',
+            planId: 'team',
+            invoiceNumber: 'CW-202612-000010',
+          },
+        },
+      });
+
+      const handler = createBillingInvoicePdfHandler({
+        getDb: () => db,
+        getAuthorizedTenantId: () => 'tenant-a',
+        sendSafeError: (res, err) => res.status(500).json({ error: String(err) }),
+        env: TEST_ENV,
+      });
+
+      const { res, state } = createMockRes();
+      await handler({ params: { invoiceId: 'tx_unsettled' } } as unknown as Request, res, () => {});
+
+      assert.equal(state.statusCode, 409, `Expected 409 for status "${status}"`);
+      assert.equal(state.jsonBody?.code, 'TRANSACTION_NOT_PAID');
+      assert.equal(state.rawBody, null);
+    }
+  });
+
+  it('allows settled transaction statuses (succeeded, COMPLETE, paid) case-insensitively', async () => {
+    for (const status of ['succeeded', 'COMPLETE', 'Paid']) {
+      const db = createFakeDb({
+        transactions: {
+          tx_settled: {
+            id: 'tx_settled',
+            gatewayPaymentId: 'pf_settled',
+            tenantId: 'tenant-a',
+            amountZar: 450,
+            status,
+            gatewayId: 'payfast',
+            createdAt: '2026-12-10T09:00:00.000Z',
+            invoiceNumber: 'CW-202612-000011',
+          },
+        },
+      });
+
+      const handler = createBillingInvoicePdfHandler({
+        getDb: () => db,
+        getAuthorizedTenantId: () => 'tenant-a',
+        sendSafeError: (res, err) => res.status(500).json({ error: String(err) }),
+        env: TEST_ENV,
+      });
+
+      const { res, state } = createMockRes();
+      await handler({ params: { invoiceId: 'tx_settled' } } as unknown as Request, res, () => {});
+
+      assert.equal(state.statusCode, 200, `Expected 200 for settled status "${status}"`);
+      assert.equal(state.headers['content-type'], 'application/pdf');
+      assert.ok(state.rawBody);
+      assert.equal(state.rawBody.slice(0, 5).toString('ascii'), '%PDF-');
+    }
+  });
 });
 
 describe('GET /api/commercial/orders/:reference/invoice.pdf', () => {

@@ -41,6 +41,7 @@ import {
   calculateVatBreakdownZar,
   isCreditPackId,
 } from './planCatalog.js';
+import { allocateSequentialInvoiceNumber } from './invoiceNumberSequence.js';
 import type { CreditPackId, PaymentTransactionRecord } from './types.js';
 
 export type UsageLedgerEventType =
@@ -166,12 +167,6 @@ function buildTransactionDocId(gatewayPaymentId: string): string {
   return `tx_${sanitizeId(gatewayPaymentId)}`;
 }
 
-function buildInvoiceNumber(gatewayPaymentId: string, now: Date): string {
-  const yyyymm = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  const suffix = gatewayPaymentId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() || '000001';
-  return `CW-${yyyymm}-${suffix}`;
-}
-
 function defaultBalanceRecord(tenantId: string): CreditBalanceRecord {
   return {
     tenantId,
@@ -273,6 +268,7 @@ export class CreditBalanceStore {
         };
       }
 
+      const invoiceNumber = await allocateSequentialInvoiceNumber(this.deps.db, transaction, now);
       const vat = calculateVatBreakdownZar(pack.priceZar);
       const txRecord: PaymentTransactionRecord = {
         id: txDocId,
@@ -286,7 +282,7 @@ export class CreditBalanceStore {
         gatewayId: input.gatewayId || 'payfast',
         creditPackId: pack.id,
         creditsGranted: pack.credits,
-        invoiceNumber: buildInvoiceNumber(gatewayPaymentId, now),
+        invoiceNumber,
         description: `CapeWise ${pack.name} (${pack.credits} Dossier Credits)`,
         createdAt: nowIso,
       };

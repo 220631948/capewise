@@ -674,6 +674,11 @@ service cloud.firestore {
       allow write: if false; // Server-only via Admin SDK
     }
 
+    // ─── Sequential Invoice Number Counters (server Admin SDK only) ───────────
+    match /invoice_sequences/{sequenceId} {
+      allow read, write: if false; // Server-only via Admin SDK
+    }
+
     // ─── Prepaid Dossier Credit Balances (tenant-isolated read, server writes only) ──
     match /credit_balances/{tenantId} {
       allow read: if isAuth() && (request.auth.token.tenantId == tenantId || isSuperAdmin());

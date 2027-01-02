@@ -20,6 +20,8 @@ import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 
 import { BillingEntitlementResolver } from '../src/services/billing/BillingEntitlementResolver.ts';
+import { CreditBalanceStore } from '../src/services/billing/CreditBalanceStore.ts';
+import { resolveEffectiveMaxUsers } from '../src/services/billing/planCatalog.ts';
 import { SubscriptionStore } from '../src/services/billing/SubscriptionStore.ts';
 import { SubscriptionWebhookProcessor } from '../src/services/billing/SubscriptionWebhookProcessor.ts';
 import {
@@ -708,7 +710,7 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     assert.equal(storedTenant.data()?.maxUsers, 15);
   });
 
-  test('CANCELLED ITN with matching subscriptionToken cancels subscription and resets tenants/{tenantId}.maxUsers to 2 atomically', async () => {
+  test('CANCELLED ITN with matching subscriptionToken preserves contracted tenants/{tenantId}.maxUsers during active grace period and downgrades to 2 after currentPeriodEnd', async () => {
     const fakeDb = createFakeFirestore();
     const subStore = new SubscriptionStore({ db: fakeDb as any });
 
@@ -732,6 +734,7 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
     });
 
     const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+    const graceNow = new Date('2026-12-15T10:00:00.000Z');
     const cancelResult = await processor.process({
       tenantId: 'tenant-matching-cancel',
       planId: 'team',
@@ -739,15 +742,149 @@ describe('SubscriptionWebhookProcessor prior-token cleanup & SubscriptionStore l
       gatewayId: 'payfast',
       status: 'CANCELLED',
       subscriptionToken: 'tok_team_active',
-      now: new Date('2026-12-15T10:00:00.000Z'),
+      now: graceNow,
     });
 
     assert.equal(cancelResult.success, true);
     assert.equal(cancelResult.subscription?.status, 'canceled');
     assert.equal(cancelResult.subscription?.cancelAtPeriodEnd, true);
 
-    const storedTenant = await fakeDb.collection('tenants').doc('tenant-matching-cancel').get();
-    assert.equal(storedTenant.data()?.maxUsers, 2);
+    // During active grace period (before 2027-01-01), contracted 15 seats are preserved
+    const storedTenantDuringGrace = await fakeDb.collection('tenants').doc('tenant-matching-cancel').get();
+    assert.equal(storedTenantDuringGrace.data()?.maxUsers, 15);
+    assert.equal(
+      resolveEffectiveMaxUsers(cancelResult.subscription, storedTenantDuringGrace.data()?.maxUsers, graceNow),
+      15
+    );
+
+    // Even without a follow-up webhook, resolveEffectiveMaxUsers enforces free tier (2) once currentPeriodEnd passes
+    const afterExpiry = new Date('2027-01-02T00:00:00.000Z');
+    assert.equal(
+      resolveEffectiveMaxUsers(cancelResult.subscription, storedTenantDuringGrace.data()?.maxUsers, afterExpiry),
+      2
+    );
+
+    // And a CANCELLED ITN arriving after currentPeriodEnd resets tenants/{tenantId}.maxUsers to 2
+    const expiredCancelResult = await processor.process({
+      tenantId: 'tenant-matching-cancel',
+      planId: 'team',
+      gatewayPaymentId: 'pf_match_cancel_2',
+      gatewayId: 'payfast',
+      status: 'CANCELLED',
+      subscriptionToken: 'tok_team_active',
+      now: afterExpiry,
+    });
+    assert.equal(expiredCancelResult.success, true);
+    const storedTenantAfterExpiry = await fakeDb.collection('tenants').doc('tenant-matching-cancel').get();
+    assert.equal(storedTenantAfterExpiry.data()?.maxUsers, 2);
+  });
+
+  test('allocates strictly monotonic sequential invoice numbers across subscriptions, credit packs, and commercial orders without burning numbers on replays', async () => {
+    const fakeDb = createFakeFirestore();
+    const processor = new SubscriptionWebhookProcessor({ db: fakeDb as any });
+    const creditStore = new CreditBalanceStore({ db: fakeDb as any });
+    const gateway = new PaymentGatewayService({
+      db: fakeDb as any,
+      provider: new MockPaymentProvider(),
+      secretKey: 'test-hmac-seq-000000',
+    });
+
+    const fixedNow = new Date('2026-12-28T10:00:00.000Z');
+
+    // 1. Subscription COMPLETE ITN -> CW-202612-000001
+    const sub1 = await processor.process({
+      tenantId: 'tenant-seq',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_sub_seq_1',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      now: fixedNow,
+    });
+    assert.equal(sub1.success, true);
+    assert.equal(sub1.alreadyProcessed, false);
+    assert.equal(sub1.transaction?.invoiceNumber, 'CW-202612-000001');
+
+    // Replay subscription ITN -> must NOT burn sequence number
+    const sub1Replay = await processor.process({
+      tenantId: 'tenant-seq',
+      planId: 'pro',
+      gatewayPaymentId: 'pf_sub_seq_1',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      now: fixedNow,
+    });
+    assert.equal(sub1Replay.alreadyProcessed, true);
+    assert.equal(sub1Replay.transaction?.invoiceNumber, 'CW-202612-000001');
+
+    // 2. Credit pack grant -> CW-202612-000002
+    const pack1 = await creditStore.grantCreditsFromPayment({
+      tenantId: 'tenant-seq',
+      packId: 'pack_5',
+      gatewayPaymentId: 'pf_pack_seq_2',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      now: fixedNow,
+    });
+    assert.equal(pack1.success, true);
+    assert.equal(pack1.alreadyProcessed, false);
+    assert.equal(pack1.transaction?.invoiceNumber, 'CW-202612-000002');
+
+    // Replay credit pack ITN -> must NOT burn sequence number
+    const pack1Replay = await creditStore.grantCreditsFromPayment({
+      tenantId: 'tenant-seq',
+      packId: 'pack_5',
+      gatewayPaymentId: 'pf_pack_seq_2',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      now: fixedNow,
+    });
+    assert.equal(pack1Replay.alreadyProcessed, true);
+    assert.equal(pack1Replay.transaction?.invoiceNumber, 'CW-202612-000002');
+
+    // 3. Commercial dossier order -> ...-000003 stored on commercial_transactions
+    const comm1 = await gateway.processWebhookPayment({
+      pspReference: 'pf_comm_seq_3',
+      sessionId: 'sess_comm_seq_3',
+      amountZar: 450,
+      status: 'COMPLETE',
+      buyerEmail: 'buyer@firm.co.za',
+      erfNumber: '1234',
+      suburb: 'Claremont',
+      profile: 'TIER_2_FEASIBILITY',
+      sealId: 'seal_seq_3',
+    });
+    assert.equal(comm1.success, true);
+    assert.equal(comm1.alreadyProcessed, false);
+    assert.match(String(comm1.invoiceNumber), /^CW-\d{6}-000003$/);
+
+    const storedCommercial = await fakeDb.collection('commercial_transactions').doc('pf_comm_seq_3').get();
+    assert.equal(storedCommercial.data()?.invoiceNumber, comm1.invoiceNumber);
+
+    // Replay commercial order -> must NOT burn sequence number
+    const comm1Replay = await gateway.processWebhookPayment({
+      pspReference: 'pf_comm_seq_3',
+      sessionId: 'sess_comm_seq_3',
+      amountZar: 450,
+      status: 'COMPLETE',
+      buyerEmail: 'buyer@firm.co.za',
+      erfNumber: '1234',
+      suburb: 'Claremont',
+      profile: 'TIER_2_FEASIBILITY',
+      sealId: 'seal_seq_3',
+    });
+    assert.equal(comm1Replay.alreadyProcessed, true);
+    assert.equal(comm1Replay.invoiceNumber, comm1.invoiceNumber);
+
+    // 4. Next subscription payment -> CW-202612-000004 (proves no gaps from replays)
+    const sub2 = await processor.process({
+      tenantId: 'tenant-seq',
+      planId: 'team',
+      gatewayPaymentId: 'pf_sub_seq_4',
+      gatewayId: 'payfast',
+      status: 'COMPLETE',
+      now: fixedNow,
+    });
+    assert.equal(sub2.transaction?.invoiceNumber, 'CW-202612-000004');
   });
 
   test('POST /api/billing/subscription/resume rejects canceled PayFast subscriptions with 409 instead of calling unpauseSubscription', () => {

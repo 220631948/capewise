@@ -593,6 +593,7 @@ import {
   listCreditPacks,
   listPublicPlans,
   calculateVatBreakdownZar,
+  resolveEffectiveMaxUsers,
 } from './src/services/billing/planCatalog.ts';
 import { isPlanTier, type BillingCycle } from './src/services/billing/types.ts';
 import { SubscriptionWebhookProcessor } from './src/services/billing/SubscriptionWebhookProcessor.ts';
@@ -2604,8 +2605,7 @@ async function startServer() {
       const tenantData = tenantSnap.data() || {};
       const subStore = new SubscriptionStore({ db });
       const subscription = await subStore.getSubscription(resolvedTenantId);
-      const planMaxUsers = subscription?.maxUsers ?? (subscription?.planId ? PLAN_CATALOG[subscription.planId]?.maxUsers : undefined);
-      const maxUsers = Number(tenantData.maxUsers ?? planMaxUsers ?? PLAN_CATALOG.free.maxUsers);
+      const maxUsers = resolveEffectiveMaxUsers(subscription, tenantData.maxUsers);
       const currentUsers = Number(tenantData.currentUsers ?? 1);
 
       if (currentUsers >= maxUsers) {
@@ -3890,13 +3890,15 @@ async function startServer() {
         storedSub.status === 'active' &&
         isFreePlanPeriodExpired(storedSub.currentPeriodEnd);
 
+      const effectiveMaxUsers = resolveEffectiveMaxUsers(storedSub, tenantData.maxUsers);
+
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
             billingCycle: storedSub.billingCycle || (planId === 'free' ? undefined : 'monthly'),
             exportsUsed: isFreeRolledOver ? 0 : Number(storedSub.exportsUsed || 0),
             exportQuota: storedSub.exportQuota ?? plan.exportQuota,
-            maxUsers: storedSub.maxUsers ?? plan.maxUsers,
+            maxUsers: effectiveMaxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
             annualPriceZar: storedSub.annualPriceZar ?? plan.annualPriceZar,
             cancelAtPeriodEnd: Boolean(storedSub.cancelAtPeriodEnd),
@@ -3909,7 +3911,7 @@ async function startServer() {
             currentPeriodEnd: null,
             exportQuota: PLAN_CATALOG.free.exportQuota,
             exportsUsed: 0,
-            maxUsers: Number(tenantData.maxUsers ?? PLAN_CATALOG.free.maxUsers),
+            maxUsers: effectiveMaxUsers,
             monthlyPriceZar: 0,
             annualPriceZar: 0,
             cancelAtPeriodEnd: false,
@@ -3920,7 +3922,7 @@ async function startServer() {
 
       const seatUsage = {
         currentUsers: Number(tenantData.currentUsers ?? 1),
-        maxUsers: Number(tenantData.maxUsers ?? (subscription as { maxUsers?: number })?.maxUsers ?? plan?.maxUsers),
+        maxUsers: effectiveMaxUsers,
       };
 
       res.json({

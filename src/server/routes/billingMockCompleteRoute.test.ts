@@ -246,7 +246,12 @@ test('POST /api/billing/mock-complete succeeds in non-production when MOCK_PAYFA
       assert.equal(body.success, true);
       assert.equal(body.orderId, 'dev_pf_001');
       assert.ok(typeof body.entitlementToken === 'string' && body.entitlementToken.includes('.'));
-      assert.equal(db.docs.size, 1);
+      assert.equal(db.docs.size, 2);
+      const txDoc = db.docs.get('commercial_transactions/dev_pf_001');
+      assert.ok(txDoc, 'commercial transaction document must be written');
+      assert.match(String(txDoc.invoiceNumber ?? ''), /^CW-\d{6}-000001$/);
+      const seqDoc = db.docs.get('invoice_sequences/global');
+      assert.equal(seqDoc?.lastSequence, 1);
     }
   );
 });

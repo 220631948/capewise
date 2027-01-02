@@ -40,11 +40,13 @@ import {
   getPlanPriceZar,
   isPaidPlanTier,
 } from './planCatalog.js';
-import type {
-  BillingCycle,
-  PaymentTransactionRecord,
-  PlanTier,
-  SubscriptionRecord,
+import { allocateSequentialInvoiceNumber } from './invoiceNumberSequence.js';
+import {
+  isSubscriptionEntitledForPeriod,
+  type BillingCycle,
+  type PaymentTransactionRecord,
+  type PlanTier,
+  type SubscriptionRecord,
 } from './types.js';
 
 export interface SubscriptionWebhookInput {
@@ -83,12 +85,6 @@ export interface SubscriptionWebhookProcessorDeps {
 function buildTransactionDocId(gatewayPaymentId: string): string {
   const sanitized = gatewayPaymentId.replace(/[^a-zA-Z0-9_-]/g, '_');
   return `tx_${sanitized}`;
-}
-
-function buildInvoiceNumber(gatewayPaymentId: string, now: Date): string {
-  const yyyymm = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  const suffix = gatewayPaymentId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() || '000001';
-  return `CW-${yyyymm}-${suffix}`;
 }
 
 function addMonthsIso(start: Date, months: number): string {
@@ -161,13 +157,23 @@ export class SubscriptionWebhookProcessor {
           updatedAt: nowIso,
         };
         const existingTenant = tenantSnap.exists ? tenantSnap.data() : {};
+        const entitledForGracePeriod = isSubscriptionEntitledForPeriod(updatedSub, now);
+        const contractedMaxUsers =
+          existingSub.maxUsers ??
+          (existingSub.planId ? PLAN_CATALOG[existingSub.planId]?.maxUsers : undefined) ??
+          existingTenant?.maxUsers ??
+          PLAN_CATALOG.free.maxUsers;
+        const nextTenantMaxUsers = entitledForGracePeriod
+          ? contractedMaxUsers
+          : PLAN_CATALOG.free.maxUsers;
+
         transaction.set(subRef, updatedSub, { merge: true });
         transaction.set(
           tenantRef,
           {
             ...existingTenant,
             id: existingTenant?.id || tenantId,
-            maxUsers: PLAN_CATALOG.free.maxUsers,
+            maxUsers: nextTenantMaxUsers,
             updatedAt: nowIso,
           },
           { merge: true }
@@ -211,6 +217,9 @@ export class SubscriptionWebhookProcessor {
         transaction.get(tenantRef),
       ]);
 
+      // 2b. Allocate monotonic sequential invoice number (reads sequence doc before any writes)
+      const invoiceNumber = await allocateSequentialInvoiceNumber(this.deps.db, transaction, now);
+
       const billingCycle: BillingCycle = input.billingCycle === 'annual' ? 'annual' : 'monthly';
       const periodMonths = billingCycle === 'annual' ? 12 : 1;
       const authoritativeAmountZar = getPlanPriceZar(plan.id, billingCycle);
@@ -228,7 +237,7 @@ export class SubscriptionWebhookProcessor {
         gatewayId: input.gatewayId || 'payfast',
         planId: plan.id,
         billingCycle,
-        invoiceNumber: buildInvoiceNumber(gatewayPaymentId, now),
+        invoiceNumber,
         description: `CapeWise ${plan.name} ${billingCycle === 'annual' ? 'Annual' : 'Monthly'} Subscription`,
         createdAt: nowIso,
       };

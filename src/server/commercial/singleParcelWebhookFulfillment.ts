@@ -410,6 +410,7 @@ export async function fulfillSingleParcelWebhookPayment(
         amountZar: paymentPayload.amountZar,
         currency: 'ZAR',
         status: paymentPayload.status,
+        ...(result.invoiceNumber ? { invoiceNumber: result.invoiceNumber } : {}),
         buyerEmail: paymentPayload.buyerEmail,
         erfNumber: paymentPayload.erfNumber,
         suburb: paymentPayload.suburb,

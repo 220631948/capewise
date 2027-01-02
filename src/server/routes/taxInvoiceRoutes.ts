@@ -45,6 +45,8 @@ import { TransactionLedger } from '../../services/billing/TransactionLedger.ts';
 import {
   SupplierTaxConfigError,
   TaxInvoicePdfService,
+  UnsettledTransactionError,
+  isSettledTransactionStatus,
   sanitizeInvoiceFilename,
 } from '../../services/billing/TaxInvoicePdfService.ts';
 import type { PaymentTransactionRecord } from '../../services/billing/types.ts';
@@ -155,6 +157,13 @@ export function createBillingInvoicePdfHandler(
         });
       }
 
+      if (!isSettledTransactionStatus(transaction.status)) {
+        return res.status(409).json({
+          error: 'Tax invoice is only available for completed paid transactions',
+          code: 'TRANSACTION_NOT_PAID',
+        });
+      }
+
       // Load tenant billing profile (legal entity name, VAT number, billing address)
       let tenantData: Record<string, unknown> | null = null;
       try {
@@ -193,7 +202,7 @@ export function createBillingInvoicePdfHandler(
 
       return sendPdfAttachment(res, generated.pdfBytes, generated.filename);
     } catch (err) {
-      if (err instanceof SupplierTaxConfigError) {
+      if (err instanceof SupplierTaxConfigError || err instanceof UnsettledTransactionError) {
         return res.status(err.statusCode).json({
           error: err.message,
           code: err.code,
