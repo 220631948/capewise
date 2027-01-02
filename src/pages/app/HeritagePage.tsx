@@ -18,6 +18,10 @@
  *   - Surface verified provenance (`live-cadastre`, `DEMO_FIXTURE_CADASTRE`,
  *     `cct-odp-split3-live`, `cct-hpoz-static-seed`) without fabricating lineage.
  *   - Never label any parcel as heritage-clear.
+ *   - Present the R450 PermitWise dossier CTA for every completed screening
+ *     (adapting copy for risk-flagged vs unmapped-extent parcels) and gate
+ *     full branded PDF export for unauthenticated guests behind a sign-in or
+ *     sealed-dossier prompt.
  *   - Persist screenings to `/api/projects/:projectId/statutory-dossiers` and
  *     reopen saved dossiers via `?dossierId=&projectId=`.
  *
@@ -137,15 +141,9 @@ export const HeritagePage: React.FC = () => {
   const [exportingPdf, setExportingPdf] = useState<boolean>(false);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [savedDossierRequiresSignIn, setSavedDossierRequiresSignIn] = useState<boolean>(false);
-  const [pdfExportRequiresSignIn, setPdfExportRequiresSignIn] = useState<boolean>(false);
+  const [guestExportPromptOpen, setGuestExportPromptOpen] = useState<boolean>(false);
   const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
   const [result, setResult] = useState<HeritageScreeningResult | null>(null);
-
-  useEffect(() => {
-    if (user) {
-      setPdfExportRequiresSignIn(false);
-    }
-  }, [user]);
 
   useEffect(() => {
     if (!urlProjectId && workspace?.activeProject?.id) {
@@ -153,10 +151,17 @@ export const HeritagePage: React.FC = () => {
     }
   }, [urlProjectId, workspace?.activeProject?.id]);
 
+  useEffect(() => {
+    if (!isGuest) {
+      setGuestExportPromptOpen(false);
+    }
+  }, [isGuest]);
+
   const runHeritageScreening = useCallback(
     async (resolvedParcel: ResolvedStatutoryParcel, yearBuiltStr: string) => {
       setScreeningLoading(true);
       setPersistenceError(null);
+      setGuestExportPromptOpen(false);
       try {
         const parsedYear = yearBuiltStr.trim() ? Number(yearBuiltStr.trim()) : undefined;
         const yearBuilt =
@@ -335,7 +340,7 @@ export const HeritagePage: React.FC = () => {
   const handleExportPdf = async () => {
     if (!result) return;
     if (isGuest) {
-      setPdfExportRequiresSignIn(true);
+      setGuestExportPromptOpen(true);
       return;
     }
     setExportingPdf(true);
@@ -582,7 +587,7 @@ export const HeritagePage: React.FC = () => {
       </form>
 
       {/* Guest Sign-in / Sealed Dossier Prompt for Branded PDF Export */}
-      {isGuest && pdfExportRequiresSignIn && result && (
+      {isGuest && guestExportPromptOpen && result && (
         <div
           role="status"
           className="p-4 rounded-xl border border-primary-500/30 bg-primary-500/10 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
@@ -605,11 +610,22 @@ export const HeritagePage: React.FC = () => {
             </Button>
             <Button
               type="button"
-              onClick={() => setCheckoutOpen(true)}
+              onClick={() => {
+                setGuestExportPromptOpen(false);
+                setCheckoutOpen(true);
+              }}
               className="min-h-[44px] text-xs font-semibold cursor-pointer flex items-center gap-1.5"
             >
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
               <span>Order Sealed Dossier (R{tier2Spec.priceZar})</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setGuestExportPromptOpen(false)}
+              className="min-h-[44px] text-xs font-semibold cursor-pointer"
+            >
+              Dismiss
             </Button>
           </div>
         </div>
