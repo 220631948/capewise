@@ -8,16 +8,16 @@
  *   ParcelDetailPage (/app/parcel/:parcelId).
  *
  * RESPONSIBILITIES:
- *   - Provide structured child-count (<=6, 7-34, 35+) and practitioner-count
- *     inputs with instant synchronous evaluation (zero network requests)
- *   - Evaluate CoCT DMS 2015 primary, additional, and Section 42(i) consent
- *     pathways via ConsentPrerequisiteService (fail-closed on unmapped zoning)
- *   - Compute deterministic indoor (1.5 m²/child) and outdoor play (2.0 m²/child)
- *     capacity caps via calculateSocialFacilityCapacity and render a clear
- *     capacity warning badge when the parcel cannot fit requested child counts
- *   - Compute CoCT DMS Item 137 stop-and-drop and practitioner parking bay
- *     requirements via DevelopmentRightsService.calculateSocialUseParking
- *   - Display the statutory indicative disclaimer from dms2015RulesMatrix.ts
+ *   - Provide structured child-count (<=6, 7-34, 35+), floor-basis
+ *     (single-storey vs multi-storey), and practitioner-count inputs
+ *     with instant synchronous evaluation (zero network requests)
+ *   - Evaluate CoCT DMS 2015 pathways, advisory operational review notices,
+ *     Children's Act space norms, and DMS Item 137 parking via the single
+ *     unified evaluateSocialFacilityCompliance() engine (fail-closed on
+ *     unmapped or missing zoning)
+ *   - Display transparent floor-basis, net-usable indoor ratio, and
+ *     off-street parking/driveway outdoor yard deduction assumptions
+ *   - Display the statutory indicative disclaimer on every evaluation
  *
  * ARCHITECTURE ROLE:
  *   Lazy-loaded parcel zoning panel composed inside ParcelDetailPage.tsx
@@ -28,18 +28,21 @@
  *   - SocialUseCapacityScreenerCardProps
  *
  * DEPENDENCIES:
- *   - @/services/permitwise/ConsentPrerequisiteService
+ *   - @/services/permitwise/SocialFacilityComplianceService
  *   - @/services/permitwise/dms2015RulesMatrix
  *   - @/services/ZoningEnvelopeMassingService
- *   - @/services/planning/DevelopmentRightsService
  *   - lucide-react
  *
  * DATA FLOW:
  *   Input: parcelId/sg26, zoningCode, parcelAreaM2, geometry?, erfNumber?, suburb?
- *   Output: Deterministic statutory verdict badge, ECD indoor/outdoor capacity
- *     readout with warning badge, and DMS Item 137 parking bay schedule
+ *   Output: Unified statutory verdict badge, advisory review notices, ECD
+ *     indoor/outdoor capacity readout with deduction labels, and DMS Item 137
+ *     parking bay schedule
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Wired directly to unified evaluateSocialFacilityCompliance()
+ *     with floor-basis selector, advisory review notices, and transparent
+ *     net-usable & parking deduction labels.
  *   - 2026-12-31: Created for PermitWise social use (ECD & Clinic) compliance
  *     and capacity screening in ParcelDetailPage zoning tab.
  *
@@ -63,26 +66,21 @@ import {
   Stethoscope,
 } from 'lucide-react';
 import {
-  ConsentPrerequisiteService,
-  type ConsentPrerequisiteResult,
-  type PrerequisiteVerdict,
-} from '@/services/permitwise/ConsentPrerequisiteService';
+  evaluateSocialFacilityCompliance,
+  type SocialFacilityComplianceEvaluation,
+  type SocialFacilityParkingZone,
+  type SocialFacilityType,
+} from '@/services/permitwise/SocialFacilityComplianceService';
 import {
-  STATUTORY_DISCLAIMER,
   classifyEcdChildCountTier,
-  getDmsZoningRules,
   type EcdScaleTier,
   type SocialUseIntentCategory,
 } from '@/services/permitwise/dms2015RulesMatrix';
 import {
-  calculateSocialFacilityCapacity,
   ECD_MIN_INDOOR_SQM_PER_CHILD,
   ECD_MIN_OUTDOOR_SQM_PER_CHILD,
+  type SocialFacilityFloorBasis,
 } from '@/services/ZoningEnvelopeMassingService';
-import {
-  DevelopmentRightsService,
-  type SocialUseParkingCategory,
-} from '@/services/planning/DevelopmentRightsService';
 
 export interface SocialUseCapacityScreenerCardProps {
   parcelId?: string | null;
@@ -93,7 +91,6 @@ export interface SocialUseCapacityScreenerCardProps {
   suburb?: string | null;
 }
 
-type ParkingZoneOption = 'Standard' | 'PT1' | 'PT2';
 type ClinicSubtype = 'Clinic' | 'Medical consulting rooms';
 
 const ECD_PRESETS = [
@@ -108,13 +105,16 @@ const PRACTITIONER_PRESETS = [
   { value: 8, label: '8 practitioners' },
 ] as const;
 
-const PARKING_ZONE_OPTIONS: Array<{ value: ParkingZoneOption; label: string }> = [
+const PARKING_ZONE_OPTIONS: Array<{ value: SocialFacilityParkingZone; label: string }> = [
   { value: 'Standard', label: 'Standard Area (Full Item 137 bays)' },
   { value: 'PT1', label: 'PT1 (Public Transport 1 — Reduced)' },
   { value: 'PT2', label: 'PT2 (Public Transport 2 — Zero minimum)' },
 ];
 
-const prerequisiteService = new ConsentPrerequisiteService();
+const FLOOR_BASIS_OPTIONS: Array<{ value: SocialFacilityFloorBasis; label: string }> = [
+  { value: 'single_storey', label: 'Single-storey footprint (Conservative default)' },
+  { value: 'multi_storey', label: 'Multi-storey permissible GFA' },
+];
 
 function getEcdTierLabel(tier: EcdScaleTier): string {
   switch (tier) {
@@ -127,39 +127,27 @@ function getEcdTierLabel(tier: EcdScaleTier): string {
   }
 }
 
-function getVerdictBadgeMeta(
-  result: ConsentPrerequisiteResult | null,
-  hasVerifiedZoning: boolean
-): {
+function getVerdictBadgeMeta(evaluation: SocialFacilityComplianceEvaluation): {
   label: string;
   badgeClass: string;
   isPositive: boolean;
 } {
-  if (!hasVerifiedZoning || !result || result.status === 'INSUFFICIENT_EVIDENCE') {
-    return {
-      label: 'Zoning Unavailable (Fail-Closed)',
-      badgeClass: 'bg-muted text-fg-secondary border border-border-default',
-      isPositive: false,
-    };
-  }
+  const isExceeded = evaluation.prerequisiteResult?.conditionAssessment === 'EXCEEDED';
 
-  const verdict: PrerequisiteVerdict | 'AMBIGUOUS' = result.primaryVerdict;
-  const isExceeded = result.conditionAssessment === 'EXCEEDED';
-
-  switch (verdict) {
-    case 'PRIMARY_RIGHT':
+  switch (evaluation.status) {
+    case 'PERMITTED_PRIMARY':
       return {
         label: 'Primary Right (As-of-Right)',
         badgeClass: 'bg-state-success-bg text-state-success border border-state-success-border',
         isPositive: true,
       };
-    case 'ADDITIONAL_USE':
+    case 'PERMITTED_ADDITIONAL':
       return {
-        label: `Additional Use (${result.concept.resolvedStatutoryUse || 'Conditional'})`,
+        label: `Additional Use (${evaluation.applicableUseCategory})`,
         badgeClass: 'bg-state-info-bg text-state-info border border-state-info-border',
         isPositive: true,
       };
-    case 'CONSENT_REQUIRED':
+    case 'CONSENT_USE_REQUIRED':
       return {
         label: isExceeded
           ? 'Section 42(i) Consent Use + Scale Departure'
@@ -176,15 +164,17 @@ function getVerdictBadgeMeta(
         isPositive: false,
       };
     case 'REZONING_REQUIRED':
+    case 'PROHIBITED':
       return {
         label: 'Section 42(a) Rezoning Required',
         badgeClass: 'bg-state-error-bg text-state-error border border-state-error-border',
         isPositive: false,
       };
+    case 'ZONING_UNAVAILABLE':
     default:
       return {
-        label: 'Scale Assessment Required',
-        badgeClass: 'bg-state-warning-bg text-state-warning border border-state-warning-border',
+        label: 'Zoning Unavailable (Fail-Closed)',
+        badgeClass: 'bg-muted text-fg-secondary border border-border-default',
         isPositive: false,
       };
   }
@@ -202,16 +192,13 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
   const [childCount, setChildCount] = useState<number>(15);
   const [practitionerCount, setPractitionerCount] = useState<number>(4);
   const [clinicSubtype, setClinicSubtype] = useState<ClinicSubtype>('Clinic');
-  const [parkingZone, setParkingZone] = useState<ParkingZoneOption>('Standard');
-
-  const rawZoning = String(zoningCode ?? '').trim();
-  const zoneRules = useMemo(() => getDmsZoningRules(rawZoning), [rawZoning]);
-  const hasVerifiedZoning = Boolean(rawZoning) && zoneRules.category !== 'OTHER';
+  const [parkingZone, setParkingZone] = useState<SocialFacilityParkingZone>('Standard');
+  const [floorBasis, setFloorBasis] = useState<SocialFacilityFloorBasis>('single_storey');
 
   const safeAreaM2 =
     typeof parcelAreaM2 === 'number' && Number.isFinite(parcelAreaM2) && parcelAreaM2 > 0
       ? parcelAreaM2
-      : 0;
+      : null;
 
   const safeChildCount = Number.isFinite(childCount) ? Math.max(0, Math.floor(childCount)) : 0;
   const safePractitionerCount = Number.isFinite(practitionerCount)
@@ -220,74 +207,52 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
 
   const ecdTier = useMemo(() => classifyEcdChildCountTier(safeChildCount), [safeChildCount]);
 
-  // Synchronous statutory prerequisite evaluation (zero network requests)
-  const prerequisiteResult = useMemo(() => {
-    if (!hasVerifiedZoning) return null;
-    const sg26 = String(parcelId || 'C0160000000000000000000000');
+  const facilityType: SocialFacilityType =
+    mode === 'ECD_CRECHE'
+      ? 'ecd'
+      : clinicSubtype === 'Medical consulting rooms'
+        ? 'medical_consulting_rooms'
+        : 'clinic';
 
-    if (mode === 'ECD_CRECHE') {
-      return prerequisiteService.evaluatePrerequisites({
-        sg26,
-        zoningCode: zoneRules.code,
-        canonicalUse: 'Place of instruction',
-        scale: { children: safeChildCount },
-      });
-    }
+  // Single unified synchronous evaluation (zero network requests)
+  const evaluation = useMemo(() => {
+    const baseInput = {
+      sg26: String(parcelId || 'C0160000000000000000000000'),
+      zoningCode: zoningCode ?? null,
+      facilityType,
+      parcelAreaM2: safeAreaM2,
+      parkingZone,
+      childCount: safeChildCount,
+      consultingRooms: safePractitionerCount,
+      floorBasis,
+    };
 
-    return prerequisiteService.evaluatePrerequisites({
-      sg26,
-      zoningCode: zoneRules.code,
-      canonicalUse: clinicSubtype,
-      scale: { consulting_rooms: safePractitionerCount },
-    });
-  }, [
-    hasVerifiedZoning,
-    parcelId,
-    zoneRules.code,
-    mode,
-    safeChildCount,
-    clinicSubtype,
-    safePractitionerCount,
-  ]);
-
-  // Deterministic ECD indoor (1.5 m²/child) & outdoor (2.0 m²/child) capacity evaluation
-  const ecdCapacity = useMemo(() => {
-    if (mode !== 'ECD_CRECHE') return null;
     try {
-      return calculateSocialFacilityCapacity({
-        parcelAreaM2: safeAreaM2,
-        zoningCode: hasVerifiedZoning ? zoneRules.code : rawZoning || 'UNKNOWN',
-        requestedChildren: safeChildCount,
+      return evaluateSocialFacilityCompliance({
+        ...baseInput,
         geometry: geometry ?? null,
       });
     } catch {
-      return calculateSocialFacilityCapacity({
-        parcelAreaM2: safeAreaM2,
-        zoningCode: hasVerifiedZoning ? zoneRules.code : rawZoning || 'UNKNOWN',
-        requestedChildren: safeChildCount,
-      });
+      return evaluateSocialFacilityCompliance(baseInput);
     }
-  }, [mode, safeAreaM2, hasVerifiedZoning, zoneRules.code, rawZoning, safeChildCount, geometry]);
+  }, [
+    parcelId,
+    zoningCode,
+    facilityType,
+    safeAreaM2,
+    parkingZone,
+    safeChildCount,
+    safePractitionerCount,
+    floorBasis,
+    geometry,
+  ]);
 
-  // Deterministic DMS Item 137 parking bay calculation
-  const parkingSchedule = useMemo(() => {
-    const useCategory: SocialUseParkingCategory =
-      mode === 'ECD_CRECHE'
-        ? 'PLACE_OF_INSTRUCTION'
-        : clinicSubtype === 'Medical consulting rooms'
-          ? 'MEDICAL_CONSULTING_ROOMS'
-          : 'CLINIC';
-    const unitCount = mode === 'ECD_CRECHE' ? safeChildCount : safePractitionerCount;
-
-    return DevelopmentRightsService.calculateSocialUseParking({
-      useCategory,
-      unitCount,
-      parkingZone,
-    });
-  }, [mode, clinicSubtype, safeChildCount, safePractitionerCount, parkingZone]);
-
-  const verdictBadge = getVerdictBadgeMeta(prerequisiteResult, hasVerifiedZoning);
+  const hasVerifiedZoning = evaluation.status !== 'ZONING_UNAVAILABLE';
+  const verdictBadge = getVerdictBadgeMeta(evaluation);
+  const prerequisiteResult = evaluation.prerequisiteResult;
   const primaryPathway = prerequisiteResult?.pathways?.[0] ?? null;
+  const spaceNorms = evaluation.spaceNorms;
+  const parkingSchedule = evaluation.parking;
 
   return (
     <section
@@ -363,45 +328,69 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
       {/* Structured Parameter Inputs */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-lg border border-border-default bg-muted p-4">
         {mode === 'ECD_CRECHE' ? (
-          <div className="space-y-2">
-            <label
-              htmlFor="social-screener-children-input"
-              className="block text-xs font-semibold text-fg-primary"
-            >
-              Requested Child Count (Learners)
-            </label>
-            <input
-              id="social-screener-children-input"
-              type="number"
-              min={0}
-              max={500}
-              step={1}
-              value={childCount}
-              onChange={(e) => {
-                const parsed = Number.parseInt(e.target.value, 10);
-                setChildCount(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
-              }}
-              className="w-full min-h-[44px] rounded-md border border-border-control bg-elevated px-3 py-2 text-sm font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            />
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {ECD_PRESETS.map((preset) => (
-                <button
-                  key={preset.value}
-                  type="button"
-                  onClick={() => setChildCount(preset.value)}
-                  className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                    safeChildCount === preset.value
-                      ? 'bg-primary-tint text-fg-primary-tint border-primary-500'
-                      : 'bg-elevated text-fg-secondary border-border-control hover:text-fg-primary'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <label
+                htmlFor="social-screener-children-input"
+                className="block text-xs font-semibold text-fg-primary"
+              >
+                Requested Child Count (Learners)
+              </label>
+              <input
+                id="social-screener-children-input"
+                type="number"
+                min={0}
+                max={500}
+                step={1}
+                value={childCount}
+                onChange={(e) => {
+                  const parsed = Number.parseInt(e.target.value, 10);
+                  setChildCount(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
+                }}
+                className="w-full min-h-[44px] rounded-md border border-border-control bg-elevated px-3 py-2 text-sm font-mono text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              />
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {ECD_PRESETS.map((preset) => (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    onClick={() => setChildCount(preset.value)}
+                    className={`min-h-[32px] rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      safeChildCount === preset.value
+                        ? 'bg-primary-tint text-fg-primary-tint border-primary-500'
+                        : 'bg-elevated text-fg-secondary border-border-control hover:text-fg-primary'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-fg-secondary font-medium">
+                {getEcdTierLabel(ecdTier)}
+              </p>
             </div>
-            <p className="text-[11px] text-fg-secondary font-medium">
-              {getEcdTierLabel(ecdTier)}
-            </p>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="social-screener-floor-basis"
+                className="block text-xs font-semibold text-fg-primary"
+              >
+                Indoor Floor Basis
+              </label>
+              <select
+                id="social-screener-floor-basis"
+                data-testid="social-use-floor-basis-select"
+                value={floorBasis}
+                onChange={(e) => setFloorBasis(e.target.value as SocialFacilityFloorBasis)}
+                className="w-full min-h-[44px] rounded-md border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                {FLOOR_BASIS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">
@@ -476,7 +465,7 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
           <select
             id="social-screener-parking-zone"
             value={parkingZone}
-            onChange={(e) => setParkingZone(e.target.value as ParkingZoneOption)}
+            onChange={(e) => setParkingZone(e.target.value as SocialFacilityParkingZone)}
             className="w-full min-h-[44px] rounded-md border border-border-control bg-elevated px-3 py-2 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             {PARKING_ZONE_OPTIONS.map((opt) => (
@@ -489,14 +478,19 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
             <div className="flex items-center justify-between text-xs">
               <span className="text-fg-secondary font-medium">Resolved Base Zone</span>
               <span className="font-mono font-bold text-fg-primary">
-                {hasVerifiedZoning ? `${zoneRules.code} (${zoneRules.category})` : 'Unverified'}
+                {hasVerifiedZoning && prerequisiteResult
+                  ? `${prerequisiteResult.zoning.code} (${prerequisiteResult.zoning.category})`
+                  : 'Unverified'}
               </span>
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-fg-secondary font-medium">Resolved Statutory Use</span>
               <span className="font-semibold text-fg-primary">
-                {prerequisiteResult?.concept.resolvedStatutoryUse ||
-                  (mode === 'ECD_CRECHE' ? 'Place of instruction' : clinicSubtype)}
+                {evaluation.applicableUseCategory !== 'None'
+                  ? evaluation.applicableUseCategory
+                  : mode === 'ECD_CRECHE'
+                    ? 'Place of instruction'
+                    : clinicSubtype}
               </span>
             </div>
             {primaryPathway && (
@@ -511,14 +505,32 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
         </div>
       </div>
 
+      {/* Advisory Operational Review Notices (Primary Right at Large Scale) */}
+      {evaluation.advisoryNotices.length > 0 && (
+        <div
+          data-testid="social-use-advisory-notices"
+          className="rounded-lg border border-state-info-border bg-state-info-bg p-3.5 text-xs text-fg-primary space-y-1.5"
+        >
+          <div className="flex items-center gap-1.5 font-semibold text-state-info">
+            <Info className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Advisory Operational Review Notice (Primary Right Preserved)</span>
+          </div>
+          <ul className="list-disc pl-5 space-y-1 text-fg-primary">
+            {evaluation.advisoryNotices.map((notice, idx) => (
+              <li key={idx}>{notice}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Deterministic ECD Indoor / Outdoor Capacity Readout */}
-      {mode === 'ECD_CRECHE' && ecdCapacity && (
+      {mode === 'ECD_CRECHE' && spaceNorms && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-fg-primary">
               Parcel Space Capacity (Children&apos;s Act &amp; DMS Item 25 Norms)
             </h3>
-            {ecdCapacity.hasCapacityWarning ? (
+            {!spaceNorms.overallCompliant ? (
               <span
                 data-testid="social-use-capacity-warning-badge"
                 className="inline-flex items-center gap-1.5 rounded-full bg-state-error-bg text-state-error border border-state-error-border px-3 py-1 text-xs font-bold"
@@ -546,10 +558,10 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
                 data-testid="social-use-indoor-cap"
                 className="text-xl font-bold font-mono text-fg-primary block"
               >
-                {ecdCapacity.maxIndoorChildren} children
+                {spaceNorms.maxChildrenByIndoor} children
               </span>
               <span className="text-[11px] text-fg-secondary block">
-                Permissible footprint: {ecdCapacity.permissibleFootprintM2.toLocaleString('en-ZA')} m²
+                Net usable: {spaceNorms.availableIndoorSqm.toLocaleString('en-ZA')} m² ({Math.round(spaceNorms.netIndoorUsableRatio * 100)}% of {spaceNorms.grossIndoorBasisM2.toLocaleString('en-ZA')} m² {spaceNorms.floorBasis === 'multi_storey' ? 'multi-storey GFA' : 'single-storey footprint'})
               </span>
             </div>
 
@@ -561,10 +573,10 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
                 data-testid="social-use-outdoor-cap"
                 className="text-xl font-bold font-mono text-fg-primary block"
               >
-                {ecdCapacity.maxOutdoorChildren} children
+                {spaceNorms.maxChildrenByOutdoor} children
               </span>
               <span className="text-[11px] text-fg-secondary block">
-                Open yard area: {ecdCapacity.openYardAreaM2.toLocaleString('en-ZA')} m²
+                Net play yard: {spaceNorms.availableOutdoorSqm.toLocaleString('en-ZA')} m² ({spaceNorms.openYardAreaM2.toLocaleString('en-ZA')} m² yard − {spaceNorms.parkingDeductionM2.toLocaleString('en-ZA')} m² parking)
               </span>
             </div>
 
@@ -576,21 +588,29 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
                 data-testid="social-use-max-cap"
                 className="text-xl font-bold font-mono text-fg-primary-tint block"
               >
-                {ecdCapacity.maxRecommendedChildren} children
+                {spaceNorms.maxCompliantChildren} children
               </span>
               <span className="text-[11px] text-fg-secondary block">
-                Parcel extent: {ecdCapacity.parcelAreaM2 > 0 ? `${ecdCapacity.parcelAreaM2.toLocaleString('en-ZA')} m²` : 'Unavailable'}
+                Parcel extent: {spaceNorms.parcelAreaM2 > 0 ? `${spaceNorms.parcelAreaM2.toLocaleString('en-ZA')} m²` : 'Unavailable'}
               </span>
             </div>
           </div>
 
-          {ecdCapacity.warningMessage && (
+          <p
+            data-testid="social-use-assumptions-summary"
+            className="text-[11px] text-fg-secondary"
+          >
+            <strong className="text-fg-primary">Area-Deduction Basis:</strong>{' '}
+            {spaceNorms.assumptionsSummary}
+          </p>
+
+          {spaceNorms.warningMessage && (
             <div
               role="alert"
               className="rounded-lg border border-state-error-border bg-state-error-bg p-3 text-xs text-state-error font-medium flex items-start gap-2"
             >
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{ecdCapacity.warningMessage}</span>
+              <span>{spaceNorms.warningMessage}</span>
             </div>
           )}
         </div>
@@ -603,56 +623,75 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
             <Car className="w-4 h-4 text-primary-600 shrink-0" aria-hidden="true" />
             <span>DMS Item 137 Off-Street Parking Requirement</span>
           </h3>
-          <span
-            data-testid="social-use-parking-total"
-            className="text-xs font-mono font-bold px-2.5 py-1 rounded-md bg-primary-tint text-fg-primary-tint border border-primary-tint"
-          >
-            {parkingSchedule.totalBaysRequired} bay{parkingSchedule.totalBaysRequired === 1 ? '' : 's'} required
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          {mode === 'ECD_CRECHE' ? (
-            <>
-              <div className="rounded border border-border-default bg-muted p-2.5">
-                <span className="text-fg-secondary block text-[11px]">Stop-and-Drop Bays</span>
-                <span
-                  data-testid="social-use-stop-drop-bays"
-                  className="font-mono font-bold text-fg-primary text-sm"
-                >
-                  {parkingSchedule.stopAndDropBays}
-                </span>
-              </div>
-              <div className="rounded border border-border-default bg-muted p-2.5">
-                <span className="text-fg-secondary block text-[11px]">Staff / Classroom Bays</span>
-                <span className="font-mono font-bold text-fg-primary text-sm">
-                  {parkingSchedule.staffOrPractitionerBays}
-                </span>
-              </div>
-            </>
-          ) : (
-            <div className="rounded border border-border-default bg-muted p-2.5 sm:col-span-2">
-              <span className="text-fg-secondary block text-[11px]">
-                Practitioner &amp; Patient Bays ({parkingSchedule.ratioSummary})
-              </span>
-              <span
-                data-testid="social-use-clinic-bays"
-                className="font-mono font-bold text-fg-primary text-sm"
-              >
-                {parkingSchedule.staffOrPractitionerBays} bays ({safePractitionerCount} consulting room{safePractitionerCount === 1 ? '' : 's'})
-              </span>
-            </div>
-          )}
-
-          <div className="rounded border border-border-default bg-muted p-2.5">
-            <span className="text-fg-secondary block text-[11px]">Policy Reference</span>
-            <span className="font-mono text-[11px] font-semibold text-fg-primary">
-              {parkingSchedule.policyReference}
+          {parkingSchedule && (
+            <span
+              data-testid="social-use-parking-total"
+              className="text-xs font-mono font-bold px-2.5 py-1 rounded-md bg-primary-tint text-fg-primary-tint border border-primary-tint"
+            >
+              {parkingSchedule.totalBaysRequired} bay{parkingSchedule.totalBaysRequired === 1 ? '' : 's'} required
             </span>
-          </div>
+          )}
         </div>
 
-        <p className="text-xs text-fg-secondary">{parkingSchedule.rationale}</p>
+        {parkingSchedule ? (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              {mode === 'ECD_CRECHE' ? (
+                <>
+                  <div className="rounded border border-border-default bg-muted p-2.5">
+                    <span className="text-fg-secondary block text-[11px]">Stop-and-Drop Bays</span>
+                    <span
+                      data-testid="social-use-stop-drop-bays"
+                      className="font-mono font-bold text-fg-primary text-sm"
+                    >
+                      {parkingSchedule.stopAndDropBays}
+                    </span>
+                  </div>
+                  <div className="rounded border border-border-default bg-muted p-2.5">
+                    <span className="text-fg-secondary block text-[11px]">
+                      {parkingSchedule.useCategory === 'HOME_CHILD_CARE'
+                        ? 'Base Dwelling Bays'
+                        : 'Staff / Classroom Bays'}
+                    </span>
+                    <span
+                      data-testid="social-use-staff-bays"
+                      className="font-mono font-bold text-fg-primary text-sm"
+                    >
+                      {parkingSchedule.useCategory === 'HOME_CHILD_CARE'
+                        ? parkingSchedule.baseDwellingBays
+                        : parkingSchedule.staffOrPractitionerBays}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div className="rounded border border-border-default bg-muted p-2.5 sm:col-span-2">
+                  <span className="text-fg-secondary block text-[11px]">
+                    Practitioner &amp; Patient Bays ({parkingSchedule.ratioSummary})
+                  </span>
+                  <span
+                    data-testid="social-use-clinic-bays"
+                    className="font-mono font-bold text-fg-primary text-sm"
+                  >
+                    {parkingSchedule.staffOrPractitionerBays} bays ({safePractitionerCount} consulting room{safePractitionerCount === 1 ? '' : 's'})
+                  </span>
+                </div>
+              )}
+
+              <div className="rounded border border-border-default bg-muted p-2.5">
+                <span className="text-fg-secondary block text-[11px]">Policy Reference</span>
+                <span className="font-mono text-[11px] font-semibold text-fg-primary">
+                  {parkingSchedule.policyReference}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs text-fg-secondary">{parkingSchedule.rationale}</p>
+          </>
+        ) : (
+          <p className="text-xs text-fg-secondary">
+            Confirm parcel base zoning to calculate DMS Item 137 parking bays.
+          </p>
+        )}
       </div>
 
       {/* Statutory Pathways Summary */}
@@ -685,8 +724,7 @@ export const SocialUseCapacityScreenerCard: React.FC<SocialUseCapacityScreenerCa
         <Info className="w-4 h-4 text-fg-secondary shrink-0 mt-0.5" aria-hidden="true" />
         <p className="leading-relaxed">
           <strong className="text-fg-primary">Statutory Advisory:</strong>{' '}
-          {STATUTORY_DISCLAIMER} Indicative capacity and parking outputs do not replace formal
-          municipal zoning, environmental health, or fire-safety certificates.
+          {evaluation.statutoryDisclaimer}
         </p>
       </div>
     </section>

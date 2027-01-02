@@ -73,8 +73,8 @@ import {
 } from '@/services/permitwise/ConsentPrerequisiteService';
 import {
   DevelopmentRightsService,
-  type SocialUseParkingCategory,
-  type SocialUseParkingSchedule,
+  type SocialFacilityParkingSchedule,
+  type SocialFacilityParkingUseCategory,
 } from '@/services/planning/DevelopmentRightsService';
 import { Button } from '@/components/ui/Button';
 import {
@@ -301,7 +301,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
   }, [isHospitalityQuery, hasVerifiedZoning, searchQuery, zoneRules.code]);
 
   // Deterministic DMS Item 137 parking readout for social-facility queries
-  const socialParkingSchedule = useMemo<SocialUseParkingSchedule | null>(() => {
+  const socialParkingSchedule = useMemo<SocialFacilityParkingSchedule | null>(() => {
     const resolvedUse = (
       evalResult?.concept.resolvedStatutoryUse ||
       intentMatch?.statutoryUseName ||
@@ -312,7 +312,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
 
     if (!resolvedUse) return null;
 
-    let useCategory: SocialUseParkingCategory;
+    let useCategory: SocialFacilityParkingUseCategory;
     let defaultUnits: number;
     let scaleMetric: 'children' | 'consulting_rooms';
 
@@ -324,6 +324,10 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
       useCategory = 'MEDICAL_CONSULTING_ROOMS';
       defaultUnits = 1;
       scaleMetric = 'consulting_rooms';
+    } else if (resolvedUse === 'home child care') {
+      useCategory = 'HOME_CHILD_CARE';
+      defaultUnits = 6;
+      scaleMetric = 'children';
     } else if (resolvedUse === 'place of instruction') {
       useCategory = 'PLACE_OF_INSTRUCTION';
       defaultUnits = 20;
@@ -336,10 +340,12 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
     const parsedUnits = parsed?.[scaleMetric];
     const unitCount = typeof parsedUnits === 'number' && parsedUnits > 0 ? parsedUnits : defaultUnits;
 
-    return DevelopmentRightsService.calculateSocialUseParking({
+    return DevelopmentRightsService.calculateSocialFacilityParking({
       useCategory,
-      unitCount,
       parkingZone: 'Standard',
+      ...(scaleMetric === 'children'
+        ? { learners: unitCount }
+        : { consultingRooms: unitCount }),
     });
   }, [evalResult, intentMatch, searchQuery]);
 
@@ -626,6 +632,22 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
             {evalResult.headlineCitation && (
               <div className="text-[11px] font-mono text-fg-secondary bg-elevated border border-border-default rounded-lg px-2.5 py-1.5">
                 Citation: {evalResult.headlineCitation}
+              </div>
+            )}
+
+            {evalResult.advisoryNotices && evalResult.advisoryNotices.length > 0 && (
+              <div
+                data-testid="permitwise-advisory-notices"
+                className="rounded-lg border border-state-info-border bg-state-info-bg px-2.5 py-2 text-[11px] text-fg-primary space-y-1"
+              >
+                <span className="font-semibold text-state-info block">
+                  Advisory Operational Review (Primary Right Preserved)
+                </span>
+                <ul className="list-disc pl-4 space-y-0.5 text-[10px] text-fg-primary">
+                  {evalResult.advisoryNotices.map((notice, idx) => (
+                    <li key={idx}>{notice}</li>
+                  ))}
+                </ul>
               </div>
             )}
 

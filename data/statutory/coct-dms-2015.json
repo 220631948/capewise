@@ -1282,8 +1282,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -1342,8 +1343,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -1359,8 +1361,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -1449,8 +1452,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -1505,8 +1509,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -1522,8 +1527,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -1612,8 +1618,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -1660,8 +1667,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -1677,8 +1685,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -1767,8 +1776,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -1819,8 +1829,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -1836,8 +1847,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -1940,8 +1952,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -1988,8 +2001,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -2005,8 +2019,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -2104,8 +2119,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -2156,8 +2172,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -2173,8 +2190,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -2272,8 +2290,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -2324,8 +2343,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -2341,8 +2361,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 59(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 59(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -2440,8 +2461,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 63(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 63(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -2487,8 +2509,9 @@
             {
               "metric": "consulting_rooms",
               "max": 10,
-              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 63(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 10 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 63(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -2504,8 +2527,9 @@
             {
               "metric": "consulting_rooms",
               "max": 10,
-              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 63(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 10 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 63(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -2589,8 +2613,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 63(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 63(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -2637,8 +2662,9 @@
             {
               "metric": "consulting_rooms",
               "max": 10,
-              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 63(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 10 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 63(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -2654,8 +2680,9 @@
             {
               "metric": "consulting_rooms",
               "max": 10,
-              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 63(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 10 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 63(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -2753,8 +2780,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 63(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 63(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -2801,8 +2829,9 @@
             {
               "metric": "consulting_rooms",
               "max": 10,
-              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 63(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 10 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 63(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -2818,8 +2847,9 @@
             {
               "metric": "consulting_rooms",
               "max": 10,
-              "policyNote": "Primary right up to 10 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 63(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 10 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 63(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -3123,31 +3153,73 @@
       "category": "INDUSTRIAL",
       "bylawSection": "CoCT MPBL Items 82-87",
       "primaryUses": [
-        { "useName": "Noxious trade", "sectionReference": "CoCT MPBL Item 82(a)" },
-        { "useName": "Risk activity", "sectionReference": "CoCT MPBL Item 82(a)" },
-        { "useName": "Industry", "sectionReference": "CoCT MPBL Item 82(a)" },
-        { "useName": "Warehouse", "sectionReference": "CoCT MPBL Item 82(a)" },
-        { "useName": "Utility service", "sectionReference": "CoCT MPBL Item 82(a)" }
+        {
+          "useName": "Noxious trade",
+          "sectionReference": "CoCT MPBL Item 82(a)"
+        },
+        {
+          "useName": "Risk activity",
+          "sectionReference": "CoCT MPBL Item 82(a)"
+        },
+        {
+          "useName": "Industry",
+          "sectionReference": "CoCT MPBL Item 82(a)"
+        },
+        {
+          "useName": "Warehouse",
+          "sectionReference": "CoCT MPBL Item 82(a)"
+        },
+        {
+          "useName": "Utility service",
+          "sectionReference": "CoCT MPBL Item 82(a)"
+        }
       ],
       "additionalUses": [
-        { "useName": "Caretaker's quarters", "sectionReference": "CoCT MPBL Item 82(b)" }
+        {
+          "useName": "Caretaker's quarters",
+          "sectionReference": "CoCT MPBL Item 82(b)"
+        }
       ],
       "consentUses": [
-        { "useName": "Abattoir", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
-        { "useName": "Crematorium", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
-        { "useName": "Scrap yard", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
-        { "useName": "Refuse site", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" },
-        { "useName": "Service station", "applicationType": "Section 42(i) Consent Use", "sectionReference": "CoCT MPBL Item 82(c)" }
+        {
+          "useName": "Abattoir",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 82(c)"
+        },
+        {
+          "useName": "Crematorium",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 82(c)"
+        },
+        {
+          "useName": "Scrap yard",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 82(c)"
+        },
+        {
+          "useName": "Refuse site",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 82(c)"
+        },
+        {
+          "useName": "Service station",
+          "applicationType": "Section 42(i) Consent Use",
+          "sectionReference": "CoCT MPBL Item 82(c)"
+        }
       ],
       "statutoryNotice": "indicative statutory intelligence based on CoCT DMS 2015. Does not constitute a formal municipal zoning certificate or town planning advice.",
-      "maxFloorFactor": 2.0,
+      "maxFloorFactor": 2,
       "maxCoveragePct": 75,
-      "maxHeightM": 25.0,
-      "streetSetbackM": 5.0,
-      "commonSetbackM": 5.0,
-      "rearSetbackM": 5.0,
-      "minParkingBaysPerUnit": 1.0,
-      "parkingRules": { "standardRatio": 1.0, "pt1Ratio": 0.75, "pt2Ratio": 0.5 }
+      "maxHeightM": 25,
+      "streetSetbackM": 5,
+      "commonSetbackM": 5,
+      "rearSetbackM": 5,
+      "minParkingBaysPerUnit": 1,
+      "parkingRules": {
+        "standardRatio": 1,
+        "pt1Ratio": 0.75,
+        "pt2Ratio": 0.5
+      }
     },
     "LB1": {
       "code": "LB1",
@@ -3728,8 +3800,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 46(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 46(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -3749,8 +3822,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 46(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 46(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -3770,8 +3844,9 @@
             {
               "metric": "consulting_rooms",
               "max": 12,
-              "policyNote": "Primary right up to 12 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 46(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 12 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 46(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."
@@ -3870,8 +3945,9 @@
             {
               "metric": "children",
               "max": 34,
-              "policyNote": "Primary right up to 34 children (<=6 and 7-34 tiers); 35+ children trigger large-scale partial care traffic, drop-off, and departure review.",
-              "citation": "CoCT MPBL Item 49(a)"
+              "policyNote": "Primary right (as of right); 35+ children trigger advisory traffic, stop-and-drop, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 49(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Crèche, ECD centre, nursery school, preschool, or instructional facility."
@@ -3895,8 +3971,9 @@
             {
               "metric": "consulting_rooms",
               "max": 20,
-              "policyNote": "Primary right up to 20 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 49(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 20 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 49(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Primary health care clinic or outpatient medical facility."
@@ -3912,8 +3989,9 @@
             {
               "metric": "consulting_rooms",
               "max": 20,
-              "policyNote": "Primary right up to 20 consulting rooms; larger facilities require departure or site development plan review.",
-              "citation": "CoCT MPBL Item 49(a)"
+              "policyNote": "Primary right (as of right); facilities exceeding 20 consulting rooms trigger advisory traffic, City Health, and site development plan review rather than a mandatory Section 42(b) departure.",
+              "citation": "CoCT MPBL Item 49(a)",
+              "enforcement": "ADVISORY_REVIEW"
             }
           ],
           "description": "Medical, dental, or allied health practitioner consulting rooms."

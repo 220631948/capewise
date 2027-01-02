@@ -64,10 +64,13 @@ export type DmsScaleMetric =
   | 'occupants'
   | 'consulting_rooms';
 
+export type DmsScaleConditionEnforcement = 'STATUTORY_CEILING' | 'ADVISORY_REVIEW';
+
 export interface DmsScaleCondition {
   metric: DmsScaleMetric;
   max?: number;
   min?: number;
+  enforcement?: DmsScaleConditionEnforcement;
   policyNote?: string;
   citation?: string;
 }

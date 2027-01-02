@@ -106,11 +106,12 @@ async function runTests() {
     assert.match(ecd15.requiredApplication, /7[-–]34/, 'Required application must reference 7-34 small ECD tier');
     assert.strictEqual(ecd15.spaceNorms!.requiredIndoorSqm, 22.5, '15 * 1.5 = 22.5 m2');
     assert.strictEqual(ecd15.spaceNorms!.requiredOutdoorSqm, 30, '15 * 2.0 = 30 m2');
-    // Item 137: 2 classrooms + 1 office + ceil(15/20)=1 stop-and-drop = 4 bays
+    // Canonical Item 137: ceil(15/20)=1 stop-and-drop + ceil(15/20)=1 staff/classroom bay = 2 bays
     assert.strictEqual(ecd15.parking?.stopAndDropBays, 1);
-    assert.strictEqual(ecd15.parking?.classroomBays, 2);
-    assert.strictEqual(ecd15.parking?.officeBays, 1);
-    assert.strictEqual(ecd15.parking?.totalBaysRequired, 4);
+    assert.strictEqual(ecd15.parking?.staffOrPractitionerBays, 1);
+    assert.strictEqual(ecd15.parking?.classroomBays, 1);
+    assert.strictEqual(ecd15.parking?.officeBays, 0);
+    assert.strictEqual(ecd15.parking?.totalBaysRequired, 2);
 
     // 1c. 40 children on SR1 (500 m2) -> Place of instruction (Large ECD 35+ consent tier)
     const ecd40 = evaluateSocialFacilityCompliance({
@@ -130,9 +131,10 @@ async function runTests() {
     assert.notStrictEqual(ecd15.requiredApplication, ecd40.requiredApplication, '15 vs 40 children must yield distinct pathway text');
     assert.strictEqual(ecd40.spaceNorms!.requiredIndoorSqm, 60, '40 * 1.5 = 60 m2');
     assert.strictEqual(ecd40.spaceNorms!.requiredOutdoorSqm, 80, '40 * 2.0 = 80 m2');
-    // Item 137: 3 classrooms + 1 office + ceil(40/20)=2 stop-and-drop = 6 bays
+    // Canonical Item 137: ceil(40/20)=2 stop-and-drop + ceil(40/20)=2 staff/classroom = 4 bays
     assert.strictEqual(ecd40.parking?.stopAndDropBays, 2);
-    assert.strictEqual(ecd40.parking?.totalBaysRequired, 6);
+    assert.strictEqual(ecd40.parking?.staffOrPractitionerBays, 2);
+    assert.strictEqual(ecd40.parking?.totalBaysRequired, 4);
 
     // 1d. Tight parcel space-norm deficit check (explicit overrides)
     const ecdDeficit = evaluateSocialFacilityCompliance({
@@ -511,6 +513,60 @@ async function runTests() {
     // Sanity check statutory disclaimer export
     assert.ok(SOCIAL_FACILITY_STATUTORY_DISCLAIMER.includes('City Health certificate'));
     assert.ok(SOCIAL_FACILITY_STATUTORY_DISCLAIMER.includes('fire-safety certificate'));
+
+    // 6b. Primary-right 40-child ECD & 13-room clinic on CO1/GB1/MU1 include advisory notices & deduction assumptions in PDF
+    const gb1Clinic13 = evaluateSocialFacilityCompliance({
+      zoningCode: 'GB1',
+      facilityType: 'clinic',
+      parcelAreaM2: 800,
+      consultingRooms: 13,
+      parkingZone: 'Standard',
+    });
+    assert.strictEqual(gb1Clinic13.status, 'PERMITTED_PRIMARY');
+    assert.ok(gb1Clinic13.advisoryNotices.length > 0, '13-room clinic on GB1 must emit advisory review notice');
+
+    const clinicPdfTexts: string[] = [];
+    await buildSocialFacilityDossierPdf({
+      erfNumber: '22001',
+      suburb: 'Sea Point',
+      coordinates: [18.389, -33.917],
+      parcelAreaM2: 800,
+      evaluation: gb1Clinic13,
+      onLayoutAudit: (records) => {
+        for (const rec of records) {
+          clinicPdfTexts.push(rec.text);
+        }
+      },
+    });
+    const clinicPdfFull = clinicPdfTexts.join('\n');
+    assert.ok(clinicPdfFull.includes('PERMITTED PRIMARY'), 'PDF must report PERMITTED PRIMARY for 13-room GB1 clinic');
+    assert.ok(clinicPdfFull.includes('Advisory Review'), 'PDF must include advisory operational review notice');
+    assert.ok(clinicPdfFull.includes('52 bay'), 'PDF must include unified 52-bay DMS Item 137 schedule (13 * 4)');
+
+    // 6c. Verify 500 m2 GR4 erf single-storey vs multi-storey floor basis & parking deduction
+    const gr4Single = evaluateSocialFacilityCompliance({
+      zoningCode: 'GR4',
+      facilityType: 'ecd',
+      parcelAreaM2: 500,
+      childCount: 15,
+      parkingZone: 'Standard',
+      floorBasis: 'single_storey',
+    });
+    const gr4Multi = evaluateSocialFacilityCompliance({
+      zoningCode: 'GR4',
+      facilityType: 'ecd',
+      parcelAreaM2: 500,
+      childCount: 15,
+      parkingZone: 'Standard',
+      floorBasis: 'multi_storey',
+    });
+    assert.strictEqual(gr4Single.spaceNorms!.floorBasis, 'single_storey');
+    assert.strictEqual(gr4Single.spaceNorms!.maxChildrenByIndoor, 150, 'GR4 500m2: 300m2 footprint * 0.75 = 225m2 / 1.5 = 150');
+    assert.strictEqual(gr4Single.spaceNorms!.parkingDeductionM2, 50, '2 bays * 25m2/bay = 50m2 deducted');
+    assert.strictEqual(gr4Single.spaceNorms!.maxChildrenByOutdoor, 75, '(200m2 yard - 50m2 parking) = 150m2 / 2.0 = 75');
+    assert.strictEqual(gr4Multi.spaceNorms!.floorBasis, 'multi_storey');
+    assert.strictEqual(gr4Multi.spaceNorms!.maxChildrenByIndoor, 375, 'GR4 500m2: 750m2 GFA * 0.75 = 562.5m2 / 1.5 = 375');
+    assert.strictEqual(gr4Multi.spaceNorms!.maxChildrenByOutdoor, 75, 'Outdoor yard unaffected by multi-storey floor basis');
 
     console.log('✓ 6. Sealed Social Facility Compliance Dossier PDF export and guardrails passed');
   }

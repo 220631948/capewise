@@ -1852,7 +1852,11 @@ export async function buildSocialFacilityDossierPdf(
 
   engine.drawAlertBanner({
     title: sanitizePdfText(`ZONING VERDICT — ${evaluation.status.replace(/_/g, ' ')}`),
-    body: sanitizePdfText(evaluation.summary),
+    body: sanitizePdfText(
+      evaluation.advisoryNotices && evaluation.advisoryNotices.length > 0
+        ? `${evaluation.summary} ${evaluation.advisoryNotices.join(' ')}`
+        : evaluation.summary
+    ),
     backgroundColor:
       evaluation.status === 'PERMITTED_PRIMARY' || evaluation.status === 'PERMITTED_ADDITIONAL'
         ? palette.surfaceLight
@@ -1884,12 +1888,16 @@ export async function buildSocialFacilityDossierPdf(
       leftItems: [
         { label: 'Target Child Capacity', value: `${sn.targetChildren} children` },
         {
+          label: 'Floor Basis & Deductions',
+          value: sn.assumptionsSummary,
+        },
+        {
           label: 'Indoor Floor Space (1.5 m²/child)',
-          value: `Required: ${sn.requiredIndoorSqm} m² | Available: ${sn.availableIndoorSqm} m² (Max ${sn.maxChildrenByIndoor} children — ${sn.indoorCompliant ? 'PASS' : 'DEFICIT'})`,
+          value: `Required: ${sn.requiredIndoorSqm} m² | Net Available: ${sn.availableIndoorSqm} m² (Max ${sn.maxChildrenByIndoor} children — ${sn.indoorCompliant ? 'PASS' : 'DEFICIT'})`,
         },
         {
           label: 'Outdoor Play Space (2.0 m²/child)',
-          value: `Required: ${sn.requiredOutdoorSqm} m² | Available: ${sn.availableOutdoorSqm} m² (Max ${sn.maxChildrenByOutdoor} children — ${sn.outdoorCompliant ? 'PASS' : 'DEFICIT'})`,
+          value: `Required: ${sn.requiredOutdoorSqm} m² | Net Available: ${sn.availableOutdoorSqm} m² (Max ${sn.maxChildrenByOutdoor} children — ${sn.outdoorCompliant ? 'PASS' : 'DEFICIT'})`,
         },
         {
           label: 'Maximum Compliant Capacity',
@@ -1897,7 +1905,7 @@ export async function buildSocialFacilityDossierPdf(
         },
         {
           label: 'DMS Bulk Envelope Basis',
-          value: `Permissible GFA ${sn.statutoryBulkGfaM2} m² | Max Coverage Footprint ${sn.maxCoverageFootprintM2} m²`,
+          value: `Permissible GFA ${sn.statutoryBulkGfaM2} m² | Max Coverage Footprint ${sn.maxCoverageFootprintM2} m² | Parking Deduction ${sn.parkingDeductionM2} m²`,
         },
       ],
       bottomGap: 10,
@@ -1920,11 +1928,20 @@ export async function buildSocialFacilityDossierPdf(
           ...(evaluation.parking.stopAndDropBays > 0
             ? [{ label: 'Stop-and-Drop Bays', value: `${evaluation.parking.stopAndDropBays} bay(s)` }]
             : []),
-          ...(evaluation.parking.classroomBays > 0 || evaluation.parking.officeBays > 0
+          ...(evaluation.parking.useCategory === 'PLACE_OF_INSTRUCTION' &&
+          evaluation.parking.staffOrPractitionerBays > 0
             ? [
                 {
-                  label: 'Classroom / Office Bays',
-                  value: `${evaluation.parking.classroomBays} classroom + ${evaluation.parking.officeBays} office bay(s)`,
+                  label: 'Staff / Classroom Bays',
+                  value: `${evaluation.parking.staffOrPractitionerBays} bay(s)`,
+                },
+              ]
+            : []),
+          ...(evaluation.parking.baseDwellingBays > 0
+            ? [
+                {
+                  label: 'Base Dwelling Bays',
+                  value: `${evaluation.parking.baseDwellingBays} bay(s)`,
                 },
               ]
             : []),
