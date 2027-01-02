@@ -28,6 +28,8 @@
  *   Output: tab changes, close events
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Passed `embedded` to UnifiedIntelligenceRail so MapRightRail remains the
+ *     single owner of drawer positioning, z-index layering, tab switching, and close controls.
  *   - 2026-12-28: Wired shared useFocusRestoration hook covering both gis-agent
  *     and market-chat overlay IDs so closing via button or Escape returns focus
  *     synchronously without disrupting tab switches or overlay switches.
@@ -289,6 +291,7 @@ export const MapRightRail = React.memo<MapRightRailProps>(({
                 viewportCenter={viewportCenter}
                 corridorCoordinates={corridorCoordinates}
                 corridorHalfWidthMeters={corridorHalfWidthMeters}
+                embedded
               />
             </Suspense>
           </div>

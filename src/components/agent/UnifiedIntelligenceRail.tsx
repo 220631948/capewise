@@ -55,6 +55,11 @@
  *     propagation via POST /api/agent/stream/cancel.
  *   - 2026-12-31: Forwarded drawn corridorCoordinates and corridorHalfWidthMeters
  *     to /api/agent/stream and surfaced visible planner fallback notices.
+ *   - 2027-01-01: Embedded rail layout (w-full h-full, removed fixed z-40 viewport
+ *     overlay and duplicate close button when hosted in MapRightRail), added
+ *     ProgressiveAuthGateCard guest gating with route-preserving sign-in/sign-up
+ *     actions and HTTP 401/403 fallback, and separated runError/cancelNotice
+ *     InlineAlert rendering from the green Synthesized Spatial Insight card.
  *   - 2026-12-31: Replaced single MunicipalRatesCard state with typed
  *     AgentToolCardRegistry cards (underwriting + due-diligence), normalized
  *     GeoJSON extraction (cct_parcels features and site_assembly_evaluate
@@ -69,6 +74,7 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useInRouterContext, useLocation, useNavigate } from 'react-router';
 import {
   Bot,
   Play,
@@ -94,6 +100,12 @@ import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Badge } from '@/components/ui/Badge';
 import { InlineAlert } from '@/components/ui/InlineAlert';
+import {
+  ProgressiveAuthGateCard,
+  type ProgressiveAuthGateMetric,
+} from '@/components/auth/ProgressiveAuthGateCard';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import { buildAuthRouteUrl } from '@/utils/returnPath';
 import { cn } from '@/lib/utils';
 import { useAgentScratchpadStore } from '@/store/agentScratchpadStore';
 import { useOverlayRegistry } from '@/store/overlayRegistryStore';
@@ -117,6 +129,110 @@ interface UnifiedIntelligenceRailProps {
   corridorHalfWidthMeters?: number;
   onSaveToWorkspace?: (features: FeatureCollection, title: string) => void;
   initialQuery?: string;
+  /** When true (default inside MapRightRail), omits the duplicate close button. */
+  embedded?: boolean;
+  /** Optional sign-in override for non-router test harnesses. */
+  onSignIn?: () => void;
+  /** Optional sign-up override for non-router test harnesses. */
+  onSignUp?: () => void;
+}
+
+type AuthGateReason = 'guest' | 'session_expired' | 'forbidden';
+
+const GUEST_CAPABILITY_HIGHLIGHTS = [
+  'Planning due diligence, zoning, and statutory flood risk screening',
+  'Active building & land-use development pipeline and grid capacity checks',
+  'Sentinel-2 vegetation health, heritage HPOZ, and underwriting comparisons',
+];
+
+const RouterWiredGisAgentAuthGate: React.FC<{
+  reason: AuthGateReason;
+  onSignInOverride?: () => void;
+  onSignUpOverride?: () => void;
+}> = ({ reason, onSignInOverride, onSignUpOverride }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const handleSignIn = useCallback(() => {
+    if (onSignInOverride) {
+      onSignInOverride();
+      return;
+    }
+    navigate(buildAuthRouteUrl('/sign-in', { returnTo: location }), {
+      state: { from: location },
+    });
+  }, [location, navigate, onSignInOverride]);
+
+  const handleSignUp = useCallback(() => {
+    if (onSignUpOverride) {
+      onSignUpOverride();
+      return;
+    }
+    navigate(buildAuthRouteUrl('/sign-up', { returnTo: location }), {
+      state: { from: location },
+    });
+  }, [location, navigate, onSignUpOverride]);
+
+  return (
+    <GisAgentAuthGateView
+      reason={reason}
+      onSignIn={handleSignIn}
+      onSignUp={handleSignUp}
+    />
+  );
+};
+
+const GisAgentAuthGateView: React.FC<{
+  reason: AuthGateReason;
+  onSignIn: () => void;
+  onSignUp: () => void;
+}> = ({ reason, onSignIn, onSignUp }) => {
+  const title =
+    reason === 'session_expired'
+      ? 'Sign in again to continue'
+      : reason === 'forbidden'
+        ? 'GIS Agent access required'
+        : 'GIS Spatial Agent';
+
+  const description =
+    reason === 'session_expired'
+      ? 'Your session has expired. Sign in to run autonomous spatial analysis and return to your current map view.'
+      : reason === 'forbidden'
+        ? 'Your current session does not have permission to run spatial agent queries. Sign in with an authorized account to continue.'
+        : 'Sign in to run autonomous Cape Town spatial due diligence, flood screening, and underwriting workflows directly on this map.';
+
+  return (
+    <div className="space-y-3 min-w-0">
+      <ProgressiveAuthGateCard
+        title={title}
+        description={description}
+        teaserMetrics={GUEST_PREVIEW_METRICS}
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        compact
+        testId="gis-agent-auth-gate"
+      />
+      <div className="rounded-xl border border-surface-200 bg-surface-100/50 p-3 space-y-2">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-fg-secondary">
+          What GIS Agent unlocks
+        </p>
+        <ul className="space-y-1.5 text-[11px] text-fg-secondary leading-relaxed">
+          {GUEST_CAPABILITY_HIGHLIGHTS.map((item) => (
+            <li key={item} className="flex items-start gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-primary-500 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+};
+
+function formatErrorMessage(message: string): string {
+  const trimmed = message.trim();
+  if (!trimmed) return 'Error: Spatial analysis failed.';
+  return /^error:/i.test(trimmed) ? trimmed : `Error: ${trimmed}`;
 }
 
 interface UiStep {
@@ -168,6 +284,11 @@ const PRESET_QUERIES = [
   'Evaluate site assembly bulk lift for GR4 rezoning here',
   'Compare nearby parcels with MCDA underwriting ranking',
   'Simulate SARS Section 13quad UDZ tax savings for R15m refurbishment',
+];
+
+const GUEST_PREVIEW_METRICS: ProgressiveAuthGateMetric[] = [
+  { label: 'Presets', value: `${PRESET_QUERIES.length} workflows`, tone: 'info' },
+  { label: 'Evidence', value: 'Tier 0–2', tone: 'success' },
 ];
 
 interface MdastNode {
@@ -321,7 +442,15 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   corridorHalfWidthMeters,
   onSaveToWorkspace,
   initialQuery,
+  embedded = true,
+  onSignIn,
+  onSignUp,
 }) => {
+  const authCtx = useOptionalAuth();
+  const inRouter = useInRouterContext();
+  const isGuest = authCtx !== null && !authCtx.user;
+  const authUid = authCtx?.user?.uid ?? null;
+
   const [query, setQuery] = useState(initialQuery || '');
   const [runStatus, setRunStatus] = useState<RunStatus>('idle');
   const [currentPlan, setCurrentPlan] = useState<AgentPlan | null>(null);
@@ -329,8 +458,14 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const [evidenceList, setEvidenceList] = useState<EvidenceItem[]>([]);
   const [toolCards, setToolCards] = useState<AgentToolCardEntry[]>([]);
   const [finalAnswer, setFinalAnswer] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [cancelNotice, setCancelNotice] = useState<string | null>(null);
+  const [authGateOverride, setAuthGateOverride] = useState<'session_expired' | 'forbidden' | null>(null);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   const isRunning = runStatus === 'running';
+  const activeAuthGateReason: AuthGateReason | null = isGuest
+    ? 'guest'
+    : authGateOverride;
   // Replay/resume bookkeeping.
   //
   // The server's ring buffer (/api/agent/stream) is keyed by the runId we supply
@@ -340,6 +475,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   const resumeRunIdRef = useRef<string | null>(null);
   const lastEventIdRef = useRef(-1);
   const resumeQueryRef = useRef<string | null>(null);
+  const lastSubmittedQueryRef = useRef<string>('');
   const resumeViewportCenterRef = useRef<[number, number] | undefined>(undefined);
   const collectedFeaturesRef = useRef<Feature[]>([]);
   const runGenerationRef = useRef(0);
@@ -350,6 +486,12 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
   });
 
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (authUid) {
+      setAuthGateOverride(null);
+    }
+  }, [authUid]);
 
   useEffect(() => {
     if (initialQuery) {
@@ -439,10 +581,12 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
     }
     clearResumeState();
     setConnectionNotice(null);
-    setFinalAnswer('Agent run canceled by user.');
+    setRunError(null);
+    setFinalAnswer(null);
+    setCancelNotice('Agent run canceled by user.');
     setRunStatus('canceled');
 
-    if (runIdToCancel) {
+    if (runIdToCancel && !isGuest) {
       void fetch('/api/agent/stream/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -451,12 +595,17 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         // Ignore network failure during best-effort server cancel notification
       });
     }
-  }, [clearResumeState]);
+  }, [clearResumeState, isGuest]);
 
   const executeQuery = useCallback(
     async (queryText: string, options?: { resume?: boolean }) => {
+      if (isGuest || authGateOverride !== null) {
+        return;
+      }
       const trimmed = queryText.trim();
       if (!trimmed || runStatus === 'running') return;
+
+      lastSubmittedQueryRef.current = trimmed;
 
       const canResume =
         Boolean(options?.resume) &&
@@ -470,6 +619,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
       setRunStatus('running');
       setConnectionNotice(null);
+      setRunError(null);
+      setCancelNotice(null);
 
       if (!canResume) {
         setCurrentPlan(null);
@@ -650,7 +801,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                 setRunStatus('completed');
               } else if (event.type === 'error') {
                 terminalState = 'errored';
-                setFinalAnswer(`Error: ${event.message}`);
+                setFinalAnswer(null);
+                setRunError(formatErrorMessage(event.message));
                 clearResumeState();
                 setRunStatus('errored');
               } else if (event.type === 'session_status') {
@@ -659,10 +811,12 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                   setFinalAnswer((prev) => prev || event.message);
                 } else if (event.status === 'canceled') {
                   terminalState = 'canceled';
-                  setFinalAnswer(event.message);
+                  setFinalAnswer(null);
+                  setCancelNotice(event.message || 'Agent run canceled.');
                 } else {
                   terminalState = 'errored';
-                  setFinalAnswer(event.message);
+                  setFinalAnswer(null);
+                  setRunError(formatErrorMessage(event.message));
                 }
                 clearResumeState();
                 setRunStatus(terminalState);
@@ -691,12 +845,20 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
           terminalState = 'canceled';
           clearResumeState();
-          setFinalAnswer('Agent run canceled by user.');
+          setFinalAnswer(null);
+          setRunError(null);
+          setCancelNotice('Agent run canceled by user.');
           setRunStatus('canceled');
         } else if (err instanceof HttpResponseError) {
           terminalState = 'errored';
           clearResumeState();
-          setFinalAnswer(`Error: ${err.message}`);
+          setFinalAnswer(null);
+          if (err.status === 401 || err.status === 403) {
+            setRunError(null);
+            setAuthGateOverride(err.status === 401 ? 'session_expired' : 'forbidden');
+          } else {
+            setRunError(formatErrorMessage(err.message));
+          }
           setRunStatus('errored');
         } else {
           terminalState = 'interrupted';
@@ -716,6 +878,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       }
     },
     [
+      isGuest,
+      authGateOverride,
       runStatus,
       viewportCenter,
       corridorCoordinates,
@@ -725,6 +889,45 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
       clearResumeState,
     ]
   );
+
+  const handleRetry = useCallback(() => {
+    const targetQuery = lastSubmittedQueryRef.current || query;
+    if (!targetQuery.trim()) return;
+    setQuery(targetQuery);
+    void executeQuery(targetQuery);
+  }, [executeQuery, query]);
+
+  const handleFallbackSignIn = useCallback(() => {
+    if (onSignIn) {
+      onSignIn();
+      return;
+    }
+    const target = buildAuthRouteUrl('/sign-in', {
+      returnTo:
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+          : '/app/map',
+    });
+    if (typeof window !== 'undefined') {
+      window.location.assign(target);
+    }
+  }, [onSignIn]);
+
+  const handleFallbackSignUp = useCallback(() => {
+    if (onSignUp) {
+      onSignUp();
+      return;
+    }
+    const target = buildAuthRouteUrl('/sign-up', {
+      returnTo:
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+          : '/app/map',
+    });
+    if (typeof window !== 'undefined') {
+      window.location.assign(target);
+    }
+  }, [onSignUp]);
 
   const handleResume = useCallback(() => {
     const targetQuery = resumeQueryRef.current ?? query;
@@ -746,127 +949,183 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
 
   if (!isOpen) return null;
 
+  const hasCompletedAnswer = runStatus === 'completed' && Boolean(finalAnswer && finalAnswer.trim());
+
   return (
     <aside
       aria-label="Unified Intelligence Rail"
       data-run-status={runStatus}
       className={cn(
-        'fixed top-16 right-0 z-40 w-full sm:w-[460px] md:w-[500px] h-[calc(100vh-4rem)]',
-        'bg-surface-50/95 backdrop-blur-md border-l border-surface-200',
-        'shadow-2xl flex flex-col transition-all duration-300 pointer-events-auto select-text motion-enter-fade'
+        'w-full h-full min-w-0 bg-surface-50 flex flex-col overflow-hidden pointer-events-auto select-text'
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-surface-200 shrink-0 bg-surface-100/70">
-        <div className="flex items-center gap-2.5">
-          <div className="p-1.5 rounded-lg bg-primary-500/10 text-primary-600 dark:text-primary-400">
-            <Bot className="w-5 h-5" />
+      <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-surface-200 shrink-0 bg-surface-100/70">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="p-1.5 rounded-lg bg-primary-500/10 text-primary-600 dark:text-primary-400 shrink-0">
+            <Bot className="w-4 h-4" aria-hidden="true" />
           </div>
-          <div>
-            <h2 className="text-sm font-bold text-surface-900 leading-tight">
+          <div className="min-w-0">
+            <h2 className="text-xs font-bold text-surface-900 leading-tight truncate">
               Unified Intelligence Rail
             </h2>
-            <p className="text-[11px] text-fg-secondary">
+            <p className="text-[11px] text-fg-secondary truncate">
               Autonomous Spatial GIS & Evidence Guardian
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-1">
-          <IconButton
-            type="button"
-            size="compact"
-            icon={X}
-            label="Close Intelligence Rail"
-            title="Close Intelligence Rail"
-            onClick={onClose}
-            className="text-fg-secondary hover:text-surface-700 rounded-lg hover:bg-surface-200/60"
-          />
-        </div>
+        {!embedded && (
+          <div className="flex items-center gap-1 shrink-0">
+            <IconButton
+              type="button"
+              size="compact"
+              icon={X}
+              label="Close Intelligence Rail"
+              title="Close Intelligence Rail"
+              onClick={onClose}
+              className="text-fg-secondary hover:text-surface-700 rounded-lg hover:bg-surface-200/60"
+            />
+          </div>
+        )}
       </div>
 
-      {/* Query Bar */}
-      <div className="p-3 border-b border-surface-200 shrink-0 space-y-2.5">
-        <div className="flex items-center gap-1.5">
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !isRunning) {
-                void executeQuery(query);
-              }
-            }}
-            placeholder="Ask a spatial query in Cape Town..."
-            aria-label="Spatial analysis query"
-            disabled={isRunning}
-            className="flex-1 min-w-0 h-10 px-3 text-xs rounded-xl bg-surface-100 border border-border-control text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
-          />
-          <div className="flex items-center gap-1 shrink-0">
-            {isRunning ? (
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={handleStop}
-                className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1"
-              >
-                <Square className="w-3 h-3 fill-current" />
-                <span>Stop</span>
-              </Button>
-            ) : (
-              <>
-                {runStatus === 'interrupted' && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={handleResume}
-                    className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1 border-state-warning text-state-warning hover:bg-state-warning-bg"
-                  >
-                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                    <span>Resume Stream</span>
-                  </Button>
-                )}
+      {/* Query Bar (hidden when guest or auth-gated) */}
+      {!activeAuthGateReason && (
+        <div className="p-3 border-b border-surface-200 shrink-0 space-y-2.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !isRunning) {
+                  void executeQuery(query);
+                }
+              }}
+              placeholder="Ask a spatial query in Cape Town..."
+              aria-label="Spatial analysis query"
+              disabled={isRunning}
+              className="flex-1 min-w-0 h-10 px-3 text-xs rounded-xl bg-surface-100 border border-border-control text-surface-900 placeholder:text-fg-placeholder placeholder:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary-500/30 transition-all"
+            />
+            <div className="flex items-center gap-1 shrink-0">
+              {isRunning ? (
                 <Button
                   size="sm"
-                  onClick={() => void executeQuery(query)}
-                  disabled={!query.trim()}
-                  className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1 bg-primary-500 hover:bg-primary-600 text-surface-50"
+                  variant="destructive"
+                  onClick={handleStop}
+                  className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1"
                 >
-                  <Play className="w-3 h-3 fill-current" />
-                  <span>Run</span>
+                  <Square className="w-3 h-3 fill-current" />
+                  <span>Stop</span>
                 </Button>
-              </>
-            )}
+              ) : (
+                <>
+                  {runStatus === 'interrupted' && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleResume}
+                      className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1 border-state-warning text-state-warning hover:bg-state-warning-bg"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      <span>Resume Stream</span>
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    onClick={() => void executeQuery(query)}
+                    disabled={!query.trim()}
+                    className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1 bg-primary-500 hover:bg-primary-600 text-surface-50"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>Run</span>
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Preset Prompt Chips */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar min-w-0">
+            <span className="text-[10px] uppercase tracking-wider text-fg-secondary font-semibold shrink-0">
+              Presets:
+            </span>
+            {PRESET_QUERIES.map((preset, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  setQuery(preset);
+                  void executeQuery(preset);
+                }}
+                disabled={isRunning}
+                className="min-h-6 text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 transition-colors shrink-0 cursor-pointer"
+              >
+                {preset.split(' ').slice(0, 4).join(' ')}...
+              </button>
+            ))}
           </div>
         </div>
-
-        {/* Preset Prompt Chips */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          <span className="text-[10px] uppercase tracking-wider text-fg-secondary font-semibold shrink-0">
-            Presets:
-          </span>
-          {PRESET_QUERIES.map((preset, idx) => (
-            <button
-              key={idx}
-              onClick={() => {
-                setQuery(preset);
-                executeQuery(preset);
-              }}
-              disabled={isRunning}
-              className="min-h-6 text-[11px] whitespace-nowrap px-2.5 py-1 rounded-full bg-surface-200/60 hover:bg-primary-50 dark:hover:bg-primary-950/40 text-surface-700 hover:text-primary-600 dark:hover:text-primary-400 border border-surface-300/40 transition-colors"
-            >
-              {preset.split(' ').slice(0, 4).join(' ')}...
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {/* Main Body: Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
-        {connectionNotice && (
-          <InlineAlert variant="warning" title="Connection Interrupted">
-            <p>{connectionNotice}</p>
-          </InlineAlert>
-        )}
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3 space-y-3 text-xs">
+        {activeAuthGateReason ? (
+          inRouter ? (
+            <RouterWiredGisAgentAuthGate
+              reason={activeAuthGateReason}
+              onSignInOverride={onSignIn}
+              onSignUpOverride={onSignUp}
+            />
+          ) : (
+            <GisAgentAuthGateView
+              reason={activeAuthGateReason}
+              onSignIn={handleFallbackSignIn}
+              onSignUp={handleFallbackSignUp}
+            />
+          )
+        ) : (
+          <>
+            {runError && (
+              <InlineAlert
+                variant="error"
+                title="Analysis Error"
+                data-testid="gis-agent-error-alert"
+              >
+                <p className="break-words">{runError}</p>
+                {(lastSubmittedQueryRef.current || query.trim()) && (
+                  <div className="pt-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleRetry}
+                      data-testid="gis-agent-retry-button"
+                      className="min-h-[36px] text-xs font-semibold cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      Retry
+                    </Button>
+                  </div>
+                )}
+              </InlineAlert>
+            )}
+
+            {runStatus === 'canceled' && cancelNotice && (
+              <InlineAlert
+                variant="info"
+                title="Analysis Canceled"
+                data-testid="gis-agent-canceled-alert"
+              >
+                <p>{cancelNotice}</p>
+              </InlineAlert>
+            )}
+
+            {connectionNotice && (
+              <InlineAlert variant="warning" title="Connection Interrupted">
+                <p>{connectionNotice}</p>
+              </InlineAlert>
+            )}
 
         {currentPlan?.plannerFallback && (
           <InlineAlert variant="warning" title="Planner Fallback Active">
@@ -1034,8 +1293,11 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         )}
 
         {/* Final Synthesized Answer */}
-        {finalAnswer && (
-          <div className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40">
+        {hasCompletedAnswer && finalAnswer && (
+          <div
+            data-testid="gis-agent-synthesized-insight"
+            className="border border-surface-200 rounded-xl overflow-hidden bg-surface-100/40"
+          >
             <button
               type="button"
               onClick={() => toggleSection('answer')}
@@ -1043,17 +1305,17 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
               aria-controls="intelligence-rail-answer-panel"
               className="w-full flex items-center justify-between px-3.5 py-2.5 bg-surface-100/80 text-surface-900 font-semibold"
             >
-              <div className="flex items-center gap-2">
-                <FileCheck className="w-4 h-4 text-state-success" />
-                <span>Synthesized Spatial Insight</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <FileCheck className="w-4 h-4 text-state-success shrink-0" />
+                <span className="truncate">Synthesized Spatial Insight</span>
               </div>
-              {expandedSections.answer ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              {expandedSections.answer ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
             </button>
 
             {expandedSections.answer && (
               <div
                 id="intelligence-rail-answer-panel"
-                className="p-3.5 text-fg-primary leading-relaxed text-xs font-sans markdown-body"
+                className="p-3.5 text-fg-primary leading-relaxed text-xs font-sans markdown-body break-words"
               >
                 <ReactMarkdown
                   remarkPlugins={[remarkSafePipeTables]}
@@ -1067,8 +1329,8 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
         )}
 
         {/* Empty State */}
-        {!isRunning && steps.length === 0 && (
-          <div className="text-center py-12 px-4 space-y-3">
+        {!isRunning && steps.length === 0 && !runError && !cancelNotice && !hasCompletedAnswer && (
+          <div className="text-center py-10 px-3 space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-surface-200/60 flex items-center justify-center mx-auto text-surface-400">
               <Sparkles className="w-6 h-6" />
             </div>
@@ -1082,48 +1344,52 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
             </div>
           </div>
         )}
+          </>
+        )}
       </div>
 
       {/* Footer / Scratchpad Controls */}
-      <div className="p-3 border-t border-surface-200 shrink-0 bg-surface-100/50 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={toggleScratchpadVisibility}
-            disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-600"
-            title={isScratchpadVisible ? 'Hide map overlay' : 'Show map overlay'}
-          >
-            {isScratchpadVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            <span>Overlay ({scratchpadFeatures.features.length})</span>
-          </Button>
+      {!activeAuthGateReason && (
+        <div className="p-2.5 border-t border-surface-200 shrink-0 bg-surface-100/50 flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={toggleScratchpadVisibility}
+              disabled={scratchpadFeatures.features.length === 0}
+              className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-600"
+              title={isScratchpadVisible ? 'Hide map overlay' : 'Show map overlay'}
+            >
+              {isScratchpadVisible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>Overlay ({scratchpadFeatures.features.length})</span>
+            </Button>
 
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={handleClearScratchpad}
-            disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-500 hover:text-state-error"
-            title="Clear map scratchpad"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Clear</span>
-          </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={handleClearScratchpad}
+              disabled={scratchpadFeatures.features.length === 0}
+              className="h-8 px-2 text-[11px] flex items-center gap-1 text-surface-500 hover:text-state-error"
+              title="Clear map scratchpad"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear</span>
+            </Button>
+          </div>
+
+          {onSaveToWorkspace && (
+            <Button
+              size="sm"
+              onClick={handleSaveToWorkspace}
+              disabled={scratchpadFeatures.features.length === 0}
+              className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5" />
+              <span>Save to Workspace</span>
+            </Button>
+          )}
         </div>
-
-        {onSaveToWorkspace && (
-          <Button
-            size="sm"
-            onClick={handleSaveToWorkspace}
-            disabled={scratchpadFeatures.features.length === 0}
-            className="h-8 px-2.5 text-[11px] flex items-center gap-1 bg-state-success-solid hover:bg-state-success-solid/90 text-state-success-on-solid rounded-lg"
-          >
-            <BookmarkPlus className="w-3.5 h-3.5" />
-            <span>Save to Workspace</span>
-          </Button>
-        )}
-      </div>
+      )}
     </aside>
   );
 };
