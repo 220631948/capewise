@@ -37,6 +37,7 @@ const readText = (rel: string) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 const SERVER = readText('server.ts');
 const GEMINI_ROUTES = readText('src/server/routes/geminiRoutes.ts');
+const AREA_SUMMARY_SERVICE = readText('src/server/services/areaSummarySynthesisService.ts');
 const ENVSOLAR = readText('src/agent-core/tools/envSolar.ts');
 const PANEL = readText('src/components/env/SolarPotentialPanel.tsx');
 const ENVIRONMENTAL = readText('src/types/environmental.ts');
@@ -98,25 +99,25 @@ describe('PBI-045 AC-045-03: placeholders and blanks resolve as absent', () => {
 
 describe('PBI-045 AC-045-04: the legacy name is read only inside the resolver', () => {
   it('server.ts performs no direct process.env read of GOOGLE_SOLAR_API_KEY', () => {
-    const hits = SERVER.split('process.env.GOOGLE_SOLAR_API_KEY').length - 1;
-    assert.equal(hits, 0, `server.ts still reads process.env.GOOGLE_SOLAR_API_KEY ${hits} time(s)`);
+    const hits = (SERVER + GEMINI_ROUTES + AREA_SUMMARY_SERVICE).split('process.env.GOOGLE_SOLAR_API_KEY').length - 1;
+    assert.equal(hits, 0, `server/gemini solar call sites still read process.env.GOOGLE_SOLAR_API_KEY ${hits} time(s)`);
   });
 });
 
 describe('PBI-045 AC-045-05: both solar call sites share one resolver', () => {
-  it('resolveSolarProviderKey is called at least twice across server.ts and geminiRoutes.ts', () => {
-    const hits = (SERVER + GEMINI_ROUTES).split('resolveSolarProviderKey(').length - 1;
+  it('resolveSolarProviderKey is called at least twice across server.ts, geminiRoutes.ts, and areaSummarySynthesisService.ts', () => {
+    const hits = (SERVER + GEMINI_ROUTES + AREA_SUMMARY_SERVICE).split('resolveSolarProviderKey(').length - 1;
     assert.ok(hits >= 2, `expected >= 2 resolver call sites, found ${hits}`);
   });
 });
 
 describe('PBI-045 AC-045-06: both solar call sites request the same quality', () => {
   it('no LOW-quality solar request survives', () => {
-    assert.ok(!SERVER.includes('requiredQuality=LOW'), 'server.ts still requests requiredQuality=LOW');
+    assert.ok(!(SERVER + GEMINI_ROUTES + AREA_SUMMARY_SERVICE).includes('requiredQuality=LOW'), 'solar call site still requests requiredQuality=LOW');
   });
 
   it('both call sites build the URL through the shared builder', () => {
-    const hits = (SERVER + GEMINI_ROUTES).split('buildSolarInsightsUrl(').length - 1;
+    const hits = (SERVER + GEMINI_ROUTES + AREA_SUMMARY_SERVICE).split('buildSolarInsightsUrl(').length - 1;
     assert.ok(hits >= 2, `expected >= 2 buildSolarInsightsUrl call sites, found ${hits}`);
   });
 

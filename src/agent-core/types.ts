@@ -314,6 +314,34 @@ export interface AgentGeocoderAdapter {
   ) => Promise<AgentGeocoderResponse>;
 }
 
+export interface AreaSummaryInput {
+  center: LngLat;
+  erfNumber?: string;
+  parcelRef?: string;
+  include?: string[];
+}
+
+export interface AreaSummaryEvidenceRow {
+  claim: string;
+  tier: 0 | 1 | 2;
+  sourceId: string | null;
+  tag: string;
+}
+
+export interface AreaSummaryResult {
+  facts: string;
+  interpretation: string;
+  unavailable: string[];
+  evidenceTable: AreaSummaryEvidenceRow[];
+  evidenceHash: string | null;
+  model?: string;
+  generatedAt?: string;
+  cache?: boolean;
+  fallback?: boolean;
+  quarantined?: boolean;
+  warning?: string;
+}
+
 export interface AgentEngineDeps {
   fetch: typeof fetch;
   now: () => Date;
@@ -327,6 +355,10 @@ export interface AgentEngineDeps {
     input: BylawRagSearchInput,
     ctx: AgentToolContext
   ) => Promise<BylawRagSearchResult>;
+  areaSummary?: (
+    input: AreaSummaryInput,
+    ctx: AgentToolContext
+  ) => Promise<AreaSummaryResult>;
   geocoder?: AgentGeocoderAdapter;
 }
 
