@@ -56,6 +56,7 @@ export function createReportSealRecord(
     coordinates: payload.coordinates,
     tenantId: payload.tenantId,
     ...(options.generatedByUserId ? { generatedByUserId: options.generatedByUserId } : {}),
+    ...(payload.privacyMode ? { privacyMode: payload.privacyMode } : {}),
     generatedAt: payload.generatedAt,
     expiresAt: options.expiresAt ?? null,
     reportType: options.reportType,

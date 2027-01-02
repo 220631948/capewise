@@ -1116,6 +1116,99 @@ test('15. Profile A (TIER_1_FACTUAL) renders canonical statutory notice without 
   }
 });
 
+test('14. Privacy Mode Propagation: FeasibilityDossierExportModal forwards privacyMode to /dossier/compile, re-compiles on toggle, and propagates to entitlement and PDF export calls', async () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const modalSrc = fs.readFileSync(path.resolve(here, '../FeasibilityDossierExportModal.tsx'), 'utf8');
+  const entitlementHookSrc = fs.readFileSync(
+    path.resolve(here, '../../../../hooks/useDossierEntitlement.ts'),
+    'utf8'
+  );
+
+  // Verify static wiring into useDossierEntitlement, handlePrint, and handleDownloadVectorPdf
+  assert.match(modalSrc, /useDossierEntitlement\(\{[\s\S]*?privacyMode[\s\S]*?\}\)/);
+  assert.match(modalSrc, /handlePrint[\s\S]*?buildDossierPdfFromPayload\(dossier,\s*\{[\s\S]*?privacyMode/);
+  assert.match(modalSrc, /handleDownloadVectorPdf[\s\S]*?buildDossierPdfFromPayload\(dossier,\s*\{[\s\S]*?privacyMode/);
+  assert.match(entitlementHookSrc, /buildCheckoutPayload[\s\S]*?privacyMode/);
+
+  // Behavioral test: toggling privacy mode in the modal re-compiles with the selected privacyMode
+  const compileBodies: Array<Record<string, unknown>> = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/dossier/compile')) {
+      const parsed = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      compileBodies.push(parsed);
+      const requestedPrivacy = parsed.privacyMode === 'standard' ? 'standard' : 'no_pi';
+      const compiled = await FeasibilityDossierService.generateDossier(mockFeature, {
+        profile: 'TIER_1_FACTUAL',
+        privacyMode: requestedPrivacy,
+      });
+      return new Response(JSON.stringify(compiled), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ isEntitled: false }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    await withModalDom(async ({ container, document }) => {
+      const { FeasibilityDossierExportModal } = await import('../FeasibilityDossierExportModal');
+      const root = createRoot(container);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(FeasibilityDossierExportModal, {
+              isOpen: true,
+              onClose: () => {},
+              feature: mockFeature,
+              initialProfile: 'TIER_1_FACTUAL',
+            })
+          );
+        });
+        await flushMicrotasks();
+
+        assert.ok(compileBodies.length >= 1, 'Initial compile must fire on modal open');
+        assert.strictEqual(
+          compileBodies[0].privacyMode,
+          'no_pi',
+          'Initial compile must default to no_pi privacyMode'
+        );
+
+        const radioButtons = Array.from(
+          document.body.querySelectorAll<HTMLButtonElement>('button[role="radio"]')
+        );
+        const standardBtn = radioButtons.find((b) => (b.textContent || '').includes('Standard'));
+        assert.ok(standardBtn, 'Standard privacy mode button must be rendered');
+
+        await act(async () => {
+          standardBtn.click();
+        });
+        await flushMicrotasks();
+
+        assert.ok(
+          compileBodies.length >= 2,
+          'Toggling privacy mode must trigger a fresh /dossier/compile request'
+        );
+        assert.strictEqual(
+          compileBodies[compileBodies.length - 1].privacyMode,
+          'standard',
+          'Re-compile after selecting Standard must forward privacyMode="standard"'
+        );
+      } finally {
+        await act(async () => {
+          root.unmount();
+        });
+      }
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test('16. Unzoned TIER_2_FEASIBILITY PDF renders Page 2 with unavailable-zoning callout, disclosures, and Appendix A after Page 2', async () => {
   const { PDFDocument } = await import('pdf-lib');
   const unzonedFeature: ErfRecord = {

@@ -29,11 +29,13 @@ import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
 import { FACTUAL_RECORD_STATUTORY_BASIS } from '@/services/dossierStatutoryConstants';
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
+import {
+  DEFAULT_DOSSIER_PRIVACY_MODE,
+  type DossierPrivacyMode,
+} from '@/services/dossierPrivacyMode';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'TIER_3_LIQUOR_SITING';
-export type DossierPrivacyMode = 'no_pi' | 'standard';
-
-export const DEFAULT_DOSSIER_PRIVACY_MODE: DossierPrivacyMode = 'no_pi';
+export { DEFAULT_DOSSIER_PRIVACY_MODE, type DossierPrivacyMode };
 
 export const DOSSIER_PRIVACY_MODES: Record<
   DossierPrivacyMode,

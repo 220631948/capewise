@@ -37,6 +37,7 @@
  */
 import type { FeasibilityDossierPayload } from './FeasibilityDossierService';
 import type { CanonicalSealPayload } from '../reports/types.js';
+import { normalizeDossierPrivacyMode } from '../dossierPrivacyMode.js';
 
 export type SealMappingResult =
   | { ok: true; canonical: CanonicalSealPayload }
@@ -100,6 +101,7 @@ export function mapDossierToSealPayload(
       coordinates: [lng, lat],
       generatedAt: String(payload.generatedAt),
       tenantId: String(tenantId || 'default-tenant'),
+      privacyMode: normalizeDossierPrivacyMode(payload.privacyMode),
     },
   };
 }

@@ -78,6 +78,11 @@ import type {
   FeasibilityDossierPayload,
 } from '@/services/permitwise/FeasibilityDossierService';
 import type { CanonicalSealPayload } from '@/services/reports/types';
+import {
+  normalizeDossierPrivacyMode,
+  resolveDossierRegisteredOwner,
+  type DossierPrivacyMode,
+} from '@/services/dossierPrivacyMode';
 
 export {
   SAPOA_JUDICIAL_NOTICE,
@@ -103,6 +108,8 @@ export interface BaseFeasibilityDossierInput {
   address?: string;
   pdfBinarySha256?: string;
   includeUnvaluedExplanatoryNote: boolean;
+  privacyMode?: DossierPrivacyMode;
+  verifiedPublicOwner?: string | null;
 }
 
 /**
@@ -124,6 +131,8 @@ export async function buildBaseFeasibilityDossierPayload(
   const generatedIso = input.generatedAt ?? new Date().toISOString();
   const dossierId = input.dossierId ?? `DOS-${erf}-${Date.now().toString(36).toUpperCase()}`;
   const tenantId = input.tenantId || 'public';
+  const privacyMode = normalizeDossierPrivacyMode(input.privacyMode);
+  const registeredOwner = resolveDossierRegisteredOwner(privacyMode, input.verifiedPublicOwner);
 
   // 1. Municipal Rates Calculation (Dual-Model Engine)
   const municipalRates = calculateDualModelMunicipalRates({
@@ -145,6 +154,7 @@ export async function buildBaseFeasibilityDossierPayload(
     profile,
     generatedAt: generatedIso,
     tenantId,
+    ...(input.privacyMode !== undefined ? { privacyMode } : {}),
   };
 
   const seal = await computeCanonicalPayloadDigestAsync(
@@ -156,6 +166,7 @@ export async function buildBaseFeasibilityDossierPayload(
   return {
     dossierId,
     dossierProfile: profile,
+    privacyMode,
     generatedAt: generatedIso,
     property: {
       erfNumber: erf,
@@ -164,7 +175,7 @@ export async function buildBaseFeasibilityDossierPayload(
       municipality,
       extentM2,
       ...(input.address !== undefined ? { address: input.address } : {}),
-      registeredOwner: 'Private Individual (POPIA Protected)',
+      registeredOwner,
     },
     municipalRates,
     zoning,

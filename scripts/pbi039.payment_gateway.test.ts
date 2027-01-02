@@ -18,6 +18,8 @@ import {
   MockPaymentProvider,
   PayFastPaymentProvider,
   StripePaymentProvider,
+  COMMERCIAL_CHECKOUT_INTENTS_COLLECTION,
+  resolveCheckoutIntentPrivacyMode,
   buildPaymentGatewayService,
   doesEntitlementTokenMatchRequest,
   doesProfileCover,
@@ -894,7 +896,152 @@ describe('PBI-039: Commercial Payment Gateway & Entitlement Service', () => {
       assert.equal(mockDbState[`commercial_transactions/${pspReference}`], undefined);
     });
 
-    test('28. TIER_3_LIQUOR_SITING prices at R550, persists liquor metadata in commercial_checkout_sessions, and isolates doesProfileCover', async () => {
+    test('28. createCheckoutSession persists server-side checkout intent with privacyMode across Mock, PayFast, and Stripe', async () => {
+      // Mock provider with explicit standard privacyMode
+      const mockSession = await gateway.createCheckoutSession({
+        profile: 'TIER_2_FEASIBILITY',
+        erfNumber: '55443',
+        suburb: 'Claremont',
+        buyerEmail: 'buyer@example.com',
+        uid: 'uid_privacy_1',
+        sg26: 'C01600070005544300000',
+        privacyMode: 'standard',
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      const mockIntentBySession =
+        mockDbState[`${COMMERCIAL_CHECKOUT_INTENTS_COLLECTION}/${mockSession.sessionId}`];
+      assert.ok(mockIntentBySession, 'Mock checkout intent must be persisted by sessionId');
+      assert.equal(mockIntentBySession.privacyMode, 'standard');
+      assert.equal(mockIntentBySession.profile, 'TIER_2_FEASIBILITY');
+      assert.equal(mockIntentBySession.erfNumber, '55443');
+      assert.equal(mockIntentBySession.suburb, 'Claremont');
+      assert.equal(mockIntentBySession.sg26, 'C01600070005544300000');
+      assert.equal(mockIntentBySession.uid, 'uid_privacy_1');
+      assert.ok(typeof mockIntentBySession.createdAt === 'string' && mockIntentBySession.createdAt.length > 0);
+      assert.deepEqual(
+        mockDbState[`${COMMERCIAL_CHECKOUT_INTENTS_COLLECTION}/${mockIntentBySession.orderReference}`],
+        mockIntentBySession,
+        'Mock checkout intent must also be keyed by orderReference'
+      );
+
+      // PayFast provider with invalid/unrecognized privacyMode fails closed to no_pi
+      const pfGateway = new PaymentGatewayService({
+        provider: new PayFastPaymentProvider({
+          merchantId: '10000100',
+          merchantKey: '46f0cd694581a',
+          passphrase: 'test-passphrase',
+          isSandbox: true,
+        }),
+        db: mockDb as any,
+        secretKey,
+      });
+      const pfSession = await pfGateway.createCheckoutSession({
+        profile: 'TIER_1_FACTUAL',
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        buyerEmail: 'buyer@example.com',
+        uid: 'uid_pf_2',
+        sg26: 'C01600070000102900000',
+        privacyMode: 'invalid_mode' as any,
+        returnUrl: 'https://capewise.co.za/commercial/success',
+        cancelUrl: 'https://capewise.co.za/commercial/cancel',
+      });
+      const pfIntent = mockDbState[`${COMMERCIAL_CHECKOUT_INTENTS_COLLECTION}/${pfSession.sessionId}`];
+      assert.ok(pfIntent, 'PayFast checkout intent must be persisted by sessionId');
+      assert.equal(pfIntent.privacyMode, 'no_pi', 'Invalid privacyMode must fail closed to no_pi');
+      assert.equal(
+        mockDbState[`${COMMERCIAL_CHECKOUT_INTENTS_COLLECTION}/${pfIntent.orderReference}`]?.privacyMode,
+        'no_pi'
+      );
+
+      // Stripe provider with standard privacyMode
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            id: 'cs_test_privacy_1234567890abcdef',
+            url: 'https://checkout.stripe.com/c/pay/cs_test_privacy_1234567890abcdef',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )) as typeof fetch;
+      try {
+        const stripeGateway = new PaymentGatewayService({
+          provider: new StripePaymentProvider({
+            secretKey: 'sk_test_mock_key',
+            webhookSecret: 'whsec_test_mock',
+          }),
+          db: mockDb as any,
+          secretKey,
+        });
+        const stripeSession = await stripeGateway.createCheckoutSession({
+          profile: 'TIER_2_FEASIBILITY',
+          erfNumber: '888',
+          suburb: 'Camps Bay',
+          buyerEmail: 'stripe@example.com',
+          privacyMode: 'standard',
+          returnUrl: 'https://capewise.co.za/commercial/success',
+          cancelUrl: 'https://capewise.co.za/commercial/cancel',
+        });
+        assert.equal(stripeSession.sessionId, 'cs_test_privacy_1234567890abcdef');
+        const stripeIntent =
+          mockDbState[`${COMMERCIAL_CHECKOUT_INTENTS_COLLECTION}/${stripeSession.sessionId}`];
+        assert.ok(stripeIntent, 'Stripe checkout intent must be persisted by sessionId');
+        assert.equal(stripeIntent.privacyMode, 'standard');
+        assert.equal(stripeIntent.provider, 'stripe');
+        assert.equal(
+          mockDbState[`${COMMERCIAL_CHECKOUT_INTENTS_COLLECTION}/${stripeIntent.orderReference}`]?.privacyMode,
+          'standard'
+        );
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    });
+
+    test('29. resolveCheckoutIntentPrivacyMode resolves stored mode and fails closed to no_pi on missing/corrupt/error', async () => {
+      mockDbState[`${COMMERCIAL_CHECKOUT_INTENTS_COLLECTION}/ord_std_lookup`] = {
+        orderReference: 'ord_std_lookup',
+        sessionId: 'pf_ord_std_lookup',
+        privacyMode: 'standard',
+      };
+      mockDbState[`${COMMERCIAL_CHECKOUT_INTENTS_COLLECTION}/ord_bad_lookup`] = {
+        orderReference: 'ord_bad_lookup',
+        sessionId: 'pf_ord_bad_lookup',
+        privacyMode: 'unrecognized',
+      };
+
+      assert.equal(
+        await resolveCheckoutIntentPrivacyMode(mockDb as any, { orderReference: 'ord_std_lookup' }),
+        'standard'
+      );
+      assert.equal(
+        await resolveCheckoutIntentPrivacyMode(mockDb as any, { orderReference: 'ord_bad_lookup' }),
+        'no_pi'
+      );
+      assert.equal(
+        await resolveCheckoutIntentPrivacyMode(mockDb as any, { orderReference: 'ord_nonexistent' }),
+        'no_pi'
+      );
+
+      const throwingDb = {
+        collection: () => ({
+          doc: () => ({
+            get: async () => {
+              throw new Error('FIRESTORE_READ_FAILED');
+            },
+          }),
+        }),
+        runTransaction: async () => {
+          throw new Error('unused');
+        },
+      };
+      assert.equal(
+        await resolveCheckoutIntentPrivacyMode(throwingDb as any, { orderReference: 'ord_std_lookup' }),
+        'no_pi'
+      );
+    });
+
+    test('30. TIER_3_LIQUOR_SITING prices at R550, persists liquor metadata in commercial_checkout_sessions, and isolates doesProfileCover', async () => {
       const session = await gateway.createCheckoutSession({
         profile: 'TIER_3_LIQUOR_SITING',
         erfNumber: '1029',

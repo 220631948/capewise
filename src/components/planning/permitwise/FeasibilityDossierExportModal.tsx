@@ -171,6 +171,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     profile: selectedProfile,
     erfNumber: erfLabel,
     suburb: suburbLabel,
+    privacyMode,
   });
 
   const effectiveIsEntitled = isEntitled || Boolean(guestEntitledToken);
@@ -223,6 +224,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
             body: JSON.stringify({
               feature,
               profile: selectedProfile,
+              privacyMode,
               opportunityScore,
               departuresCount,
               hardBlockers,
@@ -273,7 +275,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
     return () => {
       controller.abort();
     };
-  }, [isOpen, feature, selectedProfile, includeStrAppendix, opportunityScore, departuresCount, hardBlockers, compileAttempt]);
+  }, [isOpen, feature, selectedProfile, privacyMode, includeStrAppendix, opportunityScore, departuresCount, hardBlockers, compileAttempt]);
 
   if (!isOpen) return null;
 
@@ -289,6 +291,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       const pdfBytes = await buildDossierPdfFromPayload(dossier, {
         branding: resolvedBranding,
         advisoryWatermark: !effectiveIsEntitled,
+        privacyMode,
       });
 
       const erf = dossier.property.erfNumber || 'Parcel';
@@ -408,7 +411,10 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
       const brandingPromise = fetchActiveTenantBranding();
       const { buildDossierPdfFromPayload } = await import('@/services/dossierPdfService');
       const resolvedBranding = await brandingPromise;
-      const pdfBytes = await buildDossierPdfFromPayload(dossier, { branding: resolvedBranding });
+      const pdfBytes = await buildDossierPdfFromPayload(dossier, {
+        branding: resolvedBranding,
+        privacyMode,
+      });
 
       // Trigger browser download
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });

@@ -45,12 +45,18 @@ import {
   type EntitlementSource,
 } from '@/hooks/useBillingEntitlementCore';
 import type { DossierProfile } from '@/services/permitwise/FeasibilityDossierService';
+import {
+  DEFAULT_DOSSIER_PRIVACY_MODE,
+  normalizeDossierPrivacyMode,
+  type DossierPrivacyMode,
+} from '@/services/dossierPrivacyMode';
 
 export interface UseDossierEntitlementProps {
   sg26: string;
   profile: DossierProfile;
   erfNumber?: string;
   suburb?: string;
+  privacyMode?: DossierPrivacyMode;
 }
 
 export interface DossierEntitlementState {
@@ -75,17 +81,21 @@ export function useDossierEntitlement({
   profile,
   erfNumber = '1042',
   suburb = 'Cape Town',
+  privacyMode = DEFAULT_DOSSIER_PRIVACY_MODE,
 }: UseDossierEntitlementProps): DossierEntitlementState {
+  const normalizedPrivacyMode = normalizeDossierPrivacyMode(privacyMode);
+
   const buildCheckoutPayload = useCallback(
     ({ returnUrl, cancelUrl }: BillingCheckoutUrls) => ({
       sg26,
       erfNumber,
       suburb,
       profile,
+      privacyMode: normalizedPrivacyMode,
       returnUrl,
       cancelUrl,
     }),
-    [sg26, erfNumber, suburb, profile]
+    [sg26, erfNumber, suburb, profile, normalizedPrivacyMode]
   );
 
   const buildMockCompletePayload = useCallback(
@@ -95,9 +105,10 @@ export function useDossierEntitlement({
       erfNumber,
       suburb,
       profile,
+      privacyMode: normalizedPrivacyMode,
       amountZar,
     }),
-    [sg26, erfNumber, suburb, profile]
+    [sg26, erfNumber, suburb, profile, normalizedPrivacyMode]
   );
 
   return useBillingEntitlementCore({

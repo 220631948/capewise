@@ -113,6 +113,12 @@ import {
 } from '@/services/pdf/pdfDocumentEngine';
 import { drawDiagonalWatermark } from '@/services/pdf/pdfLayoutPrimitives';
 import type { WheelingQualificationDossierInput } from '@/types/energyWheeling';
+import {
+  formatDossierPrivacyModeLabel,
+  normalizeDossierPrivacyMode,
+  resolveDossierRegisteredOwner,
+  type DossierPrivacyMode,
+} from '@/services/dossierPrivacyMode';
 
 export { DOSSIER_STATUTORY_DISCLAIMER };
 export const DEFAULT_ADVISORY_WATERMARK_TEXT = 'ADVISORY PREVIEW - NOT CERTIFIED';
@@ -130,6 +136,7 @@ export interface DossierPdfReportOptions {
   notes?: string;
   generatedBy?: string;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  privacyMode?: DossierPrivacyMode;
   /** When true, generates a redacted, visibly watermarked preview summary PDF. */
   previewOnly?: boolean;
   /** Optional commercial entitlement token forwarded to /dossier/compile. */
@@ -140,6 +147,8 @@ export interface DossierPdfOptions {
   mapSnapshotBase64?: string;
   notes?: string;
   branding?: ResolvedPdfBranding | BrandingResolutionInput | null;
+  /** Applied POPIA dossier privacy mode ('no_pi' | 'standard'). Fails closed to 'no_pi'. */
+  privacyMode?: DossierPrivacyMode;
   /** Optional diagnostic callback receiving every text draw record for layout verification. */
   onLayoutAudit?: (records: readonly PdfDrawRecord[]) => void;
   /**
@@ -250,6 +259,15 @@ export async function buildDossierPdfFromPayload(
 
   const isPreviewOnly = Boolean(payload.previewOnly || options?.previewOnly);
   const isProfileA = isPreviewOnly || payload.dossierProfile === 'TIER_1_FACTUAL';
+  const effectivePrivacyMode = normalizeDossierPrivacyMode(
+    options?.privacyMode ?? payload.privacyMode
+  );
+  const resolvedOwnerDisplay = isPreviewOnly
+    ? 'Redacted (Preview Only)'
+    : resolveDossierRegisteredOwner(
+        effectivePrivacyMode,
+        payload.property.registeredOwner
+      );
   const pdfDoc = await PDFDocument.create();
 
   const brandName = resolvedBranding.isWhiteLabeled ? resolvedBranding.displayName : 'CapeWise';
@@ -355,10 +373,15 @@ export async function buildDossierPdfFromPayload(
         valueColor: palette.textDark,
         size: 7.8,
       },
+      {
+        label: 'PRIVACY',
+        value: formatDossierPrivacyModeLabel(effectivePrivacyMode, 'panel'),
+        size: 7.2,
+      },
     ],
     rightItems: [
       { label: 'MUNICIPALITY', value: payload.property.municipality, size: 7.5 },
-      { label: 'OWNER', value: payload.property.registeredOwner, size: 7.5 },
+      { label: 'OWNER', value: resolvedOwnerDisplay, size: 7.5 },
       { label: 'CADASTRE', value: payload.legalAndProvenance.cadastralSource, size: 6.8 },
       { label: 'LICENSE', value: payload.legalAndProvenance.dataLicenseAttribution, size: 6.8 },
     ],
@@ -882,7 +905,7 @@ export async function buildDossierPdfFromPayload(
     noticeColor: palette.textMuted,
     verificationText: isPreviewOnly
       ? 'WATERMARKED PREVIEW - NOT CERTIFIED OR SEALED  |  Order full R199 / R450 sealed dossier at capewise.io'
-      : `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...`,
+      : `VERIFICATION: https://capewise.io/verify/${payload.legalAndProvenance.shortCode}   |   SEAL: ${payload.legalAndProvenance.cryptographicSealSha256.slice(0, 16)}...   |   PRIVACY: ${formatDossierPrivacyModeLabel(effectivePrivacyMode, 'header')}`,
     verificationColor: palette.primaryDark,
     pageNumberColor: palette.textMuted,
     noticeSize: 6.5,
@@ -925,6 +948,7 @@ async function buildLocalTier1FallbackPayload(
     profile: 'TIER_1_FACTUAL',
     tenantId: 'public',
     includeUnvaluedExplanatoryNote: false,
+    ...(options.privacyMode !== undefined ? { privacyMode: options.privacyMode } : {}),
   });
 }
 
@@ -970,6 +994,7 @@ export async function buildDossierPdfDocument(
             center: coordinates ? { lng: coordinates[0], lat: coordinates[1] } : undefined,
           },
           profile: 'TIER_1_FACTUAL',
+          ...(options.privacyMode !== undefined ? { privacyMode: options.privacyMode } : {}),
         }),
       }
     );
@@ -1011,6 +1036,7 @@ export async function buildDossierPdfDocument(
   const resolvedPreviewOnly = Boolean(previewOnly || payload.previewOnly);
   return await buildDossierPdfFromPayload(payload, {
     ...(branding !== undefined ? { branding } : {}),
+    ...(options.privacyMode !== undefined ? { privacyMode: options.privacyMode } : {}),
     ...(resolvedPreviewOnly ? { previewOnly: true, advisoryWatermark: 'PREVIEW ONLY - UPGRADE FOR FULL DOSSIER' } : {}),
   });
 }

@@ -60,6 +60,7 @@ async function withDom(
     'NodeFilter',
     'Element',
     'HTMLElement',
+    'HTMLButtonElement',
     'HTMLInputElement',
     'HTMLFormElement',
     'DocumentFragment',

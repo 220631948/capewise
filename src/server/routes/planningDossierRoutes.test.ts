@@ -474,6 +474,47 @@ test('permitwise dossier compile unlocks full payload with matching commercial e
   assert.ok(elapsedMs < 2000, `Expected linear-time Bearer parsing, got ${elapsedMs.toFixed(1)}ms`);
 });
 
+test('permitwise dossier compile normalizes privacyMode and fails closed to no_pi', async () => {
+  const baseFeature = {
+    id: 'erf-1029-claremont',
+    propertyId: 'C016000000000000102900000',
+    erfNumber: '1029',
+    suburb: 'Claremont',
+    zoning: 'SR1',
+    areaSqm: 850,
+    lastValuation: 3_500_000,
+    center: { lng: 18.465, lat: -33.985 },
+  };
+
+  const stdRes = await postCompile(
+    'C016000000000000102900000',
+    {
+      profile: 'TIER_1_FACTUAL',
+      privacyMode: 'standard',
+      feature: baseFeature,
+    },
+    AUTH_HEADER
+  );
+  assert.equal(stdRes.status, 200);
+  const stdPayload: any = await stdRes.json();
+  assert.equal(stdPayload.privacyMode, 'standard');
+  assert.match(stdPayload.property.registeredOwner, /Public owner record unavailable/i);
+
+  const invalidRes = await postCompile(
+    'C016000000000000102900000',
+    {
+      profile: 'TIER_1_FACTUAL',
+      privacyMode: 'unrecognized_mode',
+      feature: baseFeature,
+    },
+    AUTH_HEADER
+  );
+  assert.equal(invalidRes.status, 200);
+  const invalidPayload: any = await invalidRes.json();
+  assert.equal(invalidPayload.privacyMode, 'no_pi');
+  assert.equal(invalidPayload.property.registeredOwner, 'Private Individual (POPIA Protected)');
+});
+
 test('permitwise dossier compile enforces strict payload validation', async () => {
   // Missing feature
   const missingFeature = await postCompile('ERF-1029', { profile: 'TIER_1_FACTUAL' });

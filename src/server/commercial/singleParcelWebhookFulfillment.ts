@@ -64,16 +64,19 @@ import type {
   LiquorVenueSubtype,
 } from '../../services/permitwise/LiquorComplianceService.ts';
 import { lookupLiveCoctErf } from './coctErfLookupService.ts';
-import type {
-  DossierProfile,
-  PaymentGatewayService,
+import {
+  resolveCheckoutIntentPrivacyMode,
+  type DossierProfile,
+  type PaymentGatewayService,
 } from '../../services/commercial/PaymentGatewayService.ts';
+import type { DossierPrivacyMode } from '../../services/dossierPrivacyMode.js';
 import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
 import { TransactionLedger } from '../../services/billing/TransactionLedger.ts';
 
 export interface ParsedSingleParcelWebhook {
   normalizedStatus: string;
   pspReference: string;
+  orderReference?: string;
   sessionId: string;
   amountZar: number;
   buyerEmail: string;
@@ -163,10 +166,15 @@ export function parseSingleParcelWebhookPayload(
     rawBody.metadata && typeof rawBody.metadata === 'object' && !Array.isArray(rawBody.metadata)
       ? (rawBody.metadata as Record<string, unknown>)
       : undefined;
+  const rawOrderReference = String(
+    rawBody.m_payment_id ?? rawBody.reference ?? metadata?.reference ?? ''
+  ).trim();
+  const orderReference = rawOrderReference || undefined;
 
   return {
     normalizedStatus,
     pspReference,
+    orderReference,
     sessionId,
     amountZar,
     buyerEmail,
@@ -286,6 +294,20 @@ export async function fulfillSingleParcelWebhookPayment(
     const resolvedSuburb = (matchedParcel?.suburb || parsed.suburb || 'Cape Town').trim();
     const resolvedSg26 = parsed.sg26 || matchedParcel?.sg26Code || undefined;
 
+    // Resolve persisted privacyMode from server-side checkout intent (fail-closed to 'no_pi').
+    let resolvedPrivacyMode: DossierPrivacyMode = 'no_pi';
+    try {
+      resolvedPrivacyMode = await withTimeout(
+        resolveCheckoutIntentPrivacyMode(deps.db, {
+          orderReference: parsed.orderReference,
+          sessionId: parsed.sessionId,
+        }),
+        timeoutMs
+      );
+    } catch {
+      // Fail closed to default 'no_pi' on lookup or timeout errors.
+    }
+
     const allowedSubtypes = new Set<LiquorVenueSubtype>([
       'restaurant_bar',
       'hotel_lounge',
@@ -343,7 +365,6 @@ export async function fulfillSingleParcelWebhookPayment(
             sundayTradingRequested: Boolean(resolvedMetadata?.sundayTradingRequested),
           }
         : undefined;
-
     const sealStore = new ReportSealStore({ db: deps.db });
     const fulfillDossier = deps.fulfillDossier ?? fulfillAndStoreSealedDossier;
     const fulfilled = await withTimeout(
@@ -352,6 +373,7 @@ export async function fulfillSingleParcelWebhookPayment(
           erfNumber: resolvedErfNumber,
           suburb: resolvedSuburb,
           profile: parsed.profile,
+          privacyMode: resolvedPrivacyMode,
           sg26Code: resolvedSg26,
           extentM2: matchedParcel?.extentM2,
           zoningCode: matchedParcel?.zoning,

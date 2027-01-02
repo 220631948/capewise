@@ -67,8 +67,10 @@ import {
   type StrParkingZone,
 } from '@/services/permitwise/StrHospitalityComplianceService';
 import { computeStrRatesReclassificationDelta } from '@/services/municipalRatesService';
+import type { DossierPrivacyMode } from '@/services/dossierPrivacyMode';
 
 export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type { DossierPrivacyMode };
 
 export interface StrDossierAppendixOptions {
   enabled: boolean;
@@ -147,6 +149,8 @@ export interface SignagePermitAppendixPayload {
 
 export interface FeasibilityDossierOptions {
   profile?: DossierProfile;
+  privacyMode?: DossierPrivacyMode;
+  verifiedPublicOwner?: string | null;
   opportunityScore?: number;
   zoningCapacityScore?: number;
   accessibilityScore?: number;
@@ -174,6 +178,7 @@ export interface MunicipalRatesModelResult {
 export interface FeasibilityDossierPayload {
   dossierId: string;
   dossierProfile: DossierProfile;
+  privacyMode?: DossierPrivacyMode;
   /** True when compiled for an unauthenticated preview request with redacted statutory/seal fields. */
   previewOnly?: boolean;
   generatedAt: string;
@@ -305,6 +310,12 @@ export class FeasibilityDossierService {
       address: feature.address,
       pdfBinarySha256,
       includeUnvaluedExplanatoryNote: true,
+      ...(options?.privacyMode !== undefined ? { privacyMode: options.privacyMode } : {}),
+      verifiedPublicOwner:
+        options?.verifiedPublicOwner ??
+        ((feature.properties as Record<string, unknown> | undefined)?.verifiedPublicOwner as
+          | string
+          | undefined),
     });
 
     const zoningResolved = payload.zoning.code !== 'UNAVAILABLE';
