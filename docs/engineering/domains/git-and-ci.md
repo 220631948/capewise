@@ -20,6 +20,7 @@ CHANGE NOTES:
     AGENTS.md lists actionlint and zizmor for local workflow verification.
   - 2026-12-25: switched TypeScript gate to npm run typecheck (root tsconfig.json including bin/ plus strict scripts/learning/tsconfig.json).
   - 2026-12-30: chained tsconfig.tooling.json into npm run typecheck (covers root configs, e2e-verification/, and active operational/QA scripts) with an incremental legacy ratchet for remaining scripts/ files.
+  - 2027-01-01: added scripts/verify-open-data-catalog.ts and scripts/seed-lexical-rag.ts to tsconfig.tooling.json and added scripts/qa/verify-tooling-typecheck-coverage.test.mjs (auto-discovered by npm run test:discover) to guard active package.json tsx scripts.
 -->
 
 # Branching and Merge Gate
@@ -147,7 +148,7 @@ npm --prefix functions run build
 
 ### Tooling TypeScript ratchet (`tsconfig.tooling.json`)
 
-`tsconfig.tooling.json` extends root `tsconfig.json` without weakening any existing project (`tsconfig.json`, `scripts/learning/tsconfig.json`, `bin/tsconfig.json`, or `functions/tsconfig.json`). Newly added scripts under `scripts/qa/**/*.ts` and Playwright suites/fixtures under `e2e-verification/**/*.{ts,tsx}` are typechecked automatically.
+`tsconfig.tooling.json` extends root `tsconfig.json` without weakening any existing project (`tsconfig.json`, `scripts/learning/tsconfig.json`, `bin/tsconfig.json`, or `functions/tsconfig.json`). Newly added scripts under `scripts/qa/**/*.ts` and Playwright suites/fixtures under `e2e-verification/**/*.{ts,tsx}` are typechecked automatically, and `scripts/qa/verify-tooling-typecheck-coverage.test.mjs` (auto-discovered by `npm run test:discover`) fails CI if any active non-test `tsx scripts/**/*.ts` entry in `package.json` is not covered by a CI-enforced tsconfig.
 
 Remaining legacy TypeScript files under `scripts/` (for example `scripts/*.test.ts`, one-off ingestion/migration utilities, and legacy verification helpers) are excluded during Phase 1 so rollout does not stall on unrelated script debt. To advance the ratchet:
 
