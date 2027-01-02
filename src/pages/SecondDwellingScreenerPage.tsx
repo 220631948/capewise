@@ -30,8 +30,9 @@
  *   Output: Rendered .public-editorial second-dwelling screener with URL sync
  *
  * CHANGE NOTES:
- *   - 2026-12-30: Wired PublicParcelContext with strict URL-over-storage precedence
- *     and updated footer /rates link to carry active parcel context.
+ *   - 2026-12-30: Wired PublicParcelContext with strict URL-over-storage precedence,
+ *     tracked active erf/suburb/sg26 from panel state sync, and updated footer /rates
+ *     link via PublicParcelContext and publicParcelHandoff.
  *   - 2026-12-28: Created for public /second-dwelling MPBL §35 screener launch.
  *
  * AI AGENT NOTES:
@@ -55,7 +56,7 @@ import {
   parseScreenerParkingZone,
   parseScreenerZoning,
 } from '@/utils/secondDwellingScreenerUrl';
-import { buildRatesCalculatorPath } from '@/utils/ratesCalculatorUrl';
+import { buildRatesHandoffPath } from '@/utils/publicParcelHandoff';
 import {
   resolveInitialPublicParcel,
   useOptionalPublicParcel,
@@ -127,9 +128,9 @@ export const SecondDwellingScreenerPage: React.FC = () => {
   const handleStateChange = useCallback(
     (state: SecondDwellingStateSnapshot) => {
       setActiveParcelMeta({
-        erf: state.erf,
-        suburb: state.suburb,
-        sg26: state.sg26,
+        erf: state.erf?.trim() || undefined,
+        suburb: state.suburb?.trim() || undefined,
+        sg26: state.sg26?.trim().toUpperCase() || undefined,
       });
       const nextParams = buildSecondDwellingSearchParams({
         zone: state.zone || null,
@@ -164,7 +165,7 @@ export const SecondDwellingScreenerPage: React.FC = () => {
         sg26,
       });
     }
-    return buildRatesCalculatorPath({
+    return buildRatesHandoffPath({
       erf,
       suburb,
       sg26,
@@ -220,6 +221,12 @@ export const SecondDwellingScreenerPage: React.FC = () => {
             zoning certificate, town planning opinion, or municipal Development Charges calculation.
           </span>
           <div className="flex flex-wrap items-center gap-4">
+            <Link
+              to="/inclusionary-housing"
+              className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              Inclusionary &amp; SHRZ Screener
+            </Link>
             <Link
               to={ratesHref}
               className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"

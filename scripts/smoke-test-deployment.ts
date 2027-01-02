@@ -104,6 +104,16 @@ async function probeWithRetry(
         return { ok: false, status: response.status, durationMs, data };
       }
 
+      if (attempt === maxRetries) {
+        return {
+          ok: false,
+          status: response.status,
+          durationMs,
+          data,
+          error: `Server returned HTTP ${response.status} after ${maxRetries} attempts`,
+        };
+      }
+
       console.warn(`    [RETRY ${attempt}/${maxRetries}] Server returned HTTP ${response.status}. Retrying in ${delay}ms...`);
     } catch (err: any) {
       const durationMs = Date.now() - startTime;
@@ -157,14 +167,58 @@ async function runSmokeTests() {
   );
   console.log('====================================================\n');
 
-  // --- 1. Azure App Service API Health Probe ---
-  console.log('--- 1. Azure App Service Health Probe ---');
+  // --- 1. Azure App Service API Health & Readiness Probes ---
+  console.log('--- 1. Azure App Service Health & Readiness Probes ---');
   const healthUrl = `${AZURE_API_HOST}/api/health`;
   const healthRes = await probeWithRetry(healthUrl);
   assert(healthRes.ok, `GET ${healthUrl} returned HTTP 200`, `got HTTP ${healthRes.status}`);
   assert(healthRes.data?.status === 'ok', `Health status is 'ok'`, `got ${JSON.stringify(healthRes.data)}`);
   assert(typeof healthRes.data?.timestamp === 'string', `Health timestamp is valid ISO string`);
   console.log(`    API response time: ${healthRes.durationMs}ms`);
+
+  const readyUrl = `${AZURE_API_HOST}/api/health/ready`;
+  const readyRes = await probeWithRetry(readyUrl);
+  assert(readyRes.ok, `GET ${readyUrl} returned HTTP 200`, `got HTTP ${readyRes.status}`);
+  assert(readyRes.data?.ready === true, `Readiness flag is true`, `got ${JSON.stringify(readyRes.data)}`);
+  assert(
+    readyRes.data?.status === 'ok' || readyRes.data?.status === 'degraded',
+    `Readiness status is 'ok' or 'degraded'`,
+    `got ${JSON.stringify(readyRes.data?.status)}`
+  );
+  assert(typeof readyRes.data?.timestamp === 'string', `Readiness timestamp is valid ISO string`);
+  console.log(`    Readiness response time: ${readyRes.durationMs}ms`);
+
+  // --- 1b. Accessibility Routing & Amenity Catalog Readiness Probe ---
+  console.log('\n--- 1b. Accessibility Routing & Catalog Readiness Probe ---');
+  const accessibilityHealthUrl = `${AZURE_API_HOST}/api/accessibility/health`;
+  const requireAccessibilityRouting = process.env.REQUIRE_ACCESSIBILITY_ROUTING === 'true';
+  const accessibilityHealthRes = await probeWithRetry(accessibilityHealthUrl, {}, 2, 1500);
+  const routingInfo = accessibilityHealthRes.data?.routing;
+  const catalogInfo = accessibilityHealthRes.data?.catalog;
+  console.log(
+    `    Routing: configured=${Boolean(routingInfo?.configured)} healthy=${Boolean(routingInfo?.healthy)} version=${routingInfo?.networkVersion ?? 'unknown'} engine=${routingInfo?.engineVersion ?? 'none'} latencyMs=${routingInfo?.latencyMs ?? 'n/a'}${routingInfo?.reason ? ` reason=${routingInfo.reason}` : ''}`
+  );
+  console.log(
+    `    Catalog: version=${catalogInfo?.version ?? 'unknown'} amenities=${catalogInfo?.amenityCount ?? 0} snapshotLoaded=${Boolean(catalogInfo?.snapshotLoaded)} refreshedAt=${catalogInfo?.refreshedAt ?? 'unknown'}`
+  );
+  assert(
+    Boolean(routingInfo && catalogInfo),
+    `GET ${accessibilityHealthUrl} returned structured routing and catalog readiness metadata`,
+    `got HTTP ${accessibilityHealthRes.status} body=${JSON.stringify(accessibilityHealthRes.data)}`
+  );
+  if (routingInfo?.configured || requireAccessibilityRouting) {
+    assert(
+      accessibilityHealthRes.ok && routingInfo?.healthy === true,
+      `Accessibility routing is healthy when configured/required`,
+      `HTTP ${accessibilityHealthRes.status} reason=${routingInfo?.reason ?? accessibilityHealthRes.error ?? 'unhealthy'}`
+    );
+  } else {
+    assert(
+      accessibilityHealthRes.ok,
+      `GET ${accessibilityHealthUrl} returned HTTP 200 (routing unconfigured fail-closed)`,
+      `got HTTP ${accessibilityHealthRes.status}`
+    );
+  }
 
   // --- 2. Firebase Hosting SPA Probe ---
   console.log('\n--- 2. Firebase Hosting SPA Probe ---');
@@ -260,6 +314,24 @@ async function runSmokeTests() {
     invalidRadiusRes.data?.code === 'invalid_radius',
     `Invalid radius error code is 'invalid_radius'`,
     `got ${invalidRadiusRes.data?.code}`
+  );
+
+  // Deprecated batch watchlist monitor route must not return HTTP 503
+  const deprecatedBatchUrl = `${AZURE_API_HOST}/api/watchlists/monitor/batch`;
+  const deprecatedBatchRes = await probeWithRetry(
+    deprecatedBatchUrl,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    },
+    2,
+    1000,
+  );
+  assert(
+    deprecatedBatchRes.status === 404,
+    `Deprecated POST /api/watchlists/monitor/batch is removed (HTTP 404, not 503)`,
+    `got HTTP ${deprecatedBatchRes.status}`
   );
 
   // --- 5. Upstream Connector Contract Probes (BigQuery dryRun & OpenAQ v3 Schema) ---
