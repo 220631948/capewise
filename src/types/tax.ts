@@ -3,7 +3,7 @@
  * FILE: src/types/tax.ts
  * PURPOSE:
  *   Domain contracts, interfaces, and validation schemas for South
- *   African property tax intelligence, focusing on the SARS Section 13quad
+ *   African property tax intelligence, focusing on the SARS Section 13quat
  *   Urban Development Zone (UDZ) accelerated tax depreciation incentive.
  *
  * RESPONSIBILITIES:
@@ -33,15 +33,18 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-14: Initial creation for Antigravity Boost Product Evolution.
- *   - 2026-09-14 (Review Hardening): Added UdzAcquisitionMode supporting Section 13quad(3)
+ *   - 2026-09-14 (Review Hardening): Added UdzAcquisitionMode supporting Section 13quat(3)
  *     developer deemed cost ratios (55% new, 30% refurbishment), completed flag on
  *     SarsComplianceRequirement, and deemedQualifyingPercent on calculation results.
  *   - 2026-09-14 (UDZ Task 2): Added boundaryQuality ('indicative-approximate' literal)
  *     + provenanceNote to UdzZoneBoundary and UdzEligibilityResult — bundled polygons
  *     are hand-drawn approximations, never statutory demarcations.
+ *   - 2027-01-01: Added Income Tax Act Section 1(1) low-cost residential unit cap,
+ *     1% monthly rental cap confirmation, and Section 13quat(5) 31 March 2030 sunset
+ *     contracts on UdzCalculationInput and UdzAmortizationResult.
  *
  * AI AGENT NOTES:
- *   - Strictly adheres to SARS Section 13quad statutory rules.
+ *   - Strictly adheres to SARS Section 13quat statutory rules.
  *   - Coordinates must be EPSG:4326 [longitude, latitude].
  * ============================================================
  */
@@ -53,7 +56,20 @@ import {
 
 export type UdzProjectType = 'refurbishment' | 'new_erection' | 'low_cost_residential';
 
+export type UdzResidentialUnitType = 'apartment' | 'standalone';
+
 export type UdzAcquisitionMode = 'direct_cost' | 'developer_new' | 'developer_refurb';
+
+export interface UdzLowCostEligibilityResult {
+  eligible: boolean;
+  unitType: UdzResidentialUnitType;
+  costCapZar: number;
+  unitCostZar: number | null;
+  lowCostRentalCapConfirmed: boolean;
+  bringIntoUseDate: string | null;
+  sunsetDate: string;
+  ineligibleReasons: string[];
+}
 
 export type TaxEntity = 'corporate' | 'individual_trust';
 
@@ -91,6 +107,8 @@ export interface UdzAmortizationResult {
   sarsRequirements: SarsComplianceRequirement[];
   statutoryReference: string;
   disclaimer: string;
+  lowCostEligibility?: UdzLowCostEligibilityResult;
+  ineligibleReasons?: string[];
 }
 
 export interface UdzZoneBoundary {
@@ -142,6 +160,14 @@ export interface UdzCalculationInput {
   marginalTaxRatePercent?: number; // default 27% corporate
   discountRatePercent?: number; // default 10%
   coord?: [number, number]; // [lon, lat]
+  /** Residential unit typology for Section 1(1) low-cost cap (R350,000 apartment vs R300,000 standalone). */
+  unitType?: UdzResidentialUnitType;
+  /** Cost per residential unit in ZAR (excluding land) for Section 1(1) low-cost residential cap enforcement. */
+  unitCostZar?: number;
+  /** Explicit confirmation that monthly rental does not exceed 1% of unit cost per Section 1(1). */
+  lowCostRentalCapConfirmed?: boolean;
+  /** Projected bring-into-use ISO date (YYYY-MM-DD) checked against the 31 March 2030 Section 13quat(5) sunset. */
+  bringIntoUseDate?: string;
 }
 
 export type UdzPurchaseMode = 'direct_cost' | 'developer_purchase';

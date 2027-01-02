@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Core analytical and spatial engine for evaluating property eligibility
  *   and computing accelerated depreciation amortization schedules under
- *   Section 13quad of the South African Income Tax Act (Urban Development Zones).
+ *   Section 13quat of the South African Income Tax Act (Urban Development Zones).
  *
  * RESPONSIBILITIES:
  *   - Evaluate EPSG:4326 parcel coordinates against CoCT UDZ spatial polygons
@@ -83,7 +83,9 @@ import {
   UdzAmortizationResult,
   UdzCalculationInput,
   UdzComparisonInput,
+  UdzLowCostEligibilityResult,
   UdzRefurbishmentComparisonResult,
+  UdzResidentialUnitType,
   UdzYearSchedule,
   assertValidWgs84Coord
 } from '@/types/tax';
@@ -92,6 +94,18 @@ import {
   COCT_UDZ_GEOJSON,
   SARS_UDZ_METADATA
 } from '@/data/coctUdzBoundaries';
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isBringIntoUseDatePastSunset(
+  bringIntoUseDate?: string | null,
+  sunsetDate: string = SARS_UDZ_METADATA.lowCostStatutoryLimits.sunsetDate
+): boolean {
+  if (!bringIntoUseDate || typeof bringIntoUseDate !== 'string') return false;
+  const trimmed = bringIntoUseDate.trim();
+  if (!ISO_DATE_RE.test(trimmed)) return false;
+  return trimmed > sunsetDate;
+}
 
 export class UdzTaxService {
   /**
@@ -158,7 +172,7 @@ export class UdzTaxService {
         statutoryAct: SARS_UDZ_METADATA.actName,
         authority: 'City of Cape Town & South African Revenue Service (SARS)',
         gazettedNotice: SARS_UDZ_METADATA.gazettedNotice,
-        qualifyingPeriod: 'Section 13quad tax incentive applicable to qualifying building erections and refurbishments.'
+        qualifyingPeriod: 'Section 13quat tax incentive applicable to qualifying building erections and refurbishments brought into use on or before 31 March 2030.'
       };
     }
 
@@ -191,9 +205,77 @@ export class UdzTaxService {
   }
 
   /**
+   * Evaluates Income Tax Act No. 58 of 1962 Section 1(1) low-cost residential unit
+   * statutory caps (R350,000 apartment / R300,000 standalone, 1% monthly rental cap
+   * confirmation) and Section 13quat(5) sunset date (31 March 2030).
+   */
+  public static evaluateLowCostResidentialEligibility(input: {
+    unitType?: UdzResidentialUnitType;
+    unitCostZar?: number | null;
+    lowCostRentalCapConfirmed?: boolean;
+    bringIntoUseDate?: string | null;
+  }): UdzLowCostEligibilityResult {
+    const unitType: UdzResidentialUnitType = input.unitType ?? 'apartment';
+    const limits = SARS_UDZ_METADATA.lowCostStatutoryLimits;
+    const costCapZar =
+      unitType === 'standalone' ? limits.standaloneCostCapZar : limits.apartmentCostCapZar;
+    const numericCost =
+      input.unitCostZar !== undefined && input.unitCostZar !== null
+        ? Number(input.unitCostZar)
+        : null;
+    const unitCostZar =
+      numericCost !== null && Number.isFinite(numericCost) ? Math.round(numericCost) : null;
+    const lowCostRentalCapConfirmed = input.lowCostRentalCapConfirmed === true;
+    const bringIntoUseDate =
+      typeof input.bringIntoUseDate === 'string' && input.bringIntoUseDate.trim()
+        ? input.bringIntoUseDate.trim()
+        : null;
+
+    const ineligibleReasons: string[] = [];
+
+    if (unitCostZar === null || unitCostZar <= 0) {
+      ineligibleReasons.push(
+        `Unit construction cost is required to verify the Income Tax Act Section 1(1) low-cost ${unitType} cap (R ${costCapZar.toLocaleString('en-ZA')}).`
+      );
+    } else if (unitCostZar > costCapZar) {
+      ineligibleReasons.push(
+        `Unit cost of R ${unitCostZar.toLocaleString('en-ZA')} exceeds the Income Tax Act Section 1(1) low-cost ${unitType} cap of R ${costCapZar.toLocaleString('en-ZA')}.`
+      );
+    }
+
+    if (!lowCostRentalCapConfirmed) {
+      ineligibleReasons.push(
+        'Monthly rental cap of 1% of unit cost under Income Tax Act Section 1(1) is not confirmed.'
+      );
+    }
+
+    if (bringIntoUseDate && !ISO_DATE_RE.test(bringIntoUseDate)) {
+      ineligibleReasons.push(
+        'Bring-into-use date must be a valid ISO date (YYYY-MM-DD) on or before the 31 March 2030 Section 13quat(5) sunset.'
+      );
+    } else if (isBringIntoUseDatePastSunset(bringIntoUseDate, limits.sunsetDate)) {
+      ineligibleReasons.push(
+        `Projected bring-into-use date (${bringIntoUseDate}) is past the 31 March 2030 Section 13quat(5) statutory sunset date.`
+      );
+    }
+
+    return {
+      eligible: ineligibleReasons.length === 0,
+      unitType,
+      costCapZar,
+      unitCostZar,
+      lowCostRentalCapConfirmed,
+      bringIntoUseDate,
+      sunsetDate: limits.sunsetDate,
+      ineligibleReasons,
+    };
+  }
+
+  /**
    * Calculates the full multi-year accelerated depreciation amortization schedule,
    * annual tax write-offs, cash tax savings, and Net Present Value (NPV),
-   * accounting for Section 13quad(3) developer deemed acquisition costs.
+   * accounting for Section 13quat(3) developer deemed acquisition costs and
+   * Section 1(1) / Section 13quat(3A)(a) / Section 13quat(5) statutory limits.
    */
   public static calculateAmortization(input: UdzCalculationInput): UdzAmortizationResult {
     const rawCapex = Math.max(0, Number(input.capexZar) || 0);
@@ -220,6 +302,67 @@ export class UdzTaxService {
     const discountRate = discountRatePercent / 100;
 
     const projectType = input.projectType;
+    const baseDisclaimer =
+      'Advisory tax simulation under SARS Section 13quat. Final claims require formal documentation — including a certificate issued by the municipality confirming that the building is located within an urban development zone, and the exclusion of land cost from qualifying expenditure — and verification by a registered tax practitioner.';
+
+    const sunsetDate = SARS_UDZ_METADATA.lowCostStatutoryLimits.sunsetDate;
+    const isPastSunset = isBringIntoUseDatePastSunset(input.bringIntoUseDate, sunsetDate);
+
+    if (projectType === 'low_cost_residential') {
+      const lowCostEligibility = UdzTaxService.evaluateLowCostResidentialEligibility({
+        unitType: input.unitType,
+        unitCostZar: input.unitCostZar,
+        lowCostRentalCapConfirmed: input.lowCostRentalCapConfirmed,
+        bringIntoUseDate: input.bringIntoUseDate,
+      });
+
+      if (!lowCostEligibility.eligible) {
+        return {
+          projectType,
+          acquisitionMode: mode,
+          deemedQualifyingPercent: Math.round(deemedRate * 100),
+          rawExpenditureZar: rawCapex,
+          totalQualifyingCapexZar: 0,
+          marginalTaxRatePercent: taxRatePercent,
+          discountRatePercent: discountRatePercent,
+          totalWriteOffZar: 0,
+          totalTaxSavingsZar: 0,
+          npvTaxSavingsZar: 0,
+          annualSchedule: [],
+          sarsRequirements: SARS_UDZ_METADATA.complianceChecklist.map(r => ({
+            ...r,
+            completed: false
+          })),
+          statutoryReference: SARS_UDZ_METADATA.actName,
+          disclaimer: baseDisclaimer,
+          lowCostEligibility,
+          ineligibleReasons: lowCostEligibility.ineligibleReasons,
+        };
+      }
+    } else if (isPastSunset) {
+      const sunsetReason = `Projected bring-into-use date (${input.bringIntoUseDate}) is past the 31 March 2030 Section 13quat(5) statutory sunset date.`;
+      return {
+        projectType,
+        acquisitionMode: mode,
+        deemedQualifyingPercent: Math.round(deemedRate * 100),
+        rawExpenditureZar: rawCapex,
+        totalQualifyingCapexZar: 0,
+        marginalTaxRatePercent: taxRatePercent,
+        discountRatePercent: discountRatePercent,
+        totalWriteOffZar: 0,
+        totalTaxSavingsZar: 0,
+        npvTaxSavingsZar: 0,
+        annualSchedule: [],
+        sarsRequirements: SARS_UDZ_METADATA.complianceChecklist.map(r => ({
+          ...r,
+          completed: false
+        })),
+        statutoryReference: SARS_UDZ_METADATA.actName,
+        disclaimer: baseDisclaimer,
+        ineligibleReasons: [sunsetReason],
+      };
+    }
+
     let yearsCount = 5;
     const rates: number[] = [];
 
@@ -272,7 +415,7 @@ export class UdzTaxService {
       });
     }
 
-    return {
+    const result: UdzAmortizationResult = {
       projectType,
       acquisitionMode: mode,
       deemedQualifyingPercent: Math.round(deemedRate * 100),
@@ -289,8 +432,19 @@ export class UdzTaxService {
         completed: false
       })),
       statutoryReference: SARS_UDZ_METADATA.actName,
-      disclaimer: 'Advisory tax simulation under SARS Section 13quad. Final claims require formal documentation — including a certificate issued by the municipality confirming that the building is located within an urban development zone, and the exclusion of land cost from qualifying expenditure — and verification by a registered tax practitioner.'
+      disclaimer: baseDisclaimer
     };
+
+    if (projectType === 'low_cost_residential') {
+      result.lowCostEligibility = UdzTaxService.evaluateLowCostResidentialEligibility({
+        unitType: input.unitType,
+        unitCostZar: input.unitCostZar,
+        lowCostRentalCapConfirmed: input.lowCostRentalCapConfirmed,
+        bringIntoUseDate: input.bringIntoUseDate,
+      });
+    }
+
+    return result;
   }
 
   /**

@@ -106,7 +106,14 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
     assert.ok(html.includes('Stacked Incentive Summary'));
     assert.ok(html.includes('Draft CoCT Inclusionary Housing Policy'));
     assert.ok(html.includes('Promulgated Statutory Schedules'));
-    assert.ok(html.includes('Indicative Approximate Spatial Boundaries'));
+    assert.ok(html.includes('Gazetted SHRZ &amp; Indicative UDZ Spatial Boundaries'));
+    assert.ok(html.includes('Pre-Checkout Statutory Verification Summary'));
+    assert.ok(html.includes('R 0 — Ineligible for Section 13quat(3A)(a)'));
+    assert.equal(html.includes('value="SR1"'), false, 'SR1 must not appear in manual zone selector');
+    assert.equal(html.includes('value="SR2"'), false, 'SR2 must not appear in manual zone selector');
+    assert.equal(html.includes('Section 13quad'), false, 'Rendered HTML must not contain Section 13quad typo');
+    assert.equal(html.includes('Government Gazette No. 26860'), false, 'Rendered HTML must not cite Gazette 26860');
+    assert.equal(html.includes('Western Cape Provincial Gazette'), false, 'Rendered HTML must not cite Western Cape Provincial Gazette for SHRZ');
     assert.ok(html.includes(getPopiaWarrantyNotice()));
     assert.ok(html.includes(DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel));
     assert.ok(html.includes(CREDIT_PACK_CATALOG.pack_5.name));
@@ -147,7 +154,7 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
     assert.ok(failClosedHtml.includes('Valid WGS84 [longitude, latitude] parcel coordinates are missing.'));
     assert.ok(failClosedHtml.includes('Draft CoCT Inclusionary Housing Policy'));
     assert.ok(failClosedHtml.includes('Promulgated Statutory Schedules'));
-    assert.ok(failClosedHtml.includes('Indicative Approximate Spatial Boundaries'));
+    assert.ok(failClosedHtml.includes('Gazetted SHRZ &amp; Indicative UDZ Spatial Boundaries'));
   });
 
   it('handles 409 suburb disambiguation, fail-closed invalid coordinates, and lazy Tier 2 checkout modal handoff', async () => {
