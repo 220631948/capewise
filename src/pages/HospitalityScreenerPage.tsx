@@ -114,6 +114,7 @@ import {
   parseHospitalityUse,
   parseHospitalityZone,
 } from '@/utils/hospitalityScreenerUrl';
+import { buildLiquorScreenerPath } from '@/utils/liquorScreenerUrl';
 import {
   isValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
@@ -490,6 +491,37 @@ export const HospitalityScreenerPage: React.FC = () => {
               );
             })}
           </div>
+
+          {usePreset === 'liquor_hospitality' && (
+            <div
+              role="region"
+              aria-label="Dedicated WCLA Liquor Screener"
+              className="rounded-xl border border-primary-500/30 bg-primary-500/10 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+            >
+              <div className="space-y-1">
+                <p className="text-xs font-mono font-bold uppercase tracking-wider text-primary-400 flex items-center gap-1.5">
+                  <Wine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Dedicated WCLA Liquor &amp; Trading-Hours Screener
+                </p>
+                <p className="text-xs text-fg-secondary">
+                  Need Western Cape Liquor Act Section 36 licence-type rules, CoCT 2013 Liquor By-law
+                  trading hours, and a standalone {`R${DOSSIER_TIERS.TIER_3_LIQUOR_SITING.priceZar}`} WCLA Liquor Siting Dossier? Continue with your
+                  current erf and zoning prefilled.
+                </p>
+              </div>
+              <Link
+                to={buildLiquorScreenerPath({
+                  erf: activeErfNumber || erfInput || undefined,
+                  suburb: activeSuburb || suburbInput || undefined,
+                  zone: zoneCode,
+                })}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-primary-fill px-4 py-2 text-xs font-semibold text-fg-on-primary hover:opacity-95 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <span>Open WCLA Liquor Screener</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              </Link>
+            </div>
+          )}
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1145,6 +1177,12 @@ export const HospitalityScreenerPage: React.FC = () => {
               and legal town-planning sign-off remain outside the scope of this desk screener.
             </span>
             <div className="flex flex-wrap items-center gap-4">
+              <Link
+                to="/inclusionary-housing"
+                className="inline-flex min-h-[44px] items-center text-primary-400 hover:underline underline-offset-4"
+              >
+                Inclusionary &amp; SHRZ Screener
+              </Link>
               <Link
                 to="/str-screener"
                 className="inline-flex min-h-[44px] items-center text-primary-400 hover:underline underline-offset-4"

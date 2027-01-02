@@ -30,7 +30,7 @@ import { FACTUAL_RECORD_STATUTORY_BASIS } from '@/services/dossierStatutoryConst
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'TIER_3_LIQUOR_SITING';
 export type DossierPrivacyMode = 'no_pi' | 'standard';
 
 export const DEFAULT_DOSSIER_PRIVACY_MODE: DossierPrivacyMode = 'no_pi';
@@ -81,22 +81,34 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
     summary:
       'Adds buildable floor-area envelope, environmental hazard screening, Section 42 departure delta analysis, hard-blocker checks, and verification seal.',
   },
+  TIER_3_LIQUOR_SITING: {
+    id: 'TIER_3_LIQUOR_SITING',
+    title: 'WCLA Liquor Licensing Public-Interest Siting Dossier',
+    shortLabel: 'WCLA Liquor (R550)',
+    priceZar: 550,
+    statutoryBasis: 'WCLA Act 4 of 2008 (Sections 34, 36 & 59) & CoCT 2013 Liquor By-law',
+    summary:
+      'DMS 2015 liquor zoning rights, CoCT 2013 trading-hours category & Section 6 triggers, 500m sensitive-site proximity table, ward-notice metadata, and verification seal.',
+  },
 };
 
 export interface DossierFeatureRow {
   label: string;
   tier1: boolean | string;
   tier2: boolean | string;
+  tier3: boolean | string;
 }
 
 const COMPARISON_ROWS: DossierFeatureRow[] = [
-  { label: 'One-time parcel price', tier1: 'R199', tier2: 'R450' },
-  { label: 'Cadastral extent & DMS zoning', tier1: true, tier2: true },
-  { label: 'GV2025 & post-SAPOA annual rates', tier1: true, tier2: true },
-  { label: 'Environmental hazard screening', tier1: false, tier2: true },
-  { label: 'Buildable envelope & setbacks', tier1: false, tier2: true },
-  { label: 'Section 42 departure & blockers', tier1: false, tier2: true },
-  { label: 'Verification seal (/verify/:sealId)', tier1: true, tier2: true },
+  { label: 'One-time parcel price', tier1: 'R199', tier2: 'R450', tier3: 'R550' },
+  { label: 'Cadastral extent & DMS zoning', tier1: true, tier2: true, tier3: true },
+  { label: 'GV2025 & post-SAPOA annual rates', tier1: true, tier2: true, tier3: false },
+  { label: 'Environmental hazard screening', tier1: false, tier2: true, tier3: false },
+  { label: 'Buildable envelope & setbacks', tier1: false, tier2: true, tier3: false },
+  { label: 'Section 42 departure & blockers', tier1: false, tier2: true, tier3: false },
+  { label: 'WCLA Act 4 of 2008 zoning & trading hours', tier1: false, tier2: false, tier3: true },
+  { label: '500m sensitive-site & ward notice', tier1: false, tier2: false, tier3: true },
+  { label: 'Verification seal (/verify/:sealId)', tier1: true, tier2: true, tier3: true },
 ];
 
 export const SAMPLE_SEA_POINT_PDF_HREF = '/samples/capewise-sample-sea-point.pdf';
@@ -181,6 +193,8 @@ export interface DossierTierComparisonTableProps {
   privacyMode?: DossierPrivacyMode;
   onSelectPrivacyMode?: (mode: DossierPrivacyMode) => void;
   variant?: 'full' | 'compact';
+  /** Prior Tier 1 paid credit in ZAR (display-only; server re-verifies on checkout). */
+  upgradeCreditZar?: number;
   className?: string;
 }
 
@@ -210,10 +224,17 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
   privacyMode = DEFAULT_DOSSIER_PRIVACY_MODE,
   onSelectPrivacyMode,
   variant = 'full',
+  upgradeCreditZar = 0,
   className,
 }) => {
-  const tiers = [DOSSIER_TIERS.TIER_1_FACTUAL, DOSSIER_TIERS.TIER_2_FEASIBILITY];
+  const tiers = [
+    DOSSIER_TIERS.TIER_1_FACTUAL,
+    DOSSIER_TIERS.TIER_2_FEASIBILITY,
+    DOSSIER_TIERS.TIER_3_LIQUOR_SITING,
+  ];
   const isCompact = variant === 'compact';
+  const effectiveCredit = upgradeCreditZar > 0 ? Math.min(DOSSIER_TIERS.TIER_1_FACTUAL.priceZar, upgradeCreditZar) : 0;
+  const tier2DisplayPrice = Math.max(0, DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar - effectiveCredit);
   const [internalPrivacyMode, setInternalPrivacyMode] = React.useState<DossierPrivacyMode>(privacyMode);
 
   React.useEffect(() => {
@@ -239,7 +260,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
       )}
     >
       {/* Interactive Tier Selector Cards */}
-      <div className={cn('grid gap-2', isCompact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
+      <div className={cn('grid gap-2', isCompact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3')}>
         {tiers.map((tier) => {
           const isSelected = selectedProfile === tier.id;
           const baseCardClass = cn(
@@ -249,6 +270,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               : 'border-border-default bg-elevated hover:border-primary-500/60'
           );
 
+          const isUpgradeTier = tier.id === 'TIER_2_FEASIBILITY' && effectiveCredit > 0;
           const inner = (
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -258,9 +280,22 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
                   {tier.statutoryBasis}
                 </p>
               </div>
-              <span className="shrink-0 text-sm font-mono font-bold text-primary-600 dark:text-primary-400">
-                R{tier.priceZar}
-              </span>
+              <div className="shrink-0 text-right">
+                {isUpgradeTier ? (
+                  <>
+                    <span className="block text-[11px] font-mono text-fg-secondary line-through">
+                      R{tier.priceZar}
+                    </span>
+                    <span className="block text-sm font-mono font-bold text-state-success">
+                      R{tier2DisplayPrice}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-sm font-mono font-bold text-primary-600 dark:text-primary-400">
+                    R{tier.priceZar}
+                  </span>
+                )}
+              </div>
             </div>
           );
 
@@ -303,6 +338,9 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
             <TableHead className="h-auto py-2 px-2.5 text-center font-bold text-primary-600 dark:text-primary-400">
               Tier 2 (R450)
             </TableHead>
+            <TableHead className="h-auto py-2 px-2.5 text-center font-bold text-primary-700 dark:text-primary-300">
+              WCLA Liquor (R550)
+            </TableHead>
           </tr>
         </thead>
         <tbody className="divide-y divide-border-default bg-elevated">
@@ -316,6 +354,9 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               </td>
               <td className="py-1.5 px-2.5 text-center">
                 {renderCellValue(row.tier2, 'Tier 2')}
+              </td>
+              <td className="py-1.5 px-2.5 text-center">
+                {renderCellValue(row.tier3, 'WCLA Liquor')}
               </td>
             </tr>
           ))}

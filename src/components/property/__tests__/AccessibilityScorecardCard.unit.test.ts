@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Unit tests for AccessibilityScorecardCard (PBI-053).
  *   Verifies 15-minute city walk score rendering, amenity counts,
- *   loading skeletons, and mandatory straight-line estimate notice.
+ *   loading skeletons, error notices, and routed street-network provenance notice.
  * ============================================================
  */
 
@@ -47,13 +47,25 @@ test('AccessibilityScorecardCard renders scores and amenity counts accurately', 
   assert.ok(html.includes('MyCiTi Stops'));
 });
 
-test('AccessibilityScorecardCard displays mandatory Straight-Line Estimate notice', () => {
+test('AccessibilityScorecardCard displays straight-line estimate notice without internal spec marker when contours are absent', () => {
   const html = renderToStaticMarkup(
     React.createElement(AccessibilityScorecardCard, { scorecard: MOCK_SCORECARD })
   );
 
   assert.ok(html.includes('Straight-Line Estimate Notice'));
-  assert.ok(html.includes('geodesic distance estimates'));
+  assert.ok(!html.includes('SPEC-UPDATE-087'), 'must not leak internal spec governance marker');
+});
+
+test('AccessibilityScorecardCard renders explicit error notice when error prop is provided', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(AccessibilityScorecardCard, {
+      scorecard: null,
+      error: 'Accessibility scorecard request failed (HTTP 503).',
+    })
+  );
+
+  assert.ok(html.includes('Data unavailable'));
+  assert.ok(html.includes('Accessibility scorecard request failed (HTTP 503).'));
 });
 
 test('AccessibilityScorecardCard renders loading skeleton when requested', () => {
@@ -107,4 +119,63 @@ test('AccessibilityScorecardCard renders explicit unavailable state when scoreca
   assert.ok(!html.includes('74'), 'must not render fabricated Walk Score 74');
   assert.ok(!html.includes('68'), 'must not render fabricated Transit Score 68');
   assert.ok(!html.includes('Walkable Metro'), 'must not render static Walkable Metro badge');
+});
+
+test('AccessibilityScorecardCard renders network-routed provenance notice when contours are present', () => {
+  const routedScorecard: AccessibilityScorecard = {
+    ...MOCK_SCORECARD,
+    isochroneContours: {
+      minutes5: {
+        type: 'Feature',
+        properties: { minutes: 5 },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.42, -33.93], [18.43, -33.93], [18.43, -33.92], [18.42, -33.92], [18.42, -33.93]]],
+        },
+      },
+      minutes10: {
+        type: 'Feature',
+        properties: { minutes: 10 },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.41, -33.94], [18.44, -33.94], [18.44, -33.91], [18.41, -33.91], [18.41, -33.94]]],
+        },
+      },
+      minutes15: {
+        type: 'Feature',
+        properties: { minutes: 15 },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[18.4, -33.95], [18.45, -33.95], [18.45, -33.9], [18.4, -33.9], [18.4, -33.95]]],
+        },
+      },
+      networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+    },
+    provenance: {
+      networkVersion: 'OSM_WESTERN_CAPE_2026_Q4',
+      evidenceTier: 'Tier 0',
+    },
+  };
+
+  const html = renderToStaticMarkup(
+    React.createElement(AccessibilityScorecardCard, { scorecard: routedScorecard })
+  );
+
+  assert.ok(html.includes('Network-Routed Catchment (OSM_WESTERN_CAPE_2026_Q4)'));
+  assert.ok(html.includes('pedestrian street network'));
+  assert.ok(!html.includes('Straight-Line Estimate Notice'));
+  assert.ok(!html.includes('SPEC-UPDATE-087'));
+});
+
+test('AccessibilityScorecardCard renders accessible retry button when onRetry is provided on unavailable state', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(AccessibilityScorecardCard, {
+      scorecard: null,
+      error: 'Routing timed out.',
+      onRetry: () => {},
+    })
+  );
+
+  assert.ok(html.includes('Routing timed out.'));
+  assert.ok(html.includes('Retry routing lookup'));
 });

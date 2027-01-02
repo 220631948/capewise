@@ -54,6 +54,7 @@ import {
 } from '../../server/services/csvEnrichmentService.ts';
 import { createOsmGeocoderTool } from '../../agent-core/tools/osmGeocoder.ts';
 import type { AgentEngineDeps, AgentToolContext } from '../../agent-core/types';
+import { createAgentGeocoderAdapter } from '../../server/services/geocodingAdapter.ts';
 
 const BASE_TOOL_CTX: AgentToolContext = {
   userId: 'user-1',
@@ -66,6 +67,7 @@ const BASE_TOOL_CTX: AgentToolContext = {
 function makeEngineDeps(fetchImpl: typeof fetch): AgentEngineDeps {
   return {
     fetch: fetchImpl,
+    geocoder: createAgentGeocoderAdapter({ fetchImpl }),
     now: () => new Date(),
     newId: () => 'id-1',
   };
