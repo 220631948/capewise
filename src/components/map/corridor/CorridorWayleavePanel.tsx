@@ -357,9 +357,11 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
         {/* Empty State */}
         {!isScreening && !result && !screeningError && (
           <div className="rounded-xl border border-dashed border-border-default bg-canvas p-3 text-xs text-fg-secondary leading-relaxed">
-            Click <strong className="text-fg-primary">Draw trench route</strong> and sketch a
-            polyline along the street alignment (double-click to finish) to compute trench length,
-            homes passed per kilometer, and wayleave conflicts.
+            Activate <strong className="text-fg-primary">Draw trench route</strong>, then click
+            along the street alignment or pan the center reticle with{' '}
+            <strong className="text-fg-primary">Drop vertex</strong> (Space) and{' '}
+            <strong className="text-fg-primary">Finish shape</strong> (Enter / double-click) to
+            compute trench length, homes passed per kilometer, and wayleave conflicts.
           </div>
         )}
 

@@ -90,6 +90,49 @@ describe('OsmSensitiveSiteProvider — classification, failover, and Null Island
     assert.equal(governed.data.counts.agedCare, 1);
     assert.ok(governed.data.sites[0].distanceMeters <= governed.data.sites[1].distanceMeters);
   });
+
+  it('bounds total failover duration across hanging mirrors within timeoutMs', async () => {
+    let calls = 0;
+    const hangingFetch: typeof fetch = (_input, init) => {
+      calls += 1;
+      return new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) {
+          reject(signal.reason ?? new DOMException('Aborted', 'TimeoutError'));
+          return;
+        }
+        signal?.addEventListener(
+          'abort',
+          () => {
+            reject(signal.reason ?? new DOMException('Aborted', 'TimeoutError'));
+          },
+          { once: true },
+        );
+      });
+    };
+
+    const provider = new OsmSensitiveSiteProvider({
+      mirrors: [
+        'https://mirror-1.example/api',
+        'https://mirror-2.example/api',
+        'https://mirror-3.example/api',
+      ],
+      timeoutMs: 180,
+      fetchFn: hangingFetch,
+    });
+
+    const started = Date.now();
+    await assert.rejects(
+      () => provider.getSensitiveSitesNearParcel(CBD_COORDS, 500, { bypassCache: true }),
+      /failed across all mirrors/i,
+    );
+    const elapsedMs = Date.now() - started;
+    assert.ok(calls >= 1 && calls <= 3, `expected 1..3 mirror attempts, got ${calls}`);
+    assert.ok(
+      elapsedMs < 450,
+      `expected total mirror failover to stay within overall timeoutMs budget, took ${elapsedMs}ms`,
+    );
+  });
 });
 
 describe('LiquorSensitiveSiteScreener — 500m spatial buffer, ward resolution & fail-closed attestations', () => {
