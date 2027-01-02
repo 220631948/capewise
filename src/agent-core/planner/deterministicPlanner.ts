@@ -70,6 +70,10 @@
  *     and parcel_potential_score.
  *   - 2026-12-31: Added corridor_screening intent, keyword rules, half-width
  *     extractor, and deterministic plan builder for spatial_corridor_buffer.
+ *   - 2027-01-01: Added infrastructure_siting intent, keyword rules, asset
+ *     profile extractor (5g_mast, ev_charging_hub, grid_scale_bess), precedence
+ *     ahead of parcel_due_diligence/grid_capacity, and deterministic plan
+ *     chaining cct_zoning into infrastructure_siting_screen.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -90,6 +94,7 @@ import type {
   CoctWaterMeterSizeMm,
 } from '../../services/municipalRatesService';
 import type { DcLandUseCategory } from '../../types/planning';
+import type { InfrastructureAssetProfile } from '../../types/infrastructureSiting';
 
 const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   parcels_in_buffer: [
@@ -338,6 +343,42 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'centerline',
     'centreline',
   ],
+  infrastructure_siting: [
+    'infrastructure siting',
+    '5g mast',
+    '5g tower',
+    '5g base station',
+    '5g siting',
+    '5g_mast',
+    'telecom mast',
+    'telecom tower',
+    'telecommunications mast',
+    'cell mast',
+    'cell tower',
+    'cellular mast',
+    'base transceiver',
+    'tmip',
+    'item 130',
+    'ev charging',
+    'ev fast-charging',
+    'ev fast charging',
+    'ev charger',
+    'ev hub',
+    'ev_charging_hub',
+    'electric vehicle charging',
+    'fast-charging hub',
+    'fast charging hub',
+    'charging hub',
+    'bess',
+    'grid_scale_bess',
+    'battery energy storage',
+    'battery storage',
+    'grid-scale battery',
+    'grid scale battery',
+    'utility-scale battery',
+    'utility scale battery',
+    'energy storage system',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
@@ -364,6 +405,7 @@ export function classifyIntent(query: string): AgentIntent {
     site_assembly: 0,
     parcel_comparison: 0,
     corridor_screening: 0,
+    infrastructure_siting: 0,
   };
   for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
     Exclude<AgentIntent, 'unknown'>,
@@ -378,6 +420,11 @@ export function classifyIntent(query: string): AgentIntent {
   // Linear corridor / wayleave screening outranks generic circular buffer matching.
   if (scores.corridor_screening > 0) {
     return 'corridor_screening';
+  }
+  // Infrastructure siting (5G mast, EV charging hub, grid-scale BESS) outranks
+  // generic parcel_due_diligence ("feasibility") and grid_capacity ("substation").
+  if (scores.infrastructure_siting > 0) {
+    return 'infrastructure_siting';
   }
   // Composite due diligence wins when explicitly requested alongside domain words.
   if (scores.parcel_due_diligence > 0) {
@@ -471,6 +518,50 @@ export function extractCorridorHalfWidthMeters(query: string): number | undefine
   if (!match) return undefined;
   const value = Number(match[1] ?? match[2]);
   return Number.isFinite(value) && value > 0 && value <= 5_000 ? value : undefined;
+}
+
+const INFRA_SITING_BESS_PATTERN =
+  /\b(?:grid[- ]?scale\s+bess|grid_scale_bess|bess|battery\s+(?:energy\s+)?storage|(?:grid|utility)[- ]?scale\s+battery|energy\s+storage\s+system)\b/i;
+
+const INFRA_SITING_EV_PATTERN =
+  /\b(?:ev_charging_hub|ev\s+(?:fast[- ]?charging|charging|charger|hub)|electric\s+vehicle\s+charging|(?:fast[- ]?)?charging\s+hub)\b/i;
+
+const INFRA_SITING_5G_PATTERN =
+  /\b(?:5g_mast|5g\s+(?:mast|tower|base\s+station|siting)|telecom(?:munications?)?\s+(?:mast|tower)|cell(?:ular)?\s+(?:mast|tower)|base\s+transceiver|tmip|item\s+130)\b/i;
+
+export function extractInfrastructureSitingProfile(
+  query: string
+): InfrastructureAssetProfile {
+  if (INFRA_SITING_BESS_PATTERN.test(query)) {
+    return 'grid_scale_bess';
+  }
+  if (INFRA_SITING_EV_PATTERN.test(query)) {
+    return 'ev_charging_hub';
+  }
+  if (INFRA_SITING_5G_PATTERN.test(query)) {
+    return '5g_mast';
+  }
+  return 'grid_scale_bess';
+}
+
+export function extractInfrastructureSitingInputs(query: string): {
+  profile: InfrastructureAssetProfile;
+  zoningCode?: string;
+  parcelSg26?: string;
+  erfAreaSqm?: number;
+} {
+  const profile = extractInfrastructureSitingProfile(query);
+  const { zoningCodes } = extractBylawHints(query);
+  const zoningCode = zoningCodes?.[0];
+  const sg26Match = query.match(/\b(C\d{19,25})\b/i);
+  const erfAreaSqm = extractParcelAreaSqm(query);
+
+  return {
+    profile,
+    ...(zoningCode ? { zoningCode } : {}),
+    ...(sg26Match ? { parcelSg26: sg26Match[1].toUpperCase() } : {}),
+    ...(erfAreaSqm !== undefined ? { erfAreaSqm } : {}),
+  };
 }
 
 export function extractBylawHints(query: string): {
@@ -1453,6 +1544,44 @@ export function plan(request: RunRequest): AgentPlan {
           maxFeatures: 50,
         },
         rationale: 'Screen intersecting Cape Town cadastral parcels along the buffered corridor.',
+      });
+    }
+  } else if (intent === 'infrastructure_siting') {
+    if (!center) {
+      return fallback(query, 'infrastructure_siting', 'center coordinates are required');
+    }
+    const sitingInputs = extractInfrastructureSitingInputs(query);
+    if (sitingInputs.zoningCode) {
+      steps.push({
+        stepId: '1',
+        toolName: 'infrastructure_siting_screen',
+        input: {
+          center,
+          profile: sitingInputs.profile,
+          zoningCode: sitingInputs.zoningCode,
+          ...(sitingInputs.parcelSg26 ? { parcelSg26: sitingInputs.parcelSg26 } : {}),
+          ...(sitingInputs.erfAreaSqm !== undefined ? { erfAreaSqm: sitingInputs.erfAreaSqm } : {}),
+        },
+        rationale: `Screen parcel at [${center[0].toFixed(4)}, ${center[1].toFixed(4)}] for ${sitingInputs.profile} feasibility using live CoCT grid capacity and DMS 2015 rules.`,
+      });
+    } else {
+      steps.push({
+        stepId: '1',
+        toolName: 'cct_zoning',
+        input: { lngLat: center },
+        rationale: 'Resolve official CoCT DMS 2015 zoning code at the candidate siting parcel.',
+      });
+      steps.push({
+        stepId: '2',
+        toolName: 'infrastructure_siting_screen',
+        input: {
+          center,
+          profile: sitingInputs.profile,
+          zoningCode: { $step: '1', field: 'zoneCode', optional: true },
+          ...(sitingInputs.parcelSg26 ? { parcelSg26: sitingInputs.parcelSg26 } : {}),
+          ...(sitingInputs.erfAreaSqm !== undefined ? { erfAreaSqm: sitingInputs.erfAreaSqm } : {}),
+        },
+        rationale: `Screen parcel at [${center[0].toFixed(4)}, ${center[1].toFixed(4)}] for ${sitingInputs.profile} feasibility using resolved DMS 2015 zoning and live CoCT grid capacity.`,
       });
     }
   } else {

@@ -762,15 +762,18 @@ describe('agentStreamRoutes integration', () => {
     }
   });
 
-  test('wires resolveHost DNS hook and geocoder adapter into createEngine', async () => {
+  test('wires resolveHost DNS hook, geocoder adapter, and parcelLookup adapter into createEngine', async () => {
     let seenResolveHost: unknown;
     let seenGeocoder: { forward?: unknown; reverse?: unknown } | undefined;
+    let seenParcelLookup: unknown;
     const fakeCreateEngine = ((deps: {
       resolveHost?: unknown;
       geocoder?: { forward?: unknown; reverse?: unknown };
+      parcelLookup?: unknown;
     }) => {
       seenResolveHost = deps.resolveHost;
       seenGeocoder = deps.geocoder;
+      seenParcelLookup = deps.parcelLookup;
       return {
         run: async (
           request: RunRequest,
@@ -800,7 +803,90 @@ describe('agentStreamRoutes integration', () => {
       assert.equal(typeof seenResolveHost, 'function');
       assert.equal(typeof seenGeocoder?.forward, 'function');
       assert.equal(typeof seenGeocoder?.reverse, 'function');
+      assert.equal(typeof seenParcelLookup, 'function');
     });
+  });
+
+  test('forwards injected parcelLookup to createEngine and executes parcel_lookup with Tier-1 evidence', async () => {
+    const customParcelLookup: NonNullable<AgentStreamRouteDeps['parcelLookup']> = async (input) => ({
+      type: 'Feature',
+      id: 44512,
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [18.4241, -33.9249],
+            [18.4245, -33.9249],
+            [18.4245, -33.9252],
+            [18.4241, -33.9249],
+          ],
+        ],
+      },
+      properties: {
+        erfNumber: input.erfNo ?? '44512',
+        provenance: 'LIVE_COCT_CADASTRE',
+      },
+    });
+
+    let capturedEvidenceTier: number | undefined;
+    let capturedEvidenceSource: string | undefined;
+    let capturedErf: unknown;
+
+    const fakeCreateEngine = ((deps: {
+      parcelLookup?: AgentStreamRouteDeps['parcelLookup'];
+    }) => {
+      assert.strictEqual(deps.parcelLookup, customParcelLookup);
+      return {
+        run: async (
+          request: RunRequest,
+          ctx: AgentToolContext,
+          onEvent?: AgentStreamCallback
+        ) => {
+          const { createParcelLookupTool } = await import('../../agent-core/tools/parcelLookup.ts');
+          const tool = createParcelLookupTool({
+            fetch: globalThis.fetch,
+            now: () => new Date(),
+            newId: () => 'id-stream',
+            parcelLookup: deps.parcelLookup,
+          });
+          const toolResult = await tool.handler({ erfNo: request.erfNo ?? '44512' }, ctx);
+          capturedEvidenceTier = toolResult.evidence[0]?.tier;
+          capturedEvidenceSource = toolResult.evidence[0]?.source;
+          const jsonBlock = toolResult.content.find((c) => c.type === 'json');
+          if (jsonBlock && jsonBlock.type === 'json') {
+            capturedErf = (jsonBlock.data as { properties?: { erfNumber?: string } }).properties?.erfNumber;
+          }
+          const result = makeFakeResult(request.query, request.center);
+          await onEvent?.({
+            type: 'done',
+            runId: 'run-parcel-lookup',
+            result,
+            timestamp: new Date().toISOString(),
+          });
+          return result;
+        },
+      };
+    }) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      { createEngine: fakeCreateEngine, parcelLookup: customParcelLookup },
+      async ({ baseUrl }) => {
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: 'Look up erf 44512',
+            erfNo: '44512',
+            center: { lng: 18.4241, lat: -33.9249 },
+          }),
+        });
+        assert.equal(res.status, 200);
+        await res.text();
+        assert.equal(capturedErf, '44512');
+        assert.equal(capturedEvidenceTier, 1);
+        assert.equal(capturedEvidenceSource, 'cct-open-data');
+      }
+    );
   });
 
   test('validates and forwards corridorCoordinates and corridorHalfWidthMeters to engine.run, rejecting Null-Island or oversized corridors', async () => {

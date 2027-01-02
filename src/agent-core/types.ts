@@ -107,6 +107,7 @@ export const AGENT_INTENTS = [
   'permitwise_prescreen',
   'parcel_potential_score',
   'corridor_screening',
+  'infrastructure_siting',
   'unknown',
 ] as const;
 
