@@ -53,10 +53,13 @@
 
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Bell, Check, CheckCheck, ExternalLink, MapPin } from 'lucide-react';
+import { Bell, Check, CheckCheck, ExternalLink, MapPin, Sparkles } from 'lucide-react';
 import {
   useWatchlists,
   formatMonitoredRegisterLabel,
+  buildAlertInvestigationPrompt,
+  ALERT_RISK_TIER_LABELS,
+  type AlertRiskTier,
   type MatchLog,
 } from '@/hooks/useWatchlists';
 import {
@@ -66,7 +69,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
+import { StatusBadge, type StatusBadgeState } from '@/components/ui/StatusBadge';
 import { useToast } from '@/components/ui/useToast';
+import { buildErfLookupHandoff } from '@/lib/mapNavigationState';
 import { cn } from '@/lib/utils';
 
 export interface WatchlistAlertsPopoverProps {
@@ -80,6 +85,20 @@ export interface WatchlistAlertsPopoverProps {
 
 function formatSourceRegisterLabel(sourceRegister?: string): string | null {
   return formatMonitoredRegisterLabel(sourceRegister);
+}
+
+function getRiskBadgeState(tier: AlertRiskTier): StatusBadgeState {
+  switch (tier) {
+    case 'HIGH':
+      return 'destructive';
+    case 'MEDIUM':
+      return 'warning';
+    case 'LOW':
+      return 'info';
+    case 'INFO':
+    default:
+      return 'neutral';
+  }
 }
 
 const MATCHED_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('en-ZA', {
@@ -172,6 +191,25 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
       state: {
         queryErfNumber: log.erfNumber,
       },
+    });
+  };
+
+  const handleInvestigateWithAi = async (log: MatchLog, watchlistName?: string) => {
+    setOpen(false);
+    if (!log.read) {
+      try {
+        await markMatchLogRead(log.id);
+      } catch {
+        // Continue launching due diligence even if read-state persistence fails transiently
+      }
+    }
+    const agentQuery = buildAlertInvestigationPrompt(log, watchlistName);
+    navigate('/app/map', {
+      state: buildErfLookupHandoff({
+        erfNumber: log.erfNumber,
+        allotmentArea: log.allotmentArea,
+        agentQuery,
+      }),
     });
   };
 
@@ -282,6 +320,14 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
                         <span className="text-xs font-semibold text-surface-900 truncate">
                           ERF {log.erfNumber}
                         </span>
+                        {log.riskTier && (
+                          <StatusBadge
+                            state={getRiskBadgeState(log.riskTier)}
+                            size="sm"
+                          >
+                            {ALERT_RISK_TIER_LABELS[log.riskTier]}
+                          </StatusBadge>
+                        )}
                         {formatSourceRegisterLabel(log.sourceRegister) && (
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-primary-500/15 text-primary-700 dark:text-primary-400 shrink-0">
                             {formatSourceRegisterLabel(log.sourceRegister)}
@@ -292,8 +338,18 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
                         {log.allotmentArea || 'Cape Town'}
                         {watchlistName ? ` · ${watchlistName}` : ''}
                       </p>
+                      {log.aiImpactSummary && (
+                        <p className="text-[11px] text-surface-800 line-clamp-2 mt-0.5">
+                          {log.aiImpactSummary}
+                        </p>
+                      )}
                       {log.changeSummary && (
-                        <p className="text-[11px] text-surface-700 line-clamp-2 mt-0.5">
+                        <p
+                          className={cn(
+                            'text-[11px] line-clamp-2 mt-0.5',
+                            log.aiImpactSummary ? 'text-surface-600 font-mono text-[10px]' : 'text-surface-700',
+                          )}
+                        >
                           {log.changeSummary}
                         </p>
                       )}
@@ -305,21 +361,37 @@ export const WatchlistAlertsPopover: React.FC<WatchlistAlertsPopoverProps> = ({
                     </div>
                   </DropdownMenuItem>
 
-                  {!log.read && (
+                  <div className="flex items-center shrink-0">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        void handleMarkRead(log);
+                        void handleInvestigateWithAi(log, watchlistName);
                       }}
                       disabled={isBusy}
-                      aria-label={`Mark ERF ${log.erfNumber} alert as read`}
-                      title="Mark as read"
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-surface-600 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+                      aria-label={`Investigate ERF ${log.erfNumber} with AI`}
+                      title="Investigate with AI"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-primary-600 dark:text-primary-400 hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
                     >
-                      <Check className="h-4 w-4" aria-hidden="true" />
+                      <Sparkles className="h-4 w-4" aria-hidden="true" />
                     </button>
-                  )}
+
+                    {!log.read && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleMarkRead(log);
+                        }}
+                        disabled={isBusy}
+                        aria-label={`Mark ERF ${log.erfNumber} alert as read`}
+                        title="Mark as read"
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-surface-600 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-surface-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring transition-colors shrink-0"
+                      >
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })

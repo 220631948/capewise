@@ -4437,6 +4437,17 @@ export const MapPage = () => {
           ? { mode: 'query_erf' as const, erfNumber: focusResolution.erfNumber, fallbackCenter: stateA?.targetCoordinates, fallbackZoom: stateA?.targetZoom }
           : null;
 
+    const dispatchHandoffAgentQuery = () => {
+      if (cancelled || !typedHandoff.agentQuery || typeof window === 'undefined') {
+        return;
+      }
+      window.dispatchEvent(
+        new CustomEvent('capewise:gis-agent:query', {
+          detail: { query: typedHandoff.agentQuery },
+        })
+      );
+    };
+
     const effectiveQueryErfNumber =
       (intent?.mode === 'query_erf' ? intent.erfNumber : undefined) ||
       stateA?.queryErfNumber ||
@@ -4490,11 +4501,14 @@ export const MapPage = () => {
               ? `Live parcel lookup failed for Erf ${intent.erfNumber}. Showing the saved property location instead.`
               : `Live parcel lookup failed for Erf ${intent.erfNumber}. Please try again.`,
           });
+        } finally {
+          dispatchHandoffAgentQuery();
         }
       };
       fetchErfByNumber();
     } else if (intent?.mode === 'camera') {
       moveCamera(intent.center, intent.zoom ?? 15);
+      dispatchHandoffAgentQuery();
     } else if (intent?.mode === 'focus_parcel') {
       const focusedParcel = intent.parcel;
       const erfKey = focusedParcel.id || focusedParcel.erfNumber || JSON.stringify(focusedParcel.center);
@@ -4524,6 +4538,9 @@ export const MapPage = () => {
           setDrawerOpen(true);
         }
       }
+      dispatchHandoffAgentQuery();
+    } else if (typedHandoff.agentQuery) {
+      dispatchHandoffAgentQuery();
     } else if (resolved.savedMapId && savedMaps.length > 0) {
       if (handledSavedMapIdRef.current !== resolved.savedMapId) {
         handledSavedMapIdRef.current = resolved.savedMapId;

@@ -319,3 +319,22 @@ test('parseMap3DQueryIntent: parses ?view=3d, ?erf=, ?viewpoint=, and ?tab= quer
   assert.deepEqual(parseMap3DQueryIntent(''), { is3D: false });
   assert.deepEqual(parseMap3DQueryIntent('?view=2d&erf=99'), { is3D: false, erf: '99' });
 });
+
+test('buildErfLookupHandoff + resolveMapHandoff: preserves optional agentQuery for AI due-diligence handoffs', () => {
+  const navState = buildErfLookupHandoff({
+    erfNumber: '4821',
+    allotmentArea: 'Sea Point',
+    agentQuery: '  Analyze rezoning impact for ERF 4821 in Sea Point  ',
+  });
+  const resolved = resolveMapHandoff(navState);
+
+  assert.equal(resolved.intent?.mode, 'lookup_erf');
+  assert.equal(resolved.agentQuery, 'Analyze rezoning impact for ERF 4821 in Sea Point');
+
+  const blankQueryState = buildErfLookupHandoff({
+    erfNumber: '4821',
+    agentQuery: '   ',
+  });
+  const resolvedBlank = resolveMapHandoff(blankQueryState);
+  assert.equal(resolvedBlank.agentQuery, undefined);
+});

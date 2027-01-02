@@ -89,6 +89,163 @@ export const CANONICAL_MONITORED_REGISTERS: readonly MonitoredRegister[] = [
 
 export type MonitoringCadence = 'daily' | 'weekly' | 'paused';
 
+export type AlertRiskTier = 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
+export type AlertTriageStatus = 'completed' | 'fallback';
+export type WebhookChannelFormat = 'slack' | 'json';
+export type WebhookDeliveryStatus = 'sent' | 'skipped' | 'failed';
+
+export const ALERT_RISK_TIERS: readonly AlertRiskTier[] = ['HIGH', 'MEDIUM', 'LOW', 'INFO'] as const;
+
+export const ALERT_RISK_TIER_LABELS: Record<AlertRiskTier, string> = {
+  HIGH: 'High Risk',
+  MEDIUM: 'Medium Risk',
+  LOW: 'Low Risk',
+  INFO: 'Info',
+};
+
+export const ALERT_RISK_THRESHOLD_LABELS: Record<AlertRiskTier, string> = {
+  HIGH: 'High risk only',
+  MEDIUM: 'Medium risk & above',
+  LOW: 'Low risk & above',
+  INFO: 'All alerts (Info & above)',
+};
+
+export const WEBHOOK_CHANNEL_FORMAT_LABELS: Record<WebhookChannelFormat, string> = {
+  slack: 'Slack Webhook',
+  json: 'Generic JSON Webhook',
+};
+
+export interface WatchlistWebhookConfig {
+  enabled: boolean;
+  url: string;
+  format: WebhookChannelFormat;
+  minRiskTier: AlertRiskTier;
+}
+
+const BLOCKED_WEBHOOK_HOSTNAMES = new Set([
+  'localhost',
+  'localhost.localdomain',
+  'metadata',
+  'metadata.google.internal',
+  'metadata.goog',
+  'instance-data',
+]);
+
+function isPrivateOrReservedIpv4Literal(host: string): boolean {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return false;
+  const octets = match.slice(1).map((part) => Number(part));
+  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b, c] = octets;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && b === 51 && c === 100) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+function isPrivateOrReservedIpv6Literal(host: string): boolean {
+  if (!host.includes(':')) return false;
+  const normalized = host.toLowerCase();
+  if (normalized === '::' || normalized === '::1') return true;
+  if (normalized.startsWith('::ffff:')) {
+    const mapped = normalized.slice('::ffff:'.length);
+    if (mapped.includes('.')) {
+      return isPrivateOrReservedIpv4Literal(mapped);
+    }
+    const hexParts = mapped.split(':');
+    if (hexParts.length === 2) {
+      const hi = Number.parseInt(hexParts[0], 16);
+      const lo = Number.parseInt(hexParts[1], 16);
+      if (Number.isFinite(hi) && Number.isFinite(lo)) {
+        const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+        return isPrivateOrReservedIpv4Literal(ipv4);
+      }
+    }
+    return true;
+  }
+  if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
+  if (/^fe[89ab]/i.test(normalized)) return true;
+  if (normalized.startsWith('ff')) return true;
+  return false;
+}
+
+/**
+ * Validates a watchlist webhook URL to allow only HTTPS endpoints on public
+ * hosts and block localhost, internal domains, and private/link-local IPs.
+ */
+export function validateWatchlistWebhookUrl(rawUrl: string): {
+  valid: boolean;
+  error?: string;
+} {
+  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!trimmed) {
+    return { valid: false, error: 'Enter an HTTPS webhook URL when external delivery is enabled.' };
+  }
+  if (trimmed.length > 2048) {
+    return { valid: false, error: 'Webhook URL is too long (max 2048 characters).' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, error: 'Enter a valid HTTPS webhook URL.' };
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return { valid: false, error: 'Webhook URL must use HTTPS.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, error: 'Webhook URL must not include embedded credentials.' };
+  }
+
+  const bareHost = parsed.hostname.toLowerCase().replace(/\.$/, '').replace(/^\[|\]$/g, '');
+  if (!bareHost) {
+    return { valid: false, error: 'Webhook URL must include a valid public host.' };
+  }
+  if (
+    BLOCKED_WEBHOOK_HOSTNAMES.has(bareHost) ||
+    bareHost.endsWith('.localhost') ||
+    bareHost.endsWith('.local') ||
+    bareHost.endsWith('.internal')
+  ) {
+    return { valid: false, error: 'Webhook URL must target a public host.' };
+  }
+
+  if (isPrivateOrReservedIpv4Literal(bareHost) || isPrivateOrReservedIpv6Literal(bareHost)) {
+    return { valid: false, error: 'Webhook URL cannot target private or link-local IP addresses.' };
+  }
+
+  if (!bareHost.includes('.') && !bareHost.includes(':')) {
+    return { valid: false, error: 'Webhook URL must use a public domain name.' };
+  }
+
+  return { valid: true };
+}
+
+export function buildAlertInvestigationPrompt(log: MatchLog, watchlistName?: string): string {
+  if (typeof log.suggestedPrompt === 'string' && log.suggestedPrompt.trim().length > 0) {
+    return log.suggestedPrompt.trim();
+  }
+  const registerLabel = formatMonitoredRegisterLabel(log.sourceRegister);
+  const area = log.allotmentArea?.trim() || 'Cape Town';
+  const contextParts: string[] = [];
+  if (registerLabel) contextParts.push(`register: ${registerLabel}`);
+  if (watchlistName?.trim()) contextParts.push(`watchlist: ${watchlistName.trim()}`);
+  const contextSuffix = contextParts.length > 0 ? ` (${contextParts.join(', ')})` : '';
+  if (log.changeSummary?.trim()) {
+    return `Run a planning and regulatory due-diligence analysis for ERF ${log.erfNumber} in ${area}${contextSuffix}. Assess the impact of this change: ${log.changeSummary.trim()}`;
+  }
+  return `Run a planning, zoning, and valuation due-diligence analysis for ERF ${log.erfNumber} in ${area}${contextSuffix}.`;
+}
+
 export interface BboxSpatialAoi {
   type: 'bbox';
   /** EPSG:4326 [minLng, minLat, maxLng, maxLat] */
@@ -275,6 +432,7 @@ export interface Watchlist {
   spatialAoi?: SpatialAoi;
   monitoredRegisters?: MonitoredRegister[];
   monitoringCadence?: MonitoringCadence;
+  webhookConfig?: WatchlistWebhookConfig;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -291,6 +449,16 @@ export interface MatchLog {
   changeSummary?: string;
   changeHash?: string;
   retrievedAt?: string;
+  riskTier?: AlertRiskTier;
+  aiImpactSummary?: string;
+  suggestedPrompt?: string;
+  triageStatus?: AlertTriageStatus;
+  triageError?: string;
+  triagedAt?: string;
+  webhookDeliveryStatus?: WebhookDeliveryStatus;
+  webhookDeliveredAt?: string;
+  webhookDeliveryError?: string;
+  webhookHttpStatus?: number;
 }
 
 export function useWatchlists() {
@@ -378,6 +546,7 @@ export function useWatchlists() {
       spatialAoi?: SpatialAoi;
       monitoredRegisters?: MonitoredRegister[];
       monitoringCadence?: MonitoringCadence;
+      webhookConfig?: WatchlistWebhookConfig;
     }
   ): Promise<string> => {
     if (!user) throw new Error('Not authenticated');
@@ -386,6 +555,14 @@ export function useWatchlists() {
     const aoiCheck = validateSpatialAoiInput(effectiveAoi);
     if (!aoiCheck.valid) {
       throw new Error(aoiCheck.error || 'Invalid spatial area coordinates.');
+    }
+
+    const effectiveWebhook = monitoringOptions?.webhookConfig;
+    if (effectiveWebhook?.enabled) {
+      const urlCheck = validateWatchlistWebhookUrl(effectiveWebhook.url);
+      if (!urlCheck.valid) {
+        throw new Error(urlCheck.error || 'Invalid webhook URL.');
+      }
     }
 
     const effectiveRegisters = monitoringOptions?.monitoredRegisters ?? filters.monitoredRegisters;
@@ -402,6 +579,7 @@ export function useWatchlists() {
       ...(effectiveAoi ? { spatialAoi: effectiveAoi } : {}),
       ...(effectiveRegisters && effectiveRegisters.length > 0 ? { monitoredRegisters: effectiveRegisters } : {}),
       ...(effectiveCadence ? { monitoringCadence: effectiveCadence } : {}),
+      ...(effectiveWebhook ? { webhookConfig: effectiveWebhook } : {}),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -428,6 +606,13 @@ export function useWatchlists() {
       const aoiCheck = validateSpatialAoiInput(candidateAoi);
       if (!aoiCheck.valid) {
         throw new Error(aoiCheck.error || 'Invalid spatial area coordinates.');
+      }
+    }
+
+    if (updates.webhookConfig?.enabled) {
+      const urlCheck = validateWatchlistWebhookUrl(updates.webhookConfig.url);
+      if (!urlCheck.valid) {
+        throw new Error(urlCheck.error || 'Invalid webhook URL.');
       }
     }
 

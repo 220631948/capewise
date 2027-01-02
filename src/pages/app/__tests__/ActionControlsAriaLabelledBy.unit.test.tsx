@@ -357,7 +357,7 @@ describe('Repeated action controls aria-labelledby compliance', () => {
     });
   });
 
-  it('WatchlistsPage links match alert View Map buttons to alert h3 headings', async () => {
+  it('WatchlistsPage links match alert Investigate with AI and View Map buttons to alert h3 headings', async () => {
     const mockUseWatchlists = (() => ({
       watchlists: [
         {
@@ -406,7 +406,9 @@ describe('Repeated action controls aria-labelledby compliance', () => {
 
       const names = assertAriaLabelledByInvariants(doc);
       assert.deepEqual(names, [
+        'Investigate with AI ERF 4521 in CAMPS BAY',
         'View Map ERF 4521 in CAMPS BAY',
+        'Investigate with AI ERF 8810 in CLIFTON',
         'View Map ERF 8810 in CLIFTON',
       ]);
     });
@@ -422,7 +424,7 @@ describe('Repeated action controls aria-labelledby compliance', () => {
       { file: 'src/pages/app/TenantsPage.tsx', hook: 'useActionLabelIds', minBindings: 2 },
       { file: 'src/components/annotations/AnnotationCard.tsx', hook: 'useItemActionIds', minBindings: 2 },
       { file: 'src/pages/app/DealsPage.tsx', hook: 'useActionLabelIds', minBindings: 4 },
-      { file: 'src/pages/app/WatchlistsPage.tsx', hook: 'useActionLabelIds', minBindings: 1 },
+      { file: 'src/pages/app/WatchlistsPage.tsx', hook: 'useActionLabelIds', minBindings: 2 },
     ];
 
     const repoRoot = resolve(process.cwd());

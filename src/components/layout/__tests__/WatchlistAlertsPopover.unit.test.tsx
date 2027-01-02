@@ -341,4 +341,123 @@ describe('WatchlistAlertsPopover', () => {
       cleanup();
     }
   });
+
+  it('displays risk badge and AI impact summary and launches Investigate with AI handoff', async () => {
+    const { dom, cleanup } = setupDomGlobals('http://localhost/app/watchlists');
+
+    const ReactMod = await import('react');
+    const { act } = ReactMod;
+    const { createRoot } = await import('react-dom/client');
+    const { MemoryRouter, Route, Routes, useLocation } = await import('react-router');
+    const { WatchlistAlertsPopover } = await import('@/components/layout/WatchlistAlertsPopover');
+
+    const markedReadIds: string[] = [];
+    let navigatedState: { pathname: string; state: unknown } | null = null;
+
+    const sampleWatchlists: Watchlist[] = [
+      {
+        id: 'wl-ai',
+        ownerUid: 'user-1',
+        name: 'Sea Point Rezoning',
+        filters: { allotmentArea: 'SEA POINT' },
+        alertsEnabled: true,
+      },
+    ];
+    const sampleLogs: MatchLog[] = [
+      {
+        id: 'log-ai-1',
+        watchlistId: 'wl-ai',
+        ownerUid: 'user-1',
+        erfNumber: '4821',
+        allotmentArea: 'SEA POINT',
+        matchedAt: '2027-01-01T08:00:00.000Z',
+        read: false,
+        sourceRegister: 'coct_property_zoning',
+        changeSummary: 'zoning: SR1 -> GR4',
+        riskTier: 'HIGH',
+        aiImpactSummary: 'Upzoning to GR4 materially increases permissible bulk and height.',
+        suggestedPrompt: 'Assess GR4 bulk rights and parking impact for ERF 4821 in Sea Point.',
+        triageStatus: 'completed',
+      },
+    ];
+
+    const mockHook = (() => ({
+      watchlists: sampleWatchlists,
+      matchLogs: sampleLogs,
+      isLoading: false,
+      error: null,
+      retry: () => {},
+      createWatchlist: async () => 'new-id',
+      updateWatchlist: async () => {},
+      deleteWatchlist: async () => {},
+      markMatchLogRead: async (id: string) => {
+        markedReadIds.push(id);
+      },
+    })) as unknown as typeof useWatchlists;
+
+    const container = dom.window.document.getElementById('root')!;
+    const root = createRoot(container);
+
+    function MapProbe() {
+      const loc = useLocation();
+      navigatedState = { pathname: loc.pathname, state: loc.state };
+      return ReactMod.createElement('div', { 'data-testid': 'map-probe' }, loc.pathname);
+    }
+
+    try {
+      await act(async () => {
+        root.render(
+          ReactMod.createElement(
+            MemoryRouter,
+            { initialEntries: ['/app/watchlists'] },
+            ReactMod.createElement(
+              Routes,
+              null,
+              ReactMod.createElement(Route, {
+                path: '/app/watchlists',
+                element: ReactMod.createElement(WatchlistAlertsPopover, {
+                  unreadCount: 1,
+                  watchlistsHook: mockHook,
+                  defaultOpen: true,
+                }),
+              }),
+              ReactMod.createElement(Route, {
+                path: '/app/map',
+                element: ReactMod.createElement(MapProbe),
+              })
+            )
+          )
+        );
+      });
+
+      const bodyText = dom.window.document.body.textContent ?? '';
+      assert.ok(bodyText.includes('High Risk'), 'Expected High Risk badge text');
+      assert.ok(
+        bodyText.includes('Upzoning to GR4 materially increases permissible bulk'),
+        'Expected AI impact summary text'
+      );
+
+      const investigateBtn = dom.window.document.querySelector(
+        'button[aria-label="Investigate ERF 4821 with AI"]'
+      ) as HTMLButtonElement | null;
+      assert.ok(investigateBtn, 'Expected Investigate with AI button');
+
+      await act(async () => {
+        investigateBtn.click();
+      });
+
+      assert.deepEqual(markedReadIds, ['log-ai-1']);
+      assert.ok(navigatedState, 'Expected navigation to /app/map');
+      assert.equal((navigatedState as { pathname: string }).pathname, '/app/map');
+      const state = (navigatedState as { state: { mapHandoff?: { mode?: string; erfNumber?: string }; agentQuery?: string } }).state;
+      assert.equal(state.mapHandoff?.mode, 'lookup_erf');
+      assert.equal(state.mapHandoff?.erfNumber, '4821');
+      assert.equal(state.agentQuery, 'Assess GR4 bulk rights and parking impact for ERF 4821 in Sea Point.');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      cleanup();
+    }
+  });
 });
