@@ -1077,6 +1077,7 @@ export class PaymentGatewayService {
     });
 
     if (this.db) {
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
       try {
         const sessionDoc = this.db.collection('commercial_checkout_sessions').doc(session.sessionId);
         if (sessionDoc && typeof sessionDoc.set === 'function') {
@@ -1106,10 +1107,24 @@ export class PaymentGatewayService {
               address: typeof params.verifiedParcel.address === 'string' ? params.verifiedParcel.address : '',
             };
           }
-          await sessionDoc.set(sessionRecord);
+          const writePromise = Promise.resolve(sessionDoc.set(sessionRecord));
+          writePromise.catch(() => {});
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(() => {
+              reject(new Error('Checkout session persistence timed out'));
+            }, 3_000);
+            if (typeof timeoutHandle.unref === 'function') {
+              timeoutHandle.unref();
+            }
+          });
+          await Promise.race([writePromise, timeoutPromise]);
         }
       } catch (metaErr) {
         console.warn('[PaymentGatewayService] Failed to persist checkout session:', metaErr);
+      } finally {
+        if (timeoutHandle !== undefined) {
+          clearTimeout(timeoutHandle);
+        }
       }
     }
 

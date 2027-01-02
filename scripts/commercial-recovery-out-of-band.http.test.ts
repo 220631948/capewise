@@ -1060,6 +1060,24 @@ describe('POST /api/commercial/recovery/request HTTP regression', () => {
 describe('POST /api/commercial/webhook/payment receipt email HTTP regression', () => {
   test('dispatches one receipt email on paid webhook, persists receiptEmailStatus, and sends zero emails on replay', { timeout: 60_000 }, async () => {
     const firestoreMock = await startMockFirestoreGrpcServer();
+    firestoreMock.docs.commercial_checkout_sessions = [
+      {
+        id: 'pf_ord_receipt_live_001',
+        data: {
+          sessionId: 'pf_ord_receipt_live_001',
+          erfNumber: '55443',
+          suburb: 'Claremont',
+          profile: 'TIER_1_FACTUAL',
+          verifiedParcel: {
+            coordinates: [18.4638, -33.9806],
+            sg26Code: 'C01600070005544300000',
+            extentM2: 612,
+            zoning: 'SR1',
+            address: 'Erf 55443, Claremont',
+          },
+        },
+      },
+    ];
     const webhook = await startWebhookReceiver();
     const blobStub = await startMockAzureBlobServer();
     const itnSalt = 'test_payfast_itn_salt_receipt_regression';
@@ -1142,6 +1160,24 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
 
   test('returns HTTP 200 and queues deterministic commercial_recovery_requests record when outbound email fails', { timeout: 60_000 }, async () => {
     const firestoreMock = await startMockFirestoreGrpcServer();
+    firestoreMock.docs.commercial_checkout_sessions = [
+      {
+        id: 'pf_ord_receipt_fail_002',
+        data: {
+          sessionId: 'pf_ord_receipt_fail_002',
+          erfNumber: '1029',
+          suburb: 'Camps Bay',
+          profile: 'TIER_2_FEASIBILITY',
+          verifiedParcel: {
+            coordinates: [18.3778, -33.9508],
+            sg26Code: 'C01600070000102900000',
+            extentM2: 780,
+            zoning: 'SR1',
+            address: 'Erf 1029, Camps Bay',
+          },
+        },
+      },
+    ];
     const failingWebhook = await startWebhookReceiver({ failStatus: 502 });
     const blobStub = await startMockAzureBlobServer();
     const itnSalt = 'test_payfast_itn_salt_fallback_regression';
@@ -1200,6 +1236,24 @@ describe('POST /api/commercial/webhook/payment receipt email HTTP regression', (
 
   test('fulfills real sealed PDF, verifies download & /verify, persists uid/sg26/erfNumber, and dispatches one idempotent receipt email on single-parcel POST /api/billing/webhook', { timeout: 60_000 }, async () => {
     const firestoreMock = await startMockFirestoreGrpcServer();
+    firestoreMock.docs.commercial_checkout_sessions = [
+      {
+        id: 'pf_ord_billing_single_001',
+        data: {
+          sessionId: 'pf_ord_billing_single_001',
+          erfNumber: '55443',
+          suburb: 'Claremont',
+          profile: 'TIER_1_FACTUAL',
+          verifiedParcel: {
+            coordinates: [18.4638, -33.9806],
+            sg26Code: 'C01600070005544300000',
+            extentM2: 612,
+            zoning: 'SR1',
+            address: 'Erf 55443, Claremont',
+          },
+        },
+      },
+    ];
     const webhook = await startWebhookReceiver();
     const blobStub = await startMockAzureBlobServer();
     const itnSalt = 'test_payfast_itn_salt_billing_webhook';
