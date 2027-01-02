@@ -957,7 +957,7 @@ test('fires parses VIIRS CSV into Point features with [lon, lat] order and attac
     assert.equal(res.headers.get('cache-control'), 'public, max-age=1800');
     assert.equal(
       calls[0],
-      'https://firms.modaps.eosdis.nasa.gov/api/area/csv/TESTKEY/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/1',
+      'https://firms.modaps.eosdis.nasa.gov/api/area/csv/TESTKEY/VIIRS_NOAA20_NRT/17.5,-35.0,24.5,-30.5/3',
     );
 
     const body: any = await res.json();

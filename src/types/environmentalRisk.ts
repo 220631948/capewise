@@ -65,6 +65,8 @@ export interface EnvironmentalRiskResult {
   nearestFireDistanceMeters: number | null;
   activeFiresWithin10km: number | null;
   historicalFiresWithin5km: number | null;
+  /** Explicit 5-year historical burn status when NRT-only feed cannot measure multi-year history */
+  historicalBurnStatus?: 'unavailable' | 'available';
   activeHotspots: FirmsHotspot[];
   wuiDistanceMeters: null;
   /** Explicit WUI boundary measurement status when distance is not measured */

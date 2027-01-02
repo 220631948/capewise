@@ -22,6 +22,7 @@
  *   - FirmsNormalizedRecord
  *   - FirmsLoaderError
  *   - buildFirmsIsoDatetime()
+ *   - buildFirmsProvenanceEndpoint()
  *   - parseFirmsCsv()
  *   - loadFirmsRecords()
  *
@@ -34,6 +35,8 @@
  *   Output: normalized FirmsNormalizedRecord[] with UTC acq_datetime.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Default FIRMS NRT dayRange to 3 (72-hour active window) and
+ *     expose buildFirmsProvenanceEndpoint() so provenance reports /3.
  *   - 2026-12-30: Extracted shared server-side FIRMS loader so both
  *     contextRoutes.ts and wildfireRiskService.ts share one CSV parser
  *     and in-process fetch path without exposing FIRMS_MAP_KEY.
@@ -46,13 +49,22 @@
 
 export const WESTERN_CAPE_FIRMS_BBOX = '17.5,-35.0,24.5,-30.5';
 export const DEFAULT_FIRMS_DATASET = 'VIIRS_NOAA20_NRT';
-export const DEFAULT_FIRMS_DAY_RANGE = 1;
+export const DEFAULT_FIRMS_DAY_RANGE = 3;
 export const DEFAULT_FIRMS_TIMEOUT_MS = 10_000;
 export const DEFAULT_FIRMS_MAX_BYTES = 1_000_000;
 export const DEFAULT_FIRMS_BRIGHTNESS_KELVIN = 320;
 export const DEFAULT_FIRMS_SATELLITE = 'VIIRS_NOAA20';
+
+export function buildFirmsProvenanceEndpoint(
+  dayRange: number = DEFAULT_FIRMS_DAY_RANGE,
+  dataset: string = DEFAULT_FIRMS_DATASET,
+  bbox: string = WESTERN_CAPE_FIRMS_BBOX,
+): string {
+  return `nasa-firms:${dataset}/${bbox}/${dayRange}`;
+}
+
 export const IN_PROCESS_FIRMS_PROVENANCE_ENDPOINT =
-  `nasa-firms:${DEFAULT_FIRMS_DATASET}/${WESTERN_CAPE_FIRMS_BBOX}/${DEFAULT_FIRMS_DAY_RANGE}`;
+  buildFirmsProvenanceEndpoint(DEFAULT_FIRMS_DAY_RANGE);
 
 export type FirmsLoaderErrorReason =
   | 'missing_api_key'
