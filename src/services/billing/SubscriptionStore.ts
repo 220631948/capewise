@@ -76,6 +76,170 @@ export function isFreePlanPeriodExpired(
   return Number.isFinite(parsed) && parsed <= nowMs;
 }
 
+/**
+ * Advances a UTC Date by whole calendar months, clamping the day of month to
+ * the target month's last day so month-end dates do not overflow into the next month.
+ */
+export function addUtcMonthsClamped(start: Date, months: number): Date {
+  const year = start.getUTCFullYear();
+  const month = start.getUTCMonth();
+  const day = start.getUTCDate();
+  const targetMonthIndex = month + months;
+  const targetYear = year + Math.floor(targetMonthIndex / 12);
+  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const lastDayOfTargetMonth = new Date(
+    Date.UTC(targetYear, normalizedMonth + 1, 0)
+  ).getUTCDate();
+  const clampedDay = Math.min(day, lastDayOfTargetMonth);
+  return new Date(
+    Date.UTC(
+      targetYear,
+      normalizedMonth,
+      clampedDay,
+      start.getUTCHours(),
+      start.getUTCMinutes(),
+      start.getUTCSeconds(),
+      start.getUTCMilliseconds()
+    )
+  );
+}
+
+export interface AnnualQuotaWindowState {
+  isAnnual: boolean;
+  expired: boolean;
+  currentQuotaPeriodEnd: string | null;
+  nextQuotaPeriodEnd: string | null;
+}
+
+/**
+ * Evaluates whether an entitled annual paid subscription has crossed its current
+ * monthly export quota boundary (`quotaPeriodEnd`, falling back to one month after
+ * `currentPeriodStart` for legacy records) and computes the next monthly boundary
+ * clamped to `currentPeriodEnd`.
+ */
+export function evaluateAnnualQuotaWindow(
+  subscription: Pick<
+    SubscriptionRecord,
+    | 'planId'
+    | 'billingCycle'
+    | 'status'
+    | 'cancelAtPeriodEnd'
+    | 'currentPeriodStart'
+    | 'currentPeriodEnd'
+    | 'quotaPeriodEnd'
+  >,
+  nowMs: number = Date.now()
+): AnnualQuotaWindowState {
+  if (subscription.planId === 'free' || subscription.billingCycle !== 'annual') {
+    return {
+      isAnnual: false,
+      expired: false,
+      currentQuotaPeriodEnd: null,
+      nextQuotaPeriodEnd: null,
+    };
+  }
+
+  if (!isSubscriptionEntitledForPeriod(subscription, nowMs)) {
+    return {
+      isAnnual: true,
+      expired: false,
+      currentQuotaPeriodEnd: subscription.quotaPeriodEnd ?? null,
+      nextQuotaPeriodEnd: null,
+    };
+  }
+
+  const periodEndMs = Date.parse(subscription.currentPeriodEnd);
+  if (!Number.isFinite(periodEndMs)) {
+    return {
+      isAnnual: true,
+      expired: false,
+      currentQuotaPeriodEnd: subscription.quotaPeriodEnd ?? null,
+      nextQuotaPeriodEnd: null,
+    };
+  }
+
+  const parsedQuotaEnd =
+    typeof subscription.quotaPeriodEnd === 'string' && subscription.quotaPeriodEnd.trim()
+      ? Date.parse(subscription.quotaPeriodEnd)
+      : Number.NaN;
+
+  let initialBoundaryMs: number;
+  if (Number.isFinite(parsedQuotaEnd)) {
+    initialBoundaryMs = Math.min(parsedQuotaEnd, periodEndMs);
+  } else {
+    const periodStartMs = Date.parse(subscription.currentPeriodStart);
+    if (!Number.isFinite(periodStartMs)) {
+      return {
+        isAnnual: true,
+        expired: false,
+        currentQuotaPeriodEnd: null,
+        nextQuotaPeriodEnd: null,
+      };
+    }
+    initialBoundaryMs = Math.min(
+      addUtcMonthsClamped(new Date(periodStartMs), 1).getTime(),
+      periodEndMs
+    );
+  }
+
+  const currentQuotaPeriodEnd = new Date(initialBoundaryMs).toISOString();
+  if (initialBoundaryMs > nowMs) {
+    return {
+      isAnnual: true,
+      expired: false,
+      currentQuotaPeriodEnd,
+      nextQuotaPeriodEnd: null,
+    };
+  }
+
+  const baseBoundary = new Date(initialBoundaryMs);
+  let nextMs = periodEndMs;
+  for (let monthsAdded = 1; monthsAdded <= 24; monthsAdded += 1) {
+    const candidateMs = Math.min(
+      addUtcMonthsClamped(baseBoundary, monthsAdded).getTime(),
+      periodEndMs
+    );
+    if (candidateMs > nowMs || candidateMs >= periodEndMs) {
+      nextMs = candidateMs;
+      break;
+    }
+  }
+
+  return {
+    isAnnual: true,
+    expired: true,
+    currentQuotaPeriodEnd,
+    nextQuotaPeriodEnd: new Date(nextMs).toISOString(),
+  };
+}
+
+/**
+ * Shared read-path helper determining whether a subscription's current export
+ * quota window has expired and should report zero used exports (30-day free
+ * rollover or annual monthly quota rollover).
+ */
+export function isQuotaWindowExpired(
+  subscription: Pick<
+    SubscriptionRecord,
+    | 'planId'
+    | 'billingCycle'
+    | 'status'
+    | 'cancelAtPeriodEnd'
+    | 'currentPeriodStart'
+    | 'currentPeriodEnd'
+    | 'quotaPeriodEnd'
+  >,
+  nowMs: number = Date.now()
+): boolean {
+  if (subscription.planId === 'free') {
+    return (
+      subscription.status === 'active' &&
+      isFreePlanPeriodExpired(subscription.currentPeriodEnd, nowMs)
+    );
+  }
+  return evaluateAnnualQuotaWindow(subscription, nowMs).expired;
+}
+
 const INACTIVE_USER_STATUSES = new Set([
   'disabled',
   'inactive',
@@ -282,9 +446,11 @@ export class SubscriptionStore {
     const planQuota = PLAN_CATALOG[data.planId]?.exportQuota ?? 0;
     const quota = data.exportQuota ?? planQuota;
     const isFreePlan = data.planId === 'free';
-    const periodExpired = isFreePlan && isFreePlanPeriodExpired(data.currentPeriodEnd, nowMs);
+    const freePeriodExpired = isFreePlan && isFreePlanPeriodExpired(data.currentPeriodEnd, nowMs);
+    const annualWindow = evaluateAnnualQuotaWindow(data, nowMs);
+    const quotaReset = freePeriodExpired || annualWindow.expired;
 
-    const used = periodExpired ? 0 : Number(data.exportsUsed || 0);
+    const used = quotaReset ? 0 : Number(data.exportsUsed || 0);
     if (used >= quota) {
       return {
         allowed: false,
@@ -303,7 +469,7 @@ export class SubscriptionStore {
       exportQuota: quota,
       planId: data.planId,
       currentPeriodEnd:
-        periodExpired || (isFreePlan && !data.currentPeriodEnd)
+        freePeriodExpired || (isFreePlan && !data.currentPeriodEnd)
           ? nextFreePeriodEnd
           : data.currentPeriodEnd || undefined,
     };
@@ -379,10 +545,12 @@ export class SubscriptionStore {
       const planQuota = PLAN_CATALOG[data.planId]?.exportQuota ?? 0;
       const quota = data.exportQuota ?? planQuota;
       const isFreePlan = data.planId === 'free';
-      const periodExpired = isFreePlan && isFreePlanPeriodExpired(data.currentPeriodEnd, nowMs);
+      const freePeriodExpired = isFreePlan && isFreePlanPeriodExpired(data.currentPeriodEnd, nowMs);
+      const annualWindow = evaluateAnnualQuotaWindow(data, nowMs);
+      const quotaReset = freePeriodExpired || annualWindow.expired;
 
-      const used = periodExpired ? 0 : Number(data.exportsUsed || 0);
-      const { active: activeReservations, prunedCount } = periodExpired
+      const used = quotaReset ? 0 : Number(data.exportsUsed || 0);
+      const { active: activeReservations, prunedCount } = quotaReset
         ? { active: {}, prunedCount: Object.keys(data.activeReservations || {}).length }
         : pruneExpiredReservations(data.activeReservations, nowMs);
       const activeCount = Object.keys(activeReservations).length;
@@ -407,7 +575,7 @@ export class SubscriptionStore {
       const nextUsed = used + 1;
       const remaining = Math.max(0, quota - nextUsed - activeCount);
 
-      if (periodExpired || (isFreePlan && !data.currentPeriodEnd)) {
+      if (freePeriodExpired || (isFreePlan && !data.currentPeriodEnd)) {
         transaction.update(docRef, {
           exportsUsed: nextUsed,
           exportQuota: quota,
@@ -423,6 +591,23 @@ export class SubscriptionStore {
           exportQuota: quota,
           planId: data.planId,
           currentPeriodEnd: nextFreePeriodEnd,
+        };
+      }
+
+      if (annualWindow.expired) {
+        transaction.update(docRef, {
+          exportsUsed: nextUsed,
+          activeReservations,
+          quotaPeriodEnd: annualWindow.nextQuotaPeriodEnd ?? data.currentPeriodEnd,
+          updatedAt: nowIso,
+        });
+        return {
+          allowed: true,
+          remaining,
+          exportsUsed: nextUsed,
+          exportQuota: quota,
+          planId: data.planId,
+          currentPeriodEnd: data.currentPeriodEnd || undefined,
         };
       }
 
@@ -536,10 +721,12 @@ export class SubscriptionStore {
       const planQuota = PLAN_CATALOG[data.planId]?.exportQuota ?? 0;
       const quota = data.exportQuota ?? planQuota;
       const isFreePlan = data.planId === 'free';
-      const periodExpired = isFreePlan && isFreePlanPeriodExpired(data.currentPeriodEnd, nowMs);
+      const freePeriodExpired = isFreePlan && isFreePlanPeriodExpired(data.currentPeriodEnd, nowMs);
+      const annualWindow = evaluateAnnualQuotaWindow(data, nowMs);
+      const quotaReset = freePeriodExpired || annualWindow.expired;
 
-      const used = periodExpired ? 0 : Number(data.exportsUsed || 0);
-      const { active: activeReservations, prunedCount } = periodExpired
+      const used = quotaReset ? 0 : Number(data.exportsUsed || 0);
+      const { active: activeReservations, prunedCount } = quotaReset
         ? { active: {}, prunedCount: Object.keys(data.activeReservations || {}).length }
         : pruneExpiredReservations(data.activeReservations, nowMs);
       const activeCount = Object.keys(activeReservations).length;
@@ -573,7 +760,7 @@ export class SubscriptionStore {
       const nextReservedCount = Object.keys(nextReservations).length;
       const remaining = Math.max(0, quota - used - nextReservedCount);
 
-      if (periodExpired || (isFreePlan && !data.currentPeriodEnd)) {
+      if (freePeriodExpired || (isFreePlan && !data.currentPeriodEnd)) {
         transaction.update(docRef, {
           exportsUsed: used,
           exportQuota: quota,
@@ -592,6 +779,26 @@ export class SubscriptionStore {
           exportQuota: quota,
           planId: data.planId,
           currentPeriodEnd: nextFreePeriodEnd,
+        };
+      }
+
+      if (annualWindow.expired) {
+        transaction.update(docRef, {
+          exportsUsed: used,
+          activeReservations: nextReservations,
+          quotaPeriodEnd: annualWindow.nextQuotaPeriodEnd ?? data.currentPeriodEnd,
+          updatedAt: nowIso,
+        });
+        return {
+          allowed: true,
+          reservationId,
+          expiresAt,
+          remaining,
+          exportsUsed: used,
+          reservedCount: nextReservedCount,
+          exportQuota: quota,
+          planId: data.planId,
+          currentPeriodEnd: data.currentPeriodEnd || undefined,
         };
       }
 

@@ -45,7 +45,7 @@ import {
   type PlanTier,
   type SubscriptionRecord,
 } from './types.js';
-import { isFreePlanPeriodExpired } from './SubscriptionStore.js';
+import { isQuotaWindowExpired } from './SubscriptionStore.js';
 import {
   doesEntitlementTokenMatchRequest,
   type DossierProfile,
@@ -229,11 +229,8 @@ export class BillingEntitlementResolver {
     const plan = PLAN_CATALOG[subscription.planId];
     const nowValue = this.deps.now ? this.deps.now() : Date.now();
     const nowMs = nowValue instanceof Date ? nowValue.getTime() : nowValue;
-    const isFreePeriodExpired =
-      subscription.planId === 'free' &&
-      subscription.status === 'active' &&
-      isFreePlanPeriodExpired(subscription.currentPeriodEnd, nowMs);
-    const exportsUsed = isFreePeriodExpired ? 0 : Number(subscription.exportsUsed || 0);
+    const quotaWindowExpired = isQuotaWindowExpired(subscription, nowMs);
+    const exportsUsed = quotaWindowExpired ? 0 : Number(subscription.exportsUsed || 0);
     const exportQuota = Number(subscription.exportQuota ?? plan.exportQuota);
 
     if (!isSubscriptionEntitledForPeriod(subscription, nowMs)) {

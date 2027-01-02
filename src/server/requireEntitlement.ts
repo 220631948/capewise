@@ -20,7 +20,7 @@ import {
   type SubscriptionRecord,
   type PlanTier,
 } from '../services/billing/types.js';
-import { isFreePlanPeriodExpired } from '../services/billing/SubscriptionStore.js';
+import { isQuotaWindowExpired } from '../services/billing/SubscriptionStore.js';
 
 export interface EntitlementDeps {
   getSubscription: (tenantId: string) => Promise<SubscriptionRecord | null>;
@@ -98,11 +98,8 @@ export function createRequireEntitlement(
 
       // Check quota exhaustion if requested
       if (options.enforceQuota) {
-        const isFreePeriodExpired =
-          subscription.planId === 'free' &&
-          subscription.status === 'active' &&
-          isFreePlanPeriodExpired(subscription.currentPeriodEnd, nowMs);
-        const used = isFreePeriodExpired ? 0 : subscription.exportsUsed || 0;
+        const quotaWindowExpired = isQuotaWindowExpired(subscription, nowMs);
+        const used = quotaWindowExpired ? 0 : subscription.exportsUsed || 0;
         const quota = subscription.exportQuota || 0;
         if (used >= quota) {
           res.status(402).json({

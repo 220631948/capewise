@@ -102,6 +102,7 @@ export interface SubscriptionSnapshot {
   status: 'active' | 'past_due' | 'canceled' | 'incomplete';
   currentPeriodStart: string | null;
   currentPeriodEnd: string | null;
+  quotaPeriodEnd?: string | null;
   exportQuota: number;
   exportsUsed: number;
   maxUsers: number;
@@ -109,6 +110,7 @@ export interface SubscriptionSnapshot {
   annualPriceZar?: number;
   cancelAtPeriodEnd: boolean;
   canceledAt?: string | null;
+  hasGatewayMandate?: boolean;
   updatedAt?: string | null;
 }
 
@@ -725,7 +727,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
     canCancel: Boolean(isPaidActive && !subscription?.cancelAtPeriodEnd),
     canDowngradeToFree: Boolean(isPaidActive && !subscription?.cancelAtPeriodEnd),
     canDownloadInvoices: true,
-    canUpdatePaymentMethod: Boolean(isPaidActive && !subscription?.cancelAtPeriodEnd),
+    canUpdatePaymentMethod: Boolean(
+      isPaidActive && !subscription?.cancelAtPeriodEnd && subscription?.hasGatewayMandate
+    ),
     canPurchaseCreditPacks: true,
   };
   const activePlanPriceZar = getPlanPriceZar(activePlan.id, activeBillingCycle);
@@ -1561,7 +1565,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
         onOpenChange={setShowPaymentMethodConfirm}
         onConfirm={handleConfirmPaymentMethodUpdate}
         title="Update Payment Method via PayFast"
-        description={`You will be redirected to PayFast to authorize a replacement payment card for your ${activePlan.name} (${activeBillingCycle}) subscription. Once confirmed, your previous PayFast recurring mandate is automatically canceled so you are never double-billed.`}
+        description={`You will be redirected to PayFast to update the card on your existing ${activePlan.name} (${activeBillingCycle}) subscription. There is no immediate charge — your existing billing schedule and renewal date remain unchanged.`}
         confirmText="Continue to PayFast"
       />
     </div>

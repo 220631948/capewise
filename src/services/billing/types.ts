@@ -116,6 +116,8 @@ export interface SubscriptionRecord {
   status: SubscriptionStatus;
   currentPeriodStart: string;
   currentPeriodEnd: string;
+  /** End of the current monthly export quota window for annual subscriptions. */
+  quotaPeriodEnd?: string | null;
   exportQuota: number;
   exportsUsed: number;
   updatedAt: string;
