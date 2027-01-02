@@ -40,12 +40,17 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useInRouterContext } from 'react-router';
 import {
   AlertTriangle,
+  ArrowRight,
   BatteryCharging,
+  Building2,
   CheckCircle2,
+  FileText,
   Info,
+  Key,
   Lock,
   RadioTower,
   RefreshCw,
@@ -57,6 +62,15 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
+import { AuthContext } from '@/contexts/AuthContext';
+import { ProgressiveAuthGateCard } from '@/components/auth/ProgressiveAuthGateCard';
+import { DOSSIER_TIERS } from '@/components/commercial/DossierTierComparisonTable';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
+import {
+  GRID_CAPACITY_STATUTORY_NOTICE,
+  GRID_UNMAPPED_SUPPLY_NOTE,
+} from '@/services/infrastructure/gridCapacityService';
+import { STATUTORY_DISCLAIMER } from '@/services/permitwise/dms2015Registry';
 import type { ErfRecord } from '@/types/spatial';
 import type {
   InfrastructureAssetProfile,
@@ -72,9 +86,18 @@ import {
   type SitingBriefGeneratorDeps,
 } from '@/services/infrastructure/infrastructureSitingClient';
 
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  })),
+);
+
 export interface InfrastructureSitingPanelProps {
   feature: ErfRecord;
   initialProfile?: InfrastructureAssetProfile;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  onExportDossier?: () => void;
   clientDeps?: InfrastructureSitingClientDeps;
   briefDeps?: SitingBriefGeneratorDeps;
 }
@@ -160,17 +183,62 @@ function subScoreBarClass(status: SitingSubScore['status']): string {
 export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps> = ({
   feature,
   initialProfile = '5g_mast',
+  onSignIn,
+  onSignUp,
+  onExportDossier,
   clientDeps,
   briefDeps,
 }) => {
+  const inRouter = useInRouterContext();
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authUid = authUser?.uid ?? null;
+  const authLoading = Boolean(authContext?.loading);
+
   const identity = useMemo(() => extractSitingParcelIdentity(feature), [feature]);
+  const parcelLabels = useMemo(() => {
+    const anyFeat = feature as unknown as Record<string, unknown>;
+    const props = (feature.properties ?? {}) as Record<string, unknown>;
+    const clean = (v: unknown): string =>
+      typeof v === 'string' && v.trim() !== '' ? v.trim() : typeof v === 'number' ? String(v) : '';
+    return {
+      erfNumber:
+        clean(anyFeat.erfNumber) ||
+        clean(props.erfNumber) ||
+        clean(props.ERF_NO) ||
+        clean(feature.id) ||
+        '',
+      suburb:
+        clean(anyFeat.suburb) ||
+        clean(props.suburb) ||
+        clean(props.SUBURB) ||
+        clean(props.OFC_SBRB_NAME) ||
+        'Cape Town',
+    };
+  }, [feature]);
+
   const [profile, setProfile] = useState<InfrastructureAssetProfile>(initialProfile);
   const [state, setState] = useState<PanelState>({ kind: 'loading', slow: false });
   const [reloadTick, setReloadTick] = useState(0);
   const [aiBrief, setAiBrief] = useState<string | null>(null);
   const [aiBriefLoading, setAiBriefLoading] = useState(false);
   const [aiBriefError, setAiBriefError] = useState<string | null>(null);
+  const [qualificationModalOpen, setQualificationModalOpen] = useState(false);
   const runIdRef = useRef(0);
+
+  const qualificationTier = DOSSIER_TIERS.SITE_SITING_QUALIFICATION;
+  const enterprisePlan = PLAN_CATALOG.enterprise;
+
+  const renderNavLink = (to: string, label: React.ReactNode, linkClassName: string, testId?: string) =>
+    inRouter ? (
+      <Link to={to} className={linkClassName} data-testid={testId}>
+        {label}
+      </Link>
+    ) : (
+      <a href={to} className={linkClassName} data-testid={testId}>
+        {label}
+      </a>
+    );
 
   const retry = useCallback(() => {
     setReloadTick((t) => t + 1);
@@ -188,6 +256,11 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
       return;
     }
 
+    if (authLoading && !clientDeps?.getToken) {
+      setState({ kind: 'loading', slow: false });
+      return;
+    }
+
     const runId = ++runIdRef.current;
     const controller = new AbortController();
     setState({ kind: 'loading', slow: false });
@@ -198,6 +271,14 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
       }
     }, SLOW_NETWORK_MS);
 
+    const getToken =
+      clientDeps?.getToken ??
+      (authUser
+        ? async () => (authUser.getIdToken ? await authUser.getIdToken() : null)
+        : authContext !== undefined
+          ? async () => null
+          : undefined);
+
     fetchInfrastructureSiting(
       {
         sg26: identity.sg26,
@@ -206,7 +287,7 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
         erfAreaSqm: identity.erfAreaSqm,
       },
       profile,
-      { ...clientDeps, signal: controller.signal },
+      { ...clientDeps, getToken, signal: controller.signal },
     )
       .then((outcome) => {
         clearTimeout(slowTimer);
@@ -242,7 +323,7 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
       clearTimeout(slowTimer);
       controller.abort();
     };
-  }, [identity.sg26, identity.zoningCode, identity.erfAreaSqm, lng, lat, profile, reloadTick, clientDeps]);
+  }, [identity.sg26, identity.zoningCode, identity.erfAreaSqm, lng, lat, profile, reloadTick, authUid, authLoading, authUser, authContext, clientDeps]);
 
   const handleGenerateBrief = async (result: InfrastructureSitingResult) => {
     setAiBriefLoading(true);
@@ -336,13 +417,57 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
         </div>
       )}
 
-      {(state.kind === 'unauthorized' || state.kind === 'forbidden') && (
+      {state.kind === 'unauthorized' && (
+        <div className="space-y-2.5" data-testid="infrastructure-siting-guest-preview">
+          <ProgressiveAuthGateCard
+            testId="infrastructure-siting-auth-gate"
+            title="Telecom 5G, EV Hub & BESS Siting Screener"
+            description="Sign in to run full parcel-level substation MVA, spare breaker, DMS 2015 Item 130, and spatial buffer screening for this erf."
+            teaserMetrics={[
+              {
+                label: 'Active Profile',
+                value: PROFILE_OPTIONS.find((opt) => opt.id === profile)?.shortLabel ?? '5G Mast',
+                tone: 'info',
+              },
+              {
+                label: 'DMS Zoning',
+                value: identity.zoningCode ?? 'Unmapped',
+                tone: 'neutral',
+              },
+              {
+                label: 'MVA & Buffers',
+                value: 'Sign in to view',
+                tone: 'warning',
+              },
+            ]}
+            teaserNotice={`${STATUTORY_DISCLAIMER} ${GRID_CAPACITY_STATUTORY_NOTICE} ${GRID_UNMAPPED_SUPPLY_NOTE}`}
+            onSignIn={onSignIn}
+            onSignUp={onSignUp}
+            onExportDossier={onExportDossier}
+            exportDossierLabel="Order Siting Pack"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-default bg-muted px-3 py-2.5">
+            <p className="text-xs text-fg-secondary">
+              Run an instant guest teaser across all 5 B2B verticals without signing in.
+            </p>
+            {renderNavLink(
+              `/infrastructure-siting?vertical=${encodeURIComponent(profile)}`,
+              <>
+                <span>Open Public Siting Screener</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </>,
+              'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-control bg-elevated hover:bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
+              'siting-public-screener-link',
+            )}
+          </div>
+        </div>
+      )}
+
+      {state.kind === 'forbidden' && (
         <div className="rounded-lg border border-border-default bg-muted p-4 flex items-start gap-3">
           <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
           <p className="text-sm text-fg-secondary">
-            {state.kind === 'unauthorized'
-              ? 'Sign in to run parcel-level telecom, EV, and BESS siting screens.'
-              : 'Your account does not have access to infrastructure siting screening.'}
+            Your account does not have access to infrastructure siting screening.
           </p>
         </div>
       )}
@@ -569,6 +694,68 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
                 </div>
               )}
             </div>
+
+            {/* B2B Conversion Hooks: Site Siting Qualification Pack, Enterprise Seats & API Access */}
+            <div
+              data-testid="siting-panel-conversion-bar"
+              className="rounded-lg border border-border-default bg-muted p-3.5 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
+                  Export Pack, Enterprise Seats &amp; API
+                </h4>
+                <span className="text-[11px] font-mono text-fg-secondary">
+                  {qualificationTier.shortLabel} · Enterprise R{enterprisePlan.monthlyPriceZar.toLocaleString('en-ZA')}/mo
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  onClick={() => setQualificationModalOpen(true)}
+                  data-testid="siting-order-qualification-pack"
+                  className="min-h-[44px] text-xs font-semibold cursor-pointer"
+                >
+                  <FileText className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  Order {qualificationTier.title} ({qualificationTier.shortLabel})
+                </Button>
+                {renderNavLink(
+                  '/app/settings?tab=billing',
+                  <>
+                    <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Enterprise Seats ({enterprisePlan.maxUsers} seats)</span>
+                  </>,
+                  'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-control bg-elevated hover:bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
+                  'siting-enterprise-upgrade-link',
+                )}
+                {renderNavLink(
+                  '/developers',
+                  <>
+                    <Key className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>cw_live_* API Access</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </>,
+                  'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-default bg-elevated hover:bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
+                  'siting-developers-api-link',
+                )}
+              </div>
+            </div>
+
+            {qualificationModalOpen && (
+              <Suspense fallback={null}>
+                <CommercialSnapshotCheckoutModal
+                  isOpen={qualificationModalOpen}
+                  onClose={() => setQualificationModalOpen(false)}
+                  user={authUser}
+                  erfNumber={parcelLabels.erfNumber || 'Selected Parcel'}
+                  suburb={parcelLabels.suburb}
+                  sg26={identity.sg26 ?? undefined}
+                  initialProfile="SITE_SITING_QUALIFICATION"
+                  metadata={{ sitingVertical: profile }}
+                />
+              </Suspense>
+            )}
 
             {/* Mandatory Fail-Closed Statutory & Grid Disclaimers */}
             <div className="border-t border-border-default pt-3 space-y-1.5 text-[11px] text-fg-secondary">

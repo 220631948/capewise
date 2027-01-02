@@ -154,3 +154,62 @@ export interface IndustrialSitingScorecard {
   eiaFlags: IndustrialEiaFlag[];
   statutoryNotices: IndustrialStatutoryNotices;
 }
+
+export type IndustrialSuitabilityBand = 'HIGH' | 'MODERATE' | 'CONSTRAINED' | 'UNMAPPED';
+export type IndustrialGridBand =
+  | 'HEADROOM_MAPPED'
+  | 'CONSTRAINED'
+  | 'ESKOM_OR_UNMAPPED'
+  | 'UNAVAILABLE';
+
+/**
+ * Redacted guest teaser payload returned to unauthenticated callers on
+ * GET /api/planning/parcel/:id/industrial-scorecard. Withholds substation MVA
+ * figures, spare breaker counts, raw grid zones, and parcel-level freight matrix
+ * until authentication.
+ */
+export interface IndustrialScorecardTeaser {
+  parcelId: string;
+  parcelSg26: string | null;
+  coordinates: [number, number];
+  evaluatedAt: string;
+  telemetryLocked: true;
+  coctCommercialClearanceApproved: boolean;
+  suitabilityBand: IndustrialSuitabilityBand;
+  zoning: {
+    resolvedCode: string;
+    zoneName: string;
+    category: ZoningRestrictionDetails['category'];
+    isIndustrialZone: boolean;
+    maxCoverage: string;
+    far: string;
+    maxHeight: string;
+    turningStatus: 'adequate' | 'tight' | 'constrained' | 'insufficient' | null;
+  };
+  grid: {
+    evidenceTier: GridCapacityEvidenceTier;
+    gridBand: IndustrialGridBand;
+    primarySubstationName: string | null;
+    voltageLabel: string | null;
+    installedMva: null;
+    firmMva: null;
+    spareBreakers: null;
+    spareCapacityFlag: null;
+    isEskomDirectSupplyPossible: boolean;
+    supplyAreaNote: string;
+    statutoryNotice: string;
+  };
+  freight: {
+    status: FreightRoutingStatus;
+    costing: 'truck' | 'auto';
+    availableContourBandCount: number;
+    destinationCount: number;
+  };
+  eiaSummary: {
+    totalFlags: number;
+    requiredCount: number;
+    advisoryCount: number;
+    clearCount: number;
+  };
+  statutoryNotices: IndustrialStatutoryNotices;
+}

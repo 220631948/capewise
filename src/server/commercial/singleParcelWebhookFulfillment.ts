@@ -150,11 +150,13 @@ export function parseSingleParcelWebhookPayload(
   const suburb = String(rawBody.custom_str2 ?? rawBody.suburb ?? 'Cape Town').trim() || 'Cape Town';
   const rawProfile = String(rawBody.custom_str3 ?? rawBody.profile ?? 'TIER_1_FACTUAL').trim();
   const profile: DossierProfile =
-    rawProfile === 'TIER_3_LIQUOR_SITING'
-      ? 'TIER_3_LIQUOR_SITING'
-      : rawProfile === 'TIER_2_FEASIBILITY'
-        ? 'TIER_2_FEASIBILITY'
-        : 'TIER_1_FACTUAL';
+    rawProfile === 'SITE_SITING_QUALIFICATION'
+      ? 'SITE_SITING_QUALIFICATION'
+      : rawProfile === 'TIER_3_LIQUOR_SITING'
+        ? 'TIER_3_LIQUOR_SITING'
+        : rawProfile === 'TIER_2_FEASIBILITY'
+          ? 'TIER_2_FEASIBILITY'
+          : 'TIER_1_FACTUAL';
   const rawSg26 = String(rawBody.custom_str4 ?? rawBody.sg26 ?? '').trim();
   const sg26 = rawSg26 || undefined;
   const rawUid = String(rawBody.custom_str5 ?? rawBody.uid ?? '').trim();

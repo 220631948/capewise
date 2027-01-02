@@ -112,8 +112,9 @@ export interface SealShortCodeLookup {
   getSealByIdOrShortCode: (idOrCode: string) => Promise<{ shortCode?: string } | null>;
 }
 
-const TIER_1_BASE_PRICE_ZAR = 199;
-const TIER_2_BASE_PRICE_ZAR = 450;
+export const TIER_1_BASE_PRICE_ZAR = 199;
+export const TIER_2_BASE_PRICE_ZAR = 450;
+export const SITE_SITING_QUALIFICATION_BASE_PRICE_ZAR = 950;
 
 export function normalizeEmail(email?: string | null): string | null {
   if (typeof email !== 'string') return null;
@@ -187,11 +188,13 @@ function parseTransactionDoc(
   const sealId = typeof raw.sealId === 'string' ? raw.sealId.trim() : '';
   const rawProfile = typeof raw.profile === 'string' ? raw.profile.trim() : '';
   const profile: DossierProfile =
-    rawProfile === 'TIER_3_LIQUOR_SITING'
-      ? 'TIER_3_LIQUOR_SITING'
-      : rawProfile === 'TIER_2_FEASIBILITY'
-        ? 'TIER_2_FEASIBILITY'
-        : 'TIER_1_FACTUAL';
+    rawProfile === 'SITE_SITING_QUALIFICATION'
+      ? 'SITE_SITING_QUALIFICATION'
+      : rawProfile === 'TIER_3_LIQUOR_SITING'
+        ? 'TIER_3_LIQUOR_SITING'
+        : rawProfile === 'TIER_2_FEASIBILITY'
+          ? 'TIER_2_FEASIBILITY'
+          : 'TIER_1_FACTUAL';
   const amountZar = Number(raw.amountZar ?? 0);
 
   return {

@@ -442,7 +442,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       />
 
       {/* Industrial & Data-Centre Parcel Siting Scorecard */}
-      <IndustrialScorecardSection feature={feature} />
+      <IndustrialScorecardSection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+        onExportDossier={handleExportDossier}
+      />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection
@@ -574,7 +579,12 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         {/* Sub-View 5b: Infrastructure Siting (5G Mast, EV Charging Hub, Grid-Scale BESS) */}
         <TabsContent value="infrastructure_siting" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
-            <InfrastructureSitingPanel feature={feature} />
+            <InfrastructureSitingPanel
+              feature={feature}
+              onSignIn={handleSignIn}
+              onSignUp={handleSignUp}
+              onExportDossier={handleExportDossier}
+            />
           </Suspense>
         </TabsContent>
 

@@ -37,6 +37,7 @@ import type { ErfRecord } from '@/types/spatial';
 import type {
   InfrastructureAssetProfile,
   InfrastructureSitingResult,
+  InfrastructureSitingTeaser,
 } from '@/types/infrastructureSiting';
 import {
   NULL_ISLAND_EPSILON_1E4,
@@ -135,11 +136,14 @@ export async function fetchInfrastructureSiting(
   const fetchImpl = deps.fetchImpl ?? fetch;
   const getToken = deps.getToken ?? defaultGetToken;
   const token = await getToken();
+  if (!token || !token.trim()) {
+    return { kind: 'unauthorized' };
+  }
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
   };
-  if (token) headers.Authorization = `Bearer ${token}`;
 
   const controller = new AbortController();
   const timer = setTimeout(
@@ -198,6 +202,93 @@ export async function fetchInfrastructureSiting(
     message:
       body?.message ??
       `Infrastructure siting request failed (HTTP ${response.status}).`,
+  };
+}
+
+export type InfrastructureSitingTeaserFetchOutcome =
+  | { kind: 'ok'; result: InfrastructureSitingTeaser }
+  | { kind: 'offline' }
+  | { kind: 'error'; status: number | null; message: string };
+
+/**
+ * Fetches a rate-limited guest teaser from POST /api/infrastructure/siting-screen
+ * with mode='teaser' without requiring a Firebase Bearer token.
+ */
+export async function fetchInfrastructureSitingTeaser(
+  identity: ParcelSitingIdentity,
+  profile: InfrastructureAssetProfile,
+  deps: Omit<InfrastructureSitingClientDeps, 'getToken'> = {},
+): Promise<InfrastructureSitingTeaserFetchOutcome> {
+  if (!identity.center) {
+    return {
+      kind: 'error',
+      status: null,
+      message: 'Valid parcel coordinates outside [0, 0] are required to run infrastructure siting.',
+    };
+  }
+
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  );
+  const onExternalAbort = () => controller.abort();
+  deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  let response: Response;
+  try {
+    response = await fetchImpl('/api/infrastructure/siting-screen', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        coordinates: identity.center,
+        profile,
+        zoningCode: identity.zoningCode,
+        parcelSg26: identity.sg26,
+        erfAreaSqm: identity.erfAreaSqm,
+        mode: 'teaser',
+      }),
+    });
+  } catch {
+    if (controller.signal.aborted && !deps.signal?.aborted) {
+      return {
+        kind: 'error',
+        status: 504,
+        message: 'Infrastructure siting teaser timed out. Please try again.',
+      };
+    }
+    return { kind: 'offline' };
+  } finally {
+    clearTimeout(timer);
+    deps.signal?.removeEventListener('abort', onExternalAbort);
+  }
+
+  let body: { data?: InfrastructureSitingTeaser; message?: string; error?: string } | null = null;
+  try {
+    body = (await response.json()) as {
+      data?: InfrastructureSitingTeaser;
+      message?: string;
+      error?: string;
+    };
+  } catch {
+    body = null;
+  }
+
+  if (response.status === 200 && body?.data) {
+    return { kind: 'ok', result: body.data };
+  }
+  return {
+    kind: 'error',
+    status: response.status,
+    message:
+      body?.message ??
+      body?.error ??
+      `Infrastructure siting preview failed (HTTP ${response.status}).`,
   };
 }
 

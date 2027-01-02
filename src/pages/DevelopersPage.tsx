@@ -143,12 +143,30 @@ export const MCP_TOOL_CATALOG: readonly McpToolCatalogItem[] = [
     description: 'Measures aggregate City of Cape Town C3 open service request counts per suburb.',
     sandboxReady: false,
   },
+  {
+    name: 'industrial_siting_scorecard',
+    tier: 'all',
+    category: 'Infrastructure Siting',
+    description:
+      'Screens Cape Town industrial parcels for Data Centre & Freight suitability, DMS 2015 zoning bulk, municipal supply band, and NEMA trigger counts (full MVA telemetry requires API key).',
+    sandboxReady: true,
+  },
+  {
+    name: 'infrastructure_siting_screen',
+    tier: 'all',
+    category: 'Infrastructure Siting',
+    description:
+      'Screens 5G telecom masts, EV charging hubs, and grid-scale BESS against DMS 2015 consent rules, Item 130 flags, and environmental buffer summaries (parcel buffers require API key).',
+    sandboxReady: true,
+  },
 ] as const;
 
 type SandboxToolId =
   | 'search_parcels'
   | 'compute_zoning_envelope'
   | 'calculate_municipal_rates'
+  | 'industrial_siting_scorecard'
+  | 'infrastructure_siting_screen'
   | 'capewise_health';
 
 type ClientConfigTab = 'claude-desktop' | 'cursor';
@@ -211,7 +229,7 @@ export const DevelopersPage: React.FC = () => {
   useRouteMeta({
     title: 'Developers & Geospatial MCP Portal — CapeWise GIS',
     description:
-      'Test the 11-tool CapeWise Geospatial MCP v2 server in a live read-only sandbox, copy Claude Desktop or Cursor configs, and compare ZAR API quotas.',
+      'Test the 13-tool CapeWise Geospatial MCP v2 server including industrial and infrastructure siting tools in a live read-only sandbox, copy Claude Desktop or Cursor configs, and compare ZAR API quotas.',
   });
 
   const user = useOptionalAuth()?.user ?? null;
@@ -228,6 +246,9 @@ export const DevelopersPage: React.FC = () => {
   const [parcelAreaM2, setParcelAreaM2] = useState('650');
   const [marketValueZar, setMarketValueZar] = useState('2450000');
   const [ratesZoningCode, setRatesZoningCode] = useState('SR1');
+  const [sitingZoningCode, setSitingZoningCode] = useState('GI2');
+  const [sitingAreaM2, setSitingAreaM2] = useState('12000');
+  const [sitingProfile, setSitingProfile] = useState<'5g_mast' | 'ev_charging_hub' | 'grid_scale_bess'>('grid_scale_bess');
   const [sandboxLoading, setSandboxLoading] = useState(false);
   const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [sandboxResponse, setSandboxResponse] = useState<SandboxApiResponse | null>(null);
@@ -261,6 +282,20 @@ export const DevelopersPage: React.FC = () => {
         marketValueZar: Number(marketValueZar) || 1450000,
         zoningCode: ratesZoningCode.trim().toUpperCase() || 'SR1',
         fiscalYear: '2025',
+      };
+    }
+    if (selectedTool === 'industrial_siting_scorecard') {
+      return {
+        zoningCode: sitingZoningCode.trim().toUpperCase() || 'GI2',
+        parcelAreaM2: Number(sitingAreaM2) || 12000,
+        coordinates: [18.5162, -33.8764],
+      };
+    }
+    if (selectedTool === 'infrastructure_siting_screen') {
+      return {
+        profile: sitingProfile,
+        zoningCode: sitingZoningCode.trim().toUpperCase() || 'GI2',
+        coordinates: [18.5162, -33.8764],
       };
     }
     return {};
@@ -312,7 +347,7 @@ export const DevelopersPage: React.FC = () => {
               <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
               <span>CapeWise Geospatial MCP v2.0.0</span>
               <span aria-hidden="true">·</span>
-              <span>11 Spatial Tools</span>
+              <span>13 Spatial Tools</span>
             </div>
 
             <h1 className="font-display font-bold text-3xl sm:text-5xl tracking-tight text-fg-primary leading-tight">
@@ -343,6 +378,13 @@ export const DevelopersPage: React.FC = () => {
                 <span>Discovery Manifest</span>
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
               </a>
+              <Link
+                to="/infrastructure-siting"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-border-control bg-elevated px-5 py-2.5 text-sm font-semibold text-fg-primary transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <span>Try Public Siting Screener</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
             </div>
           </div>
         </div>
@@ -368,11 +410,13 @@ export const DevelopersPage: React.FC = () => {
           </div>
 
           {/* Preset Selector */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="group" aria-label="Sandbox tool presets">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" role="group" aria-label="Sandbox tool presets">
             {(
               [
                 { id: 'compute_zoning_envelope', label: 'Zoning Envelope' },
                 { id: 'calculate_municipal_rates', label: 'Municipal Rates' },
+                { id: 'industrial_siting_scorecard', label: 'Industrial Siting' },
+                { id: 'infrastructure_siting_screen', label: '5G / EV / BESS Siting' },
                 { id: 'search_parcels', label: 'Parcel Search' },
                 { id: 'capewise_health', label: 'Server Health' },
               ] as const
@@ -482,6 +526,80 @@ export const DevelopersPage: React.FC = () => {
                     <option value="SR1">SR1 — Residential</option>
                     <option value="GR2">GR2 — General Residential</option>
                     <option value="GB1">GB1 — Commercial / Business</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {selectedTool === 'industrial_siting_scorecard' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="sandbox-siting-zoning" className="block text-xs font-semibold text-fg-secondary mb-1.5">
+                    Industrial Zoning Code
+                  </label>
+                  <select
+                    id="sandbox-siting-zoning"
+                    value={sitingZoningCode}
+                    onChange={(e) => setSitingZoningCode(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <option value="GI1">GI1 — General Industrial 1</option>
+                    <option value="GI2">GI2 — General Industrial 2</option>
+                    <option value="RI">RI — Risk Industry</option>
+                    <option value="MU2">MU2 — Mixed Use 2</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="sandbox-siting-area" className="block text-xs font-semibold text-fg-secondary mb-1.5">
+                    Site Area (m²)
+                  </label>
+                  <input
+                    id="sandbox-siting-area"
+                    type="number"
+                    min={100}
+                    max={5000000}
+                    value={sitingAreaM2}
+                    onChange={(e) => setSitingAreaM2(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  />
+                </div>
+              </div>
+            )}
+
+            {selectedTool === 'infrastructure_siting_screen' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="sandbox-siting-profile" className="block text-xs font-semibold text-fg-secondary mb-1.5">
+                    Infrastructure Asset Profile
+                  </label>
+                  <select
+                    id="sandbox-siting-profile"
+                    value={sitingProfile}
+                    onChange={(e) =>
+                      setSitingProfile(e.target.value as '5g_mast' | 'ev_charging_hub' | 'grid_scale_bess')
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <option value="grid_scale_bess">Grid-Scale BESS</option>
+                    <option value="ev_charging_hub">EV Charging Hub</option>
+                    <option value="5g_mast">5G Telecom Mast</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="sandbox-infra-zoning" className="block text-xs font-semibold text-fg-secondary mb-1.5">
+                    Parcel Zoning Code
+                  </label>
+                  <select
+                    id="sandbox-infra-zoning"
+                    value={sitingZoningCode}
+                    onChange={(e) => setSitingZoningCode(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2 text-sm text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <option value="GI2">GI2 — General Industrial 2</option>
+                    <option value="GI1">GI1 — General Industrial 1</option>
+                    <option value="GB1">GB1 — General Business 1</option>
+                    <option value="MU2">MU2 — Mixed Use 2</option>
+                    <option value="SR1">SR1 — Single Residential 1</option>
                   </select>
                 </div>
               </div>
@@ -638,7 +756,7 @@ export const DevelopersPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 11-Tool MCP Catalog */}
+      {/* 13-Tool MCP Catalog */}
       <section className="border-t border-border-subtle bg-elevated/30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -648,11 +766,12 @@ export const DevelopersPage: React.FC = () => {
                 <span>Advertised Tool Surface</span>
               </div>
               <h2 className="font-display font-bold text-2xl sm:text-3xl text-fg-primary mt-1">
-                11 Geospatial MCP Tools
+                13 Geospatial MCP Tools
               </h2>
               <p className="text-sm text-fg-secondary mt-1">
                 Free Sandbox unlocks the <code className="font-mono text-fg-primary">core</code> tier; Pro, Team,
-                and Enterprise unlock <code className="font-mono text-fg-primary">all</code> 11 tools.
+                and Enterprise unlock <code className="font-mono text-fg-primary">all</code> 13 tools, including
+                industrial and infrastructure siting automation.
               </p>
             </div>
           </div>

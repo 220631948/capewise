@@ -171,3 +171,54 @@ export interface InfrastructureSitingResult {
   notices: InfrastructureSitingNotices;
   provenance: InfrastructureSitingProvenance;
 }
+
+export type InfrastructureSuitabilityBand =
+  | 'HIGH'
+  | 'MODERATE'
+  | 'CONSTRAINED'
+  | 'INCOMPLETE_DATA';
+
+/**
+ * Redacted guest teaser payload returned to unauthenticated callers on
+ * POST /api/infrastructure/siting-screen. Withholds substation MVA figures,
+ * spare breaker counts, and parcel-level spatial buffer distances/layers until
+ * authentication.
+ */
+export interface InfrastructureSitingTeaser {
+  profile: InfrastructureAssetProfile;
+  profileLabel: string;
+  coordinates: [number, number];
+  parcelSg26: string | null;
+  telemetryLocked: true;
+  coctCommercialClearanceApproved: boolean;
+  suitabilityBand: InfrastructureSuitabilityBand;
+  verdict: SitingVerdict;
+  substationSummary: {
+    evidenceTier: GridCapacityEvidenceTier;
+    gridBand: 'HEADROOM_MAPPED' | 'CONSTRAINED' | 'ESKOM_OR_UNMAPPED' | 'UNAVAILABLE';
+    primarySubstationName: string | null;
+    voltageLabel: string | null;
+    installedMva: null;
+    firmMva: null;
+    spareCapacityFlag: null;
+    spareBreakers: null;
+  };
+  statutory: {
+    zoneCode: string;
+    zoneName: string;
+    statutoryUseName: string;
+    regulatoryStatus: RegulatoryStatus;
+    applicationType: string | null;
+    dmsItem130Applicable: boolean;
+    dmsItem130FlagCount: number;
+  };
+  bufferSummary: {
+    buffersLocked: true;
+    checkedLayerCount: number;
+    flaggedLayerCount: number;
+    clearLayerCount: number;
+    unavailableLayerCount: number;
+  };
+  notices: InfrastructureSitingNotices;
+  evaluatedAt: string;
+}

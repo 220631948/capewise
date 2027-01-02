@@ -36,7 +36,10 @@
  */
 
 import type { ErfRecord } from '@/types/spatial';
-import type { IndustrialSitingScorecard } from '@/types/industrialScorecard';
+import type {
+  IndustrialScorecardTeaser,
+  IndustrialSitingScorecard,
+} from '@/types/industrialScorecard';
 import {
   extractValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
@@ -204,5 +207,80 @@ export async function fetchIndustrialScorecard(
       body?.error ??
       body?.message ??
       `Industrial scorecard request failed (HTTP ${response.status}).`,
+  };
+}
+
+export type IndustrialScorecardTeaserFetchOutcome =
+  | { kind: 'ok'; result: IndustrialScorecardTeaser }
+  | { kind: 'offline' }
+  | { kind: 'error'; status: number | null; message: string };
+
+/**
+ * Fetches a rate-limited guest teaser from
+ * GET /api/planning/parcel/:id/industrial-scorecard?mode=teaser without
+ * requiring a Firebase Bearer token.
+ */
+export async function fetchIndustrialScorecardTeaser(
+  identity: IndustrialParcelIdentity,
+  deps: Omit<IndustrialScorecardClientDeps, 'getToken'> = {},
+): Promise<IndustrialScorecardTeaserFetchOutcome> {
+  const baseUrl = buildIndustrialScorecardUrl(identity);
+  if (!baseUrl) {
+    return {
+      kind: 'error',
+      status: null,
+      message: 'Parcel identifier or valid coordinates outside [0, 0] are required.',
+    };
+  }
+  const url = `${baseUrl}&mode=teaser`;
+  const fetchImpl = deps.fetchImpl ?? fetch;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const onExternalAbort = () => controller.abort();
+  deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+  } catch {
+    if (controller.signal.aborted && !deps.signal?.aborted) {
+      return {
+        kind: 'error',
+        status: 504,
+        message: 'Industrial teaser request timed out. Please try again.',
+      };
+    }
+    return { kind: 'offline' };
+  } finally {
+    clearTimeout(timer);
+    deps.signal?.removeEventListener('abort', onExternalAbort);
+  }
+
+  let body: { data?: IndustrialScorecardTeaser; error?: string; message?: string } | null = null;
+  try {
+    body = (await response.json()) as {
+      data?: IndustrialScorecardTeaser;
+      error?: string;
+      message?: string;
+    };
+  } catch {
+    body = null;
+  }
+
+  if (response.status === 200 && body?.data) {
+    return { kind: 'ok', result: body.data };
+  }
+  return {
+    kind: 'error',
+    status: response.status,
+    message:
+      body?.error ??
+      body?.message ??
+      `Industrial siting preview failed (HTTP ${response.status}).`,
   };
 }
