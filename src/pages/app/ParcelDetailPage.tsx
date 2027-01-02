@@ -40,10 +40,20 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Mounted lazy-loaded SignageEligibilityCard in the Zoning tab
+ *     for parcel-level CoCT Outdoor Advertising & Signage By-law screening.
+ *   - 2026-12-30: Lazy-loaded and mounted CommercialSnapshotCheckoutModal on
+ *     /app/parcel/:parcelId; replaced guest banner R199/R450 sign-in links with
+ *     direct checkout triggers; updated header controls to show paid dossier
+ *     checkout for guests and persistent Order Dossier for signed-in users;
+ *     guarded client-side PDF download and print handlers against signed-out
+ *     calls; gated guest Compare clicks behind the inline guestAuthPrompt
+ *     sign-in banner.
  *   - 2026-12-30: Wired client-side Sentinel-2 NDVI and NASA FIRMS wildfire
  *     telemetry prefetch for provincial farm exports, routing authenticated
- *     requests through POST /api/planning/dossier/generate and offering guests
- *     or HTTP 402 callers an explicit choice between sign-in/upgrade and an
+ *     requests through POST /api/planning/dossier/generate with registered seal
+ *     short code confirmation, inline 401/402 guidance, and an explicit choice
+ *     dialog for guests or HTTP 402 callers between sign-in/upgrade and an
  *     UNVERIFIED DRAFT client PDF.
  *   - 2026-12-29: Mounted lazy-loaded StrHospitalityWorkbenchTab in a dedicated
  *     'str_hospitality' tab for deterministic STR compliance, Item 137 parking,
@@ -122,6 +132,7 @@ import {
   ProvincialFarmExportError,
 } from '@/services/provincialFarmDossierClient';
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
+import type { DossierProfile } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { ParcelDetailProvider, useParcelDetail } from '@/contexts/ParcelDetailContext';
@@ -154,6 +165,11 @@ const ProvincialFarmComplianceCard = lazy(() =>
 const AIZoningPanel = lazy(() =>
   import('@/components/property/AIZoningPanel').then((m) => ({ default: m.AIZoningPanel }))
 );
+const SignageEligibilityCard = lazy(() =>
+  import('@/components/planning/SignageEligibilityCard').then((m) => ({
+    default: m.SignageEligibilityCard,
+  }))
+);
 const SocialUseCapacityScreenerCard = lazy(() =>
   import('@/components/property/SocialUseCapacityScreenerCard').then((m) => ({
     default: m.SocialUseCapacityScreenerCard,
@@ -183,6 +199,11 @@ const UdzTaxSimulatorStudio = lazy(() =>
 const StrHospitalityWorkbenchTab = lazy(() =>
   import('@/components/property/StrHospitalityWorkbenchTab').then((m) => ({
     default: m.StrHospitalityWorkbenchTab,
+  }))
+);
+const SocialFacilityWorkbenchTab = lazy(() =>
+  import('@/components/property/SocialFacilityWorkbenchTab').then((m) => ({
+    default: m.SocialFacilityWorkbenchTab,
   }))
 );
 const EnergyComplianceWorkbenchTab = lazy(() =>
@@ -227,6 +248,11 @@ const LinkToProjectDialog = lazy(() =>
 const ParcelPrintReportController = lazy(() =>
   import('@/components/report/ParcelPrintReportController').then((m) => ({
     default: m.ParcelPrintReportController,
+  }))
+);
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
   }))
 );
 
@@ -341,6 +367,13 @@ const ParcelDetailPageContent = () => {
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
   const [linkDialogNavigateOnCreate, setLinkDialogNavigateOnCreate] = useState(false);
   const [guestAuthPrompt, setGuestAuthPrompt] = useState<string | null>(null);
+  const [dossierExportNotice, setDossierExportNotice] = useState<{
+    kind: 'auth' | 'billing';
+    message: string;
+    upgradeUrl: string;
+  } | null>(null);
+  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
+  const [checkoutProfile, setCheckoutProfile] = useState<DossierProfile>('TIER_1_FACTUAL');
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
   const [isDownloadingDraft, setIsDownloadingDraft] = useState(false);
   const [farmExportChoice, setFarmExportChoice] = useState<FarmExportChoiceState | null>(null);
@@ -366,6 +399,12 @@ const ParcelDetailPageContent = () => {
 
   const handleExportPdfDossier = () => {
     if (isParcelActionDisabled || isPreparingPrint) return;
+    if (!isAuthenticated) {
+      setGuestAuthPrompt(
+        'Sign in to print a workspace parcel report, or order a verified commercial dossier.'
+      );
+      return;
+    }
     setIsPreparingPrint(true);
     setPrintRequestId((prev) => prev + 1);
   };
@@ -381,9 +420,11 @@ const ParcelDetailPageContent = () => {
   };
 
   useEffect(() => {
-    // Reset any pending print or farm export dialog state when navigating to a different parcel
+    // Reset any pending print, checkout modal, guest prompt, or farm export dialog state when navigating to a different parcel
     setIsPreparingPrint(false);
     setPrintRequestId(0);
+    setCheckoutModalOpen(false);
+    setGuestAuthPrompt(null);
     setFarmExportChoice(null);
   }, [parcelId]);
 
@@ -452,6 +493,26 @@ const ParcelDetailPageContent = () => {
 
   const isParcelActionDisabled = isLoading || !parcelData;
 
+  const isProvincialFarm = useMemo(
+    () => Boolean(parcelData && isProvincialFarmProperties(parcelData)),
+    [parcelData]
+  );
+
+  const checkoutErfNumber = String(
+    parcelData?.erfNumber || (parcelId ? parcelId.replace(/^(cct|wcgp)-/i, '') : '')
+  ).trim();
+  const checkoutSuburb = String(
+    parcelData?.allotmentArea ||
+      parcelData?.suburb ||
+      (isProvincialFarm ? 'Western Cape Province' : 'Cape Town')
+  ).trim();
+
+  const openCheckoutModal = (profile: DossierProfile) => {
+    if (isParcelActionDisabled) return;
+    setCheckoutProfile(profile);
+    setCheckoutModalOpen(true);
+  };
+
   const openLinkDialog = (mode: LinkProjectMode, navigateOnCreate: boolean) => {
     if (isParcelActionDisabled) return;
     if (!isAuthenticated) {
@@ -482,11 +543,6 @@ const ParcelDetailPageContent = () => {
     if (!erf) return;
     navigate(`/app/appeals?erf=${encodeURIComponent(erf)}`);
   };
-
-  const isProvincialFarm = useMemo(
-    () => Boolean(parcelData && isProvincialFarmProperties(parcelData)),
-    [parcelData]
-  );
 
   const handleDownloadDraftProvincialFarmDossier = async () => {
     if (!farmExportChoice || !parcelData || isDownloadingDraft) return;
@@ -542,7 +598,14 @@ const ParcelDetailPageContent = () => {
 
   const handleDownloadFeasibilityDossier = async () => {
     if (isParcelActionDisabled || isDownloadingDossier) return;
+    if (!isAuthenticated) {
+      setGuestAuthPrompt(
+        'Sign in to download a workspace feasibility dossier, or order a verified commercial dossier.'
+      );
+      return;
+    }
     setIsDownloadingDossier(true);
+    setDossierExportNotice(null);
     try {
       const erfNumber = String(parcelData?.erfNumber || parcelId || 'Unknown');
       const suburb = String(
@@ -553,7 +616,9 @@ const ParcelDetailPageContent = () => {
         ? [parcelData.center.lng, parcelData.center.lat]
         : [18.4241, -33.9249];
 
-      if (isProvincialFarm) {
+      const previewOnly = !isAuthenticated;
+
+      if (isProvincialFarm && !previewOnly) {
         const props = (parcelData?.properties ?? {}) as Record<string, unknown>;
         const parcelKey = String(
           props.PRCL_KEY ?? parcelData?.prclKey ?? parcelData?.id ?? parcelId ?? erfNumber
@@ -563,18 +628,6 @@ const ParcelDetailPageContent = () => {
           parcelKey,
           isAuthenticated,
         });
-
-        if (!isAuthenticated) {
-          setFarmExportChoice({
-            reason: 'unauthenticated',
-            coordinates,
-            erfNumber,
-            suburb,
-            telemetry,
-          });
-          return;
-        }
-
         const farmProperties: Record<string, unknown> = {
           ...props,
           erfNumber,
@@ -627,13 +680,16 @@ const ParcelDetailPageContent = () => {
             valuationZar:
               typeof props.OFFICIAL_VALUE === 'number'
                 ? props.OFFICIAL_VALUE
-                : null,
+                : typeof officialRollValue === 'number' && Number.isFinite(officialRollValue)
+                  ? officialRollValue
+                  : null,
             properties: farmProperties,
             geometry: (parcelData as { geometry?: import('geojson').Geometry | null })?.geometry ?? null,
             bbox: (parcelData as { bbox?: [number, number, number, number] | null })?.bbox ?? null,
             prefetchedEo: telemetry,
           });
 
+          setDossierExportNotice(null);
           const blob = new Blob([serverExport.pdfBytes], { type: 'application/pdf' });
           downloadBlob(blob, serverExport.filename);
 
@@ -649,10 +705,27 @@ const ParcelDetailPageContent = () => {
             farmErr instanceof ProvincialFarmExportError &&
             (farmErr.status === 401 || farmErr.status === 402)
           ) {
+            const upgradeUrl = farmErr.upgradeUrl || '/app/settings?tab=billing';
+            if (farmErr.status === 401) {
+              setDossierExportNotice({
+                kind: 'auth',
+                message:
+                  'Sign in to export a certified, ledger-verified Western Cape provincial farm dossier.',
+                upgradeUrl: '/sign-in',
+              });
+            } else {
+              setDossierExportNotice({
+                kind: 'billing',
+                message:
+                  farmErr.message ||
+                  'Exporting a certified provincial farm dossier requires an active workspace plan or single-parcel unlock. Review Billing & Plans to upgrade or unlock this parcel.',
+                upgradeUrl,
+              });
+            }
             setFarmExportChoice({
               reason: farmErr.status === 401 ? 'unauthenticated' : 'payment_required',
               message: farmErr.message || undefined,
-              upgradeUrl: farmErr.upgradeUrl || '/app/settings?tab=billing',
+              upgradeUrl,
               coordinates,
               erfNumber,
               suburb,
@@ -665,24 +738,44 @@ const ParcelDetailPageContent = () => {
       }
 
       const [resolvedBranding, dossierPdfModule] = await Promise.all([
-        fetchActiveTenantBranding(),
+        previewOnly ? Promise.resolve(null) : fetchActiveTenantBranding(),
         import('@/services/dossierPdfService'),
       ]);
 
-      const pdfBytes = await dossierPdfModule.buildDossierPdfDocument({
-        erfNumber,
-        suburb,
-        coordinates,
-        zoningCode: parcelData?.zoning || undefined,
-        extentM2: parcelData?.properties?.SHAPE_Area ?? null,
-        municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
-        marketEstimateZar: valuation?.estimatedValue ?? null,
-        branding: resolvedBranding,
-      });
+      const pdfBytes = isProvincialFarm
+        ? await dossierPdfModule.buildProvincialFarmDossierPdf({
+            properties: {
+              ...(parcelData?.properties ?? {}),
+              erfNumber,
+              allotmentArea: suburb,
+              municipality: parcelData?.municipality,
+              zoning: parcelData?.zoning,
+              jurisdictionMode: 'provincial_farm',
+              isProvincialFarm: true,
+            },
+            coordinates,
+            branding: resolvedBranding,
+            previewOnly,
+          })
+        : await dossierPdfModule.buildDossierPdfDocument({
+            erfNumber,
+            suburb,
+            coordinates,
+            zoningCode: parcelData?.zoning || undefined,
+            extentM2: parcelData?.properties?.SHAPE_Area ?? null,
+            municipalValuationZar: parcelData?.properties?.OFFICIAL_VALUE ?? null,
+            marketEstimateZar: valuation?.estimatedValue ?? null,
+            branding: resolvedBranding,
+            previewOnly,
+          });
 
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const baseSlug = `feasibility-dossier-erf-${safeErf}.pdf`;
+      const baseSlug = previewOnly
+        ? isProvincialFarm
+          ? `provincial-farm-preview-${safeErf}.pdf`
+          : `watermarked-preview-erf-${safeErf}.pdf`
+        : `feasibility-dossier-erf-${safeErf}.pdf`;
       const filename = buildBrandedFilename(
         resolvedBranding,
         baseSlug,
@@ -694,8 +787,12 @@ const ParcelDetailPageContent = () => {
       downloadBlob(blob, filename);
 
       toast({
-        title: 'Feasibility Dossier Downloaded',
-        description: `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
+        title: previewOnly
+          ? 'Watermarked Sample Downloaded'
+          : 'Feasibility Dossier Downloaded',
+        description: previewOnly
+          ? `Generated watermarked preview summary for ERF ${erfNumber} (${suburb}). Order an R199 or R450 dossier for the full sealed report.`
+          : `Generated vector PDF dossier for ERF ${erfNumber} (${suburb}).`,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Unable to generate PDF dossier.';
@@ -711,6 +808,10 @@ const ParcelDetailPageContent = () => {
 
   const handleCompareClick = () => {
     if (!parcelId) return;
+    if (!isAuthenticated) {
+      setGuestAuthPrompt('Sign in to compare parcels side-by-side.');
+      return;
+    }
     if (isComparing(parcelId)) {
       removeFromCompare(parcelId);
     } else {
@@ -737,6 +838,7 @@ const ParcelDetailPageContent = () => {
     { id: 'summary', label: 'Summary' },
     { id: 'zoning', label: 'Zoning & Land Use' },
     { id: 'str_hospitality', label: 'STR Hospitality' },
+    { id: 'social_facility', label: 'Social Facility Siting' },
     { id: 'energy_compliance', label: 'Energy Compliance' },
     { id: 'pbsa_student', label: 'PBSA Student' },
     { id: 'liquor_siting', label: 'Liquor Siting (WCLA)' },
@@ -765,7 +867,7 @@ const ParcelDetailPageContent = () => {
     undefined  // improvementValue
   ) : null;
 
-  // Municipal rates estimate delegated to coctFY2025() in SpatialComputationService
+  // Municipal rates estimate delegated to coctFY2025() in municipalRatesService
   const fy2025Rates = useMemo(() => {
     if (typeof officialRollValue !== 'number' || !Number.isFinite(officialRollValue) || officialRollValue <= 0) {
       return null;
@@ -836,7 +938,7 @@ const ParcelDetailPageContent = () => {
                 <ChevronRight className="w-4 h-4 mx-1" />
                 <span>Parcel {parcelData ? parcelData.erfNumber : (isLoading ? '(Loading)' : parcelId)}</span>
               </div>
-              <h1 className="text-2xl font-bold text-surface-900 tracking-tight flex items-center gap-2 mb-1">
+              <h1 className="text-2xl font-bold text-fg-primary tracking-tight flex items-center gap-2 mb-1">
                 <MapIcon className="w-6 h-6 text-primary-600" />
                 {isLoading ? <Skeleton className="h-8 w-48" /> : (parcelData?.erfNumber ? `ERF ${parcelData.erfNumber}` : 'Unknown Parcel')}
                 {!isLoading && parcelData && (
@@ -860,51 +962,100 @@ const ParcelDetailPageContent = () => {
             
             <div className="flex items-center gap-2 flex-wrap">
               {!isLoading && parcelData && (
-                <div className="inline-flex items-center" role="group" aria-label="PDF dossier export">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => { void handleDownloadFeasibilityDossier(); }}
-                    disabled={isParcelActionDisabled || isDownloadingDossier}
-                    className="rounded-r-none border-r-0 border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15 font-semibold"
-                  >
-                    {isDownloadingDossier ? (
-                      <Loader2 className="w-4 h-4 mr-2 text-state-success animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Download className="w-4 h-4 mr-2 text-state-success" aria-hidden="true" />
-                    )}
-                    {isDownloadingDossier ? 'Generating PDF...' : 'Download Feasibility Dossier'}
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
+                isAuthenticated ? (
+                  <>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => openCheckoutModal('TIER_1_FACTUAL')}
+                      disabled={isParcelActionDisabled}
+                    >
+                      <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                      Order Dossier
+                    </Button>
+                    <div className="inline-flex items-center" role="group" aria-label="PDF dossier export">
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={isParcelActionDisabled || isDownloadingDossier || isPreparingPrint}
-                        aria-label="More PDF export options"
-                        className="rounded-l-none px-2 border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15"
+                        onClick={() => { void handleDownloadFeasibilityDossier(); }}
+                        disabled={isParcelActionDisabled || isDownloadingDossier}
+                        className="rounded-r-none border-r-0 border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15 font-semibold"
                       >
-                        <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                        {isDownloadingDossier ? (
+                          <Loader2 className="w-4 h-4 mr-2 text-state-success animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Download className="w-4 h-4 mr-2 text-state-success" aria-hidden="true" />
+                        )}
+                        {isDownloadingDossier ? 'Generating PDF...' : 'Download Feasibility Dossier'}
                       </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        disabled={isDownloadingDossier}
-                        onSelect={() => { void handleDownloadFeasibilityDossier(); }}
-                      >
-                        <Download className="w-4 h-4 mr-2" aria-hidden="true" />
-                        Download Feasibility Dossier (PDF)
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={isPreparingPrint}
-                        onSelect={handleExportPdfDossier}
-                      >
-                        <Printer className="w-4 h-4 mr-2" aria-hidden="true" />
-                        {isPreparingPrint ? 'Preparing Print View...' : 'Print Parcel Report'}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isParcelActionDisabled || isDownloadingDossier || isPreparingPrint}
+                            aria-label="More PDF export options"
+                            className="rounded-l-none px-2 border-state-success-border bg-state-success-bg text-state-success hover:bg-state-success/15"
+                          >
+                            <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            disabled={isDownloadingDossier}
+                            onSelect={() => { void handleDownloadFeasibilityDossier(); }}
+                          >
+                            <Download className="w-4 h-4 mr-2" aria-hidden="true" />
+                            Download Feasibility Dossier (PDF)
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={isPreparingPrint}
+                            onSelect={handleExportPdfDossier}
+                          >
+                            <Printer className="w-4 h-4 mr-2" aria-hidden="true" />
+                            {isPreparingPrint ? 'Preparing Print View...' : 'Print Parcel Report'}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </>
+                ) : (
+                  <div className="inline-flex items-center" role="group" aria-label="Paid dossier checkout">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => openCheckoutModal('TIER_1_FACTUAL')}
+                      disabled={isParcelActionDisabled}
+                      className="rounded-r-none border-r border-primary-700/40"
+                    >
+                      <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                      Order Dossier
+                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={isParcelActionDisabled}
+                          aria-label="Choose paid dossier tier"
+                          className="rounded-l-none px-2"
+                        >
+                          <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => openCheckoutModal('TIER_1_FACTUAL')}>
+                          <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                          R199 Snapshot Dossier
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => openCheckoutModal('TIER_2_FEASIBILITY')}>
+                          <FileText className="w-4 h-4 mr-2" aria-hidden="true" />
+                          R450 Feasibility Dossier
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                )
               )}
               <Button
                 variant="outline"
@@ -953,12 +1104,13 @@ const ParcelDetailPageContent = () => {
                 View in 3D
               </Button>
               <Button 
-                variant={isComparing(parcelId!) ? "secondary" : "outline"} 
+                variant={isAuthenticated && isComparing(parcelId!) ? "secondary" : "outline"} 
                 size="sm" 
+                className="min-h-[44px]"
                 onClick={handleCompareClick}
               >
-                <Layers className="w-4 h-4 mr-2" />
-                {isComparing(parcelId!) ? 'Remove from Compare' : 'Compare'}
+                <Layers className="w-4 h-4 mr-2" aria-hidden="true" />
+                {isAuthenticated && isComparing(parcelId!) ? 'Remove from Compare' : 'Compare'}
               </Button>
               <Button 
                 variant="outline" 
@@ -1036,7 +1188,7 @@ const ParcelDetailPageContent = () => {
                   Guest Preview — Public Cadastre &amp; Municipal Rates
                 </p>
                 <p className="text-sm text-surface-700">
-                  You are viewing public City of Cape Town parcel data and FY2025/26 municipal rates. Sign in to save bookmarks, link projects, run live proximity and AI insights, or order a verified dossier.
+                  You are viewing public City of Cape Town parcel data and FY2025/26 municipal rates. Sign in to save bookmarks, compare parcels, link projects, and run live proximity or AI insights — or order a verified dossier directly below.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -1048,22 +1200,65 @@ const ParcelDetailPageContent = () => {
                   <LogIn className="w-4 h-4" aria-hidden="true" />
                   Sign in
                 </Link>
-                <Link
-                  to="/sign-in"
-                  state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                <button
+                  type="button"
+                  onClick={() => openCheckoutModal('TIER_1_FACTUAL')}
+                  disabled={isParcelActionDisabled}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R199 Snapshot Dossier
-                </Link>
-                <Link
-                  to="/sign-in"
-                  state={signInState}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openCheckoutModal('TIER_2_FEASIBILITY')}
+                  disabled={isParcelActionDisabled}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md border border-primary-tint bg-elevated px-4 py-2 text-sm font-semibold text-fg-primary-tint hover:bg-primary-tint-strong disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
                   <FileText className="w-4 h-4" aria-hidden="true" />
                   R450 Feasibility Dossier
-                </Link>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {dossierExportNotice && (
+            <div
+              role="alert"
+              data-testid="dossier-export-access-notice"
+              className="rounded-lg border border-state-warning-border bg-state-warning-bg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="text-sm font-medium text-fg-primary">{dossierExportNotice.message}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {dossierExportNotice.kind === 'auth' ? (
+                  <Link
+                    to="/sign-in"
+                    state={signInState}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-fill px-3.5 py-2 text-sm font-semibold text-fg-inverse hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <LogIn className="w-4 h-4" aria-hidden="true" />
+                    Sign in to continue
+                  </Link>
+                ) : (
+                  <Link
+                    to={dossierExportNotice.upgradeUrl}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-primary-fill px-3.5 py-2 text-sm font-semibold text-fg-inverse hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <FileText className="w-4 h-4" aria-hidden="true" />
+                    Review Billing &amp; Plans
+                  </Link>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-[44px]"
+                  onClick={() => setDossierExportNotice(null)}
+                >
+                  Dismiss
+                </Button>
               </div>
             </div>
           )}
@@ -1073,7 +1268,7 @@ const ParcelDetailPageContent = () => {
               role="status"
               className="rounded-lg border border-state-info-border bg-state-info-bg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
-              <p className="text-sm font-medium text-surface-900">{guestAuthPrompt}</p>
+              <p className="text-sm font-medium text-fg-primary">{guestAuthPrompt}</p>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Link
                   to="/sign-in"
@@ -1135,10 +1330,10 @@ const ParcelDetailPageContent = () => {
                   ) : (
                     <div className="bg-surface-50 rounded-lg border border-surface-200 overflow-hidden shadow-sm flex flex-col justify-between p-5 gap-4">
                       <div className="space-y-2">
-                        <h2 className="text-sm font-semibold text-surface-900 uppercase tracking-wider">
+                        <h2 className="text-sm font-semibold text-fg-primary uppercase tracking-wider">
                           AI Spatial Insights
                         </h2>
-                        <p className="text-sm text-surface-600 leading-relaxed">
+                        <p className="text-sm text-fg-secondary leading-relaxed">
                           Sign in to generate solar potential, nearby amenities, elevation profile, and parcel intelligence summaries for this ERF.
                         </p>
                       </div>
@@ -1170,38 +1365,38 @@ const ParcelDetailPageContent = () => {
               
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                  <div className="md:col-span-2 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
-                <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                   <Info className="w-5 h-5 text-surface-400" />
                   Parcel Summary
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Parcel Identifier</span>
-                    <span className="mt-1 text-sm text-surface-900 font-mono bg-surface-100 px-2 py-1 rounded inline-block font-semibold">{parcelData?.id || 'N/A'}</span>
+                    <span className="text-sm font-medium text-fg-secondary block">Parcel Identifier</span>
+                    <span className="mt-1 text-sm text-fg-primary font-mono bg-surface-100 px-2 py-1 rounded inline-block font-semibold">{parcelData?.id || 'N/A'}</span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Address / Locality</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.address || <span className="italic text-surface-600">Not available</span>}</span>
+                    <span className="text-sm font-medium text-fg-secondary block">Address / Locality</span>
+                    <span className="mt-1 text-sm text-fg-primary font-medium block">{parcelData?.address || <span className="italic text-fg-secondary">Not available</span>}</span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Area / Suburb</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.allotmentArea || <span className="italic text-surface-600">Not available</span>}</span>
+                    <span className="text-sm font-medium text-fg-secondary block">Area / Suburb</span>
+                    <span className="mt-1 text-sm text-fg-primary font-medium block">{parcelData?.allotmentArea || <span className="italic text-fg-secondary">Not available</span>}</span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Parcel Size</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">
+                    <span className="text-sm font-medium text-fg-secondary block">Parcel Size</span>
+                    <span className="mt-1 text-sm text-fg-primary font-medium block">
                        {parcelData?.properties?.SHAPE_Area ? `${Math.round(parcelData.properties.SHAPE_Area)} m²` : 'N/A'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Current Zoning</span>
+                    <span className="text-sm font-medium text-fg-secondary block">Current Zoning</span>
                     <span className="mt-1 text-sm text-state-success font-bold block">
                       {parcelData?.zoning || 'N/A'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-surface-600 block">Est. Municipal Rates (FY2025/26)</span>
-                    <span className="mt-1 text-sm text-surface-900 font-medium block">
+                    <span className="text-sm font-medium text-fg-secondary block">Est. Municipal Rates (FY2025/26)</span>
+                    <span className="mt-1 text-sm text-fg-primary font-medium block">
                       {fy2025Rates
                         ? `R ${Math.round(fy2025Rates.monthlyPropertyRatesZar).toLocaleString('en-ZA')}/mo (Total est. R ${Math.round(fy2025Rates.totalMonthlyUtilityEstimateZar).toLocaleString('en-ZA')}/mo)`
                         : 'Insufficient valuation data'}
@@ -1213,7 +1408,7 @@ const ParcelDetailPageContent = () => {
               {/* Quick stats / Actions sidebar */}
               <div className="space-y-6">
                 <div className="bg-surface-50 rounded-lg border border-surface-200 p-5 shadow-sm">
-                  <h3 className="text-xs font-bold text-surface-600 uppercase tracking-wider mb-4 flex items-center gap-2">
+                  <h3 className="text-xs font-bold text-fg-secondary uppercase tracking-wider mb-4 flex items-center gap-2">
                     <FolderPlus className="w-3.5 h-3.5" />
                     Quick Actions
                   </h3>
@@ -1265,7 +1460,7 @@ const ParcelDetailPageContent = () => {
 
                 <div className="bg-surface-50 rounded-lg border border-surface-200 p-5 shadow-sm space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold text-surface-600 uppercase tracking-wider flex items-center gap-2">
+                    <h3 className="text-xs font-bold text-fg-secondary uppercase tracking-wider flex items-center gap-2">
                       <FolderKanban className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
                       Workspace Status
                     </h3>
@@ -1312,31 +1507,31 @@ const ParcelDetailPageContent = () => {
                 </div>
               </div>
               
-              <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                 <Layers className="w-5 h-5 text-surface-400" />
                 Zoning & Land Use Details
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
                  <div>
-                  <span className="text-sm font-medium text-surface-600 block">Zoning Designation</span>
+                  <span className="text-sm font-medium text-fg-secondary block">Zoning Designation</span>
                   <span className="mt-1 text-sm font-bold text-state-success block">{parcelData?.zoning || 'N/A'}</span>
                 </div>
                 <div>
-                  <span className="text-sm font-medium text-surface-600 block">Category</span>
-                  <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.zoningCategory || 'N/A'}</span>
+                  <span className="text-sm font-medium text-fg-secondary block">Category</span>
+                  <span className="mt-1 text-sm text-fg-primary font-medium block">{parcelData?.zoningCategory || 'N/A'}</span>
                 </div>
                 <div>
-                  <span className="text-sm font-medium text-surface-600 block">Primary Code</span>
-                  <span className="mt-1 text-sm text-surface-900 font-mono font-medium block">{parcelData?.zoningFeature?.properties?.CODE_DESC || 'N/A'}</span>
+                  <span className="text-sm font-medium text-fg-secondary block">Primary Code</span>
+                  <span className="mt-1 text-sm text-fg-primary font-mono font-medium block">{parcelData?.zoningFeature?.properties?.CODE_DESC || 'N/A'}</span>
                 </div>
                 <div>
-                  <span className="text-sm font-medium text-surface-600 block">Zoning Scheme</span>
-                  <span className="mt-1 text-sm text-surface-900 font-medium block">{parcelData?.zoningFeature?.properties?.ZON_SCHM || 'Cape Town DMS'}</span>
+                  <span className="text-sm font-medium text-fg-secondary block">Zoning Scheme</span>
+                  <span className="mt-1 text-sm text-fg-primary font-medium block">{parcelData?.zoningFeature?.properties?.ZON_SCHM || 'Cape Town DMS'}</span>
                 </div>
                 {parcelData?.zoningFeature?.properties?.OPW_DESC && (
                   <div className="sm:col-span-2">
-                    <span className="text-sm font-medium text-surface-600 block">Overlay Zones / Policy Context</span>
+                    <span className="text-sm font-medium text-fg-secondary block">Overlay Zones / Policy Context</span>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {parcelData?.zoningFeature?.properties?.OPW_DESC?.split(';').map((overlay: string) => (
                         <Badge key={overlay} variant="outline" className="bg-state-warning-bg text-state-warning border-state-warning-border font-semibold">
@@ -1367,6 +1562,15 @@ const ParcelDetailPageContent = () => {
             </Suspense>
 
             <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
+              <SignageEligibilityCard
+                parcelId={parcelId ?? null}
+                erfNumber={parcelData?.erfNumber ?? null}
+                zoningCode={parcelData?.zoning ?? null}
+                lngLat={parcelData?.center ?? null}
+              />
+            </Suspense>
+
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-48" />}>
               <AIZoningPanel
                 zoningCode={parcelData?.zoning || 'N/A'}
                 zoningCategory={parcelData?.zoningCategory || 'N/A'}
@@ -1387,6 +1591,21 @@ const ParcelDetailPageContent = () => {
                     ? [parcelData!.center!.lng, parcelData!.center!.lat]
                     : null
                 }
+              />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="social_facility" className="mt-0 space-y-6">
+            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+              <SocialFacilityWorkbenchTab
+                zoningCode={parcelData?.zoning ?? null}
+                parcelAreaM2={parcelData?.properties?.SHAPE_Area ?? null}
+                coordinates={
+                  isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
+                    ? [parcelData.center.lng, parcelData.center.lat]
+                    : null
+                }
+                erfNumber={parcelData?.erfNumber ?? null}
+                suburb={parcelData?.allotmentArea ?? null}
               />
             </Suspense>
           </TabsContent>
@@ -1485,7 +1704,7 @@ const ParcelDetailPageContent = () => {
                  <div className="md:col-span-2 space-y-6">
                     <div className="bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm h-full">
                       <div className="flex items-center justify-between border-b border-surface-100 pb-4 mb-6">
-                        <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                        <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                           <AlertTriangle className="w-5 h-5 text-state-warning" />
                           Risk Assessment Breakdown
                         </h2>
@@ -1504,7 +1723,7 @@ const ParcelDetailPageContent = () => {
                               <div className={cn("w-1 h-auto rounded-full", display.barClass)} />
                               <div className="flex-1">
                                 <div className="flex justify-between items-center mb-2 gap-2">
-                                  <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight">{sub.category}</h3>
+                                  <h3 className="text-sm font-bold text-fg-primary uppercase tracking-tight">{sub.category}</h3>
                                   <span className={cn(
                                     "text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0",
                                     display.badgeClass
@@ -1514,7 +1733,7 @@ const ParcelDetailPageContent = () => {
                                 </div>
                                 <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
                                   {sub.factors.map((f, j) => (
-                                    <li key={j} className="text-[11px] text-surface-600 flex items-start gap-1.5">
+                                    <li key={j} className="text-[11px] text-fg-secondary flex items-start gap-1.5">
                                       <span className="text-surface-300 mt-1">•</span> {f}
                                     </li>
                                   ))}
@@ -1539,7 +1758,7 @@ const ParcelDetailPageContent = () => {
           </TabsContent>
           <TabsContent value="market" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-6 shadow-sm">
               <div className="flex items-center justify-between border-b border-surface-100 pb-4">
-                 <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+                 <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2">
                     <Home className="w-5 h-5 text-state-success" />
                     Valuation & Market Data
                  </h2>
@@ -1558,8 +1777,8 @@ const ParcelDetailPageContent = () => {
                  </div>
                  
                  <div className="space-y-4">
-                    <h3 className="text-sm font-bold text-surface-900 uppercase">Valuation Context</h3>
-                    <p className="text-sm text-surface-600">
+                    <h3 className="text-sm font-bold text-fg-primary uppercase">Valuation Context</h3>
+                    <p className="text-sm text-fg-secondary">
                       Automated valuation models (AVM) incorporate spatial variables, zoning rights, and proximal market activity to estimate current worth.
                     </p>
                     <div className="bg-state-warning-bg text-state-warning text-xs p-3 rounded border border-state-warning-border">
@@ -1569,7 +1788,7 @@ const ParcelDetailPageContent = () => {
               </div>
 
               <div className="pt-6 border-t border-surface-100">
-                <h3 className="text-sm font-bold text-surface-900 uppercase mb-4">Value Trajectory & Forecast</h3>
+                <h3 className="text-sm font-bold text-fg-primary uppercase mb-4">Value Trajectory & Forecast</h3>
                 <div className="bg-surface-50 p-6 rounded-lg border border-surface-200">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
                     <PriceForecastChart 
@@ -1585,7 +1804,7 @@ const ParcelDetailPageContent = () => {
 
               {/* Municipal Service Charges & Rates Assessment */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h3 className="text-sm font-bold text-surface-900 uppercase">CoCT Rates & Basic Service Charges</h3>
+                <h3 className="text-sm font-bold text-fg-primary uppercase">CoCT Rates & Basic Service Charges</h3>
                 <div className="p-6 rounded-xl bg-elevated text-fg-primary border border-border-default shadow-sm">
                   <Suspense fallback={<Skeleton className="h-48 w-full" />}>
                     <RatesServicesScorecard />
@@ -1595,7 +1814,7 @@ const ParcelDetailPageContent = () => {
 
               {/* Advanced Geospatial Radial Comparable Sales Finder */}
               <div className="pt-6 border-t border-surface-100 space-y-4">
-                <h3 className="text-sm font-bold text-surface-900 uppercase">Geospatial Radial Comparable Analysis</h3>
+                <h3 className="text-sm font-bold text-fg-primary uppercase">Geospatial Radial Comparable Analysis</h3>
                 <div className="p-1 rounded-xl bg-elevated border border-border-default shadow-sm">
                   <Suspense fallback={<Skeleton className="h-64 w-full" />}>
                     <ComparableSalesPanel />
@@ -1616,14 +1835,14 @@ const ParcelDetailPageContent = () => {
           </TabsContent>
           <TabsContent value="context" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm">
                 <div>
-                  <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2 mb-6">
+                  <h2 className="text-lg font-semibold text-fg-primary flex items-center gap-2 mb-6">
                     <MapIcon className="w-5 h-5 text-surface-400" />
                     Context Analysis
                   </h2>
                   
                   {parcelData?.center && parcelData.center.lat !== 0 && (
                     <div className="mb-8 space-y-4">
-                       <h3 className="text-sm font-bold text-surface-900 uppercase tracking-tight flex items-center gap-2">
+                       <h3 className="text-sm font-bold text-fg-primary uppercase tracking-tight flex items-center gap-2">
                          <MapPin className="w-4 h-4 text-state-error" />
                          Street Level Context
                        </h3>
@@ -1690,14 +1909,14 @@ const ParcelDetailPageContent = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-6 border-t border-surface-200">
                   <div>
-                    <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-fg-primary uppercase mb-4 flex items-center gap-2">
                       <MapPin className="w-4 h-4 text-primary-500" />
                       Authoritative Proximity
                     </h3>
-                    <div className="mt-1 text-sm text-surface-900 space-y-3">
+                    <div className="mt-1 text-sm text-fg-primary space-y-3">
                         <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between gap-2">
-                           <span className="text-xs text-surface-600 shrink-0">Transit Access</span>
-                           <span className="text-xs font-bold text-surface-900 text-right">
+                           <span className="text-xs text-fg-secondary shrink-0">Transit Access</span>
+                           <span className="text-xs font-bold text-fg-primary text-right">
                              {!isAuthenticated
                                ? 'Sign in to load live proximity'
                                : isLoadingProximity
@@ -1708,8 +1927,8 @@ const ParcelDetailPageContent = () => {
                            </span>
                         </div>
                         <div className="p-2 rounded bg-surface-50 border border-surface-100 flex items-center justify-between gap-2">
-                           <span className="text-xs text-surface-600 shrink-0">Safety Services</span>
-                           <span className="text-xs font-bold text-surface-900 text-right">
+                           <span className="text-xs text-fg-secondary shrink-0">Safety Services</span>
+                           <span className="text-xs font-bold text-fg-primary text-right">
                              {!isAuthenticated
                                ? 'Sign in to load live proximity'
                                : isLoadingProximity
@@ -1722,11 +1941,11 @@ const ParcelDetailPageContent = () => {
                      </div>
                    </div>
                    <div>
-                     <h3 className="text-sm font-bold text-surface-900 uppercase mb-4 flex items-center gap-2">
+                     <h3 className="text-sm font-bold text-fg-primary uppercase mb-4 flex items-center gap-2">
                         <Layers className="w-4 h-4 text-state-warning" />
                         Nearby Places (Google)
                      </h3>
-                     <div className="mt-1 text-sm text-surface-900 text-center">
+                     <div className="mt-1 text-sm text-fg-primary text-center">
                         {isAuthenticated ? (
                           parcelData?.center && (
                             <Suspense fallback={<Skeleton className="h-40 w-full" />}>
@@ -1837,10 +2056,10 @@ const ParcelDetailPageContent = () => {
                 </Suspense>
               ) : (
                 <div className="flex flex-col items-start gap-3 py-4">
-                  <h2 className="text-base font-semibold text-surface-900">
+                  <h2 className="text-base font-semibold text-fg-primary">
                     Workspace Collaboration Requires Sign-In
                   </h2>
-                  <p className="text-sm text-surface-600 max-w-xl">
+                  <p className="text-sm text-fg-secondary max-w-xl">
                     Sign in to attach notes, documents, and Google Workspace assets to this parcel.
                   </p>
                   <Link
@@ -1960,7 +2179,7 @@ const ParcelDetailPageContent = () => {
         </DialogContent>
       </Dialog>
 
-      {parcelData && printRequestId > 0 && (
+      {isAuthenticated && parcelData && printRequestId > 0 && (
         <PrintReportErrorBoundary key={printRequestId} onError={handlePrintError}>
           <Suspense fallback={null}>
             <ParcelPrintReportController
@@ -1968,11 +2187,31 @@ const ParcelDetailPageContent = () => {
               properties={{ ...parcelData, ...parcelData.properties }}
               lngLat={[parcelData.center?.lng || 18.423, parcelData.center?.lat || -33.918]}
               layerId="parcels"
+              previewOnly={!isAuthenticated}
               onPrintComplete={() => setIsPreparingPrint(false)}
               onPrintError={handlePrintError}
             />
           </Suspense>
         </PrintReportErrorBoundary>
+      )}
+      {checkoutModalOpen && parcelData && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutModalOpen}
+            onClose={() => setCheckoutModalOpen(false)}
+            user={user ? { email: user.email } : undefined}
+            erfNumber={checkoutErfNumber}
+            suburb={checkoutSuburb}
+            initialProfile={checkoutProfile}
+            onComplete={(result) => {
+              setCheckoutModalOpen(false);
+              toast({
+                title: 'Sealed Dossier Ready',
+                description: `Verification Seal #${result.sealId.slice(0, 8)} issued. Vector PDF download ready.`,
+              });
+            }}
+          />
+        </Suspense>
       )}
     </Tabs>
   );
