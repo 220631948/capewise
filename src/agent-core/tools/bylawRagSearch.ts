@@ -63,6 +63,39 @@ function assertValidCenter(center?: [number, number]): void {
   }
 }
 
+export const BYLAW_RAG_SEARCH_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  required: ['query'],
+  properties: {
+    query: { type: 'string', description: 'Keyword or statutory search query' },
+    zoningCodes: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Optional DMS 2015 zoning codes (e.g. SR1, GR2, GB1, MU1)',
+    },
+    sectionRef: {
+      type: 'string',
+      description: 'Optional statutory section reference (e.g. Section 99, Section 42, Item 21)',
+    },
+    erfNumber: { type: 'string', description: 'Optional erf/parcel number for tenant notes lookup' },
+    suburb: { type: 'string', description: 'Optional suburb name' },
+    center: {
+      type: 'array',
+      items: { type: 'number' },
+      minItems: 2,
+      maxItems: 2,
+      description: 'Optional EPSG:4326 [longitude, latitude] center for proximity search',
+    },
+    radiusMeters: {
+      type: 'number',
+      description: 'Optional proximity radius in meters around center',
+    },
+    includeBylaws: { type: 'boolean' },
+    includeWorkspaceNotes: { type: 'boolean' },
+    limit: { type: 'number' },
+  },
+};
+
 export function createBylawRagSearchTool(
   deps: AgentEngineDeps
 ): CapeWiseTool<BylawRagSearchInput> {
@@ -70,38 +103,7 @@ export function createBylawRagSearchTool(
     name: 'bylaw_rag_search',
     description:
       'Search City of Cape Town DMS 2015, MPBL 2015, and SPLUMA statutory clauses plus tenant-scoped parcel notes, field observations, and inspections.',
-    inputSchema: {
-      type: 'object',
-      required: ['query'],
-      properties: {
-        query: { type: 'string', description: 'Keyword or statutory search query' },
-        zoningCodes: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Optional DMS 2015 zoning codes (e.g. SR1, GR2, GB1, MU1)',
-        },
-        sectionRef: {
-          type: 'string',
-          description: 'Optional statutory section reference (e.g. Section 99, Section 42, Item 21)',
-        },
-        erfNumber: { type: 'string', description: 'Optional erf/parcel number for tenant notes lookup' },
-        suburb: { type: 'string', description: 'Optional suburb name' },
-        center: {
-          type: 'array',
-          items: { type: 'number' },
-          minItems: 2,
-          maxItems: 2,
-          description: 'Optional EPSG:4326 [longitude, latitude] center for proximity search',
-        },
-        radiusMeters: {
-          type: 'number',
-          description: 'Optional proximity radius in meters around center',
-        },
-        includeBylaws: { type: 'boolean' },
-        includeWorkspaceNotes: { type: 'boolean' },
-        limit: { type: 'number' },
-      },
-    },
+    inputSchema: BYLAW_RAG_SEARCH_INPUT_SCHEMA,
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,

@@ -60,6 +60,16 @@ export interface DevelopmentPrecedentToolInput {
   parcelSg26?: string;
 }
 
+export const DEVELOPMENT_PRECEDENT_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    erfNo: { type: 'string', description: 'Parcel erf number (e.g. "20488-RE" or "1737")' },
+    erfNumber: { type: 'string', description: 'Alias for erfNo' },
+    suburb: { type: 'string', description: 'Official suburb name (e.g. "HUNTERS CREEK", "WOODSTOCK")' },
+    parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
+  },
+};
+
 export function createDevelopmentPrecedentTool(
   deps: AgentEngineDeps
 ): CapeWiseTool<DevelopmentPrecedentToolInput> {
@@ -67,15 +77,7 @@ export function createDevelopmentPrecedentTool(
     name: 'development_precedent',
     description:
       'Query the official City of Cape Town Building Plan Approvals (2014–2026) register for an erf number and suburb.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        erfNo: { type: 'string', description: 'Parcel erf number (e.g. "20488-RE" or "1737")' },
-        erfNumber: { type: 'string', description: 'Alias for erfNo' },
-        suburb: { type: 'string', description: 'Official suburb name (e.g. "HUNTERS CREEK", "WOODSTOCK")' },
-        parcelSg26: { type: 'string', description: 'Optional 26-char SG code for provenance' },
-      },
-    },
+    inputSchema: DEVELOPMENT_PRECEDENT_INPUT_SCHEMA,
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,

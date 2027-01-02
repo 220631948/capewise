@@ -67,6 +67,37 @@ export interface InfrastructureSitingToolInput {
   erfAreaSqm?: number;
 }
 
+export const INFRASTRUCTURE_SITING_SCREEN_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    center: {
+      type: 'array',
+      items: { type: 'number' },
+      minItems: 2,
+      maxItems: 2,
+      description: '[lng, lat] in EPSG:4326',
+    },
+    profile: {
+      type: 'string',
+      enum: ['5g_mast', 'ev_charging_hub', 'grid_scale_bess'],
+      description: 'Infrastructure asset profile to screen',
+    },
+    zoningCode: {
+      type: 'string',
+      description: 'Optional CoCT DMS 2015 zoning code (e.g. GB4, GI1, MU2, SR1)',
+    },
+    parcelSg26: {
+      type: 'string',
+      description: 'Optional 26-char SG code for provenance',
+    },
+    erfAreaSqm: {
+      type: 'number',
+      description: 'Optional parcel extent in square metres',
+    },
+  },
+  required: ['center', 'profile'],
+};
+
 export function createInfrastructureSitingTool(
   deps: AgentEngineDeps,
 ): CapeWiseTool<InfrastructureSitingToolInput> {
@@ -74,36 +105,7 @@ export function createInfrastructureSitingTool(
     name: 'infrastructure_siting_screen',
     description:
       'Screen a Cape Town parcel at [lng, lat] for 5G Mast (DMS Item 130 & TMIP), EV Fast-Charging Hub, or Grid-Scale BESS feasibility using live CoCT substation capacity, DMS 2015 zoning rules, and ODP spatial buffers.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        center: {
-          type: 'array',
-          items: { type: 'number' },
-          minItems: 2,
-          maxItems: 2,
-          description: '[lng, lat] in EPSG:4326',
-        },
-        profile: {
-          type: 'string',
-          enum: ['5g_mast', 'ev_charging_hub', 'grid_scale_bess'],
-          description: 'Infrastructure asset profile to screen',
-        },
-        zoningCode: {
-          type: 'string',
-          description: 'Optional CoCT DMS 2015 zoning code (e.g. GB4, GI1, MU2, SR1)',
-        },
-        parcelSg26: {
-          type: 'string',
-          description: 'Optional 26-char SG code for provenance',
-        },
-        erfAreaSqm: {
-          type: 'number',
-          description: 'Optional parcel extent in square metres',
-        },
-      },
-      required: ['center', 'profile'],
-    },
+    inputSchema: INFRASTRUCTURE_SITING_SCREEN_INPUT_SCHEMA,
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,

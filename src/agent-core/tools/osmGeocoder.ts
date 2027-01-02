@@ -85,6 +85,16 @@ const DEFAULT_LIMIT = 3;
 const MAX_LIMIT = 5;
 export const MAX_GEOCODER_QUERY_LENGTH = 200;
 
+export const OSM_GEOCODER_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    query: { type: 'string', maxLength: MAX_GEOCODER_QUERY_LENGTH },
+    lat: { type: 'number' },
+    lon: { type: 'number' },
+    limit: { type: 'number', minimum: 1, maximum: 5 },
+  },
+};
+
 interface LngLatInput {
   lat: number;
   lon: number;
@@ -229,15 +239,7 @@ export function createOsmGeocoderTool(
     name: 'osm_geocoder',
     description:
       'Resolve a place name or address (forward) or an EPSG:4326 lng/lat pair (reverse) to OpenStreetMap-attributed location rows via the configured geocoding provider.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        query: { type: 'string', maxLength: MAX_GEOCODER_QUERY_LENGTH },
-        lat: { type: 'number' },
-        lon: { type: 'number' },
-        limit: { type: 'number', minimum: 1, maximum: 5 },
-      },
-    },
+    inputSchema: OSM_GEOCODER_INPUT_SCHEMA,
     tier: 'spatial',
     costEstimateCent: 0,
     requiresAuth: true,

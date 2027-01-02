@@ -181,6 +181,44 @@ export function isCoctMunicipalRatesPayload(
   );
 }
 
+export const COCT_MUNICIPAL_RATES_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    marketValueZar: {
+      type: 'number',
+      minimum: 0,
+      description:
+        'Property market valuation in South African Rand (ZAR). Optional when prompting after parcel lookup.',
+    },
+    category: {
+      type: 'string',
+      enum: ['residential', 'commercial', 'industrial', 'agricultural', 'community', 'pbo'],
+      description:
+        'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural, community, and pbo are gated pending statutory/tariff verification).',
+    },
+    zoningCode: {
+      type: 'string',
+      description:
+        'Optional CoCT DMS zoning code (e.g. GB1, MU2, GI1, SR1) or $step reference from cct_zoning.',
+    },
+    compareFy2025: {
+      type: 'boolean',
+      description:
+        'Include FY2025 baseline rates and exact monthly/annual ZAR delta (defaults to true).',
+    },
+    includeFixedUtilities: {
+      type: 'boolean',
+      description:
+        'Request Annexure 6 fixed utility charges (gated by ANNEXURE6_FIXED_UTILITIES_VERIFIED; defaults to true).',
+    },
+    meterSizeMm: {
+      type: 'number',
+      enum: [15, 20, 25, 32, 40, 50, 80, 100, 150],
+      description: 'Water meter diameter in millimetres (defaults to 15).',
+    },
+  },
+};
+
 export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTool {
   return {
     name: 'coct_municipal_rates',
@@ -190,43 +228,7 @@ export function createCoctMunicipalRatesTool(_deps: AgentEngineDeps): CapeWiseTo
     tier: 'planning',
     requiresAuth: false,
     egress: [],
-    inputSchema: {
-      type: 'object',
-      properties: {
-        marketValueZar: {
-          type: 'number',
-          minimum: 0,
-          description:
-            'Property market valuation in South African Rand (ZAR). Optional when prompting after parcel lookup.',
-        },
-        category: {
-          type: 'string',
-          enum: ['residential', 'commercial', 'industrial', 'agricultural', 'community', 'pbo'],
-          description:
-            'Explicit CoCT rating category. Overrides zoningCode inference when provided (agricultural, community, and pbo are gated pending statutory/tariff verification).',
-        },
-        zoningCode: {
-          type: 'string',
-          description:
-            'Optional CoCT DMS zoning code (e.g. GB1, MU2, GI1, SR1) or $step reference from cct_zoning.',
-        },
-        compareFy2025: {
-          type: 'boolean',
-          description:
-            'Include FY2025 baseline rates and exact monthly/annual ZAR delta (defaults to true).',
-        },
-        includeFixedUtilities: {
-          type: 'boolean',
-          description:
-            'Request Annexure 6 fixed utility charges (gated by ANNEXURE6_FIXED_UTILITIES_VERIFIED; defaults to true).',
-        },
-        meterSizeMm: {
-          type: 'number',
-          enum: [15, 20, 25, 32, 40, 50, 80, 100, 150],
-          description: 'Water meter diameter in millimetres (defaults to 15).',
-        },
-      },
-    },
+    inputSchema: COCT_MUNICIPAL_RATES_INPUT_SCHEMA,
     handler: async (rawInput: unknown, ctx: AgentToolContext): Promise<ToolResult> => {
       const input = (rawInput ?? {}) as CoctMunicipalRatesInput & {
         category?: string;

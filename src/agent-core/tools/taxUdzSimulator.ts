@@ -67,6 +67,37 @@ export interface TaxUdzSimulatorInput {
   erfNumber?: string;
 }
 
+export const TAX_UDZ_SIMULATOR_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    capexZar: {
+      type: 'number',
+      description: 'Qualifying capital expenditure in South African Rand (ZAR).',
+    },
+    projectType: {
+      type: 'string',
+      enum: ['refurbishment', 'new_erection', 'low_cost_residential'],
+      description: 'Development project classification under Section 13quad.',
+    },
+    coord: {
+      type: 'array',
+      items: { type: 'number' },
+      description: 'Coordinates as [longitude, latitude] in EPSG:4326.',
+    },
+    marginalTaxRatePercent: {
+      type: 'number',
+      description: 'Investor marginal tax rate percent (default 27% corporate).',
+    },
+    discountRatePercent: {
+      type: 'number',
+      description: 'Discount rate percent for NPV calculation (default 10%).',
+    },
+    parcelId: { type: 'string', description: 'Optional CapeWise parcel identifier.' },
+    erfNumber: { type: 'string', description: 'Optional Erf number.' },
+  },
+  required: ['capexZar', 'projectType'],
+};
+
 export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool {
   return {
     name: 'tax_udz_simulator',
@@ -75,36 +106,7 @@ export function createTaxUdzSimulatorTool(_deps: AgentEngineDeps): CapeWiseTool 
     tier: 'spatial',
     requiresAuth: false,
     egress: [],
-    inputSchema: {
-      type: 'object',
-      properties: {
-        capexZar: {
-          type: 'number',
-          description: 'Qualifying capital expenditure in South African Rand (ZAR).'
-        },
-        projectType: {
-          type: 'string',
-          enum: ['refurbishment', 'new_erection', 'low_cost_residential'],
-          description: 'Development project classification under Section 13quad.'
-        },
-        coord: {
-          type: 'array',
-          items: { type: 'number' },
-          description: 'Coordinates as [longitude, latitude] in EPSG:4326.'
-        },
-        marginalTaxRatePercent: {
-          type: 'number',
-          description: 'Investor marginal tax rate percent (default 27% corporate).'
-        },
-        discountRatePercent: {
-          type: 'number',
-          description: 'Discount rate percent for NPV calculation (default 10%).'
-        },
-        parcelId: { type: 'string', description: 'Optional CapeWise parcel identifier.' },
-        erfNumber: { type: 'string', description: 'Optional Erf number.' }
-      },
-      required: ['capexZar', 'projectType']
-    },
+    inputSchema: TAX_UDZ_SIMULATOR_INPUT_SCHEMA,
     handler: async (rawInput: unknown, ctx: AgentToolContext): Promise<ToolResult> => {
       const input = (rawInput ?? {}) as TaxUdzSimulatorInput;
 

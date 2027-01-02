@@ -56,6 +56,16 @@ export interface HeritageLookupToolInput {
   structureAgeYears?: number;
 }
 
+export const HERITAGE_LOOKUP_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+    yearBuilt: { type: 'number', description: 'Optional user-supplied construction year for NHRA Section 34 review' },
+    structureAgeYears: { type: 'number', description: 'Optional structure age in years' },
+  },
+  required: ['center'],
+};
+
 export function createHeritageLookupTool(
   deps: AgentEngineDeps
 ): CapeWiseTool<HeritageLookupToolInput> {
@@ -63,15 +73,7 @@ export function createHeritageLookupTool(
     name: 'heritage_lookup',
     description:
       'Evaluate Heritage Protection Overlay Zone (HPOZ) status via live CoCT ODP_SPLIT_3 (DATA-022) and NHRA Section 34 structure age protection at [lng, lat].',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        center: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-        yearBuilt: { type: 'number', description: 'Optional user-supplied construction year for NHRA Section 34 review' },
-        structureAgeYears: { type: 'number', description: 'Optional structure age in years' },
-      },
-      required: ['center'],
-    },
+    inputSchema: HERITAGE_LOOKUP_INPUT_SCHEMA,
     tier: 'planning',
     costEstimateCent: 0,
     requiresAuth: true,
