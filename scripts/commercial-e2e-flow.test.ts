@@ -315,6 +315,7 @@ describe('3. Sealed PDF Generation, Seal Ledger Persistence & Azure Blob Deliver
         erfNumber: '1029',
         suburb: 'Camps Bay',
         profile: 'TIER_2_FEASIBILITY',
+        sg26Code: 'C01600070000102900000',
         zoningCode: 'SR1',
         extentM2: 950,
         coordinates: [18.377, -33.951],
