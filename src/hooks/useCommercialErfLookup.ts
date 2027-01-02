@@ -4,7 +4,7 @@
  * PURPOSE:
  *   Shared React hook managing commercial Erf lookup state, monotonic
  *   stale-request cancellation, and HTTP status branching for public
- *   calculator views (RatesCalculatorPanel and StrScreenerPage).
+ *   calculator and screener views.
  *
  * RESPONSIBILITIES:
  *   - Manage isLookingUpErf, erfLookupError, ambiguousSuburbs, and resolvedParcel
@@ -14,8 +14,8 @@
  *   - Delegate HTTP execution and payload parsing to commercialErfLookupClient
  *
  * ARCHITECTURE ROLE:
- *   Shared stateful lookup hook consumed by RatesCalculatorPanel and
- *   StrScreenerPage.
+ *   Shared stateful lookup hook consumed by public screeners, calculators, and
+ *   PublicParcelLookupCard.
  *
  * KEY ELEMENTS:
  *   - CommercialErfLookupMessages
@@ -33,6 +33,8 @@
  *   Output: lookup state, handleErfLookup trigger, and isCurrentRequest guard
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added optional ambiguousWithSuburbs message builder and
+ *     function-based serviceUnavailable message support for screener adoption.
  *   - 2026-12-30: Extracted shared useCommercialErfLookup hook from
  *     RatesCalculatorPanel and StrScreenerPage.
  * ============================================================
@@ -50,8 +52,9 @@ export interface CommercialErfLookupMessages {
   missingErf: string;
   fetchUnavailable: string;
   ambiguousFallback: string;
+  ambiguousWithSuburbs?: (erfQuery: string, suburbs: string[]) => string;
   notFound: (erfQuery: string, suburbQuery: string) => string;
-  serviceUnavailable: string;
+  serviceUnavailable: string | ((errorMessage: string | null) => string);
   networkError: string;
 }
 
@@ -160,6 +163,11 @@ export function useCommercialErfLookup({
         if (result.kind === 'ambiguous') {
           if (result.suburbs.length > 0) {
             setAmbiguousSuburbs(result.suburbs);
+            if (messagesRef.current.ambiguousWithSuburbs) {
+              setErfLookupError(
+                messagesRef.current.ambiguousWithSuburbs(erfQuery, result.suburbs)
+              );
+            }
           } else {
             setErfLookupError(messagesRef.current.ambiguousFallback);
           }
@@ -180,7 +188,11 @@ export function useCommercialErfLookup({
             return;
           }
           setResolvedParcel(null);
-          setErfLookupError(messagesRef.current.serviceUnavailable);
+          const unavailableMessage =
+            typeof messagesRef.current.serviceUnavailable === 'function'
+              ? messagesRef.current.serviceUnavailable(result.errorMessage)
+              : messagesRef.current.serviceUnavailable;
+          setErfLookupError(unavailableMessage);
           return;
         }
 

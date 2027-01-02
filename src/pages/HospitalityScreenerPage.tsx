@@ -37,6 +37,7 @@
  *   - react, react-router (Link, useSearchParams)
  *   - lucide-react
  *   - @/hooks/useRouteMeta
+ *   - @/hooks/useCommercialErfLookup
  *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/components/ui/useToast
  *   - @/services/permitwise/hospitalityComplianceScreener
@@ -51,6 +52,7 @@
  *           sensitive-use proximity, nearest fire station, and lazy Tier 2 checkout
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Adopted shared useCommercialErfLookup hook for live Erf lookups.
  *   - 2026-12-30: Created dedicated public hospitality and proximity screener.
  *
  * AI AGENT NOTES:
@@ -87,6 +89,10 @@ import {
   Wine,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  useCommercialErfLookup,
+  type CommercialErfLookupMessages,
+} from '@/hooks/useCommercialErfLookup';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/useToast';
 import {
@@ -127,14 +133,21 @@ const DEFAULT_GFA_SQM = 200;
 const DEFAULT_PARKING_ZONE: HospitalityParkingZone = 'STANDARD';
 const GFA_QUICK_STEPS = [100, 200, 400, 750] as const;
 
-interface ResolvedHospitalityParcel {
-  erfNumber: string;
-  suburb: string;
-  zoning: string;
-  extentM2: number | null;
-  address: string;
-  coordinates: [number, number] | null;
-}
+const HOSPITALITY_ERF_LOOKUP_MESSAGES: CommercialErfLookupMessages = {
+  missingErf: 'Enter an Erf number to look up City of Cape Town base zoning.',
+  fetchUnavailable:
+    'Live parcel lookup is unavailable in this environment. Select your base zoning manually below.',
+  ambiguousFallback:
+    'Multiple suburbs match this Erf number. Enter a suburb and try again, or select your base zoning manually.',
+  notFound: (erfQuery, suburbQuery) =>
+    suburbQuery
+      ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can still select your base zoning manually below.`
+      : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or select your base zoning manually below.`,
+  serviceUnavailable:
+    'City of Cape Town cadastre lookup is temporarily unavailable. Deterministic zoning and DMS Table 13 parking remain available manually below.',
+  networkError:
+    'Unable to reach City of Cape Town cadastre lookup. Select your base zoning manually below to continue.',
+};
 
 function formatDistanceMeters(meters: number): string {
   if (meters >= 1000) {
@@ -198,10 +211,6 @@ export const HospitalityScreenerPage: React.FC = () => {
   const [suburbInput, setSuburbInput] = useState<string>(initialSuburb);
   const [activeErfNumber, setActiveErfNumber] = useState<string>(initialErf);
   const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb);
-  const [resolvedParcel, setResolvedParcel] = useState<ResolvedHospitalityParcel | null>(null);
-  const [isLookingUpErf, setIsLookingUpErf] = useState<boolean>(false);
-  const [erfLookupError, setErfLookupError] = useState<string | null>(null);
-  const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
 
   const [proximity, setProximity] = useState<HospitalityProximityResult | null>(null);
   const [isLoadingProximity, setIsLoadingProximity] = useState<boolean>(false);
@@ -209,7 +218,6 @@ export const HospitalityScreenerPage: React.FC = () => {
 
   const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
 
-  const lookupRequestIdRef = useRef<number>(0);
   const proximityRequestIdRef = useRef<number>(0);
   const urlSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -323,146 +331,51 @@ export const HospitalityScreenerPage: React.FC = () => {
     }
   }, []);
 
-  const handleErfLookup = useCallback(
-    async (overrideErf?: string, overrideSuburb?: string) => {
-      const erfQuery = (overrideErf ?? erfInput).trim();
-      const suburbQuery = (overrideSuburb ?? suburbInput).trim();
-
-      if (!erfQuery) {
-        setErfLookupError('Enter an Erf number to look up City of Cape Town base zoning.');
-        setAmbiguousSuburbs([]);
-        return;
-      }
-
-      if (typeof fetch !== 'function') {
-        setErfLookupError(
-          'Live parcel lookup is unavailable in this environment. Select your base zoning manually below.'
-        );
-        return;
-      }
-
-      const requestId = lookupRequestIdRef.current + 1;
-      lookupRequestIdRef.current = requestId;
-
-      setIsLookingUpErf(true);
-      setErfLookupError(null);
-      setAmbiguousSuburbs([]);
+  const {
+    isLookingUpErf,
+    erfLookupError,
+    ambiguousSuburbs,
+    resolvedParcel,
+    handleErfLookup,
+  } = useCommercialErfLookup({
+    erfInput,
+    suburbInput,
+    messages: HOSPITALITY_ERF_LOOKUP_MESSAGES,
+    onLookupStart: () => {
       setProximity(null);
       setProximityError(null);
+    },
+    onResolved: (parcel, _requestId, payload) => {
+      let nextCoords: [number, number] | null = null;
+      if (
+        Array.isArray(payload.coordinates) &&
+        payload.coordinates.length === 2 &&
+        typeof payload.coordinates[0] === 'number' &&
+        typeof payload.coordinates[1] === 'number' &&
+        isValidLngLat(payload.coordinates[0], payload.coordinates[1], NULL_ISLAND_EPSILON_1E4)
+      ) {
+        nextCoords = [payload.coordinates[0], payload.coordinates[1]];
+      }
 
-      try {
-        const params = new URLSearchParams({ erfNumber: erfQuery });
-        if (suburbQuery) {
-          params.set('suburb', suburbQuery);
-        }
+      setActiveErfNumber(parcel.erfNumber);
+      setActiveSuburb(parcel.suburb);
+      setErfInput(parcel.erfNumber);
+      setSuburbInput(parcel.suburb);
 
-        const response = await fetch(`/api/commercial/lookup/erf?${params.toString()}`);
-        if (lookupRequestIdRef.current !== requestId) return;
+      const parsedZone = parseHospitalityZone(parcel.zoning);
+      if (parsedZone) {
+        setZoneCode(parsedZone);
+      }
 
-        let payload: Record<string, unknown> = {};
-        try {
-          payload = (await response.json()) as Record<string, unknown>;
-        } catch {
-          payload = {};
-        }
-
-        if (response.status === 409) {
-          const suburbs = Array.isArray(payload.suburbs)
-            ? payload.suburbs.filter(
-                (item): item is string => typeof item === 'string' && item.trim().length > 0
-              )
-            : [];
-          if (suburbs.length > 0) {
-            setAmbiguousSuburbs(suburbs);
-          } else {
-            setErfLookupError(
-              'Multiple suburbs match this Erf number. Enter a suburb and try again, or select your base zoning manually.'
-            );
-          }
-          return;
-        }
-
-        if (response.status === 404) {
-          setResolvedParcel(null);
-          setErfLookupError(
-            suburbQuery
-              ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can still select your base zoning manually below.`
-              : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or select your base zoning manually below.`
-          );
-          return;
-        }
-
-        if (response.status === 503 || !response.ok) {
-          setResolvedParcel(null);
-          setErfLookupError(
-            'City of Cape Town cadastre lookup is temporarily unavailable. Deterministic zoning and DMS Table 13 parking remain available manually below.'
-          );
-          return;
-        }
-
-        const nextErf =
-          typeof payload.erfNumber === 'string' && payload.erfNumber.trim()
-            ? payload.erfNumber.trim()
-            : erfQuery;
-        const nextSuburb =
-          typeof payload.suburb === 'string' ? payload.suburb.trim() : suburbQuery;
-        const nextZoning = typeof payload.zoning === 'string' ? payload.zoning.trim() : '';
-        const nextExtent =
-          typeof payload.extentM2 === 'number' && Number.isFinite(payload.extentM2)
-            ? payload.extentM2
-            : null;
-        const nextAddress = typeof payload.address === 'string' ? payload.address.trim() : '';
-
-        let nextCoords: [number, number] | null = null;
-        if (
-          Array.isArray(payload.coordinates) &&
-          payload.coordinates.length === 2 &&
-          typeof payload.coordinates[0] === 'number' &&
-          typeof payload.coordinates[1] === 'number' &&
-          isValidLngLat(payload.coordinates[0], payload.coordinates[1], NULL_ISLAND_EPSILON_1E4)
-        ) {
-          nextCoords = [payload.coordinates[0], payload.coordinates[1]];
-        }
-
-        setResolvedParcel({
-          erfNumber: nextErf,
-          suburb: nextSuburb,
-          zoning: nextZoning,
-          extentM2: nextExtent,
-          address: nextAddress,
-          coordinates: nextCoords,
-        });
-        setActiveErfNumber(nextErf);
-        setActiveSuburb(nextSuburb);
-        setErfInput(nextErf);
-        setSuburbInput(nextSuburb);
-
-        const parsedZone = parseHospitalityZone(nextZoning);
-        if (parsedZone) {
-          setZoneCode(parsedZone);
-        }
-
-        if (nextCoords) {
-          void fetchProximityForCoordinates(nextCoords);
-        } else {
-          setProximityError(
-            'Parcel geometry coordinates were not returned by the cadastre lookup. Live 500m proximity cannot be evaluated for this erf.'
-          );
-        }
-      } catch {
-        if (lookupRequestIdRef.current !== requestId) return;
-        setResolvedParcel(null);
-        setErfLookupError(
-          'Unable to reach City of Cape Town cadastre lookup. Select your base zoning manually below to continue.'
+      if (nextCoords) {
+        void fetchProximityForCoordinates(nextCoords);
+      } else {
+        setProximityError(
+          'Parcel geometry coordinates were not returned by the cadastre lookup. Live 500m proximity cannot be evaluated for this erf.'
         );
-      } finally {
-        if (lookupRequestIdRef.current === requestId) {
-          setIsLookingUpErf(false);
-        }
       }
     },
-    [erfInput, suburbInput, fetchProximityForCoordinates]
-  );
+  });
 
   const handleSelectAmbiguousSuburb = (selectedSuburb: string) => {
     setSuburbInput(selectedSuburb);

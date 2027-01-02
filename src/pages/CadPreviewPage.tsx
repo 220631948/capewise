@@ -32,6 +32,7 @@
  *   - react, react-router (Link, useSearchParams)
  *   - lucide-react
  *   - @/hooks/useRouteMeta
+ *   - @/hooks/useCommercialErfLookup
  *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/lib/firebase (auth)
  *   - @/components/ui/Button
@@ -41,13 +42,14 @@
  *   - @/services/billing/planCatalog (PLAN_CATALOG)
  *   - @/services/dossierStatutoryConstants (CAD_DXF_STATUTORY_DISCLAIMER)
  *   - @/utils/cadPreviewUrl
- *   - @/utils/apiConfig (getApiBaseUrl, resolveApiUrl)
+ *   - @/utils/apiConfig (getApiBaseUrl)
  *
  * DATA FLOW:
  *   Input: URL query params (erf, suburb, zone, mode, sg26) + live erf lookup
  *   Output: Live 2D SVG setback schematic, 2D DXF preview download, and dual-gated 3D DXF export
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Adopted shared useCommercialErfLookup hook with monotonic stale-request guards.
  *   - 2026-12-30: Created public /cad-preview page with dual subscription and Site Pack gating.
  * ============================================================
  */
@@ -73,11 +75,15 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  useCommercialErfLookup,
+  type CommercialErfLookupMessages,
+} from '@/hooks/useCommercialErfLookup';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { auth as firebaseAuth } from '@/lib/firebase';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-import { getApiBaseUrl, resolveApiUrl } from '@/utils/apiConfig';
+import { getApiBaseUrl } from '@/utils/apiConfig';
 import {
   CoctAddressAutocompleteInput,
   type CoctAddressSuggestion,
@@ -201,6 +207,20 @@ export const SAMPLE_CAD_PARCELS: ReadonlyArray<{
   },
 ];
 
+const CAD_PREVIEW_ERF_LOOKUP_MESSAGES: CommercialErfLookupMessages = {
+  missingErf: 'Enter a Cape Town erf number to search.',
+  fetchUnavailable: 'Network error while contacting the City of Cape Town cadastre.',
+  ambiguousFallback:
+    'This erf appears in multiple suburbs. Select or enter the matching suburb below.',
+  ambiguousWithSuburbs: (erfQuery) =>
+    `Erf ${erfQuery} appears in multiple suburbs. Select the matching suburb below.`,
+  notFound: (erfQuery, suburbQuery) =>
+    `Erf ${erfQuery}${suburbQuery ? ` in ${suburbQuery}` : ''} was not found in the City of Cape Town cadastre.`,
+  serviceUnavailable: (errorMessage) =>
+    errorMessage || 'City of Cape Town cadastre lookup is temporarily unavailable.',
+  networkError: 'Network error while contacting the City of Cape Town cadastre.',
+};
+
 const COORDINATE_MODE_CARDS: ReadonlyArray<{
   id: CadPreviewCoordinateMode;
   label: string;
@@ -274,10 +294,6 @@ export const CadPreviewPage: React.FC = () => {
     isSample: !initialErf,
   }));
 
-  const [isLookingUp, setIsLookingUp] = useState(false);
-  const [lookupError, setLookupError] = useState<string | null>(null);
-  const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
-
   const [preview, setPreview] = useState<CadPreviewPayload | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -350,86 +366,54 @@ export const CadPreviewPage: React.FC = () => {
     return () => controller.abort();
   }, [activeParcel, zoningCode, coordinateMode]);
 
-  const lookupParcelByErf = useCallback(async (erf: string, suburb?: string) => {
-    const trimmedErf = erf.trim();
-    const trimmedSuburb = (suburb ?? '').trim();
-    if (!trimmedErf) {
-      setLookupError('Enter a Cape Town erf number to search.');
-      return;
-    }
-
-    setIsLookingUp(true);
-    setLookupError(null);
-    setAmbiguousSuburbs([]);
-
-    try {
-      const url = resolveApiUrl(
-        `/api/commercial/lookup/erf?erfNumber=${encodeURIComponent(trimmedErf)}&suburb=${encodeURIComponent(trimmedSuburb)}`,
-      );
-      const res = await fetch(url);
-      if (res.status === 409) {
-        const data = (await res.json().catch(() => ({}))) as { suburbs?: string[] };
-        setAmbiguousSuburbs(Array.isArray(data.suburbs) ? data.suburbs : []);
-        setLookupError(`Erf ${trimmedErf} appears in multiple suburbs. Select the matching suburb below.`);
-        setIsLookingUp(false);
-        return;
-      }
-
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-        setLookupError(
-          res.status === 404
-            ? `Erf ${trimmedErf}${trimmedSuburb ? ` in ${trimmedSuburb}` : ''} was not found in the City of Cape Town cadastre.`
-            : data.error || 'City of Cape Town cadastre lookup is temporarily unavailable.',
-        );
-        setIsLookingUp(false);
-        return;
-      }
-
-      const data = (await res.json()) as {
-        sg26Code?: string;
-        erfNumber?: string;
-        suburb?: string;
-        zoning?: string;
-        address?: string;
-        extentM2?: number | null;
-        coordinates?: [number, number] | null;
-        ring?: [number, number][] | null;
-      };
-
+  const {
+    isLookingUpErf: isLookingUp,
+    erfLookupError: lookupError,
+    ambiguousSuburbs,
+    handleErfLookup: lookupParcelByErf,
+    resetLookupState,
+  } = useCommercialErfLookup({
+    erfInput,
+    suburbInput,
+    messages: CAD_PREVIEW_ERF_LOOKUP_MESSAGES,
+    useResolvedApiUrl: true,
+    onResolved: (parcel, _requestId, payload) => {
+      const rawRing = payload.ring;
+      const rawCoords = payload.coordinates;
       const resolvedRing =
-        Array.isArray(data.ring) && data.ring.length >= 3
-          ? data.ring
-          : Array.isArray(data.coordinates) && data.coordinates.length >= 2
-            ? buildFallbackRingFromCentroid(data.coordinates, data.extentM2)
+        Array.isArray(rawRing) && rawRing.length >= 3
+          ? (rawRing as [number, number][])
+          : Array.isArray(rawCoords) && rawCoords.length >= 2
+            ? buildFallbackRingFromCentroid(rawCoords as [number, number], parcel.extentM2)
             : SAMPLE_CAD_PARCELS[0].ring;
 
-      const resolvedErf = data.erfNumber || trimmedErf;
-      const resolvedSuburb = data.suburb || trimmedSuburb || 'Cape Town';
+      const resolvedErf = parcel.erfNumber;
+      const resolvedSuburb = parcel.suburb || 'Cape Town';
+      const sg26Code =
+        typeof payload.sg26Code === 'string' && payload.sg26Code.trim().length > 0
+          ? payload.sg26Code
+          : null;
+
       setErfInput(resolvedErf);
       setSuburbInput(resolvedSuburb);
       setActiveParcel({
         erfNumber: resolvedErf,
         suburb: resolvedSuburb,
-        sg26Code: data.sg26Code ?? null,
-        address: data.address || `Erf ${resolvedErf}, ${resolvedSuburb}`,
+        sg26Code,
+        address: parcel.address || `Erf ${resolvedErf}, ${resolvedSuburb}`,
         ring: resolvedRing,
         isSample: false,
       });
 
-      const parsedZone = parseCadPreviewZone(data.zoning);
+      const parsedZone = parseCadPreviewZone(parcel.zoning);
       if (parsedZone) {
         setZoningCode(parsedZone);
       }
 
       setMassingStatus('idle');
       setMassingMessage(null);
-      setIsLookingUp(false);
-    } catch {
-      setLookupError('Network error while contacting the City of Cape Town cadastre.');
-      setIsLookingUp(false);
-    }
-  }, []);
+    },
+  });
 
   // Hydrate live parcel automatically when deep-linked with ?erf=...
   useEffect(() => {
@@ -457,23 +441,25 @@ export const CadPreviewPage: React.FC = () => {
     [erfInput, suburbInput, lookupParcelByErf],
   );
 
-  const handleSelectSample = useCallback((sample: (typeof SAMPLE_CAD_PARCELS)[number]) => {
-    setErfInput(sample.erfNumber);
-    setSuburbInput(sample.suburb);
-    setZoningCode(sample.zoningCode);
-    setLookupError(null);
-    setAmbiguousSuburbs([]);
-    setMassingStatus('idle');
-    setMassingMessage(null);
-    setActiveParcel({
-      erfNumber: sample.erfNumber,
-      suburb: sample.suburb,
-      sg26Code: sample.sg26Code,
-      address: sample.address,
-      ring: sample.ring,
-      isSample: true,
-    });
-  }, []);
+  const handleSelectSample = useCallback(
+    (sample: (typeof SAMPLE_CAD_PARCELS)[number]) => {
+      setErfInput(sample.erfNumber);
+      setSuburbInput(sample.suburb);
+      setZoningCode(sample.zoningCode);
+      resetLookupState();
+      setMassingStatus('idle');
+      setMassingMessage(null);
+      setActiveParcel({
+        erfNumber: sample.erfNumber,
+        suburb: sample.suburb,
+        sg26Code: sample.sg26Code,
+        address: sample.address,
+        ring: sample.ring,
+        isSample: true,
+      });
+    },
+    [resetLookupState],
+  );
 
   const erfSlug = useMemo(
     () => (activeParcel.erfNumber || activeParcel.sg26Code || 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-'),
