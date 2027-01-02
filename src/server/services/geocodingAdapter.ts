@@ -68,7 +68,11 @@ import {
   type NominatimPersistentCache,
 } from '../../services/geocoding/nominatimGateway';
 import { readBoundedJson } from '../../agent-core/tools/boundedFetch';
-import type { AgentGeocoderAdapter } from '../../agent-core/types';
+import {
+  EgressPolicyError,
+  isPrivateIpAddress,
+} from '../../agent-core/security/egressGuard';
+import type { AgentGeocoderAdapter, HostResolver } from '../../agent-core/types';
 
 export const PUBLIC_NOMINATIM_HOST = 'nominatim.openstreetmap.org';
 export const DEFAULT_OPENCAGE_BASE_URL = 'https://api.opencagedata.com/geocode/v1/json';
@@ -700,6 +704,7 @@ export async function reverseGeocode(
 
 export interface AgentGeocoderAdapterOptions {
   fetchImpl?: typeof fetch;
+  resolveHost?: HostResolver;
   timeoutMs?: number;
   referer?: string;
   userAgent?: string;
@@ -707,8 +712,64 @@ export interface AgentGeocoderAdapterOptions {
   persistentCache?: NominatimPersistentCache | null;
 }
 
-function createNoRedirectFetch(baseFetch: typeof fetch): typeof fetch {
+function createNoRedirectFetch(
+  baseFetch: typeof fetch,
+  resolveHost?: HostResolver,
+): typeof fetch {
   return (async (input, init) => {
+    if (resolveHost) {
+      const rawUrl =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input && typeof input === 'object' && 'url' in input && typeof input.url === 'string'
+              ? input.url
+              : null;
+      if (!rawUrl) {
+        throw new EgressPolicyError(
+          'EGRESS_INVALID_URL',
+          'osm_geocoder',
+          'Tool "osm_geocoder" attempted outbound request with unsupported URL input',
+        );
+      }
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawUrl);
+      } catch {
+        throw new EgressPolicyError(
+          'EGRESS_INVALID_URL',
+          'osm_geocoder',
+          `Tool "osm_geocoder" blocked non-absolute or invalid URL "${rawUrl}"`,
+        );
+      }
+      const hostname = parsedUrl.hostname.toLowerCase();
+      if (isPrivateIpAddress(hostname)) {
+        throw new EgressPolicyError(
+          'EGRESS_PRIVATE_IP',
+          'osm_geocoder',
+          `Tool "osm_geocoder" blocked private IP literal "${hostname}"`,
+        );
+      }
+      const resolved = await resolveHost(hostname);
+      const records = Array.isArray(resolved) ? resolved : [resolved];
+      if (records.length === 0) {
+        throw new EgressPolicyError(
+          'EGRESS_DNS_EMPTY',
+          'osm_geocoder',
+          `Tool "osm_geocoder" DNS resolution returned no addresses for "${hostname}"`,
+        );
+      }
+      for (const record of records) {
+        if (isPrivateIpAddress(record.address, record.family)) {
+          throw new EgressPolicyError(
+            'EGRESS_PRIVATE_IP',
+            'osm_geocoder',
+            `Tool "osm_geocoder" blocked private IP resolution ${hostname} -> ${record.address}`,
+          );
+        }
+      }
+    }
     const response = await baseFetch(input, {
       ...init,
       redirect: 'manual',
@@ -723,13 +784,14 @@ function createNoRedirectFetch(baseFetch: typeof fetch): typeof fetch {
 /**
  * Adapts server-side forwardGeocode / reverseGeocode to the pure-TypeScript
  * AgentEngineDeps.geocoder contract while preserving bounded JSON reading,
- * 15s timeout, Referer header, AbortSignal propagation, and redirect: 'manual'.
+ * 15s timeout, Referer header, AbortSignal propagation, redirect: 'manual',
+ * and optional SSRF DNS host-resolution validation.
  */
 export function createAgentGeocoderAdapter(
   options: AgentGeocoderAdapterOptions = {},
 ): AgentGeocoderAdapter {
   const baseFetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  const noRedirectFetch = createNoRedirectFetch(baseFetch);
+  const noRedirectFetch = createNoRedirectFetch(baseFetch, options.resolveHost);
   const timeoutMs = options.timeoutMs ?? AGENT_GEOCODER_TIMEOUT_MS;
   const referer = options.referer ?? DEFAULT_AGENT_GEOCODER_REFERER;
   const readJson = <T>(res: Response, label: string) => readBoundedJson<T>(res, { label });

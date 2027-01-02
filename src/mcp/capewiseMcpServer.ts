@@ -854,7 +854,7 @@ export function createCapewiseMcpServerWithDeps(
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(resolverDeps),
     bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
-    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
+    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch, resolveHost }),
   };
 
   // ==========================================================================
