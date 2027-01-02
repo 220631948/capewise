@@ -602,36 +602,39 @@ describe('MapCenterReticle & MapDrawAssistBar — DOM, keyboard, and a11y contra
       await act(async () => root.unmount());
     };
 
-    const [{ DrawToolbar }, { TooltipProvider }] = await Promise.all([
+    const [{ DrawToolbar }, { TooltipProvider }, { MemoryRouter }] = await Promise.all([
       import('../DrawToolbar'),
       import('@/components/ui/Tooltip'),
+      import('react-router'),
     ]);
 
     await act(async () => {
       root.render(
-        <TooltipProvider>
-          <DrawToolbar activeMode="square" onModeChange={() => {}} />
-          <SiteMeasurementHUD
-            activeMode="polygon"
-            onModeChange={() => {}}
-            measurement={null}
-            onClear={() => {}}
-            onClose={() => {}}
-          />
-          <CorridorWayleavePanel
-            coordinates={null}
-            halfWidthMeters={15}
-            onHalfWidthChange={() => {}}
-            isDrawingLine={false}
-            onStartDrawLine={() => {}}
-            isScreening={false}
-            screeningError={null}
-            result={null}
-            onRescreen={() => {}}
-            onClear={() => {}}
-            onClose={() => {}}
-          />
-        </TooltipProvider>,
+        <MemoryRouter>
+          <TooltipProvider>
+            <DrawToolbar activeMode="square" onModeChange={() => {}} />
+            <SiteMeasurementHUD
+              activeMode="polygon"
+              onModeChange={() => {}}
+              measurement={null}
+              onClear={() => {}}
+              onClose={() => {}}
+            />
+            <CorridorWayleavePanel
+              coordinates={null}
+              halfWidthMeters={15}
+              onHalfWidthChange={() => {}}
+              isDrawingLine={false}
+              onStartDrawLine={() => {}}
+              isScreening={false}
+              screeningError={null}
+              result={null}
+              onRescreen={() => {}}
+              onClear={() => {}}
+              onClose={() => {}}
+            />
+          </TooltipProvider>
+        </MemoryRouter>,
       );
     });
 
