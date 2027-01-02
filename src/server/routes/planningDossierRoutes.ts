@@ -41,6 +41,10 @@
  *   Output: attested PDF base64 plus SHA-256 digest, seal and metadata.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Hardened liquor_siting_dossier branch to always compute
+ *     sensitiveScreening server-side (ignoring untrusted client payloads),
+ *     deduplicated prepaid credit reservation consumption, and mapped
+ *     SealPersistenceError to fail-closed HTTP 503 SEAL_PERSISTENCE_UNAVAILABLE.
  *   - 2026-12-31: Removed silent synthetic parcel defaults (Erf 1042, GB1, 750 m2, R3.5M).
  *     Enforced HTTP 400 MISSING_PARCEL_ATTRIBUTES validation before credit reservation,
  *     included per-field provenance in canonicalObject before SHA-256 hashing, and
@@ -255,6 +259,7 @@ export interface PlanningDossierDependencies {
   planningError: (res: Response, err: PlanningDossierError) => void;
   resolvePlanningTenant: (req: Request) => Promise<{ tenantId: string }>;
   verificationLedger: VerificationLedgerWritable;
+  screenLiquorSensitiveSites?: typeof screenLiquorSensitiveSites;
   provincialFarmTelemetry?: ProvincialFarmTelemetryDeps;
 }
 
@@ -586,6 +591,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
     planningError,
     resolvePlanningTenant,
     verificationLedger,
+    screenLiquorSensitiveSites: screenLiquorSensitiveSitesFn = screenLiquorSensitiveSites,
     provincialFarmTelemetry,
   } = deps;
   const fetchParcelObservation =
@@ -624,7 +630,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         raw.jurisdictionMode === 'provincial_farm' ||
         raw.isProvincialFarm === true ||
         Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
-      isLiquorSitingRequest = raw.reportType === 'liquor_siting_dossier';
+      isLiquorSitingRequest = !isProvincialFarmRequest && raw.reportType === 'liquor_siting_dossier';
 
       let coordLng = 0;
       let coordLat = 0;
@@ -961,7 +967,7 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         });
       }
 
-      if (raw.reportType === 'liquor_siting_dossier') {
+      if (isLiquorSitingRequest) {
         const timestamp = new Date().toISOString();
         const licenceType: LiquorLicenceType =
           raw.licenceType === 'off_consumption' ? 'off_consumption' : 'on_consumption';
@@ -989,10 +995,11 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
                 }
               : undefined,
         });
-        const sensitiveScreening =
-          raw.sensitiveScreening && typeof raw.sensitiveScreening === 'object'
-            ? raw.sensitiveScreening
-            : await screenLiquorSensitiveSites([coordLng, coordLat], { timeoutMs: 4000 });
+        // Always compute sensitive-site screening authoritatively server-side;
+        // ignore any client-supplied raw.sensitiveScreening payload.
+        const sensitiveScreening = await screenLiquorSensitiveSitesFn([coordLng, coordLat], {
+          timeoutMs: 4000,
+        });
 
         const sealed = await runWithCreditFallback((quota) =>
           buildAndSealLiquorSitingDossier(
@@ -1491,7 +1498,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         });
       }
       if ((isProvincialFarmRequest || isLiquorSitingRequest) && err instanceof SealPersistenceError) {
-        console.error('[SEAL] Failed to persist dossier report seal to Firestore:', err.cause ?? err);
+        const label = isLiquorSitingRequest ? 'liquor siting' : 'provincial farm';
+        console.error(`[SEAL] Failed to persist ${label} report seal to Firestore:`, err.cause ?? err);
         return res.status(503).json({
           success: false,
           error: 'Cryptographic seal ledger is temporarily unavailable. Export could not be certified.',
