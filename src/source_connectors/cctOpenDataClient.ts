@@ -40,6 +40,10 @@
  *     Normalized GeoJSON FeatureCollection or enriched Live ERF Record
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated `proxiedFetch` to call `robustFetch` directly and inspect
+ *     non-2xx `/api/proxy` JSON bodies and `X-Capewise-Upstream-Error-Code` headers
+ *     through `assertValidArcGisPayload` before throwing transport errors, restoring
+ *     `kind: 'arcgis-error'` classification and `fieldNegotiation: 'on-error'` retries.
  *   - 2026-12-31: Added `fieldNegotiation: 'eager' | 'on-error'` to
  *     `queryArcGisFeatureLayer` and enabled `'on-error'` on
  *     `queryCctStreetAddressNumbers` and `searchCCTParcels` so interactive
@@ -127,7 +131,8 @@ import rewind from '@turf/rewind';
 import cleanCoords from '@turf/clean-coords';
 
 const turf = { point, buffer, centroid, rewind, cleanCoords };
-import { fetchJson } from '../lib/robustFetch';
+import { robustFetch } from '../lib/robustFetch';
+import { ApiError, useApiErrorStore } from '../lib/apiError';
 import { getApiBaseUrl } from '../utils/apiConfig';
 import {
   hydrateLiveCadastreRecords,
@@ -338,17 +343,31 @@ function isAbortError(error: unknown, signal?: AbortSignal): boolean {
   );
 }
 
+function parseUpstreamErrorCodeHeader(response: Response): number | null {
+  const raw =
+    response.headers?.get?.('X-Capewise-Upstream-Error-Code') ??
+    response.headers?.get?.('x-capewise-upstream-error-code');
+  if (!raw) return null;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /**
- * Inspects a parsed HTTP 200 ArcGIS JSON payload for an embedded `{ error }`
- * object and throws a typed `ArcGisConnectorError` when present.
+ * Inspects a parsed ArcGIS JSON payload (HTTP 200 or proxy-normalized non-2xx)
+ * for an embedded `{ error }` object and throws a typed `ArcGisConnectorError` when present.
  */
-export function assertValidArcGisPayload<T = any>(payload: unknown, endpoint: string): T {
+export function assertValidArcGisPayload<T = any>(
+  payload: unknown,
+  endpoint: string,
+  httpStatus: number | null = null,
+  fallbackArcGisCode: number | null = null,
+): T {
   if (payload && typeof payload === 'object' && 'error' in payload) {
     const rawError = (payload as { error?: unknown }).error;
     if (rawError !== null && rawError !== undefined) {
       if (typeof rawError === 'object') {
         const errObj = rawError as ArcGisErrorPayload;
-        const arcgisCode = typeof errObj.code === 'number' ? errObj.code : null;
+        const arcgisCode = typeof errObj.code === 'number' ? errObj.code : fallbackArcGisCode;
         const extendedCode = typeof errObj.extendedCode === 'number' ? errObj.extendedCode : null;
         const details = Array.isArray(errObj.details)
           ? errObj.details.filter((d): d is string => typeof d === 'string' && d.trim().length > 0)
@@ -366,6 +385,7 @@ export function assertValidArcGisPayload<T = any>(payload: unknown, endpoint: st
           arcgisCode,
           extendedCode,
           details,
+          httpStatus,
         });
       }
       if (typeof rawError === 'string' && rawError.trim().length > 0) {
@@ -373,6 +393,8 @@ export function assertValidArcGisPayload<T = any>(payload: unknown, endpoint: st
           kind: 'arcgis-error',
           message: `[CCT Connector] ArcGIS error on ${endpoint}: ${rawError.trim()}`,
           endpoint,
+          arcgisCode: fallbackArcGisCode,
+          httpStatus,
         });
       }
     }
@@ -395,8 +417,59 @@ async function proxiedFetch<T = any>(
   const endpoint = endpointLabel ?? url;
 
   try {
-    const payload = await fetchJson<T>(targetUrl, fetchOptions);
-    return assertValidArcGisPayload<T>(payload, endpoint);
+    const response = await robustFetch(targetUrl, fetchOptions);
+    const status = response.status;
+    const contentType = response.headers.get('content-type') || '';
+    const text = await response.text();
+    const setApiError = useApiErrorStore.getState().setApiError;
+
+    if (!response.ok) {
+      const headerCode = parseUpstreamErrorCodeHeader(response);
+      const hasUpstreamHeader = Boolean(
+        response.headers?.get?.('X-Capewise-Upstream-Error-Code') ??
+          response.headers?.get?.('x-capewise-upstream-error-code'),
+      );
+      if (text && text.trim().startsWith('{')) {
+        let parsedErrorBody: unknown = null;
+        try {
+          parsedErrorBody = JSON.parse(text);
+        } catch {
+          parsedErrorBody = null;
+        }
+        if (parsedErrorBody && typeof parsedErrorBody === 'object' && 'error' in parsedErrorBody) {
+          const rawError = (parsedErrorBody as { error?: unknown }).error;
+          const isArcGisEnvelope =
+            (typeof rawError === 'object' && rawError !== null) ||
+            (hasUpstreamHeader && typeof rawError === 'string' && rawError.trim().length > 0);
+          if (isArcGisEnvelope) {
+            assertValidArcGisPayload<T>(parsedErrorBody, endpoint, status, headerCode);
+          }
+        }
+      }
+      const apiError = new ApiError(`HTTP ${status} from ${targetUrl}`, status);
+      setApiError(apiError);
+      throw apiError;
+    }
+
+    if (
+      !contentType ||
+      (!contentType.includes('application/json') && !contentType.includes('application/geo+json'))
+    ) {
+      const apiError = new ApiError(`Expected JSON but got ${contentType} from ${targetUrl}`, status);
+      setApiError(apiError);
+      throw apiError;
+    }
+
+    let payload: T;
+    try {
+      payload = JSON.parse(text) as T;
+    } catch {
+      const apiError = new ApiError(`Failed to parse JSON from ${targetUrl}`, status);
+      setApiError(apiError);
+      throw apiError;
+    }
+
+    return assertValidArcGisPayload<T>(payload, endpoint, status);
   } catch (error) {
     // Propagate aborts so a bounded deadline (AbortSignal.timeout) or caller
     // cancellation actually stops the lookup instead of being masked.

@@ -45,6 +45,7 @@
  *     Layer addition callbacks, spreadsheet data sync, and browser file exports
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added 300ms debounce, AbortController cancellation, liveSearchError state, and Retry wiring for live ArcGIS catalog search.
  *   - 2026-12-29: Disabled map overlay injection for tabular datasets, added explicit error state in preview pane, and replaced 0-record success/info toasts with warning toasts while surfacing destructive error toasts on upstream failures.
  *   - 2026-11-08: Added flex-wrap and min-h-[44px] touch target to category chips to prevent clipping "Civic & Community" (UI-004).
  *   - Multi-provider architecture: Unified Hub uniting CoCT, WCG, Earth Engine, and Open GeoJSON
@@ -62,7 +63,7 @@
  * ============================================================
  */
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { CuratedTab } from './openData/CuratedTab';
 import { LiveSearchTab } from './openData/LiveSearchTab';
 import { EarthEngineTab } from './openData/EarthEngineTab';
@@ -112,6 +113,15 @@ export interface OpenDataExplorerModalProps {
 
 type ExplorerTab = 'curated' | 'live-search' | 'earth-engine' | 'custom-feed';
 
+const LIVE_SEARCH_DEBOUNCE_MS = 300;
+
+function isAbortError(error: unknown): boolean {
+  return Boolean(
+    (error instanceof Error && error.name === 'AbortError') ||
+      (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError'),
+  );
+}
+
 const CATEGORIES: { id: OpenDatasetCategory | 'all'; label: string }[] = [
   { id: 'all', label: 'All Datasets' },
   { id: 'cadastre', label: 'Cadastre & Land' },
@@ -142,7 +152,12 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [liveSearchResults, setLiveSearchResults] = useState<OpenDatasetItem[]>([]);
   const [isSearchingLive, setIsSearchingLive] = useState(false);
+  const [liveSearchError, setLiveSearchError] = useState<string | null>(null);
   const [activeActionId, setActiveActionId] = useState<string | null>(null);
+  const liveSearchAbortRef = useRef<AbortController | null>(null);
+  const liveSearchRequestIdRef = useRef(0);
+  const liveSearchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevActiveTabRef = useRef<ExplorerTab>(activeTab);
 
   // Earth Engine state
   const [eeHealth, setEeHealth] = useState<ProviderHealthStatus | null>(null);
@@ -170,16 +185,60 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
     });
   }, [selectedCategory, searchQuery]);
 
-  // Execute live ArcGIS search when tab is active and query changes
+  const cancelPendingLiveSearch = useCallback(() => {
+    if (liveSearchDebounceRef.current !== null) {
+      clearTimeout(liveSearchDebounceRef.current);
+      liveSearchDebounceRef.current = null;
+    }
+    if (liveSearchAbortRef.current) {
+      liveSearchAbortRef.current.abort();
+      liveSearchAbortRef.current = null;
+    }
+    liveSearchRequestIdRef.current += 1;
+    setIsSearchingLive(false);
+  }, []);
+
+  // Execute live ArcGIS search with AbortController cancellation and error tracking
   const executeLiveSearch = useCallback(async (query: string) => {
+    if (liveSearchDebounceRef.current !== null) {
+      clearTimeout(liveSearchDebounceRef.current);
+      liveSearchDebounceRef.current = null;
+    }
+    if (liveSearchAbortRef.current) {
+      liveSearchAbortRef.current.abort();
+      liveSearchAbortRef.current = null;
+    }
+
+    const controller = new AbortController();
+    liveSearchAbortRef.current = controller;
+    const requestId = ++liveSearchRequestIdRef.current;
+
     setIsSearchingLive(true);
+    setLiveSearchError(null);
     try {
-      const results = await searchLiveArcGisHub(query);
+      const results = await searchLiveArcGisHub(query, { signal: controller.signal });
+      if (controller.signal.aborted || liveSearchRequestIdRef.current !== requestId) {
+        return;
+      }
       setLiveSearchResults(results);
+      setLiveSearchError(null);
     } catch (err) {
-      console.error('[OpenDataModal] Live search error:', err);
+      if (controller.signal.aborted || isAbortError(err) || liveSearchRequestIdRef.current !== requestId) {
+        return;
+      }
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Unable to query City of Cape Town live ArcGIS services.';
+      setLiveSearchError(message);
+      setLiveSearchResults([]);
     } finally {
-      setIsSearchingLive(false);
+      if (liveSearchAbortRef.current === controller) {
+        liveSearchAbortRef.current = null;
+      }
+      if (liveSearchRequestIdRef.current === requestId) {
+        setIsSearchingLive(false);
+      }
     }
   }, []);
 
@@ -202,12 +261,34 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'live-search') {
-      executeLiveSearch(searchQuery);
-    } else if (activeTab === 'earth-engine') {
-      loadEarthEngineData();
+    const prevTab = prevActiveTabRef.current;
+    prevActiveTabRef.current = activeTab;
+
+    if (!isOpen) {
+      cancelPendingLiveSearch();
+      return;
     }
-  }, [activeTab, searchQuery, executeLiveSearch, loadEarthEngineData]);
+
+    if (activeTab === 'live-search') {
+      cancelPendingLiveSearch();
+      if (prevTab !== 'live-search') {
+        void executeLiveSearch(searchQuery);
+      } else {
+        liveSearchDebounceRef.current = setTimeout(() => {
+          liveSearchDebounceRef.current = null;
+          void executeLiveSearch(searchQuery);
+        }, LIVE_SEARCH_DEBOUNCE_MS);
+      }
+      return () => {
+        cancelPendingLiveSearch();
+      };
+    }
+
+    cancelPendingLiveSearch();
+    if (activeTab === 'earth-engine') {
+      void loadEarthEngineData();
+    }
+  }, [isOpen, activeTab, searchQuery, executeLiveSearch, loadEarthEngineData, cancelPendingLiveSearch]);
 
   const fetchDatasetPayload = async (
     dataset: OpenDatasetItem,
@@ -611,6 +692,8 @@ export const OpenDataPortalExplorerModal: React.FC<OpenDataExplorerModalProps> =
                   <LiveSearchTab
                     liveSearchResults={liveSearchResults}
                     isSearchingLive={isSearchingLive}
+                    liveSearchError={liveSearchError}
+                    onRetryLiveSearch={() => void executeLiveSearch(searchQuery)}
                     handleInspect={handleInspect}
                     handleAddToMap={handleAddToMap}
                     activeActionId={activeActionId}

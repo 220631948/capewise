@@ -47,7 +47,7 @@ interface WithModalDomOptions {
 }
 
 async function withModalDom(
-  fetchImpl: (url: string) => Promise<Response>,
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
   fn: (h: ModalHarness) => Promise<void>,
   options: WithModalDomOptions = {},
 ): Promise<void> {
@@ -112,7 +112,7 @@ async function withModalDom(
   dom.window.cancelAnimationFrame = caf;
   g.requestAnimationFrame = raf;
   g.cancelAnimationFrame = caf;
-  g.fetch = ((input: string | URL | Request) => fetchImpl(String(input))) as typeof fetch;
+  g.fetch = ((input: string | URL | Request, init?: RequestInit) => fetchImpl(String(input), init)) as typeof fetch;
 
   const React = await import('react');
   const { act } = React;
@@ -539,6 +539,147 @@ describe('OpenDataPortalExplorerModal honest toasts & tabular guards', () => {
         assert.equal(getToasts()[0]?.variant, 'destructive');
       },
       { wireRasterCallback: false },
+    );
+  });
+
+  it('shows LiveSearchTab error banner with Retry button on HTTP 429 and recovers on Retry without claiming 0 services', async () => {
+    let attempt = 0;
+    await withModalDom(
+      async () => {
+        attempt += 1;
+        if (attempt === 1) {
+          return new Response('Rate limit exceeded', {
+            status: 429,
+            statusText: 'Too Many Requests',
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            services: [
+              { name: 'Public_Parks', type: 'FeatureServer' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+      async ({ doc, act }) => {
+        const liveTabTrigger = Array.from(doc.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Live ArcGIS'),
+        ) as HTMLElement | undefined;
+        assert.ok(liveTabTrigger, 'Expected Live ArcGIS tab trigger');
+
+        await act(async () => {
+          liveTabTrigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+          liveTabTrigger.click();
+          await new Promise((r) => setTimeout(r, 40));
+        });
+
+        const alertEl = doc.querySelector('[role="alert"]');
+        assert.ok(alertEl, 'Expected role="alert" error banner in LiveSearchTab');
+        assert.match(alertEl.textContent ?? '', /429/);
+        assert.equal(
+          doc.body.textContent?.includes('Found 0 live FeatureServices'),
+          false,
+          'Must not claim 0 live FeatureServices when proxy returns 429',
+        );
+
+        const retryBtn = findButtonByText(doc, 'Retry');
+        assert.ok(retryBtn.className.includes('min-h-[44px]'), 'Retry button must keep >=44px touch target');
+
+        await act(async () => {
+          retryBtn.click();
+          await new Promise((r) => setTimeout(r, 40));
+        });
+
+        assert.equal(doc.querySelector('[role="alert"]'), null, 'Error banner should clear after successful retry');
+        assert.ok(
+          doc.body.textContent?.includes('Found 1 live FeatureServices'),
+          'Expected live service count after successful retry',
+        );
+        assert.ok(doc.body.textContent?.includes('Public Parks'));
+      },
+    );
+  });
+
+  it('debounces Live Search keystrokes (~300ms), aborts in-flight requests on query/tab change, and ignores AbortError', async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    let fetchCount = 0;
+
+    await withModalDom(
+      async (_url, init) => {
+        fetchCount += 1;
+        signals.push(init?.signal ?? undefined);
+
+        // First call stays pending until aborted
+        if (fetchCount === 1) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('Aborted', 'AbortError'));
+            });
+          });
+        }
+
+        return new Response(
+          JSON.stringify({
+            services: [
+              { name: 'City_Parks', type: 'FeatureServer' },
+              { name: 'Water_Pipes', type: 'FeatureServer' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+      async ({ doc, act }) => {
+        const liveTabTrigger = Array.from(doc.querySelectorAll('[role="tab"]')).find((el) =>
+          el.textContent?.includes('Live ArcGIS'),
+        ) as HTMLElement | undefined;
+        assert.ok(liveTabTrigger);
+
+        await act(async () => {
+          liveTabTrigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+          liveTabTrigger.click();
+          await new Promise((r) => setTimeout(r, 20));
+        });
+
+        assert.equal(fetchCount, 1, 'Initial tab switch should trigger live catalog fetch');
+        assert.equal(signals[0]?.aborted, false);
+
+        const searchInput = doc.querySelector('input[type="search"]') as HTMLInputElement | null;
+        assert.ok(searchInput, 'Expected search input in modal');
+
+        const setInputValue = (value: string) => {
+          const setter = Object.getOwnPropertyDescriptor(
+            doc.defaultView!.HTMLInputElement.prototype,
+            'value',
+          )?.set;
+          setter?.call(searchInput, value);
+          searchInput.dispatchEvent(new doc.defaultView!.Event('input', { bubbles: true }));
+        };
+
+        // Rapid keystrokes: should abort in-flight request 1 and NOT fire immediately
+        await act(async () => {
+          setInputValue('p');
+          await new Promise((r) => setTimeout(r, 50));
+          setInputValue('pa');
+          await new Promise((r) => setTimeout(r, 50));
+          setInputValue('park');
+          await new Promise((r) => setTimeout(r, 100));
+        });
+
+        assert.equal(signals[0]?.aborted, true, 'Typing a new query must abort the prior in-flight request');
+        assert.equal(fetchCount, 1, 'Debounced keystrokes must not fire before 300ms');
+        assert.equal(doc.querySelector('[role="alert"]'), null, 'Aborted request must not flash an error banner');
+
+        // Wait past the 300ms debounce window
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 260));
+        });
+
+        assert.equal(fetchCount, 2, 'Should fire exactly one debounced request after typing pauses');
+        assert.equal(doc.querySelector('[role="alert"]'), null);
+        assert.ok(doc.body.textContent?.includes('City Parks'));
+        assert.equal(doc.body.textContent?.includes('Water Pipes'), false);
+      },
     );
   });
 });
