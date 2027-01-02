@@ -5,21 +5,27 @@
  *   JSDOM unit tests verifying PropertySpatialContextCard renders
  *   dedicated Nearest Fire Station and Seasonal Spectral Delta cards
  *   across all three spectral states ('measured' | 'partial' | 'unavailable'),
+ *   preserved single-period NDVI readings on unavailability,
  *   explicit absent/unavailable notices, and client fallback hydration
  *   (/api/context/nearest-fire-station + /api/context/seasonal-spectral-delta).
  *
  * RESPONSIBILITIES:
  *   - Verify fire-station name, distance, and availability badge render.
  *   - Verify signed NDVI, NDWI, and NBR deltas render when measured.
- *   - Verify partial coverage and explicit unavailable notices render.
- *   - Verify client fallback queries lightweight proxy endpoints.
+ *   - Verify partial coverage, preserved single-period NDVI, and explicit unavailable notices render.
+ *   - Verify client fallback queries lightweight proxy endpoints and shows browser fallback notice when absent.
  *
  * ARCHITECTURE ROLE:
- *   Offline JSDOM component test for PropertySpatialContextCard.
+ *   Offline JSDOM component test for PropertySpatialContextCard discovered by `npm run test:discover`.
  *
  * DEPENDENCIES:
  *   - node:test, node:assert/strict, jsdom, react, react-dom/client
  *   - ../PropertySpatialContextCard.tsx
+ *   - ../../../services/PropertySpatialContextService.ts
+ *
+ * CHANGE NOTES:
+ *   - 2026-12-30: Initial creation for fire-station and seasonal spectral-delta cards.
+ *   - 2026-12-31: Unified server-enrichment, three-state spectral, and browser-fallback tests.
  * ============================================================
  */
 
@@ -28,7 +34,10 @@ import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
-import type { PropertySpatialDossier } from '@/services/PropertySpatialContextService';
+import {
+  propertySpatialContextService,
+  type PropertySpatialDossier,
+} from '@/services/PropertySpatialContextService';
 import type { ErfRecord } from '@/types/spatial';
 
 const ORIGINAL_FETCH = globalThis.fetch;
@@ -239,6 +248,69 @@ describe('PropertySpatialContextCard — fire station & three-state seasonal spe
     }
   });
 
+  it('renders explicit unavailable state and preserves single-period NDVI when seasonal delta is unavailable', async () => {
+    const env = setupDom();
+    try {
+      const dossier = makeBaseDossier({
+        nearestFireStation: {
+          status: 'unavailable',
+          name: null,
+          distanceMeters: null,
+          coordinates: null,
+          source: 'City of Cape Town Open Data Portal',
+          dataset: 'ODP_SPLIT_5/7 (Fire Stations)',
+          retrievedAt: '2026-12-31T00:00:00Z',
+          unavailableReason: 'timeout',
+        },
+        seasonalSpectralDelta: {
+          status: 'unavailable',
+          recentNdvi: 0.42,
+          recentNdwi: null,
+          recentNbr: null,
+          recentSceneDate: '2026-12-15T08:30:00Z',
+          priorNdvi: null,
+          priorNdwi: null,
+          priorNbr: null,
+          priorSceneDate: null,
+          ndviDelta: null,
+          ndwiDelta: null,
+          nbrDelta: null,
+          attribution: 'Copernicus Sentinel-2 L2A (ESA) via Element84 STAC COG sampling',
+          unavailableReason: '180-day prior Sentinel-2 window unavailable for seasonal delta comparison.',
+        },
+      });
+
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify(dossier), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch;
+
+      const { PropertySpatialContextCard } = await import('../PropertySpatialContextCard');
+
+      await act(async () => {
+        env.root.render(React.createElement(PropertySpatialContextCard, { feature: SAMPLE_FEATURE }));
+      });
+      await flushAsync();
+
+      const fireCard = env.container.querySelector('[data-testid="spatial-card-fire-station"]');
+      assert.ok(fireCard);
+      assert.match(fireCard.textContent ?? '', /Unavailable/);
+      assert.match(fireCard.textContent ?? '', /timeout/);
+
+      const deltaCard = env.container.querySelector('[data-testid="spatial-card-spectral-delta"]');
+      assert.ok(deltaCard);
+      assert.match(deltaCard.textContent ?? '', /Unavailable/);
+      assert.match(
+        deltaCard.textContent ?? '',
+        /180-day prior Sentinel-2 window unavailable for seasonal delta comparison\./
+      );
+      assert.match(deltaCard.textContent ?? '', /Recent NDVI: 0\.42/);
+    } finally {
+      env.cleanup();
+    }
+  });
+
   it('renders explicit unavailable messages when server enrichments are absent', async () => {
     const env = setupDom();
     try {
@@ -437,6 +509,37 @@ describe('PropertySpatialContextCard — fire station & three-state seasonal spe
       assert.match(spectralCard?.textContent ?? '', /Partial Coverage/i);
       assert.match(spectralCard?.textContent ?? '', /Recent NDVI 0\.44/);
     } finally {
+      env.cleanup();
+    }
+  });
+
+  it('shows explicit browser fallback notice when server endpoint fails and client fallback omits hooks', async () => {
+    const env = setupDom();
+    const originalAssemble = propertySpatialContextService.assemblePropertyDossier;
+    try {
+      globalThis.fetch = (async () => new Response('Service Unavailable', { status: 503 })) as typeof fetch;
+      propertySpatialContextService.assemblePropertyDossier = async () =>
+        makeBaseDossier({
+          nearestFireStation: null,
+          seasonalSpectralDelta: null,
+        });
+
+      const { PropertySpatialContextCard } = await import('../PropertySpatialContextCard');
+
+      await act(async () => {
+        env.root.render(React.createElement(PropertySpatialContextCard, { feature: SAMPLE_FEATURE }));
+      });
+      await flushAsync();
+
+      const fireCard = env.container.querySelector('[data-testid="spatial-card-fire-station"]');
+      assert.ok(fireCard);
+      assert.match(fireCard.textContent ?? '', /browser fallback mode/i);
+
+      const deltaCard = env.container.querySelector('[data-testid="spatial-card-spectral-delta"]');
+      assert.ok(deltaCard);
+      assert.match(deltaCard.textContent ?? '', /browser fallback mode/i);
+    } finally {
+      propertySpatialContextService.assemblePropertyDossier = originalAssemble;
       env.cleanup();
     }
   });

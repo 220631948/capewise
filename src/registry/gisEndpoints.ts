@@ -371,7 +371,6 @@ function createAttemptSignal(
     },
   };
 }
-
 async function hasEsriErrorBody(res: Response): Promise<boolean> {
   if (!res.ok || typeof res.clone !== 'function') {
     return false;
@@ -399,7 +398,7 @@ export async function fetchWithCoctFailover(
   options?: CoctFailoverOptions,
   fetchImplArg?: typeof fetch,
   nowMsArg?: number,
-  perAttemptTimeoutMs?: number,
+  perAttemptTimeoutOrOptions?: number | Pick<CoctFailoverOptions, 'attemptTimeoutMs'>,
 ): Promise<Response> {
   const {
     attemptTimeoutMs: optionsAttemptTimeoutMs,
@@ -410,10 +409,14 @@ export async function fetchWithCoctFailover(
     ...restInit
   } = options ?? {};
 
+  const extraAttemptTimeoutMs =
+    typeof perAttemptTimeoutOrOptions === 'number'
+      ? perAttemptTimeoutOrOptions
+      : perAttemptTimeoutOrOptions?.attemptTimeoutMs;
   const callerSignal = explicitCallerSignal ?? (initSignal ?? undefined);
   const fetchImpl = fetchImplArg ?? optionsFetchImpl ?? fetch;
   const nowMs = nowMsArg ?? optionsNowMs ?? Date.now();
-  const attemptTimeoutMs = optionsAttemptTimeoutMs ?? perAttemptTimeoutMs;
+  const attemptTimeoutMs = optionsAttemptTimeoutMs ?? extraAttemptTimeoutMs;
 
   if (callerSignal?.aborted) {
     throw toAbortError(callerSignal.reason);

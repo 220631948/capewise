@@ -117,7 +117,7 @@ import {
   PropertySpatialContextService,
   type DossierEnrichmentHooks,
 } from '../services/PropertySpatialContextService.ts';
-import { createServerDossierEnrichmentHooks } from '../server/services/dossierEnrichmentHooks.ts';
+import { createServerDossierEnrichmentHooks } from '../server/services/dossierEnrichmentService.ts';
 import { retrieveBylawsAndNotes } from '../server/rag/lexicalRagService.ts';
 import { registerServerGeospatialProviders } from '../services/geospatialProviders/registerServerProviders.ts';
 
@@ -711,8 +711,10 @@ export function createCapewiseMcpServerWithDeps(
     deps?.resolveHost ?? ((hostname: string) => dnsLookup(hostname, { all: true }));
   const resolveCoctHubServiceUrlImpl = deps?.resolveCoctHubServiceUrl ?? resolveCoctHubServiceUrl;
   const runtimeEnv = deps?.env ?? process.env;
-  const dossierEnrichmentHooks: DossierEnrichmentHooks | undefined =
-    deps?.dossierEnrichmentHooks ?? deps?.dossierHooks;
+  const dossierEnrichmentHooks: DossierEnrichmentHooks =
+    deps?.dossierEnrichmentHooks ??
+    deps?.dossierHooks ??
+    createDefaultDossierEnrichmentHooks();
   const defaultBylawRagSearch: NonNullable<AgentEngineDeps['bylawRagSearch']> = async (
     ragInput,
     ragCtx

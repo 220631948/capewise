@@ -105,6 +105,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
   const [dossier, setDossier] = useState<PropertySpatialDossier | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [usedClientFallback, setUsedClientFallback] = useState<boolean>(false);
   const [isAttributionOpen, setIsAttributionOpen] = useState<boolean>(false);
   const [reloadTrigger, setReloadTrigger] = useState<number>(0);
 
@@ -151,6 +152,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
       if (isCurrent) {
         setIsLoading(true);
         setError(null);
+        setUsedClientFallback(false);
       }
 
       const erfNumber = feature?.erfNumber || feature?.id || 'UNKNOWN';
@@ -198,6 +200,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           const data = await response.json();
           if (isCurrent) {
             setDossier(data);
+            setUsedClientFallback(false);
           }
           return;
         }
@@ -243,6 +246,7 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
           );
           if (isCurrent) {
             setDossier(directDossier);
+            setUsedClientFallback(true);
           }
         } catch (fallbackErr: unknown) {
           if (isCurrent) {
@@ -695,16 +699,22 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                 {nearestFireStation.dataset} · {nearestFireStation.source}
               </div>
             </div>
+          ) : nearestFireStation?.status === 'unavailable' ? (
+            <div className="text-[10px] text-fg-secondary py-1">
+              Nearest fire station unavailable ({nearestFireStation.unavailableReason ?? 'upstream unavailable'}).
+            </div>
           ) : (
             <div className="text-[10px] text-fg-secondary italic py-1">
               {isLoading
                 ? 'Locating nearest CoCT fire station…'
-                : `Nearest fire station unavailable${nearestFireStation?.unavailableReason ? ` (${nearestFireStation.unavailableReason})` : ' — server dossier enrichment required'}`}
+                : usedClientFallback
+                  ? 'Nearest fire station unavailable in browser fallback mode — server dossier enrichment required.'
+                  : 'Nearest fire station unavailable — server dossier enrichment required.'}
             </div>
           )}
         </Card>
 
-        {/* 6. Seasonal Spectral Delta (Sentinel-2) */}
+        {/* 6. Seasonal Spectral Delta (180-Day Sentinel-2) */}
         <Card
           data-testid="spatial-card-spectral-delta"
           className="p-3 bg-elevated border border-border-default space-y-2"
@@ -777,11 +787,27 @@ export const PropertySpatialContextCard: React.FC<PropertySpatialContextCardProp
                   'Single seasonal window available; full 180-day delta incomplete.'}
               </p>
             </div>
+          ) : seasonalSpectralDelta?.status === 'unavailable' ? (
+            <div className="space-y-1 text-[10px] text-fg-secondary py-1">
+              <p>{seasonalSpectralDelta.unavailableReason ?? 'Seasonal spectral delta unavailable.'}</p>
+              {(seasonalSpectralDelta.recentNdvi !== null || seasonalSpectralDelta.priorNdvi !== null) && (
+                <div className="flex flex-wrap items-center gap-2 font-mono text-fg-primary">
+                  {seasonalSpectralDelta.recentNdvi !== null && (
+                    <span>Recent NDVI: {seasonalSpectralDelta.recentNdvi.toFixed(2)}</span>
+                  )}
+                  {seasonalSpectralDelta.priorNdvi !== null && (
+                    <span>Prior NDVI: {seasonalSpectralDelta.priorNdvi.toFixed(2)}</span>
+                  )}
+                </div>
+              )}
+            </div>
           ) : (
             <div className="text-[10px] text-fg-secondary italic py-1">
               {isLoading
                 ? 'Computing seasonal Sentinel-2 spectral deltas…'
-                : `Seasonal spectral delta unavailable${seasonalSpectralDelta?.unavailableReason ? ` (${seasonalSpectralDelta.unavailableReason})` : ' — server Sentinel-2 enrichment required'}`}
+                : usedClientFallback
+                  ? 'Seasonal spectral delta unavailable in browser fallback mode — server Sentinel-2 enrichment required.'
+                  : 'Seasonal spectral delta unavailable — server Sentinel-2 enrichment required.'}
             </div>
           )}
         </Card>

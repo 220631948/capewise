@@ -62,4 +62,4 @@ export {
 export {
   createServerDossierEnrichmentHooks,
   type ServerDossierEnrichmentHooksDeps,
-} from '../../server/services/dossierEnrichmentHooks.ts';
+} from '../../server/services/dossierEnrichmentService.ts';

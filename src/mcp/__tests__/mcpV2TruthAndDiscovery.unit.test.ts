@@ -254,6 +254,55 @@ describe('nearestFireStationService', () => {
     assert.ok((res.distanceMeters ?? 99_999) < 1000);
   });
 
+  it('recovers via citymaps mirror when esapqa exceeds per-attempt timeout', async () => {
+    resetFireStationCache();
+    resetCoctFailoverState();
+    const calledUrls: string[] = [];
+    const mockFetch: typeof fetch = (input, init) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.startsWith(COCT_AGSEXT_THEME_BASE)) {
+        return new Promise<Response>((_resolve, reject) => {
+          const keepAlive = setTimeout(() => reject(new Error('Mock socket guard')), 5_000);
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(keepAlive);
+              const err = new Error('Primary timed out');
+              err.name = 'AbortError';
+              reject(err);
+            },
+            { once: true },
+          );
+        });
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            features: [
+              {
+                geometry: { type: 'Point', coordinates: [18.428, -33.922] },
+                properties: { FIRE_STN_NAME: 'Roeland Street Fire Station' },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+    };
+
+    const res = await findNearestFireStation([18.4241, -33.9249], {
+      fetchImpl: mockFetch,
+      attemptTimeoutMs: 25,
+    });
+    assert.equal(res.status, 'available');
+    assert.equal(res.name, 'Roeland Street Fire Station');
+    assert.equal(calledUrls.length, 2);
+    assert.ok(calledUrls[0].startsWith(COCT_AGSEXT_THEME_BASE));
+    assert.ok(calledUrls[1].startsWith(COCT_AGSEXT_FAILOVER_BASE));
+    resetCoctFailoverState();
+  });
+
   it('coalesces concurrent cold-cache lookups into one upstream fetch and computes per-caller Haversine distances', async () => {
     resetFireStationCache();
     resetCoctFailoverState();
