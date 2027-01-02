@@ -33,6 +33,7 @@ import type { SubscriptionRecord } from '../src/services/billing/types.ts';
 import { DXF_LAYER_MASSING } from '../src/services/cad/dxfEnvelopeExporter.ts';
 
 const TEST_SECRET = 'test_cad_dxf_hmac_secret_32_bytes_minimum_value';
+const FUTURE_PERIOD_END = '2099-01-01T00:00:00Z';
 const SAMPLE_SG26 = 'C01600070000102900000';
 const OTHER_SG26 = 'C01600070000999900000';
 const SAMPLE_RING: [number, number][] = [
@@ -131,39 +132,40 @@ describe('POST /api/cad/dxf/massing dual-path authorization', () => {
     'exhausted-token': { uid: 'u-ex', email: 'ex@example.com', tenantId: 't-exhausted' },
   };
 
-  const FUTURE_PERIOD_END = '2099-01-01T00:00:00Z';
+  const periodStart = new Date(Date.now() - 86_400_000).toISOString();
+  const periodEnd = new Date(Date.now() + 30 * 86_400_000).toISOString();
 
   const subs: Record<string, SubscriptionRecord | null> = {
     't-pilot': {
       tenantId: 't-pilot',
       planId: 'free',
       status: 'active',
-      currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: FUTURE_PERIOD_END,
+      currentPeriodStart: periodStart,
+      currentPeriodEnd: periodEnd,
       exportQuota: 5,
       exportsUsed: 0,
-      updatedAt: '2026-12-01T00:00:00Z',
+      updatedAt: periodStart,
     },
     't-nosub': null,
     't-pro': {
       tenantId: 't-pro',
       planId: 'pro',
       status: 'active',
-      currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: FUTURE_PERIOD_END,
+      currentPeriodStart: periodStart,
+      currentPeriodEnd: periodEnd,
       exportQuota: 50,
       exportsUsed: 3,
-      updatedAt: '2026-12-01T00:00:00Z',
+      updatedAt: periodStart,
     },
     't-exhausted': {
       tenantId: 't-exhausted',
       planId: 'pro',
       status: 'active',
-      currentPeriodStart: '2026-12-01T00:00:00Z',
-      currentPeriodEnd: FUTURE_PERIOD_END,
+      currentPeriodStart: periodStart,
+      currentPeriodEnd: periodEnd,
       exportQuota: 50,
       exportsUsed: 50,
-      updatedAt: '2026-12-01T00:00:00Z',
+      updatedAt: periodStart,
     },
   };
 

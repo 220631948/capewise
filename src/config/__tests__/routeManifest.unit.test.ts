@@ -397,6 +397,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
           '/second-dwelling',
           '/str-screener',
           '/hospitality-screener',
+          '/liquor-screener',
           '/semigration-screener',
           '/wayleave-screener',
           '/inclusionary-housing',
@@ -408,6 +409,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(searchManifestRoutes('second dwelling', access)[0]?.fullPath, '/second-dwelling');
       assert.strictEqual(searchManifestRoutes('str', access)[0]?.fullPath, '/str-screener');
       assert.strictEqual(searchManifestRoutes('hospitality', access)[0]?.fullPath, '/hospitality-screener');
+      assert.strictEqual(searchManifestRoutes('liquor', access)[0]?.fullPath, '/liquor-screener');
       assert.strictEqual(searchManifestRoutes('semigration', access)[0]?.fullPath, '/semigration-screener');
       assert.strictEqual(searchManifestRoutes('wayleave', access)[0]?.fullPath, '/wayleave-screener');
       assert.strictEqual(searchManifestRoutes('inclusionary', access)[0]?.fullPath, '/inclusionary-housing');
@@ -462,6 +464,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/suburbs',
         '/hospitality-screener',
         '/inclusionary-housing',
+        '/liquor-screener',
         '/rates',
         '/second-dwelling',
         '/semigration-screener',
@@ -634,6 +637,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/second-dwelling',
         '/str-screener',
         '/hospitality-screener',
+        '/liquor-screener',
         '/semigration-screener',
         '/wayleave-screener',
         '/inclusionary-housing',
@@ -645,6 +649,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(searchManifestRoutes('Rates Calculator', { isAuthenticated: false })[0]?.fullPath, '/rates');
     assert.strictEqual(searchManifestRoutes('Airbnb', { isAuthenticated: false })[0]?.fullPath, '/str-screener');
     assert.strictEqual(searchManifestRoutes('MPBL 35', { isAuthenticated: false })[0]?.fullPath, '/second-dwelling');
+    assert.strictEqual(searchManifestRoutes('WCLA', { isAuthenticated: false })[0]?.fullPath, '/liquor-screener');
     assert.strictEqual(searchManifestRoutes('SHA-256', { isAuthenticated: false })[0]?.fullPath, '/verify');
 
     // Map discovery rail quick jumps adapt to authentication state

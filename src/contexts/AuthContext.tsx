@@ -72,6 +72,9 @@
  *     visible-only timer), in-flight concurrency deduplication, and effective
  *     authorization claims equality guards to prevent hidden-tab requests and
  *     redundant consumer re-renders.
+ *   - 2026-12-31: Dispatched non-blocking sendEmailVerification(result.user) in
+ *     signUpWithEmail after account creation so password users receive a
+ *     verification email immediately without blocking workspace provisioning.
  *   - 2026-12-28: Removed automatic sectional-title demo seeding on sign-in;
  *     sectional title data is now read from PostgreSQL via authenticated API routes.
  *   - 2026-12-31: Enforced local tenant state/cache purge on authenticated UID switch
@@ -819,13 +822,18 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
     try {
       await initializeAuthListener();
-      const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword }] = await Promise.all([
+      const [{ auth, ensureUserDocuments }, { createUserWithEmailAndPassword, sendEmailVerification }] = await Promise.all([
         loadFirebaseModule(),
         loadFirebaseAuth(),
       ]);
       const result = await createUserWithEmailAndPassword(auth, email, pass);
       if (result.user) {
         justSignedUpUidRef.current = result.user.uid;
+        try {
+          await sendEmailVerification(result.user);
+        } catch (err) {
+          console.error('[AuthContext] Verification email dispatch failed on sign-up:', err);
+        }
         try {
           await ensureUserDocuments(result.user);
         } catch (err) {

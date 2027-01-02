@@ -184,6 +184,36 @@ describe('BillingEntitlementResolver', () => {
     assert.equal(result.sealId, 'seal_123');
   });
 
+  test('verifies empty or whitespace entitlement tokens without granting access and falls through to denial', async () => {
+    const fakeDb = createFakeFirestore();
+    const subStore = new SubscriptionStore({ db: fakeDb as any });
+    const gateway = new PaymentGatewayService({
+      db: fakeDb as any,
+      provider: new MockPaymentProvider(),
+      secretKey: 'test-hmac-000000',
+    });
+
+    let verifyCalls = 0;
+    const resolver = new BillingEntitlementResolver({
+      verifyEntitlementToken: (t) => {
+        verifyCalls += 1;
+        return gateway.verifyEntitlementToken(t);
+      },
+      getSubscription: (tId) => subStore.getSubscription(tId),
+    });
+
+    const result = await resolver.resolve({
+      uid: 'user-1',
+      sg26: 'C0160000000000010000000000',
+      profile: 'TIER_3_LIQUOR_SITING',
+      token: '   ',
+    });
+
+    assert.equal(verifyCalls, 1);
+    assert.equal(result.entitled, false);
+    assert.equal(result.reason, 'SUBSCRIPTION_REQUIRED');
+  });
+
   test('honors Free Pilot monthly quota for active/missing subscriptions while keeping inactive paid and unauthenticated requests blocked', async () => {
     const fakeDb = createFakeFirestore();
     const subStore = new SubscriptionStore({ db: fakeDb as any });

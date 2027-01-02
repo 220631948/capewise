@@ -25,6 +25,7 @@
  *   - signInWithGoogle, requestGoogleMeetAccess, revokeGoogleAccessToken, signOutUser
  *   - ensureUserDocuments, getDocWithRetry
  *   - getCurrentIdToken, getCachedGoogleAccessToken
+ *   - sendCurrentUserVerificationEmail, reloadCurrentUserVerification
  *
  * DEPENDENCIES:
  *   - firebase/app, firebase/auth, firebase/firestore, firebase/storage
@@ -53,6 +54,9 @@
  *     multi-persistence array silently dropped sign-in writes (empty
  *     firebaseLocalStorageDb after reload), logging users out on refresh.
  *   - 2026-09-07: Updated defaultProfileFor defaultZoom from 11 to 14 for cadastral resolution.
+ *   - 2026-12-31: Exported sendCurrentUserVerificationEmail and
+ *     reloadCurrentUserVerification helpers for self-serve email verification
+ *     recovery on ProfilePage and AccountSecurityCard.
  *   - 2026-12-30: Wired reauthenticateWithCredential, updatePassword, and multiFactor
  *     helpers for self-serve password rotation, MFA enrollment/removal, and
  *     re-authenticated account deletion.
@@ -80,6 +84,7 @@ import {
   signOut,
   connectAuthEmulator,
   reauthenticateWithCredential,
+  sendEmailVerification,
   updatePassword,
   multiFactor,
   TotpMultiFactorGenerator,
@@ -532,6 +537,19 @@ export async function changeCurrentUserPassword(
   }
   await reauthenticateCurrentUser(user, { currentPassword });
   await updatePassword(user, newPassword);
+}
+
+export async function sendCurrentUserVerificationEmail(user: User): Promise<void> {
+  await sendEmailVerification(user);
+}
+
+export async function reloadCurrentUserVerification(user: User): Promise<boolean> {
+  await user.reload();
+  const refreshedUser =
+    auth.currentUser && auth.currentUser.uid === user.uid ? auth.currentUser : user;
+  const freshToken = await refreshedUser.getIdToken(true);
+  cachedFirebaseIdToken = freshToken;
+  return Boolean(refreshedUser.emailVerified);
 }
 
 export function getEnrolledMfaFactors(user: User | null | undefined): EnrolledMfaFactor[] {
