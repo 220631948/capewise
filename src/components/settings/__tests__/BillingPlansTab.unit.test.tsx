@@ -19,12 +19,18 @@ import { listPublicPlans } from '@/services/billing/planCatalog';
 async function withBillingTabDom(
   props: BillingPlansTabProps,
   fetchImpl: typeof fetch,
-  fn: (ctx: { dom: JSDOM; container: HTMLElement }) => Promise<void>
+  fn: (ctx: {
+    dom: JSDOM;
+    container: HTMLElement;
+    rerender: (nextProps: BillingPlansTabProps) => Promise<void>;
+  }) => Promise<void>,
+  setupWindow?: (dom: JSDOM) => void
 ): Promise<void> {
   await auth.authStateReady();
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
     url: 'http://localhost/app/settings?tab=billing',
   });
+  setupWindow?.(dom);
 
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
@@ -88,7 +94,17 @@ async function withBillingTabDom(
       await Promise.resolve();
     });
 
-    await fn({ dom, container });
+    const rerender = async (nextProps: BillingPlansTabProps) => {
+      await act(async () => {
+        root.render(React.createElement(BillingPlansTab, nextProps));
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
+
+    await fn({ dom, container, rerender });
   } finally {
     await act(async () => {
       root.unmount();
@@ -839,6 +855,182 @@ describe('BillingPlansTab UI states', () => {
 
         const proCard = container.querySelector('[data-testid="plan-card-pro"]');
         assert.equal(proCard?.getAttribute('data-highlighted'), 'true');
+      }
+    );
+  });
+
+  it('syncs billingCycle when initialBillingCycle prop changes after mount without overriding subsequent manual toggles', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 5,
+              exportsUsed: 0,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    const baseProps: BillingPlansTabProps = {
+      tenantId: 'tenant-1',
+      tenantName: 'Alpha',
+      canManageBilling: true,
+      initialBillingCycle: 'monthly',
+    };
+
+    await withBillingTabDom(baseProps, mockFetch, async ({ container, rerender }) => {
+      const proCard = () => container.querySelector('[data-testid="plan-card-pro"]');
+      const monthlyBtn = () =>
+        container.querySelector('[data-testid="billing-toggle-monthly"]') as HTMLButtonElement | null;
+      const annualBtn = () =>
+        container.querySelector('[data-testid="billing-toggle-annual"]') as HTMLButtonElement | null;
+
+      // Starts on monthly (R299)
+      assert.match(proCard()?.textContent || '', /R\s?299/);
+
+      // Deep-link prop changes to annual while mounted -> syncs to annual (R2,691)
+      await rerender({ ...baseProps, initialBillingCycle: 'annual' });
+      assert.match(proCard()?.textContent || '', /R\s?2[,\s\u00a0]691/);
+
+      // Manual click back to monthly stays monthly even on subsequent re-render with same prop
+      await act(async () => {
+        monthlyBtn()?.click();
+      });
+      assert.match(proCard()?.textContent || '', /R\s?299/);
+
+      await rerender({ ...baseProps, initialBillingCycle: 'annual', highlightedPlanId: 'pro' });
+      assert.match(
+        proCard()?.textContent || '',
+        /R\s?299/,
+        'Manual toggle must not be overwritten when initialBillingCycle prop value did not change'
+      );
+
+      // Manual click to annual works immediately
+      await act(async () => {
+        annualBtn()?.click();
+      });
+      assert.match(proCard()?.textContent || '', /R\s?2[,\s\u00a0]691/);
+    });
+  });
+
+  it('scrolls highlighted credit pack card into view on arrival respecting prefers-reduced-motion', async () => {
+    const mockFetch: typeof fetch = async (input: any) => {
+      const url = String(input);
+      if (url.includes('/api/billing/subscription')) {
+        return new Response(
+          JSON.stringify({
+            subscription: {
+              tenantId: 'tenant-1',
+              planId: 'free',
+              status: 'active',
+              currentPeriodStart: null,
+              currentPeriodEnd: null,
+              exportQuota: 5,
+              exportsUsed: 0,
+              maxUsers: 2,
+              monthlyPriceZar: 0,
+              cancelAtPeriodEnd: false,
+            },
+            seatUsage: { currentUsers: 1, maxUsers: 2 },
+            plans: listPublicPlans(),
+            pspConfigured: true,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/billing/invoices')) {
+        return new Response(JSON.stringify({ invoices: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    };
+
+    // 1. Default motion preference -> smooth scroll once
+    const smoothScrollCalls: Array<{ testId: string | null; arg: unknown }> = [];
+    await withBillingTabDom(
+      {
+        tenantId: 'tenant-1',
+        tenantName: 'Alpha',
+        canManageBilling: true,
+        highlightedPackId: 'pack_15',
+      },
+      mockFetch,
+      async ({ container }) => {
+        assert.equal(smoothScrollCalls.length, 1, 'Highlighted pack card must scroll into view once on arrival');
+        assert.equal(smoothScrollCalls[0].testId, 'billing-credit-pack-pack_15');
+        assert.deepEqual(smoothScrollCalls[0].arg, { behavior: 'smooth', block: 'center' });
+
+        // Manual billing toggle must not re-trigger pack scroll
+        const annualBtn = container.querySelector('[data-testid="billing-toggle-annual"]') as HTMLButtonElement | null;
+        await act(async () => {
+          annualBtn?.click();
+        });
+        assert.equal(smoothScrollCalls.length, 1, 'Unrelated state changes must not re-scroll credit pack card');
+      },
+      (dom) => {
+        dom.window.matchMedia = ((query: string) => ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        })) as unknown as typeof dom.window.matchMedia;
+        dom.window.HTMLElement.prototype.scrollIntoView = function (arg?: boolean | ScrollIntoViewOptions) {
+          smoothScrollCalls.push({ testId: this.getAttribute('data-testid'), arg });
+        };
+      }
+    );
+
+    // 2. Reduced motion preference -> auto scroll
+    const reducedScrollCalls: Array<{ testId: string | null; arg: unknown }> = [];
+    await withBillingTabDom(
+      {
+        tenantId: 'tenant-1',
+        tenantName: 'Alpha',
+        canManageBilling: true,
+        highlightedPackId: 'pack_15',
+      },
+      mockFetch,
+      async () => {
+        assert.equal(reducedScrollCalls.length, 1);
+        assert.equal(reducedScrollCalls[0].testId, 'billing-credit-pack-pack_15');
+        assert.deepEqual(reducedScrollCalls[0].arg, { behavior: 'auto', block: 'center' });
+      },
+      (dom) => {
+        dom.window.matchMedia = ((query: string) => ({
+          matches: query === '(prefers-reduced-motion: reduce)',
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        })) as unknown as typeof dom.window.matchMedia;
+        dom.window.HTMLElement.prototype.scrollIntoView = function (arg?: boolean | ScrollIntoViewOptions) {
+          reducedScrollCalls.push({ testId: this.getAttribute('data-testid'), arg });
+        };
       }
     );
   });

@@ -33,6 +33,8 @@
  *     successful sign-in -> navigate to tenant-scoped /app route
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Rendered shared BillingOfferContextBanner above the sign-in form so
+ *     selected plan/cycle or credit pack context persists across /sign-up and /sign-in.
  *   - 2026-12-31: Added autoComplete="email" to the password recovery email input (#recovery-email) for WCAG 2.2 SC 1.3.5.
  *   - 2026-12-31: Consume sessionStorage auth return context (with fallback to
  *     location.state.from, ?returnTo=, ?plan=, and /app/map) and forward restored
@@ -86,6 +88,7 @@ import {
   resolvePostAuthNavigation,
 } from '@/utils/authReturnContext';
 import { AUTH_COPY } from '@/utils/displayCopy';
+import { BillingOfferContextBanner } from '@/components/auth/BillingOfferContextBanner';
 
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 export const SignInPage = () => {
@@ -258,6 +261,7 @@ export const SignInPage = () => {
           )}
         >
           <CardContent className="p-8 space-y-8">
+            <BillingOfferContextBanner search={location.search} />
             <form onSubmit={handleEmailSignIn} className="space-y-6">
               {isCredentialAlert ? (
                 <div 

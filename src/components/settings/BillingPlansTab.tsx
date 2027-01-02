@@ -35,6 +35,9 @@
  *   Output: Live billing API calls, PayFast redirect, VAT receipt download
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Synced billingCycle when initialBillingCycle changes after mount without
+ *     overriding manual toggles, and scrolled highlighted credit pack cards into view on
+ *     arrival while respecting prefers-reduced-motion.
  *   - 2026-12-30: Added upgradeContextErf and upgradeContextSource props to render a
  *     compact parcel & feature upgrade context banner with a one-click Return to parcel link.
  *   - 2026-12-28: Replaced broken Resume Auto-Renewal action with Resubscribe checkout flow,
@@ -46,7 +49,7 @@
  * ============================================================
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useInRouterContext } from 'react-router';
 import {
   CreditCard,
@@ -88,6 +91,7 @@ import {
 import type { BillingCycle, CreditPackId, PlanTier } from '@/services/billing/types';
 import { formatZar } from '@/utils/formatters';
 import { resolveUpgradeSourceMeta } from '@/utils/returnPath';
+import { useMotionPreference } from '@/contexts/MotionPreferenceContext';
 
 const BILLING_ZAR_OPTIONS = {
   spaceAfterSymbol: false,
@@ -194,6 +198,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
 }) => {
   const { toast } = useToast();
   const inRouterContext = useInRouterContext();
+  const { isMotionReduced } = useMotionPreference();
+  const creditPackCardRefs = useRef<Partial<Record<CreditPackId, HTMLDivElement | null>>>({});
+  const lastScrolledPackIdRef = useRef<CreditPackId | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [invoicesLoading, setInvoicesLoading] = useState(true);
@@ -219,6 +226,33 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [pspConfigured, setPspConfigured] = useState(true);
   const [portalCapabilities, setPortalCapabilities] = useState<PortalCapabilities | null>(null);
+
+  useEffect(() => {
+    setBillingCycle(initialBillingCycle);
+  }, [initialBillingCycle]);
+
+  const canPurchaseCreditPacks = portalCapabilities?.canPurchaseCreditPacks ?? true;
+
+  useEffect(() => {
+    if (!highlightedPackId) {
+      lastScrolledPackIdRef.current = null;
+      return;
+    }
+    if (loading || error || !canManageBilling || !canPurchaseCreditPacks) {
+      return;
+    }
+    if (lastScrolledPackIdRef.current === highlightedPackId) {
+      return;
+    }
+    const targetEl = creditPackCardRefs.current[highlightedPackId];
+    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({
+        behavior: isMotionReduced ? 'auto' : 'smooth',
+        block: 'center',
+      });
+      lastScrolledPackIdRef.current = highlightedPackId;
+    }
+  }, [highlightedPackId, loading, error, canManageBilling, canPurchaseCreditPacks, isMotionReduced]);
   const [upgradingPlan, setUpgradingPlan] = useState<PaidPlanTier | null>(null);
   const [buyingPackId, setBuyingPackId] = useState<CreditPackId | null>(null);
   const [updatingPaymentMethod, setUpdatingPaymentMethod] = useState(false);
@@ -1350,6 +1384,9 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               return (
                 <div
                   key={pack.id}
+                  ref={(node) => {
+                    creditPackCardRefs.current[pack.id] = node;
+                  }}
                   data-testid={`billing-credit-pack-${pack.id}`}
                   className={`rounded-2xl border p-5 flex flex-col justify-between space-y-4 transition ${
                     isHighlightedPack

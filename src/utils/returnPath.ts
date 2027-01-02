@@ -58,6 +58,8 @@
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Extended AuthRouteParams and buildAuthRouteUrl to accept and validate
+ *     pack (isCreditPackId) and cycle (isBillingCycle, paired with a valid paid plan).
  *   - 2026-12-31: Added parseRequestedCreditPack and parseRequestedBillingCycle and updated
  *     resolveBillingPlanReturnPath to preserve validated credit pack (?pack=) and annual/monthly
  *     billing cycle (?cycle=) query parameters through post-auth redirects.
@@ -126,6 +128,8 @@ export const AUTH_ONLY_PATHS = [
 export interface AuthRouteParams {
   returnTo?: string | ReturnLocationLike | null;
   plan?: PaidPlanTier | string | null;
+  cycle?: BillingCycle | string | null;
+  pack?: CreditPackId | string | null;
   erf?: string | number | null;
   source?: string | null;
 }
@@ -292,10 +296,26 @@ export function buildAuthRouteUrl(
     params.set('returnTo', safeReturnTo);
   }
 
+  let hasValidPlan = false;
   if (typeof options.plan === 'string') {
     const normalizedPlan = options.plan.trim().toLowerCase();
     if (isPaidPlanTier(normalizedPlan)) {
       params.set('plan', normalizedPlan);
+      hasValidPlan = true;
+    }
+  }
+
+  if (hasValidPlan && typeof options.cycle === 'string') {
+    const normalizedCycle = options.cycle.trim().toLowerCase();
+    if (isBillingCycle(normalizedCycle)) {
+      params.set('cycle', normalizedCycle);
+    }
+  }
+
+  if (typeof options.pack === 'string') {
+    const normalizedPack = options.pack.trim().toLowerCase();
+    if (isCreditPackId(normalizedPack)) {
+      params.set('pack', normalizedPack);
     }
   }
 
