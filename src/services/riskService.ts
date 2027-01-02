@@ -223,7 +223,7 @@ export function evaluateFloodAndWaterTableRisk(
   elevationM?: number | null,
   floodHazardArea?: boolean | null,
   coordinates?: [number, number] | null,
-  options?: FloodAndWaterTableRiskOptions
+  options?: FloodAndWaterTableRiskOptions,
 ): FloodAndWaterTableRiskResult {
   const municipality = (options?.municipality ?? '').trim();
   const district = (options?.district ?? '').trim();

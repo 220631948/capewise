@@ -119,6 +119,18 @@ export interface EnvironmentalHazardResult {
 
   /** Dataset source and execution mode provenance */
   datasetProvenance?: EnvironmentalHazardDatasetProvenance;
+
+  /** Optional live WCG Coastal Management Line proximity measurement */
+  coastalManagementLine?: {
+    status: 'available' | 'unavailable';
+    coverageStatus: 'AVAILABLE' | 'UNKNOWN_COVERAGE';
+    distanceMeters: number | null;
+    intersects: boolean;
+    nearestFeatureName: string | null;
+    queriedAt: string;
+    source: string;
+    unavailableReason: string | null;
+  };
 }
 
 /**

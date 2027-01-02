@@ -33,7 +33,10 @@
  * ============================================================
  */
 
+import type { NvffaFirebreakAssessment } from '@/services/environmental/nvffaFirebreakEvaluator';
+
 export type EnvironmentalDataAvailability = 'available' | 'unavailable';
+export type PerilCoverageStatus = 'AVAILABLE' | 'UNKNOWN_COVERAGE';
 
 export interface EnvironmentalRiskQuery {
   parcelSg26: string;
@@ -58,6 +61,56 @@ export interface EnvironmentalRiskProvenance {
   endpoint: string;
 }
 
+export interface WildfireFireStationTelemetry {
+  status: EnvironmentalDataAvailability;
+  coverageStatus: PerilCoverageStatus;
+  name: string | null;
+  distanceMeters: number | null;
+  source: string;
+  retrievedAt: string;
+  unavailableReason: string | null;
+}
+
+export interface WildfireWeatherTelemetry {
+  status: EnvironmentalDataAvailability;
+  coverageStatus: PerilCoverageStatus;
+  temperatureC: number | null;
+  relativeHumidityPercent: number | null;
+  windSpeedKmh: number | null;
+  windGustsKmh: number | null;
+  conditionDescription: string | null;
+  fireWeatherSeverity: 'LOW' | 'MODERATE' | 'HIGH' | 'EXTREME' | 'UNKNOWN_COVERAGE';
+  attribution: string;
+  observedAt: string | null;
+  unavailableReason: string | null;
+}
+
+export interface WildfireVegetationTelemetry {
+  status: EnvironmentalDataAvailability;
+  coverageStatus: PerilCoverageStatus;
+  sceneId: string | null;
+  acquisitionDate: string | null;
+  cloudCoverPercent: number | null;
+  attribution: string;
+  retrievedAt: string;
+  unavailableReason: string | null;
+}
+
+export interface WildfireFactorProvenance {
+  factor:
+    | 'firms_hotspots'
+    | 'wui_boundary'
+    | 'nearest_fire_station'
+    | 'fire_weather'
+    | 'vegetation_ndvi';
+  status: EnvironmentalDataAvailability;
+  coverageStatus: PerilCoverageStatus;
+  source: string;
+  attribution: string;
+  queriedAt: string;
+  unavailableReason: string | null;
+}
+
 export interface EnvironmentalRiskResult {
   parcelSg26: string;
   wildfireRiskScore: number | null;
@@ -66,9 +119,18 @@ export interface EnvironmentalRiskResult {
   activeFiresWithin10km: number | null;
   historicalFiresWithin5km: number | null;
   activeHotspots: FirmsHotspot[];
-  wuiDistanceMeters: null;
-  /** Explicit WUI boundary measurement status when distance is not measured */
+  /** Measured geodesic distance in meters to WCG Biodiversity Network WUI edge, or null when unavailable */
+  wuiDistanceMeters: number | null;
+  /** Explicit WUI boundary measurement status */
   wuiBoundaryStatus?: 'unavailable' | 'available';
+  /** Fail-closed WUI coverage status */
+  wuiCoverageStatus?: PerilCoverageStatus;
+  wuiUnavailableReason?: string | null;
+  nearestFireStation?: WildfireFireStationTelemetry;
+  fireWeather?: WildfireWeatherTelemetry;
+  vegetationFuel?: WildfireVegetationTelemetry;
+  nvffaObligations?: NvffaFirebreakAssessment;
+  factorProvenance?: WildfireFactorProvenance[];
   dataAvailability: EnvironmentalDataAvailability;
   unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
   provenance: EnvironmentalRiskProvenance;
