@@ -37,6 +37,9 @@
  *   Output: Validated [lng, lat][] coordinates, sanitized lead JSON payload, or /pilot URL
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Included truncated layers in unverifiedLayerCount, added
+ *     truncatedLayerCount and statutoryTriggerCount metadata, and noted partial
+ *     coverage in the 600-character capped lead summary.
  *   - 2026-12-31: Initial implementation for public /wayleave-screener B2B funnel.
  *
  * AI AGENT NOTES:
@@ -239,6 +242,8 @@ export interface WayleaveLeadPayload {
   trenchLengthKm: number | null;
   conflictCount: number;
   unverifiedLayerCount: number;
+  truncatedLayerCount: number;
+  statutoryTriggerCount: number;
 }
 
 export interface BuildWayleaveLeadInput {
@@ -257,8 +262,10 @@ export function buildWayleaveLeadPayload(input: BuildWayleaveLeadInput): Wayleav
   const conflictCount = input.result
     ? input.result.conflicts.filter((c) => c.status === 'conflict').length
     : 0;
-  const unverifiedLayerCount = input.result
-    ? input.result.conflicts.filter((c) => c.status === 'unverified').length
+  const truncatedLayerCount = input.result ? input.result.truncatedLayerCount : 0;
+  const unverifiedLayerCount = input.result ? input.result.incompleteLayerCount : 0;
+  const statutoryTriggerCount = input.result
+    ? input.result.statutoryTriggers.filter((t) => t.status === 'triggered').length
     : 0;
 
   const corridorLabel = sanitizeSingleLineText(
@@ -266,6 +273,13 @@ export function buildWayleaveLeadPayload(input: BuildWayleaveLeadInput): Wayleav
     80,
   );
   const suburb = sanitizeSingleLineText(input.suburb || corridorLabel, 120);
+
+  const coverageSummary =
+    unverifiedLayerCount > 0
+      ? truncatedLayerCount > 0
+        ? `Partial coverage: ${unverifiedLayerCount} incomplete (${truncatedLayerCount} truncated)`
+        : `Partial coverage: ${unverifiedLayerCount} unverified`
+      : null;
 
   const summaryParts: string[] = [
     `Corridor: ${corridorLabel}`,
@@ -275,10 +289,13 @@ export function buildWayleaveLeadPayload(input: BuildWayleaveLeadInput): Wayleav
     input.result
       ? input.result.homesPassedStatus === 'verified' && input.result.homesPassedCount !== null
         ? `Homes passed: ${input.result.homesPassedCount}`
-        : 'Homes passed: unverified'
+        : input.result.homesPassedStatus === 'truncated' && input.result.homesPassedCount !== null
+          ? `Homes passed: ${input.result.homesPassedCount}+ (truncated)`
+          : 'Homes passed: unverified'
       : null,
-    `Conflict layers: ${conflictCount}/${input.result?.conflicts.length ?? 4}`,
-    unverifiedLayerCount > 0 ? `Unverified layers: ${unverifiedLayerCount}` : null,
+    `Conflict layers: ${conflictCount}/${input.result?.conflicts.length ?? 5}`,
+    statutoryTriggerCount > 0 ? `Statutory triggers: ${statutoryTriggerCount}` : null,
+    coverageSummary,
   ].filter((part): part is string => Boolean(part));
 
   const cleanedUserNote = sanitizeSingleLineText(input.userNote ?? '', 260);
@@ -297,6 +314,8 @@ export function buildWayleaveLeadPayload(input: BuildWayleaveLeadInput): Wayleav
     trenchLengthKm,
     conflictCount,
     unverifiedLayerCount,
+    truncatedLayerCount,
+    statutoryTriggerCount,
   };
 }
 

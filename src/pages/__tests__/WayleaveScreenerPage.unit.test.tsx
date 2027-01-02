@@ -45,12 +45,16 @@ import {
 } from '@/config/complianceFlags';
 import {
   CORRIDOR_WAYLEAVE_DISCLAIMER,
+  WAYLEAVE_UNSCREENED_COVERAGE_GAPS,
   validateCorridorLineString,
   type CorridorWayleaveScreeningResult,
 } from '@/services/corridor/corridorWayleaveService';
 import { PLAN_CATALOG, listCreditPacks } from '@/services/billing/planCatalog';
 import { formatZar } from '@/utils/formatters';
-import { parseCorridorCoordinatesInput } from '@/utils/wayleaveScreenerHelpers';
+import {
+  buildWayleaveLeadPayload,
+  parseCorridorCoordinatesInput,
+} from '@/utils/wayleaveScreenerHelpers';
 
 const REPO_ROOT = path.resolve(process.cwd());
 
@@ -63,6 +67,7 @@ function makeJsonResponse(body: unknown, status = 200): Response {
 
 function createCorridorMockFetch(options: {
   failUpstreamLayers?: boolean;
+  truncateRailwayZeroOverlap?: boolean;
   leadResponseStatus?: number;
   leadErrorMessage?: string;
   onLeadRequest?: (url: string, body: Record<string, unknown>) => void;
@@ -120,8 +125,15 @@ function createCorridorMockFetch(options: {
       });
     }
 
-    // Railway (ODP_SPLIT_12/5) — conflict intersecting centerline
+    // Railway (ODP_SPLIT_12/5) — truncated zero-overlap or conflict intersecting centerline
     if (url.includes('ODP_SPLIT_12') && url.includes('/5/query')) {
+      if (options.truncateRailwayZeroOverlap) {
+        return makeJsonResponse({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: [],
+        });
+      }
       return makeJsonResponse({
         type: 'FeatureCollection',
         features: [
@@ -311,7 +323,13 @@ describe('WayleaveScreenerPage — interactive screening, fail-closed unverified
       assert.ok(trenchMetric?.textContent?.includes('m'), 'Geodesic trench length must render');
       assert.strictEqual(homesMetric?.textContent?.trim(), '3', 'Aggregate homes passed must render');
 
-      for (const key of ['railway', 'wetlands', 'heritage', 'electricitySubstations']) {
+      for (const key of [
+        'railway',
+        'wetlands',
+        'floodLinesAndRiskAreas',
+        'heritage',
+        'electricitySubstations',
+      ]) {
         assert.ok(
           container.querySelector(`[data-testid="conflict-layer-${key}"]`),
           `Conflict layer badge for ${key} must render`,
@@ -320,6 +338,29 @@ describe('WayleaveScreenerPage — interactive screening, fail-closed unverified
       assert.ok(
         container.querySelector('[data-testid="conflict-layer-railway"]')?.textContent?.includes('Conflict (1)'),
         'Railway conflict count must render',
+      );
+      // Heritage outside mapped ODP_SPLIT_3/3 must render No mapped overlap, never green Clear
+      const heritageCardText =
+        container.querySelector('[data-testid="conflict-layer-heritage"]')?.textContent ?? '';
+      assert.ok(
+        heritageCardText.includes('No mapped overlap'),
+        'Heritage outside mapped HPOZ must display No mapped overlap',
+      );
+      assert.ok(
+        !heritageCardText.includes('Clear'),
+        'Heritage outside mapped HPOZ must never display Clear',
+      );
+      // Statutory triggers & unscreened coverage disclosure must render
+      assert.ok(
+        container.querySelector('[data-testid="statutory-trigger-nhra-s38-1-a"]'),
+        'Preset > 300 m must render NHRA Section 38(1)(a) trigger',
+      );
+      const unscreenedText =
+        container.querySelector('[data-testid="unscreened-coverage-section"]')?.textContent ?? '';
+      assert.ok(
+        unscreenedText.includes('Underground Municipal Utilities') &&
+          unscreenedText.includes('SANRAL'),
+        'Unscreened utilities and non-municipal road authorities must render',
       );
 
       // Itemized markers & BoQ section must be blurred prior to lead submission
@@ -353,8 +394,13 @@ describe('WayleaveScreenerPage — interactive screening, fail-closed unverified
         'Payload must include geodesic trenchLengthMeters metadata',
       );
       assert.ok(
-        String(leadCalls[0].body.note).includes('Conflict layers: 1/4'),
+        String(leadCalls[0].body.note).includes('Conflict layers: 1/5'),
         'Sanitized lead note must include conflict count metadata',
+      );
+      assert.strictEqual(leadCalls[0].body.statutoryTriggerCount, 1);
+      assert.ok(
+        String(leadCalls[0].body.note).includes('Statutory triggers: 1'),
+        'Sanitized lead note must include statutory trigger count',
       );
 
       // Verify truthful confirmation state and unblurred teaser
@@ -392,7 +438,13 @@ describe('WayleaveScreenerPage — interactive screening, fail-closed unverified
         'Failed address layer must render Unverified',
       );
 
-      for (const key of ['railway', 'wetlands', 'heritage', 'electricitySubstations']) {
+      for (const key of [
+        'railway',
+        'wetlands',
+        'floodLinesAndRiskAreas',
+        'heritage',
+        'electricitySubstations',
+      ]) {
         const layerText = container.querySelector(`[data-testid="conflict-layer-${key}"]`)?.textContent ?? '';
         assert.ok(layerText.includes('Unverified'), `${key} must render fail-closed Unverified status`);
         assert.ok(!layerText.includes('Clear'), `${key} must never render Clear when upstream fails`);
@@ -420,6 +472,61 @@ describe('WayleaveScreenerPage — interactive screening, fail-closed unverified
         'true',
         'Teaser must remain blurred when lead submission fails',
       );
+    });
+  });
+
+  it('fails closed on truncated zero-overlap layers and counts them in UI and buildWayleaveLeadPayload', async () => {
+    const leadCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const mockFetch = createCorridorMockFetch({
+      truncateRailwayZeroOverlap: true,
+      onLeadRequest: (url, body) => leadCalls.push({ url, body }),
+    });
+
+    await withWayleaveDom(mockFetch, async ({ dom, container }) => {
+      const runBtn = container.querySelector('[data-testid="run-wayleave-screen-btn"]') as HTMLButtonElement | null;
+      assert.ok(runBtn);
+
+      await act(async () => {
+        runBtn.click();
+      });
+
+      const partialBadge = container.querySelector('[data-testid="partial-verification-badge"]');
+      assert.ok(
+        partialBadge?.textContent?.includes('1 conflict layer incomplete'),
+        `Partial verification badge must report 1 incomplete conflict layer, got: ${partialBadge?.textContent}`,
+      );
+      const conflictSubtext =
+        container.querySelector('[data-testid="metric-conflict-subtext"]')?.textContent ?? '';
+      assert.ok(
+        conflictSubtext.includes('1 layer(s) incomplete'),
+        `Conflict subtext must report incomplete layer, got: ${conflictSubtext}`,
+      );
+      assert.ok(
+        !container.textContent?.includes('No conflicts detected in verified layers'),
+        'Truncated zero-overlap screen must never display "No conflicts detected in verified layers"',
+      );
+
+      // Submit lead and verify truncated layer is counted in unverifiedLayerCount + partial coverage note
+      const emailInput = container.querySelector('#wayleave-lead-email') as HTMLInputElement | null;
+      const leadSubmitBtn = container.querySelector('[data-testid="wayleave-lead-submit-btn"]') as HTMLButtonElement | null;
+      assert.ok(emailInput && leadSubmitBtn);
+
+      await act(async () => {
+        setNativeValue(dom, emailInput, 'civil@capefibre.co.za');
+      });
+      await act(async () => {
+        leadSubmitBtn.click();
+      });
+
+      assert.strictEqual(leadCalls.length, 1);
+      assert.strictEqual(leadCalls[0].body.unverifiedLayerCount, 1);
+      assert.strictEqual(leadCalls[0].body.truncatedLayerCount, 1);
+      assert.strictEqual(leadCalls[0].body.statutoryTriggerCount, 1);
+      assert.ok(
+        String(leadCalls[0].body.note).includes('Partial coverage: 1 incomplete (1 truncated)'),
+        `Lead note must include partial coverage summary, got: ${String(leadCalls[0].body.note)}`,
+      );
+      assert.ok(String(leadCalls[0].body.note).length <= 600);
     });
   });
 
@@ -480,13 +587,61 @@ describe('CorridorWayleavePanel — B2B upgrade card backed by planCatalog.ts', 
       roadSegmentCount: 3,
       roadStatus: 'verified',
       roadError: null,
-      conflicts: [],
+      conflicts: [
+        {
+          key: 'heritage',
+          label: 'Heritage Protection',
+          datasetName: 'CoCT Heritage Overlay (ODP_SPLIT_3/3)',
+          datasetUrl: 'https://example.invalid/heritage',
+          status: 'advisory',
+          truncated: false,
+          overlapCount: 0,
+          nearestDistanceMeters: null,
+          markers: [],
+          retrievedAt: '2026-12-31T00:00:00.000Z',
+          errorReason: null,
+          advisoryNote: 'No mapped HPOZ overlap; NHRA applies province-wide (never heritage-clear)',
+        },
+      ],
       conflictMarkers: [],
       hasAnyConflict: false,
       hasUnverifiedLayers: false,
+      incompleteLayerCount: 0,
+      truncatedLayerCount: 0,
+      unverifiedLayerCount: 0,
+      statutoryTriggers: [
+        {
+          id: 'nhra-s38-1-a',
+          statute: 'NHRA Section 38(1)(a)',
+          authority: 'Heritage Western Cape (HWC)',
+          status: 'triggered',
+          title: 'NHRA Section 38(1)(a) — Linear Development > 300 m',
+          summary:
+            'Corridor length (1,001 m) exceeds the 300 m statutory threshold for linear developments. Submit a Notice of Intent to Develop (NID) to Heritage Western Cape before construction.',
+          thresholdMeters: 300,
+          measuredMeters: 1001,
+        },
+      ],
+      unscreenedCoverage: WAYLEAVE_UNSCREENED_COVERAGE_GAPS,
       retrievedAt: '2026-12-31T00:00:00.000Z',
       disclaimer: CORRIDOR_WAYLEAVE_DISCLAIMER,
     };
+
+    const leadPayload = buildWayleaveLeadPayload({
+      email: 'ops@capefibre.co.za',
+      intent: 'team_workspace',
+      userNote: 'x'.repeat(500),
+      result: {
+        ...stubResult,
+        incompleteLayerCount: 2,
+        truncatedLayerCount: 1,
+        unverifiedLayerCount: 1,
+      },
+    });
+    assert.strictEqual(leadPayload.unverifiedLayerCount, 2);
+    assert.strictEqual(leadPayload.truncatedLayerCount, 1);
+    assert.strictEqual(leadPayload.statutoryTriggerCount, 1);
+    assert.ok(leadPayload.note.length <= 600, 'Lead note must remain <= 600 characters');
 
     const html = renderToStaticMarkup(
       React.createElement(
@@ -531,5 +686,11 @@ describe('CorridorWayleavePanel — B2B upgrade card backed by planCatalog.ts', 
     assert.ok(html.includes('source=map-corridor-panel'), 'Must include sanitized source param on /pilot link');
     assert.ok(html.includes('href="/pricing"'), 'Must link to /pricing');
     assert.ok(html.includes(CORRIDOR_WAYLEAVE_DISCLAIMER), 'Must display CORRIDOR_WAYLEAVE_DISCLAIMER');
+    assert.ok(html.includes('No mapped overlap'), 'Must render heritage advisory badge instead of Clear');
+    assert.ok(html.includes('NHRA Section 38(1)(a)'), 'Must render statutory triggers in CorridorWayleavePanel');
+    assert.ok(
+      html.includes('Underground Municipal Utilities') && html.includes('SANRAL'),
+      'Must render unscreened utilities and road authorities in CorridorWayleavePanel',
+    );
   });
 });
