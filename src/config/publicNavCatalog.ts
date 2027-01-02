@@ -215,6 +215,15 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['inclusionary', 'inclusionary-housing', 'shrz', 'udz', 'social housing', 'bonus bulk', 'dc rebate', '13quat', 'screener'],
   },
   {
+    path: '/adaptive-reuse',
+    fullPath: '/adaptive-reuse',
+    canonicalTarget: '/adaptive-reuse',
+    label: 'Adaptive Reuse',
+    shortLabel: 'Adaptive Reuse',
+    description: 'Screen office-to-residential conversions for GB1-GB7 & MU1-MU3 rights, surrendered-office DC credits, and Section 13quat UDZ tax shields',
+    keywords: ['adaptive reuse', 'adaptive-reuse', 'office conversion', 'flats', 'dc credit', 'udz', '13quat', 'gb7', 'mu2', 'commercial'],
+  },
+  {
     path: '/verify',
     fullPath: '/verify',
     canonicalTarget: '/verify',

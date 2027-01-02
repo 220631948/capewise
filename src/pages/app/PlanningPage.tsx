@@ -1991,6 +1991,9 @@ export const PlanningPage: React.FC = () => {
                 feature={activeParcel}
                 fallbackCoord={workspaceCenter}
                 suburbLabel={selectedGeography}
+                sourceRoute="/app/planning"
+                onExportDossier={() => setActiveTab('reports')}
+                onNavigateToDossier={() => setActiveTab('reports')}
                 onNavigateMapZone={() =>
                   navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })
                 }

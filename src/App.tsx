@@ -199,6 +199,11 @@ const SemigrationScreenerPage = lazy(() =>
 const WayleaveScreenerPage = lazy(() =>
   import('@/pages/WayleaveScreenerPage').then(m => ({ default: m.WayleaveScreenerPage }))
 );
+const AdaptiveReuseScreenerPage = lazy(() =>
+  import('@/pages/AdaptiveReuseScreenerPage').then(m => ({
+    default: m.AdaptiveReuseScreenerPage,
+  }))
+);
 const InclusionaryScreenerPage = lazy(() =>
   import('@/pages/InclusionaryScreenerPage').then(m => ({ default: m.InclusionaryScreenerPage }))
 );
@@ -483,6 +488,7 @@ export default function App() {
                     <Route path="/semigration-screener" element={<SemigrationScreenerPage />} />
                     <Route path="/wayleave-screener" element={<WayleaveScreenerPage />} />
                     <Route path="/inclusionary-housing" element={<InclusionaryScreenerPage />} />
+                    <Route path="/adaptive-reuse" element={<AdaptiveReuseScreenerPage />} />
                   </Route>
 
                   {/* App Routes - Driven by APP_ROUTE_MANIFEST (map & map3d are public-first; workspace/tenant suites are protected) */}
