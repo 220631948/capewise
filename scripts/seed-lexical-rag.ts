@@ -4,15 +4,19 @@
  * PURPOSE:
  *   Idempotent PostgreSQL migration and seed runner for CapeWise's
  *   zero-extension lexical RAG subsystem. Applies
- *   `src/db/migrations/lexical_rag_schema.sql` and upserts the
+ *   `src/db/migrations/lexical_rag_schema.sql` and
+ *   `src/db/migrations/rag_spatial_functional_indexes.sql` and upserts the
  *   canonical 18-clause `BYLAW_CLAUSES_CORPUS` into `rag.bylaw_clauses`.
  *
  * RESPONSIBILITIES:
  *   - Read and execute `src/db/migrations/lexical_rag_schema.sql`
  *     (zero new extensions, zero superuser privileges, idempotent)
+ *   - Read and execute `src/db/migrations/rag_spatial_functional_indexes.sql`
+ *     immediately afterward (conditional PostGIS `location_geog` GIST + functional B-tree indexes)
  *   - Run `seedBylawClausesToSql()` to idempotently upsert all 18
  *     DMS 2015, MPBL 2015, and SPLUMA 2013 statutory clauses
- *   - Expose `applyLexicalRagMigration()` and
+ *   - Expose `applyLexicalRagMigration()`,
+ *     `applySpatialFunctionalIndexesMigration()`, and
  *     `runLexicalRagMigrationAndSeed()` for programmatic and test use
  *
  * ARCHITECTURE ROLE:
@@ -20,6 +24,7 @@
  *
  * KEY ELEMENTS:
  *   - applyLexicalRagMigration()
+ *   - applySpatialFunctionalIndexesMigration()
  *   - runLexicalRagMigrationAndSeed()
  *
  * DEPENDENCIES:
@@ -31,14 +36,15 @@
  *
  * DATA FLOW:
  *   Input:  env (`SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME`)
- *   Output: Applied `rag` schema + GIN indexes + 18 upserted rows in `rag.bylaw_clauses`
+ *   Output: Applied `rag` schema + GIN/B-tree/conditional GIST indexes + 18 upserted rows in `rag.bylaw_clauses`
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created idempotent lexical RAG migration & seed runner.
+ *   - 2027-01-01: Wired `rag_spatial_functional_indexes.sql` immediately after `lexical_rag_schema.sql`.
  *
  * AI AGENT NOTES:
  *   - Never introduce `POSTGRES_URL`; honour `SQL_HOST`/`SQL_DB_NAME`/`SQL_USER`/`SQL_PASSWORD`.
- *   - Never execute `CREATE EXTENSION`; `lexical_rag_schema.sql` is zero-extension and non-superuser safe.
+ *   - Never execute `CREATE EXTENSION`; both migrations are zero-extension and non-superuser safe.
  * ============================================================
  */
 
@@ -56,11 +62,16 @@ export const LEXICAL_RAG_MIGRATION_PATH = path.resolve(
   __dirname,
   '../src/db/migrations/lexical_rag_schema.sql'
 );
+export const SPATIAL_FUNCTIONAL_INDEXES_MIGRATION_PATH = path.resolve(
+  __dirname,
+  '../src/db/migrations/rag_spatial_functional_indexes.sql'
+);
 
 export interface LexicalRagSeedDeps {
   checkSqlActive?: () => Promise<boolean>;
   executeSql?: (query: SQL) => Promise<unknown>;
   migrationPath?: string;
+  spatialMigrationPath?: string;
   corpus?: readonly BylawClauseRecord[];
 }
 
@@ -84,8 +95,22 @@ export async function applyLexicalRagMigration(
 }
 
 /**
- * Idempotently applies the lexical RAG PostgreSQL schema migration and seeds
- * all statutory clauses in `BYLAW_CLAUSES_CORPUS` into `rag.bylaw_clauses`.
+ * Reads and executes `src/db/migrations/rag_spatial_functional_indexes.sql` idempotently.
+ */
+export async function applySpatialFunctionalIndexesMigration(
+  deps: Pick<LexicalRagSeedDeps, 'executeSql' | 'spatialMigrationPath'> = {}
+): Promise<string> {
+  const targetPath = deps.spatialMigrationPath ?? SPATIAL_FUNCTIONAL_INDEXES_MIGRATION_PATH;
+  const migrationSql = fs.readFileSync(targetPath, 'utf8');
+  const execute = deps.executeSql ?? ((q: SQL) => sqlDb.execute(q));
+  await execute(sql.raw(migrationSql));
+  return migrationSql;
+}
+
+/**
+ * Idempotently applies the lexical RAG PostgreSQL schema migration followed by
+ * the spatial & functional indexes migration, and seeds all statutory clauses
+ * in `BYLAW_CLAUSES_CORPUS` into `rag.bylaw_clauses`.
  */
 export async function runLexicalRagMigrationAndSeed(
   deps: LexicalRagSeedDeps = {}
@@ -98,6 +123,11 @@ export async function runLexicalRagMigrationAndSeed(
   await applyLexicalRagMigration({
     executeSql: deps.executeSql,
     migrationPath: deps.migrationPath,
+  });
+
+  await applySpatialFunctionalIndexesMigration({
+    executeSql: deps.executeSql,
+    spatialMigrationPath: deps.spatialMigrationPath,
   });
 
   const seedResult = await seedBylawClausesToSql(deps.corpus ?? BYLAW_CLAUSES_CORPUS, {
@@ -114,7 +144,9 @@ export async function runLexicalRagMigrationAndSeed(
 
 async function main() {
   const allowSkip = process.argv.includes('--allow-skip');
-  console.log('[RAG-SEED] Applying lexical_rag_schema.sql and seeding rag.bylaw_clauses...');
+  console.log(
+    '[RAG-SEED] Applying lexical_rag_schema.sql, rag_spatial_functional_indexes.sql, and seeding rag.bylaw_clauses...'
+  );
 
   const result = await runLexicalRagMigrationAndSeed();
   if (result.skipped) {

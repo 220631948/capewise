@@ -55,8 +55,10 @@ import { BYLAW_CLAUSES_CORPUS } from '../../data/bylawClausesCorpus.ts';
 import {
   searchWorkspaceRecords,
   buildWorkspaceSearchSql,
+  detectLocationGeogAvailable,
   FIRESTORE_FALLBACK_COLLECTION_LIMIT,
   FIRESTORE_FALLBACK_SELECT_FIELDS,
+  resetLocationGeogCacheForTests,
   resetWorkspaceSearchTsvCacheForTests,
 } from '../../db/operations.ts';
 import { runLexicalRagMigrationAndSeed } from '../../../scripts/seed-lexical-rag.ts';
@@ -1271,9 +1273,22 @@ describe('Lexical RAG migration & seed runner, pg_trgm fallback, and search_tsv 
       'migration SQL must be executed'
     );
     assert.ok(
+      executedSql.some((s) => /idx_field_observations_location_geog_gist/i.test(s)),
+      'spatial & functional indexes migration SQL must be executed'
+    );
+    assert.ok(
       executedSql.some((s) => /ON CONFLICT \(clause_key\) DO UPDATE SET/i.test(s)),
       'seed SQL must use ON CONFLICT upsert'
     );
+
+    // Verify strict execution order within each run:
+    // 1. lexical_rag_schema.sql, 2. rag_spatial_functional_indexes.sql, 3. statutory clause upserts
+    const firstSchemaIdx = executedSql.findIndex((s) => /CREATE TABLE IF NOT EXISTS rag\.bylaw_clauses/i.test(s));
+    const firstSpatialIdx = executedSql.findIndex((s) => /idx_field_observations_location_geog_gist/i.test(s));
+    const firstSeedIdx = executedSql.findIndex((s) => /INSERT INTO rag\.bylaw_clauses/i.test(s));
+    assert.equal(firstSchemaIdx, 0, 'lexical_rag_schema.sql must run first');
+    assert.equal(firstSpatialIdx, 1, 'rag_spatial_functional_indexes.sql must run immediately after lexical_rag_schema.sql');
+    assert.ok(firstSeedIdx > firstSpatialIdx, 'statutory clause seeding must run after both migrations');
   });
 
   it('queryClausesFromPostgres runs pg_trgm similarity fallback when installed and falls back safely when absent', async () => {
@@ -1403,5 +1418,310 @@ describe('Lexical RAG migration & seed runner, pg_trgm fallback, and search_tsv 
     assert.equal(/to_tsvector/i.test(pnQuery.sql), false, 'property_notes must not recompute to_tsvector inline when search_tsv exists');
     assert.equal(/to_tsvector/i.test(foQuery.sql), false, 'field_observations must not recompute to_tsvector inline when search_tsv exists');
     assert.equal(/to_tsvector/i.test(fiQuery.sql), false, 'field_inspections must not recompute to_tsvector inline when search_tsv exists');
+  });
+
+  it('detectLocationGeogAvailable probes information_schema.columns once, caches the result, and resets for tests', async () => {
+    resetLocationGeogCacheForTests();
+    let probeCalls = 0;
+
+    const first = await detectLocationGeogAvailable(async (query) => {
+      probeCalls += 1;
+      const compiled = pgDialect.sqlToQuery(query);
+      assert.match(compiled.sql, /information_schema\.columns/i);
+      assert.match(compiled.sql, /field_observations/i);
+      assert.match(compiled.sql, /field_inspections/i);
+      assert.match(compiled.sql, /location_geog/i);
+      return { rows: [{ available: true }] };
+    });
+    const second = await detectLocationGeogAvailable(async () => {
+      probeCalls += 1;
+      return { rows: [{ available: false }] };
+    });
+
+    assert.equal(first, true);
+    assert.equal(second, true, 'cached result should be reused without re-probing');
+    assert.equal(probeCalls, 1, 'should only execute probe query once before reset');
+
+    resetLocationGeogCacheForTests();
+    const afterReset = await detectLocationGeogAvailable(async () => {
+      probeCalls += 1;
+      return { rows: [{ available: false }] };
+    });
+    assert.equal(afterReset, false);
+    assert.equal(probeCalls, 2, 'resetLocationGeogCacheForTests should clear the cached probe');
+    resetLocationGeogCacheForTests();
+  });
+
+  it('buildWorkspaceSearchSql omits location_geog and PostGIS functions when useLocationGeog is false', () => {
+    const query = buildWorkspaceSearchSql({
+      queryText: 'boundary wall',
+      tenantId: 'tenant-alpha',
+      userUid: 'user-a1',
+      isSuperAdmin: false,
+      center: [18.4241, -33.9249],
+      radiusMeters: 500,
+      limit: 8,
+      useLocationGeog: false,
+    });
+    const compiled = pgDialect.sqlToQuery(query);
+
+    assert.doesNotMatch(compiled.sql, /\blocation_geog\b/i);
+    assert.doesNotMatch(compiled.sql, /\bST_DWithin\b/i);
+    assert.doesNotMatch(compiled.sql, /\bST_Distance\b/i);
+    assert.doesNotMatch(compiled.sql, /\bST_GeogFromText\b/i);
+    assert.match(compiled.sql, /\bfo\.lat\b/i);
+    assert.match(compiled.sql, /\bfo\.lng\b/i);
+    assert.match(compiled.sql, /\bfi\.lat\b/i);
+    assert.match(compiled.sql, /\bfi\.lng\b/i);
+    assert.match(compiled.sql, /pn\.tenant_id = \$\d+/i);
+    assert.match(compiled.sql, /fo\.tenant_id = \$\d+/i);
+    assert.match(compiled.sql, /fi\.tenant_id = \$\d+/i);
+  });
+
+  it('searchWorkspaceRecords uses ST_DWithin and ST_Distance when location_geog exists on both tables', async () => {
+    resetLocationGeogCacheForTests();
+    const capturedQueries: Array<{ sql: string; params: unknown[] }> = [];
+
+    const res = await searchWorkspaceRecords(
+      {
+        query: 'boundary wall',
+        center: [18.4241, -33.9249],
+        radiusMeters: 500,
+        limit: 8,
+      },
+      null,
+      { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false },
+      {
+        checkSqlActive: async () => true,
+        runTransaction: async (fn) =>
+          fn({
+            execute: async (query: Parameters<typeof pgDialect.sqlToQuery>[0]) => {
+              const compiled = pgDialect.sqlToQuery(query);
+              capturedQueries.push({ sql: compiled.sql, params: compiled.params });
+              if (/information_schema\.columns/i.test(compiled.sql)) {
+                return { rows: [{ available: true }] };
+              }
+              if (/FROM public\.property_notes/i.test(compiled.sql)) {
+                return {
+                  rows: [
+                    {
+                      id: 'note-1',
+                      recordType: 'property_note',
+                      propertyId: '1042',
+                      tenantId: 'tenant-alpha',
+                      userUid: 'user-a1',
+                      title: 'Boundary wall note',
+                      excerpt: 'Setback review on Erf 1042',
+                      score: 0.85,
+                      createdAt: '2026-12-30T10:00:00Z',
+                    },
+                    {
+                      id: 'obs-1',
+                      recordType: 'field_observation',
+                      propertyId: '1042',
+                      tenantId: 'tenant-alpha',
+                      userUid: 'user-a1',
+                      excerpt: 'Boundary wall 2.2m high',
+                      riskRating: 'medium',
+                      lat: '-33.9250',
+                      lng: '18.4242',
+                      distanceMeters: 14.5,
+                      score: 0.7,
+                      createdAt: '2026-12-30T09:00:00Z',
+                    },
+                    {
+                      id: 'insp-1',
+                      recordType: 'field_inspection',
+                      propertyId: '1042',
+                      tenantId: 'tenant-alpha',
+                      userUid: 'user-a1',
+                      excerpt: 'Verified wall encroachment',
+                      observedLandUse: 'single_residential',
+                      buildingCondition: 'good',
+                      lat: '-33.9249',
+                      lng: '18.4241',
+                      distanceMeters: 0,
+                      score: 0.65,
+                      createdAt: '2026-12-30T08:00:00Z',
+                    },
+                  ],
+                };
+              }
+              return { rows: [] };
+            },
+          }),
+      }
+    );
+
+    assert.equal(res.backend, 'postgres');
+    assert.deepEqual(
+      res.records.map((r) => r.recordType),
+      ['property_note', 'field_observation', 'field_inspection']
+    );
+    assert.equal(res.records[1].distanceMeters, 14.5);
+
+    const rlsQuery = capturedQueries.find((q) => /set_config\('app\.tenant_id'/i.test(q.sql));
+    assert.ok(rlsQuery && rlsQuery.params.includes('tenant-alpha'));
+
+    const unifiedQuery = capturedQueries.find((q) => /FROM public\.property_notes/i.test(q.sql));
+    assert.ok(unifiedQuery);
+    assert.match(unifiedQuery.sql, /ST_DWithin\(fo\.location_geog/i);
+    assert.match(unifiedQuery.sql, /ST_Distance\(fo\.location_geog/i);
+    assert.match(unifiedQuery.sql, /ST_DWithin\(fi\.location_geog/i);
+    assert.match(unifiedQuery.sql, /ST_Distance\(fi\.location_geog/i);
+
+    resetLocationGeogCacheForTests();
+  });
+
+  it('searchWorkspaceRecords degrades to Haversine filtering on Postgres and preserves property_notes when location_geog is absent', async () => {
+    resetLocationGeogCacheForTests();
+    let probeCount = 0;
+    const capturedQueries: Array<{ sql: string; params: unknown[] }> = [];
+
+    const runSearch = () =>
+      searchWorkspaceRecords(
+        {
+          query: 'boundary wall',
+          center: [18.4241, -33.9249],
+          radiusMeters: 500,
+          limit: 8,
+        },
+        null,
+        { uid: 'user-a1', tenantId: 'tenant-alpha', isSuperAdmin: false },
+        {
+          checkSqlActive: async () => true,
+          runTransaction: async (fn) =>
+            fn({
+              execute: async (query: Parameters<typeof pgDialect.sqlToQuery>[0]) => {
+                const compiled = pgDialect.sqlToQuery(query);
+                capturedQueries.push({ sql: compiled.sql, params: compiled.params });
+                if (/information_schema\.columns/i.test(compiled.sql)) {
+                  probeCount += 1;
+                  return { rows: [{ available: false }] };
+                }
+                if (/FROM public\.property_notes/i.test(compiled.sql)) {
+                  return {
+                    rows: [
+                      {
+                        id: 'note-1',
+                        recordType: 'property_note',
+                        propertyId: '1042',
+                        tenantId: 'tenant-alpha',
+                        userUid: 'user-a1',
+                        title: 'Boundary wall note',
+                        excerpt: 'Setback review on Erf 1042',
+                        score: 0.9,
+                        createdAt: '2026-12-30T10:00:00Z',
+                      },
+                      {
+                        id: 'obs-near',
+                        recordType: 'field_observation',
+                        propertyId: '1042',
+                        tenantId: 'tenant-alpha',
+                        userUid: 'user-a1',
+                        excerpt: 'Nearby boundary wall observation',
+                        riskRating: 'medium',
+                        lat: '-33.9250',
+                        lng: '18.4242',
+                        distanceMeters: null,
+                        score: 0.7,
+                        createdAt: '2026-12-30T09:00:00Z',
+                      },
+                      {
+                        id: 'obs-far',
+                        recordType: 'field_observation',
+                        propertyId: '9999',
+                        tenantId: 'tenant-alpha',
+                        userUid: 'user-a1',
+                        excerpt: 'Far away Somerset West observation',
+                        riskRating: 'low',
+                        lat: '-34.0800',
+                        lng: '18.8500',
+                        distanceMeters: null,
+                        score: 0.8,
+                        createdAt: '2026-12-30T09:30:00Z',
+                      },
+                      {
+                        id: 'obs-invalid-coord',
+                        recordType: 'field_observation',
+                        propertyId: '1042',
+                        tenantId: 'tenant-alpha',
+                        userUid: 'user-a1',
+                        excerpt: 'Malformed coordinate observation',
+                        riskRating: 'low',
+                        lat: 'not-a-number',
+                        lng: '18.4242',
+                        distanceMeters: null,
+                        score: 0.75,
+                        createdAt: '2026-12-30T09:15:00Z',
+                      },
+                      {
+                        id: 'insp-near',
+                        recordType: 'field_inspection',
+                        propertyId: '1042',
+                        tenantId: 'tenant-alpha',
+                        userUid: 'user-a1',
+                        excerpt: 'Nearby inspection record',
+                        observedLandUse: 'single_residential',
+                        buildingCondition: 'good',
+                        lat: '-33.9249',
+                        lng: '18.4241',
+                        distanceMeters: null,
+                        score: 0.65,
+                        createdAt: '2026-12-30T08:00:00Z',
+                      },
+                      {
+                        id: 'insp-other-user',
+                        recordType: 'field_inspection',
+                        propertyId: '1042',
+                        tenantId: 'tenant-alpha',
+                        userUid: 'user-other',
+                        excerpt: 'Other user inspection should be excluded by applyRequesterScope',
+                        observedLandUse: 'single_residential',
+                        buildingCondition: 'good',
+                        lat: '-33.9249',
+                        lng: '18.4241',
+                        distanceMeters: null,
+                        score: 0.95,
+                        createdAt: '2026-12-30T08:30:00Z',
+                      },
+                    ],
+                  };
+                }
+                return { rows: [] };
+              },
+            }),
+        }
+      );
+
+    const firstRes = await runSearch();
+    const secondRes = await runSearch();
+
+    assert.equal(probeCount, 1, 'location_geog absence should be cached after the first probe');
+    assert.equal(firstRes.backend, 'postgres');
+    assert.equal(secondRes.backend, 'postgres');
+
+    const ids = firstRes.records.map((r) => r.id);
+    assert.deepEqual(ids, ['note-1', 'obs-near', 'insp-near']);
+    assert.ok(
+      typeof firstRes.records[1].distanceMeters === 'number' &&
+        firstRes.records[1].distanceMeters! > 0 &&
+        firstRes.records[1].distanceMeters! < 50,
+      'obs-near should receive computed Haversine distanceMeters'
+    );
+    assert.equal(firstRes.records[2].distanceMeters, 0, 'insp-near at center should have 0m distance');
+
+    const rlsQuery = capturedQueries.find((q) => /set_config\('app\.tenant_id'/i.test(q.sql));
+    assert.ok(rlsQuery && rlsQuery.params.includes('tenant-alpha'));
+
+    const unifiedQueries = capturedQueries.filter((q) => /FROM public\.property_notes/i.test(q.sql));
+    assert.equal(unifiedQueries.length, 2);
+    for (const q of unifiedQueries) {
+      assert.doesNotMatch(q.sql, /\blocation_geog\b/i);
+      assert.doesNotMatch(q.sql, /\bST_DWithin\b/i);
+      assert.doesNotMatch(q.sql, /\bST_Distance\b/i);
+    }
+
+    resetLocationGeogCacheForTests();
   });
 });
