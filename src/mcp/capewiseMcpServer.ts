@@ -70,7 +70,8 @@
  *     gemini_area_summary, and all capewise:// resource templates through the shared
  *     live-first cadastre resolver with fail-closed demo gating.
  *   - 2027-01-01: Replaced local createMcpParcelLookup and scrubPayloadDeep with
- *     the shared src/server/services/parcelLookupAdapter.ts adapter.
+ *     the shared src/server/services/parcelLookupAdapter.ts adapter, and routed
+ *     engineDeps.geocoder through createToolEgressFetch with resolveHost for SSRF protection.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -102,7 +103,10 @@ import {
   queryCCTZoningByCoords,
   searchCCTParcels,
 } from '../source_connectors/cctOpenDataClient.ts';
-import { createAgentGeocoderAdapter } from '../server/services/geocodingAdapter.ts';
+import {
+  createAgentGeocoderAdapter,
+  getConfiguredGeocoderEgressHosts,
+} from '../server/services/geocodingAdapter.ts';
 import {
   createAgentParcelLookupAdapter,
   scrubPayloadDeep,
@@ -776,6 +780,14 @@ export function createCapewiseMcpServerWithDeps(
     : `mcp-${crypto.randomUUID()}`;
   let sessionBudgetRemainingCent = DEFAULT_MCP_BUDGET_CAP_CENT;
 
+  const geocoderEgressFetch: typeof fetch = (input, init) =>
+    createToolEgressFetch({
+      toolName: 'osm_geocoder',
+      allowedHosts: getConfiguredGeocoderEgressHosts(runtimeEnv),
+      baseFetch,
+      resolveHost,
+    })(input, init);
+
   const engineDeps: AgentEngineDeps = {
     fetch: baseFetch,
     resolveHost,
@@ -786,7 +798,10 @@ export function createCapewiseMcpServerWithDeps(
       assertCoordinates: assertValidCoordinates,
     }),
     bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
-    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
+    geocoder: createAgentGeocoderAdapter({
+      fetchImpl: geocoderEgressFetch,
+      env: runtimeEnv,
+    }),
   };
 
   // ==========================================================================
