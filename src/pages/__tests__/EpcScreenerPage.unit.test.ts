@@ -56,6 +56,7 @@ import {
   getPopiaWarrantyNotice,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { EPC_ADVISORY_DISCLAIMER } from '@/services/permitwise/epcComplianceScreener';
+import { EPC_ADVISORY_DISCLAIMER as LEAF_EPC_ADVISORY_DISCLAIMER } from '@/services/permitwise/epcAdvisoryDisclaimer';
 import {
   buildEpcScreenerPath,
   parseEpcOccupancy,
@@ -217,6 +218,11 @@ describe('EpcScreenerPage & EPC_COMPLIANCE_PACK SKU Suite', () => {
     assert.ok(html.includes('SANEDI'), 'Hero must highlight SANEDI obligations');
     assert.ok(html.includes('SANS 10400-XA'), 'Hero must highlight SANS 10400-XA solar offset');
     assert.ok(html.includes('20%'), 'Hero must highlight EDGE 20% readiness');
+    assert.equal(
+      LEAF_EPC_ADVISORY_DISCLAIMER,
+      EPC_ADVISORY_DISCLAIMER,
+      'Zero-dependency epcAdvisoryDisclaimer must stay byte-identical to epcComplianceScreener.EPC_ADVISORY_DISCLAIMER',
+    );
     assert.ok(html.includes(EPC_ADVISORY_DISCLAIMER), 'Must render EPC_ADVISORY_DISCLAIMER prominently');
     assert.ok(html.includes(getPopiaWarrantyNotice()), 'Must render getPopiaWarrantyNotice()');
     assert.ok(

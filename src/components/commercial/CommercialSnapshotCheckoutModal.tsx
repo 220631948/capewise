@@ -89,7 +89,7 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import { LIQUOR_STATUTORY_DISCLAIMER } from '@/services/permitwise/liquorStatutoryDisclaimer';
-import { EPC_ADVISORY_DISCLAIMER } from '@/services/permitwise/epcComplianceScreener';
+import { EPC_ADVISORY_DISCLAIMER } from '@/services/permitwise/epcAdvisoryDisclaimer';
 import {
   X,
   Check,

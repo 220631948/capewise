@@ -523,7 +523,7 @@ export const EpcScreenerPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Column: Lookup & Building Inputs */}
           <div className="lg:col-span-5 space-y-6">
@@ -1128,7 +1128,7 @@ export const EpcScreenerPage: React.FC = () => {
             </section>
           </div>
         </div>
-      </main>
+      </div>
 
       {/* Lazy-loaded Commercial Checkout Modal */}
       {checkoutOpen && (
