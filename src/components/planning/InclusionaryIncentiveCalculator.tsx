@@ -74,6 +74,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Switch } from '@/components/ui/Switch';
 import { formatZar } from '@/utils/formatters';
 import {
   DEFAULT_INCLUSIONARY_ASSUMPTIONS,
@@ -522,27 +523,12 @@ export const InclusionaryIncentiveCalculator: React.FC<InclusionaryIncentiveCalc
                       ? 'Exemption Applied to Affordable Units'
                       : 'Exemption Disabled (Full DC)'}
                   </span>
-                  <span className="relative inline-flex h-6 w-11 shrink-0 items-center">
-                    <input
-                      id="inclusionary-dc-exemption-switch"
-                      type="checkbox"
-                      role="switch"
-                      checked={applyAffordableDcExemption}
-                      onChange={(e) => setApplyAffordableDcExemption(e.target.checked)}
-                      aria-label="Toggle MPBL Item 139 affordable housing development charges exemption"
-                      className="peer sr-only"
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none inline-flex h-6 w-11 items-center rounded-full border-2 border-transparent transition-colors peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface-50 bg-surface-300 dark:bg-surface-600 peer-checked:bg-primary-600"
-                    >
-                      <span
-                        className={`block h-5 w-5 rounded-full bg-surface-50 shadow-lg ring-0 transition-transform ${
-                          applyAffordableDcExemption ? 'translate-x-5' : 'translate-x-0'
-                        }`}
-                      />
-                    </span>
-                  </span>
+                  <Switch
+                    id="inclusionary-dc-exemption-switch"
+                    checked={applyAffordableDcExemption}
+                    onCheckedChange={setApplyAffordableDcExemption}
+                    aria-label="Toggle MPBL Item 139 affordable housing development charges exemption"
+                  />
                 </label>
                 <span className="block text-xs text-fg-secondary">
                   Rebates all 6 engineering services on {result.scenario.affordableUnits} affordable unit(s)
