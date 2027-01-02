@@ -133,6 +133,25 @@ describe('statutoryCitationRegistry', () => {
     assert.ok(beetle.fullCitation.includes('Western Cape'));
   });
 
+  test('contains verified plain-English entries for distressed auction underwriting (Rule 46A, Section 118(3), PIE Act Section 4)', () => {
+    const rule46a = getStatutoryCitation('UNIFORM_RULE_46A_EXECUTION_SALE');
+    assert.ok(rule46a.fullCitation.includes('Rule 46A'));
+    assert.ok(!rule46a.fullCitation.includes('§'));
+    assert.deepStrictEqual(rule46a.mpblSections, []);
+
+    const s118Three = getStatutoryCitation('MSA_SECTION_118_3_HISTORICAL_DEBT');
+    assert.ok(s118Three.fullCitation.includes('Municipal Systems Act (Act 32 of 2000) Section 118(3)'));
+    assert.ok(s118Three.fullCitation.includes('Jordaan'));
+    assert.ok(!s118Three.fullCitation.includes('§'));
+    assert.deepStrictEqual(s118Three.mpblSections, []);
+
+    const pie4 = getStatutoryCitation('PIE_ACT_SECTION_4_EVICTION');
+    assert.ok(pie4.fullCitation.includes('Prevention of Illegal Eviction'));
+    assert.ok(pie4.fullCitation.includes('Section 4'));
+    assert.ok(!pie4.fullCitation.includes('§'));
+    assert.deepStrictEqual(pie4.mpblSections, []);
+  });
+
   test('contains primary-source-verified Western Cape Liquor Act (Act 4 of 2008) entries', () => {
     const expectedWcla: Array<[StatutoryCitationKey, string]> = [
       ['WCLA_SECTION_34_1_A_PUBLIC_INTEREST', 'Section 34(1)(a)'],

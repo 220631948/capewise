@@ -130,6 +130,10 @@ export const FORBIDDEN_STATIC_IMPORTS = [
     forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService', 'vendor-maplibre', 'vendor-gis'],
   },
   {
+    sourcePrefix: 'AuctionUnderwriterPage',
+    forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService', 'vendor-maplibre', 'vendor-gis'],
+  },
+  {
     sourcePrefix: 'SelectionWorkbench',
     forbiddenPrefixes: ['vendor-turf', 'locationQueryService'],
     directOnly: true,

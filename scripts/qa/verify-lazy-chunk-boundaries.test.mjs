@@ -100,6 +100,8 @@ function makeCleanAssets() {
       'import{a as r}from"./vendor-react-RRR.js";export function StrScreenerPage(){return r("div",null,"str")}',
     'WaterResilienceScreenerPage-WRS1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function WaterResilienceScreenerPage(){return r("div",null,"water")}',
+    'AuctionUnderwriterPage-AUP1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function AuctionUnderwriterPage(){return r("div",null,"auction")}',
     'SelectionWorkbench-SW1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function SelectionWorkbench(){const fb=()=>import("./locationQueryService-LQ1.js");return r("div",null,fb)}',
     'locationQueryService-LQ1.js':
