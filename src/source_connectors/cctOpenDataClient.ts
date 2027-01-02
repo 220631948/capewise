@@ -57,13 +57,20 @@
  *     updated `SUBURB_WARDS_OUT_FIELDS` and `SUBURB_WARDS_GEOJSON_OUT_FIELDS` to
  *     `OBJECTID,WARD_NAME,WARD_YEAR`; surfaced typed errors from
  *     `queryAllCctSuburbWardsGeoJson`; exported `CCT_CONNECTOR_FIELD_PROJECTIONS`.
+ *   - 2026-12-30: Propagate non-abort errors from `proxiedFetch` instead of
+ *     swallowing them as empty FeatureCollections; extended `CctDatasetState`
+ *     with `'PARTIAL'`; updated `queryCctValuationSuburbs` and
+ *     `queryCctBuildingPlanApprovalTrend` to return typed `CctDatasetResult`
+ *     objects so UI consumers distinguish outages, partial outages, and healthy
+ *     empty responses.
  *   - 2026-12-30: Gated Tier-2 short-circuits in `searchCCTParcels` and
  *     `getLiveErfRecord` behind `isSyntheticSeedHydrationAllowed()`, keyed their
  *     LRU entries by demo/live mode, and tagged demo `searchCCTParcels` features
  *     with `recordProvenance: SYNTHETIC_SEED` and `dataProvenance: DEMO_FIXTURE_CADASTRE`.
- *   - 2026-12-30: Propagated upstream errors in `queryCctValuationSuburbs` and all-year
- *     outages in `queryCctBuildingPlanApprovalTrend` via `proxiedFetchOrThrow`
- *     (`preserveApiError: true`).
+ *   - 2026-12-30: Fixed `SUBURB_WARDS_OUT_FIELDS` and `SUBURB_WARDS_GEOJSON_OUT_FIELDS`
+ *     to request only verified live fields (`OBJECTID,WARD_NAME,WARD_YEAR`) from
+ *     `ODP_SPLIT_5/FeatureServer/6`, added HTTP 200 ArcGIS `{ error }` payload detection
+ *     in `proxiedFetch`, and surfaced upstream errors in `queryAllCctSuburbWardsGeoJson`.
  *   - 2026-12-28: Threaded optional `{ signal?: AbortSignal }` through
  *     `searchCCTParcels` to `proxiedFetch`, rethrowing aborts instead of
  *     masking them as empty FeatureCollections.
@@ -415,10 +422,6 @@ async function proxiedFetch<T = any>(
       cause: error,
     });
   }
-}
-
-async function proxiedFetchOrThrow(url: string, options: RequestInit = {}): Promise<any> {
-  return proxiedFetch(url, { ...options, throwOnError: true, preserveApiError: true });
 }
 
 export const ARCGIS_METADATA_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -1618,28 +1621,74 @@ export interface CctValuationSuburbRecord {
 
 /**
  * Fetch every suburb's GV2025 / GV2022 valuation-roll attributes from the CoCT
- * Open Data Portal. Rejects on upstream proxy or network failures so callers
- * can render error and retry UI rather than mistaking an outage for an empty roll.
+ * Open Data Portal. Returns a typed `CctDatasetResult` so callers distinguish
+ * upstream outages (`UNAVAILABLE`) from healthy empty rolls (`LIVE`, `[]`),
+ * never fabricating a suburb or valuation.
  */
-export async function queryCctValuationSuburbs(): Promise<CctValuationSuburbRecord[]> {
+export async function queryCctValuationSuburbs(
+  opts?: { signal?: AbortSignal },
+): Promise<CctDatasetResult<CctValuationSuburbRecord[]>> {
   const retrievedAt = new Date().toISOString();
+  const sourceAttribution =
+    'City of Cape Town Open Data Portal — Valuations Suburbs (GV2022 & GV2025)';
   const url = `${VALUATION_SUBURBS_ENDPOINT}/query?f=json&where=1%3D1&outFields=${VALUATION_SUBURBS_OUT_FIELDS}&returnGeometry=false`;
-  const data = await proxiedFetchOrThrow(url);
-  const features = Array.isArray(data?.features) ? data.features : [];
-  return features.map((f: any) => {
-    const a = f?.attributes ?? {};
+  try {
+    const data = await proxiedFetch(url, opts);
+    if (data?.error) {
+      const upstreamMessage =
+        typeof data.error?.message === 'string' && data.error.message.trim().length > 0
+          ? data.error.message
+          : 'Upstream valuation-roll service returned an error';
+      return {
+        data: null,
+        state: 'UNAVAILABLE',
+        retrievedAt,
+        sourceAttribution,
+        note: 'Municipal valuation-roll data could not be loaded right now. Please try again.',
+        error: upstreamMessage,
+      };
+    }
+    const features = Array.isArray(data?.features) ? data.features : [];
+    const records: CctValuationSuburbRecord[] = features.map((f: any) => {
+      const a = f?.attributes ?? {};
+      return {
+        objectId: a.OBJECTID != null ? Number(a.OBJECTID) : null,
+        suburb: a.OFFICIAL_SUBURB ?? null,
+        gv2025Val: a.GV2025_VAL != null ? Number(a.GV2025_VAL) : null,
+        gv2022Val: a.GV2022_VAL != null ? Number(a.GV2022_VAL) : null,
+        medianLandExtentM2: a.MED_LAND_EXTENT_m2 != null ? Number(a.MED_LAND_EXTENT_m2) : null,
+        numResidentialProperties: a.NUM_RES_PROP != null ? Number(a.NUM_RES_PROP) : null,
+        source: 'cct-odp-valuation-suburbs',
+        retrievedAt,
+        provenance: 'cct-odp-valuation-suburbs',
+      };
+    });
     return {
-      objectId: a.OBJECTID != null ? Number(a.OBJECTID) : null,
-      suburb: a.OFFICIAL_SUBURB ?? null,
-      gv2025Val: a.GV2025_VAL != null ? Number(a.GV2025_VAL) : null,
-      gv2022Val: a.GV2022_VAL != null ? Number(a.GV2022_VAL) : null,
-      medianLandExtentM2: a.MED_LAND_EXTENT_m2 != null ? Number(a.MED_LAND_EXTENT_m2) : null,
-      numResidentialProperties: a.NUM_RES_PROP != null ? Number(a.NUM_RES_PROP) : null,
-      source: 'cct-odp-valuation-suburbs',
+      data: records,
+      state: 'LIVE',
       retrievedAt,
-      provenance: 'cct-odp-valuation-suburbs',
+      sourceAttribution,
+      note: records.length === 0 ? 'The valuation-roll layer returned no suburb records.' : null,
+      error: null,
     };
-  });
+  } catch (error) {
+    if (
+      opts?.signal?.aborted ||
+      (error instanceof Error && error.name === 'AbortError') ||
+      (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError')
+    ) {
+      throw error;
+    }
+    // Upstream unreachable → report UNAVAILABLE, never fabricate records.
+    return {
+      data: null,
+      state: 'UNAVAILABLE',
+      retrievedAt,
+      sourceAttribution,
+      note: 'Municipal valuation-roll data could not be loaded right now. Please try again.',
+      error: error instanceof Error ? error.message : 'Upstream request failed',
+    };
+  }
 }
 
 // ============================================================
@@ -1661,51 +1710,104 @@ export interface CctBuildingPlanYearCount {
 
 /**
  * Resolution of the building-plan approvals trend since 2014, one count-only
- * query per calendar year (ArcGIS returnCountOnly). Every figure comes straight
- * from the register — no extrapolation between years, no invented values. Years
- * the register cannot be queried for are marked unavailable rather than padded;
- * if every requested year fails, the upstream error is thrown to the caller.
+ * query per calendar year. Every figure comes straight from the register — no
+ * extrapolation between years, no invented values. Returns a typed
+ * `CctDatasetResult` distinguishing complete outages (`UNAVAILABLE`), partial
+ * outages (`PARTIAL`), and full success (`LIVE`, including valid zero counts).
  */
 export async function queryCctBuildingPlanApprovalTrend(
   fromYear: number = 2014,
-): Promise<CctBuildingPlanYearCount[]> {
+  opts?: { signal?: AbortSignal },
+): Promise<CctDatasetResult<CctBuildingPlanYearCount[]>> {
+  const retrievedAt = new Date().toISOString();
+  const sourceAttribution =
+    'City of Cape Town Open Data Portal — Building Plan Approvals (2014–2025)';
   const toYear = new Date().getFullYear();
   const yearSpans = Math.max(1, toYear - fromYear + 1);
-  let failedCount = 0;
-  let lastError: unknown = null;
-
-  const results = await Promise.all(
+  const settled = await Promise.all(
     Array.from({ length: yearSpans }, (_, i) => fromYear + i).map(async (year) => {
       const where = encodeURIComponent(
         `APPROVAL_DATE >= timestamp '${year}-01-01 00:00:00' AND APPROVAL_DATE < timestamp '${year + 1}-01-01 00:00:00'`,
       );
       const url = `${BUILDING_PLAN_APPROVALS_ENDPOINT}/query?f=json&where=${where}&returnCountOnly=true`;
       try {
-        const data = await proxiedFetchOrThrow(url);
+        const data = await proxiedFetch(url, opts);
         if (data?.error) {
-          const detail = typeof data.error?.message === 'string' && data.error.message.trim().length > 0
-            ? data.error.message.trim()
-            : `Building-plan approvals register error for ${year}`;
-          throw new Error(detail);
+          const msg =
+            typeof data.error?.message === 'string' && data.error.message.trim().length > 0
+              ? data.error.message
+              : 'Upstream building-plan service returned an error';
+          return { year, approvalCount: null, available: false, error: msg };
         }
-        const count = typeof data?.count === 'number' ? data.count : null;
-        return { year, approvalCount: count, available: count !== null };
+        const count =
+          typeof data?.count === 'number' && Number.isFinite(data.count) ? data.count : null;
+        if (count === null) {
+          return {
+            year,
+            approvalCount: null,
+            available: false,
+            error: 'Missing count in upstream response',
+          };
+        }
+        return { year, approvalCount: count, available: true, error: null };
       } catch (error) {
-        failedCount += 1;
-        lastError = error;
-        return { year, approvalCount: null, available: false };
+        if (
+          opts?.signal?.aborted ||
+          (error instanceof Error && error.name === 'AbortError') ||
+          (typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError')
+        ) {
+          throw error;
+        }
+        return {
+          year,
+          approvalCount: null,
+          available: false,
+          error: error instanceof Error ? error.message : 'Upstream request failed',
+        };
       }
     }),
   );
 
-  if (failedCount === results.length) {
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error('Failed to load building-plan approvals for all requested years.');
+  const rows: CctBuildingPlanYearCount[] = settled.map(({ year, approvalCount, available }) => ({
+    year,
+    approvalCount,
+    available,
+  }));
+  const availableCount = rows.filter((r) => r.available).length;
+  const failed = settled.filter((r) => !r.available);
+  const firstError = failed.find((r) => r.error)?.error ?? 'Upstream request failed';
+
+  if (availableCount === 0 && failed.length > 0) {
+    return {
+      data: null,
+      state: 'UNAVAILABLE',
+      retrievedAt,
+      sourceAttribution,
+      note: 'Municipal building-plan approval data could not be loaded right now. Please try again.',
+      error: firstError,
+    };
   }
 
-  return results;
+  if (failed.length > 0) {
+    const missingYears = failed.map((r) => r.year).join(', ');
+    return {
+      data: rows,
+      state: 'PARTIAL',
+      retrievedAt,
+      sourceAttribution,
+      note: `Could not load ${failed.length} year(s) (${missingYears}). Available years are shown without interpolation.`,
+      error: firstError,
+    };
+  }
+
+  return {
+    data: rows,
+    state: 'LIVE',
+    retrievedAt,
+    sourceAttribution,
+    note: null,
+    error: null,
+  };
 }
 
 // ============================================================
@@ -1752,7 +1854,7 @@ export interface CctPrepaidElectricityRecord {
   transactionCount: number | null;
 }
 
-export type CctDatasetState = 'LIVE' | 'UNAVAILABLE';
+export type CctDatasetState = 'LIVE' | 'PARTIAL' | 'UNAVAILABLE';
 
 export interface CctDatasetResult<T> {
   data: T | null;
@@ -1804,6 +1906,20 @@ async function queryCctMunicipalTable<R>(
   const url = `${dataset.queryUrl}/query?f=json&where=1%3D1&outFields=*&returnGeometry=false&resultRecordCount=2000`;
   try {
     const data = await proxiedFetch(url, opts);
+    if (data?.error) {
+      const upstreamMessage =
+        typeof data.error?.message === 'string' && data.error.message.trim().length > 0
+          ? data.error.message
+          : 'Upstream request failed';
+      return {
+        data: null,
+        state: 'UNAVAILABLE',
+        retrievedAt,
+        sourceAttribution,
+        note: `Unable to load ${dataset.title}.`,
+        error: upstreamMessage,
+      };
+    }
     const features = data?.features ?? [];
     const records: R[] = [];
     for (const f of features) {
