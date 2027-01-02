@@ -11,6 +11,9 @@
  *     and normalize erfNumber to its numeric form.
  *   - Short-circuit duplicate webhook deliveries idempotently without rebuilding
  *     PDFs or re-sending receipt emails.
+ *   - Persist minimal terminal FAILED and CANCELLED records to commercial_transactions
+ *     (without entitlement tokens, seal IDs, or PDFs) and return HTTP 200 so buyers
+ *     immediately see the retry checkout flow and PayFast stops retrying.
  *   - Fail closed with HTTP 503 (SEAL_STORE_UNAVAILABLE / ARTIFACT_STORAGE_UNAVAILABLE)
  *     when Firestore or Azure Blob Storage is unavailable so PayFast retries the ITN.
  *   - Generate, seal, and upload the PDF dossier via fulfillAndStoreSealedDossier
@@ -43,6 +46,8 @@
  *   - 2026-12-30: Created to unify /api/commercial/webhook/payment and the
  *     non-subscription branch of /api/billing/webhook onto one shared fulfillment
  *     pipeline, eliminating unbacked dummySealId receipts and broken recovery lookups.
+ *   - 2027-01-02: Persist terminal FAILED and CANCELLED PayFast ITN statuses to
+ *     commercial_transactions and return HTTP 200 without granting entitlements.
  *
  * AI AGENT NOTES:
  *   - Callers MUST verify the PSP cryptographic webhook signature before calling
@@ -202,7 +207,10 @@ export async function fulfillSingleParcelWebhookPayment(
   const parsed = parseSingleParcelWebhookPayload(rawBody);
   const timeoutMs = deps.firestoreTimeoutMs ?? DEFAULT_FIRESTORE_TIMEOUT_MS;
 
-  if (parsed.normalizedStatus !== 'COMPLETE') {
+  const isTerminalFailureStatus =
+    parsed.normalizedStatus === 'FAILED' || parsed.normalizedStatus === 'CANCELLED';
+
+  if (parsed.normalizedStatus !== 'COMPLETE' && !isTerminalFailureStatus) {
     return {
       status: 400,
       body: { error: 'PAYMENT_NOT_COMPLETE', code: 'PAYMENT_NOT_COMPLETE' },
@@ -256,6 +264,61 @@ export async function fulfillSingleParcelWebhookPayment(
           },
         };
       }
+    }
+
+    if (isTerminalFailureStatus) {
+      const existingData = existingTx?.exists
+        ? (existingTx.data() as Record<string, unknown> | undefined)
+        : undefined;
+      if (existingData?.status === parsed.normalizedStatus) {
+        return {
+          status: 200,
+          body: {
+            received: true,
+            success: false,
+            alreadyProcessed: true,
+            status: parsed.normalizedStatus,
+            orderId: existingData.orderId || existingData.pspReference || parsed.pspReference,
+          },
+        };
+      }
+
+      const nowIso = new Date().toISOString();
+      const terminalRecord: Record<string, unknown> = {
+        pspReference: parsed.pspReference,
+        sessionId: parsed.sessionId || parsed.pspReference,
+        status: parsed.normalizedStatus,
+        amountZar: Number.isFinite(parsed.amountZar) ? parsed.amountZar : 0,
+        erfNumber: parsed.erfNumber,
+        suburb: parsed.suburb,
+        profile: parsed.profile,
+        ...(parsed.sg26 ? { sg26: parsed.sg26 } : {}),
+        ...(parsed.uid ? { uid: parsed.uid } : {}),
+        createdAt:
+          typeof existingData?.createdAt === 'string' && existingData.createdAt
+            ? existingData.createdAt
+            : nowIso,
+        updatedAt: nowIso,
+      };
+
+      await withTimeout(
+        deps.db
+          .collection('commercial_transactions')
+          .doc(parsed.pspReference)
+          .set(terminalRecord),
+        timeoutMs
+      );
+
+      return {
+        status: 200,
+        body: {
+          received: true,
+          success: false,
+          alreadyProcessed: false,
+          status: parsed.normalizedStatus,
+          orderId: parsed.pspReference,
+        },
+      };
     }
 
     if (!deps.blobStore) {
