@@ -36,6 +36,7 @@
  *   Output: Accessible siting scorecard & optional AI brief UI
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Surfaced provenance.partialWarnings in a visible warning callout.
  *   - 2026-12-30: Created for parcel-level telecom, EV, and BESS siting screener.
  * ============================================================
  */
@@ -439,6 +440,27 @@ export const InfrastructureSitingPanel: React.FC<InfrastructureSitingPanelProps>
                 ))}
               </div>
             </div>
+
+            {result.provenance.partialWarnings.length > 0 && (
+              <div
+                data-testid="siting-partial-warnings"
+                role="alert"
+                className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3 space-y-1.5"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-fg-primary">
+                  <AlertTriangle
+                    className="h-3.5 w-3.5 shrink-0 text-state-warning"
+                    aria-hidden="true"
+                  />
+                  <span>Partial Data Warnings</span>
+                </div>
+                <ul className="list-disc pl-5 space-y-1 text-xs text-fg-primary">
+                  {result.provenance.partialWarnings.map((warning, idx) => (
+                    <li key={idx}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {/* Live Substation MVA & Spare Breakers */}
             <div className="rounded-lg border border-border-default bg-muted p-3.5 space-y-2">

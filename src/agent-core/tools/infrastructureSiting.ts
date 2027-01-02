@@ -32,6 +32,8 @@
  *   Output: ToolResult (summary text + InfrastructureSitingResult JSON + EvidenceItem)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Suppressed Tier-1 evidence and appended partialWarnings to summary
+ *     when scorecard verdict is INCOMPLETE_DATA due to upstream outages.
  *   - 2026-12-30: Created for parcel-level telecom, EV, and BESS siting screener.
  *
  * AI AGENT NOTES:
@@ -145,10 +147,23 @@ export function createInfrastructureSitingTool(
         `DMS 2015 (${result.statutory.zoneCode}) ${result.statutory.regulatoryStatus}, ` +
         `grid evidence ${result.substationSummary.evidenceTier}.`;
 
-      if (result.gridCapacity.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+      const warningsSuffix =
+        result.provenance.partialWarnings.length > 0
+          ? ` Warnings: ${result.provenance.partialWarnings.join(' ')}`
+          : '';
+      const isUpstreamOutage =
+        result.gridCapacity.evidenceTier === 'UPSTREAM_UNAVAILABLE' ||
+        (result.scorecard.verdict === 'INCOMPLETE_DATA' &&
+          result.provenance.partialWarnings.length > 0);
+
+      if (isUpstreamOutage) {
+        const supplySuffix =
+          result.gridCapacity.evidenceTier === 'UPSTREAM_UNAVAILABLE'
+            ? ` ${result.notices.gridSupplyNote}`
+            : '';
         return {
           content: [
-            { type: 'text', text: `${summary} ${result.notices.gridSupplyNote}` },
+            { type: 'text', text: `${summary}${supplySuffix}${warningsSuffix}` },
             { type: 'json', data: result },
           ],
           evidence: [],
@@ -164,12 +179,12 @@ export function createInfrastructureSitingTool(
         geometryType: 'polygon',
         confidence: result.provenance.partialWarnings.length > 0 ? 'medium' : 'high',
         tier: 1,
-        assertions: [summary],
+        assertions: [`${summary}${warningsSuffix}`],
       };
 
       return {
         content: [
-          { type: 'text', text: summary },
+          { type: 'text', text: `${summary}${warningsSuffix}` },
           { type: 'json', data: result },
         ],
         evidence: [evidence],

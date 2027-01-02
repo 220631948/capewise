@@ -271,4 +271,58 @@ describe('InfrastructureSitingPanel UI', () => {
     assert.ok(container.querySelector('[data-testid="grid-unmapped-supply-note"]'));
     assert.ok(container.textContent?.includes(GRID_UNMAPPED_SUPPLY_NOTE));
   });
+
+  it('renders provenance.partialWarnings in a visible warning callout when non-empty', async () => {
+    const warnings = [
+      'Heritage Protection & Inventory layer unavailable (HTTP 503); buffer status unknown.',
+      'Schools (TMIP Sensitive Receptor) query reached pagination limit (3 page(s)); results may be incomplete.',
+    ];
+
+    const degradedResult = makeFixtureResult({
+      scorecard: {
+        compositeScore: 65,
+        verdict: 'INCOMPLETE_DATA',
+        headroomClearBadgeAllowed: true,
+        subScores: {
+          gridHeadroom: { score: 100, weight: 0.15, status: 'CLEAR', rationale: 'Mapped CoCT zone.' },
+          statutoryConsent: { score: 100, weight: 0.35, status: 'CLEAR', rationale: 'Primary right in GI1.' },
+          roadAccess: { score: 100, weight: 0.15, status: 'CLEAR', rationale: 'Road centerline 20m.' },
+          bufferClearance: {
+            score: null,
+            weight: 0.35,
+            status: 'UNKNOWN',
+            rationale: '1 sensitive-receptor buffer layer(s) unavailable; clearance cannot be confirmed.',
+          },
+        },
+      },
+      provenance: {
+        evaluatedAt: '2027-01-01T10:00:00.000Z',
+        sourcesQueried: [],
+        partialWarnings: warnings,
+      },
+    });
+
+    const mockFetch = (async () =>
+      new Response(JSON.stringify({ data: degradedResult }), { status: 200 })) as unknown as typeof fetch;
+
+    await act(async () => {
+      root.render(
+        React.createElement(InfrastructureSitingPanel, {
+          feature: sampleFeature,
+          clientDeps: {
+            fetchImpl: mockFetch,
+            getToken: async () => 'test-token',
+          },
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const callout = container.querySelector('[data-testid="siting-partial-warnings"]');
+    assert.ok(callout, 'Expected partialWarnings callout to render');
+    assert.equal(callout.getAttribute('role'), 'alert');
+    for (const warning of warnings) {
+      assert.ok(callout.textContent?.includes(warning), `Expected callout to include: ${warning}`);
+    }
+  });
 });
