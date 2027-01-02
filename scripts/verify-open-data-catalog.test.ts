@@ -37,11 +37,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  diffSnapshots,
   mapArcGisGeometryToRegistryType,
   parseMapServerExportLayerIds,
   probeCuratedDataset,
   probeOdpRegistryGeometries,
   probeWcgMapServerSource,
+  probeWcgMirrorLayers,
+  type GisContractSnapshot,
 } from './verify-open-data-catalog';
 import type { OpenDatasetItem } from '../src/types/openData';
 import type { MapSourceContract } from '../src/contracts/MapSourceContract';
@@ -316,6 +319,117 @@ describe('verify-open-data-catalog offline contracts', () => {
       assert.equal(elec.mismatches.length, 1);
       assert.equal(elec.mismatches[0].registeredGeometryType, 'Point');
       assert.equal(elec.mismatches[0].liveGeometryType, 'Polygon');
+    });
+  });
+
+  describe('WCG_MIRROR_FALLBACK_BY_PRIMARY_URL verification and snapshot diffing', () => {
+    it('probes WCG mirrors for HTTP 200 and geometry compatibility against primary and registry', async () => {
+      const primaryUrl = 'https://example.test/ODP_SPLIT_1/FeatureServer/15';
+      const mirrorUrl = 'https://gis.westerncape.gov.za/server2/rest/services/DCAS_Facilities/MapServer/2';
+      const mirrors = { [primaryUrl]: mirrorUrl };
+      const odpLayers = {
+        libraries: {
+          serviceUrl: 'https://example.test/ODP_SPLIT_1/FeatureServer',
+          layerId: 15,
+          url: primaryUrl,
+        },
+      };
+      const registryLayers = [
+        {
+          id: 'libraries',
+          name: 'Libraries',
+          category: 'civic',
+          sourceType: 'vector',
+          geometryType: 'Point',
+          url: primaryUrl,
+        },
+      ] as unknown as CanonicalLayerDefinition[];
+
+      const passingFetch = (async () =>
+        jsonResponse({
+          name: 'Libraries',
+          geometryType: 'esriGeometryPoint',
+          fields: [{ name: 'OBJECTID' }, { name: 'NAME' }],
+        })) as typeof fetch;
+
+      const passing = await probeWcgMirrorLayers(mirrors, {
+        odpLayers,
+        registryLayers,
+        primaryGeometryByUrl: new Map([[primaryUrl, 'Point']]),
+        timeoutMs: 5000,
+        fetchFn: passingFetch,
+      });
+      assert.equal(passing.length, 1);
+      assert.equal(passing[0].key, 'libraries');
+      assert.equal(passing[0].httpStatus, 200);
+      assert.equal(passing[0].passed, true);
+      assert.deepEqual(passing[0].upstreamFields, ['NAME', 'OBJECTID']);
+
+      const mismatchFetch = (async () =>
+        jsonResponse({
+          name: 'Libraries',
+          geometryType: 'esriGeometryPolygon',
+          fields: [{ name: 'OBJECTID' }],
+        })) as typeof fetch;
+
+      const failingGeom = await probeWcgMirrorLayers(mirrors, {
+        odpLayers,
+        registryLayers,
+        primaryGeometryByUrl: new Map([[primaryUrl, 'Point']]),
+        timeoutMs: 5000,
+        fetchFn: mismatchFetch,
+      });
+      assert.equal(failingGeom[0].passed, false);
+      assert.ok(failingGeom[0].errors.some((e) => e.includes('does not match primary layer')));
+
+      const errorFetch = (async () => jsonResponse({ error: 'unavailable' }, 503)) as typeof fetch;
+      const failingHttp = await probeWcgMirrorLayers(mirrors, {
+        odpLayers,
+        registryLayers,
+        timeoutMs: 5000,
+        fetchFn: errorFetch,
+      });
+      assert.equal(failingHttp[0].passed, false);
+      assert.equal(failingHttp[0].httpStatus, 503);
+    });
+
+    it('diffs wcgMirrorLayers fields and geometry changes against committed snapshot', () => {
+      const committed: GisContractSnapshot = {
+        schemaVersion: 1,
+        curatedDatasets: {},
+        wcgMapServers: {},
+        coctOdpLayers: {},
+        wcgMirrorLayers: {
+          libraries: {
+            primaryUrl: 'https://example.test/primary/15',
+            mirrorUrl: 'https://example.test/mirror/2',
+            upstreamName: 'Libraries',
+            geometryType: 'Point',
+            arcgisGeometryType: 'esriGeometryPoint',
+            fields: ['NAME', 'OBJECTID'],
+          },
+        },
+      };
+      const live: GisContractSnapshot = {
+        ...committed,
+        wcgMirrorLayers: {
+          libraries: {
+            primaryUrl: 'https://example.test/primary/15',
+            mirrorUrl: 'https://example.test/mirror/2',
+            upstreamName: 'Libraries',
+            geometryType: 'Polygon',
+            arcgisGeometryType: 'esriGeometryPolygon',
+            fields: ['NEW_FIELD', 'OBJECTID'],
+          },
+        },
+      };
+
+      const diffs = diffSnapshots(committed, live);
+      assert.ok(diffs.some((d) => d.section === 'wcgMirrorLayers' && d.kind === 'geometry_changed'));
+      const fieldDiff = diffs.find((d) => d.section === 'wcgMirrorLayers' && d.kind === 'fields_changed');
+      assert.ok(fieldDiff);
+      assert.deepEqual(fieldDiff.added, ['NEW_FIELD']);
+      assert.deepEqual(fieldDiff.removed, ['NAME']);
     });
   });
 });

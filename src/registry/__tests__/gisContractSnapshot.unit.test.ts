@@ -30,7 +30,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CURATED_OPEN_DATASETS } from '@/services/openDataCatalogService';
-import { COCT_ODP_LAYERS, WCG_SERVICES } from '@/registry/gisEndpoints';
+import {
+  COCT_ODP_LAYERS,
+  WCG_MIRROR_FALLBACK_BY_PRIMARY_URL,
+  WCG_SERVICES,
+} from '@/registry/gisEndpoints';
 import {
   WcgpAdminBoundariesSource,
   WcgpZoningSource,
@@ -66,6 +70,11 @@ describe('GIS contract snapshot offline parity', () => {
     assert.ok(isSortedStrings(Object.keys(snapshot.curatedDatasets)), 'curatedDatasets keys must be sorted');
     assert.ok(isSortedStrings(Object.keys(snapshot.wcgMapServers)), 'wcgMapServers keys must be sorted');
     assert.ok(isSortedStrings(Object.keys(snapshot.coctOdpLayers)), 'coctOdpLayers keys must be sorted');
+    assert.ok(snapshot.wcgMirrorLayers, 'wcgMirrorLayers section must exist in snapshot');
+    assert.ok(
+      isSortedStrings(Object.keys(snapshot.wcgMirrorLayers)),
+      'wcgMirrorLayers keys must be sorted',
+    );
 
     for (const [id, entry] of Object.entries(snapshot.curatedDatasets)) {
       assert.ok(isSortedStrings(entry.fields), `${id}.fields must be sorted`);
@@ -73,6 +82,9 @@ describe('GIS contract snapshot offline parity', () => {
     }
     for (const [key, entry] of Object.entries(snapshot.coctOdpLayers)) {
       assert.ok(isSortedStrings(entry.fields), `${key}.fields must be sorted`);
+    }
+    for (const [key, entry] of Object.entries(snapshot.wcgMirrorLayers)) {
+      assert.ok(isSortedStrings(entry.fields), `wcgMirrorLayers.${key}.fields must be sorted`);
     }
   });
 
@@ -168,6 +180,36 @@ describe('GIS contract snapshot offline parity', () => {
         layer.geometryType,
         snap.geometryType,
         `mapLayerRegistry "${layer.id}" declares "${layer.geometryType}" but snapshot for COCT_ODP_LAYERS.${snap.key} is "${snap.geometryType}"`,
+      );
+    }
+  });
+
+  it('tracks all 10 WCG_MIRROR_FALLBACK_BY_PRIMARY_URL mirrors with primary geometry parity', () => {
+    const mirrorEntries = Object.entries(WCG_MIRROR_FALLBACK_BY_PRIMARY_URL);
+    assert.equal(mirrorEntries.length, 10);
+    assert.ok(snapshot.wcgMirrorLayers, 'snapshot.wcgMirrorLayers must be populated');
+    assert.equal(
+      Object.keys(snapshot.wcgMirrorLayers).length,
+      mirrorEntries.length,
+      'Snapshot wcgMirrorLayers count must match WCG_MIRROR_FALLBACK_BY_PRIMARY_URL',
+    );
+
+    const odpKeyByUrl = new Map(Object.entries(COCT_ODP_LAYERS).map(([k, ep]) => [ep.url, k]));
+    for (const [primaryUrl, mirrorUrl] of mirrorEntries) {
+      const key = odpKeyByUrl.get(primaryUrl);
+      assert.ok(key, `Primary URL ${primaryUrl} must correspond to a COCT_ODP_LAYERS entry`);
+      const mirrorSnap = snapshot.wcgMirrorLayers[key];
+      assert.ok(mirrorSnap, `WCG mirror "${key}" missing from snapshot.wcgMirrorLayers`);
+      assert.equal(mirrorSnap.primaryUrl, primaryUrl, `wcgMirrorLayers.${key} primaryUrl mismatch`);
+      assert.equal(mirrorSnap.mirrorUrl, mirrorUrl, `wcgMirrorLayers.${key} mirrorUrl mismatch`);
+      assert.ok(mirrorSnap.fields.length > 0, `wcgMirrorLayers.${key} must record upstream fields`);
+
+      const primarySnap = snapshot.coctOdpLayers[key];
+      assert.ok(primarySnap, `Primary layer "${key}" missing from snapshot.coctOdpLayers`);
+      assert.equal(
+        mirrorSnap.geometryType,
+        primarySnap.geometryType,
+        `WCG mirror "${key}" geometryType (${mirrorSnap.geometryType}) must match primary (${primarySnap.geometryType})`,
       );
     }
   });
