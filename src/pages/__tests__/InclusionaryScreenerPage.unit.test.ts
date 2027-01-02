@@ -17,7 +17,6 @@ import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { InclusionaryScreenerPage } from '@/pages/InclusionaryScreenerPage';
 import {
   DOSSIER_TIERS,
   getPopiaWarrantyNotice,
@@ -97,62 +96,15 @@ function setNativeInputValue(dom: JSDOM, el: HTMLInputElement, value: string) {
 }
 
 describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
-  it('renders default public screener via SSR with stacked incentives, disclaimers, POPIA notice, and authoritative planCatalog pricing', () => {
-    const html = renderToStaticMarkup(
-      React.createElement(MemoryRouter, null, React.createElement(InclusionaryScreenerPage))
-    );
-
-    assert.ok(html.includes('Cape Town Inclusionary Housing'));
-    assert.ok(html.includes('Stacked Incentive Summary'));
-    assert.ok(html.includes('Draft CoCT Inclusionary Housing Policy'));
-    assert.ok(html.includes('Promulgated Statutory Schedules'));
-    assert.ok(html.includes('Indicative Approximate Spatial Boundaries'));
-    assert.ok(html.includes(getPopiaWarrantyNotice()));
-    assert.ok(html.includes(DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel));
-    assert.ok(html.includes(CREDIT_PACK_CATALOG.pack_5.name));
-    assert.ok(html.includes(CREDIT_PACK_CATALOG.pack_15.name));
-    assert.ok(html.includes(CREDIT_PACK_CATALOG.pack_50.name));
-    assert.ok(html.includes(`R${CREDIT_PACK_CATALOG.pack_5.priceZar}`));
-    assert.ok(html.includes(`R${PLAN_CATALOG.team.monthlyPriceZar}`));
-  });
-
-  it('prefills scenario from URL query parameters and fails closed when corridor=none omits coordinates', () => {
-    const availableHtml = renderToStaticMarkup(
-      React.createElement(
-        MemoryRouter,
-        {
-          initialEntries: [
-            '/inclusionary-housing?erf=1234&suburb=Woodstock&zone=MU2&area=2000&setAside=25&bonus=30&parking=PT2',
-          ],
-        },
-        React.createElement(InclusionaryScreenerPage)
-      )
-    );
-
-    assert.ok(availableHtml.includes('ERF 1234'));
-    assert.ok(availableHtml.includes('Zoning MU2'));
-    assert.ok(availableHtml.includes('PT2:'));
-
-    const failClosedHtml = renderToStaticMarkup(
-      React.createElement(
-        MemoryRouter,
-        {
-          initialEntries: ['/inclusionary-housing?zone=GR4&area=1200&corridor=none'],
-        },
-        React.createElement(InclusionaryScreenerPage)
-      )
-    );
-
-    assert.ok(failClosedHtml.includes('Unavailable'));
-    assert.ok(failClosedHtml.includes('Valid WGS84 [longitude, latitude] parcel coordinates are missing.'));
-    assert.ok(failClosedHtml.includes('Draft CoCT Inclusionary Housing Policy'));
-    assert.ok(failClosedHtml.includes('Promulgated Statutory Schedules'));
-    assert.ok(failClosedHtml.includes('Indicative Approximate Spatial Boundaries'));
-  });
-
+  // Run the interactive JSDOM test before SSR tests and dynamically import
+  // InclusionaryScreenerPage after setupJsdom() so @radix-ui/utils canUseDOM
+  // evaluates true when Radix primitives (e.g. DialogPortal) mount.
   it('handles 409 suburb disambiguation, fail-closed invalid coordinates, and lazy Tier 2 checkout modal handoff', async () => {
     const { dom, restore } = setupJsdom('http://localhost/inclusionary-housing');
-    const { createRoot } = await import('react-dom/client');
+    const [{ createRoot }, { InclusionaryScreenerPage }] = await Promise.all([
+      import('react-dom/client'),
+      import('@/pages/InclusionaryScreenerPage'),
+    ]);
     const container = dom.window.document.getElementById('app')!;
     const root = createRoot(container);
 
@@ -279,10 +231,17 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
 
       await act(async () => {
         orderBtn.click();
-        await new Promise((resolve) => setTimeout(resolve, 60));
       });
 
-      const dialog = dom.window.document.querySelector('[role="dialog"]');
+      let dialog = dom.window.document.querySelector('[role="dialog"]');
+      const deadline = Date.now() + 2000;
+      while (!dialog && Date.now() < deadline) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+        dialog = dom.window.document.querySelector('[role="dialog"]');
+      }
+
       assert.ok(dialog, 'Expected lazy-loaded CommercialSnapshotCheckoutModal dialog to open');
       assert.ok(
         dialog.textContent?.includes('4567') ||
@@ -304,5 +263,60 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
       globalThis.fetch = originalFetch;
       restore();
     }
+  });
+
+  it('renders default public screener via SSR with stacked incentives, disclaimers, POPIA notice, and authoritative planCatalog pricing', async () => {
+    const { InclusionaryScreenerPage } = await import('@/pages/InclusionaryScreenerPage');
+    const html = renderToStaticMarkup(
+      React.createElement(MemoryRouter, null, React.createElement(InclusionaryScreenerPage))
+    );
+
+    assert.ok(html.includes('Cape Town Inclusionary Housing'));
+    assert.ok(html.includes('Stacked Incentive Summary'));
+    assert.ok(html.includes('Draft CoCT Inclusionary Housing Policy'));
+    assert.ok(html.includes('Promulgated Statutory Schedules'));
+    assert.ok(html.includes('Indicative Approximate Spatial Boundaries'));
+    assert.ok(html.includes(getPopiaWarrantyNotice()));
+    assert.ok(html.includes(DOSSIER_TIERS.TIER_2_FEASIBILITY.shortLabel));
+    assert.ok(html.includes(CREDIT_PACK_CATALOG.pack_5.name));
+    assert.ok(html.includes(CREDIT_PACK_CATALOG.pack_15.name));
+    assert.ok(html.includes(CREDIT_PACK_CATALOG.pack_50.name));
+    assert.ok(html.includes(`R${CREDIT_PACK_CATALOG.pack_5.priceZar}`));
+    assert.ok(html.includes(`R${PLAN_CATALOG.team.monthlyPriceZar}`));
+  });
+
+  it('prefills scenario from URL query parameters and fails closed when corridor=none omits coordinates', async () => {
+    const { InclusionaryScreenerPage } = await import('@/pages/InclusionaryScreenerPage');
+    const availableHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        {
+          initialEntries: [
+            '/inclusionary-housing?erf=1234&suburb=Woodstock&zone=MU2&area=2000&setAside=25&bonus=30&parking=PT2',
+          ],
+        },
+        React.createElement(InclusionaryScreenerPage)
+      )
+    );
+
+    assert.ok(availableHtml.includes('ERF 1234'));
+    assert.ok(availableHtml.includes('Zoning MU2'));
+    assert.ok(availableHtml.includes('PT2:'));
+
+    const failClosedHtml = renderToStaticMarkup(
+      React.createElement(
+        MemoryRouter,
+        {
+          initialEntries: ['/inclusionary-housing?zone=GR4&area=1200&corridor=none'],
+        },
+        React.createElement(InclusionaryScreenerPage)
+      )
+    );
+
+    assert.ok(failClosedHtml.includes('Unavailable'));
+    assert.ok(failClosedHtml.includes('Valid WGS84 [longitude, latitude] parcel coordinates are missing.'));
+    assert.ok(failClosedHtml.includes('Draft CoCT Inclusionary Housing Policy'));
+    assert.ok(failClosedHtml.includes('Promulgated Statutory Schedules'));
+    assert.ok(failClosedHtml.includes('Indicative Approximate Spatial Boundaries'));
   });
 });
