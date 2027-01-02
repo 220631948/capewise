@@ -17,6 +17,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Request, Response } from 'express';
 import {
   PLAN_CATALOG,
@@ -28,12 +30,19 @@ import {
   calculateVatBreakdownZar,
 } from '../src/services/billing/planCatalog';
 import {
+  MockPaymentProvider,
   PaymentGatewayService,
   PayFastPaymentProvider,
 } from '../src/services/commercial/PaymentGatewayService';
 import { SubscriptionWebhookProcessor } from '../src/services/billing/SubscriptionWebhookProcessor';
+import {
+  SubscriptionStore,
+  evaluateAnnualQuotaWindow,
+  isQuotaWindowExpired,
+} from '../src/services/billing/SubscriptionStore';
 import { CreditBalanceStore } from '../src/services/billing/CreditBalanceStore';
 import { BillingEntitlementResolver } from '../src/services/billing/BillingEntitlementResolver';
+import { createRequireEntitlement } from '../src/server/requireEntitlement';
 import { createPlanningDossierHandler } from '../src/server/routes/planningDossierRoutes';
 
 /**
@@ -592,5 +601,351 @@ describe('createPlanningDossierHandler prepaid credit lifecycle', () => {
 
     const events = await creditStore.listUsageEvents('tenant-fail', 20);
     assert.ok(events.some((e) => e.eventType === 'USAGE_REVERSED'), 'USAGE_REVERSED ledger entry must be written');
+  });
+});
+
+describe('Annual monthly quota rollover & legacy record compatibility', () => {
+  function makeMockRes() {
+    const res: any = {
+      statusCode: 200,
+      body: undefined as any,
+      status(code: number) {
+        this.statusCode = code;
+        return this;
+      },
+      json(payload: any) {
+        this.body = payload;
+        return this;
+      },
+    };
+    return res as Response & { statusCode: number; body: any };
+  }
+
+  it('initializes quotaPeriodEnd (+1 month) and clears activeReservations on annual renewal', async () => {
+    const db = createInMemoryFirestore();
+    const store = new SubscriptionStore({ db });
+    const processor = new SubscriptionWebhookProcessor({ db });
+
+    // Seed stale reservation before renewal
+    await store.upsertSubscription({
+      tenantId: 'tenant-annual-init',
+      planId: 'pro',
+      billingCycle: 'annual',
+      status: 'active',
+      currentPeriodStart: '2025-01-15T00:00:00.000Z',
+      currentPeriodEnd: '2026-01-15T00:00:00.000Z',
+      exportQuota: 50,
+      exportsUsed: 50,
+      activeReservations: {
+        stale_res: {
+          id: 'stale_res',
+          createdAt: '2026-01-14T23:55:00.000Z',
+          expiresAt: '2026-01-16T00:00:00.000Z',
+        },
+      },
+      updatedAt: '2026-01-14T23:55:00.000Z',
+    });
+
+    const start = new Date('2026-01-15T00:00:00.000Z');
+    const result = await processor.process({
+      tenantId: 'tenant-annual-init',
+      planId: 'pro',
+      billingCycle: 'annual',
+      status: 'COMPLETE',
+      gatewayPaymentId: 'pf_annual_quota_001',
+      gatewayId: 'payfast',
+      subscriptionToken: 'pf-mandate-annual-001',
+      now: start,
+    });
+
+    assert.strictEqual(result.success, true);
+    assert.strictEqual(result.subscription?.currentPeriodStart, '2026-01-15T00:00:00.000Z');
+    assert.strictEqual(result.subscription?.currentPeriodEnd, '2027-01-15T00:00:00.000Z');
+    assert.strictEqual(result.subscription?.quotaPeriodEnd, '2026-02-15T00:00:00.000Z');
+    assert.deepStrictEqual(result.subscription?.activeReservations, {});
+
+    // Monthly subscription keeps quotaPeriodEnd = null
+    const monthly = await processor.process({
+      tenantId: 'tenant-monthly-init',
+      planId: 'pro',
+      billingCycle: 'monthly',
+      status: 'COMPLETE',
+      gatewayPaymentId: 'pf_monthly_quota_001',
+      gatewayId: 'payfast',
+      subscriptionToken: 'pf-mandate-monthly-001',
+      now: start,
+    });
+    assert.strictEqual(monthly.success, true);
+    assert.strictEqual(monthly.subscription?.quotaPeriodEnd, null);
+  });
+
+  it('enforces 402 QUOTA_EXHAUSTED within an active month and rolls over cleanly across monthly boundaries', async () => {
+    const db = createInMemoryFirestore();
+    const store = new SubscriptionStore({ db });
+    const periodStart = '2026-01-15T00:00:00.000Z';
+    const periodEnd = '2027-01-15T00:00:00.000Z';
+
+    await store.upsertSubscription({
+      tenantId: 'tenant-annual-rollover',
+      planId: 'pro',
+      billingCycle: 'annual',
+      status: 'active',
+      currentPeriodStart: periodStart,
+      currentPeriodEnd: periodEnd,
+      quotaPeriodEnd: '2026-02-15T00:00:00.000Z',
+      exportQuota: 2,
+      exportsUsed: 2,
+      activeReservations: {
+        old_res: {
+          id: 'old_res',
+          createdAt: '2026-02-14T23:55:00.000Z',
+          expiresAt: '2026-02-16T00:00:00.000Z',
+        },
+      },
+      updatedAt: '2026-02-14T23:55:00.000Z',
+    });
+
+    // 1. Within month 1: quota exhausted -> 402 QUOTA_EXHAUSTED
+    const insideMonth1 = new Date('2026-02-10T12:00:00.000Z');
+    const preCheck = await store.checkExportEntitlement('tenant-annual-rollover', { now: insideMonth1 });
+    assert.strictEqual(preCheck.allowed, false);
+    assert.strictEqual(preCheck.exportsUsed, 2);
+
+    const mwMonth1 = createRequireEntitlement(
+      {
+        getSubscription: (tid) => store.getSubscription(tid),
+        now: () => insideMonth1,
+      },
+      'dossier_export',
+      { enforceQuota: true }
+    );
+    const resMonth1 = makeMockRes();
+    let nextCalledMonth1 = false;
+    await mwMonth1(
+      { auth: { identity: { tenantId: 'tenant-annual-rollover', role: 'tenant_member' } } } as any,
+      resMonth1,
+      () => {
+        nextCalledMonth1 = true;
+      }
+    );
+    assert.strictEqual(nextCalledMonth1, false);
+    assert.strictEqual(resMonth1.statusCode, 402);
+    assert.strictEqual(resMonth1.body?.code, 'QUOTA_EXHAUSTED');
+
+    // 2. Immediately after month 1 boundary: read paths report 0 exports used
+    const month2 = new Date('2026-02-15T00:00:01.000Z');
+    const readCheck = await store.checkExportEntitlement('tenant-annual-rollover', { now: month2 });
+    assert.strictEqual(readCheck.allowed, true);
+    assert.strictEqual(readCheck.exportsUsed, 0);
+    assert.strictEqual(readCheck.remaining, 2);
+    assert.strictEqual(readCheck.currentPeriodEnd, periodEnd);
+
+    const resolver = new BillingEntitlementResolver({
+      getSubscription: (tid) => store.getSubscription(tid),
+      now: () => month2,
+    });
+    const resolved = await resolver.resolve({ tenantId: 'tenant-annual-rollover' });
+    assert.strictEqual(resolved.entitled, true);
+    assert.strictEqual(resolved.exportsUsed, 0);
+    assert.strictEqual(resolved.currentPeriodEnd, periodEnd);
+
+    const mwMonth2 = createRequireEntitlement(
+      {
+        getSubscription: (tid) => store.getSubscription(tid),
+        now: () => month2,
+      },
+      'dossier_export',
+      { enforceQuota: true }
+    );
+    const resMonth2 = makeMockRes();
+    let nextCalledMonth2 = false;
+    await mwMonth2(
+      { auth: { identity: { tenantId: 'tenant-annual-rollover', role: 'tenant_member' } } } as any,
+      resMonth2,
+      () => {
+        nextCalledMonth2 = true;
+      }
+    );
+    assert.strictEqual(nextCalledMonth2, true);
+
+    // 3. reserveExportQuota rolls over inside transaction, clears stale reservations, advances quotaPeriodEnd, preserves annual period
+    const reserved = await store.reserveExportQuota('tenant-annual-rollover', {
+      now: month2,
+      reservationId: 'res_month2',
+    });
+    assert.strictEqual(reserved.allowed, true);
+    assert.strictEqual(reserved.exportsUsed, 0);
+    assert.strictEqual(reserved.reservedCount, 1);
+    assert.strictEqual(reserved.currentPeriodEnd, periodEnd);
+
+    const afterReserve = await store.getSubscription('tenant-annual-rollover');
+    assert.strictEqual(afterReserve?.currentPeriodStart, periodStart);
+    assert.strictEqual(afterReserve?.currentPeriodEnd, periodEnd);
+    assert.strictEqual(afterReserve?.quotaPeriodEnd, '2026-03-15T00:00:00.000Z');
+    assert.strictEqual(afterReserve?.exportsUsed, 0);
+    assert.deepStrictEqual(Object.keys(afterReserve?.activeReservations || {}), ['res_month2']);
+
+    // 4. Skipping ahead into month 12 advances quotaPeriodEnd and clamps to currentPeriodEnd
+    const month12 = new Date('2026-12-20T00:00:00.000Z');
+    const usageMonth12 = await store.recordExportUsage('tenant-annual-rollover', { now: month12 });
+    assert.strictEqual(usageMonth12.allowed, true);
+    assert.strictEqual(usageMonth12.exportsUsed, 1);
+    assert.strictEqual(usageMonth12.currentPeriodEnd, periodEnd);
+
+    const afterMonth12 = await store.getSubscription('tenant-annual-rollover');
+    assert.strictEqual(afterMonth12?.currentPeriodStart, periodStart);
+    assert.strictEqual(afterMonth12?.currentPeriodEnd, periodEnd);
+    assert.strictEqual(afterMonth12?.quotaPeriodEnd, periodEnd);
+    assert.deepStrictEqual(afterMonth12?.activeReservations, {});
+  });
+
+  it('supports legacy annual records without quotaPeriodEnd by deriving month 1 from currentPeriodStart', async () => {
+    const db = createInMemoryFirestore();
+    const store = new SubscriptionStore({ db });
+    const periodStart = '2026-01-31T00:00:00.000Z';
+    const periodEnd = '2027-01-31T00:00:00.000Z';
+
+    await store.upsertSubscription({
+      tenantId: 'tenant-annual-legacy',
+      planId: 'team',
+      billingCycle: 'annual',
+      status: 'active',
+      currentPeriodStart: periodStart,
+      currentPeriodEnd: periodEnd,
+      exportQuota: 200,
+      exportsUsed: 200,
+      updatedAt: '2026-02-15T00:00:00.000Z',
+    });
+
+    // Still inside month 1 (Feb 20 < Feb 28 clamped boundary): quota still exhausted
+    const beforeBoundary = new Date('2026-02-20T00:00:00.000Z');
+    const legacySub = (await store.getSubscription('tenant-annual-legacy'))!;
+    assert.strictEqual(isQuotaWindowExpired(legacySub, beforeBoundary.getTime()), false);
+    const blocked = await store.recordExportUsage('tenant-annual-legacy', { now: beforeBoundary });
+    assert.strictEqual(blocked.allowed, false);
+    assert.strictEqual(blocked.exportsUsed, 200);
+
+    // After Feb 28 clamped boundary: rolls over and persists quotaPeriodEnd without changing annual period
+    const afterBoundary = new Date('2026-03-01T00:00:00.000Z');
+    const windowState = evaluateAnnualQuotaWindow(legacySub, afterBoundary.getTime());
+    assert.strictEqual(windowState.expired, true);
+    assert.strictEqual(windowState.currentQuotaPeriodEnd, '2026-02-28T00:00:00.000Z');
+    assert.strictEqual(windowState.nextQuotaPeriodEnd, '2026-03-28T00:00:00.000Z');
+
+    const rolled = await store.recordExportUsage('tenant-annual-legacy', { now: afterBoundary });
+    assert.strictEqual(rolled.allowed, true);
+    assert.strictEqual(rolled.exportsUsed, 1);
+    assert.strictEqual(rolled.remaining, 199);
+
+    const persisted = await store.getSubscription('tenant-annual-legacy');
+    assert.strictEqual(persisted?.currentPeriodStart, periodStart);
+    assert.strictEqual(persisted?.currentPeriodEnd, periodEnd);
+    assert.strictEqual(persisted?.quotaPeriodEnd, '2026-03-28T00:00:00.000Z');
+  });
+});
+
+describe('Hosted zero-charge PayFast payment method updates', () => {
+  it('generates zero-charge PayFast hosted recurring update URLs for sandbox and live hosts', async () => {
+    const returnUrl = 'https://capewise.co.za/app/settings?tab=billing&billing=card_updated';
+    const mandateToken = 'pf-sub-mandate-998877';
+
+    const sandboxGateway = new PaymentGatewayService({
+      provider: new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase: 'test-passphrase-123',
+        isSandbox: true,
+      }),
+      db: null as any,
+      secretKey: 'test-signing-secret',
+    });
+
+    const sandboxSession = await sandboxGateway.createPaymentMethodUpdateSession({
+      tenantId: 'tenant-1',
+      subscriptionToken: mandateToken,
+      returnUrl,
+    });
+    assert.strictEqual(sandboxSession.amountZar, 0);
+    assert.strictEqual(sandboxSession.isCardUpdate, true);
+    assert.strictEqual(sandboxSession.isMock, false);
+    assert.strictEqual(
+      sandboxSession.checkoutUrl,
+      `https://sandbox.payfast.co.za/eng/recurring/update/${encodeURIComponent(mandateToken)}?return=${encodeURIComponent(returnUrl)}`
+    );
+    const sandboxUrl = new URL(sandboxSession.checkoutUrl);
+    assert.strictEqual(sandboxUrl.searchParams.get('amount'), null);
+    assert.strictEqual(sandboxUrl.searchParams.get('billing_date'), null);
+    assert.strictEqual(sandboxUrl.searchParams.get('recurring_amount'), null);
+
+    const liveGateway = new PaymentGatewayService({
+      provider: new PayFastPaymentProvider({
+        merchantId: '10000100',
+        merchantKey: '46f0cd694581a',
+        passphrase: 'test-passphrase-123',
+        isSandbox: false,
+      }),
+      db: null as any,
+      secretKey: 'test-signing-secret',
+    });
+
+    const liveSession = await liveGateway.createPaymentMethodUpdateSession({
+      tenantId: 'tenant-1',
+      subscriptionToken: mandateToken,
+      returnUrl,
+    });
+    assert.strictEqual(liveSession.amountZar, 0);
+    assert.strictEqual(
+      liveSession.checkoutUrl,
+      `https://www.payfast.co.za/eng/recurring/update/${encodeURIComponent(mandateToken)}?return=${encodeURIComponent(returnUrl)}`
+    );
+  });
+
+  it('generates a zero-charge redirect URL for MockPaymentProvider and rejects missing tokens', async () => {
+    const mockGateway = new PaymentGatewayService({
+      provider: new MockPaymentProvider(),
+      db: null as any,
+      secretKey: 'test-signing-secret',
+    });
+
+    const session = await mockGateway.createPaymentMethodUpdateSession({
+      tenantId: 'tenant-1',
+      subscriptionToken: 'pf-sub-mandate-mock-1',
+      returnUrl: 'https://capewise.co.za/app/settings?tab=billing&billing=card_updated',
+    });
+    assert.strictEqual(session.amountZar, 0);
+    assert.strictEqual(session.isCardUpdate, true);
+    assert.strictEqual(session.isMock, true);
+    assert.match(session.checkoutUrl, /card_update=mock/);
+    assert.doesNotMatch(session.checkoutUrl, /[?&]amount=/);
+
+    await assert.rejects(
+      () =>
+        mockGateway.createPaymentMethodUpdateSession({
+          tenantId: 'tenant-1',
+          subscriptionToken: '   ',
+          returnUrl: 'https://capewise.co.za/app/settings?tab=billing&billing=card_updated',
+        }),
+      /MISSING_SUBSCRIPTION_TOKEN/
+    );
+  });
+
+  it('routes paymentMethodUpdate: true in server.ts to hosted card update and returns 409 without gatewaySubscriptionToken', () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    const cardUpdateBranchIdx = serverSrc.indexOf('if (body.paymentMethodUpdate === true)');
+    const subCheckoutBranchIdx = serverSrc.indexOf('if (body.planId !== undefined)');
+    assert.ok(cardUpdateBranchIdx > 0, 'server.ts must branch explicitly on body.paymentMethodUpdate === true');
+    assert.ok(
+      cardUpdateBranchIdx < subCheckoutBranchIdx,
+      'paymentMethodUpdate branch must run before the full-price planId subscription checkout branch'
+    );
+
+    const cardUpdateBlock = serverSrc.slice(cardUpdateBranchIdx, subCheckoutBranchIdx);
+    assert.match(cardUpdateBlock, /createPaymentMethodUpdateSession/);
+    assert.match(cardUpdateBlock, /res\.status\(409\)/);
+    assert.match(cardUpdateBlock, /SUBSCRIPTION_TOKEN_REQUIRED/);
+    assert.doesNotMatch(cardUpdateBlock, /recordPendingPlanReplacement/);
+    assert.doesNotMatch(cardUpdateBlock, /createSubscriptionCheckoutSession/);
+
+    assert.match(serverSrc, /canUpdatePaymentMethod:\s*isPaidActive\s*&&\s*hasGatewayToken/);
   });
 });

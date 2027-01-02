@@ -215,6 +215,21 @@ export interface CreditPackCheckoutSessionResult {
   isMock?: boolean;
 }
 
+export interface CreatePaymentMethodUpdateParams {
+  tenantId: string;
+  subscriptionToken: string;
+  returnUrl: string;
+}
+
+export interface PaymentMethodUpdateSessionResult {
+  sessionId: string;
+  checkoutUrl: string;
+  amountZar: 0;
+  currency: 'ZAR';
+  isCardUpdate: true;
+  isMock?: boolean;
+}
+
 export interface PaymentSessionSubscriptionOptions {
   subscriptionType: 1;
   billingDate: string;
@@ -326,6 +341,10 @@ export interface PayFastSubscriptionActionResult {
 export interface IPaymentProvider {
   name: string;
   createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }>;
+  createPaymentMethodUpdateUrl?(params: {
+    token: string;
+    returnUrl: string;
+  }): Promise<{ sessionId: string; checkoutUrl: string }>;
   verifyWebhook(headers: Record<string, any>, rawBody: any): Promise<boolean>;
   updateSubscriptionAmount?(params: {
     token: string;
@@ -382,6 +401,20 @@ export class MockPaymentProvider implements IPaymentProvider {
     const sessionId = `sess_${crypto.randomBytes(16).toString('hex')}`;
     const separator = params.returnUrl.includes('?') ? '&' : '?';
     const checkoutUrl = `${params.returnUrl}${separator}session_id=${sessionId}&ref=${params.reference}`;
+    return { sessionId, checkoutUrl };
+  }
+
+  async createPaymentMethodUpdateUrl(params: {
+    token: string;
+    returnUrl: string;
+  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const cleanToken = typeof params.token === 'string' ? params.token.trim() : '';
+    if (!cleanToken) {
+      throw new Error('MISSING_SUBSCRIPTION_TOKEN');
+    }
+    const sessionId = `sess_card_${crypto.randomBytes(16).toString('hex')}`;
+    const separator = params.returnUrl.includes('?') ? '&' : '?';
+    const checkoutUrl = `${params.returnUrl}${separator}session_id=${sessionId}&card_update=mock`;
     return { sessionId, checkoutUrl };
   }
 
@@ -613,6 +646,28 @@ export class PayFastPaymentProvider implements IPaymentProvider {
       action: 'unpause',
       method: 'PUT',
     });
+  }
+
+  async createPaymentMethodUpdateUrl(params: {
+    token: string;
+    returnUrl: string;
+  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const cleanToken = typeof params.token === 'string' ? params.token.trim() : '';
+    if (!cleanToken) {
+      throw new Error('MISSING_SUBSCRIPTION_TOKEN');
+    }
+    const checkoutUrlConfig = getCheckoutUrlConfigFromEnv();
+    const validatedReturnUrl = validateCheckoutRedirectUrl(params.returnUrl, checkoutUrlConfig);
+    if (!validatedReturnUrl.ok) {
+      const reason = 'reason' in validatedReturnUrl ? validatedReturnUrl.reason : 'Disallowed returnUrl';
+      throw new Error(`${INVALID_REDIRECT_URL_CODE}: ${reason}`);
+    }
+    const host = this.config.isSandbox
+      ? 'https://sandbox.payfast.co.za'
+      : 'https://www.payfast.co.za';
+    const sessionId = `pf_card_${crypto.randomBytes(16).toString('hex')}`;
+    const checkoutUrl = `${host}/eng/recurring/update/${encodeURIComponent(cleanToken)}?return=${encodeURIComponent(validatedReturnUrl.url)}`;
+    return { sessionId, checkoutUrl };
   }
 
   async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
@@ -1151,6 +1206,40 @@ export class PaymentGatewayService {
       maxUsers: plan.maxUsers,
       exportQuota: plan.exportQuota,
       billingCycle,
+      isMock: this.provider.name === 'mock',
+    };
+  }
+
+  /**
+   * Create a zero-charge hosted card update redirect session for an existing
+   * recurring subscription mandate (PayFast hosted update URL or mock equivalent).
+   */
+  async createPaymentMethodUpdateSession(
+    params: CreatePaymentMethodUpdateParams
+  ): Promise<PaymentMethodUpdateSessionResult> {
+    if (!this.provider) {
+      throw new Error('PSP_NOT_CONFIGURED');
+    }
+    if (typeof this.provider.createPaymentMethodUpdateUrl !== 'function') {
+      throw new Error('PAYMENT_METHOD_UPDATE_UNSUPPORTED');
+    }
+    const cleanToken =
+      typeof params.subscriptionToken === 'string' ? params.subscriptionToken.trim() : '';
+    if (!cleanToken) {
+      throw new Error('MISSING_SUBSCRIPTION_TOKEN');
+    }
+
+    const session = await this.provider.createPaymentMethodUpdateUrl({
+      token: cleanToken,
+      returnUrl: params.returnUrl,
+    });
+
+    return {
+      sessionId: session.sessionId,
+      checkoutUrl: session.checkoutUrl,
+      amountZar: 0,
+      currency: 'ZAR',
+      isCardUpdate: true,
       isMock: this.provider.name === 'mock',
     };
   }

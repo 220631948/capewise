@@ -40,6 +40,7 @@ import {
   getPlanPriceZar,
   isPaidPlanTier,
 } from './planCatalog.js';
+import { addUtcMonthsClamped } from './SubscriptionStore.js';
 import type {
   BillingCycle,
   PaymentTransactionRecord,
@@ -92,9 +93,7 @@ function buildInvoiceNumber(gatewayPaymentId: string, now: Date): string {
 }
 
 function addMonthsIso(start: Date, months: number): string {
-  const end = new Date(start.getTime());
-  end.setUTCMonth(end.getUTCMonth() + months);
-  return end.toISOString();
+  return addUtcMonthsClamped(start, months).toISOString();
 }
 
 export class SubscriptionWebhookProcessor {
@@ -258,8 +257,10 @@ export class SubscriptionWebhookProcessor {
         status: 'active',
         currentPeriodStart: nowIso,
         currentPeriodEnd: addMonthsIso(now, periodMonths),
+        quotaPeriodEnd: billingCycle === 'annual' ? addMonthsIso(now, 1) : null,
         exportQuota: plan.exportQuota,
         exportsUsed: 0,
+        activeReservations: {},
         maxUsers: plan.maxUsers,
         monthlyPriceZar: plan.monthlyPriceZar,
         annualPriceZar: plan.annualPriceZar,

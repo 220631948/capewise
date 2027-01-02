@@ -533,7 +533,8 @@ import { deriveShortCode, createReportSealRecord } from "./src/services/reports/
 import {
   SubscriptionStore,
   countActiveTenantUsers,
-  isFreePlanPeriodExpired,
+  evaluateAnnualQuotaWindow,
+  isQuotaWindowExpired,
   sanitizeSubscriptionForClient,
 } from "./src/services/billing/SubscriptionStore.ts";
 import { handleZoningFeasibilityRequest } from './src/services/permitwise/PermitFeasibilityService.ts';
@@ -3292,7 +3293,11 @@ async function startServer() {
   });
 
   const requireSubscriptionCheckoutTenant: express.RequestHandler = (req, res, next) => {
-    if (req.body?.planId === undefined && req.body?.packId === undefined) {
+    if (
+      req.body?.planId === undefined &&
+      req.body?.packId === undefined &&
+      req.body?.paymentMethodUpdate !== true
+    ) {
       next();
       return;
     }
@@ -3387,6 +3392,93 @@ async function startServer() {
         }
       }
 
+      // Hosted zero-charge card update flow for existing recurring subscriptions
+      if (body.paymentMethodUpdate === true) {
+        const tenantId = getAuthorizedTenantId(res);
+
+        const provider = resolvePaymentProvider(process.env);
+        if (!provider) {
+          return res.status(503).json({
+            error: "Payment gateway not configured",
+            code: "PSP_NOT_CONFIGURED",
+          });
+        }
+
+        const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
+        const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
+          body.returnUrl,
+          '/app/settings?tab=billing&billing=card_updated',
+          checkoutUrlConfig,
+        );
+        if (!validatedReturnUrl.ok) {
+          return res.status(400).json({
+            error: 'Invalid returnUrl: redirect URL must use an allowlisted application origin.',
+            code: INVALID_REDIRECT_URL_CODE,
+          });
+        }
+
+        try {
+          const paymentService = getPaymentGatewayService(db);
+          if (!paymentService) {
+            return res.status(503).json({
+              error: 'Payment gateway not configured',
+              code: 'PSP_NOT_CONFIGURED',
+            });
+          }
+
+          const subStore = new SubscriptionStore({ db });
+          const existingSub = await subStore.getSubscription(tenantId).catch(() => null);
+          const token =
+            typeof existingSub?.gatewaySubscriptionToken === 'string'
+              ? existingSub.gatewaySubscriptionToken.trim()
+              : '';
+          const isPaidActive = Boolean(
+            existingSub &&
+              existingSub.planId !== 'free' &&
+              existingSub.status === 'active' &&
+              !existingSub.cancelAtPeriodEnd
+          );
+
+          if (!isPaidActive || !token) {
+            return res.status(409).json({
+              error:
+                'An active paid subscription with a saved PayFast mandate is required to update your payment card.',
+              code: 'SUBSCRIPTION_TOKEN_REQUIRED',
+            });
+          }
+
+          const session = await paymentService.createPaymentMethodUpdateSession({
+            tenantId,
+            subscriptionToken: token,
+            returnUrl: validatedReturnUrl.url,
+          });
+
+          return res.json(session);
+        } catch (err: any) {
+          if (err?.message === 'PSP_NOT_CONFIGURED') {
+            return res.status(503).json({
+              error: 'Payment gateway not configured',
+              code: 'PSP_NOT_CONFIGURED',
+            });
+          }
+          if (err?.message === 'PAYMENT_METHOD_UPDATE_UNSUPPORTED') {
+            return res.status(409).json({
+              error: 'Hosted payment method updates are not supported by the active payment provider.',
+              code: 'PAYMENT_METHOD_UPDATE_UNSUPPORTED',
+            });
+          }
+          if (err?.message === 'MISSING_SUBSCRIPTION_TOKEN') {
+            return res.status(409).json({
+              error:
+                'An active paid subscription with a saved PayFast mandate is required to update your payment card.',
+              code: 'SUBSCRIPTION_TOKEN_REQUIRED',
+            });
+          }
+          console.error('[Billing] Failed to create payment method update session:', err);
+          return sendSafeError(res, err, { message: 'Failed to create payment method update session' });
+        }
+      }
+
       // Recurring workspace subscription checkout flow (planId: 'pro' | 'team' | 'enterprise')
       if (body.planId !== undefined) {
         const tenantId = getAuthorizedTenantId(res);
@@ -3411,9 +3503,7 @@ async function startServer() {
       }
 
       const checkoutUrlConfig = getCheckoutUrlConfigFromEnv(PORT);
-      const defaultSuccessPath = body.paymentMethodUpdate
-        ? '/app/settings?tab=billing&billing=card_updated'
-        : '/app/settings?tab=billing&billing=success';
+      const defaultSuccessPath = '/app/settings?tab=billing&billing=success';
       const validatedReturnUrl = resolveOptionalCheckoutRedirectUrl(
         body.returnUrl,
         defaultSuccessPath,
@@ -3885,16 +3975,23 @@ async function startServer() {
       const planId = storedSub?.planId && isPlanTier(storedSub.planId) ? storedSub.planId : 'free';
       const plan = PLAN_CATALOG[planId];
 
-      const isFreeRolledOver =
-        storedSub?.planId === 'free' &&
-        storedSub.status === 'active' &&
-        isFreePlanPeriodExpired(storedSub.currentPeriodEnd);
+      const quotaWindowExpired = storedSub ? isQuotaWindowExpired(storedSub) : false;
+      const annualWindow = storedSub ? evaluateAnnualQuotaWindow(storedSub) : null;
 
       const subscription = storedSub
         ? sanitizeSubscriptionForClient({
             ...storedSub,
             billingCycle: storedSub.billingCycle || (planId === 'free' ? undefined : 'monthly'),
-            exportsUsed: isFreeRolledOver ? 0 : Number(storedSub.exportsUsed || 0),
+            exportsUsed: quotaWindowExpired ? 0 : Number(storedSub.exportsUsed || 0),
+            ...(annualWindow?.isAnnual
+              ? {
+                  quotaPeriodEnd:
+                    annualWindow.nextQuotaPeriodEnd ??
+                    annualWindow.currentQuotaPeriodEnd ??
+                    storedSub.quotaPeriodEnd ??
+                    null,
+                }
+              : {}),
             exportQuota: storedSub.exportQuota ?? plan.exportQuota,
             maxUsers: storedSub.maxUsers ?? plan.maxUsers,
             monthlyPriceZar: storedSub.monthlyPriceZar ?? plan.monthlyPriceZar,
@@ -4488,6 +4585,10 @@ async function startServer() {
             subscription.status === 'active' &&
             !subscription.cancelAtPeriodEnd
         );
+        const hasGatewayToken = Boolean(
+          typeof subscription?.gatewaySubscriptionToken === 'string' &&
+            subscription.gatewaySubscriptionToken.trim().length > 0
+        );
 
         return res.json({
           portalUrl: "/app/settings?tab=billing",
@@ -4499,7 +4600,7 @@ async function startServer() {
             canCancel: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
             canDowngradeToFree: Boolean(subscription && subscription.planId !== 'free' && !subscription.cancelAtPeriodEnd),
             canDownloadInvoices: true,
-            canUpdatePaymentMethod: isPaidActive,
+            canUpdatePaymentMethod: isPaidActive && hasGatewayToken,
             canPurchaseCreditPacks: true,
           },
           actions: {
