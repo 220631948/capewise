@@ -3,12 +3,13 @@
  * FILE: src/pages/DevelopersPage.tsx
  * PURPOSE:
  *   Public developer portal (/developers) under PublicLayout exposing the
- *   11-tool CapeWise Geospatial MCP v2 server catalog, copy-paste Claude
+ *   41-tool CapeWise Geospatial MCP v2 server catalog, copy-paste Claude
  *   Desktop and Cursor client configs, ZAR subscription quotas, and an
  *   interactive rate-limited live sandbox preview on public reference data.
  *
  * RESPONSIBILITIES:
- *   - Render the 11 advertised MCP v2 tools from public/.well-known/mcp.json
+ *   - Render the 41 advertised MCP v2 tools from src/mcp/mcpToolMetadata.ts
+ *     with tier and category filtering
  *   - Provide copy-paste Claude Desktop and Cursor MCP client configurations
  *   - Allow unauthenticated developers to run rate-limited read-only sandbox
  *     queries against POST /api/mcp/sandbox
@@ -19,7 +20,7 @@
  *   Public lazy-loaded page route ('/developers') mounted inside PublicLayout.
  *
  * KEY ELEMENTS:
- *   - MCP_TOOL_CATALOG (11 tools matching public/.well-known/mcp.json)
+ *   - MCP_TOOL_CATALOG (41 tools from src/mcp/mcpToolMetadata.ts matching public/.well-known/mcp.json)
  *   - SANDBOX_PRESETS (4 allowlisted read-only advisory preview presets)
  *   - DevelopersPage
  *
@@ -28,6 +29,7 @@
  *   - lucide-react
  *   - @/hooks/useRouteMeta
  *   - @/contexts/AuthContext (useOptionalAuth)
+ *   - @/mcp/mcpToolMetadata (MCP_TOOL_METADATA, MCP_TOOL_CATEGORIES, counts)
  *   - @/services/billing/planCatalog (listPublicPlans)
  *   - @/utils/formatters (formatZar)
  *
@@ -54,96 +56,21 @@ import {
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
+import {
+  MCP_CORE_TOOL_COUNT,
+  MCP_TOOL_CATEGORIES,
+  MCP_TOOL_METADATA,
+  MCP_TOTAL_TOOL_COUNT,
+  type McpToolMetadataItem,
+} from '@/mcp/mcpToolMetadata';
 import { listPublicPlans } from '@/services/billing/planCatalog';
 import { formatZar } from '@/utils/formatters';
 
-export interface McpToolCatalogItem {
-  name: string;
-  tier: 'core' | 'all';
-  category: string;
-  description: string;
-  sandboxReady: boolean;
-}
+export type McpToolCatalogItem = McpToolMetadataItem;
 
-export const MCP_TOOL_CATALOG: readonly McpToolCatalogItem[] = [
-  {
-    name: 'capewise_health',
-    tier: 'core',
-    category: 'Diagnostics',
-    description: 'Reports MCP v2 version, active tool tier, coordinate invariants, and CoCT mirror health.',
-    sandboxReady: true,
-  },
-  {
-    name: 'search_parcels',
-    tier: 'core',
-    category: 'Cadastre',
-    description: 'Sub-5ms search across Cape Town erf numbers, street addresses, and suburb allotments.',
-    sandboxReady: true,
-  },
-  {
-    name: 'get_property_dossier',
-    tier: 'core',
-    category: 'Property Intelligence',
-    description: 'Aggregates parcel zoning, municipal valuation, and spatial context with zero-invention envelopes.',
-    sandboxReady: false,
-  },
-  {
-    name: 'compute_zoning_envelope',
-    tier: 'core',
-    category: 'Planning & Bulk',
-    description: 'Calculates Cape Town DMS 2015 floor factor, coverage, height, and statutory bulk limits.',
-    sandboxReady: true,
-  },
-  {
-    name: 'calculate_municipal_rates',
-    tier: 'core',
-    category: 'Municipal Rates',
-    description: 'Computes City of Cape Town MPRA property rates, rebates, and utility availability estimates.',
-    sandboxReady: true,
-  },
-  {
-    name: 'query_overpass_transit',
-    tier: 'core',
-    category: 'Mobility',
-    description: 'Queries nearby MyCiTi, Metrorail, and public transit stops around WGS84 parcel coordinates.',
-    sandboxReady: false,
-  },
-  {
-    name: 'get_satellite_ndvi',
-    tier: 'core',
-    category: 'Earth Observation',
-    description: 'Retrieves Sentinel-2 L2A spectral vegetation (NDVI) telemetry with low-cloud fallback.',
-    sandboxReady: false,
-  },
-  {
-    name: 'development_pipeline',
-    tier: 'core',
-    category: 'Development',
-    description: 'Inspects nearby Cape Town building plans and approved development pipeline activity.',
-    sandboxReady: false,
-  },
-  {
-    name: 'grid_capacity',
-    tier: 'core',
-    category: 'Infrastructure',
-    description: 'Checks municipal substation and electrical grid feeder capacity indicators.',
-    sandboxReady: false,
-  },
-  {
-    name: 'suburb_stress_profile',
-    tier: 'all',
-    category: 'Suburb Analytics',
-    description: 'Surfaces suburb-level valuation and infrastructure stress governance rules and endpoints.',
-    sandboxReady: false,
-  },
-  {
-    name: 'c3_service_velocity',
-    tier: 'all',
-    category: 'Service Delivery',
-    description: 'Measures aggregate City of Cape Town C3 open service request counts per suburb.',
-    sandboxReady: false,
-  },
-] as const;
+export const MCP_TOOL_CATALOG: readonly McpToolCatalogItem[] = MCP_TOOL_METADATA;
+
+type ToolTierFilter = 'all-tools' | 'core' | 'paid';
 
 type SandboxToolId =
   | 'search_parcels'
@@ -210,12 +137,33 @@ const ZAR_FORMAT_OPTIONS = {
 export const DevelopersPage: React.FC = () => {
   useRouteMeta({
     title: 'Developers & Geospatial MCP Portal — CapeWise GIS',
-    description:
-      'Test the 11-tool CapeWise Geospatial MCP v2 server in a live read-only sandbox, copy Claude Desktop or Cursor configs, and compare ZAR API quotas.',
+    description: `Test the ${MCP_TOTAL_TOOL_COUNT}-tool CapeWise Geospatial MCP v2 server in a live read-only sandbox, copy Claude Desktop or Cursor configs, and compare ZAR API quotas.`,
   });
 
   const user = useOptionalAuth()?.user ?? null;
   const plans = useMemo(() => listPublicPlans(), []);
+
+  // Tool catalog filters
+  const [tierFilter, setTierFilter] = useState<ToolTierFilter>('all-tools');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+
+  const paidToolCount = MCP_TOTAL_TOOL_COUNT - MCP_CORE_TOOL_COUNT;
+  const filteredTools = useMemo(
+    () =>
+      MCP_TOOL_CATALOG.filter((tool) => {
+        if (tierFilter === 'core' && tool.tier !== 'core') {
+          return false;
+        }
+        if (tierFilter === 'paid' && tool.tier !== 'all') {
+          return false;
+        }
+        if (categoryFilter !== 'all' && tool.category !== categoryFilter) {
+          return false;
+        }
+        return true;
+      }),
+    [tierFilter, categoryFilter],
+  );
 
   // Client snippet state
   const [activeClientTab, setActiveClientTab] = useState<ClientConfigTab>('claude-desktop');
@@ -312,7 +260,7 @@ export const DevelopersPage: React.FC = () => {
               <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
               <span>CapeWise Geospatial MCP v2.0.0</span>
               <span aria-hidden="true">·</span>
-              <span>11 Spatial Tools</span>
+              <span>{MCP_TOTAL_TOOL_COUNT} Spatial Tools</span>
             </div>
 
             <h1 className="font-display font-bold text-3xl sm:text-5xl tracking-tight text-fg-primary leading-tight">
@@ -638,7 +586,7 @@ export const DevelopersPage: React.FC = () => {
         </div>
       </section>
 
-      {/* 11-Tool MCP Catalog */}
+      {/* MCP Tool Catalog */}
       <section className="border-t border-border-subtle bg-elevated/30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -648,19 +596,74 @@ export const DevelopersPage: React.FC = () => {
                 <span>Advertised Tool Surface</span>
               </div>
               <h2 className="font-display font-bold text-2xl sm:text-3xl text-fg-primary mt-1">
-                11 Geospatial MCP Tools
+                {MCP_TOTAL_TOOL_COUNT} Geospatial MCP Tools
               </h2>
               <p className="text-sm text-fg-secondary mt-1">
-                Free Sandbox unlocks the <code className="font-mono text-fg-primary">core</code> tier; Pro, Team,
-                and Enterprise unlock <code className="font-mono text-fg-primary">all</code> 11 tools.
+                Free Sandbox unlocks the <code className="font-mono text-fg-primary">core</code> tier (
+                {MCP_CORE_TOOL_COUNT} tools); Pro, Team, and Enterprise unlock{' '}
+                <code className="font-mono text-fg-primary">all</code> {MCP_TOTAL_TOOL_COUNT} tools (
+                {paidToolCount} additional paid-tier tools).
               </p>
+            </div>
+            <div className="text-xs font-mono text-fg-secondary">
+              Showing {filteredTools.length} of {MCP_TOTAL_TOOL_COUNT} tools
+            </div>
+          </div>
+
+          {/* Tier & Category Filters */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter tools by plan tier">
+              {(
+                [
+                  { id: 'all-tools', label: `All Tools (${MCP_TOTAL_TOOL_COUNT})` },
+                  { id: 'core', label: `Core · Free Sandbox (${MCP_CORE_TOOL_COUNT})` },
+                  { id: 'paid', label: `Paid · All-Tier (${paidToolCount})` },
+                ] as const
+              ).map((option) => {
+                const active = tierFilter === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setTierFilter(option.id)}
+                    className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
+                      active
+                        ? 'border-primary-500 bg-primary-500/15 text-primary-400'
+                        : 'border-border-control bg-elevated text-fg-secondary hover:text-fg-primary'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="mcp-category-filter" className="text-xs font-semibold text-fg-secondary whitespace-nowrap">
+                Category
+              </label>
+              <select
+                id="mcp-category-filter"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <option value="all">All Categories ({MCP_TOOL_CATEGORIES.length})</option>
+                {MCP_TOOL_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {MCP_TOOL_CATALOG.map((tool) => (
+            {filteredTools.map((tool) => (
               <div
                 key={tool.name}
+                data-mcp-tool-card={tool.name}
                 className="rounded-2xl border border-border-default bg-elevated p-5 flex flex-col justify-between gap-3"
               >
                 <div className="space-y-2">
@@ -678,12 +681,14 @@ export const DevelopersPage: React.FC = () => {
                   </div>
                   <p className="text-xs text-fg-secondary leading-relaxed">{tool.description}</p>
                 </div>
-                <div className="flex items-center justify-between pt-2 border-t border-border-subtle text-[11px] font-mono text-fg-secondary">
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-subtle text-[11px] font-mono text-fg-secondary">
                   <span>{tool.category}</span>
                   {tool.sandboxReady ? (
                     <span className="text-state-success font-semibold">Sandbox preview</span>
+                  ) : tool.requiresAuth ? (
+                    <span>API key or Bearer</span>
                   ) : (
-                    <span>API key required</span>
+                    <span>Public / API key</span>
                   )}
                 </div>
               </div>

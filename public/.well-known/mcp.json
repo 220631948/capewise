@@ -15,11 +15,12 @@
       "api-key"
     ],
     "caveats": {
-      "apiKey": "API-key and unbound stdio sessions may invoke public Tier-0/Tier-1 and legacy spatial tools only. The 26 bridged agent-core tools marked requiresAuth require a verified firebase-id-token-bearer session.",
-      "firebaseIdTokenBearer": "Required for all 26 auth-gated bridged agent-core tools and tenant-scoped operations."
+      "apiKey": "Verified cw_live_* tenant API keys receive a bound tenant actorContext and unlock all 26 requiresAuth bridged agent-core tools on all-tier plans (Pro, Team, Enterprise). Free Sandbox keys are scoped to the 7 core tools.",
+      "firebaseIdTokenBearer": "Verified Firebase ID token Bearer sessions receive a bound user actorContext and unlock all 26 requiresAuth bridged agent-core tools on all-tier plans and tenant-scoped operations.",
+      "unboundStdio": "Unbound sessions (such as local stdio without a verified actorContext) may invoke only the 15 public tools and cannot call the 26 requiresAuth bridged tools."
     },
     "toolAuth": {
-      "apiKeyOrFirebase": [
+      "publicOrUnbound": [
         "search_parcels",
         "get_property_dossier",
         "compute_zoning_envelope",
@@ -36,7 +37,7 @@
         "c3_service_velocity",
         "suburb_stress_profile"
       ],
-      "firebaseIdTokenBearerOnly": [
+      "verifiedApiKeyOrFirebaseBearer": [
         "spatial_buffer",
         "spatial_corridor_buffer",
         "spatial_intersection",
