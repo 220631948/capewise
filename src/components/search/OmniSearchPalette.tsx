@@ -48,6 +48,12 @@
  *     and onSelectResult callback
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Locked docked header search trigger container and button to
+ *     min-h-[44px] h-11, deferred expansion from sm: to lg: (w-fit lg:w-full),
+ *     replaced whitespace-normal break-words with truncate whitespace-nowrap on
+ *     the placeholder span, and shortened the visible placeholder to
+ *     "Search pages, address, erf" (preserving the full aria-label) so it stays
+ *     single-line without clipping under WCAG 2.2 SC 1.4.12 text spacing.
  *   - 2026-12-31: Wired AI spatial queries directly into mapFilterStore via
  *     mapSpatialQueryFiltersToMapFilters (removing dead omni:apply-spatial-filters
  *     and unread location.state.spatialFilters); wired GIS layer toggles to
@@ -1260,7 +1266,7 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
       {/* 1. Primary Search Trigger Input (Docked in Header / Toolbar) */}
       <div
         className={cn(
-          "relative flex items-center min-h-[44px] h-auto min-w-0 w-auto sm:w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl p-0 sm:px-3 sm:py-1.5 transition-all duration-200 shadow-xs group",
+          "relative flex items-center min-h-[44px] h-11 min-w-0 w-fit lg:w-full max-w-md bg-surface-100/90 hover:bg-surface-200/80 border border-surface-200 rounded-xl p-0 lg:px-3 lg:py-1.5 transition-all duration-200 shadow-xs group",
           className
         )}
       >
@@ -1268,15 +1274,15 @@ export const OmniSearchPalette: React.FC<OmniSearchPaletteProps> = ({
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Search pages, address, erf, AI spatial query, layers"
-          className="flex items-center justify-center sm:justify-start sm:flex-1 shrink-0 min-w-[44px] sm:min-w-0 min-h-[44px] h-auto text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          className="flex items-center justify-center lg:justify-start lg:flex-1 shrink-0 min-w-[44px] lg:min-w-0 min-h-[44px] h-11 text-left bg-transparent border-none p-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         >
-          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 sm:mr-2" />
-          <span className="hidden sm:inline text-xs text-surface-700 select-none whitespace-normal break-words leading-snug pr-2 flex-1 min-w-0 font-medium">
-            Search pages, address, erf, AI spatial query, layers
+          <Search className="w-4 h-4 text-surface-500 group-hover:text-primary-500 transition-colors shrink-0 lg:mr-2" />
+          <span className="hidden lg:inline text-xs text-surface-700 select-none truncate whitespace-nowrap leading-snug pr-2 flex-1 min-w-0 font-medium">
+            Search pages, address, erf
           </span>
         </button>
-        <div className="hidden sm:flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
-          <kbd aria-hidden="true" className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold text-surface-700 bg-surface-200/60 border border-surface-300/60 rounded shadow-2xs">
+        <div className="hidden lg:flex items-center gap-1.5 shrink-0 ml-2 pointer-events-none">
+          <kbd aria-hidden="true" className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold text-surface-700 bg-surface-200/60 border border-surface-300/60 rounded shadow-2xs">
             <span>⌘</span>
             <span>K</span>
           </kbd>

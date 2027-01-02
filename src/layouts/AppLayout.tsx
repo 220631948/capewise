@@ -38,6 +38,10 @@
  *     rendered layout chrome wrapping child route content via <Outlet/>
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Removed sm:min-w-[12rem] and z-50 from the header search slot
+ *     wrapper so it shrinks inside its flex parent without overlapping sibling
+ *     controls; tightened tablet header padding/gaps and deferred | EPSG:4326
+ *     to xl:inline.
  *   - 2026-12-31: Wired OmniSearchPalette to shared mapLayerStore (activeLayers
  *     and onToggleLayer) and guarded onSelectResult with extractValidLngLat
  *     without redundant /app/map navigation when already on the map route.
@@ -438,7 +442,7 @@ export const AppLayout = () => {
 
         {/* Top Global Command Navigation Header (Jakob's Law) */}
         <header className={cn(
-          "shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-6 py-1.5 z-20 transition-all flex-wrap",
+          "shrink-0 border-b border-surface-200 bg-surface-50/90 backdrop-blur-md text-surface-900 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 lg:px-6 py-1.5 z-20 transition-all flex-wrap",
           showFullscreenElements
             ? "hidden"
             : "flex min-h-14 sm:min-h-16 h-auto"
@@ -476,7 +480,7 @@ export const AppLayout = () => {
             </button>
 
             {/* Unified Omni-Search & Command Palette Bar */}
-            <div className="relative shrink-0 sm:flex-1 sm:min-w-[12rem] max-w-full sm:max-w-md z-50">
+            <div className="relative flex-1 min-w-0 max-w-full sm:max-w-md">
                <OmniSearchPalette
                   activeLayers={activeLayers}
                   onToggleLayer={mapLayerStore.toggleLayer}
@@ -506,7 +510,7 @@ export const AppLayout = () => {
           </div>
 
           {/* Top-Right action items list */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 lg:gap-3 shrink-0">
             {/* Unified Connectivity Health & Projection Pill */}
             <button
               type="button"
@@ -538,8 +542,8 @@ export const AppLayout = () => {
                   <span>Live sync</span>
                 </>
               )}
-              <span className="hidden lg:inline opacity-60" aria-hidden="true">|</span>
-              <span className="hidden lg:inline font-mono" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
+              <span className="hidden xl:inline opacity-60" aria-hidden="true">|</span>
+              <span className="hidden xl:inline font-mono" title="WGS84 Geographic Coordinate System">EPSG:4326</span>
             </button>
             <span id={connectivityDescId} className="sr-only">
               Click to re-check geospatial gateways
