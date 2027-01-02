@@ -21,10 +21,14 @@ import { createRequireAuth, type RequesterIdentity } from './authGuard.ts';
 import {
   buildMcpQuotaExceededRpcError,
   checkAndIncrementTenantMcpQuota,
+  countMcpToolCalls,
   createGetMcpUsageHandler,
   getTenantMcpQuotaStatus,
   getUtcMonthKey,
   isMcpToolCallPayload,
+  McpQuotaUnavailableError,
+  resolveMcpQuotaSubject,
+  resolveTenantMcpPlan,
 } from './mcpQuotaService.ts';
 
 interface InMemoryStore {
@@ -35,7 +39,14 @@ interface InMemoryStore {
   incrementCalls: number[];
 }
 
-function createFakeDb(store: InMemoryStore) {
+interface FakeDbOptions {
+  failSubscriptionRead?: Error;
+  failQuotaRead?: Error;
+  failTransaction?: Error;
+  asyncReadDelayMs?: number;
+}
+
+function createFakeDb(store: InMemoryStore, options: FakeDbOptions = {}) {
   const applyIncrement = (current: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> => {
     const next = { ...current };
     for (const [k, v] of Object.entries(patch)) {
@@ -56,13 +67,66 @@ function createFakeDb(store: InMemoryStore) {
     return next;
   };
 
+  const maybeDelay = async () => {
+    if (options.asyncReadDelayMs && options.asyncReadDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, options.asyncReadDelayMs));
+    } else {
+      await Promise.resolve();
+    }
+  };
+
+  let txTail: Promise<unknown> = Promise.resolve();
+
   const db = {
+    async runTransaction<T>(
+      updateFunction: (tx: {
+        get: (docRef: { get: () => Promise<unknown> }) => Promise<unknown>;
+        set: (
+          docRef: { set: (payload: Record<string, unknown>, opts?: unknown) => Promise<void> },
+          payload: Record<string, unknown>,
+          opts?: unknown,
+        ) => unknown;
+      }) => Promise<T>,
+    ): Promise<T> {
+      const run = async (): Promise<T> => {
+        if (options.failTransaction) {
+          throw options.failTransaction;
+        }
+        const pendingWrites: Array<() => Promise<void>> = [];
+        const tx = {
+          async get(docRef: { get: () => Promise<unknown> }) {
+            return docRef.get();
+          },
+          set(
+            docRef: { set: (payload: Record<string, unknown>, opts?: unknown) => Promise<void> },
+            payload: Record<string, unknown>,
+            opts?: unknown,
+          ) {
+            pendingWrites.push(() => docRef.set(payload, opts));
+            return tx;
+          },
+        };
+        const result = await updateFunction(tx);
+        for (const commit of pendingWrites) {
+          await commit();
+        }
+        return result;
+      };
+
+      const next = txTail.then(run, run);
+      txTail = next.catch(() => {});
+      return next;
+    },
     collection(name: string) {
       if (name === 'subscriptions') {
         return {
           doc(tenantId: string) {
             return {
               async get() {
+                await maybeDelay();
+                if (options.failSubscriptionRead) {
+                  throw options.failSubscriptionRead;
+                }
                 const data = store.subscriptions.get(tenantId);
                 return { exists: Boolean(data), data: () => (data ? { ...data } : undefined) };
               },
@@ -92,6 +156,10 @@ function createFakeDb(store: InMemoryStore) {
                     const key = `${tenantId}/${sub}/${docId}`;
                     return {
                       async get() {
+                        await maybeDelay();
+                        if (sub === 'system_internal' && options.failQuotaRead) {
+                          throw options.failQuotaRead;
+                        }
                         const map = sub === 'system_internal' ? store.quotaDocs : store.tenantApiKeys;
                         const data = map.get(key);
                         return { exists: Boolean(data), data: () => (data ? { ...data } : undefined) };
@@ -370,6 +438,269 @@ describe('Monthly MCP quota metering & HTTP 429 JSON-RPC error', () => {
         headers: { Authorization: 'Bearer token-a' },
       });
       assert.equal(crossRes.status, 403);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  test('fails closed with McpQuotaUnavailableError and reports to Sentry when getDb() returns null', async () => {
+    const captured: Array<{ err: unknown; context: unknown }> = [];
+    const captureException = (err: unknown, context?: unknown) => {
+      captured.push({ err, context });
+      return 'evt-null-db';
+    };
+    const deps = {
+      getDb: () => null,
+      increment: (n: number) => ({ __inc: n }),
+      captureException,
+    };
+
+    await assert.rejects(
+      () => resolveTenantMcpPlan('tenant-pro', deps),
+      (err: unknown) => err instanceof McpQuotaUnavailableError && err.reason === 'db_uninitialized',
+    );
+    await assert.rejects(
+      () => getTenantMcpQuotaStatus('tenant-pro', deps),
+      (err: unknown) => err instanceof McpQuotaUnavailableError && err.reason === 'db_uninitialized',
+    );
+    await assert.rejects(
+      () => checkAndIncrementTenantMcpQuota('tenant-pro', deps),
+      (err: unknown) => err instanceof McpQuotaUnavailableError && err.reason === 'db_uninitialized',
+    );
+
+    assert.equal(captured.length, 3);
+  });
+
+  test('Firestore UNAVAILABLE read errors never downgrade Pro to Free and report via Sentry', async () => {
+    const fixedNow = new Date('2026-12-30T12:00:00.000Z');
+    const store: InMemoryStore = {
+      subscriptions: new Map([
+        [
+          'tenant-pro',
+          {
+            tenantId: 'tenant-pro',
+            planId: 'pro',
+            status: 'active',
+            currentPeriodEnd: '2027-01-30T00:00:00.000Z',
+          },
+        ],
+      ]),
+      quotaDocs: new Map(),
+      apiKeyHashes: new Map(),
+      tenantApiKeys: new Map(),
+      incrementCalls: [],
+    };
+    const unavailableErr = new Error('14 UNAVAILABLE: Firestore transient outage');
+    const captured: Array<{ err: unknown; context: unknown }> = [];
+    const captureException = (err: unknown, context?: unknown) => {
+      captured.push({ err, context });
+      return 'evt-firestore';
+    };
+
+    const { db: subFailDb, increment } = createFakeDb(store, { failSubscriptionRead: unavailableErr });
+    const subFailDeps = { getDb: () => subFailDb, increment, now: () => fixedNow, captureException };
+
+    await assert.rejects(
+      () => resolveTenantMcpPlan('tenant-pro', subFailDeps),
+      (err: unknown) => err instanceof McpQuotaUnavailableError && err.reason === 'subscription_read_failed',
+    );
+    await assert.rejects(
+      () => checkAndIncrementTenantMcpQuota('tenant-pro', subFailDeps),
+      (err: unknown) => err instanceof McpQuotaUnavailableError && err.reason === 'quota_transaction_failed',
+    );
+    assert.deepEqual(store.incrementCalls, []);
+    assert.equal(captured.length, 2);
+    assert.equal(captured[0].err, unavailableErr);
+
+    const { db: quotaFailDb } = createFakeDb(store, { failQuotaRead: unavailableErr });
+    const quotaFailDeps = { getDb: () => quotaFailDb, increment, now: () => fixedNow, captureException };
+    await assert.rejects(
+      () => getTenantMcpQuotaStatus('tenant-pro', quotaFailDeps),
+      (err: unknown) => err instanceof McpQuotaUnavailableError && err.reason === 'usage_read_failed',
+    );
+    await assert.rejects(
+      () => checkAndIncrementTenantMcpQuota('tenant-pro', quotaFailDeps),
+      (err: unknown) => err instanceof McpQuotaUnavailableError && err.reason === 'quota_transaction_failed',
+    );
+    assert.equal(captured.length, 4);
+  });
+
+  test('10 concurrent calls at 99/100 allow exactly 1 call, reject 9, and persist usage 100', async () => {
+    const fixedNow = new Date('2026-12-30T12:00:00.000Z');
+    const month = getUtcMonthKey(fixedNow);
+    const store: InMemoryStore = {
+      subscriptions: new Map(),
+      quotaDocs: new Map([
+        ['tenant-burst/system_internal/quotaUsage', { mcpCalls: { [month]: 99 } }],
+      ]),
+      apiKeyHashes: new Map(),
+      tenantApiKeys: new Map(),
+      incrementCalls: [],
+    };
+    const { db, increment } = createFakeDb(store, { asyncReadDelayMs: 5 });
+    const deps = { getDb: () => db, increment, now: () => fixedNow };
+
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => checkAndIncrementTenantMcpQuota('tenant-burst', deps)),
+    );
+
+    const allowed = results.filter((r) => r.allowed);
+    const rejected = results.filter((r) => !r.allowed);
+    assert.equal(allowed.length, 1);
+    assert.equal(rejected.length, 9);
+    assert.equal(allowed[0].status.used, 100);
+    assert.equal(allowed[0].status.remaining, 0);
+    assert.deepEqual(store.incrementCalls, [1]);
+
+    const storedDoc = store.quotaDocs.get('tenant-burst/system_internal/quotaUsage') as { mcpCalls: Record<string, number> };
+    assert.equal(storedDoc.mcpCalls[month], 100);
+  });
+
+  test('countMcpToolCalls counts single, batched, nested, repeated-ref, and malformed payloads accurately', () => {
+    assert.equal(countMcpToolCalls(null), 0);
+    assert.equal(countMcpToolCalls({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), 0);
+    assert.equal(countMcpToolCalls({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {} }), 1);
+
+    const batch5 = Array.from({ length: 5 }, (_, i) => ({
+      jsonrpc: '2.0',
+      id: i + 1,
+      method: 'tools/call',
+      params: { name: 'search_parcels' },
+    }));
+    assert.equal(countMcpToolCalls(batch5), 5);
+
+    const sharedCall = { jsonrpc: '2.0', id: 1, method: 'tools/call' };
+    assert.equal(countMcpToolCalls([sharedCall, sharedCall, { method: 'ping' }, null, 'bad']), 2);
+    assert.equal(countMcpToolCalls([[sharedCall], { method: 'tools/call' }]), 2);
+
+    const cyclic: unknown[] = [sharedCall];
+    cyclic.push(cyclic);
+    assert.equal(countMcpToolCalls(cyclic), 1);
+  });
+
+  test('batch callCount rejects oversized batch at 99/100 without incrementing and reports accurate remaining count', async () => {
+    const fixedNow = new Date('2026-12-30T12:00:00.000Z');
+    const month = getUtcMonthKey(fixedNow);
+    const store: InMemoryStore = {
+      subscriptions: new Map(),
+      quotaDocs: new Map([
+        ['tenant-batch/system_internal/quotaUsage', { mcpCalls: { [month]: 99 } }],
+      ]),
+      apiKeyHashes: new Map(),
+      tenantApiKeys: new Map(),
+      incrementCalls: [],
+    };
+    const { db, increment } = createFakeDb(store);
+    const deps = { getDb: () => db, increment, now: () => fixedNow };
+
+    const rejectedBatch = await checkAndIncrementTenantMcpQuota('tenant-batch', deps, { callCount: 5 });
+    assert.equal(rejectedBatch.allowed, false);
+    assert.equal(rejectedBatch.status.used, 99);
+    assert.equal(rejectedBatch.status.remaining, 1);
+    assert.deepEqual(store.incrementCalls, []);
+
+    const rpcErr = buildMcpQuotaExceededRpcError(rejectedBatch.status, null);
+    assert.equal(rpcErr.error.code, -32029);
+    assert.equal(rpcErr.error.data.remaining, 1);
+
+    // Exact-fit batch of 3 at 97/100 increments atomically by 3
+    store.quotaDocs.set('tenant-batch/system_internal/quotaUsage', { mcpCalls: { [month]: 97 } });
+    const allowedBatch = await checkAndIncrementTenantMcpQuota('tenant-batch', deps, { callCount: 3 });
+    assert.equal(allowedBatch.allowed, true);
+    assert.equal(allowedBatch.status.used, 100);
+    assert.equal(allowedBatch.status.remaining, 0);
+    assert.deepEqual(store.incrementCalls, [3]);
+
+    // Invalid callCount rejected synchronously/as RangeError
+    await assert.rejects(() => checkAndIncrementTenantMcpQuota('tenant-batch', deps, { callCount: 0 }), RangeError);
+    await assert.rejects(() => checkAndIncrementTenantMcpQuota('tenant-batch', deps, { callCount: -1 }), RangeError);
+    await assert.rejects(() => checkAndIncrementTenantMcpQuota('tenant-batch', deps, { callCount: 1.5 }), RangeError);
+  });
+
+  test('resolveMcpQuotaSubject meters tenant callers, tenantless Bearer users, and preserves legacy service keys', () => {
+    assert.deepEqual(
+      resolveMcpQuotaSubject({ authMode: 'bearer', ownerUid: 'uid-1', tenantId: 'tenant-a' }, null),
+      { kind: 'metered', subjectId: 'tenant-a', isUserScoped: false },
+    );
+    assert.deepEqual(
+      resolveMcpQuotaSubject({ authMode: 'bearer', ownerUid: 'uid-1', tenantId: null }, null),
+      { kind: 'metered', subjectId: 'user:uid-1', isUserScoped: true },
+    );
+    assert.deepEqual(
+      resolveMcpQuotaSubject({ authMode: 'bearer', ownerUid: null, tenantId: null }, null),
+      { kind: 'forbidden' },
+    );
+    assert.deepEqual(
+      resolveMcpQuotaSubject({ authMode: 'api_key', ownerUid: 'apikey:k1', tenantId: 'tenant-a' }, 'tenant-a'),
+      { kind: 'metered', subjectId: 'tenant-a', isUserScoped: false },
+    );
+    assert.deepEqual(
+      resolveMcpQuotaSubject({ authMode: 'api_key', ownerUid: null, tenantId: null }, null),
+      { kind: 'unmetered_service_key' },
+    );
+  });
+
+  test('GET /api/mcp/usage returns HTTP 500 via sendSafeError and reports to Sentry on Firestore read failure', async () => {
+    const fixedNow = new Date('2026-12-30T12:00:00.000Z');
+    const store: InMemoryStore = {
+      subscriptions: new Map(),
+      quotaDocs: new Map(),
+      apiKeyHashes: new Map(),
+      tenantApiKeys: new Map(),
+      incrementCalls: [],
+    };
+    const captured: unknown[] = [];
+    const { db, increment } = createFakeDb(store, {
+      failQuotaRead: new Error('14 UNAVAILABLE: quotaUsage read failed'),
+    });
+
+    const identities: Record<string, RequesterIdentity> = {
+      'token-a': { uid: 'u-a', email: 'a@example.com', role: 'tenant_admin', tenantId: 'tenant-a', isSuperAdmin: false },
+    };
+    const app = express();
+    const requireAuth = createRequireAuth({
+      verifyToken: async (t) => {
+        const id = identities[t];
+        if (!id) throw new Error('bad token');
+        return {
+          uid: id.uid,
+          email: id.email ?? undefined,
+          role: id.role ?? undefined,
+          tenantId: id.tenantId ?? undefined,
+        } as unknown as Awaited<ReturnType<NonNullable<Parameters<typeof createRequireAuth>[0]>['verifyToken']>>;
+      },
+      resolveIdentity: async () => identities['token-a'],
+    });
+    app.get(
+      '/api/mcp/usage',
+      rateLimit({ windowMs: 60_000, max: 100 }),
+      requireAuth,
+      createGetMcpUsageHandler({
+        getDb: () => db,
+        getAdminApp: () => ({}),
+        increment,
+        now: () => fixedNow,
+        captureException: (err: unknown) => {
+          captured.push(err);
+          return 'evt-usage';
+        },
+      }),
+    );
+
+    const server = await new Promise<http.Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address();
+      assert.ok(addr && typeof addr !== 'string');
+      const res = await fetch(`http://127.0.0.1:${addr.port}/api/mcp/usage`, {
+        headers: { Authorization: 'Bearer token-a' },
+      });
+      assert.equal(res.status, 500);
+      const body = (await res.json()) as { error?: string; code?: string; usage?: unknown };
+      assert.equal(body.usage, undefined);
+      assert.equal(body.code, 'INTERNAL_ERROR');
+      assert.ok(captured.length >= 1, 'Sentry captureException must be invoked on Firestore usage read error');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
