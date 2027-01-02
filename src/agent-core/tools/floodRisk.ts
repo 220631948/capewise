@@ -68,7 +68,9 @@ import type {
   ToolResult,
 } from '../types';
 import { EnvironmentalHazardService } from '../../services/spatial/EnvironmentalHazardService';
+import { IN_MEMORY_HAZARD_PROVENANCE } from '../../services/spatial/EnvironmentalHazardRepository';
 import type {
+  EnvironmentalHazardDatasetProvenance,
   EnvironmentalHazardEvaluationOptions,
   EnvironmentalHazardResult,
   EnvironmentalHazardVerdict,
@@ -102,12 +104,13 @@ export interface FloodRiskOutput {
   contributingFactors: string[];
   recommendations: string[];
   advisory: string;
+  datasetProvenance?: EnvironmentalHazardDatasetProvenance;
 }
 
 export type CoordinateHazardEvaluator = (
   lngLat: [number, number] | { lat: number; lng: number } | null | undefined,
   options?: EnvironmentalHazardEvaluationOptions
-) => EnvironmentalHazardResult;
+) => Promise<EnvironmentalHazardResult> | EnvironmentalHazardResult;
 
 function floodIndexFromVerdict(verdict: FloodVerdict): FloodVulnerabilityIndex {
   switch (verdict) {
@@ -211,7 +214,7 @@ function buildAdvisory(result: EnvironmentalHazardResult): string {
 
 export function createFloodRiskTool(
   evaluateCoordinate: CoordinateHazardEvaluator = (lngLat, options) =>
-    EnvironmentalHazardService.evaluateCoordinate(lngLat, options)
+    EnvironmentalHazardService.evaluateCoordinateAsync(lngLat, options)
 ): CapeWiseTool<FloodRiskInput> {
   return {
     name: 'flood_risk',
@@ -263,7 +266,10 @@ export function createFloodRiskTool(
       const center: LngLat = [lon, lat];
       const includeCoastalSetback = input.includeCoastalSetback ?? true;
 
-      const hazardResult = evaluateCoordinate(center, { includeCoastalSetback });
+      const hazardResult = await evaluateCoordinate(center, { includeCoastalSetback });
+      const datasetProvenance: EnvironmentalHazardDatasetProvenance =
+        hazardResult.datasetProvenance ?? { ...IN_MEMORY_HAZARD_PROVENANCE };
+      const datasetSource = datasetProvenance.source || FLOOD_RISK_DATASET_SOURCE;
       const floodVulnerabilityIndex = floodIndexFromVerdict(hazardResult.verdict);
       const contributingFactors = buildContributingFactors(
         hazardResult,
@@ -283,6 +289,7 @@ export function createFloodRiskTool(
         contributingFactors,
         recommendations,
         advisory,
+        datasetProvenance,
       };
 
       const assertions: string[] = [
@@ -301,20 +308,30 @@ export function createFloodRiskTool(
         );
       }
       assertions.push(
-        `Source dataset: ${FLOOD_RISK_DATASET_SOURCE} (promulgated CoCT/WCG/DWS environmental hazard polygons)`
+        `Source dataset: ${datasetSource} (mode=${datasetProvenance.mode}, authoritative=${datasetProvenance.authoritative})`
       );
+      if (datasetProvenance.fallbackReason) {
+        assertions.push(`Provenance note: ${datasetProvenance.fallbackReason}`);
+      }
       assertions.push(
         'Indicative pre-screen only; not an authoritative flood certificate'
       );
 
+      const confidence: EvidenceItem['confidence'] =
+        hazardResult.verdict === 'UNKNOWN'
+          ? 'low'
+          : datasetProvenance.authoritative
+            ? 'high'
+            : 'medium';
+
       const evidence: EvidenceItem = {
         id: `${ctx.traceId}:flood_risk`,
-        source: FLOOD_RISK_DATASET_SOURCE,
-        sourceUrl: FLOOD_RISK_DATASET_SOURCE,
+        source: datasetSource,
+        sourceUrl: datasetSource,
         toolName: 'flood_risk',
         capturedAt: hazardResult.evaluatedAt,
         geometryType: 'point',
-        confidence: hazardResult.verdict === 'UNKNOWN' ? 'low' : 'medium',
+        confidence,
         tier: 0,
         assertions,
       };

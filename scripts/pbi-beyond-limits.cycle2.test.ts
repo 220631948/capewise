@@ -218,7 +218,13 @@ describe('Beyond Limits Cycle 2 — GeoAI Natural-Language Engine & Prompt Parit
     assert.ok(REGISTERED_TOOL_NAMES.has('coct_development_charges'));
     assert.ok(REGISTERED_TOOL_NAMES.has('permitwise_prescreen'));
     assert.ok(REGISTERED_TOOL_NAMES.has('parcel_potential_score'));
-    assert.equal(REGISTERED_TOOL_NAMES.size, 31);
+    assert.ok(REGISTERED_TOOL_NAMES.has('inclusionary_incentive'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('adaptive_reuse_feasibility'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('micro_developer_yield'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('parcel_signage_screen'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('industrial_siting_scorecard'));
+    assert.ok(REGISTERED_TOOL_NAMES.has('social_facility_siting'));
+    assert.equal(REGISTERED_TOOL_NAMES.size, 37);
 
     for (const toolName of REGISTERED_TOOL_NAMES) {
       assert.ok(

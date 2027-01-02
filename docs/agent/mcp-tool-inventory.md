@@ -1,8 +1,9 @@
 <!--
 FILE: docs/agent/mcp-tool-inventory.md
 PURPOSE: Agent capability, contract, or tool-inventory reference.
-LAST-VERIFIED: 2026-12-29
+LAST-VERIFIED: 2027-01-02
 CHANGE NOTES:
+  - 2027-01-02: Added six vertical planning tool adapters (inclusionary_incentive, adaptive_reuse_feasibility, micro_developer_yield, parcel_signage_screen, industrial_siting_scorecard, social_facility_siting) and documented PostGIS async provenance on flood_risk.
   - 2026-12-29: Added coct_municipal_rates Tier-0 planning tool (CoCT FY2026/27 post-SAPOA and FY2025 rates calculator).
   - 2026-12-06: Added development_precedent and heritage_lookup Tier-2 planning tools (Beyond Limits Cycle 2).
   - Added slim documentation header per docs/AGENTS.md header requirement; no content changed.
@@ -54,6 +55,13 @@ There is **no MCP (Model Context Protocol) integration** anywhere in the codebas
 | `grid_capacity` | `gridCapacityService` (DATA-032 `ODP_SPLIT_12/36,37`) | `center, parcelSg26?` | Live CoCT Tx (132kV/66kV) & Dx substation MVA capacity zones |
 | `infrastructure_siting_screen` | `infrastructureSitingService` (DATA-032 + DMS 2015 Item 130 + ODP buffers) | `center, profile, zoningCode?, parcelSg26?, erfAreaSqm?` | Parcel-level 5G mast, EV fast-charging hub, and grid-scale BESS siting scorecard |
 | `stac_sentinel_ndvi` | `sentinelCogSampler` (Element84 STAC + HTTP Range COG) | `bbox? \| center+bufferMeters?, daysLookback?, maxCloudCover?` | Real measured NDVI/NDWI/NBR with SCL cloud/shadow masking |
+| `flood_risk` | `EnvironmentalHazardService.evaluateCoordinateAsync` (PostGIS `public.planning_environmental_hazard_zones` + local seed fallback) | `center, includeCoastalSetback?` | Server-aware PostGIS floodline & coastal setback pre-screen with fail-closed `UNKNOWN` handling |
+| `inclusionary_incentive` | `InclusionaryIncentiveService` (Tier-0, zero egress) | `center, zoningCode?, erfAreaSqm?, parkingZone?, setAsideSharePct?, ...` | SHRZ eligibility, draft inclusionary housing density bonuses, PT1/PT2 parking relief, DC rebates, and UDZ tax incentives |
+| `adaptive_reuse_feasibility` | `AdaptiveReuseFeasibilityService` (Tier-0, zero egress) | `zoningCode?, center?, baselineOfficeGlaM2?, proposedResidentialUnits?, floorPlateDepthMeters?, parkingZone?, ...` | Office-to-residential adaptive reuse feasibility (DMS 2015, daylighting, parking delta, DC credit, UDZ comparison) |
+| `micro_developer_yield` | `microDeveloperYieldScreener` (Tier-0, zero egress) | `zoningCode?, erfAreaSqm?, center?, parkingZone?, averageUnitSizeSqm?, ...` | SR1/SR2/GR1-GR6 SSRU capacity, PT1/PT2 parking relief, MPBL Item 139 DC rebate, and rental yield payback |
+| `parcel_signage_screen` | `ParcelSignageScreenerService` (Tier-1, `esapqa.capetown.gov.za`, `citymaps.capetown.gov.za`) | `center, zoningCode?, erfNumber?, parcelId?` | Outdoor Advertising and Signage By-law Area of Control, HPOZ/coastal/scenic overlays, and SANRAL road frontage |
+| `industrial_siting_scorecard` | `IndustrialSitingScorecardService` (Tier-1, `esapqa.capetown.gov.za`, `citymaps.capetown.gov.za`, `services6.arcgis.com`; PII-scrubbed) | `center, zoningCode?, erfAreaSqm?, proposedGeneratorMw?, proposedFuelStorageM3?, proposedAmmoniaTonnes?` | Industrial & data-centre siting scorecard (GI1/GI2/RI DMS zoning, substation capacity, railway/road proximity, PM10, NEMA EIA / OHS MHI flags) |
+| `social_facility_siting` | `nearestFireStationService` + `socialFacilityWardGapService` (Tier-1, `esapqa.capetown.gov.za`, `citymaps.capetown.gov.za`, `services6.arcgis.com`) | `center?, search?, facilityFocus?, includeIndustrial?, includeSuppressed?, limit?` | ECD centre and primary healthcare clinic siting (nearest CoCT Fire Station + underserved-ward catchment density) |
 
 ### Tier 3: AI / Evidence
 

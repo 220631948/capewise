@@ -107,6 +107,12 @@ export const AGENT_INTENTS = [
   'permitwise_prescreen',
   'parcel_potential_score',
   'corridor_screening',
+  'inclusionary_housing',
+  'parcel_signage_control',
+  'adaptive_reuse',
+  'industrial_siting',
+  'micro_developer_yield',
+  'social_facility_siting',
   'unknown',
 ] as const;
 

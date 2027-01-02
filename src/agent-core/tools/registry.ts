@@ -111,6 +111,21 @@ import { parcelMcdaCompareTool } from './parcelMcdaCompare';
 import { coctDevelopmentChargesTool } from './coctDevelopmentCharges';
 import { permitwisePrescreenTool } from './permitwisePrescreen';
 import { parcelPotentialScoreTool } from './parcelPotentialScore';
+import { inclusionaryIncentiveTool } from './inclusionaryIncentive';
+import { adaptiveReuseFeasibilityTool } from './adaptiveReuseFeasibility';
+import { microDeveloperYieldTool } from './microDeveloperYield';
+import {
+  PARCEL_SIGNAGE_INPUT_SCHEMA,
+  createParcelSignageScreenTool,
+} from './parcelSignageScreen';
+import {
+  INDUSTRIAL_SITING_INPUT_SCHEMA,
+  createIndustrialSitingScorecardTool,
+} from './industrialSitingScorecard';
+import {
+  SOCIAL_FACILITY_SITING_INPUT_SCHEMA,
+  createSocialFacilitySitingTool,
+} from './socialFacilitySiting';
 
 export type {
   CapeWiseTool,
@@ -166,6 +181,12 @@ export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
   'coct_development_charges',
   'permitwise_prescreen',
   'parcel_potential_score',
+  'inclusionary_incentive',
+  'adaptive_reuse_feasibility',
+  'micro_developer_yield',
+  'parcel_signage_screen',
+  'industrial_siting_scorecard',
+  'social_facility_siting',
 ]);
 
 /**
@@ -513,6 +534,12 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
   coct_development_charges: coctDevelopmentChargesTool.inputSchema,
   permitwise_prescreen: permitwisePrescreenTool.inputSchema,
   parcel_potential_score: parcelPotentialScoreTool.inputSchema,
+  inclusionary_incentive: inclusionaryIncentiveTool.inputSchema,
+  adaptive_reuse_feasibility: adaptiveReuseFeasibilityTool.inputSchema,
+  micro_developer_yield: microDeveloperYieldTool.inputSchema,
+  parcel_signage_screen: PARCEL_SIGNAGE_INPUT_SCHEMA,
+  industrial_siting_scorecard: INDUSTRIAL_SITING_INPUT_SCHEMA,
+  social_facility_siting: SOCIAL_FACILITY_SITING_INPUT_SCHEMA,
 };
 
 function canonicalizeSchema(value: unknown): string {
@@ -640,6 +667,12 @@ export function createDefaultRegistry(
     widen(coctDevelopmentChargesTool),
     widen(permitwisePrescreenTool),
     widen(parcelPotentialScoreTool),
+    widen(inclusionaryIncentiveTool),
+    widen(adaptiveReuseFeasibilityTool),
+    widen(microDeveloperYieldTool),
+    buildToolWithEgressGuard(createParcelSignageScreenTool, deps),
+    buildToolWithEgressGuard(createIndustrialSitingScorecardTool, deps),
+    buildToolWithEgressGuard(createSocialFacilitySitingTool, deps),
   ];
 
   // Drift guard both directions. A tool built here but missing from
