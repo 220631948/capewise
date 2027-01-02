@@ -38,10 +38,28 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { COCT_ODP_LAYERS } from '../../../registry/gisEndpoints';
 import {
+  COCT_AGSEXT_THEME_BASE,
+  COCT_ODP_LAYERS,
+  isCoctHostCircuitOpen,
+  resetCoctFailoverState,
+} from '../../../registry/gisEndpoints';
+import {
+  DEGRADED_CACHE_TTL_MS,
+  queryCoctOdpLayer,
+} from '../../coctOdpQueryClient';
+import {
+  SIGNAGE_FIELD_PROJECTIONS,
+  SIGNAGE_PARKS_OUT_FIELDS,
+  SIGNAGE_RESIDENTIAL_ZONING_OUT_FIELDS,
+  SIGNAGE_ROAD_CENTERLINE_OUT_FIELDS,
+  SIGNAGE_SCENIC_DRIVES_OUT_FIELDS,
+  SIGNAGE_SCENIC_ROUTES_OUT_FIELDS,
   clearSignageSpatialCache,
+  queryBoundedNearbyResidentialZones,
+  queryBoundedParksOverlay,
   queryBoundedRoadCenterlines,
+  queryBoundedScenicOverlays,
   type BoundedQueryResult,
   type ParkOverlayFeature,
   type ResidentialParcelZoneFeature,
@@ -108,6 +126,7 @@ function makeEmptyLiveResult<T>(endpointUrl: string): BoundedQueryResult<T> {
 describe('Outdoor Advertising & DOOH Siting Workbench', () => {
   beforeEach(() => {
     clearSignageSpatialCache();
+    resetCoctFailoverState();
   });
 
   it('registers verified Scenic Drives (ODP_SPLIT_12/34) and Scenic Routes (ODP_SPLIT_6/5) in gisEndpoints', () => {
@@ -138,7 +157,7 @@ describe('Outdoor Advertising & DOOH Siting Workbench', () => {
               type: 'Feature',
               properties: {
                 OBJECTID: 901,
-                STR_NAME: 'N1 National Highway',
+                ROAD_NAME: 'N1 National Highway',
                 RTE_NR: 'N1',
                 MNT_AUTH: 'SANRAL',
                 OWNRSHP: 'SANRAL',
@@ -167,6 +186,7 @@ describe('Outdoor Advertising & DOOH Siting Workbench', () => {
     assert.equal(first.status, 'LIVE');
     assert.equal(first.fromCache, false);
     assert.equal(first.records.length, 1);
+    assert.equal(first.records[0].streetName, 'N1 National Highway');
     assert.equal(first.records[0].isSanral, true);
     assert.equal(first.records[0].isArterialOrFreeway, true);
     assert.equal(first.records[0].maintenanceAuthority, 'SANRAL');
@@ -174,11 +194,12 @@ describe('Outdoor Advertising & DOOH Siting Workbench', () => {
     assert.equal(first.records[0].speedLimitKmh, 120);
     assert.equal(first.records[0].routeNumber, 'N1');
 
-    // Verify query parameters enforce bounded envelope + EPSG:4326 + record cap
+    // Verify query parameters enforce bounded envelope + EPSG:4326 + record cap + verified outFields
     const parsedUrl = new URL(requestedUrls[0]);
     assert.equal(parsedUrl.searchParams.get('geometryType'), 'esriGeometryEnvelope');
     assert.equal(parsedUrl.searchParams.get('inSR'), '4326');
     assert.equal(parsedUrl.searchParams.get('outSR'), '4326');
+    assert.equal(parsedUrl.searchParams.get('outFields'), SIGNAGE_ROAD_CENTERLINE_OUT_FIELDS);
     assert.ok(parsedUrl.searchParams.get('geometry'), 'geometry envelope must be present');
     assert.equal(parsedUrl.searchParams.get('resultRecordCount'), '150');
 
@@ -189,6 +210,349 @@ describe('Outdoor Advertising & DOOH Siting Workbench', () => {
     });
     assert.equal(second.fromCache, true);
     assert.equal(requestedUrls.length, 1);
+  });
+
+  it('paginates exceededTransferLimit zoning envelopes via resultOffset and classifies INT_ZONE_CODE with INT_ZONE_DESC fallback', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      requestedUrls.push(url);
+      const parsed = new URL(url);
+      const offset = Number(parsed.searchParams.get('resultOffset') ?? '0');
+
+      if (offset === 0) {
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            properties: { exceededTransferLimit: true },
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  OBJECTID: 101,
+                  INT_ZONE_CODE: 'SR1',
+                  INT_ZONE_DESC: 'Single Residential 1 : Conventional Housing',
+                  INT_ZONE_VALUE: 'SR1',
+                },
+                geometry: {
+                  type: 'Polygon',
+                  coordinates: [
+                    [
+                      [18.388, -33.918],
+                      [18.389, -33.918],
+                      [18.389, -33.917],
+                      [18.388, -33.917],
+                      [18.388, -33.918],
+                    ],
+                  ],
+                },
+              },
+              {
+                type: 'Feature',
+                properties: {
+                  OBJECTID: 102,
+                  INT_ZONE_CODE: 'GB5',
+                  INT_ZONE_DESC: 'General Business 5',
+                  INT_ZONE_VALUE: 'GB5',
+                },
+                geometry: null,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/geo+json' } },
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          properties: { exceededTransferLimit: false },
+          features: [
+            {
+              type: 'Feature',
+              properties: {
+                OBJECTID: 201,
+                INT_ZONE_CODE: null,
+                INT_ZONE_DESC: 'General Residential 4 : Flats',
+                INT_ZONE_VALUE: 'GR4',
+              },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [18.390, -33.918],
+                    [18.391, -33.918],
+                    [18.391, -33.917],
+                    [18.390, -33.917],
+                    [18.390, -33.918],
+                  ],
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/geo+json' } },
+      );
+    };
+
+    const res = await queryBoundedNearbyResidentialZones([18.389, -33.9175], 150, {
+      fetchImpl: mockFetch,
+      now: () => new Date('2026-12-31T10:00:00.000Z'),
+    });
+
+    assert.equal(res.status, 'LIVE');
+    assert.equal(requestedUrls.length, 2);
+    const firstUrl = new URL(requestedUrls[0]);
+    const secondUrl = new URL(requestedUrls[1]);
+    assert.equal(firstUrl.searchParams.get('outFields'), SIGNAGE_RESIDENTIAL_ZONING_OUT_FIELDS);
+    assert.equal(firstUrl.searchParams.get('resultOffset'), null);
+    assert.equal(secondUrl.searchParams.get('resultOffset'), '2');
+    assert.equal(res.records.length, 2);
+    assert.equal(res.records[0].zoningCode, 'SR1');
+    assert.equal(res.records[0].zoneCategory, 'SINGLE_RESIDENTIAL');
+    assert.equal(res.records[1].zoningCode, 'GR2');
+    assert.equal(res.records[1].zoneCategory, 'GENERAL_RESIDENTIAL');
+  });
+
+  it('fails closed on truncated zoning envelopes and caches degraded results only for DEGRADED_CACHE_TTL_MS', async () => {
+    let fetchCount = 0;
+    const truncatedFetch: typeof fetch = async () => {
+      fetchCount += 1;
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          exceededTransferLimit: true,
+          features: [
+            {
+              type: 'Feature',
+              properties: {
+                OBJECTID: fetchCount,
+                INT_ZONE_CODE: 'SR1',
+                INT_ZONE_DESC: 'Single Residential 1',
+                INT_ZONE_VALUE: 'SR1',
+              },
+              geometry: null,
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/geo+json' } },
+      );
+    };
+
+    const t0 = new Date('2026-12-31T10:00:00.000Z').getTime();
+    const first = await queryBoundedNearbyResidentialZones([18.391, -33.918], 150, {
+      fetchImpl: truncatedFetch,
+      maxPages: 2,
+      now: () => new Date(t0),
+    });
+
+    assert.equal(first.status, 'UNKNOWN_COVERAGE');
+    assert.equal(first.records.length, 0);
+    assert.equal(first.fromCache, false);
+    assert.match(first.failureReason ?? '', /truncated|exceeded transfer limit/i);
+    assert.equal(fetchCount, 2);
+
+    // Within 30s degraded TTL: returns cached UNKNOWN_COVERAGE without hitting network
+    const withinDegradedTtl = await queryBoundedNearbyResidentialZones([18.391, -33.918], 150, {
+      fetchImpl: truncatedFetch,
+      maxPages: 2,
+      now: () => new Date(t0 + DEGRADED_CACHE_TTL_MS - 5_000),
+    });
+    assert.equal(withinDegradedTtl.status, 'UNKNOWN_COVERAGE');
+    assert.equal(withinDegradedTtl.fromCache, true);
+    assert.equal(fetchCount, 2);
+
+    // After 30s degraded TTL expires (well before 15m healthy TTL): re-queries upstream
+    const afterDegradedTtl = await queryBoundedNearbyResidentialZones([18.391, -33.918], 150, {
+      fetchImpl: truncatedFetch,
+      maxPages: 2,
+      now: () => new Date(t0 + DEGRADED_CACHE_TTL_MS + 1_000),
+    });
+    assert.equal(afterDegradedTtl.status, 'UNKNOWN_COVERAGE');
+    assert.equal(afterDegradedTtl.fromCache, false);
+    assert.equal(fetchCount, 4);
+  });
+
+  it('routes browser requests through urlTransformer and does not trip host failover on HTTP-200 Esri 400 errors', async () => {
+    const seenUrls: string[] = [];
+    const proxyFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      seenUrls.push(url);
+      return new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/geo+json' } },
+      );
+    };
+
+    const proxyWrapper = (targetUrl: string) =>
+      `/api/proxy?url=${encodeURIComponent(targetUrl)}`;
+
+    const proxied = await queryBoundedRoadCenterlines(CAPE_TOWN_INDUSTRIAL_COORD, 150, {
+      fetchImpl: proxyFetch,
+      urlTransformer: proxyWrapper,
+      bypassCache: true,
+      now: () => new Date('2026-12-31T10:00:00.000Z'),
+    });
+
+    assert.equal(proxied.status, 'LIVE');
+    assert.equal(seenUrls.length, 1);
+    assert.ok(seenUrls[0].startsWith('/api/proxy?url='));
+    const decodedTarget = decodeURIComponent(seenUrls[0].slice('/api/proxy?url='.length));
+    assert.ok(decodedTarget.startsWith(`${COCT_ODP_LAYERS.roadCenterline.url}/query?`));
+
+    // HTTP-200 Esri code: 400 must NOT trip the host failover circuit breaker
+    const t0 = new Date('2026-12-31T10:10:00.000Z').getTime();
+    let badParamCalls = 0;
+    const esri400Fetch: typeof fetch = async () => {
+      badParamCalls += 1;
+      return new Response(
+        JSON.stringify({
+          error: { code: 400, message: 'Unable to complete operation.' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const badRes = await queryCoctOdpLayer({
+      hosts: [
+        COCT_ODP_LAYERS.roadCenterline.serviceUrl,
+        COCT_ODP_LAYERS.roadCenterline.serviceUrl.replace('esapqa', 'citymaps'),
+      ],
+      layerId: COCT_ODP_LAYERS.roadCenterline.layerId,
+      params: new URLSearchParams({ where: '1=1', outFields: 'INVALID_FIELD', f: 'geojson' }),
+      fetchImpl: esri400Fetch,
+      nowMs: t0,
+    });
+
+    assert.equal(badRes.ok, false);
+    assert.equal(badParamCalls, 1, '400 client error should not retry mirror host');
+    assert.equal(
+      isCoctHostCircuitOpen(COCT_AGSEXT_THEME_BASE, t0 + 1_000),
+      false,
+      'Esri code 400 must not trip esapqa circuit breaker',
+    );
+  });
+
+  it('maps live Scenic Drives, Scenic Routes, and Parks attributes using explicit outFields projections', async () => {
+    const requestedOutFields = new Map<string, string | null>();
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const parsed = new URL(url);
+      if (url.includes('ODP_SPLIT_12/FeatureServer/34')) {
+        requestedOutFields.set('scenicDrives', parsed.searchParams.get('outFields'));
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  OBJECTID: 12,
+                  SCN_DRV_NM: 'Chapman’s Peak Drive',
+                  LYR_NM: 'Scenic Drive S1',
+                },
+                geometry: {
+                  type: 'LineString',
+                  coordinates: [
+                    [18.359, -34.087],
+                    [18.361, -34.088],
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('ODP_SPLIT_6/FeatureServer/5')) {
+        requestedOutFields.set('scenicRoutes', parsed.searchParams.get('outFields'));
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  OBJECTID: 44,
+                  STDY_NAME: 'Atlantic Seaboard Scenic Study',
+                  SGMN_NAME: 'Victoria Road',
+                  CTGR: 'S1',
+                },
+                geometry: {
+                  type: 'LineString',
+                  coordinates: [
+                    [18.377, -33.951],
+                    [18.379, -33.952],
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('ODP_SPLIT_2/FeatureServer/3')) {
+        requestedOutFields.set('parks', parsed.searchParams.get('outFields'));
+        return new Response(
+          JSON.stringify({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  OBJECTID: 77,
+                  PARK_NAME: 'Green Point Urban Park',
+                  LU_PARK_TYPE: 'District Park',
+                },
+                geometry: {
+                  type: 'Polygon',
+                  coordinates: [
+                    [
+                      [18.406, -33.906],
+                      [18.408, -33.906],
+                      [18.408, -33.904],
+                      [18.406, -33.904],
+                      [18.406, -33.906],
+                    ],
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 });
+    };
+
+    const scenicRes = await queryBoundedScenicOverlays([18.378, -33.9515], 150, {
+      fetchImpl: mockFetch,
+      now: () => new Date('2026-12-31T10:00:00.000Z'),
+    });
+    assert.equal(scenicRes.status, 'LIVE');
+    assert.equal(requestedOutFields.get('scenicDrives'), SIGNAGE_SCENIC_DRIVES_OUT_FIELDS);
+    assert.equal(requestedOutFields.get('scenicRoutes'), SIGNAGE_SCENIC_ROUTES_OUT_FIELDS);
+    assert.equal(scenicRes.records.length, 2);
+    assert.equal(scenicRes.records[0].name, 'Chapman’s Peak Drive');
+    assert.equal(scenicRes.records[0].routeClass, 'Scenic Drive S1');
+    assert.equal(scenicRes.records[1].name, 'Atlantic Seaboard Scenic Study — Victoria Road');
+    assert.equal(scenicRes.records[1].routeClass, 'S1');
+
+    const parksRes = await queryBoundedParksOverlay([18.407, -33.905], 75, {
+      fetchImpl: mockFetch,
+      now: () => new Date('2026-12-31T10:00:00.000Z'),
+    });
+    assert.equal(parksRes.status, 'LIVE');
+    assert.equal(requestedOutFields.get('parks'), SIGNAGE_PARKS_OUT_FIELDS);
+    assert.equal(parksRes.records.length, 1);
+    assert.equal(parksRes.records[0].name, 'Green Point Urban Park');
+    assert.equal(parksRes.records[0].parkType, 'District Park');
+
+    // Verify all five signage layers are registered in SIGNAGE_FIELD_PROJECTIONS
+    assert.equal(SIGNAGE_FIELD_PROJECTIONS.length, 5);
   });
 
   it('deterministically classifies Maximum, Partial, and Minimum Control zones and fails closed on missing zoning', () => {
