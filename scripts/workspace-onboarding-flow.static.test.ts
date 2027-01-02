@@ -28,6 +28,8 @@
  *   Output: TAP assertions
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated Requirement 1 to verify extracted src/services/billing/pricingCta.ts
+ *     routes public CTAs to /sign-up and PricingSection.tsx delegates to it without /register-tenant.
  *   - 2026-12-21: Created to pin public CTA unification and auto-provisioning flow.
  *
  * AI AGENT NOTES:
@@ -52,7 +54,7 @@ test('Requirement 1: Public CTAs route logged-out visitors to /sign-up instead o
   const publicCtaFiles = [
     'src/layouts/PublicLayout.tsx',
     'src/components/landing/CTASection.tsx',
-    'src/components/landing/PricingSection.tsx',
+    'src/services/billing/pricingCta.ts',
     'src/components/landing/LiveMvpGisCard.tsx',
     'src/components/landing/CustomerSolutionsSection.tsx',
   ];
@@ -68,6 +70,18 @@ test('Requirement 1: Public CTAs route logged-out visitors to /sign-up instead o
       `${file} must route public workspace CTA to /sign-up`,
     );
   }
+
+  const pricingSectionCode = readCode('src/components/landing/PricingSection.tsx');
+  assert.ok(
+    !pricingSectionCode.includes('/register-tenant'),
+    'src/components/landing/PricingSection.tsx must not route logged-out CTAs to /register-tenant',
+  );
+  assert.ok(
+    pricingSectionCode.includes('@/services/billing/pricingCta') &&
+      pricingSectionCode.includes('resolveSubscriptionPlanCta') &&
+      pricingSectionCode.includes('resolveCreditPackCta'),
+    'src/components/landing/PricingSection.tsx must delegate public CTA routing to @/services/billing/pricingCta',
+  );
 });
 
 test('Requirement 2: SignUpPage and SignInPage do not render logged-out /register-tenant loop links', () => {

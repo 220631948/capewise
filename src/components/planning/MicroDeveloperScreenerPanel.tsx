@@ -21,7 +21,7 @@
  *   - Open lazy-loaded CommercialSnapshotCheckoutModal preselected to
  *     TIER_2_FEASIBILITY with micro-developer workflow metadata
  *   - Render canonical credit-pack and Pro workspace CTAs sourced from
- *     listCreditPacks() and listPublicPlans() via PricingSection helpers
+ *     listCreditPacks() and listPublicPlans() via @/services/billing/pricingCta helpers
  *   - Keep prominent indicative statutory disclaimers and WD-STAT-01 POPIA notice visible
  *
  * ARCHITECTURE ROLE:
@@ -44,7 +44,7 @@
  *   - @/contexts/AuthContext (useOptionalAuth)
  *   - @/lib/roles (canManageBilling)
  *   - @/services/billing/planCatalog (listCreditPacks, listPublicPlans)
- *   - @/components/landing/PricingSection (formatMonthlyZar, resolveCreditPackCta, resolveSubscriptionPlanCta)
+ *   - @/services/billing/pricingCta (formatMonthlyZar, resolveCreditPackCta, resolveSubscriptionPlanCta)
  *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS, SAMPLE_SEA_POINT_PDF_HREF, getPopiaWarrantyNotice)
  *   - @/components/commercial/CommercialSnapshotCheckoutModal (lazy-loaded)
  *
@@ -55,6 +55,10 @@
  *           yield payback, URL sync, Tier 2 checkout modal, and workspace CTAs
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Switched pricing CTA helper imports from PricingSection to
+ *     @/services/billing/pricingCta and ParkingZone type import to
+ *     @/services/permitwise/dmsParkingRequirement to eliminate unused
+ *     vendor-motion chunks from /micro-developer.
  *   - 2026-12-31: Created for public /micro-developer SSRU & PT1/PT2 yield screener launch.
  *
  * AI AGENT NOTES:
@@ -86,7 +90,7 @@ import {
   Sparkles,
   TrendingUp,
 } from 'lucide-react';
-import type { ParkingZone } from '@/services/permitwise/OpportunityScoringService';
+import type { ParkingZone } from '@/services/permitwise/dmsParkingRequirement';
 import {
   DEFAULT_MICRO_DEVELOPER_INPUT,
   ESTIMATED_PARKING_BAY_CAPEX_ZAR,
@@ -114,7 +118,7 @@ import {
   formatMonthlyZar,
   resolveCreditPackCta,
   resolveSubscriptionPlanCta,
-} from '@/components/landing/PricingSection';
+} from '@/services/billing/pricingCta';
 import {
   DOSSIER_TIERS,
   SAMPLE_SEA_POINT_PDF_HREF,

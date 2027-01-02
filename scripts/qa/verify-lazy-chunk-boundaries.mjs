@@ -25,6 +25,8 @@
  *     OpportunityScoreCard, or Planning3DMassingView
  *   - Verify RatesCalculatorPage does not statically import (directly or
  *     transitively) vendor-turf
+ *   - Verify MicroDeveloperScreenerPage does not statically import (directly
+ *     or transitively) vendor-turf or vendor-motion
  *   - Verify Landing, CustomerSolutionsSection, ParcelSchematicPreview, and
  *     StrScreenerPage do not statically import (directly or transitively)
  *     vendor-turf or SpatialComputationService
@@ -128,6 +130,10 @@ export const FORBIDDEN_STATIC_IMPORTS = [
   {
     sourcePrefix: 'WaterResilienceScreenerPage',
     forbiddenPrefixes: ['vendor-turf', 'SpatialComputationService', 'vendor-maplibre', 'vendor-gis'],
+  },
+  {
+    sourcePrefix: 'MicroDeveloperScreenerPage',
+    forbiddenPrefixes: ['vendor-turf', 'vendor-motion'],
   },
   {
     sourcePrefix: 'SelectionWorkbench',

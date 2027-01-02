@@ -100,6 +100,8 @@ function makeCleanAssets() {
       'import{a as r}from"./vendor-react-RRR.js";export function StrScreenerPage(){return r("div",null,"str")}',
     'WaterResilienceScreenerPage-WRS1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function WaterResilienceScreenerPage(){return r("div",null,"water")}',
+    'MicroDeveloperScreenerPage-MDS1.js':
+      'import{a as r}from"./vendor-react-RRR.js";export function MicroDeveloperScreenerPage(){return r("div",null,"micro-dev")}',
     'SelectionWorkbench-SW1.js':
       'import{a as r}from"./vendor-react-RRR.js";export function SelectionWorkbench(){const fb=()=>import("./locationQueryService-LQ1.js");return r("div",null,fb)}',
     'locationQueryService-LQ1.js':
@@ -353,6 +355,38 @@ describe('verify-lazy-chunk-boundaries', () => {
         (v) => v.includes('WaterResilienceScreenerPage-WRS1.js') && v.includes('SpatialComputationService-S1.js'),
       ),
       `Expected WaterResilienceScreenerPage SpatialComputationService leak violation, got: ${result.violations.join('\n')}`,
+    );
+  });
+
+  test('verifyDistAssets fails when MicroDeveloperScreenerPage statically imports vendor-turf or vendor-motion', () => {
+    const turfAssets = makeCleanAssets();
+    turfAssets['OpportunityScoringService-OSS1.js'] =
+      'import{point as p}from"./vendor-turf-T1.js";export const calc=()=>p([18,-33]);';
+    turfAssets['MicroDeveloperScreenerPage-MDS1.js'] =
+      'import{calc as c}from"./OpportunityScoringService-OSS1.js";export function MicroDeveloperScreenerPage(){return c()}';
+
+    const turfResult = withTempAssets(turfAssets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(turfResult.ok, false, 'Expected failure when MicroDeveloperScreenerPage leaks vendor-turf');
+    assert.ok(
+      turfResult.violations.some(
+        (v) => v.includes('MicroDeveloperScreenerPage-MDS1.js') && v.includes('vendor-turf-T1.js'),
+      ),
+      `Expected MicroDeveloperScreenerPage vendor-turf leak violation, got: ${turfResult.violations.join('\n')}`,
+    );
+
+    const motionAssets = makeCleanAssets();
+    motionAssets['PricingSection-PS1.js'] =
+      'import{m}from"./vendor-motion-VM1.js";export const formatMonthlyZar=()=>m("R299");';
+    motionAssets['MicroDeveloperScreenerPage-MDS1.js'] =
+      'import{formatMonthlyZar as f}from"./PricingSection-PS1.js";export function MicroDeveloperScreenerPage(){return f()}';
+
+    const motionResult = withTempAssets(motionAssets, (dir) => verifyDistAssets(dir));
+    assert.strictEqual(motionResult.ok, false, 'Expected failure when MicroDeveloperScreenerPage leaks vendor-motion');
+    assert.ok(
+      motionResult.violations.some(
+        (v) => v.includes('MicroDeveloperScreenerPage-MDS1.js') && v.includes('vendor-motion-VM1.js'),
+      ),
+      `Expected MicroDeveloperScreenerPage vendor-motion leak violation, got: ${motionResult.violations.join('\n')}`,
     );
   });
 
