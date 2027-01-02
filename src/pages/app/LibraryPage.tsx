@@ -75,6 +75,7 @@ import { useBookmarks } from '@/hooks/useBookmarks';
 import { useSavedMaps } from '@/hooks/useSavedMaps';
 import { useWatchlists } from '@/hooks/useWatchlists';
 import { usePurchasedDossiers } from '@/hooks/usePurchasedDossiers';
+import { matchesDossierProfileSearch } from '@/services/commercial/dossierCatalog';
 import { cn } from '@/lib/utils';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 
@@ -200,7 +201,7 @@ export const LibraryPage: React.FC = () => {
       d.shortCode.toLowerCase().includes(q) ||
       d.sealId.toLowerCase().includes(q) ||
       (d.sg26 || '').toLowerCase().includes(q) ||
-      (d.profile === 'TIER_2_FEASIBILITY' ? 'tier 2 feasibility' : 'tier 1 factual').includes(q),
+      matchesDossierProfileSearch(d.profile, q),
   );
   const unreadAlerts = matchLogs.filter((l) => !l.read).length;
 

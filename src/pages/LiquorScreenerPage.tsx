@@ -281,6 +281,8 @@ export const LiquorScreenerPage: React.FC = () => {
 
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
+  const userRole = auth?.claims?.role ?? null;
+  const isBillingAdmin = userRole === 'tenant_admin' || userRole === 'super_admin';
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -556,7 +558,16 @@ export const LiquorScreenerPage: React.FC = () => {
     licenceType === 'off_consumption' ? OFF_CLOSING_HOUR_OPTIONS : ON_CLOSING_HOUR_OPTIONS;
   const hasCustomZone =
     !LIQUOR_SUPPORTED_ZONES.some((z) => z.code === zoneCode) && zoneCode.trim().length > 0;
-  const sprintPackHref = user ? '/app/settings?tab=billing' : '/sign-up?intent=pack_15';
+  const sprintPackHref = isBillingAdmin
+    ? `/app/settings?tab=billing&pack=${encodeURIComponent(sprintPack.id)}`
+    : user
+      ? '/app/map'
+      : `/sign-up?pack=${encodeURIComponent(sprintPack.id)}`;
+  const sprintPackCtaLabel = isBillingAdmin
+    ? 'Get Sprint 15-Pack in Billing'
+    : user
+      ? 'Open Workspace'
+      : 'Create Workspace for Sprint 15-Pack';
 
   return (
     <div className="min-h-screen bg-canvas text-fg-primary py-10 px-4 sm:px-6 lg:px-8">
@@ -1187,9 +1198,7 @@ export const LiquorScreenerPage: React.FC = () => {
                   to={sprintPackHref}
                   className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-border-control bg-muted hover:border-primary-500 px-4 py-2.5 text-sm font-semibold text-fg-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
-                  <span>
-                    {user ? 'Get Sprint 15-Pack in Billing' : 'Create Workspace for Sprint 15-Pack'}
-                  </span>
+                  <span>{sprintPackCtaLabel}</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
               </div>

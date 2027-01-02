@@ -178,6 +178,49 @@ describe('TaxInvoicePdfService', () => {
     assert.equal(commInput.totalZar, 199);
     assert.equal(commInput.subtotalZar, 173.04);
     assert.equal(commInput.vatZar, 25.96);
+    assert.ok(commInput.lineItems[0].description.includes('CapeWise Factual Snapshot Dossier (Tier 1)'));
     assert.ok(commInput.lineItems[0].description.includes('Erf 9001, Claremont'));
+  });
+
+  it('emits WCLA Liquor Siting line-item label and R550 VAT breakdown for TIER_3_LIQUOR_SITING orders', async () => {
+    const supplier = resolveSupplierTaxProfile(TEST_SUPPLIER_ENV);
+    const liquorInput = buildCommercialOrderTaxInvoiceInput({
+      order: {
+        reference: 'pf_ord_liquor_550',
+        shortCode: 'CW-WCLA01',
+        amountZar: 550,
+        profile: 'TIER_3_LIQUOR_SITING',
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+      },
+      supplier,
+    });
+
+    assert.equal(liquorInput.totalZar, 550);
+    assert.equal(liquorInput.subtotalZar, 478.26);
+    assert.equal(liquorInput.vatZar, 71.74);
+    assert.equal(
+      liquorInput.lineItems[0].description,
+      'CapeWise WCLA Liquor Siting Dossier (Tier 3) — Erf 1029, Sea Point'
+    );
+
+    const service = new TaxInvoicePdfService({ env: TEST_SUPPLIER_ENV });
+    const pdf = await service.generateForCommercialOrder({
+      reference: 'pf_ord_liquor_550',
+      shortCode: 'CW-WCLA01',
+      amountZar: 550,
+      status: 'PAID',
+      buyerEmail: 'attorney@wcla.co.za',
+      erfNumber: '1029',
+      suburb: 'Sea Point',
+      profile: 'TIER_3_LIQUOR_SITING',
+      paidAt: '2026-12-22T09:00:00.000Z',
+    });
+
+    const drawnText = pdf.drawRecords.map((r) => r.text).join(' ');
+    assert.ok(drawnText.includes('CapeWise WCLA Liquor Siting Dossier (Tier 3)'));
+    assert.ok(drawnText.includes('478'));
+    assert.ok(drawnText.includes('71'));
+    assert.ok(drawnText.includes('550'));
   });
 });

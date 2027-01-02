@@ -48,6 +48,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { LiquorScreenerPage } from '@/pages/LiquorScreenerPage';
+import { AuthContext } from '@/contexts/AuthContext';
 import { LIQUOR_STATUTORY_DISCLAIMER } from '@/services/permitwise/LiquorComplianceService';
 import {
   DOSSIER_TIERS,
@@ -130,7 +131,67 @@ describe('LiquorScreenerPage Unit & Interactive Suite', () => {
     assert.ok(html.includes(CREDIT_PACK_CATALOG.pack_15.name));
     assert.ok(html.includes(LIQUOR_STATUTORY_DISCLAIMER));
     assert.ok(html.includes(getPopiaWarrantyNotice()));
-    assert.ok(html.includes('/sign-up?intent=pack_15'));
+    assert.ok(html.includes('/sign-up?pack=pack_15'));
+    assert.ok(!html.includes('intent=pack_15'));
+  });
+
+  it('routes Sprint 15-Pack CTA by role: guest -> /sign-up?pack=pack_15, billing admin -> /app/settings?tab=billing&pack=pack_15, standard user -> /app/map', () => {
+    const adminHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        {
+          value: {
+            user: { uid: 'u-admin', email: 'admin@firm.co.za' },
+            claims: { role: 'tenant_admin' },
+          } as never,
+        },
+        React.createElement(MemoryRouter, null, React.createElement(LiquorScreenerPage)),
+      ),
+    );
+    assert.ok(
+      adminHtml.includes('/app/settings?tab=billing&amp;pack=pack_15'),
+      'tenant_admin must link to /app/settings?tab=billing&pack=pack_15',
+    );
+    assert.ok(adminHtml.includes('Get Sprint 15-Pack in Billing'));
+
+    const superAdminHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        {
+          value: {
+            user: { uid: 'u-super', email: 'super@capewise.co.za' },
+            claims: { role: 'super_admin' },
+          } as never,
+        },
+        React.createElement(MemoryRouter, null, React.createElement(LiquorScreenerPage)),
+      ),
+    );
+    assert.ok(
+      superAdminHtml.includes('/app/settings?tab=billing&amp;pack=pack_15'),
+      'super_admin must link to /app/settings?tab=billing&pack=pack_15',
+    );
+
+    const standardUserHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthContext.Provider,
+        {
+          value: {
+            user: { uid: 'u-std', email: 'analyst@firm.co.za' },
+            claims: { role: 'standard_user' },
+          } as never,
+        },
+        React.createElement(MemoryRouter, null, React.createElement(LiquorScreenerPage)),
+      ),
+    );
+    assert.ok(
+      standardUserHtml.includes('href="/app/map"'),
+      'non-billing-admin signed-in user must link safely to /app/map',
+    );
+    assert.ok(
+      !standardUserHtml.includes('/app/settings?tab=billing'),
+      'non-billing-admin signed-in user must not link to blocked billing settings',
+    );
+    assert.ok(standardUserHtml.includes('Open Workspace'));
   });
 
   it('prefills zoning, erf, suburb, and licence parameters from URL query string', () => {

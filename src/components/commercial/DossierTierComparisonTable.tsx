@@ -29,8 +29,12 @@ import { WD_STAT_01_NO_PI_CLEARED } from '@/config/complianceFlags';
 import { FACTUAL_RECORD_STATUTORY_BASIS } from '@/services/dossierStatutoryConstants';
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
+import {
+  DOSSIER_SKU_CATALOG,
+  type DossierProfile,
+} from '@/services/commercial/dossierCatalog';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'TIER_3_LIQUOR_SITING';
+export type { DossierProfile };
 export type DossierPrivacyMode = 'no_pi' | 'standard';
 
 export const DEFAULT_DOSSIER_PRIVACY_MODE: DossierPrivacyMode = 'no_pi';
@@ -66,8 +70,8 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
   TIER_1_FACTUAL: {
     id: 'TIER_1_FACTUAL',
     title: 'Tier 1 — Official Property & Valuation Fact Pack',
-    shortLabel: 'Tier 1 (R199)',
-    priceZar: 199,
+    shortLabel: `Tier 1 (R${DOSSIER_SKU_CATALOG.TIER_1_FACTUAL.basePriceZar})`,
+    priceZar: DOSSIER_SKU_CATALOG.TIER_1_FACTUAL.basePriceZar,
     statutoryBasis: FACTUAL_RECORD_STATUTORY_BASIS,
     summary:
       'Verified parcel boundary extent, DMS 2015 zoning code, GV2025 summary, post-SAPOA indicative rates, and verification seal.',
@@ -75,8 +79,8 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
   TIER_2_FEASIBILITY: {
     id: 'TIER_2_FEASIBILITY',
     title: 'Tier 2 — PermitWise Development Feasibility & Sealed Report',
-    shortLabel: 'Tier 2 (R450)',
-    priceZar: 450,
+    shortLabel: `Tier 2 (R${DOSSIER_SKU_CATALOG.TIER_2_FEASIBILITY.basePriceZar})`,
+    priceZar: DOSSIER_SKU_CATALOG.TIER_2_FEASIBILITY.basePriceZar,
     statutoryBasis: 'Full DMS Massing & Section 42 Departure Screening',
     summary:
       'Adds buildable floor-area envelope, environmental hazard screening, Section 42 departure delta analysis, hard-blocker checks, and verification seal.',
@@ -84,8 +88,8 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
   TIER_3_LIQUOR_SITING: {
     id: 'TIER_3_LIQUOR_SITING',
     title: 'WCLA Liquor Licensing Public-Interest Siting Dossier',
-    shortLabel: 'WCLA Liquor (R550)',
-    priceZar: 550,
+    shortLabel: `WCLA Liquor (R${DOSSIER_SKU_CATALOG.TIER_3_LIQUOR_SITING.basePriceZar})`,
+    priceZar: DOSSIER_SKU_CATALOG.TIER_3_LIQUOR_SITING.basePriceZar,
     statutoryBasis: 'WCLA Act 4 of 2008 (Sections 34, 36 & 59) & CoCT 2013 Liquor By-law',
     summary:
       'DMS 2015 liquor zoning rights, CoCT 2013 trading-hours category & Section 6 triggers, 500m sensitive-site proximity table, ward-notice metadata, and verification seal.',
@@ -100,7 +104,12 @@ export interface DossierFeatureRow {
 }
 
 const COMPARISON_ROWS: DossierFeatureRow[] = [
-  { label: 'One-time parcel price', tier1: 'R199', tier2: 'R450', tier3: 'R550' },
+  {
+    label: 'One-time parcel price',
+    tier1: `R${DOSSIER_SKU_CATALOG.TIER_1_FACTUAL.basePriceZar}`,
+    tier2: `R${DOSSIER_SKU_CATALOG.TIER_2_FEASIBILITY.basePriceZar}`,
+    tier3: `R${DOSSIER_SKU_CATALOG.TIER_3_LIQUOR_SITING.basePriceZar}`,
+  },
   { label: 'Cadastral extent & DMS zoning', tier1: true, tier2: true, tier3: true },
   { label: 'GV2025 & post-SAPOA annual rates', tier1: true, tier2: true, tier3: false },
   { label: 'Environmental hazard screening', tier1: false, tier2: true, tier3: false },

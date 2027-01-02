@@ -582,6 +582,7 @@ import {
   verifyOrderOwnershipBySealId,
   type VerifiedBuyerIdentity,
 } from './src/services/commercial/CommercialOrderService.ts';
+import { resolveDossierSku } from './src/services/commercial/dossierCatalog.ts';
 import { TransactionLedger } from './src/services/billing/TransactionLedger.ts';
 import { CreditBalanceStore } from './src/services/billing/CreditBalanceStore.ts';
 import {
@@ -8954,9 +8955,7 @@ async function startServer() {
         Number.isFinite(rawAmountZar) && rawAmountZar > 0
           ? rawAmountZar
           : txData.status === 'PAID'
-            ? txData.profile === 'TIER_2_FEASIBILITY'
-              ? 450
-              : 199
+            ? resolveDossierSku(txData.profile).basePriceZar
             : 0;
       const vatBreakdown = calculateVatBreakdownZar(effectiveAmountZar);
 
