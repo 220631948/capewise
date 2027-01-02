@@ -1,7 +1,7 @@
 {
   "registryVersion": 1,
-  "lastUpdated": "2026-12-30",
-  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..043 across solar, CoCT ODP, WCG, EO, OSM Nominatim, and OpenCage geocoding layers (2024 Household Survey microdata explicitly excluded)",
+  "lastUpdated": "2027-01-01",
+  "source": "PBI-041 licence gate \u2014 machine-readable registry covering DATA-013..045 across solar, CoCT ODP, WCG, EO, OSM Nominatim, OpenCage geocoding, and OpenAQ v3 measured air-quality layers (2024 Household Survey microdata explicitly excluded)",
   "datasets": {
     "DATA-013": {
       "id": "DATA-013",
@@ -417,6 +417,19 @@
       "commercialUse": "permitted-with-attribution",
       "attribution": "Required \u2014 City of Cape Town Open Data Portal (Energy & Climate Change Directorate)",
       "notes": "Added 2026-12-31 for Municipal Energy Wheeling & IPP Offtaker Workbench. Polygon layer exposing SUPPLY_AUTHORITY attribute separating CCT municipal distribution areas from Eskom direct-supply pockets."
+    },
+    "DATA-045": {
+      "id": "DATA-045",
+      "provider": "OpenAQ (Aggregated Upstream Air Quality Networks)",
+      "dataset": "OpenAQ v3 Measured Air-Quality Stations (/v3/locations and /v3/locations/{id}/latest, server-side OPENAQ_API_KEY)",
+      "commercialRights": "Per-station commercial licensing enforced fail-closed by src/server/connectors/openAqV3Connector.ts against an explicit commercial-compatible allowlist (CC BY 4.0, CC BY 3.0, CC0 1.0, ODbL 1.0, ODC-By 1.0, US Public Domain). Stations with missing, expired, unknown, non-commercial (CC-BY-NC), or restricted licenses are rejected and GET /api/context/air-quality downgrades smoothly to Open-Meteo modelled data.",
+      "redistribution": "Permitted for allowlisted commercial-compatible stations with mandatory per-station upstream provider/owner and active license attribution; non-commercial and restricted stations are never emitted.",
+      "status": "open",
+      "licence": "open",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 per-station upstream provider/owner and active license name via OpenAQ",
+      "notes": "Added 2027-01-01. Enforced fail-closed in both selectEligibleOpenAqV3Locations and decodeOpenAqV3MeasuredStation in src/server/connectors/openAqV3Connector.ts, surfaced on GET /api/context/air-quality (src/server/routes/contextRoutes.ts), rendered in src/components/env/AirQualityPanel.tsx, and inspected by scripts/probe-connector-contracts.ts."
     }
   },
   "gateRules": {

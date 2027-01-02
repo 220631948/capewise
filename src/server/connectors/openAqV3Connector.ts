@@ -51,6 +51,10 @@
  *     multi-station URL builder (`limit=25`), added pre-filtering/Haversine sort,
  *     bounded 256-cell 15-min LRU location cache, and parallel `/latest` probing
  *     (up to 3 concurrent calls, plus 1 optional second batch).
+ *   - 2027-01-01: Parsed `licenses`, `provider`, and `owner` in `OpenAqV3LocationSchema`,
+ *     enforced fail-closed commercial license allowlist filtering in both
+ *     `selectEligibleOpenAqV3Locations` and `decodeOpenAqV3MeasuredStation`, and
+ *     replaced hardcoded attribution with dynamic upstream provider/owner/license fields.
  * ============================================================
  */
 
@@ -69,6 +73,39 @@ export const OPENAQ_MAX_PROBE_BATCHES = 2;
 export const OPENAQ_DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000;
 export const OPENAQ_LOCATION_CACHE_MAX_ENTRIES = 256;
 export const OPENAQ_GRID_CELL_DEGREES = 0.01;
+
+export const OPENAQ_COMMERCIAL_LICENSE_ALLOWLIST = [
+  'CC BY 4.0',
+  'CC BY 3.0',
+  'CC0 1.0',
+  'ODbL 1.0',
+  'ODC-By 1.0',
+  'US Public Domain',
+] as const;
+
+export type ApprovedOpenAqCommercialLicense =
+  (typeof OPENAQ_COMMERCIAL_LICENSE_ALLOWLIST)[number];
+
+const NORMALIZED_COMMERCIAL_LICENSE_MAP = new Map<string, ApprovedOpenAqCommercialLicense>([
+  ['CC BY 4.0', 'CC BY 4.0'],
+  ['CC BY 4.0 DEED', 'CC BY 4.0'],
+  ['CREATIVE COMMONS ATTRIBUTION 4.0', 'CC BY 4.0'],
+  ['CREATIVE COMMONS ATTRIBUTION 4.0 INTERNATIONAL', 'CC BY 4.0'],
+  ['CC BY 3.0', 'CC BY 3.0'],
+  ['CC BY 3.0 UNPORTED', 'CC BY 3.0'],
+  ['CC0 1.0', 'CC0 1.0'],
+  ['CC0 1.0 UNIVERSAL', 'CC0 1.0'],
+  ['ODBL 1.0', 'ODbL 1.0'],
+  ['ODBL', 'ODbL 1.0'],
+  ['OPEN DATABASE LICENSE 1.0', 'ODbL 1.0'],
+  ['ODC BY 1.0', 'ODC-By 1.0'],
+  ['US PUBLIC DOMAIN', 'US Public Domain'],
+  ['U.S. PUBLIC DOMAIN', 'US Public Domain'],
+  ['PUBLIC DOMAIN', 'US Public Domain'],
+]);
+
+const NON_COMMERCIAL_OR_RESTRICTED_PATTERN =
+  /(?:\bNC\b|\bNON\s*COMMERCIAL\b|\bRESTRICTED\b|\bPROPRIETARY\b|\bALL\s+RIGHTS\s+RESERVED\b)/i;
 
 export const SUPPORTED_OPENAQ_PARAMETERS = [
   'pm25',
@@ -91,6 +128,29 @@ export const OpenAqV3DateTimeSchema = z.union([
   }),
   z.string().min(1),
 ]);
+
+const OpenAqV3LicenseDateSchema = z.union([OpenAqV3DateTimeSchema, z.literal('')]);
+
+export const OpenAqV3EntitySchema = z.object({
+  id: z.union([z.number().int(), z.string().min(1)]).optional().nullable(),
+  name: z.string().optional().nullable(),
+});
+
+export const OpenAqV3LicenseAttributionSchema = z.union([
+  z.object({
+    name: z.string().optional().nullable(),
+    url: z.string().optional().nullable(),
+  }),
+  z.string(),
+]);
+
+export const OpenAqV3LicenseSchema = z.object({
+  id: z.union([z.number().int(), z.string().min(1)]).optional().nullable(),
+  name: z.string().optional().nullable(),
+  attribution: OpenAqV3LicenseAttributionSchema.optional().nullable(),
+  dateFrom: OpenAqV3LicenseDateSchema.optional().nullable(),
+  dateTo: OpenAqV3LicenseDateSchema.optional().nullable(),
+});
 
 export const OpenAqV3CoordinatesSchema = z.object({
   latitude: z.number().min(-90).max(90),
@@ -115,6 +175,9 @@ export const OpenAqV3LocationSchema = z.object({
   name: z.string().min(1).nullable().optional(),
   coordinates: OpenAqV3CoordinatesSchema,
   datetimeLast: OpenAqV3DateTimeSchema.optional().nullable(),
+  provider: OpenAqV3EntitySchema.optional().nullable(),
+  owner: OpenAqV3EntitySchema.optional().nullable(),
+  licenses: z.array(OpenAqV3LicenseSchema).optional().nullable(),
   sensors: z.array(OpenAqV3SensorSchema).default([]),
 });
 
@@ -136,11 +199,19 @@ export const OpenAqV3LatestResponseSchema = z.object({
   results: z.array(OpenAqV3LatestResultItemSchema),
 });
 
+export type OpenAqV3License = z.infer<typeof OpenAqV3LicenseSchema>;
 export type OpenAqV3Location = z.infer<typeof OpenAqV3LocationSchema>;
 export type OpenAqV3LocationsResponse = z.infer<typeof OpenAqV3LocationsResponseSchema>;
 export type OpenAqV3LatestResponse = z.infer<typeof OpenAqV3LatestResponseSchema>;
 
 export type MeasuredPollutantParameters = Partial<Record<SupportedOpenAqParameter, number>>;
+
+export interface MeasuredAirQualityLicense {
+  id: number | string | null;
+  name: ApprovedOpenAqCommercialLicense;
+  attributionName: string | null;
+  attributionUrl: string | null;
+}
 
 export interface MeasuredAirQualityStation {
   stationId: number | string;
@@ -150,16 +221,152 @@ export interface MeasuredAirQualityStation {
   measuredAt: string;
   parameters: MeasuredPollutantParameters;
   unit: string;
-  attribution: 'OpenAQ measured station';
+  provider: string | null;
+  owner: string | null;
+  license: MeasuredAirQualityLicense;
+  attribution: string;
   role: 'measured';
 }
 
 function extractIsoTimestamp(
-  dt: z.infer<typeof OpenAqV3DateTimeSchema> | null | undefined,
+  dt: z.infer<typeof OpenAqV3LicenseDateSchema> | null | undefined,
 ): string | null {
   if (!dt) return null;
-  if (typeof dt === 'string') return dt;
-  return dt.utc;
+  if (typeof dt === 'string') {
+    const trimmed = dt.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  const trimmed = dt.utc.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeOptionalLabel(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeLicenseIdentifier(rawName: string): string {
+  return rawName
+    .trim()
+    .toUpperCase()
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+function isLicenseActiveAt(license: OpenAqV3License, nowMs: number): boolean {
+  const rawFrom = extractIsoTimestamp(license.dateFrom);
+  if (rawFrom !== null) {
+    const fromMs = Date.parse(rawFrom);
+    if (!Number.isFinite(fromMs) || fromMs > nowMs) {
+      return false;
+    }
+  }
+
+  const rawTo = extractIsoTimestamp(license.dateTo);
+  if (rawTo !== null) {
+    const toMs = Date.parse(rawTo);
+    if (!Number.isFinite(toMs) || toMs <= nowMs) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function extractLicenseAttribution(license: OpenAqV3License): {
+  attributionName: string | null;
+  attributionUrl: string | null;
+} {
+  if (!license.attribution) {
+    return { attributionName: null, attributionUrl: null };
+  }
+  if (typeof license.attribution === 'string') {
+    return {
+      attributionName: normalizeOptionalLabel(license.attribution),
+      attributionUrl: null,
+    };
+  }
+  return {
+    attributionName: normalizeOptionalLabel(license.attribution.name),
+    attributionUrl: normalizeOptionalLabel(license.attribution.url),
+  };
+}
+
+/**
+ * Fail-closed commercial license resolver for OpenAQ v3 locations.
+ * Returns the first active allowlisted commercial license, or `null` if
+ * licenses are missing, expired, not yet active, unknown, or non-commercial/restricted.
+ */
+export function resolveApprovedOpenAqLicense(
+  location: OpenAqV3Location,
+  nowMs: number = Date.now(),
+): MeasuredAirQualityLicense | null {
+  const licenses = location.licenses;
+  if (!Array.isArray(licenses) || licenses.length === 0) {
+    return null;
+  }
+
+  const activeLicenses = licenses.filter((entry) => isLicenseActiveAt(entry, nowMs));
+  if (activeLicenses.length === 0) {
+    return null;
+  }
+
+  // Fail closed if any currently active license carries an NC or restricted clause.
+  for (const entry of activeLicenses) {
+    const rawName = normalizeOptionalLabel(entry.name);
+    if (!rawName) continue;
+    const normalized = normalizeLicenseIdentifier(rawName);
+    if (NON_COMMERCIAL_OR_RESTRICTED_PATTERN.test(normalized)) {
+      return null;
+    }
+  }
+
+  for (const entry of activeLicenses) {
+    const rawName = normalizeOptionalLabel(entry.name);
+    if (!rawName) continue;
+    const normalized = normalizeLicenseIdentifier(rawName);
+    const canonical = NORMALIZED_COMMERCIAL_LICENSE_MAP.get(normalized);
+    if (!canonical) continue;
+
+    const { attributionName, attributionUrl } = extractLicenseAttribution(entry);
+    return {
+      id: entry.id ?? null,
+      name: canonical,
+      attributionName,
+      attributionUrl,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Formats dynamic upstream attribution crediting the upstream provider/owner
+ * (never OpenAQ alone) alongside the active commercial license name.
+ */
+export function formatOpenAqAttribution(
+  location: OpenAqV3Location,
+  license: MeasuredAirQualityLicense,
+): string {
+  const providerName = normalizeOptionalLabel(location.provider?.name);
+  const ownerName = normalizeOptionalLabel(location.owner?.name);
+  const sourceParts: string[] = [];
+
+  if (providerName) {
+    sourceParts.push(providerName);
+  }
+  if (ownerName && ownerName.toLowerCase() !== providerName?.toLowerCase()) {
+    sourceParts.push(ownerName);
+  }
+  if (sourceParts.length === 0 && license.attributionName) {
+    sourceParts.push(license.attributionName);
+  }
+  if (sourceParts.length === 0) {
+    sourceParts.push(normalizeOptionalLabel(location.name) ?? `Station ${location.id}`);
+  }
+
+  return `${sourceParts.join(' / ')} via OpenAQ (${license.name})`;
 }
 
 function normalizeParameterName(rawName: string): SupportedOpenAqParameter | null {
@@ -181,8 +388,9 @@ export interface DecodeOpenAqOptions {
 }
 
 /**
- * Pure decoder that resolves v3 `sensorsId` readings against `location.sensors`,
- * checks canonical Haversine distance and 24h freshness, and enforces a strict
+ * Pure decoder that enforces fail-closed commercial license compliance,
+ * resolves v3 `sensorsId` readings against `location.sensors`, checks
+ * canonical Haversine distance and 24h freshness, and enforces a strict
  * non-empty finite pollutant guard before returning a `measured` payload.
  */
 export function decodeOpenAqV3MeasuredStation(
@@ -192,6 +400,11 @@ export function decodeOpenAqV3MeasuredStation(
   const maxDistanceKm = opts.maxDistanceKm ?? OPENAQ_DEFAULT_MAX_DISTANCE_KM;
   const maxAgeMs = opts.maxAgeMs ?? OPENAQ_DEFAULT_MAX_AGE_MS;
   const { location, latest, queryLat, queryLon } = opts;
+
+  const approvedLicense = resolveApprovedOpenAqLicense(location, nowMs);
+  if (!approvedLicense) {
+    return null;
+  }
 
   const distanceKm = haversineKilometers(
     queryLat,
@@ -254,6 +467,9 @@ export function decodeOpenAqV3MeasuredStation(
     return null;
   }
 
+  const provider = normalizeOptionalLabel(location.provider?.name);
+  const owner = normalizeOptionalLabel(location.owner?.name);
+
   return {
     stationId: location.id,
     stationName: location.name ?? `OpenAQ Station ${location.id}`,
@@ -262,7 +478,10 @@ export function decodeOpenAqV3MeasuredStation(
     measuredAt: new Date(resolvedMs).toISOString(),
     parameters,
     unit: 'µg/m³',
-    attribution: 'OpenAQ measured station',
+    provider,
+    owner,
+    license: approvedLicense,
+    attribution: formatOpenAqAttribution(location, approvedLicense),
     role: 'measured',
   };
 }
@@ -321,9 +540,10 @@ function isLocationDatetimeLastFresh(
 }
 
 /**
- * Pre-filters discovered OpenAQ v3 locations by `maxDistanceKm` (default 10 km),
- * supported pollutant sensors in `SUPPORTED_OPENAQ_PARAMETERS`, and `datetimeLast`
- * freshness, then sorts them by ascending canonical `haversineKilometers` distance.
+ * Pre-filters discovered OpenAQ v3 locations by commercial license allowlist
+ * (fail-closed), `maxDistanceKm` (default 10 km), supported pollutant sensors
+ * in `SUPPORTED_OPENAQ_PARAMETERS`, and `datetimeLast` freshness, then sorts
+ * them by ascending canonical `haversineKilometers` distance.
  */
 export function selectEligibleOpenAqV3Locations(
   opts: SelectEligibleOpenAqLocationsOptions,
@@ -334,6 +554,9 @@ export function selectEligibleOpenAqV3Locations(
 
   const eligible: RankedOpenAqV3Location[] = [];
   for (const location of opts.locations) {
+    if (resolveApprovedOpenAqLicense(location, nowMs) === null) {
+      continue;
+    }
     const distanceKm = haversineKilometers(
       opts.queryLat,
       opts.queryLon,

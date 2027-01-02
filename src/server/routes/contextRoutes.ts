@@ -60,6 +60,10 @@
  *   - 2026-12-29: Guarded earth-observation GET/POST against null, undefined,
  *     and UNAVAILABLE / data:null GovernedResponse payloads (returns HTTP 503
  *     with status: 'unavailable' and omits x-capewise-provenance).
+ *   - 2027-01-01: Enforced fail-closed OpenAQ v3 commercial license allowlist
+ *     via openAqV3Connector and emitted dynamic upstream provider/owner/license
+ *     attribution on `measured` (downgrading smoothly to Open-Meteo modelled
+ *     data when no nearby station carries an approved commercial license).
  *
  * AI AGENT NOTES:
  *   - These routes are PUBLIC by design: never add requireAuth()/adminRequireRole()
