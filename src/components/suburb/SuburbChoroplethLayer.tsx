@@ -32,6 +32,10 @@
  *     suburbs carrying real polygon geometry, and removes itself when none qualify.
  *     Colour scales remain literal hex because MapLibre paint values are data, not CSS
  *     classes; the ui-tokens gate accepts them.
+ *   - 2026-12-30: Replaced legacy `{ property: metric, stops }` fill-color with an
+ *     exported `buildChoroplethFillColorExpression` MapLibre `case` + `interpolate`
+ *     expression reading `['get', 'value']`, with a neutral faint fallback for null /
+ *     non-numeric suburbs and a single-color guard when min === max or no values exist.
  *
  * AI AGENT NOTES:
  *   - Uses MapLibre GL fill layer with data-driven styling
@@ -54,7 +58,13 @@ export interface SuburbChoroplethLayerProps {
   mapRef: React.RefObject<any | null>;
 }
 
-const METRIC_CONFIG: Record<string, { label: string; unit: string; colorScale: string[] }> = {
+/** Neutral faint fill for unvalued suburbs (null or non-numeric `value`). */
+export const CHOROPLETH_MISSING_FILL_COLOR = 'rgba(148, 163, 184, 0.25)';
+
+const METRIC_CONFIG: Record<
+  SuburbChoroplethLayerProps['metric'],
+  { label: string; unit: string; colorScale: string[] }
+> = {
   medianValueZar: {
     label: 'Median Value (ZAR)',
     unit: 'R',
@@ -92,6 +102,65 @@ export interface SuburbChoroplethFeature {
   geometry: GeoJSON.Polygon | GeoJSON.MultiPolygon;
 }
 
+/**
+ * Build a MapLibre `fill-color` expression keyed on `['get', 'value']`.
+ *
+ * - Null or non-numeric `value` falls through to `CHOROPLETH_MISSING_FILL_COLOR`
+ *   so unvalued suburbs render faintly without triggering expression errors.
+ * - When valued features span a range (`max > min`), emits a linear
+ *   `interpolate` expression with strictly ascending stop keys.
+ * - When all valued features share one value (`min === max`) or no finite
+ *   values exist, returns a single scale color inside the `case` branch
+ *   instead of duplicate stop keys.
+ */
+export function buildChoroplethFillColorExpression(
+  features: SuburbChoroplethFeature[],
+  metric: SuburbChoroplethLayerProps['metric'],
+): unknown[] {
+  const config = METRIC_CONFIG[metric] ?? METRIC_CONFIG.medianValueZar;
+  const colors = config.colorScale;
+  const singleColor = colors[Math.floor(colors.length / 2)] ?? colors[0] ?? CHOROPLETH_MISSING_FILL_COLOR;
+
+  const values = features
+    .filter((f) => f.geometry != null)
+    .map((f) => f.properties.value)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+
+  let valuedExpression: unknown = singleColor;
+
+  if (values.length > 0 && colors.length >= 2) {
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+
+    if (max > min) {
+      const flatStops: (number | string)[] = [];
+      let prevStop = -Infinity;
+      for (let i = 0; i < colors.length; i++) {
+        const stopVal =
+          i === 0
+            ? min
+            : i === colors.length - 1
+              ? max
+              : min + (i / (colors.length - 1)) * (max - min);
+        if (stopVal > prevStop) {
+          flatStops.push(stopVal, colors[i]);
+          prevStop = stopVal;
+        }
+      }
+      if (flatStops.length >= 4) {
+        valuedExpression = ['interpolate', ['linear'], ['get', 'value'], ...flatStops];
+      }
+    }
+  }
+
+  return [
+    'case',
+    ['==', ['typeof', ['get', 'value']], 'number'],
+    valuedExpression,
+    CHOROPLETH_MISSING_FILL_COLOR,
+  ];
+}
+
 export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
   features,
   metric,
@@ -100,7 +169,6 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
 }) => {
   const layerId = `suburb-choropleth-${metric}`;
   const sourceId = `suburb-choropleth-source-${metric}`;
-  const config = METRIC_CONFIG[metric];
 
   const geojson = useMemo<GeoJSON.FeatureCollection>(() => ({
     type: 'FeatureCollection',
@@ -117,22 +185,10 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
       })),
   }), [features]);
 
-  const domain = useMemo(() => {
-    const values = features.map((f) => f.properties.value).filter((v): v is number => v != null);
-    if (values.length === 0) return [0, 1];
-    return [Math.min(...values), Math.max(...values)];
-  }, [features]);
-
-  const colorStops = useMemo(() => {
-    const colors = config.colorScale;
-    const stops: [number, string][] = [];
-    for (let i = 0; i < colors.length; i++) {
-      const t = i / (colors.length - 1);
-      const value = domain[0] + t * (domain[1] - domain[0]);
-      stops.push([value, colors[i]]);
-    }
-    return stops;
-  }, [config.colorScale, domain]);
+  const fillColorExpression = useMemo(
+    () => buildChoroplethFillColorExpression(features, metric),
+    [features, metric],
+  );
 
   useEffect(() => {
     const map = mapRef.current?.getMap();
@@ -165,10 +221,7 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
       type: 'fill',
       source: sourceId,
       paint: {
-        'fill-color': {
-          property: metric,
-          stops: colorStops,
-        },
+        'fill-color': fillColorExpression,
         'fill-opacity': 0.7,
         'fill-outline-color': 'rgba(255, 255, 255, 0.6)',
       },
@@ -205,7 +258,7 @@ export const SuburbChoroplethLayer: React.FC<SuburbChoroplethLayerProps> = ({
         map.removeSource(sourceId);
       }
     };
-  }, [geojson, features, metric, mapRef, onSuburbHover, colorStops, layerId, sourceId]);
+  }, [geojson, features, metric, mapRef, onSuburbHover, fillColorExpression, layerId, sourceId]);
 
   return null;
 };
