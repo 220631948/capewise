@@ -8,21 +8,28 @@
  *   coordinate handling, lazy CommercialSnapshotCheckoutModal launch
  *   pre-selected to TIER_2_FEASIBILITY, planCatalog.ts pricing accuracy,
  *   and draft-policy + POPIA disclaimer visibility.
+ *
+ * CHANGE NOTES:
+ *   - 2027-01-01: Dynamically import InclusionaryScreenerPage with JSDOM globals
+ *     installed so @radix-ui/utils/can-use-dom evaluates true when Test 3 opens
+ *     the lazy-loaded CommercialSnapshotCheckoutModal dialog.
  * ============================================================
  */
 
-import { describe, it } from 'node:test';
+import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { JSDOM } from 'jsdom';
-import { InclusionaryScreenerPage } from '@/pages/InclusionaryScreenerPage';
+import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 import {
   DOSSIER_TIERS,
   getPopiaWarrantyNotice,
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CREDIT_PACK_CATALOG, PLAN_CATALOG } from '@/services/billing/planCatalog';
+
+let InclusionaryScreenerPage: typeof import('@/pages/InclusionaryScreenerPage').InclusionaryScreenerPage;
 
 function setupJsdom(url: string) {
   const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
@@ -97,6 +104,16 @@ function setNativeInputValue(dom: JSDOM, el: HTMLInputElement, value: string) {
 }
 
 describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
+  before(async () => {
+    const { restore } = setupJsdom('http://localhost/inclusionary-housing');
+    try {
+      const mod = await import('@/pages/InclusionaryScreenerPage');
+      InclusionaryScreenerPage = mod.InclusionaryScreenerPage;
+    } finally {
+      restore();
+    }
+  });
+
   it('renders default public screener via SSR with stacked incentives, disclaimers, POPIA notice, and authoritative planCatalog pricing', () => {
     const html = renderToStaticMarkup(
       React.createElement(MemoryRouter, null, React.createElement(InclusionaryScreenerPage))
@@ -211,7 +228,11 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
     try {
       await act(async () => {
         root.render(
-          React.createElement(MemoryRouter, null, React.createElement(InclusionaryScreenerPage))
+          React.createElement(
+            PortalContainerProvider,
+            { value: dom.window.document.body },
+            React.createElement(MemoryRouter, null, React.createElement(InclusionaryScreenerPage))
+          )
         );
       });
 
@@ -279,10 +300,16 @@ describe('InclusionaryScreenerPage Unit & Interactive Suite', () => {
 
       await act(async () => {
         orderBtn.click();
-        await new Promise((resolve) => setTimeout(resolve, 60));
       });
 
-      const dialog = dom.window.document.querySelector('[role="dialog"]');
+      const deadline = Date.now() + 3000;
+      let dialog = dom.window.document.querySelector('[role="dialog"]');
+      while (!dialog && Date.now() < deadline) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        });
+        dialog = dom.window.document.querySelector('[role="dialog"]');
+      }
       assert.ok(dialog, 'Expected lazy-loaded CommercialSnapshotCheckoutModal dialog to open');
       assert.ok(
         dialog.textContent?.includes('4567') ||
