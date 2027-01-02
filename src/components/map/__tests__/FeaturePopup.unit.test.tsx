@@ -29,6 +29,8 @@
  *   Output: DOM, payload, and source-hygiene assertions
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated localhost assertions for resolved API origins and added
+ *     Firebase Hosting hostname coverage for carousel, modal, and cadastral URLs.
  *   - 2026-12-26: Aligned with merged live CoCT valuation enrichment and Street View ->
  *     Cadastral Aerial Context -> Imagery Unavailable fallback chain from master.
  *   - 2026-12-26: Replaced raw domain substring checks with URL hostname parsing via `new URL()` to satisfy CodeQL `js/incomplete-url-substring-sanitization`.
@@ -80,9 +82,9 @@ interface DomEnv {
   cleanup: () => void;
 }
 
-function setupDom(): DomEnv {
+function setupDom(url = 'http://localhost/app/map'): DomEnv {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
-    url: 'http://localhost/app/map',
+    url,
   });
   const g = globalThis as Record<string, unknown>;
   const prev = {
@@ -185,11 +187,12 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     availability?: boolean;
     fetchLiveRecord?: () => Promise<unknown>;
     tokenFetchImpl?: typeof fetch;
+    domUrl?: string;
   } = {}) {
     clearPopupValuationCache();
     clearStreetViewAvailabilityCache();
     clearMapsMediaTokenCache();
-    env = setupDom();
+    env = setupDom(options.domUrl);
 
     globalThis.fetch =
       options.tokenFetchImpl ??
@@ -337,7 +340,10 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
     const badge = container.querySelector('[data-testid="popup-imagery-badge"]');
     assert.ok(badge?.textContent?.includes('Cadastral Aerial Context'));
     const cadastralImg = container.querySelector('img') as HTMLImageElement | null;
-    assert.ok(cadastralImg?.getAttribute('src')?.startsWith('/api/map/static-thumbnail?'));
+    assert.ok(
+      cadastralImg?.getAttribute('src')?.startsWith('http://localhost/api/map/static-thumbnail?'),
+      `expected resolved localhost cadastral thumbnail URL, got ${cadastralImg?.getAttribute('src')}`,
+    );
 
     // Cadastral thumbnail error -> local Imagery Unavailable
     await act(async () => {
@@ -405,6 +411,61 @@ describe('FeaturePopup null-safe valuations and Street View fallbacks', () => {
       'should render local modal Imagery Unavailable state',
     );
     assert.deepEqual(findBlockedFallbackHosts(env!.dom.window.document.body.innerHTML), []);
+  });
+
+  it('resolves carousel, modal, and cadastral fallback URLs to the Azure API origin on Firebase Hosting', async () => {
+    const container = await mountPopup({
+      availability: true,
+      domUrl: 'https://capewise-fd-dev.web.app/app/map',
+    });
+
+    const carouselImg = container.querySelector('img') as HTMLImageElement | null;
+    assert.ok(carouselImg, 'should render Street View carousel image');
+    const carouselSrc = carouselImg.getAttribute('src') ?? '';
+    assert.ok(
+      carouselSrc.startsWith('https://capewise-fd-dev-api.azurewebsites.net/api/streetview/static?') &&
+        carouselSrc.includes(`mediaToken=${TEST_MEDIA_SIGNATURE}`),
+      `expected Azure API carousel URL, got ${carouselSrc}`,
+    );
+
+    const showStreetViewBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Show Street View'),
+    ) as HTMLButtonElement | undefined;
+    assert.ok(showStreetViewBtn, 'should render Show Street View button');
+
+    await act(async () => {
+      showStreetViewBtn.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const modalImg = env!.dom.window.document.querySelector(
+      'img[alt="Street View for ERF 12345"]',
+    ) as HTMLImageElement | null;
+    assert.ok(modalImg, 'should render Street View modal image');
+    const modalSrc = modalImg.getAttribute('src') ?? '';
+    assert.ok(
+      modalSrc.startsWith('https://capewise-fd-dev-api.azurewebsites.net/api/streetview/static?') &&
+        modalSrc.includes('size=1024x768') &&
+        modalSrc.includes(`mediaToken=${TEST_MEDIA_SIGNATURE}`),
+      `expected Azure API modal Street View URL, got ${modalSrc}`,
+    );
+
+    await act(async () => {
+      modalImg.dispatchEvent(new env!.dom.window.Event('error'));
+    });
+
+    const modalCadastralImg = env!.dom.window.document.querySelector(
+      'img[alt="Cadastral Aerial Context for ERF 12345"]',
+    ) as HTMLImageElement | null;
+    assert.ok(modalCadastralImg, 'should fall back to Cadastral Aerial Context in modal');
+    assert.ok(
+      modalCadastralImg
+        .getAttribute('src')
+        ?.startsWith('https://capewise-fd-dev-api.azurewebsites.net/api/map/static-thumbnail?'),
+      `expected Azure API modal cadastral URL, got ${modalCadastralImg.getAttribute('src')}`,
+    );
   });
 
   it('contains zero images.unsplash.com or placehold.co URLs in FeaturePopup.tsx', () => {

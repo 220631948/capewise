@@ -27,6 +27,8 @@
  *   Output: DOM and callback assertions
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated localhost assertions for resolved API origins and added
+ *     Firebase Hosting hostname coverage for Street View and cadastral URLs.
  *   - 2026-12-26: Aligned with merged Street View -> Cadastral Aerial Context ->
  *     Imagery Unavailable fallback chain and onStreetViewLoadedChange callback.
  *   - 2026-12-26: Replaced raw domain substring checks with URL hostname parsing via `new URL()` to satisfy CodeQL `js/incomplete-url-substring-sanitization`.
@@ -79,9 +81,9 @@ interface DomEnv {
   cleanup: () => void;
 }
 
-function setupDom(): DomEnv {
+function setupDom(url = 'http://localhost/app/parcel/123'): DomEnv {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
-    url: 'http://localhost/app/parcel/123',
+    url,
   });
   const g = globalThis as Record<string, unknown>;
   const prev = {
@@ -134,10 +136,14 @@ describe('GoogleStreetView', () => {
     }
   });
 
-  async function mount(element: React.ReactElement, tokenFetchImpl?: typeof fetch) {
+  async function mount(
+    element: React.ReactElement,
+    tokenFetchImpl?: typeof fetch,
+    domUrl?: string,
+  ) {
     clearStreetViewAvailabilityCache();
     clearMapsMediaTokenCache();
-    env = setupDom();
+    env = setupDom(domUrl);
     globalThis.fetch =
       tokenFetchImpl ??
       ((async () =>
@@ -178,7 +184,10 @@ describe('GoogleStreetView', () => {
     assert.equal(loadedEvents.at(-1), false);
 
     const thumbImg = container.querySelector('img') as HTMLImageElement | null;
-    assert.ok(thumbImg?.getAttribute('src')?.startsWith('/api/map/static-thumbnail?'));
+    assert.ok(
+      thumbImg?.getAttribute('src')?.startsWith('http://localhost/api/map/static-thumbnail?'),
+      `expected resolved localhost cadastral thumbnail URL, got ${thumbImg?.getAttribute('src')}`,
+    );
 
     await act(async () => {
       thumbImg!.dispatchEvent(new env!.dom.window.Event('error'));
@@ -212,6 +221,38 @@ describe('GoogleStreetView', () => {
     assert.ok(container.textContent?.includes('Imagery Unavailable'));
     assert.ok(container.textContent?.includes('Invalid coordinates'));
     assert.equal(loadedEvents.at(-1), false);
+  });
+
+  it('resolves Street View and cadastral fallback URLs to the Azure API origin on Firebase Hosting', async () => {
+    const container = await mount(
+      <GoogleStreetView
+        location={{ lat: -33.9249, lng: 18.4241 }}
+        label="ERF 456"
+        fetchFn={(async () => makeJsonResponse({ available: true })) as typeof fetch}
+      />,
+      (async () =>
+        makeJsonResponse({ token: 'signed-firebase-host-sig', expiresInSeconds: 300 })) as typeof fetch,
+      'https://capewise-fd-dev.web.app/app/parcel/456',
+    );
+
+    const svImg = container.querySelector('img') as HTMLImageElement | null;
+    assert.ok(svImg, 'should render Street View img');
+    assert.equal(
+      svImg.getAttribute('src'),
+      'https://capewise-fd-dev-api.azurewebsites.net/api/streetview/static?lat=-33.9249&lng=18.4241&size=600x400&mediaToken=signed-firebase-host-sig',
+    );
+
+    await act(async () => {
+      svImg.dispatchEvent(new env!.dom.window.Event('error'));
+    });
+
+    const thumbImg = container.querySelector('img') as HTMLImageElement | null;
+    assert.ok(
+      thumbImg
+        ?.getAttribute('src')
+        ?.startsWith('https://capewise-fd-dev-api.azurewebsites.net/api/map/static-thumbnail?'),
+      `expected Azure API cadastral thumbnail URL, got ${thumbImg?.getAttribute('src')}`,
+    );
   });
 
   it('contains zero Unsplash or placehold.co URLs in source', () => {

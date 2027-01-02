@@ -40,6 +40,7 @@
  *     image; renders img + optional lightbox. No DB writes.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Tracked image/token load errors separately from missing coverage, guarded async state updates after getMapsMediaToken with cancelled, and corrected lightbox attribution to Google Street View.
  *   - 2026-11-07: Refined Spatial Studio refactor: eliminated dark:bg-surface-100 bright inversion, applied adaptive glassmorphism, 44px min touch targets on expand and close controls, tabular-nums mono coordinate telemetry, and token safety.
  *   - The availability check runs on every deps change (lat/lng/heading/
  *     pitch/fov/propertyId).
@@ -88,7 +89,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
   const [loading, setLoading] = useState(true);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [src, setSrc] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [imageLoadError, setImageLoadError] = useState(false);
 
   const [expanded, setExpanded] = useState(false);
 
@@ -105,12 +106,13 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
       ) {
         setAvailable(false);
         setSrc(null);
+        setImageLoadError(false);
         setLoading(false);
         return;
       }
 
       setLoading(true);
-      setError(null);
+      setImageLoadError(false);
       try {
         const res = await fetchWithAuthRetry(`/api/property/streetview-availability?lat=${lat}&lng=${lng}`);
         if (cancelled) return;
@@ -120,24 +122,29 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         
         if (data.available) {
           const mediaToken = await getMapsMediaToken('streetview:static');
+          if (cancelled) return;
           if (!mediaToken) {
             setAvailable(false);
+            setSrc(null);
+            setImageLoadError(true);
             setLoading(false);
             return;
           }
           setAvailable(true);
+          setImageLoadError(false);
           const baseUrl = `/api/streetview/static?lat=${lat}&lng=${lng}&heading=${heading}&pitch=${pitch}&fov=${fov}${propertyId ? `&propertyId=${propertyId}` : ''}`;
           setSrc(appendMediaToken(baseUrl, mediaToken));
         } else {
           setAvailable(false);
           setSrc(null);
+          setImageLoadError(false);
           setLoading(false);
         }
-      } catch (err: any) {
+      } catch {
         if (cancelled) return;
         setAvailable(false);
         setSrc(null);
-        setError(err.message);
+        setImageLoadError(true);
         setLoading(false);
       }
     };
@@ -149,11 +156,13 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
   }, [lat, lng, heading, pitch, fov, propertyId]);
 
   const handleImageLoad = () => {
+    setImageLoadError(false);
     setLoading(false);
   };
 
   const handleImageError = () => {
-    setAvailable(false);
+    setImageLoadError(true);
+    setExpanded(false);
     setLoading(false);
   };
 
@@ -179,13 +188,19 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
         )}
       </AnimatePresence>
 
-      {!available && !loading ? (
+      {!loading && (imageLoadError || !available) ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
           <div className="w-12 h-12 rounded-full bg-surface-200 flex items-center justify-center mb-3">
              <Camera className="w-6 h-6 text-surface-400" />
           </div>
-          <h4 className="text-sm font-bold text-surface-900 mb-1">Street View Unavailable</h4>
-          <p className="text-xs text-surface-500">No panoramic data collected for this exact coordinate.</p>
+          <h4 className="text-sm font-bold text-surface-900 mb-1">
+            {imageLoadError ? 'Street View Failed to Load' : 'Street View Unavailable'}
+          </h4>
+          <p className="text-xs text-surface-500">
+            {imageLoadError
+              ? 'Street View imagery could not be loaded right now. Try again shortly.'
+              : 'No panoramic data collected for this exact coordinate.'}
+          </p>
         </div>
       ) : available && src ? (
         <>
@@ -222,7 +237,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
     </div>
 
     {/* Immersive Lightbox Modal Container */}
-    <Dialog open={Boolean(expanded && src)} onOpenChange={(open) => { if (!open) setExpanded(false); }}>
+    <Dialog open={Boolean(expanded && src && !imageLoadError)} onOpenChange={(open) => { if (!open) setExpanded(false); }}>
       <DialogContent
         size="4xl"
         hideCloseButton
@@ -285,7 +300,7 @@ export const StreetViewCard: React.FC<StreetViewCardProps> = ({
 
         {/* Footer detail */}
         <div className="p-3 bg-muted/70 text-center text-[10px] text-surface-500 border-t border-border-default/70 uppercase tracking-wider font-semibold font-mono">
-          Authorized static panoramas proxied securely via CoCT municipal registries
+          Imagery © Google Street View — proxied securely via CapeWise
         </div>
       </DialogContent>
     </Dialog>
