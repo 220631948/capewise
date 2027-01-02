@@ -43,7 +43,9 @@ export const bylawClauses = ragSchema.table('bylaw_clauses', {
     .default(sql`ARRAY[]::text[]`),
   excerpt: text('excerpt').notNull(),
   sourceUrl: text('source_url').notNull(),
-  effectiveDate: date('effective_date').notNull().default('2015-07-01'),
+  effectiveDate: date('effective_date').notNull(),
+  amendmentSource: text('amendment_source').notNull().default(''),
+  verificationStatus: text('verification_status').notNull().default('unverified'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

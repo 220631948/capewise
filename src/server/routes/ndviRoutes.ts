@@ -12,8 +12,8 @@
  *   - A tile request must carry an allowlisted STAC asset URL; the handler never
  *     forwards an arbitrary caller-supplied host to the raster worker.
  *   - Successful tiles are publicly cacheable for 7 days; failures are no-store.
- *   - 2026-12-31: Wired request-scoped AbortController to req close events in
- *     createSpectralSampleHandler and updated SpectralSampleFn to accept optional SentinelCogDeps.
+ *   - 2026-12-31: Wired request-scoped AbortController, premature close cancellation,
+ *     18s route deadline budget, and SentinelCogDeps support in createSpectralSampleHandler.
  * AI AGENT NOTES:  - Keep all upstream hosts bounded by timeout and provenance-labelled.
  * ============================================================
  */
@@ -107,10 +107,47 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
 
 export type SpectralSampleFn = (
   query: SpectralSampleQueryInput,
-  deps?: SentinelCogDeps
+  deps?: SentinelCogDeps,
 ) => Promise<SpectralSampleResult>;
 
-export function createSpectralSampleHandler(sampleSpectra: SpectralSampleFn = searchAndSampleSentinelCog) {
+export interface SpectralSampleHandlerOptions {
+  routeDeadlineMs?: number;
+}
+
+export const DEFAULT_SPECTRAL_ROUTE_DEADLINE_MS = 18_000;
+
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    const err = new Error('aborted');
+    err.name = 'AbortError';
+    return Promise.reject(err);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      const err = new Error('aborted');
+      err.name = 'AbortError';
+      reject(err);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+export function createSpectralSampleHandler(
+  sampleSpectra: SpectralSampleFn = searchAndSampleSentinelCog,
+  options: SpectralSampleHandlerOptions = {},
+) {
+  const routeDeadlineMs = options.routeDeadlineMs ?? DEFAULT_SPECTRAL_ROUTE_DEADLINE_MS;
+
   return async function handleSample(req: Request, res: Response): Promise<void> {
     let query: SpectralSampleQueryInput;
     try {
@@ -124,19 +161,47 @@ export function createSpectralSampleHandler(sampleSpectra: SpectralSampleFn = se
       return;
     }
 
-    const abortController = new AbortController();
-    const onClose = () => {
-      if (!res.writableEnded) {
-        abortController.abort();
+    const controller = new AbortController();
+    let clientDisconnected = false;
+    let timedOut = false;
+
+    const onReqClose = () => {
+      if (!res.writableEnded && (req.aborted || req.complete !== true)) {
+        clientDisconnected = true;
+        controller.abort(new Error('Client disconnected'));
       }
     };
-    if (typeof req.on === 'function') {
-      req.on('close', onClose);
+    const onResClose = () => {
+      if (!res.writableEnded) {
+        clientDisconnected = true;
+        controller.abort(new Error('Client disconnected'));
+      }
+    };
+
+    const hasReqOn = typeof req.on === 'function';
+    const hasResOn = typeof res.on === 'function';
+    if (hasReqOn) {
+      req.on('close', onReqClose);
+    }
+    if (hasResOn) {
+      res.on('close', onResClose);
     }
 
+    const timer = setTimeout(() => {
+      timedOut = true;
+      const err = new Error('Sentinel-2 spectral sampling route deadline exceeded.');
+      err.name = 'AbortError';
+      controller.abort(err);
+    }, routeDeadlineMs);
+
     try {
-      const result = await sampleSpectra(query, { signal: abortController.signal });
-      if (abortController.signal.aborted || res.writableEnded) {
+      const samplePromise = sampleSpectra(query, {
+        signal: controller.signal,
+        timeoutMs: routeDeadlineMs,
+      });
+      const result = await raceWithAbort(samplePromise, controller.signal);
+
+      if (clientDisconnected || res.writableEnded) {
         return;
       }
       if (result.status === 'upstream_unavailable') {
@@ -151,25 +216,39 @@ export function createSpectralSampleHandler(sampleSpectra: SpectralSampleFn = se
       }
 
       if (result.indexComputed) {
-        res.setHeader('Cache-Control', 'public, max-age=3600');
+        const maxAge = result.degradedBands && result.degradedBands.length > 0 ? 60 : 3600;
+        res.setHeader('Cache-Control', `public, max-age=${maxAge}`);
       } else {
         res.setHeader('Cache-Control', 'no-store');
       }
       res.status(200).json({ data: result });
     } catch {
-      if (abortController.signal.aborted || res.writableEnded) {
+      if (clientDisconnected || res.writableEnded) {
         return;
       }
       res.setHeader('Cache-Control', 'no-store');
+      if (timedOut) {
+        res.status(504).json({
+          code: 'STAC_TIMEOUT',
+          message: 'Sentinel-2 spectral sampling timed out.'
+        });
+        return;
+      }
       res.status(502).json({
         code: 'STAC_UNAVAILABLE',
         message: 'Sentinel-2 spectral sampling failed.'
       });
     } finally {
+      clearTimeout(timer);
       if (typeof req.off === 'function') {
-        req.off('close', onClose);
+        req.off('close', onReqClose);
       } else if (typeof req.removeListener === 'function') {
-        req.removeListener('close', onClose);
+        req.removeListener('close', onReqClose);
+      }
+      if (typeof res.off === 'function') {
+        res.off('close', onResClose);
+      } else if (typeof res.removeListener === 'function') {
+        res.removeListener('close', onResClose);
       }
     }
   };
