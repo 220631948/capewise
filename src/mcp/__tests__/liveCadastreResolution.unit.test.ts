@@ -117,7 +117,10 @@ async function connectClient(
   deps?: CapewiseMcpServerDeps,
   actor: McpActorContext | null = VERIFIED_ACTOR,
 ) {
-  const server = createCapewiseMcpServerWithDeps(actor, deps);
+  const server = createCapewiseMcpServerWithDeps(actor, {
+    ...deps,
+    env: { CAPEWISE_MCP_TIER: 'all', ...deps?.env },
+  });
   const client = new Client({ name: 'live-cadastre-test', version: '1.0.0' }, { capabilities: {} });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

@@ -110,10 +110,11 @@ async function connectInMemory(
   actor?: McpActorContext | null,
   deps?: CapewiseMcpServerDeps
 ): Promise<Client> {
-  const server = createCapewiseMcpServerWithDeps(
-    actor,
-    deps ? { ...HERMETIC_MCP_DEPS, ...deps } : HERMETIC_MCP_DEPS
-  );
+  const mergedDeps: CapewiseMcpServerDeps = {
+    ...(deps ? { ...HERMETIC_MCP_DEPS, ...deps } : HERMETIC_MCP_DEPS),
+    env: { CAPEWISE_MCP_TIER: 'all', ...deps?.env },
+  };
+  const server = createCapewiseMcpServerWithDeps(actor, mergedDeps);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: 'mcp-bridge-test', version: '1.0.0' }, { capabilities: {} });

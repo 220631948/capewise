@@ -345,6 +345,7 @@ describe('decodeResourceParam and InMemoryTransport MCP boundary checks', () => 
       role: 'standard_user',
       isSuperAdmin: false,
       sessionId: 'test-session',
+      planTier: 'pro',
     };
     const server = createCapewiseMcpServer(verifiedActor);
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

@@ -137,10 +137,12 @@ describe('PLAN_CATALOG MCP quotas & per-tenant tier resolution', () => {
     assert.equal(getActiveMcpTier({ planTier: 'free', env: { CAPEWISE_MCP_TIER: 'all' } }), 'core');
     assert.equal(getActiveMcpTier({ planTier: 'pro', env: { CAPEWISE_MCP_TIER: 'core' } }), 'all');
     assert.equal(getActiveMcpTier({ mcpToolTier: 'core', env: { CAPEWISE_MCP_TIER: 'all' } }), 'core');
-    // Local stdio / env-only fallback
+    // Local stdio / env-only fallback fails closed to 'core' unless CAPEWISE_MCP_TIER=all
     assert.equal(getActiveMcpTier({ CAPEWISE_MCP_TIER: 'core' }), 'core');
     assert.equal(getActiveMcpTier({ CAPEWISE_MCP_TIER: 'all' }), 'all');
-    assert.equal(getActiveMcpTier({}), 'all');
+    assert.equal(getActiveMcpTier({ CAPEWISE_MCP_TIER: '' }), 'core');
+    assert.equal(getActiveMcpTier({ CAPEWISE_MCP_TIER: 'invalid' }), 'core');
+    assert.equal(getActiveMcpTier({}), 'core');
   });
 });
 

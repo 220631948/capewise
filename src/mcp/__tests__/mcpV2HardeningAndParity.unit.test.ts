@@ -217,6 +217,44 @@ describe('CAPEWISE_MCP_TIER=core tool gating', () => {
       await client.close();
     }
   });
+
+  it('defaults to core tier when CAPEWISE_MCP_TIER is unset and actorContext is null', async () => {
+    const client = await connectMcpClient({
+      env: { planTier: 'pro', mcpToolTier: 'all' } as unknown as NodeJS.ProcessEnv,
+    });
+    try {
+      const { tools } = await client.listTools();
+      const registered = tools.map((t) => t.name).sort();
+      assert.deepEqual(registered, Array.from(CORE_MCP_TOOL_NAMES).sort());
+      assert.equal(registered.length, 7);
+    } finally {
+      await client.close();
+    }
+
+    const paidServer = createCapewiseMcpServerWithDeps(
+      {
+        userId: 'pro-user',
+        tenantId: 'pro-tenant',
+        role: 'tenant_admin',
+        isSuperAdmin: false,
+        sessionId: 'pro-session',
+        planTier: 'pro',
+      },
+      { env: {} },
+    );
+    const [paidClientTransport, paidServerTransport] = InMemoryTransport.createLinkedPair();
+    await paidServer.connect(paidServerTransport);
+    const paidClient = new Client({ name: 'mcp-paid-tier-test', version: '1.0.0' }, { capabilities: {} });
+    await paidClient.connect(paidClientTransport);
+    try {
+      const { tools } = await paidClient.listTools();
+      const names = new Set(tools.map((t) => t.name));
+      assert.ok(names.has('run_spatial_agent'), 'paid planTier must unlock paid tools even when CAPEWISE_MCP_TIER is unset');
+      assert.ok(names.has('c3_service_velocity'));
+    } finally {
+      await paidClient.close();
+    }
+  });
 });
 
 describe('c3_service_velocity SSRF egress guard', () => {

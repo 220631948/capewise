@@ -198,11 +198,11 @@ export function getActiveMcpTier(
       return PLAN_CATALOG[opts.planTier].mcpToolTier;
     }
     const effectiveEnv = opts.env ?? (envOrOptions as NodeJS.ProcessEnv);
-    const raw = String(effectiveEnv.CAPEWISE_MCP_TIER ?? 'all').trim().toLowerCase();
-    return raw === 'core' ? 'core' : 'all';
+    const raw = String(effectiveEnv.CAPEWISE_MCP_TIER ?? 'core').trim().toLowerCase();
+    return raw === 'all' ? 'all' : 'core';
   }
-  const raw = String(envFallback.CAPEWISE_MCP_TIER ?? 'all').trim().toLowerCase();
-  return raw === 'core' ? 'core' : 'all';
+  const raw = String(envFallback.CAPEWISE_MCP_TIER ?? 'core').trim().toLowerCase();
+  return raw === 'all' ? 'all' : 'core';
 }
 
 export function isToolEnabledForTier(toolName: string, tier: McpTier): boolean {
@@ -746,7 +746,11 @@ export function createCapewiseMcpServerWithDeps(
           mcpToolTier: actorContext.mcpToolTier ?? null,
           env: runtimeEnv,
         }
-      : runtimeEnv,
+      : {
+          planTier: null,
+          mcpToolTier: null,
+          env: runtimeEnv,
+        },
   );
 
   const hubEgressFetch = createToolEgressFetch({
