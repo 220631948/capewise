@@ -110,6 +110,7 @@ export interface AgentStreamRouteDeps {
   resolveHost?: HostResolver;
   ttlMs?: number;
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
+  areaSummary?: AgentEngineDeps['areaSummary'];
   geocoder?: AgentEngineDeps['geocoder'];
 }
 
@@ -539,6 +540,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
         ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
+        ...(deps.areaSummary ? { areaSummary: deps.areaSummary } : {}),
         geocoder:
           deps.geocoder ?? createAgentGeocoderAdapter({ fetchImpl: abortableFetch }),
         resolveHost,

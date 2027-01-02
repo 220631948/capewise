@@ -67,6 +67,7 @@ export { createOsmQueryTool } from './tools/osmQuery';
 export { createOsmGeocoderTool } from './tools/osmGeocoder';
 export { createStacSentinelNdviTool, stacSentinelNdviTool } from './tools/stacSentinelNdvi';
 export { createBylawRagSearchTool } from './tools/bylawRagSearch';
+export { createGeminiAreaSummaryTool } from './tools/geminiAreaSummary';
 export { createCoctMunicipalRatesTool } from './tools/coctMunicipalRates';
 export { plan, classifyIntent, extractRadiusMeters, extractRatesInputs } from './planner/deterministicPlanner';
 export { planHybrid, planSync } from './planner/hybridPlanner';

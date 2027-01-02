@@ -875,6 +875,7 @@ import {
   createSpatialAnalyzeHandler,
   type GeminiRouteDependencies,
 } from './src/server/routes/geminiRoutes.ts';
+import { createAreaSummaryCallback } from './src/server/services/areaSummarySynthesisService.ts';
 import {
   createEarthEngineStatusHandler,
   createEarthEngineCatalogHandler,
@@ -5684,6 +5685,7 @@ async function startServer() {
             latencyMs: ragResult.latencyMs,
           };
         },
+        areaSummary: createAreaSummaryCallback({ getDb, getAdminApp }),
         resolveHost: (hostname) => dnsLookup(hostname, { all: true }),
       });
 
@@ -5738,6 +5740,7 @@ async function startServer() {
         latencyMs: ragResult.latencyMs,
       };
     },
+    areaSummary: createAreaSummaryCallback({ getDb, getAdminApp }),
   });
 
   app.post('/api/agent/stream', geminiLimiter, requireAuth(), agentStreamHandlers.streamHandler);
@@ -6060,6 +6063,7 @@ async function startServer() {
             latencyMs: ragResult.latencyMs,
           };
         },
+        areaSummary: createAreaSummaryCallback({ getDb, getAdminApp }),
       });
       await mcpServer.connect(currentTransport);
       await currentTransport.handleRequest(req, res, req.body);

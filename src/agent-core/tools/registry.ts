@@ -93,7 +93,10 @@ import { evidenceCompileTool } from './evidenceCompile';
 import { createStacSentinelNdviTool } from './stacSentinelNdvi';
 import { envSolarTool } from './envSolar';
 import { envAirQualityTool } from './envAirQuality';
-import { geminiAreaSummaryTool } from './geminiAreaSummary';
+import {
+  createGeminiAreaSummaryTool,
+  GEMINI_AREA_SUMMARY_INPUT_SCHEMA,
+} from './geminiAreaSummary';
 import { createNeighborhoodProfileTool } from './neighborhoodProfile';
 import { createTaxUdzSimulatorTool } from './taxUdzSimulator';
 import { createCctComparablesTool } from './cctComparables';
@@ -262,7 +265,7 @@ export const TOOL_INPUT_SCHEMAS: Readonly<Record<string, Record<string, unknown>
   },
   env_solar: envSolarTool.inputSchema,
   env_airquality: envAirQualityTool.inputSchema,
-  gemini_area_summary: geminiAreaSummaryTool.inputSchema,
+  gemini_area_summary: GEMINI_AREA_SUMMARY_INPUT_SCHEMA,
   neighborhood_profile: {
     type: 'object',
     properties: {
@@ -621,7 +624,7 @@ export function createDefaultRegistry(
     buildToolWithEgressGuard(createStacSentinelNdviTool, deps),
     widen(envSolarTool),
     widen(envAirQualityTool),
-    widen(geminiAreaSummaryTool),
+    buildToolWithEgressGuard(createGeminiAreaSummaryTool, deps),
     buildToolWithEgressGuard(createNeighborhoodProfileTool, deps),
     buildToolWithEgressGuard(createTaxUdzSimulatorTool, deps),
     widen(evidenceCompileTool),

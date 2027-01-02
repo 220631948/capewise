@@ -92,6 +92,7 @@ import {
   sanitizeCent,
   type AgentEngineDeps,
   type AgentToolContext,
+  type AreaSummaryResult,
   type CapeWiseTool,
   type Feature,
   type HostResolver,
@@ -119,6 +120,10 @@ import {
 } from '../services/PropertySpatialContextService.ts';
 import { createServerDossierEnrichmentHooks } from '../server/services/dossierEnrichmentHooks.ts';
 import { retrieveBylawsAndNotes } from '../server/rag/lexicalRagService.ts';
+import {
+  createAreaSummaryCallback,
+  isAreaSummaryQuotaError,
+} from '../server/services/areaSummarySynthesisService.ts';
 import { registerServerGeospatialProviders } from '../services/geospatialProviders/registerServerProviders.ts';
 
 registerServerGeospatialProviders();
@@ -533,6 +538,7 @@ export interface CapewiseMcpServerDeps {
   searchParcels?: typeof searchCCTParcels;
   searchParcelsByErf?: typeof searchCCTParcels;
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
+  areaSummary?: AgentEngineDeps['areaSummary'];
   dossierEnrichmentHooks?: DossierEnrichmentHooks;
   getSuburbList?: typeof getSuburbList;
   fetch?: typeof fetch;
@@ -729,6 +735,14 @@ export function createCapewiseMcpServerWithDeps(
       latencyMs: ragResult.latencyMs,
     };
   };
+  const defaultAreaSummary: NonNullable<AgentEngineDeps['areaSummary']> =
+    createAreaSummaryCallback({
+      getDb: () => null,
+      fetchImpl: baseFetch,
+      env: runtimeEnv,
+    });
+  const areaSummaryFn: NonNullable<AgentEngineDeps['areaSummary']> =
+    deps?.areaSummary ?? defaultAreaSummary;
   const server = new McpServer(
     {
       name: 'capewise-mcp',
@@ -854,6 +868,7 @@ export function createCapewiseMcpServerWithDeps(
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(resolverDeps),
     bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
+    areaSummary: areaSummaryFn,
     geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
   };
 
@@ -1415,6 +1430,24 @@ export function createCapewiseMcpServerWithDeps(
             const center = args.center as [number, number];
             const [lon, lat] = assertValidCoordinates(center[0], center[1]);
             const erfNumber = typeof args.erfNumber === 'string' ? args.erfNumber.trim() : undefined;
+            const parcelRef = typeof args.parcelRef === 'string' ? args.parcelRef.trim() : undefined;
+            const include = Array.isArray(args.include)
+              ? args.include.filter((item): item is string => typeof item === 'string')
+              : undefined;
+
+            const sanitizeFailureReason = (reason: unknown): string => {
+              const raw = reason instanceof Error ? reason.message : String(reason ?? 'Unknown error');
+              const stripped = raw
+                .replace(/https?:\/\/[^\s]+/gi, '[redacted-url]')
+                .replace(/\s+/g, ' ')
+                .trim();
+              const scrubbed = scrubPayloadDeep({ message: stripped }) as { message?: string };
+              const msg = typeof scrubbed?.message === 'string' && scrubbed.message.length > 0
+                ? scrubbed.message
+                : 'Service failure';
+              return msg.slice(0, 240);
+            };
+
             const resolvedIdentity = await resolveDossierIdentity(
               {
                 coordinates: [lon, lat],
@@ -1422,12 +1455,12 @@ export function createCapewiseMcpServerWithDeps(
               },
               resolverDeps,
             );
+            const effectiveErf = erfNumber || resolvedIdentity?.erfNumber || undefined;
 
-            let dossierSummary: unknown = null;
-            try {
-              const dossier = await PropertySpatialContextService.getInstance().assemblePropertyDossier(
+            const [dossierOutcome, summaryOutcome] = await Promise.allSettled([
+              PropertySpatialContextService.getInstance().assemblePropertyDossier(
                 {
-                  erfNumber: erfNumber || resolvedIdentity?.erfNumber || null,
+                  erfNumber: effectiveErf || null,
                   coordinates: [lon, lat],
                   address: resolvedIdentity?.address ?? null,
                   suburb: resolvedIdentity?.suburb ?? null,
@@ -1435,29 +1468,132 @@ export function createCapewiseMcpServerWithDeps(
                   marketValuationZar: resolvedIdentity?.marketValuationZar ?? null,
                 },
                 dossierEnrichmentHooks,
+              ),
+              areaSummaryFn(
+                {
+                  center: [lon, lat],
+                  ...(effectiveErf ? { erfNumber: effectiveErf } : {}),
+                  ...(parcelRef ? { parcelRef } : {}),
+                  ...(include ? { include } : {}),
+                },
+                ctx,
+              ),
+            ]);
+
+            if (
+              summaryOutcome.status === 'rejected' &&
+              isAreaSummaryQuotaError(summaryOutcome.reason)
+            ) {
+              const quotaErr = summaryOutcome.reason;
+              throw new McpError(
+                quotaErr.code === 'TENANT_QUOTA_EXCEEDED'
+                  ? ErrorCode.InvalidRequest
+                  : ErrorCode.InternalError,
+                quotaErr.message,
               );
-              dossierSummary = scrubPayloadDeep(dossier);
-            } catch {
-              dossierSummary = null;
+            }
+
+            if (dossierOutcome.status === 'rejected' && summaryOutcome.status === 'rejected') {
+              throw new McpError(
+                ErrorCode.InternalError,
+                `Area summary synthesis and parcel dossier assembly failed: summary=${sanitizeFailureReason(summaryOutcome.reason)}; dossier=${sanitizeFailureReason(dossierOutcome.reason)}`,
+              );
+            }
+
+            const dossierStatus: 'ok' | 'failed' =
+              dossierOutcome.status === 'fulfilled' ? 'ok' : 'failed';
+            const dossierSummary: unknown =
+              dossierOutcome.status === 'fulfilled'
+                ? scrubPayloadDeep(dossierOutcome.value)
+                : null;
+            const dossierError: string | undefined =
+              dossierOutcome.status === 'rejected'
+                ? sanitizeFailureReason(dossierOutcome.reason)
+                : undefined;
+
+            const summaryStatus: 'ok' | 'failed' =
+              summaryOutcome.status === 'fulfilled' ? 'ok' : 'failed';
+            let summaryPayload: Record<string, unknown> | null = null;
+            let scrubbedSummaryResult: AreaSummaryResult | null = null;
+            const summaryError: string | undefined =
+              summaryOutcome.status === 'rejected'
+                ? sanitizeFailureReason(summaryOutcome.reason)
+                : undefined;
+
+            if (summaryOutcome.status === 'fulfilled') {
+              scrubbedSummaryResult = scrubPayloadDeep(summaryOutcome.value) as AreaSummaryResult;
+              summaryPayload = {
+                facts: scrubbedSummaryResult.facts ?? '',
+                interpretation: scrubbedSummaryResult.interpretation ?? '',
+                unavailable: Array.isArray(scrubbedSummaryResult.unavailable)
+                  ? scrubbedSummaryResult.unavailable
+                  : [],
+                evidenceTable: Array.isArray(scrubbedSummaryResult.evidenceTable)
+                  ? scrubbedSummaryResult.evidenceTable
+                  : [],
+                evidenceHash: scrubbedSummaryResult.evidenceHash ?? null,
+                model: scrubbedSummaryResult.model ?? null,
+                cache: Boolean(scrubbedSummaryResult.cache),
+                fallback: Boolean(scrubbedSummaryResult.fallback),
+                ...(scrubbedSummaryResult.quarantined ? { quarantined: true } : {}),
+                ...(scrubbedSummaryResult.warning ? { warning: scrubbedSummaryResult.warning } : {}),
+                ...(scrubbedSummaryResult.generatedAt
+                  ? { generatedAt: scrubbedSummaryResult.generatedAt }
+                  : {}),
+              };
             }
 
             sessionBudgetRemainingCent = Math.max(0, sessionBudgetRemainingCent - costCent);
 
-            const evidence = [
-              {
-                id: `${ctx.traceId}:gemini-area-summary`,
-                source: 'gemini-area-summary',
-                sourceUrl: '',
-                toolName: 'gemini_area_summary',
-                capturedAt: new Date().toISOString(),
-                geometryType: 'point' as const,
-                confidence: 'low' as const,
-                tier: 2 as const,
-                assertions: [
-                  'Tier-2 server-side MCP area synthesis grounded in assembled parcel dossier; verify facts against Tier-0/Tier-1 evidence ids.',
-                ],
-              },
-            ];
+            const capturedAt = new Date().toISOString();
+            const evidence: Array<{
+              id: string;
+              source: string;
+              sourceUrl: string;
+              toolName: string;
+              capturedAt: string;
+              geometryType: 'point';
+              confidence: 'high' | 'medium' | 'low';
+              tier: 0 | 1 | 2;
+              assertions: string[];
+            }> = [];
+
+            const seenEvidence = new Set<string>();
+            for (const row of scrubbedSummaryResult?.evidenceTable ?? []) {
+              if ((row.tier === 0 || row.tier === 1) && row.sourceId) {
+                const key = `${row.tier}:${row.sourceId}`;
+                if (!seenEvidence.has(key)) {
+                  seenEvidence.add(key);
+                  evidence.push({
+                    id: `${ctx.traceId}:area-summary:${row.sourceId}`,
+                    source: row.sourceId,
+                    sourceUrl: '',
+                    toolName: 'gemini_area_summary',
+                    capturedAt,
+                    geometryType: 'point',
+                    confidence: row.tier === 0 ? 'high' : 'medium',
+                    tier: row.tier,
+                    assertions: [row.claim || `Verified Tier-${row.tier} ${row.sourceId} evidence.`],
+                  });
+                }
+              }
+            }
+
+            evidence.push({
+              id: `${ctx.traceId}:gemini-area-summary`,
+              source: 'gemini-area-summary',
+              sourceUrl: '',
+              toolName: 'gemini_area_summary',
+              capturedAt,
+              geometryType: 'point',
+              confidence: 'low',
+              tier: 2,
+              assertions: [
+                'Tier-2 server-side MCP area synthesis grounded in assembled parcel dossier and evidence packet; verify facts against Tier-0/Tier-1 evidence ids.',
+              ],
+            });
+
+            const degraded = dossierStatus === 'failed' || summaryStatus === 'failed';
 
             return {
               content: [
@@ -1467,16 +1603,22 @@ export function createCapewiseMcpServerWithDeps(
                     JSON.stringify(
                       {
                         success: true,
+                        degraded,
                         tool: tool.name,
                         traceId: ctx.traceId,
                         actor: actorLabel,
                         tier: tool.tier,
                         synthesisMode: 'mcp-server-side',
                         center: [lon, lat],
-                        erfNumber: erfNumber || resolvedIdentity?.erfNumber || null,
-                        parcelRef: typeof args.parcelRef === 'string' ? args.parcelRef : null,
-                        include: Array.isArray(args.include) ? args.include : null,
+                        erfNumber: effectiveErf || null,
+                        parcelRef: parcelRef ?? null,
+                        include: include ?? null,
+                        summaryStatus,
+                        summary: summaryPayload,
+                        ...(summaryError ? { summaryError } : {}),
+                        dossierStatus,
                         dossier: dossierSummary,
+                        ...(dossierError ? { dossierError } : {}),
                         evidence,
                         statutoryDisclaimer:
                           'AI-generated area synthesis is indicative and advisory only. Official zoning, municipal rates, heritage, and flood determinations must be verified with the City of Cape Town.',
