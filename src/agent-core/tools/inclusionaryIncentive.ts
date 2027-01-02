@@ -135,7 +135,7 @@ export const inclusionaryIncentiveTool: CapeWiseTool<InclusionaryIncentiveToolIn
         items: { type: 'number' },
         minItems: 2,
         maxItems: 2,
-        description: '[lng, lat] in EPSG:4326 (Null-Island [0, 0] rejected)',
+        description: '[lng, lat] in EPSG:4326 ([0, 0] rejected)',
       },
       zoningCode: {
         type: 'string',

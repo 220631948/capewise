@@ -96,7 +96,7 @@ export const SOCIAL_FACILITY_SITING_INPUT_SCHEMA: Record<string, unknown> = {
       items: { type: 'number' },
       minItems: 2,
       maxItems: 2,
-      description: 'Optional [lng, lat] in EPSG:4326 for nearest fire station lookup (Null-Island [0, 0] rejected)',
+      description: 'Optional [lng, lat] in EPSG:4326 for nearest fire station lookup ([0, 0] rejected)',
     },
     search: {
       type: 'string',

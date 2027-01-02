@@ -160,7 +160,7 @@ export const microDeveloperYieldTool: CapeWiseTool<MicroDeveloperYieldToolInput>
         items: { type: 'number' },
         minItems: 2,
         maxItems: 2,
-        description: 'Optional [lng, lat] in EPSG:4326 for provenance (Null-Island [0, 0] rejected)',
+        description: 'Optional [lng, lat] in EPSG:4326 for provenance ([0, 0] rejected)',
       },
       existingGfaSqm: {
         type: 'number',

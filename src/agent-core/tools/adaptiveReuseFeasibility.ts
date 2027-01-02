@@ -140,7 +140,7 @@ export const adaptiveReuseFeasibilityTool: CapeWiseTool<AdaptiveReuseFeasibility
         items: { type: 'number' },
         minItems: 2,
         maxItems: 2,
-        description: 'Optional [lng, lat] in EPSG:4326 for UDZ eligibility (Null-Island [0, 0] rejected)',
+        description: 'Optional [lng, lat] in EPSG:4326 for UDZ eligibility ([0, 0] rejected)',
       },
       siteAreaSqm: {
         type: 'number',
