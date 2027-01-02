@@ -58,6 +58,8 @@
  *   Output: safe React Router navigation target ({ pathname, search, hash } | string)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Extended AuthRouteParams and buildAuthRouteUrl to accept optional validated
+ *     credit pack (pack) and billing cycle (cycle) parameters for consistent auth link construction.
  *   - 2026-12-31: Added parseRequestedCreditPack and parseRequestedBillingCycle and updated
  *     resolveBillingPlanReturnPath to preserve validated credit pack (?pack=) and annual/monthly
  *     billing cycle (?cycle=) query parameters through post-auth redirects.
@@ -126,6 +128,8 @@ export const AUTH_ONLY_PATHS = [
 export interface AuthRouteParams {
   returnTo?: string | ReturnLocationLike | null;
   plan?: PaidPlanTier | string | null;
+  pack?: CreditPackId | string | null;
+  cycle?: BillingCycle | string | null;
   erf?: string | number | null;
   source?: string | null;
 }
@@ -296,6 +300,19 @@ export function buildAuthRouteUrl(
     const normalizedPlan = options.plan.trim().toLowerCase();
     if (isPaidPlanTier(normalizedPlan)) {
       params.set('plan', normalizedPlan);
+      if (typeof options.cycle === 'string') {
+        const normalizedCycle = options.cycle.trim().toLowerCase();
+        if (isBillingCycle(normalizedCycle)) {
+          params.set('cycle', normalizedCycle);
+        }
+      }
+    }
+  }
+
+  if (typeof options.pack === 'string') {
+    const normalizedPack = options.pack.trim().toLowerCase();
+    if (isCreditPackId(normalizedPack)) {
+      params.set('pack', normalizedPack);
     }
   }
 
