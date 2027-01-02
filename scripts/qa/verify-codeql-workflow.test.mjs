@@ -4,16 +4,19 @@
  * PURPOSE:
  *   Regression test suite for `.github/workflows/codeql.yml`.
  *   Verifies tiered PR vs trunk/nightly query suites, branch-scoped
- *   concurrency cancellation for `pull_request` and `push`, non-code
- *   path filtering (trigger-level `paths-ignore` on `push` only and
- *   in-job changed-files filter on `pull_request`), SARIF upload
- *   enforcement, and workflow security invariants.
+ *   concurrency cancellation for `pull_request` and `push` (both
+ *   structurally and via GitHub Actions expression evaluation),
+ *   non-code path filtering (trigger-level `paths-ignore` on `push`
+ *   only and in-job changed-files filter on `pull_request`), SARIF
+ *   upload enforcement, and workflow security invariants.
  *
  * RESPONSIBILITIES:
  *   - Guard required check context name (`Analyze (JavaScript / TypeScript)`)
  *   - Verify concurrency groups `pull_request` and `push` by workflow+ref with
  *     `cancel-in-progress: true`, while isolating `schedule` and
- *     `workflow_dispatch` by `github.run_id`
+ *     `workflow_dispatch` by `github.run_id` without cancellation
+ *   - Evaluate GitHub Actions concurrency expressions across all 4 trigger
+ *     events to catch `&&` / `||` operator-precedence regressions
  *   - Verify `pull_request` runs `security-extended` while `push`, daily
  *     `schedule` (`0 6 * * *`), and `workflow_dispatch` run
  *     `security-extended,security-and-quality`
@@ -38,6 +41,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-12-30: Created alongside tiered CodeQL workflow updates.
+ *   - 2027-01-01: Added GitHub Actions concurrency expression evaluator test
+ *     covering `push`, `pull_request`, `schedule`, and `workflow_dispatch`.
  * ============================================================
  */
 
@@ -80,6 +85,122 @@ function extractTopLevelBlock(yaml, key) {
     collected.push(line);
   }
   return collected.join('\n');
+}
+
+/**
+ * Evaluate a GitHub Actions boolean/string concurrency expression for a given
+ * `github` context so precedence bugs in `&&` / `||` are caught directly.
+ */
+function evaluateGhaExpression(template, githubCtx) {
+  const trimmed = template.trim();
+
+  function evalExpr(expr) {
+    const tokens = expr
+      .replace(/\bgithub\.workflow\b/g, JSON.stringify(githubCtx.workflow))
+      .replace(/\bgithub\.ref\b/g, JSON.stringify(githubCtx.ref))
+      .replace(/\bgithub\.run_id\b/g, JSON.stringify(githubCtx.run_id))
+      .replace(/\bgithub\.event_name\b/g, JSON.stringify(githubCtx.event_name));
+
+    if (!/^[\s()|&='"a-zA-Z0-9_./-]+$/.test(tokens)) {
+      throw new Error(`Unsupported token in GitHub Actions expression: ${expr}`);
+    }
+
+    let pos = 0;
+    const skipWs = () => {
+      while (pos < tokens.length && /\s/.test(tokens[pos])) pos += 1;
+    };
+    const parseString = () => {
+      skipWs();
+      const quote = tokens[pos];
+      if (quote !== "'" && quote !== '"') return null;
+      pos += 1;
+      let out = '';
+      while (pos < tokens.length && tokens[pos] !== quote) {
+        out += tokens[pos];
+        pos += 1;
+      }
+      if (tokens[pos] !== quote) throw new Error(`Unterminated string in expression: ${expr}`);
+      pos += 1;
+      return out;
+    };
+    const parsePrimary = () => {
+      skipWs();
+      if (tokens[pos] === '(') {
+        pos += 1;
+        const val = parseOr();
+        skipWs();
+        if (tokens[pos] !== ')') throw new Error(`Missing closing ')' in expression: ${expr}`);
+        pos += 1;
+        return val;
+      }
+      const left = parseString();
+      if (left === null) {
+        if (tokens.slice(pos, pos + 4) === 'true') {
+          pos += 4;
+          return true;
+        }
+        if (tokens.slice(pos, pos + 5) === 'false') {
+          pos += 5;
+          return false;
+        }
+        throw new Error(`Unexpected token at ${pos} in expression: ${expr}`);
+      }
+      skipWs();
+      if (tokens.slice(pos, pos + 2) === '==') {
+        pos += 2;
+        const right = parseString();
+        return left === right;
+      }
+      if (tokens.slice(pos, pos + 2) === '!=') {
+        pos += 2;
+        const right = parseString();
+        return left !== right;
+      }
+      return left;
+    };
+    const parseAnd = () => {
+      let left = parsePrimary();
+      while (pos < tokens.length) {
+        skipWs();
+        if (tokens.slice(pos, pos + 2) === '&&') {
+          pos += 2;
+          const right = parsePrimary();
+          left = left ? right : left;
+        } else {
+          break;
+        }
+      }
+      return left;
+    };
+    const parseOr = () => {
+      let left = parseAnd();
+      while (pos < tokens.length) {
+        skipWs();
+        if (tokens.slice(pos, pos + 2) === '||') {
+          pos += 2;
+          const right = parseAnd();
+          left = left ? left : right;
+        } else {
+          break;
+        }
+      }
+      return left;
+    };
+
+    const result = parseOr();
+    skipWs();
+    if (pos !== tokens.length) {
+      throw new Error(`Trailing characters at ${pos} in expression: ${expr}`);
+    }
+    return result;
+  }
+
+  const singleMatch = trimmed.match(/^\$\{\{\s*([\s\S]+?)\s*\}\}$/);
+  if (singleMatch && !singleMatch[1].includes('${{')) {
+    return evalExpr(singleMatch[1]);
+  }
+
+  return trimmed.replace(/\$\{\{\s*([\s\S]+?)\s*\}\}/g, (_, inner) => String(evalExpr(inner)));
 }
 
 /**
@@ -220,6 +341,58 @@ test('codeql.yml configures branch-scoped concurrency cancellation for pull_requ
     /cancel-in-progress:\s*\$\{\{\s*github\.event_name == 'pull_request' \|\| github\.event_name == 'push'\s*\}\}/,
     'concurrency.cancel-in-progress must be true for pull_request and push only',
   );
+
+  // Evaluate the live GitHub Actions expressions across all 4 trigger events.
+  const groupMatch = concurrencyBlock.match(/^\s*group:\s*(.+?)\s*$/m);
+  const cancelMatch = concurrencyBlock.match(/^\s*cancel-in-progress:\s*(.+?)\s*$/m);
+  assert.ok(groupMatch, 'Expected concurrency.group expression');
+  assert.ok(cancelMatch, 'Expected concurrency.cancel-in-progress expression');
+
+  const scenarios = [
+    {
+      event_name: 'push',
+      ref: 'refs/heads/master',
+      expectedGroup: 'CodeQL Security Analysis-refs/heads/master',
+      expectedCancel: true,
+    },
+    {
+      event_name: 'pull_request',
+      ref: 'refs/pull/123/merge',
+      expectedGroup: 'CodeQL Security Analysis-refs/pull/123/merge',
+      expectedCancel: true,
+    },
+    {
+      event_name: 'schedule',
+      ref: 'refs/heads/master',
+      expectedGroup: 'CodeQL Security Analysis-987654321',
+      expectedCancel: false,
+    },
+    {
+      event_name: 'workflow_dispatch',
+      ref: 'refs/heads/master',
+      expectedGroup: 'CodeQL Security Analysis-987654321',
+      expectedCancel: false,
+    },
+  ];
+
+  for (const scenario of scenarios) {
+    const ctx = {
+      workflow: 'CodeQL Security Analysis',
+      ref: scenario.ref,
+      run_id: '987654321',
+      event_name: scenario.event_name,
+    };
+    assert.equal(
+      evaluateGhaExpression(groupMatch[1], ctx),
+      scenario.expectedGroup,
+      `concurrency.group for ${scenario.event_name} evaluated unexpectedly`,
+    );
+    assert.equal(
+      evaluateGhaExpression(cancelMatch[1], ctx),
+      scenario.expectedCancel,
+      `concurrency.cancel-in-progress for ${scenario.event_name} evaluated unexpectedly`,
+    );
+  }
 });
 
 test('codeql.yml configures tiered query suites and daily nightly schedule', () => {
