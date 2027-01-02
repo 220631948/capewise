@@ -135,10 +135,10 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
     assert.equal(parsed[1].geometry.type, 'MultiPolygon');
   });
 
-  it('evaluates live ODP_SPLIT_3 polygon hit with DATA-022 provenance and TTL cache', async () => {
-    let calls = 0;
-    const mockFetch = (async () => {
-      calls++;
+  it('evaluates live ODP_SPLIT_3 polygon hit with DATA-022 provenance and per-cell TTL cache', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      requestedUrls.push(String(input));
       return new Response(JSON.stringify(SAMPLE_LIVE_HPOZ_GEOJSON), { status: 200 });
     }) as unknown as typeof fetch;
 
@@ -149,11 +149,30 @@ describe('Beyond Limits Cycle 2 — Live ODP_SPLIT_3 Heritage Adapter (DATA-022)
     assert.equal(first.datasetId, 'DATA-022');
     assert.equal(first.planNumber, 'TPZ11293');
     assert.equal(first.section34.section34Triggered, true);
+    assert.equal(requestedUrls.length, 1);
 
-    const second = await evaluateHeritageLive([18.447, -34.128], undefined, { fetchImpl: mockFetch });
-    assert.equal(second.verdict, 'INSIDE_MAPPED_HPOZ');
-    assert.equal(second.zoneName, 'Kalk Bay Multi HPOZ');
-    assert.equal(calls, 1, 'TTL cache must avoid redundant ODP_SPLIT_3 fetch');
+    const firstUrl = new URL(requestedUrls[0]);
+    assert.equal(firstUrl.searchParams.get('geometryType'), 'esriGeometryEnvelope');
+    assert.equal(firstUrl.searchParams.get('spatialRel'), 'esriSpatialRelIntersects');
+    assert.equal(firstUrl.searchParams.get('inSR'), '4326');
+    assert.equal(firstUrl.searchParams.get('where'), null);
+
+    // Second lookup in the same 0.05-degree grid cell must hit the cell TTL cache.
+    const sameCell = await evaluateHeritageLive([18.409, -33.911], undefined, { fetchImpl: mockFetch });
+    assert.equal(sameCell.verdict, 'INSIDE_MAPPED_HPOZ');
+    assert.equal(sameCell.zoneName, 'Green Point HPOZ');
+    assert.equal(requestedUrls.length, 1, 'Cell TTL cache must avoid redundant ODP_SPLIT_3 fetch in same cell');
+
+    // Lookup in a different 0.05-degree grid cell (Kalk Bay) triggers a cell-scoped fetch and caches it.
+    const secondCell = await evaluateHeritageLive([18.447, -34.128], undefined, { fetchImpl: mockFetch });
+    assert.equal(secondCell.verdict, 'INSIDE_MAPPED_HPOZ');
+    assert.equal(secondCell.zoneName, 'Kalk Bay Multi HPOZ');
+    assert.equal(requestedUrls.length, 2, 'Different grid cell must issue its own spatial envelope query');
+
+    const secondCellCached = await evaluateHeritageLive([18.448, -34.127], undefined, { fetchImpl: mockFetch });
+    assert.equal(secondCellCached.verdict, 'INSIDE_MAPPED_HPOZ');
+    assert.equal(secondCellCached.zoneName, 'Kalk Bay Multi HPOZ');
+    assert.equal(requestedUrls.length, 2, 'Repeat lookup in second cell must hit cell TTL cache');
   });
 
   it('falls back honestly to static boundaries when ODP_SPLIT_3 fails', async () => {
