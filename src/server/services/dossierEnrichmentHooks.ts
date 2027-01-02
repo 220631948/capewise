@@ -35,6 +35,8 @@
  * CHANGE NOTES:
  *   - 2026-12-30: Extracted from server.ts inline hooks, switched dual-epoch COG reads
  *     from sequential awaits to concurrent Promise.allSettled, and shared with MCP server.
+ *   - 2026-12-31: Added optional AbortSignal and shared 18s seasonalDeadlineMs budget
+ *     threading into both concurrent Sentinel-2 COG calls.
  *
  * AI AGENT NOTES:
  *   - Never import this module from browser/React components; it pulls in server-only
@@ -54,11 +56,14 @@ const SENTINEL_COG_ATTRIBUTION =
 const DEFAULT_UNAVAILABLE_REASON =
   'No clear Sentinel-2 pixels available for seasonal comparison.';
 const PRIOR_EPOCH_OFFSET_MS = 180 * 24 * 3600 * 1000;
+export const DEFAULT_SEASONAL_DEADLINE_MS = 18_000;
 
 export interface ServerDossierEnrichmentHooksDeps {
   findNearestFireStation?: typeof findNearestFireStation;
   searchAndSampleSentinelCog?: typeof searchAndSampleSentinelCog;
   now?: () => Date;
+  signal?: AbortSignal;
+  seasonalDeadlineMs?: number;
 }
 
 export function createServerDossierEnrichmentHooks(
@@ -67,6 +72,7 @@ export function createServerDossierEnrichmentHooks(
   const resolveFireStation = deps.findNearestFireStation ?? findNearestFireStation;
   const sampleSentinelCog = deps.searchAndSampleSentinelCog ?? searchAndSampleSentinelCog;
   const getNow = deps.now ?? (() => new Date());
+  const seasonalDeadlineMs = deps.seasonalDeadlineMs ?? DEFAULT_SEASONAL_DEADLINE_MS;
 
   return {
     resolveNearestFireStation: (coords) => resolveFireStation(coords),
@@ -82,15 +88,18 @@ export function createServerDossierEnrichmentHooks(
 
       const now = getNow();
       const priorDate = new Date(now.getTime() - PRIOR_EPOCH_OFFSET_MS);
+      const seasonalStartMs = Date.now();
+      const remainingMs = () => Math.max(0, seasonalDeadlineMs - (Date.now() - seasonalStartMs));
+      const signalOpt = deps.signal ? { signal: deps.signal } : {};
 
       const [recentRes, priorRes] = await Promise.allSettled([
         sampleSentinelCog(
           { bbox, daysLookback: 60, maxCloudCover: 25 },
-          { now: () => now },
+          { now: () => now, ...signalOpt, timeoutMs: remainingMs() },
         ),
         sampleSentinelCog(
           { bbox, daysLookback: 60, maxCloudCover: 25 },
-          { now: () => priorDate },
+          { now: () => priorDate, ...signalOpt, timeoutMs: remainingMs() },
         ),
       ]);
 
