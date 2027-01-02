@@ -40,6 +40,9 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added 'pbsa_student' to validTabs and wired isAuthenticated
+ *     plus useAuthRedirect onSignIn/onSignUp callbacks to PbsaStudentWorkbenchTab
+ *     and EnergyWheelingSummaryPanel so return-URL login restores the active tab.
  *   - 2026-12-31: Mounted lazy-loaded SignageEligibilityCard in the Zoning tab
  *     for parcel-level CoCT Outdoor Advertising & Signage By-law screening.
  *   - 2026-12-30: Lazy-loaded and mounted CommercialSnapshotCheckoutModal on
@@ -100,7 +103,7 @@
  *     live cct-open-data response shape
  * ============================================================
  */
-import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate, useLocation } from 'react-router';
 import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText, Monitor } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
@@ -134,6 +137,7 @@ import {
 import type { LinkProjectMode } from '@/components/workspace/LinkToProjectDialog';
 import type { DossierProfile } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import { useAuth } from '@/contexts/AuthContext';
+import { useAuthRedirect } from '@/hooks/useAuthRedirect';
 import { useCompareState, MAX_COMPARE_ITEMS } from '@/contexts/CompareContext';
 import { ParcelDetailProvider, useParcelDetail } from '@/contexts/ParcelDetailContext';
 import { normalizeCompareParcelRecord } from '@/utils/compareParcelData';
@@ -333,8 +337,30 @@ const ParcelDetailPageContent = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
+  const { redirectToSignIn, redirectToSignUp } = useAuthRedirect();
   const isAuthenticated = Boolean(user);
   const signInState = { from: location };
+  const buildTabReturnTarget = useCallback(
+    (tabName: string) => {
+      const params = new URLSearchParams(location.search);
+      params.set('tab', tabName);
+      const search = params.toString();
+      return `${location.pathname}${search ? `?${search}` : ''}${location.hash}`;
+    },
+    [location.pathname, location.search, location.hash],
+  );
+  const handlePbsaSignIn = useCallback(() => {
+    redirectToSignIn({ returnTo: buildTabReturnTarget('pbsa_student') });
+  }, [redirectToSignIn, buildTabReturnTarget]);
+  const handlePbsaSignUp = useCallback(() => {
+    redirectToSignUp({ returnTo: buildTabReturnTarget('pbsa_student') });
+  }, [redirectToSignUp, buildTabReturnTarget]);
+  const handleWheelingSignIn = useCallback(() => {
+    redirectToSignIn({ returnTo: buildTabReturnTarget('energy_wheeling') });
+  }, [redirectToSignIn, buildTabReturnTarget]);
+  const handleWheelingSignUp = useCallback(() => {
+    redirectToSignUp({ returnTo: buildTabReturnTarget('energy_wheeling') });
+  }, [redirectToSignUp, buildTabReturnTarget]);
   const { toast } = useToast();
   const requestedTab = useMemo(() => {
     const param = new URLSearchParams(location.search).get('tab');
@@ -342,6 +368,7 @@ const ParcelDetailPageContent = () => {
       'summary',
       'zoning',
       'str_hospitality',
+      'pbsa_student',
       'tax_udz',
       'bulk_services_dc',
       'energy_wheeling',
@@ -1660,6 +1687,9 @@ const ParcelDetailPageContent = () => {
                       ? [parcelData.centroidLng, parcelData.centroidLat]
                       : null
                 }
+                isAuthenticated={isAuthenticated}
+                onSignIn={handlePbsaSignIn}
+                onSignUp={handlePbsaSignUp}
               />
             </Suspense>
           </TabsContent>
@@ -1690,6 +1720,9 @@ const ParcelDetailPageContent = () => {
                 erfNumber={parcelData?.erfNumber ?? null}
                 suburb={parcelData?.allotmentArea ?? null}
                 parcelSg26={parcelData?.id ?? null}
+                isAuthenticated={isAuthenticated}
+                onSignIn={handleWheelingSignIn}
+                onSignUp={handleWheelingSignUp}
               />
             </Suspense>
           </TabsContent>

@@ -27,6 +27,8 @@
  *   Output: Typed screening outcome or sealed PDF export payload
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added pre-fetch token guard returning unauthorized before
+ *     calling fetchImpl when the resolved auth token is null or empty.
  *   - 2026-12-31: Created for Municipal Energy Wheeling & IPP Offtaker Workbench.
  * ============================================================
  */
@@ -131,8 +133,13 @@ export async function fetchEnergyWheelingScreening(
   const fetchImpl = deps.fetchImpl ?? fetch;
   const getToken = deps.getToken ?? defaultGetToken;
   const token = await getToken();
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (!token || !token.trim()) {
+    return { kind: 'unauthorized' };
+  }
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);

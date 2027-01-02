@@ -31,6 +31,9 @@
  *   Output: WCAG AA accessible wheeling readiness card using CapeWise tokens
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Removed fallback commercial coordinates in favour of a
+ *     fail-closed missing-coordinate state, added pre-fetch auth guard, and
+ *     replaced static unauthorized notice with ProgressiveAuthGateCard.
  *   - 2026-12-31: Created for Municipal Energy Wheeling & IPP Offtaker Workbench.
  *
  * AI AGENT NOTES:
@@ -39,23 +42,27 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Info,
+  MapPin,
   RefreshCw,
   ShieldAlert,
   Zap,
 } from 'lucide-react';
+import { AuthContext } from '@/contexts/AuthContext';
+import { ProgressiveAuthGateCard } from '@/components/auth/ProgressiveAuthGateCard';
 import { Badge, Button, Skeleton } from '@/components/ui';
 import {
   fetchEnergyWheelingScreening,
+  type EnergyWheelingClientDeps,
   type EnergyWheelingFetchOutcome,
 } from '@/services/infrastructure/energyWheelingClient';
 import type { EnergyWheelingScreeningResult } from '@/types/energyWheeling';
+import { NULL_ISLAND_EPSILON_1E4, extractValidLngLat } from '@/utils/coordinateGuards';
 import { cn } from '@/lib/utils';
 
 export interface EnergyWheelingSummaryPanelProps {
@@ -64,9 +71,11 @@ export interface EnergyWheelingSummaryPanelProps {
   suburb?: string | null;
   parcelSg26?: string | null;
   className?: string;
+  isAuthenticated?: boolean;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
+  clientDeps?: EnergyWheelingClientDeps;
 }
-
-const DEFAULT_CAPE_TOWN_COMMERCIAL_COORDS: [number, number] = [18.4725, -33.8935];
 
 function statusBadgeTone(status: EnergyWheelingScreeningResult['eligibilityStatus']): string {
   switch (status) {
@@ -87,32 +96,86 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
   suburb,
   parcelSg26,
   className = '',
+  isAuthenticated,
+  onSignIn,
+  onSignUp,
+  clientDeps,
 }) => {
-  const effectiveCoords = coordinates ?? DEFAULT_CAPE_TOWN_COMMERCIAL_COORDS;
-  const usingFallbackCoords = !coordinates;
+  const authContext = useContext(AuthContext);
+  const authUser = authContext?.user ?? null;
+  const authLoading = Boolean(authContext?.loading);
+  const effectiveIsAuthenticated =
+    typeof isAuthenticated === 'boolean'
+      ? isAuthenticated
+      : authContext !== undefined
+        ? Boolean(authUser)
+        : true;
 
-  const effectiveLng = effectiveCoords[0];
-  const effectiveLat = effectiveCoords[1];
+  const validCoords = useMemo(
+    () => extractValidLngLat(coordinates ?? null, NULL_ISLAND_EPSILON_1E4),
+    [coordinates],
+  );
+  const effectiveLng = validCoords?.[0] ?? null;
+  const effectiveLat = validCoords?.[1] ?? null;
 
-  const [loading, setLoading] = useState(true);
-  const [outcome, setOutcome] = useState<EnergyWheelingFetchOutcome | null>(null);
+  const [loading, setLoading] = useState<boolean>(
+    Boolean(validCoords && effectiveIsAuthenticated),
+  );
+  const [outcome, setOutcome] = useState<EnergyWheelingFetchOutcome | null>(
+    validCoords && !effectiveIsAuthenticated ? { kind: 'unauthorized' } : null,
+  );
 
   const runScreening = useCallback(
     async (signal?: AbortSignal) => {
+      if (effectiveLng === null || effectiveLat === null) {
+        setOutcome(null);
+        setLoading(false);
+        return;
+      }
+
+      if (authLoading && !clientDeps?.getToken && typeof isAuthenticated !== 'boolean') {
+        setLoading(true);
+        return;
+      }
+
+      if (!effectiveIsAuthenticated && !clientDeps?.getToken) {
+        setOutcome({ kind: 'unauthorized' });
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
+      const getToken =
+        clientDeps?.getToken ??
+        (authUser
+          ? async () => (authUser.getIdToken ? await authUser.getIdToken() : null)
+          : authContext !== undefined
+            ? async () => null
+            : undefined);
+
       const next = await fetchEnergyWheelingScreening(
         {
           coordinates: [effectiveLng, effectiveLat],
           parcelSg26: parcelSg26 ?? null,
         },
-        { signal },
+        { ...clientDeps, getToken, signal },
       );
       if (!signal?.aborted) {
         setOutcome(next);
         setLoading(false);
       }
     },
-    [effectiveLng, effectiveLat, parcelSg26],
+    [
+      effectiveLng,
+      effectiveLat,
+      parcelSg26,
+      authLoading,
+      isAuthenticated,
+      effectiveIsAuthenticated,
+      authUser,
+      authContext,
+      clientDeps,
+    ],
   );
 
   useEffect(() => {
@@ -121,11 +184,14 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
     return () => controller.abort();
   }, [runScreening]);
 
-  const workbenchUrl = `/app/energy-wheeling?lng=${encodeURIComponent(
-    effectiveCoords[0].toFixed(5),
-  )}&lat=${encodeURIComponent(effectiveCoords[1].toFixed(5))}${
-    erfNumber ? `&erf=${encodeURIComponent(erfNumber)}` : ''
-  }${suburb ? `&suburb=${encodeURIComponent(suburb)}` : ''}`;
+  const workbenchUrl =
+    effectiveLng !== null && effectiveLat !== null
+      ? `/app/energy-wheeling?lng=${encodeURIComponent(
+          effectiveLng.toFixed(5),
+        )}&lat=${encodeURIComponent(effectiveLat.toFixed(5))}${
+          erfNumber ? `&erf=${encodeURIComponent(erfNumber)}` : ''
+        }${suburb ? `&suburb=${encodeURIComponent(suburb)}` : ''}`
+      : '/app/energy-wheeling';
 
   return (
     <section
@@ -150,9 +216,9 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
             </h3>
           </div>
           <p className="text-xs text-fg-secondary">
-            {usingFallbackCoords
-              ? 'Screening Cape Town commercial reference coordinates. Open the full workbench to screen any industrial parcel.'
-              : `Screening ${erfNumber ? `Erf ${erfNumber}` : 'parcel'} (${effectiveCoords[0].toFixed(4)}, ${effectiveCoords[1].toFixed(4)}) against municipal electricity supply boundaries and substation capacity.`}
+            {effectiveLng === null || effectiveLat === null
+              ? 'Valid parcel coordinates are required to screen municipal electricity supply boundaries and substation capacity.'
+              : `Screening ${erfNumber ? `Erf ${erfNumber}` : 'parcel'} (${effectiveLng.toFixed(4)}, ${effectiveLat.toFixed(4)}) against municipal electricity supply boundaries and substation capacity.`}
           </p>
         </div>
 
@@ -162,7 +228,7 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
             variant="outline"
             size="sm"
             onClick={() => void runScreening()}
-            disabled={loading}
+            disabled={loading || effectiveLng === null || effectiveLat === null || !effectiveIsAuthenticated}
             className="min-h-[44px]"
           >
             <RefreshCw className={cn('h-4 w-4 mr-1.5', loading && 'animate-spin')} aria-hidden="true" />
@@ -178,7 +244,33 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
         </div>
       </div>
 
-      {loading && (
+      {(effectiveLng === null || effectiveLat === null) && (
+        <div
+          data-testid="energy-wheeling-missing-coords"
+          className="rounded-lg border border-border-subtle bg-muted p-4 space-y-3"
+        >
+          <div className="flex items-start gap-2.5 text-sm text-fg-secondary">
+            <MapPin className="h-4 w-4 mt-0.5 text-primary-600 shrink-0" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="font-semibold text-fg-primary">Parcel coordinates required</p>
+              <p className="text-xs text-fg-secondary">
+                Valid parcel coordinates are required before screening municipal electricity supply-authority boundaries and substation capacity. Open the Energy Wheeling workbench to select a parcel.
+              </p>
+            </div>
+          </div>
+          <div>
+            <Link
+              to="/app/energy-wheeling"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-control bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary hover:bg-elevated focus-ring transition-colors"
+            >
+              Select a parcel in Energy Wheeling Workbench
+              <ArrowRight className="h-4 w-4 ml-1.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {effectiveLng !== null && effectiveLat !== null && loading && (
         <div className="space-y-3" aria-busy="true" aria-live="polite">
           <Skeleton className="h-6 w-2/3" />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -189,27 +281,33 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
         </div>
       )}
 
-      {!loading && outcome?.kind === 'unauthorized' && (
-        <div className="rounded-lg border border-border-subtle bg-muted p-4 text-sm text-fg-secondary flex items-start gap-2.5">
-          <Info className="h-4 w-4 mt-0.5 text-primary-600 shrink-0" aria-hidden="true" />
-          <span>Sign in to screen live municipal supply-authority boundaries and substation capacity.</span>
-        </div>
+      {effectiveLng !== null && effectiveLat !== null && !loading && outcome?.kind === 'unauthorized' && (
+        <ProgressiveAuthGateCard
+          title="Municipal Energy Wheeling & Supply Authority"
+          description="Sign in to screen live municipal supply-authority boundaries and substation capacity."
+          onSignIn={onSignIn}
+          onSignUp={onSignUp}
+          testId="energy-wheeling-gate"
+        />
       )}
 
-      {!loading && outcome?.kind === 'forbidden' && (
-        <div className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-4 text-sm text-fg-primary flex items-start gap-2.5">
+      {effectiveLng !== null && effectiveLat !== null && !loading && outcome?.kind === 'forbidden' && (
+        <div
+          data-testid="energy-wheeling-forbidden"
+          className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-4 text-sm text-fg-primary flex items-start gap-2.5"
+        >
           <ShieldAlert className="h-4 w-4 mt-0.5 text-state-warning shrink-0" aria-hidden="true" />
           <span>Your current workspace role does not have access to municipal wheeling screening.</span>
         </div>
       )}
 
-      {!loading && outcome?.kind === 'offline' && (
+      {effectiveLng !== null && effectiveLat !== null && !loading && outcome?.kind === 'offline' && (
         <div className="rounded-lg border border-border-subtle bg-muted p-4 text-sm text-fg-secondary">
           You appear to be offline. Reconnect to verify municipal electricity supply boundaries.
         </div>
       )}
 
-      {!loading && (outcome?.kind === 'unavailable' || outcome?.kind === 'error') && (
+      {effectiveLng !== null && effectiveLat !== null && !loading && (outcome?.kind === 'unavailable' || outcome?.kind === 'error') && (
         <div className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-4 text-sm text-fg-primary flex items-start gap-2.5">
           <AlertTriangle className="h-4 w-4 mt-0.5 text-state-warning shrink-0" aria-hidden="true" />
           <div className="space-y-1">
@@ -221,7 +319,7 @@ export const EnergyWheelingSummaryPanel: React.FC<EnergyWheelingSummaryPanelProp
         </div>
       )}
 
-      {!loading && outcome?.kind === 'ok' && (
+      {effectiveLng !== null && effectiveLat !== null && !loading && outcome?.kind === 'ok' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-fg-primary">

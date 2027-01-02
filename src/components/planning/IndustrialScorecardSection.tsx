@@ -29,6 +29,8 @@
  *   Output: Rendered IndustrialScorecardCard or explicit fallback state
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Replaced static unauthorized notice with ProgressiveAuthGateCard
+ *     and added onSignIn/onSignUp callbacks matching sibling drawer cards.
  *   - 2026-12-30: Created for Industrial and Data-Centre Parcel Scorecard.
  *   - 2026-12-31: Wired AuthContext token resolution so guest views skip network
  *     requests and trigger zero HTTP 401s while signed-in sessions auto-refresh.
@@ -40,6 +42,7 @@ import { Lock, RefreshCw, WifiOff } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
 import type { IndustrialSitingScorecard } from '@/types/industrialScorecard';
 import { AuthContext } from '@/contexts/AuthContext';
+import { ProgressiveAuthGateCard } from '@/components/auth/ProgressiveAuthGateCard';
 import { Button } from '@/components/ui/Button';
 import { IndustrialScorecardCard } from './IndustrialScorecardCard';
 import {
@@ -62,11 +65,15 @@ const SLOW_NETWORK_MS = 6_000;
 export interface IndustrialScorecardSectionProps {
   feature: ErfRecord;
   clientDeps?: IndustrialScorecardClientDeps;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
 }
 
 export const IndustrialScorecardSection: React.FC<IndustrialScorecardSectionProps> = ({
   feature,
   clientDeps,
+  onSignIn,
+  onSignUp,
 }) => {
   const authContext = useContext(AuthContext);
   const authUser = authContext?.user ?? null;
@@ -210,14 +217,27 @@ export const IndustrialScorecardSection: React.FC<IndustrialScorecardSectionProp
     );
   }
 
-  if (state.kind === 'unauthorized' || state.kind === 'forbidden') {
+  if (state.kind === 'unauthorized') {
     return (
-      <div className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3">
+      <ProgressiveAuthGateCard
+        title="Industrial & Data-Centre Siting Scorecard"
+        description="Sign in to view the industrial and data-centre siting scorecard for this parcel."
+        onSignIn={onSignIn}
+        onSignUp={onSignUp}
+        testId="industrial-scorecard-gate"
+      />
+    );
+  }
+
+  if (state.kind === 'forbidden') {
+    return (
+      <div
+        data-testid="industrial-scorecard-forbidden"
+        className="rounded-xl border border-border-default bg-elevated p-4 flex items-start gap-3"
+      >
         <Lock className="mt-0.5 h-4 w-4 text-fg-secondary shrink-0" aria-hidden="true" />
         <p className="text-sm text-fg-secondary">
-          {state.kind === 'unauthorized'
-            ? 'Sign in to view the industrial and data-centre siting scorecard for this parcel.'
-            : 'Your account does not have access to industrial siting scorecards.'}
+          Your account does not have access to industrial siting scorecards.
         </p>
       </div>
     );

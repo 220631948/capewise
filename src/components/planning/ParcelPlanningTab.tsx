@@ -41,6 +41,8 @@
  *     Interactive statutory screening results, potential scores, and navigation events
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Wired onSignIn and onSignUp callbacks from useAuthRedirect
+ *     to IndustrialScorecardSection and InfrastructureSitingPanel.
  *   - 2026-12-31: Mounted SignageEligibilityCompactCard in the Planning tab for
  *     compact Area of Control screening and expandable statutory blockers.
  *   - Created 2026-09-03 for CapeWise Urban Planning Intelligence.
@@ -442,7 +444,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
       />
 
       {/* Industrial & Data-Centre Parcel Siting Scorecard */}
-      <IndustrialScorecardSection feature={feature} />
+      <IndustrialScorecardSection
+        feature={feature}
+        onSignIn={handleSignIn}
+        onSignUp={handleSignUp}
+      />
 
       {/* Statutory Hard Blocker & Conditional Gate Screening */}
       <StatutoryBlockerSection
@@ -574,7 +580,11 @@ export const ParcelPlanningTab: React.FC<ParcelPlanningTabProps> = ({
         {/* Sub-View 5b: Infrastructure Siting (5G Mast, EV Charging Hub, Grid-Scale BESS) */}
         <TabsContent value="infrastructure_siting" className="mt-0">
           <Suspense fallback={<SubViewLoadingFallback />}>
-            <InfrastructureSitingPanel feature={feature} />
+            <InfrastructureSitingPanel
+              feature={feature}
+              onSignIn={handleSignIn}
+              onSignUp={handleSignUp}
+            />
           </Suspense>
         </TabsContent>
 

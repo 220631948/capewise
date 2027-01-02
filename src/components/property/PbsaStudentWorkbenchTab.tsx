@@ -42,6 +42,10 @@
  *     parking schedule, and fail-closed NSFAS academic-year per-bed yield model
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added pre-fetch auth guard for /api/accessibility/scorecard
+ *     and rendered ProgressiveAuthGateCard for guests in the Campus Catchment
+ *     section while keeping DMS 2015 compliance and NSFAS bed-yield calculators
+ *     interactive.
  *   - 2026-12-30: Created mirroring StrHospitalityWorkbenchTab for PBSA
  *     parcel screening and NSFAS per-bed yield underwriting.
  *
@@ -54,7 +58,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bus,
@@ -85,6 +89,8 @@ import {
 import { WESTERN_CAPE_UNIVERSITY_CAMPUSES } from '@/services/urban/LocalAmenityCatalog';
 import { isValidWgs84Coord, nullIslandGuard, type Wgs84Coord } from '@/types/spatial';
 import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
+import { AuthContext } from '@/contexts/AuthContext';
+import { ProgressiveAuthGateCard } from '@/components/auth/ProgressiveAuthGateCard';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { formatZar } from '@/utils/formatters';
 
@@ -97,6 +103,9 @@ export interface PbsaStudentWorkbenchTabProps {
   origin?: Wgs84Coord | null;
   /** Optional precomputed catchment result (used by tests or host prefetch). */
   initialCatchment?: PbsaCampusCatchmentResult | null;
+  isAuthenticated?: boolean;
+  onSignIn?: () => void;
+  onSignUp?: () => void;
 }
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
@@ -167,15 +176,37 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
   suburb,
   origin,
   initialCatchment = null,
+  isAuthenticated,
+  onSignIn,
+  onSignUp,
 }) => {
+  const authContext = useContext(AuthContext);
+  const effectiveIsAuthenticated =
+    typeof isAuthenticated === 'boolean'
+      ? isAuthenticated
+      : authContext !== undefined
+        ? Boolean(authContext.user)
+        : true;
+
   // 1. Campus catchment state (fail-closed, routed via Valhalla when available)
   const [catchment, setCatchment] = useState<PbsaCampusCatchmentResult | null>(initialCatchment);
+  const [catchmentAuthState, setCatchmentAuthState] = useState<'ok' | 'unauthorized' | 'forbidden'>(
+    effectiveIsAuthenticated ? 'ok' : 'unauthorized',
+  );
   const [isLoadingCatchment, setIsLoadingCatchment] = useState<boolean>(false);
 
   const validOrigin = useMemo(() => (isOriginSafe(origin) ? origin : null), [origin]);
 
   const fetchCampusCatchment = useCallback(async () => {
+    if (!effectiveIsAuthenticated) {
+      setCatchmentAuthState('unauthorized');
+      setCatchment(null);
+      setIsLoadingCatchment(false);
+      return;
+    }
+
     if (!validOrigin || !parcelId) {
+      setCatchmentAuthState('ok');
       setCatchment({
         parcelSg26: parcelId || 'UNKNOWN',
         status: 'unavailable',
@@ -195,6 +226,7 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
     }
 
     setIsLoadingCatchment(true);
+    setCatchmentAuthState('ok');
     try {
       const response = await fetchWithAuthRetry('/api/accessibility/scorecard', {
         method: 'POST',
@@ -204,6 +236,18 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
           origin: validOrigin,
         }),
       });
+
+      if (response.status === 401) {
+        setCatchmentAuthState('unauthorized');
+        setCatchment(null);
+        return;
+      }
+
+      if (response.status === 403) {
+        setCatchmentAuthState('forbidden');
+        setCatchment(null);
+        return;
+      }
 
       if (!response.ok) {
         setCatchment({
@@ -244,15 +288,22 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
     } finally {
       setIsLoadingCatchment(false);
     }
-  }, [parcelId, validOrigin]);
+  }, [effectiveIsAuthenticated, parcelId, validOrigin]);
 
   useEffect(() => {
     if (initialCatchment !== null) {
       setCatchment(initialCatchment);
+      setCatchmentAuthState('ok');
+      return;
+    }
+    if (!effectiveIsAuthenticated) {
+      setCatchmentAuthState('unauthorized');
+      setCatchment(null);
+      setIsLoadingCatchment(false);
       return;
     }
     void fetchCampusCatchment();
-  }, [initialCatchment, fetchCampusCatchment]);
+  }, [initialCatchment, effectiveIsAuthenticated, fetchCampusCatchment]);
 
   // 2. DMS 2015 Compliance & Item 137 Parking controls
   const [bedsOrRooms, setBedsOrRooms] = useState<number>(20);
@@ -362,7 +413,7 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
             <button
               type="button"
               onClick={() => void fetchCampusCatchment()}
-              disabled={isLoadingCatchment}
+              disabled={isLoadingCatchment || !effectiveIsAuthenticated}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary hover:bg-muted disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               <RefreshCw
@@ -374,7 +425,23 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
           </div>
         </div>
 
-        {isLoadingCatchment ? (
+        {!effectiveIsAuthenticated || catchmentAuthState === 'unauthorized' ? (
+          <ProgressiveAuthGateCard
+            title="University Campus Catchment & Transit Proximity"
+            description="Sign in to run 5, 10, and 15-minute routed pedestrian campus catchments and transit accessibility scores for this parcel. The DMS 2015 compliance and NSFAS bed-yield calculators below remain available."
+            onSignIn={onSignIn}
+            onSignUp={onSignUp}
+            testId="pbsa-catchment-gate"
+          />
+        ) : catchmentAuthState === 'forbidden' ? (
+          <div
+            data-testid="pbsa-catchment-forbidden"
+            className="rounded-lg border border-border-default bg-muted p-4 text-sm text-fg-secondary flex items-start gap-2.5"
+          >
+            <ShieldAlert className="w-4 h-4 mt-0.5 text-state-warning shrink-0" aria-hidden="true" />
+            <span>Your current workspace role does not have access to routed pedestrian campus catchments.</span>
+          </div>
+        ) : isLoadingCatchment ? (
           <div className="rounded-lg border border-border-default bg-muted/50 p-4 text-xs text-fg-secondary animate-pulse">
             Querying pedestrian routing network for 5, 10, and 15-minute campus catchments...
           </div>
