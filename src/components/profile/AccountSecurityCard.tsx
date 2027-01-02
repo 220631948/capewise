@@ -34,6 +34,9 @@
  *   Output: Firebase Auth password/MFA mutations + accessible inline status feedback
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added email verification recovery callbacks and inline notice
+ *     with resend/refresh controls in the MFA section, gating TOTP setup until
+ *     the user's email address is verified.
  *   - 2026-12-30: Created self-serve Security card for password rotation and MFA.
  *
  * AI AGENT NOTES:
@@ -54,6 +57,8 @@ import {
   isGoogleOnlyUser,
   reauthenticateCurrentUser,
   changeCurrentUserPassword,
+  sendCurrentUserVerificationEmail,
+  reloadCurrentUserVerification,
   getEnrolledMfaFactors,
   startTotpMfaEnrollment,
   completeTotpMfaEnrollment,
@@ -71,11 +76,15 @@ import {
   CheckCircle2,
   Copy,
   Check,
+  Mail,
+  RefreshCw,
 } from 'lucide-react';
 
 export interface AccountSecurityActions {
   reauthenticate?: (user: User, options?: { currentPassword?: string }) => Promise<string>;
   changePassword?: (user: User, currentPassword: string, newPassword: string) => Promise<void>;
+  sendVerificationEmail?: (user: User) => Promise<void>;
+  reloadVerificationStatus?: (user: User) => Promise<boolean>;
   getEnrolledFactors?: (user: User) => EnrolledMfaFactor[];
   startTotpEnrollment?: (user: User) => Promise<TotpEnrollmentChallenge>;
   completeTotpEnrollment?: (
@@ -90,6 +99,8 @@ export interface AccountSecurityActions {
 export interface AccountSecurityCardProps {
   user: User | null | undefined;
   actionsOverride?: AccountSecurityActions;
+  emailVerified?: boolean;
+  onEmailVerifiedChange?: (verified: boolean) => void;
 }
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -113,6 +124,10 @@ function formatAuthError(err: unknown, fallback: string): string {
       return 'Sign-in verification was cancelled before completion.';
     case 'auth/invalid-verification-code':
       return 'That 6-digit authenticator code was not accepted. Check your app and try again.';
+    case 'auth/too-many-requests':
+      return 'Too many verification requests were sent recently. Please wait a few minutes and try again.';
+    case 'auth/network-request-failed':
+      return 'Could not reach the authentication service. Check your connection and try again.';
     default:
       return err instanceof Error && err.message.trim() ? err.message : fallback;
   }
@@ -127,16 +142,32 @@ function formatFactorType(factorId: string): string {
 export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
   user,
   actionsOverride,
+  emailVerified: emailVerifiedProp,
+  onEmailVerifiedChange,
 }) => {
   const hasPasswordProvider = isPasswordAuthUser(user);
   const isGoogleOnly = isGoogleOnlyUser(user);
 
   const reauthFn = actionsOverride?.reauthenticate ?? reauthenticateCurrentUser;
   const changePasswordFn = actionsOverride?.changePassword ?? changeCurrentUserPassword;
+  const sendVerificationFn = actionsOverride?.sendVerificationEmail ?? sendCurrentUserVerificationEmail;
+  const reloadVerificationFn = actionsOverride?.reloadVerificationStatus ?? reloadCurrentUserVerification;
   const getFactorsFn = actionsOverride?.getEnrolledFactors ?? getEnrolledMfaFactors;
   const startTotpFn = actionsOverride?.startTotpEnrollment ?? startTotpMfaEnrollment;
   const completeTotpFn = actionsOverride?.completeTotpEnrollment ?? completeTotpMfaEnrollment;
   const unenrollFn = actionsOverride?.unenrollFactor ?? unenrollMfaFactor;
+
+  const [localEmailVerified, setLocalEmailVerified] = useState<boolean>(() =>
+    emailVerifiedProp !== undefined ? emailVerifiedProp : Boolean(user?.emailVerified),
+  );
+  const [isSendingVerification, setIsSendingVerification] = useState(false);
+  const [isRefreshingVerification, setIsRefreshingVerification] = useState(false);
+  const [verificationError, setVerificationError] = useState('');
+  const [verificationInfo, setVerificationInfo] = useState('');
+  const [verificationSuccess, setVerificationSuccess] = useState('');
+
+  const isEmailVerified = emailVerifiedProp !== undefined ? emailVerifiedProp : localEmailVerified;
+  const isVerificationBusy = isSendingVerification || isRefreshingVerification;
 
   // Password rotation state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -163,6 +194,57 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
   useEffect(() => {
     setEnrolledFactors(user ? getFactorsFn(user) : []);
   }, [user, getFactorsFn]);
+
+  useEffect(() => {
+    const nextVerified = emailVerifiedProp !== undefined ? emailVerifiedProp : Boolean(user?.emailVerified);
+    setLocalEmailVerified(nextVerified);
+    if (nextVerified) {
+      setMfaUnavailableNotice('');
+    }
+  }, [emailVerifiedProp, user, user?.emailVerified]);
+
+  const handleSendVerificationEmail = async () => {
+    if (!user) return;
+    setVerificationError('');
+    setVerificationInfo('');
+    setVerificationSuccess('');
+    setIsSendingVerification(true);
+    try {
+      await sendVerificationFn(user);
+      setVerificationSuccess('Verification email sent. Check your inbox and then click Refresh status.');
+    } catch (err: unknown) {
+      setVerificationError(
+        formatAuthError(err, 'Could not send a verification email right now. Please try again shortly.'),
+      );
+    } finally {
+      setIsSendingVerification(false);
+    }
+  };
+
+  const handleRefreshVerificationStatus = async () => {
+    if (!user) return;
+    setVerificationError('');
+    setVerificationInfo('');
+    setVerificationSuccess('');
+    setIsRefreshingVerification(true);
+    try {
+      const verified = await reloadVerificationFn(user);
+      setLocalEmailVerified(verified);
+      onEmailVerifiedChange?.(verified);
+      if (verified) {
+        setMfaUnavailableNotice('');
+        setVerificationSuccess('Your email address is verified. You can now set up multi-factor authentication.');
+      } else {
+        setVerificationInfo('Your email is still unverified. Open the link in your inbox, then refresh again.');
+      }
+    } catch (err: unknown) {
+      setVerificationError(
+        formatAuthError(err, 'Could not refresh your verification status. Please try again.'),
+      );
+    } finally {
+      setIsRefreshingVerification(false);
+    }
+  };
 
   const handlePasswordSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -204,6 +286,10 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
 
   const handleBeginMfaSetup = async () => {
     if (!user) return;
+    if (!isEmailVerified) {
+      setMfaUnavailableNotice('Verify your email address before enrolling multi-factor authentication.');
+      return;
+    }
     setMfaError('');
     setMfaSuccess('');
     setMfaUnavailableNotice('');
@@ -441,6 +527,57 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
             </span>
           </div>
 
+          {user && !isEmailVerified && (
+            <div className="p-4 rounded-xl bg-muted border border-border-default space-y-3">
+              <InlineAlert variant="warning" className="text-xs rounded-md">
+                Verify your email address before enrolling multi-factor authentication. Send a verification email, follow the link in your inbox, and refresh your status below.
+              </InlineAlert>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isVerificationBusy}
+                  onClick={() => void handleSendVerificationEmail()}
+                  className="min-h-[44px] cursor-pointer"
+                >
+                  <Mail className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  {isSendingVerification ? 'Sending…' : 'Send verification email'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isVerificationBusy}
+                  onClick={() => void handleRefreshVerificationStatus()}
+                  className="min-h-[44px] cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  {isRefreshingVerification ? 'Refreshing…' : 'Refresh status'}
+                </Button>
+              </div>
+              {verificationError && (
+                <InlineAlert variant="error" className="text-xs rounded-md">
+                  {verificationError}
+                </InlineAlert>
+              )}
+              {verificationInfo && (
+                <InlineAlert variant="info" className="text-xs rounded-md">
+                  {verificationInfo}
+                </InlineAlert>
+              )}
+              {verificationSuccess && (
+                <InlineAlert variant="success" className="text-xs rounded-md">
+                  {verificationSuccess}
+                </InlineAlert>
+              )}
+            </div>
+          )}
+          {isEmailVerified && verificationSuccess && (
+            <InlineAlert variant="success" className="text-xs rounded-md">
+              {verificationSuccess}
+            </InlineAlert>
+          )}
           {mfaUnavailableNotice && (
             <InlineAlert variant="warning" className="text-xs rounded-md">
               {mfaUnavailableNotice}
@@ -510,7 +647,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
                   value={mfaReauthPassword}
                   onChange={(e) => setMfaReauthPassword(e.target.value)}
                   placeholder="Verify current password"
-                  disabled={isMfaBusy}
+                  disabled={isMfaBusy || !isEmailVerified}
                 />
               </div>
             )}
@@ -521,7 +658,7 @@ export const AccountSecurityCard: React.FC<AccountSecurityCardProps> = ({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={isMfaBusy}
+                  disabled={isMfaBusy || !isEmailVerified}
                   onClick={() => void handleBeginMfaSetup()}
                   className="min-h-[44px] cursor-pointer"
                 >
