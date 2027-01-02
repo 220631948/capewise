@@ -69,6 +69,8 @@
  *   - 2026-12-31: Routed createMcpParcelLookup, search_parcels, get_property_dossier,
  *     gemini_area_summary, and all capewise:// resource templates through the shared
  *     live-first cadastre resolver with fail-closed demo gating.
+ *   - 2027-01-02: Failed closed to core MCP tool tier by default when CAPEWISE_MCP_TIER is
+ *     unset/invalid or actorContext is unbound.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -198,11 +200,11 @@ export function getActiveMcpTier(
       return PLAN_CATALOG[opts.planTier].mcpToolTier;
     }
     const effectiveEnv = opts.env ?? (envOrOptions as NodeJS.ProcessEnv);
-    const raw = String(effectiveEnv.CAPEWISE_MCP_TIER ?? 'all').trim().toLowerCase();
-    return raw === 'core' ? 'core' : 'all';
+    const raw = String(effectiveEnv.CAPEWISE_MCP_TIER ?? 'core').trim().toLowerCase();
+    return raw === 'all' ? 'all' : 'core';
   }
-  const raw = String(envFallback.CAPEWISE_MCP_TIER ?? 'all').trim().toLowerCase();
-  return raw === 'core' ? 'core' : 'all';
+  const raw = String(envFallback.CAPEWISE_MCP_TIER ?? 'core').trim().toLowerCase();
+  return raw === 'all' ? 'all' : 'core';
 }
 
 export function isToolEnabledForTier(toolName: string, tier: McpTier): boolean {
@@ -746,7 +748,11 @@ export function createCapewiseMcpServerWithDeps(
           mcpToolTier: actorContext.mcpToolTier ?? null,
           env: runtimeEnv,
         }
-      : runtimeEnv,
+      : {
+          planTier: null,
+          mcpToolTier: null,
+          env: runtimeEnv,
+        },
   );
 
   const hubEgressFetch = createToolEgressFetch({

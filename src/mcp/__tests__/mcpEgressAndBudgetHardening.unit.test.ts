@@ -86,7 +86,10 @@ async function connectTestMcpClient(
   deps?: CapewiseMcpServerDeps,
   actor: McpActorContext | null = null,
 ) {
-  const server = createCapewiseMcpServerWithDeps(actor, deps);
+  const server = createCapewiseMcpServerWithDeps(actor, {
+    ...deps,
+    env: { CAPEWISE_MCP_TIER: 'all', ...deps?.env },
+  });
   const client = new Client({ name: 'test-mcp-hardening-client', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([

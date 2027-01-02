@@ -72,7 +72,9 @@ describe('MCP v2 zero-invention truth & guardrails', () => {
 
     assert.equal(getActiveMcpTier({ CAPEWISE_MCP_TIER: 'core' }), 'core');
     assert.equal(getActiveMcpTier({ CAPEWISE_MCP_TIER: 'all' }), 'all');
-    assert.equal(getActiveMcpTier({}), 'all');
+    assert.equal(getActiveMcpTier({ CAPEWISE_MCP_TIER: '' }), 'core');
+    assert.equal(getActiveMcpTier({ CAPEWISE_MCP_TIER: 'unexpected' }), 'core');
+    assert.equal(getActiveMcpTier({}), 'core');
 
     const truncated = enforceMcpResponseBudget('x'.repeat(40_000), 1024);
     const parsed = JSON.parse(truncated) as { _truncated?: boolean };
