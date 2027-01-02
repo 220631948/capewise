@@ -346,42 +346,54 @@ describe('singleParcelWebhookFulfillment', () => {
     });
 
     const dispatchedEmails: DispatchReceiptEmailParams[] = [];
-    const result = await fulfillSingleParcelWebhookPayment(
-      {
-        payment_status: 'COMPLETE',
-        pf_payment_id: 'pf_liquor_001',
-        m_payment_id: 'ord_liquor_001',
-        amount_gross: '550.00',
-        email_address: 'operator@bistro.co.za',
-        custom_str1: '1029',
-        custom_str2: 'Sea Point',
-        custom_str3: 'TIER_3_LIQUOR_SITING',
-        custom_str4: 'C01600070000102900000',
-        custom_str5: 'uid_liquor_buyer',
-      },
-      {
-        db,
-        gateway,
-        blobStore,
-        lookupCoctErf: async () =>
-          ({
-            status: 'found',
-            parcel: {
-              erfNumber: '1029',
-              suburb: 'Sea Point',
-              zoning: 'GB1',
-              extentM2: 450,
-              address: '100 Main Road, Sea Point',
-              coordinates: [18.3892, -33.9178],
-            },
-          }) as unknown as Awaited<
-            ReturnType<NonNullable<Parameters<typeof fulfillSingleParcelWebhookPayment>[1]['lookupCoctErf']>>
-          >,
-        dispatchReceiptEmail: async (params) => {
-          dispatchedEmails.push(params);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ features: [], elements: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+
+    let result: Awaited<ReturnType<typeof fulfillSingleParcelWebhookPayment>>;
+    try {
+      result = await fulfillSingleParcelWebhookPayment(
+        {
+          payment_status: 'COMPLETE',
+          pf_payment_id: 'pf_liquor_001',
+          m_payment_id: 'ord_liquor_001',
+          amount_gross: '550.00',
+          email_address: 'operator@bistro.co.za',
+          custom_str1: '1029',
+          custom_str2: 'Sea Point',
+          custom_str3: 'TIER_3_LIQUOR_SITING',
+          custom_str4: 'C01600070000102900000',
+          custom_str5: 'uid_liquor_buyer',
         },
-      },
-    );
+        {
+          db,
+          gateway,
+          blobStore,
+          lookupCoctErf: async () =>
+            ({
+              status: 'found',
+              parcel: {
+                erfNumber: '1029',
+                suburb: 'Sea Point',
+                zoning: 'GB1',
+                extentM2: 450,
+                address: '100 Main Road, Sea Point',
+                coordinates: [18.3892, -33.9178],
+              },
+            }) as unknown as Awaited<
+              ReturnType<NonNullable<Parameters<typeof fulfillSingleParcelWebhookPayment>[1]['lookupCoctErf']>>
+            >,
+          dispatchReceiptEmail: async (params) => {
+            dispatchedEmails.push(params);
+          },
+        },
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
 
     assert.equal(result.status, 200);
     assert.equal(result.body.success, true);
