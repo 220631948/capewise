@@ -50,6 +50,9 @@ import { EnvironmentalHazardService } from '@/services/spatial/EnvironmentalHaza
 import type { WcgBoundaryProximityResult } from '@/services/spatial/wcgSpatialBoundaryClient';
 import { evaluateNvffaFirebreakObligations } from '@/services/environmental/nvffaFirebreakEvaluator';
 import { isValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
+import { DROUGHT_WATER_STRESS_GUIDANCE } from './droughtGuidance';
+
+export { DROUGHT_WATER_STRESS_GUIDANCE };
 
 export interface ClimateResilienceAssessmentOptions {
   fetchImpl?: typeof fetch;
@@ -91,9 +94,6 @@ function makeInvalidCoordinateBoundary(
     unavailableReason,
   };
 }
-
-import { DROUGHT_WATER_STRESS_GUIDANCE } from '@/services/waterTableRiskCore';
-export { DROUGHT_WATER_STRESS_GUIDANCE };
 
 export class ClimateResilienceService {
   /**
