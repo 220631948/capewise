@@ -41,6 +41,9 @@
  *     bounds in both inputSchema and handler before Turf.js math runs.
  *   - 2026-12-31: Added backward-compatible centerline alias in input contract,
  *     extractAndValidateLineCoords, and inputSchema.
+ *   - 2027-01-01: Updated centerline inputSchema to type: ['object', 'array']
+ *     with matching LngLat[] bounds so stepContract and MCP Zod accept both
+ *     LineString objects and LngLat[] arrays.
  *
  * AI AGENT NOTES:
  *   - Buffer width is always half-width in meters; do not assume default Turf km units.
@@ -190,7 +193,15 @@ export const spatialCorridorBufferTool: CapeWiseTool<SpatialCorridorBufferInput>
         required: ['type', 'coordinates'],
       },
       centerline: {
-        type: 'object',
+        type: ['object', 'array'],
+        minItems: 2,
+        maxItems: MAX_CORRIDOR_VERTICES,
+        items: {
+          type: 'array',
+          items: { type: 'number' },
+          minItems: 2,
+          maxItems: 2,
+        },
         properties: {
           type: { type: 'string', enum: ['LineString'] },
           coordinates: {

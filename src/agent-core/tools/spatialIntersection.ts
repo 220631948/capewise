@@ -25,6 +25,8 @@
  * DEPENDENCIES:
  *   - @turf/bbox (bbox), @turf/boolean-intersects (booleanIntersects),
  *     @turf/helpers (featureCollection)
+ *   - ../planner/spatialValidation (validateGeoJsonFeature, bboxesOverlap,
+ *     vertex/work budget constants)
  *   - ../types (CapeWiseTool, ToolResult, LngLat, AgentToolContext, EvidenceItem)
  *
  * DATA FLOW:
@@ -34,6 +36,9 @@
  *     ToolResult with a summary {count, matchedIds, bbox} + Tier-0 evidence
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Enforced shared GeoJSON geometry/ring/Null-Island/vertex-budget
+ *     validation for buffer and every parcel feature plus AABB bbox pre-filtering
+ *     before @turf/boolean-intersects executes.
  *   - 2026-12-31: Added MAX_INTERSECTION_PARCELS cap, structured parcels/buffer
  *     inputSchema, and buffer geometry validation before booleanIntersects runs.
  *   - 2026-11-01 (PERF-005): `bbox`, `booleanIntersects` and `featureCollection`
@@ -53,6 +58,15 @@ import bbox from '@turf/bbox';
 import booleanIntersects from '@turf/boolean-intersects';
 import { featureCollection as fc } from '@turf/helpers';
 import type { Feature, FeatureCollection, MultiPolygon, Polygon } from 'geojson';
+import {
+  MAX_GEOMETRY_VERTICES,
+  MAX_INTERSECTION_VERTEX_WORK,
+  MAX_TOTAL_SPATIAL_VERTICES,
+  bboxesOverlap,
+  checkIntersectionVertexWorkBudget,
+  validateGeoJsonFeature,
+  type SpatialBbox,
+} from '../planner/spatialValidation';
 import type {
   AgentToolContext,
   CapeWiseTool,
@@ -127,24 +141,64 @@ export const spatialIntersectionTool: CapeWiseTool<SpatialIntersectionInput> = {
         `parcels.features exceeds maximum of ${MAX_INTERSECTION_PARCELS} features (received ${input.parcels.features.length})`
       );
     }
-    const bufferGeometry = input.buffer?.geometry;
-    if (
-      !bufferGeometry ||
-      typeof bufferGeometry !== 'object' ||
-      (bufferGeometry.type !== 'Polygon' && bufferGeometry.type !== 'MultiPolygon') ||
-      !Array.isArray(bufferGeometry.coordinates) ||
-      bufferGeometry.coordinates.length === 0
-    ) {
+    const bufferValidation = validateGeoJsonFeature(input.buffer, {
+      label: 'buffer',
+      allowedTypes: ['Polygon', 'MultiPolygon'],
+      maxVertices: MAX_GEOMETRY_VERTICES,
+      remainingVertexBudget: MAX_TOTAL_SPATIAL_VERTICES,
+      totalVertexCap: MAX_TOTAL_SPATIAL_VERTICES,
+    });
+    if (!bufferValidation.valid || !bufferValidation.bbox) {
       throw new Error(
-        'buffer must be a GeoJSON Feature with a Polygon or MultiPolygon geometry'
+        bufferValidation.error ??
+          'buffer must be a GeoJSON Feature with a Polygon or MultiPolygon geometry'
       );
     }
-    const matched = input.parcels.features.filter((feature) =>
-      booleanIntersects(
-        feature as Feature,
-        input.buffer as Feature
-      )
-    );
+
+    const bufferBbox: SpatialBbox = bufferValidation.bbox;
+    let totalVertices = bufferValidation.vertexCount;
+    let parcelVertices = 0;
+
+    const validatedParcels: Array<{ feature: Feature; bbox: SpatialBbox }> = [];
+    for (let i = 0; i < input.parcels.features.length; i += 1) {
+      const feature = input.parcels.features[i];
+      const parcelValidation = validateGeoJsonFeature(feature, {
+        label: `parcels.features[${i}]`,
+        maxVertices: MAX_GEOMETRY_VERTICES,
+        remainingVertexBudget: MAX_TOTAL_SPATIAL_VERTICES - totalVertices,
+        totalVertexCap: MAX_TOTAL_SPATIAL_VERTICES,
+      });
+      if (!parcelValidation.valid || !parcelValidation.bbox) {
+        throw new Error(
+          parcelValidation.error ??
+            `parcels.features[${i}] must be a GeoJSON Feature with a valid geometry`
+        );
+      }
+      totalVertices += parcelValidation.vertexCount;
+      parcelVertices += parcelValidation.vertexCount;
+      const workErr = checkIntersectionVertexWorkBudget(
+        bufferValidation.vertexCount,
+        parcelVertices,
+        MAX_INTERSECTION_VERTEX_WORK
+      );
+      if (workErr) {
+        throw new Error(workErr);
+      }
+      validatedParcels.push({
+        feature: feature as Feature,
+        bbox: parcelValidation.bbox,
+      });
+    }
+
+    const matched: Feature[] = [];
+    for (const candidate of validatedParcels) {
+      if (!bboxesOverlap(candidate.bbox, bufferBbox)) {
+        continue;
+      }
+      if (booleanIntersects(candidate.feature, input.buffer as Feature)) {
+        matched.push(candidate.feature);
+      }
+    }
 
     const summary: SpatialIntersectionSummary = {
       totalParcels: input.parcels.features.length,
